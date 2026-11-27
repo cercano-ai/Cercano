@@ -1,0 +1,4 @@
+.cache/
+.artifacts/
+dotnet/bin/
+dotnet/obj/
