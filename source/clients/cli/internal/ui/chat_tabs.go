@@ -222,7 +222,8 @@ func (m *Model) reopenSubAgentTabCmd(id string) tea.Cmd {
 		return nil
 	}
 	m.ensureChatTabs()
-	if m.agent == nil {
+	// Synthetic activities have no persisted child conversation to reopen or hydrate.
+	if m.agent == nil || strings.HasPrefix(id, "activity:") {
 		delete(m.chatTabs.closed, id)
 		if _, ok := m.chatTabs.tabs[id]; ok {
 			m.switchChatTab(id)

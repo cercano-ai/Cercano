@@ -4222,7 +4222,8 @@ func resumeInputHistory(turns []agentclient.PersistedTurn) []string {
 // closing a tab must not cancel work, and exit/resume cannot overtake the write.
 // On failure keep the tab so the user can retry rather than claiming it closed.
 func (m *Model) dismissSubAgentTab(id string) bool {
-	if m.agent == nil || id == mainChatTabID || id == "" {
+	// Synthetic activity tabs are local views, not durable child conversations.
+	if m.agent == nil || id == mainChatTabID || id == "" || strings.HasPrefix(id, "activity:") {
 		return true
 	}
 	if err := m.persistTabVisibility(id, false); err != nil {
