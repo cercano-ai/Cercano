@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -15,8 +16,9 @@ import (
 // short sanitized messages. It must not receive prompt text, tool arguments,
 // tool outputs, source snippets, API keys, or raw provider payloads.
 type Writer struct {
-	mu sync.Mutex
-	f  *os.File
+	mu   sync.Mutex
+	f    *os.File
+	lost atomic.Uint64
 }
 
 // DefaultPath returns ~/.config/cercano/failures.jsonl.
@@ -80,7 +82,8 @@ func SanitizeMessage(s string) string {
 }
 
 // Log appends a JSONL event. Logging is best-effort: invalid fields or write
-// errors are ignored so diagnostics can never break the agent path being logged.
+// errors increment LostEvents and emit one payload-free stderr warning per writer.
+// Loss reporting never calls Log recursively or changes the agent outcome.
 func (w *Writer) Log(event string, fields Event) {
 	if w == nil || w.f == nil {
 		return
@@ -92,9 +95,27 @@ func (w *Writer) Log(event string, fields Event) {
 	fields["event"] = event
 	b, err := json.Marshal(fields)
 	if err != nil {
+		w.recordLoss()
 		return
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	_, _ = w.f.Write(append(b, '\n'))
+	n, err := w.f.Write(append(b, '\n'))
+	if err != nil || n != len(b)+1 {
+		w.recordLoss()
+	}
+}
+
+// LostEvents is observable even when the destination is permanently unwritable.
+func (w *Writer) LostEvents() uint64 {
+	if w == nil {
+		return 0
+	}
+	return w.lost.Load()
+}
+func (w *Writer) recordLoss() {
+	if w.lost.Add(1) == 1 {
+		// No event, fields, paths or raw OS errors escape via this fallback.
+		fmt.Fprintln(os.Stderr, "cercano: failurelog event lost; inspect Writer.LostEvents for loss count")
+	}
 }

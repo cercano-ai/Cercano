@@ -18,6 +18,7 @@ import (
 
 	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/conversation"
+	"cercano/source/server/internal/failurelog"
 	pb "cercano/source/server/pkg/proto"
 )
 
@@ -98,7 +99,13 @@ func NewCoexistenceServer(ctx context.Context, o CoexistenceOptions) (*Server, e
 	if err != nil {
 		return nil, err
 	}
-	return &Server{coexistence: &coexistenceLifecycle{options: o, store: store, retired: make(chan struct{}), admission: broker.NewAdmission(o.Host), owners: make(map[string]*conversation.Ownership), ready: make(map[broker.Owner]bool), incoming: make(map[broker.IncomingHandover]*IncomingAcceptance)}}, nil
+	s := &Server{coexistence: &coexistenceLifecycle{options: o, store: store, retired: make(chan struct{}), admission: broker.NewAdmission(o.Host), owners: make(map[string]*conversation.Ownership), ready: make(map[broker.Owner]bool), incoming: make(map[broker.IncomingHandover]*IncomingAcceptance)}}
+	s.coexistence.admission.SetDiagnosticObserver(func(e broker.DiagnosticEvent) {
+		if s.failureLog != nil {
+			s.failureLog.Log("lifecycle.ticket_uncertainty", failurelog.Event{"diagnostic": e})
+		}
+	})
+	return s, nil
 }
 func (s *Server) lifecycle() (*coexistenceLifecycle, error) {
 	if s.coexistence == nil {

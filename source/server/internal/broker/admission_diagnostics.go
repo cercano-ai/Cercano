@@ -2,7 +2,7 @@ package broker
 
 // AdmissionSnapshot is a copy of local accounting, not durable ownership proof.
 // HostWork is host-wide and cannot be attributed to the requested owner.
-// No ticket, attachment, terminal identity, callback, or receipt is exposed.
+// Diagnostic ticket identities are copies; no capabilities, terminals or receipts are exposed.
 type AdmissionSnapshot struct {
 	HostRetainedSessions int
 	Retired              bool
@@ -15,6 +15,13 @@ type AdmissionSnapshot struct {
 	UnresolvedWork       int
 	HostWork             map[WorkKind]int
 	UnresolvedHostWork   int
+	Tickets              []TicketDiagnostic
+	HostTickets          []TicketDiagnostic
+	TicketsOmitted       int
+	HostTicketsOmitted   int
+	Closure              *ClosureDiagnostic
+	RecentTransitions    []DiagnosticEvent
+	TransitionsEvicted   uint64
 }
 
 // Snapshot only reads accounting under its leaf lock. A mismatched owner never
@@ -25,11 +32,17 @@ func (a *Admission) Snapshot(o Owner) AdmissionSnapshot {
 	out := AdmissionSnapshot{HostRetainedSessions: len(a.sessions), Retired: a.retired, Work: make(map[WorkKind]int), HostWork: make(map[WorkKind]int)}
 	for t := range a.hostWork {
 		out.HostWork[t.kind]++
+		out.HostTickets = appendDiagnosticBounded(out.HostTickets, t)
 		if t.unresolved {
 			out.UnresolvedHostWork++
 		}
 	}
 	if s := a.sessionLocked(o); s != nil {
+		if s.closure != nil {
+			d := s.closure.diagnostic
+			out.Closure = &d
+		}
+		out.TicketsOmitted = max(0, len(s.work)-DiagnosticLimit)
 		out.Retained = true
 		out.Open = !a.retired && !s.closed
 		out.Closed = s.closed
@@ -37,10 +50,32 @@ func (a *Admission) Snapshot(o Owner) AdmissionSnapshot {
 		out.Attachments = len(s.attachments)
 		for t := range s.work {
 			out.Work[t.kind]++
+			out.Tickets = appendDiagnosticBounded(out.Tickets, t)
 			if t.unresolved {
 				out.UnresolvedWork++
 			}
 		}
+	}
+	out.HostTicketsOmitted = max(0, len(a.hostWork)-DiagnosticLimit)
+	if a.diagnosticSequence > DiagnosticLimit {
+		out.TransitionsEvicted = a.diagnosticSequence - DiagnosticLimit
+	}
+	for _, e := range a.diagnosticEvents {
+		if e.Ticket != nil {
+			if e.Ticket.OriginalOwner != o && e.Ticket.OriginalOwner != (Owner{Host: a.host}) {
+				continue
+			}
+			d := *e.Ticket
+			e.Ticket = &d
+		}
+		if e.Closure != nil {
+			if e.Closure.Owner != o {
+				continue
+			}
+			d := *e.Closure
+			e.Closure = &d
+		}
+		out.RecentTransitions = append(out.RecentTransitions, e)
 	}
 	return out
 }

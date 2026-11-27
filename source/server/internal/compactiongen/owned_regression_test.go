@@ -88,6 +88,10 @@ func TestOwnedPanicAndSaveFailureSuppressSuccess(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
+			d := work.Ticket.Diagnostic()
+			if d.ID == "" || d.OriginalOwner != o || !d.Unresolved || !strings.HasPrefix(d.FirstUnresolvedReason, "compactiongen/owned_schedule.go:") {
+				t.Fatalf("missing direct failure provenance: %+v", d)
+			}
 			if work.Err == nil {
 				t.Fatal("failure reported success")
 			}

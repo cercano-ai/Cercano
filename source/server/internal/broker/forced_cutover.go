@@ -25,7 +25,7 @@ func (a *Admission) ForceCloseOwner(o Owner) (*Closure, error) {
 	}
 	s.terminals = make(map[string]int)
 	s.activeTerminal = ""
-	c := &Closure{a: a, s: s}
+	c := a.closureLocked(s, "forced_cutover")
 	s.closure = c
 	return c, nil
 }

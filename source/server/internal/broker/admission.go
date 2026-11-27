@@ -3,6 +3,7 @@ package broker
 import (
 	"errors"
 	"sync"
+	"time"
 )
 
 var (
@@ -55,13 +56,16 @@ type admissionSession struct {
 // the source OS lock throughout a closed-admission transition.
 // The zero value is not usable; construct one per exact host instance.
 type Admission struct {
-	mu       sync.Mutex
-	host     string
-	retired  bool
-	sessions map[string]*admissionSession
-	seen     map[Owner]bool
-	hostWork map[*WorkTicket]bool
-	incoming map[IncomingHandover]bool
+	mu                 sync.Mutex
+	host               string
+	retired            bool
+	sessions           map[string]*admissionSession
+	seen               map[Owner]bool
+	hostWork           map[*WorkTicket]bool
+	incoming           map[IncomingHandover]bool
+	diagnosticSequence uint64
+	diagnosticEvents   []DiagnosticEvent
+	diagnosticObserver func(DiagnosticEvent)
 }
 
 func NewAdmission(host string) *Admission {
@@ -243,6 +247,7 @@ type WorkTicket struct {
 	kind       WorkKind
 	unresolved bool
 	done       bool
+	diagnostic TicketDiagnostic
 }
 
 func (a *Admission) AdmitWork(o Owner, k WorkKind) (*WorkTicket, error) {
@@ -276,6 +281,10 @@ func (a *Admission) ticketLocked(s *admissionSession, k WorkKind) (*WorkTicket, 
 		return nil, ErrAdmissionStale
 	}
 	t := &WorkTicket{a: a, s: s, kind: k}
+	t.diagnostic = TicketDiagnostic{ID: a.nextDiagnosticIDLocked(), OriginalOwner: Owner{Host: a.host}, Created: time.Now().UTC(), Producer: diagnosticCallsite(2), InitialKind: k}
+	if s != nil {
+		t.diagnostic.OriginalOwner = s.owner
+	}
 	if s == nil {
 		a.hostWork[t] = true
 	} else {
@@ -299,11 +308,24 @@ func (t *WorkTicket) Advance(k WorkKind) error {
 // PersistenceFailed retains an unresolved blocker even after execution ends.
 func (t *WorkTicket) PersistenceFailed() error {
 	t.a.mu.Lock()
-	defer t.a.mu.Unlock()
+	var event *DiagnosticEvent
+	defer func() {
+		observer := t.a.diagnosticObserver
+		t.a.mu.Unlock()
+		if event != nil && observer != nil {
+			observer(*event)
+		}
+	}()
 	if t.done || t.kind != PersistenceWork {
 		return ErrAdmissionStale
 	}
-	t.unresolved = true
+	if !t.unresolved {
+		if t.diagnostic.FirstUnresolvedReason == "" {
+			t.diagnostic.FirstUnresolvedReason = diagnosticCallsite(1)
+		}
+		t.unresolved = true
+		event = t.a.ticketEventLocked(t, "persistence_unresolved")
+	}
 	return nil
 }
 
@@ -311,11 +333,21 @@ func (t *WorkTicket) PersistenceFailed() error {
 // not a retry timer. The caller must establish that outcome in the store first.
 func (t *WorkTicket) ResolvePersistence() error {
 	t.a.mu.Lock()
-	defer t.a.mu.Unlock()
+	var event *DiagnosticEvent
+	defer func() {
+		observer := t.a.diagnosticObserver
+		t.a.mu.Unlock()
+		if event != nil && observer != nil {
+			observer(*event)
+		}
+	}()
 	if t.done || t.kind != PersistenceWork {
 		return ErrAdmissionStale
 	}
-	t.unresolved = false
+	if t.unresolved {
+		t.unresolved = false
+		event = t.a.ticketEventLocked(t, "persistence_resolved")
+	}
 	return nil
 }
 func (t *WorkTicket) Complete() error {
@@ -355,6 +387,7 @@ type Closure struct {
 	done            bool
 	onDrained       func()
 	notificationSet bool
+	diagnostic      ClosureDiagnostic
 }
 
 // CloseOwner atomically closes admission, checks requester eligibility and all
@@ -415,7 +448,7 @@ func (a *Admission) DrainTerminal(o Owner, id string) (*Closure, error) {
 	// Explicit close releases this terminal's attachment, unlike disconnect.
 	clear(s.attachments)
 	clear(s.terminals)
-	c := &Closure{a: a, s: s}
+	c := a.closureLocked(s, "terminal_drain")
 	s.closure = c
 	return c, nil
 }
@@ -492,7 +525,7 @@ func (a *Admission) closeOwnerLocked(o Owner, requester *Attachment) (*Closure, 
 		s.closed = false
 		return nil, ErrAdmissionBusy
 	}
-	c := &Closure{a: a, s: s}
+	c := a.closureLocked(s, "quiescent_close")
 	s.closure = c
 	return c, nil
 }
@@ -515,6 +548,12 @@ func (c *Closure) finish(relinquished bool) error {
 		return ErrAdmissionBusy
 	}
 	c.done = true
+	state := "reopened"
+	if relinquished {
+		state = "relinquished"
+	}
+	c.diagnostic.State = state
+	c.a.recordDiagnosticLocked(DiagnosticEvent{Transition: state, Closure: &c.diagnostic})
 	c.s.closure = nil
 	if relinquished {
 		delete(c.a.sessions, c.s.owner.Conversation)

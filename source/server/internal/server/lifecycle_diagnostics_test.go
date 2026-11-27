@@ -50,12 +50,15 @@ func TestResumeFailedReloadReproduction(t *testing.T) {
 	if before.Known != true || before.Ready || before.Reason != "acquisition_unresolved" || before.AcquisitionStage != "reload" || before.Admission.UnresolvedHostWork != 1 || before.Admission.HostWork[broker.PersistenceWork] != 1 {
 		t.Fatalf("snapshot: %+v", before)
 	}
+	if len(before.Admission.HostTickets) != 1 || before.Admission.HostTickets[0].ID == "" || before.Admission.HostTickets[0].OriginalOwner != (broker.Owner{Host: o.Host}) || !strings.HasPrefix(before.Admission.HostTickets[0].FirstUnresolvedReason, "server/coexistence.go:") {
+		t.Fatalf("host provenance: %+v", before.Admission.HostTickets)
+	}
 	assertSnapshotReadOnly(t, s, o)
 	data, e := os.ReadFile(path)
 	if e != nil {
 		t.Fatal(e)
 	}
-	if strings.Contains(string(data), "private fixture failure") || !strings.Contains(string(data), `"error_kind":"admission_busy"`) || !strings.Contains(string(data), `"stage":"acquire"`) || !strings.Contains(string(data), `"AcquisitionStage":"reload"`) || !strings.Contains(string(data), `"check":"resume.go:`) {
+	if !strings.Contains(string(data), "lifecycle.ticket_uncertainty") || !strings.Contains(string(data), before.Admission.HostTickets[0].ID) || strings.Contains(string(data), "private fixture failure") || !strings.Contains(string(data), `"error_kind":"admission_busy"`) || !strings.Contains(string(data), `"stage":"acquire"`) || !strings.Contains(string(data), `"AcquisitionStage":"reload"`) || !strings.Contains(string(data), `"check":"resume.go:`) {
 		t.Fatalf("unsafe or missing diagnostics: %s", data)
 	}
 	if calls != 1 {
@@ -293,5 +296,49 @@ func TestRelinquishSourceAttachmentDiagnostics(t *testing.T) {
 	}
 	if strings.Contains(string(data), "SECRET") {
 		t.Fatalf("sensitive diagnostic: %s", data)
+	}
+}
+
+func TestClosureConflictClassification(t *testing.T) {
+	key := &pb.LifecycleControlRequest{Receipt: "key"}
+	for _, tc := range []struct {
+		name     string
+		existing *relinquishReservation
+		forced   bool
+		want     string
+	}{
+		{"absent", nil, false, ""},
+		{"no_control", &relinquishReservation{}, false, "closure_no_control"},
+		{"mismatch", &relinquishReservation{control: &outgoingControl{request: &pb.LifecycleControlRequest{Receipt: "other"}}}, false, "closure_request_mismatch"},
+		{"not_forced", &relinquishReservation{control: &outgoingControl{request: key}}, false, "closure_not_forced"},
+		{"retry", &relinquishReservation{control: &outgoingControl{request: key}}, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := closureConflictReason(tc.existing, key, tc.forced)
+			if got != tc.want {
+				t.Fatalf("got %q want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCompletionDirectFailureDiagnostic(t *testing.T) {
+	s, _, _ := lifecycleFixture(t)
+	o, err := s.Retain(context.Background(), "completion-diag")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket, err := s.coexistence.admission.AdmitWork(o, broker.CallbackWork)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &ownedCompletionWake{owner: o, ticket: ticket}
+	w.fail(errors.New("private completion content"))
+	d := ticket.Diagnostic()
+	if !d.Unresolved || !strings.HasPrefix(d.FirstUnresolvedReason, "server/task_completion.go:") {
+		t.Fatalf("completion: %+v", d)
+	}
+	if err := ticket.Complete(); !errors.Is(err, broker.ErrAdmissionBusy) {
+		t.Fatal(err)
 	}
 }

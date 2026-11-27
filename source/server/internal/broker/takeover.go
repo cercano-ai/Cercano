@@ -29,7 +29,7 @@ func (a *Admission) QuiesceOwner(o Owner) (*Closure, error) {
 	s.terminals = make(map[string]int)
 	s.activeTerminal = ""
 	if s.closure == nil {
-		s.closure = &Closure{a: a, s: s}
+		s.closure = a.closureLocked(s, "quiesce")
 	}
 	return s.closure, nil
 }

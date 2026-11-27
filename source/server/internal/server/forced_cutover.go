@@ -20,9 +20,10 @@ func (s *Server) LifecycleForceRelinquish(ctx context.Context, r *pb.LifecycleCo
 		return nil, err
 	}
 	stage := "validate_destination"
+	conflictReason := "forced_cutover"
 	defer func() {
 		if finalErr != nil {
-			s.logLifecycleRefusal(l, r, "force_relinquish", "source", stage, "forced_cutover", finalErr)
+			s.logLifecycleRefusal(l, r, "force_relinquish", "source", stage, conflictReason, finalErr)
 		}
 	}()
 	o := controlOwner(r)
@@ -51,7 +52,8 @@ func (s *Server) LifecycleForceRelinquish(ctx context.Context, r *pb.LifecycleCo
 	stage = "closure_reservation"
 	l.mu.Lock()
 	existing := l.closures[o]
-	if existing != nil && (existing.control == nil || !proto.Equal(existing.control.request, key) || !l.forced[o]) {
+	if reason := closureConflictReason(existing, key, l.forced[o]); reason != "" {
+		conflictReason = reason
 		l.mu.Unlock()
 		return nil, broker.ErrAdmissionBusy
 	}
@@ -137,4 +139,21 @@ func (s *Server) forcedCutover(o broker.Owner) bool {
 	s.coexistence.mu.Lock()
 	defer s.coexistence.mu.Unlock()
 	return s.coexistence.forced[o]
+}
+
+// Order matches the existing refusal predicate; classification changes no fence.
+func closureConflictReason(existing *relinquishReservation, key *pb.LifecycleControlRequest, forced bool) string {
+	if existing == nil {
+		return ""
+	}
+	if existing.control == nil {
+		return "closure_no_control"
+	}
+	if !proto.Equal(existing.control.request, key) {
+		return "closure_request_mismatch"
+	}
+	if !forced {
+		return "closure_not_forced"
+	}
+	return ""
 }

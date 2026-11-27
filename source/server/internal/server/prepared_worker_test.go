@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,6 +126,16 @@ func TestPreparedWorkerAuthorityConservativeCompletion(t *testing.T) {
 				persistsvc.ReportWriteFailure(workctx, errors.New("durable write failed"))
 			}
 			a.Close(turnErr)
+			if uncertain {
+				d := ticket.Diagnostic()
+				origin := "server/retained_work.go:"
+				if mode == "callback-error" {
+					origin = "server/prepared_worker.go:"
+				}
+				if d.ID == "" || d.OriginalOwner != owner || !d.Unresolved || !strings.HasPrefix(d.FirstUnresolvedReason, origin) {
+					t.Fatalf("missing failure provenance: %+v", d)
+				}
+			}
 			err = s.ReleaseRetained(ctx, owner, nil)
 			if !uncertain && err != nil {
 				t.Fatalf("successful ticket not completed: %v", err)
