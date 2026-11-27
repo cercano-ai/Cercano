@@ -45,11 +45,11 @@ func (s *Server) beginRetainedWorkLocked(ctx context.Context, owner broker.Owner
 	ctx = WithPreparedTaskOwnership(ctx, owner, o)
 	metadata := persistenceMetadata(ctx)
 	ticket.SetDiagnosticOperation(metadata.operationID)
-	ctx = persistsvc.WithWriteFailure(ctx, func(error) {
+	ctx = persistsvc.WithWriteFailureCause(ctx, func(_ error, cause broker.FailureCause) {
 		// Accounting changes kind without releasing the live work blocker.
 		s.logPersistenceFailure("retained_write", metadata)
 		_ = ticket.Advance(broker.PersistenceWork)
-		_ = ticket.PersistenceFailed()
+		_ = ticket.PersistenceFailed(cause)
 	})
 	return ctx, ticket, nil
 }

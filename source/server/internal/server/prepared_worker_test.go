@@ -132,7 +132,7 @@ func TestPreparedWorkerAuthorityConservativeCompletion(t *testing.T) {
 				if mode == "callback-error" {
 					origin = "server/prepared_worker.go:"
 				}
-				if d.ID == "" || d.OriginalOwner != owner || !d.Unresolved || !strings.HasPrefix(d.FirstUnresolvedReason, origin) {
+				if d.ID == "" || d.OriginalOwner != owner || !d.Unresolved || !strings.HasPrefix(d.FirstUnresolvedSource, origin) {
 					t.Fatalf("missing failure provenance: %+v", d)
 				}
 			}

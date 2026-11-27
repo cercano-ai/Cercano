@@ -103,7 +103,7 @@ func (s *Server) logLifecycleRefusalLocked(l *coexistenceLifecycle, r *pb.Lifecy
 		fields["blockers"] = snapshot
 	}
 	// Raw errors, endpoints, store paths, receipts, and request bodies are never logged.
-	s.failureLog.Log("lifecycle.resume_refused", fields)
+	s.failureLog.LogDiagnostic("lifecycle.resume_refused", fields)
 }
 
 // persistenceDiagnosticMetadata contains only admitted identity and optional operation
@@ -134,6 +134,6 @@ func (s *Server) logPersistenceFailure(origin string, metadata persistenceDiagno
 		if metadata.operationID != "" {
 			fields["operation_id"] = metadata.operationID
 		}
-		s.failureLog.Log("lifecycle.persistence_retained", fields)
+		s.failureLog.LogDiagnostic("lifecycle.persistence_retained", fields)
 	}
 }

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/conversation"
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
 	"cercano/source/server/pkg/proto"
@@ -12,6 +11,8 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"sync/atomic"
+
+	"cercano/source/server/internal/broker"
 )
 
 type foregroundKey struct{}
@@ -44,10 +45,10 @@ func (s *Server) beginForeground(ctx context.Context, conversation string) (cont
 		}
 	}(ctx.Done())
 	ctx = context.WithValue(ctx, foregroundKey{}, w)
-	ctx = persistsvc.WithWriteFailure(ctx, func(error) {
+	ctx = persistsvc.WithWriteFailureCause(ctx, func(_ error, cause broker.FailureCause) {
 		w.failed.Store(true)
 		_ = ticket.Advance(broker.PersistenceWork)
-		_ = ticket.PersistenceFailed()
+		_ = ticket.PersistenceFailed(cause)
 	})
 	return ctx, w, nil
 }

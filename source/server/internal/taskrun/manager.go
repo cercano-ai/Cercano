@@ -243,7 +243,11 @@ func (m *Manager) run(ctx context.Context, t conversation.TaskRecord, spec dispa
 		e.persistErr = ErrTerminalTransitionRejected
 	}
 	if e.persistErr != nil && e.ticket != nil {
-		_ = e.ticket.PersistenceFailed()
+		cause := broker.CauseTerminalStorage
+		if errors.Is(e.persistErr, ErrTerminalTransitionRejected) {
+			cause = broker.CauseTerminalRejected
+		}
+		_ = e.ticket.PersistenceFailed(cause)
 	}
 	// Commit before invoking host scheduling, but keep the same ticket and
 	// execution entry until the bridge has succeeded. No manager lock may be

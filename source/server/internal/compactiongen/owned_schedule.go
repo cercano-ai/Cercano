@@ -80,7 +80,7 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 			if r := recover(); r != nil {
 				work.Err = fmt.Errorf("compaction panic: %v", r)
 				_ = ticket.Advance(broker.PersistenceWork)
-				_ = ticket.PersistenceFailed()
+				_ = ticket.PersistenceFailed(broker.CausePanic)
 			}
 			if err := ticket.Complete(); err != nil {
 				work.Err = errors.Join(work.Err, err)
@@ -120,7 +120,11 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 				// An error may follow a partially successful write. Keep the blocker until
 				// an explicit reconciler establishes the durable outcome; never replay it.
 				if (!pass.inferenceOnlyFailure && !pass.executionRefused) || writeErr != nil {
-					_ = ticket.PersistenceFailed()
+					cause := broker.CauseExecution
+					if writeErr != nil {
+						cause = broker.CauseWrite
+					}
+					_ = ticket.PersistenceFailed(cause)
 				}
 				return
 			}

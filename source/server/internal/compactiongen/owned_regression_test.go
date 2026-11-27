@@ -89,8 +89,18 @@ func TestOwnedPanicAndSaveFailureSuppressSuccess(t *testing.T) {
 				t.Fatal(ctx.Err())
 			}
 			d := work.Ticket.Diagnostic()
-			if d.ID == "" || d.OriginalOwner != o || !d.Unresolved || !strings.HasPrefix(d.FirstUnresolvedReason, "compactiongen/owned_schedule.go:") {
+			if d.ID == "" || d.OriginalOwner != o || !d.Unresolved || !strings.HasPrefix(d.FirstUnresolvedSource, "compactiongen/owned_schedule.go:") {
 				t.Fatalf("missing direct failure provenance: %+v", d)
+			}
+			want := broker.CausePanic
+			if stage == "usage_outcome" {
+				want = broker.CauseWrite
+			}
+			if stage == "save_error" {
+				want = broker.CauseExecution
+			}
+			if d.FirstUnresolvedReason != want {
+				t.Fatalf("cause=%s want %s", d.FirstUnresolvedReason, want)
 			}
 			if work.Err == nil {
 				t.Fatal("failure reported success")

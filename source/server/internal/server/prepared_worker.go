@@ -88,7 +88,7 @@ func (s *Server) configureLifecycleWorker(policy worker.SpawnPolicy) error {
 		}
 		out, found, err := ledger(ctx, op, raw, id)
 		if err != nil {
-			persistsvc.ReportWriteFailure(ctx, err)
+			persistsvc.ReportWriteFailure(ctx, err, broker.CauseOwnershipCommit)
 		}
 		return out, found, err
 	})
@@ -100,7 +100,7 @@ func (s *Server) configureLifecycleWorker(policy worker.SpawnPolicy) error {
 			}
 			err := sink(ctx, ev)
 			if err != nil {
-				persistsvc.ReportWriteFailure(ctx, err)
+				persistsvc.ReportWriteFailure(ctx, err, broker.CauseOwnerRegistration)
 			}
 			return err
 		})
@@ -207,7 +207,7 @@ func (a *preparedWorkerAuthority) Close(err error) {
 		}
 		if runErr != nil || closeErr != nil {
 			a.server.logPersistenceFailure("worker_close", persistenceMetadata(a.ctx))
-			_ = a.ticket.PersistenceFailed()
+			_ = a.ticket.PersistenceFailed(broker.CauseCleanup)
 			return
 		}
 		_ = a.ticket.Complete()
@@ -300,7 +300,7 @@ func (s *Server) beginPreparedDispatch(ctx context.Context, parent, child string
 			descendantErr = err
 			persistsvc.ReportWriteFailure(ctx, err)
 			s.logPersistenceFailure("dispatch_acquire", persistenceMetadata(ctx))
-			_ = ticket.PersistenceFailed()
+			_ = ticket.PersistenceFailed(broker.CauseOwnershipCommit)
 		} else {
 			_ = ticket.Complete()
 		}
@@ -323,7 +323,7 @@ func (s *Server) beginPreparedDispatch(ctx context.Context, parent, child string
 		descendantErr = err
 		persistsvc.ReportWriteFailure(ctx, err)
 		s.logPersistenceFailure("dispatch_register", persistenceMetadata(ctx))
-		_ = ticket.PersistenceFailed()
+		_ = ticket.PersistenceFailed(broker.CauseOwnerRegistration)
 		return nil, nil, err
 	}
 	ctx = conversation.WithOwnership(ctx, cap, owned)
@@ -342,7 +342,7 @@ func (s *Server) beginPreparedDispatch(ctx context.Context, parent, child string
 			closeErr = errors.Join(scope.join(), persistsvc.WriteFailure(ctx), runErr)
 			if closeErr != nil {
 				s.logPersistenceFailure("dispatch_join", persistenceMetadata(ctx))
-				_ = ticket.PersistenceFailed()
+				_ = ticket.PersistenceFailed(broker.CauseCleanup)
 				return
 			}
 			// All child tickets must be drained before its durable release.
@@ -356,20 +356,20 @@ func (s *Server) beginPreparedDispatch(ctx context.Context, parent, child string
 			if err != nil {
 				closeErr = err
 				s.logPersistenceFailure("dispatch_close_owner", persistenceMetadata(ctx))
-				_ = ticket.PersistenceFailed()
+				_ = ticket.PersistenceFailed(broker.CauseClosure)
 				return
 			}
 			// Durable release must precede removal of the parent work blocker.
 			closeErr = owned.Release(context.WithoutCancel(ctx))
 			if closeErr != nil {
 				s.logPersistenceFailure("dispatch_release", persistenceMetadata(ctx))
-				_ = ticket.PersistenceFailed()
+				_ = ticket.PersistenceFailed(broker.CauseRelinquish)
 				return
 			}
 			closeErr = closure.Relinquished()
 			if closeErr != nil {
 				s.logPersistenceFailure("dispatch_relinquish", persistenceMetadata(ctx))
-				_ = ticket.PersistenceFailed()
+				_ = ticket.PersistenceFailed(broker.CauseClosure)
 				return
 			}
 			l.mu.Lock()

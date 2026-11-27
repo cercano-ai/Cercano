@@ -306,7 +306,7 @@ func (t *WorkTicket) Advance(k WorkKind) error {
 }
 
 // PersistenceFailed retains an unresolved blocker even after execution ends.
-func (t *WorkTicket) PersistenceFailed() error {
+func (t *WorkTicket) PersistenceFailed(cause ...FailureCause) error {
 	t.a.mu.Lock()
 	var event *DiagnosticEvent
 	defer func() {
@@ -321,7 +321,11 @@ func (t *WorkTicket) PersistenceFailed() error {
 	}
 	if !t.unresolved {
 		if t.diagnostic.FirstUnresolvedReason == "" {
-			t.diagnostic.FirstUnresolvedReason = diagnosticCallsite(1)
+			t.diagnostic.FirstUnresolvedSource = diagnosticCallsite(1)
+			t.diagnostic.FirstUnresolvedReason = CauseUnknown
+			if len(cause) > 0 {
+				t.diagnostic.FirstUnresolvedReason = SafeFailureCause(cause[0])
+			}
 		}
 		t.unresolved = true
 		event = t.a.ticketEventLocked(t, "persistence_unresolved")

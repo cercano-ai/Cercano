@@ -1,8 +1,8 @@
 package server
 
 import (
-	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/failurelog"
+	persistsvc "cercano/source/server/internal/hostsvc/persistence"
 	"context"
 	"errors"
 	"os"
@@ -11,11 +11,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"cercano/source/server/internal/conversation"
 	pb "cercano/source/server/pkg/proto"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"cercano/source/server/internal/broker"
 )
 
 func TestResumeFailedReloadReproduction(t *testing.T) {
@@ -50,10 +53,11 @@ func TestResumeFailedReloadReproduction(t *testing.T) {
 	if before.Known != true || before.Ready || before.Reason != "acquisition_unresolved" || before.AcquisitionStage != "reload" || before.Admission.UnresolvedHostWork != 1 || before.Admission.HostWork[broker.PersistenceWork] != 1 {
 		t.Fatalf("snapshot: %+v", before)
 	}
-	if len(before.Admission.HostTickets) != 1 || before.Admission.HostTickets[0].ID == "" || before.Admission.HostTickets[0].OriginalOwner != (broker.Owner{Host: o.Host}) || !strings.HasPrefix(before.Admission.HostTickets[0].FirstUnresolvedReason, "server/coexistence.go:") {
+	if len(before.Admission.HostTickets) != 1 || before.Admission.HostTickets[0].ID == "" || before.Admission.HostTickets[0].OriginalOwner != (broker.Owner{Host: o.Host}) || !strings.HasPrefix(before.Admission.HostTickets[0].FirstUnresolvedSource, "server/coexistence.go:") {
 		t.Fatalf("host provenance: %+v", before.Admission.HostTickets)
 	}
 	assertSnapshotReadOnly(t, s, o)
+	awaitDiagnosticDelivery(t, w)
 	data, e := os.ReadFile(path)
 	if e != nil {
 		t.Fatal(e)
@@ -219,6 +223,7 @@ func TestLifecycleResumeDeniedLoggingPrivacy(t *testing.T) {
 	if status.Code(e) != codes.PermissionDenied {
 		t.Fatal(e)
 	}
+	awaitDiagnosticDelivery(t, w)
 	data, e := os.ReadFile(path)
 	if e != nil {
 		t.Fatal(e)
@@ -250,6 +255,7 @@ func TestForceSourceRefusalDiagnostics(t *testing.T) {
 	if _, err = ac.LifecycleForceRelinquish(context.Background(), r); err == nil {
 		t.Fatal("expected refusal")
 	}
+	awaitDiagnosticDelivery(t, w)
 	data, _ := os.ReadFile(path)
 	for _, want := range []string{`"operation":"force_relinquish"`, `"side":"source"`, `"stage":"owner_ready"`, `"handover_id":"source-operation"`, `"Reason":"acquisition_unresolved"`, `"UnresolvedHostWork":1`} {
 		if !strings.Contains(string(data), want) {
@@ -288,6 +294,7 @@ func TestRelinquishSourceAttachmentDiagnostics(t *testing.T) {
 	if _, err = ac.LifecycleRelinquish(context.Background(), r); err == nil {
 		t.Fatal("expected attachment refusal")
 	}
+	awaitDiagnosticDelivery(t, w)
 	data, _ := os.ReadFile(path)
 	for _, want := range []string{`"operation":"relinquish"`, `"side":"source"`, `"stage":"reserve_quiescence"`, `"Attachments":1`, `"Reason":"attachments"`, `"handover_id":"attached-operation"`} {
 		if !strings.Contains(string(data), want) {
@@ -333,12 +340,123 @@ func TestCompletionDirectFailureDiagnostic(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := &ownedCompletionWake{owner: o, ticket: ticket}
-	w.fail(errors.New("private completion content"))
+	w.fail(broker.CauseWrite)
 	d := ticket.Diagnostic()
-	if !d.Unresolved || !strings.HasPrefix(d.FirstUnresolvedReason, "server/task_completion.go:") {
+	if !d.Unresolved || !strings.HasPrefix(d.FirstUnresolvedSource, "server/task_completion.go:") {
 		t.Fatalf("completion: %+v", d)
 	}
 	if err := ticket.Complete(); !errors.Is(err, broker.ErrAdmissionBusy) {
 		t.Fatal(err)
+	}
+}
+
+// Only tests wait for asynchronous diagnostics, never lifecycle producers.
+func awaitDiagnosticDelivery(t *testing.T, w *failurelog.Writer) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for w.PendingDiagnostics() != 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if w.PendingDiagnostics() != 0 {
+		t.Fatal("diagnostic delivery stalled")
+	}
+}
+
+func TestSharedCompletionReporterPreservesSafeCauses(t *testing.T) {
+	s, _, _ := lifecycleFixture(t)
+	o, err := s.Retain(context.Background(), "causal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var source string
+	for _, cause := range []broker.FailureCause{broker.CauseWrite, broker.CauseCutoverSignal, broker.CauseOwnerResolution} {
+		ticket, err := s.coexistence.admission.AdmitWork(o, broker.CallbackWork)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := &ownedCompletionWake{owner: o, ticket: ticket}
+		w.fail(cause)
+		w.fail(broker.CauseUnknown)
+		d := ticket.Diagnostic()
+		if d.FirstUnresolvedReason != cause {
+			t.Fatalf("cause=%+v", d)
+		}
+		if source != "" && source != d.FirstUnresolvedSource {
+			t.Fatal("not a shared reporter")
+		}
+		source = d.FirstUnresolvedSource
+	}
+}
+
+func TestRetainedWriteReporterPreservesSafeCauses(t *testing.T) {
+	s, _, _ := lifecycleFixture(t)
+	o, err := s.Retain(context.Background(), "retained-causal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.coexistence.ready[o] = true
+	var source string
+	for _, cause := range []broker.FailureCause{broker.CauseUsageWrite, broker.CauseTurnEncoding, broker.CauseTurnWrite, broker.FailureCause("private raw error")} {
+		ctx, ticket, err := s.BeginRetainedWork(context.Background(), o, broker.CallbackWork)
+		if err != nil {
+			t.Fatal(err)
+		}
+		persistsvc.ReportWriteFailure(ctx, errors.New("private raw error"), cause)
+		persistsvc.ReportWriteFailure(ctx, errors.New("later"), broker.CauseUnknown)
+		d := ticket.Diagnostic()
+		if d.FirstUnresolvedReason != broker.SafeFailureCause(cause) {
+			t.Fatalf("cause=%+v", d)
+		}
+		if source != "" && source != d.FirstUnresolvedSource {
+			t.Fatal("not a shared reporter")
+		}
+		source = d.FirstUnresolvedSource
+	}
+}
+
+type stalledDiagnosticSink struct {
+	entered, release chan struct{}
+	once             sync.Once
+}
+
+func (s *stalledDiagnosticSink) Write(b []byte) (int, error) {
+	s.once.Do(func() { close(s.entered) })
+	<-s.release
+	return len(b), nil
+}
+func (s *stalledDiagnosticSink) Close() error { return nil }
+func TestStalledDiagnosticSinkLeavesLifecycleAvailable(t *testing.T) {
+	s, _, _ := lifecycleFixture(t)
+	sink := &stalledDiagnosticSink{entered: make(chan struct{}), release: make(chan struct{})}
+	w := failurelog.NewSinkWriter(sink)
+	s.failureLog = w
+	defer close(sink.release)
+	defer w.Close()
+	w.LogDiagnostic("barrier", nil)
+	select {
+	case <-sink.entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("sink not entered")
+	}
+	s.coexistence.options.Reload = func(context.Context, conversation.Store, *conversation.Ownership) error {
+		return errors.New("private reload")
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = s.Retain(context.Background(), "blocked-sink")
+		s.coexistence.mu.Lock()
+		s.coexistence.mu.Unlock()
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("lifecycle held by sink")
+	}
+	for i := 0; i < failurelog.DiagnosticQueueLimit+1; i++ {
+		w.LogDiagnostic("saturate", nil)
+	}
+	if w.LostEvents() == 0 {
+		t.Fatal("saturation invisible")
 	}
 }

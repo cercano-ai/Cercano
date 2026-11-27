@@ -30,7 +30,7 @@ func (s *Server) installPreparedScheduling(a *agent.Agent, factory PreparedSched
 		s.persistSvc.SetCompactionGenerator(c)
 	}
 	agent.WithOwnedScheduling(&agent.OwnedScheduling{
-		ReportFailure: persistsvc.ReportWriteFailure,
+		ReportFailure: func(ctx context.Context, err error) { persistsvc.ReportWriteFailure(ctx, err, broker.CauseScheduling) },
 		Recap: func(ctx context.Context, id string) error {
 			cap, err := s.resolvePreparedTaskOwner(ctx, id)
 			if err != nil {

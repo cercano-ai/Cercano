@@ -4089,7 +4089,7 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 		persist = func(m llm.Message) {
 			if !s.turnIsCurrent(convID, turnGen) {
 				if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
-					w.fail(broker.ErrAdmissionStale)
+					w.fail(broker.CauseOwnerResolution)
 				}
 				return
 			}

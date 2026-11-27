@@ -3,6 +3,7 @@ package failurelog
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,9 +17,13 @@ import (
 // short sanitized messages. It must not receive prompt text, tool arguments,
 // tool outputs, source snippets, API keys, or raw provider payloads.
 type Writer struct {
-	mu   sync.Mutex
-	f    *os.File
-	lost atomic.Uint64
+	mu                sync.Mutex
+	f                 io.WriteCloser
+	lost              atomic.Uint64
+	diagnosticMu      sync.Mutex
+	diagnosticQueue   chan []byte
+	diagnosticClosed  bool
+	diagnosticPending atomic.Int64
 }
 
 // DefaultPath returns ~/.config/cercano/failures.jsonl.
@@ -61,6 +66,22 @@ func (w *Writer) Close() error {
 	if w == nil || w.f == nil {
 		return nil
 	}
+	w.diagnosticMu.Lock()
+	if w.diagnosticClosed {
+		w.diagnosticMu.Unlock()
+		return nil
+	}
+	w.diagnosticClosed = true
+	if w.diagnosticQueue != nil {
+		close(w.diagnosticQueue)
+		for range w.diagnosticQueue {
+			w.lost.Add(1)
+			w.diagnosticPending.Add(-1)
+		}
+		w.diagnosticMu.Unlock()
+		return nil
+	}
+	w.diagnosticMu.Unlock()
 	return w.f.Close()
 }
 

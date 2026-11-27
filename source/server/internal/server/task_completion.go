@@ -51,7 +51,7 @@ func (s *completionTurnStream) Send(response *proto.StreamProcessResponse) error
 			return broker.ErrAdmissionBusy
 		}
 		if _, err := s.server.resolvePreparedTaskOwner(s.ctx, s.parent); err != nil || !s.server.turnIsCurrent(s.parent, s.generation) {
-			w.fail(broker.ErrAdmissionStale)
+			w.fail(broker.CauseOwnerResolution)
 			return broker.ErrAdmissionStale
 		}
 	}
@@ -66,7 +66,7 @@ func (s *completionTurnStream) Send(response *proto.StreamProcessResponse) error
 				persisted = latest.ID
 			}
 			if w, _ := s.ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil && persisted == "" {
-				w.fail(broker.ErrAdmissionBusy)
+				w.fail(broker.CauseCompletionEvidence)
 				return broker.ErrAdmissionBusy
 			}
 			s.succeeded = true
@@ -101,7 +101,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	if parent == "" || parentCtx.Err() != nil || s.persistSvc == nil || s.persistSvc.Store() == nil {
 		if w, _ := parentCtx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
 			if !s.forcedCutover(w.owner) {
-				w.fail(broker.ErrAdmissionClosed)
+				w.fail(broker.CauseCompletionUnavailable)
 			}
 		}
 		return
@@ -114,7 +114,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	if err != nil {
 		if w, _ := parentCtx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
 			if !s.forcedCutover(w.owner) {
-				w.fail(err)
+				w.fail(broker.CauseTaskLookup)
 			}
 		}
 		log.Printf("task completion lookup %s: %v", parent, err)
@@ -136,7 +136,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 		if err != nil {
 			if w, _ := parentCtx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
 				if !s.forcedCutover(w.owner) {
-					w.fail(err)
+					w.fail(broker.CauseConversationLookup)
 				}
 			}
 		}
@@ -147,7 +147,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 		if admissionErr != nil {
 			if w, _ := parentCtx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
 				if !s.forcedCutover(w.owner) {
-					w.fail(admissionErr)
+					w.fail(broker.CauseScheduling)
 				}
 			}
 			log.Printf("task completion admission %s: %v", parent, admissionErr)
@@ -162,7 +162,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 			return
 		}
 		if _, err := s.resolvePreparedTaskOwner(parentCtx, parent); err != nil {
-			w.fail(err)
+			w.fail(broker.CauseOwnerResolution)
 			return
 		}
 	}
@@ -195,9 +195,9 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	}
 	for _, notice := range notices {
 		if err := store.HandleTaskNotification(ctx, parent, notice.TaskID); err != nil {
-			persistsvc.ReportWriteFailure(ctx, err)
+			persistsvc.ReportWriteFailure(ctx, err, broker.CauseNotificationWrite)
 			if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
-				w.fail(err)
+				w.fail(broker.CauseNotificationWrite)
 			}
 			log.Printf("task completion handling %s: %v", notice.TaskID, err)
 		}
@@ -208,7 +208,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	if len(notices) == 64 {
 		if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
 			if err := s.notifyOwnedTaskChange(ctx, w.owner, parent); err != nil {
-				w.fail(err)
+				w.fail(broker.CauseScheduling)
 			}
 		} else {
 			s.notifyTaskChange(parent)
@@ -228,9 +228,9 @@ func claimCompletionBatch(ctx context.Context, store conversation.TaskStore, par
 		if !task.WakeClaimed {
 			claimed, err := store.ClaimTaskWake(ctx, parent, task.ID)
 			if err != nil {
-				persistsvc.ReportWriteFailure(ctx, err)
+				persistsvc.ReportWriteFailure(ctx, err, broker.CauseNotificationWrite)
 				if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
-					w.fail(err)
+					w.fail(broker.CauseNotificationWrite)
 					return "", nil
 				}
 				log.Printf("task completion claim %s: %v", task.ID, err)
@@ -283,9 +283,9 @@ func (s *Server) handleCompletionBatch(ctx context.Context, parent string, batch
 	}
 	for _, notice := range batch {
 		if err := store.HandleTaskNotification(ctx, parent, notice.TaskID); err != nil {
-			persistsvc.ReportWriteFailure(ctx, err)
+			persistsvc.ReportWriteFailure(ctx, err, broker.CauseNotificationWrite)
 			if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
-				w.fail(err)
+				w.fail(broker.CauseNotificationWrite)
 			}
 			log.Printf("task completion handling %s: %v", notice.TaskID, err)
 		}
@@ -324,10 +324,10 @@ type ownedCompletionWake struct {
 	failed atomic.Bool
 }
 
-func (w *ownedCompletionWake) fail(error) {
+func (w *ownedCompletionWake) fail(cause broker.FailureCause) {
 	w.failed.Store(true)
 	_ = w.ticket.Advance(broker.PersistenceWork)
-	_ = w.ticket.PersistenceFailed()
+	_ = w.ticket.PersistenceFailed(cause)
 }
 func (s *Server) notifyOwnedTaskChange(ctx context.Context, owner broker.Owner, parent string) error {
 	if owner.Conversation != parent {
@@ -355,7 +355,7 @@ func (s *Server) notifyOwnedTaskChange(ctx context.Context, owner broker.Owner, 
 		return err
 	}
 	w := &ownedCompletionWake{owner: owner, ticket: ticket}
-	w.ctx = persistsvc.WithWriteFailure(context.WithValue(context.WithoutCancel(ctx), ownedCompletionKey{}, w), w.fail)
+	w.ctx = persistsvc.WithWriteFailureCause(context.WithValue(context.WithoutCancel(ctx), ownedCompletionKey{}, w), func(_ error, cause broker.FailureCause) { w.fail(cause) })
 	if s.ownedTaskWakes == nil {
 		s.ownedTaskWakes = make(map[broker.Owner][]*ownedCompletionWake)
 	}
@@ -386,7 +386,7 @@ func (s *Server) drainOwnedTaskWakes(owner broker.Owner) {
 		stop := context.AfterFunc(shutdown, cancel)
 		signal, signalErr := s.coexistence.admission.CutoverSignal(owner)
 		if signalErr != nil {
-			w.fail(signalErr)
+			w.fail(broker.CauseCutoverSignal)
 		} else {
 			select {
 			case <-signal:
@@ -406,7 +406,7 @@ func (s *Server) drainOwnedTaskWakes(owner broker.Owner) {
 		if _, err := s.resolvePreparedTaskOwner(ctx, owner.Conversation); err == nil {
 			s.tryTaskCompletionWake(ctx, owner.Conversation)
 		} else {
-			w.fail(err)
+			w.fail(broker.CauseOwnerResolution)
 		}
 		stop()
 		cancel()

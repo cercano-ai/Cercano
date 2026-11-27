@@ -23,7 +23,8 @@ type TicketDiagnostic struct {
 	InitialKind           WorkKind
 	CurrentKind           WorkKind
 	Unresolved            bool
-	FirstUnresolvedReason string // first reporting source callsite
+	FirstUnresolvedReason FailureCause // bounded originating branch category, not a durable outcome
+	FirstUnresolvedSource string       // first reporting source callsite
 }
 
 type ClosureDiagnostic struct {

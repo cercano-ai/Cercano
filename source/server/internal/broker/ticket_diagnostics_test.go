@@ -39,7 +39,7 @@ func TestTicketDiagnosticAttributionAndFences(t *testing.T) {
 	if d.ID == two.Diagnostic().ID || !strings.HasPrefix(d.ID, o.Host+"/") || d.ID != original.ID || d.OriginalOwner != o || d.OperationID != "operation-one" || d.InitialKind != CallbackWork || d.CurrentKind != PersistenceWork || d.Created.IsZero() {
 		t.Fatalf("identity: %+v", d)
 	}
-	if d.FirstUnresolvedReason == two.Diagnostic().FirstUnresolvedReason || !strings.HasPrefix(d.FirstUnresolvedReason, "broker/ticket_diagnostics_test.go:") {
+	if d.FirstUnresolvedSource == two.Diagnostic().FirstUnresolvedSource || !strings.HasPrefix(d.FirstUnresolvedSource, "broker/ticket_diagnostics_test.go:") {
 		t.Fatalf("causes: %+v %+v", d, two.Diagnostic())
 	}
 	if host.Diagnostic().OriginalOwner != (Owner{Host: o.Host}) {
@@ -57,7 +57,7 @@ func TestTicketDiagnosticAttributionAndFences(t *testing.T) {
 	mustOK(t, c.Relinquished())
 	replacement := Owner{o.Conversation, o.Host, "replacement"}
 	mustOK(t, a.RegisterOwner(replacement))
-	if one.Diagnostic().OriginalOwner != o || one.Diagnostic().ID != original.ID || one.Diagnostic().FirstUnresolvedReason != d.FirstUnresolvedReason {
+	if one.Diagnostic().OriginalOwner != o || one.Diagnostic().ID != original.ID || one.Diagnostic().FirstUnresolvedSource != d.FirstUnresolvedSource {
 		t.Fatal("original provenance changed")
 	}
 	if len(a.Snapshot(replacement).Tickets) != 0 {
@@ -117,5 +117,29 @@ func TestClosureDiagnosticLifecycle(t *testing.T) {
 	last = snap.RecentTransitions[len(snap.RecentTransitions)-1]
 	if last.Transition != "relinquished" || last.Closure.ID == reserved.ID {
 		t.Fatal("closure identity/lifecycle")
+	}
+}
+
+func TestSafeFirstCause(t *testing.T) {
+	a, o := fixtureAdmission(t)
+	for _, cause := range []FailureCause{CauseTerminalStorage, CauseTerminalRejected, CauseExecution, CauseWrite, FailureCause("secret SQL payload"), ""} {
+		w, err := a.AdmitWork(o, PersistenceWork)
+		mustOK(t, err)
+		mustOK(t, w.PersistenceFailed(cause))
+		first := w.Diagnostic()
+		mustOK(t, w.PersistenceFailed(CauseCleanup))
+		if d := w.Diagnostic(); d.FirstUnresolvedReason != SafeFailureCause(cause) || d.FirstUnresolvedSource != first.FirstUnresolvedSource {
+			t.Fatalf("unstable cause: %+v", d)
+		}
+		b, _ := json.Marshal(w.Diagnostic())
+		if strings.Contains(string(b), "secret SQL") {
+			t.Fatal("raw cause leaked")
+		}
+	}
+	w, err := a.AdmitWork(o, PersistenceWork)
+	mustOK(t, err)
+	mustOK(t, w.PersistenceFailed())
+	if w.Diagnostic().FirstUnresolvedReason != CauseUnknown {
+		t.Fatal("implicit unknown")
 	}
 }

@@ -39,6 +39,8 @@ import (
 	"cercano/source/server/internal/retention"
 	"cercano/source/server/pkg/config"
 	"cercano/source/server/pkg/proto"
+
+	"cercano/source/server/internal/broker"
 )
 
 // ConvAgent is the subset of *agent.Agent the persistence service needs.
@@ -409,7 +411,7 @@ func (x *svc) recordCompactionContextUsage(ctx context.Context, convID string, s
 		ComputedAt:         time.Now(),
 	}
 	if err := store.SaveContextUsage(ctx, usage); err != nil {
-		ReportWriteFailure(ctx, err)
+		ReportWriteFailure(ctx, err, broker.CauseUsageWrite)
 		fmt.Fprintf(os.Stderr, "[compaction] cache context usage failed %s: %v\n", convID, err)
 	}
 }
@@ -531,7 +533,7 @@ func (x *svc) PersistTurn(ctx context.Context, convID string, m llm.Message) {
 	}
 	blocksJSON, err := json.Marshal(m.Blocks)
 	if err != nil {
-		ReportWriteFailure(ctx, err)
+		ReportWriteFailure(ctx, err, broker.CauseTurnEncoding)
 		fmt.Fprintf(os.Stderr, "[tool-loop] marshal blocks failed: %v\n", err)
 		return
 	}
@@ -548,14 +550,14 @@ func (x *svc) PersistTurn(ctx context.Context, convID string, m llm.Message) {
 		Content:        text,
 		BlocksJSON:     string(blocksJSON),
 	}); err != nil {
-		ReportWriteFailure(ctx, err)
+		ReportWriteFailure(ctx, err, broker.CauseTurnWrite)
 		fmt.Fprintf(os.Stderr, "[tool-loop] Append(%s, %s) failed: %v\n", role, convID, err)
 		return
 	}
 	if m.Role == llm.RoleAssistant {
 		if owned, ok := x.convAgent.(ownedSchedulingAgent); ok {
 			if err := owned.SchedulePersistedAssistant(ctx, convID); err != nil {
-				ReportWriteFailure(ctx, err)
+				ReportWriteFailure(ctx, err, broker.CauseScheduling)
 			}
 		}
 	}
@@ -598,7 +600,7 @@ func (x *svc) assembleHistoryForTarget(ctx context.Context, convID string, targe
 		// LLM-free steps only.
 		if ownedEnabled {
 			if err := owned.ScheduleCompactionContext(ctx, convID); err != nil {
-				ReportWriteFailure(ctx, err)
+				ReportWriteFailure(ctx, err, broker.CauseScheduling)
 			}
 		} else {
 			x.convAgent.ScheduleCompaction(convID)
@@ -1349,7 +1351,7 @@ func (x *svc) RegenerateContext(req *proto.RegenerateContextRequest, stream prot
 	if err != nil {
 		// A failed pass can follow a durable partial write. Preserve the owner
 		// blocker even if the transport has already disconnected.
-		ReportWriteFailure(stream.Context(), err)
+		ReportWriteFailure(stream.Context(), err, broker.CauseExecution)
 		return stream.Send(&proto.RegenerateContextProgress{Done: true, Ok: false, Error: err.Error(), PreTokens: int32(pre)})
 	}
 	verb := "rebuilt"

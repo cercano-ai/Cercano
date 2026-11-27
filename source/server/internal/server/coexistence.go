@@ -102,7 +102,7 @@ func NewCoexistenceServer(ctx context.Context, o CoexistenceOptions) (*Server, e
 	s := &Server{coexistence: &coexistenceLifecycle{options: o, store: store, retired: make(chan struct{}), admission: broker.NewAdmission(o.Host), owners: make(map[string]*conversation.Ownership), ready: make(map[broker.Owner]bool), incoming: make(map[broker.IncomingHandover]*IncomingAcceptance)}}
 	s.coexistence.admission.SetDiagnosticObserver(func(e broker.DiagnosticEvent) {
 		if s.failureLog != nil {
-			s.failureLog.Log("lifecycle.ticket_uncertainty", failurelog.Event{"diagnostic": e})
+			s.failureLog.LogDiagnostic("lifecycle.ticket_uncertainty", failurelog.Event{"diagnostic": e})
 		}
 	})
 	return s, nil
@@ -174,7 +174,7 @@ func (l *coexistenceLifecycle) acquireUsing(ctx context.Context, id string, acce
 	}
 	if e != nil {
 		if o != nil {
-			_ = t.PersistenceFailed()
+			_ = t.PersistenceFailed(broker.CauseOwnershipCommit)
 		} else {
 			_ = t.Complete()
 		}
@@ -192,12 +192,12 @@ func (l *coexistenceLifecycle) acquireUsing(ctx context.Context, id string, acce
 	// unresolved and must not be reported as a completed acquisition.
 	if initialize != nil {
 		if e = initialize(ctx, o); e != nil {
-			_ = t.PersistenceFailed()
+			_ = t.PersistenceFailed(broker.CauseConversationCreation)
 			return broker.Owner{}, fmt.Errorf("acquired but conversation creation unresolved: %w", e)
 		}
 	} else if accepted == nil && l.options.Contract == conversation.DevelopmentCoexistenceDeclaration() {
 		if e = l.store.EnsureConversation(ctx, id, "", ""); e != nil {
-			_ = t.PersistenceFailed()
+			_ = t.PersistenceFailed(broker.CauseConversationCreation)
 			return broker.Owner{}, fmt.Errorf("acquired but conversation creation unresolved: %w", e)
 		}
 	}
@@ -209,7 +209,7 @@ func (l *coexistenceLifecycle) acquireUsing(ctx context.Context, id string, acce
 		e = l.options.Reload(ctx, l.store, o)
 	}
 	if e != nil {
-		_ = t.PersistenceFailed()
+		_ = t.PersistenceFailed(broker.CauseReload)
 		return broker.Owner{}, fmt.Errorf("acquired but reload unresolved: %w", e)
 	}
 	l.acquisitionStage[identity] = "register_owner"
@@ -219,7 +219,7 @@ func (l *coexistenceLifecycle) acquireUsing(ctx context.Context, id string, acce
 		e = l.admission.AcquiredIncoming(accepted.h, identity)
 	}
 	if e != nil {
-		_ = t.PersistenceFailed()
+		_ = t.PersistenceFailed(broker.CauseOwnerRegistration)
 		return broker.Owner{}, e
 	}
 	if schedule != nil {
@@ -228,7 +228,7 @@ func (l *coexistenceLifecycle) acquireUsing(ctx context.Context, id string, acce
 		e = schedule(ctx)
 		l.mu.Lock()
 		if e != nil {
-			_ = t.PersistenceFailed()
+			_ = t.PersistenceFailed(broker.CauseScheduling)
 			return broker.Owner{}, fmt.Errorf("acquired but pending scheduling unresolved: %w", e)
 		}
 	}
@@ -474,11 +474,11 @@ func (l *coexistenceLifecycle) commitRelinquishLocked(ctx context.Context, o bro
 	// Conservatively leave closure and ticket unresolved on ANY persistence/unlock
 	// error. No automatic reopen, unlock, timeout reassignment or recovery.
 	if e != nil {
-		_ = t.PersistenceFailed()
+		_ = t.PersistenceFailed(broker.CauseRelinquish)
 		return e
 	}
 	if e = c.Relinquished(); e != nil {
-		_ = t.PersistenceFailed()
+		_ = t.PersistenceFailed(broker.CauseClosure)
 		return e
 	}
 	delete(l.owners, o.Conversation)
@@ -488,7 +488,7 @@ func (l *coexistenceLifecycle) commitRelinquishLocked(ctx context.Context, o bro
 	} // Controls retain the exact result for explicit lost-response retries.
 	if l.options.Cleanup != nil {
 		if e = l.options.Cleanup(ctx, o); e != nil {
-			_ = t.PersistenceFailed()
+			_ = t.PersistenceFailed(broker.CauseCleanup)
 			return e
 		}
 	}

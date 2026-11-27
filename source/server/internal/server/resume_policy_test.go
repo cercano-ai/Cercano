@@ -150,6 +150,7 @@ func TestResumeFallbackPolicy(t *testing.T) {
 			} else if err == nil || got != nil || discoveries != 0 {
 				t.Errorf("refusal replaced: ready=%t confirmation=%t code=%s discoveries=%d", got.GetReady(), got.GetConfirmationRequired(), status.Code(err), discoveries)
 			}
+			awaitDiagnosticDelivery(t, w)
 			data, logErr := os.ReadFile(logPath)
 			if logErr != nil {
 				t.Fatal(logErr)

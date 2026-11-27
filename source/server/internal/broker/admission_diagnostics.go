@@ -20,8 +20,8 @@ type AdmissionSnapshot struct {
 	TicketsOmitted       int
 	HostTicketsOmitted   int
 	Closure              *ClosureDiagnostic
-	RecentTransitions    []DiagnosticEvent
-	TransitionsEvicted   uint64
+	RecentTransitions    []DiagnosticEvent // owner + host-only subset of the global ring
+	TransitionsEvicted   uint64            // global host ring evictions, NOT an owner-filtered loss count
 }
 
 // Snapshot only reads accounting under its leaf lock. A mismatched owner never

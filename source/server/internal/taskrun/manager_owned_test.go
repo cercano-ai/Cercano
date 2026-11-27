@@ -1,10 +1,13 @@
 package taskrun
 
 import (
+	"cercano/source/server/internal/failurelog"
 	"context"
 	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/conversation"
@@ -62,6 +65,17 @@ func TestOwnedLifecycleAdmission(t *testing.T) {
 			admission := broker.NewAdmission("A")
 			identity := broker.Owner{Conversation: "parent", Host: "A", Epoch: owner.Epoch()}
 			must(admission.RegisterOwner(identity))
+			sink := &managerDiagnosticSink{entered: make(chan struct{}), release: make(chan struct{})}
+			writer := failurelog.NewSinkWriter(sink)
+			defer close(sink.release)
+			defer writer.Close()
+			writer.LogDiagnostic("barrier", nil)
+			select {
+			case <-sink.entered:
+			case <-time.After(3 * time.Second):
+				t.Fatal("sink not entered")
+			}
+			admission.SetDiagnosticObserver(func(e broker.DiagnosticEvent) { writer.LogDiagnostic("ticket", failurelog.Event{"ticket": e}) })
 			insert, execute, finish, notify := newLifecycleGate(), newLifecycleGate(), newLifecycleGate(), newLifecycleGate()
 			wrapped := &ownedBarrierStore{TaskStore: store.(conversation.TaskStore), insert: insert, finish: finish, reject: outcome == "rejected", fail: outcome == "failed"}
 			m, err := NewPreparedOwned(wrapped, func(context.Context, dispatch.Spec) (dispatch.Result, error) {
@@ -116,7 +130,13 @@ func TestOwnedLifecycleAdmission(t *testing.T) {
 				<-notify.entered
 				busy()
 				close(notify.release)
-				m.wg.Wait()
+				finished := make(chan struct{})
+				go func() { m.wg.Wait(); m.mu.Lock(); m.mu.Unlock(); close(finished) }()
+				select {
+				case <-finished:
+				case <-time.After(3 * time.Second):
+					t.Fatal("manager blocked by diagnostic sink")
+				}
 				_, err := admission.CloseOwner(identity, nil)
 				must(err)
 				got, err := store.(conversation.TaskStore).GetTask(ctx, "parent", task.ID)
@@ -125,8 +145,22 @@ func TestOwnedLifecycleAdmission(t *testing.T) {
 					t.Fatalf("status: %s", got.Status)
 				}
 			} else {
-				m.wg.Wait()
+				finished := make(chan struct{})
+				go func() { m.wg.Wait(); m.mu.Lock(); m.mu.Unlock(); close(finished) }()
+				select {
+				case <-finished:
+				case <-time.After(3 * time.Second):
+					t.Fatal("manager blocked by diagnostic sink")
+				}
 				busy()
+				want := broker.CauseTerminalStorage
+				if outcome == "rejected" {
+					want = broker.CauseTerminalRejected
+				}
+				snap := admission.Snapshot(identity)
+				if len(snap.Tickets) != 1 || snap.Tickets[0].FirstUnresolvedReason != want {
+					t.Fatalf("cause: %+v", snap.Tickets)
+				}
 				select {
 				case <-notify.entered:
 					t.Fatal("notified unresolved outcome")
@@ -145,3 +179,15 @@ func TestOwnedLifecycleAdmission(t *testing.T) {
 		})
 	}
 }
+
+type managerDiagnosticSink struct {
+	entered, release chan struct{}
+	once             sync.Once
+}
+
+func (s *managerDiagnosticSink) Write(b []byte) (int, error) {
+	s.once.Do(func() { close(s.entered) })
+	<-s.release
+	return len(b), nil
+}
+func (s *managerDiagnosticSink) Close() error { return nil }
