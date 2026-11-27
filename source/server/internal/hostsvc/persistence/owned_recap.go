@@ -24,7 +24,7 @@ func ScheduleOwnedRecap(ctx context.Context, g *recap.Generator, owner broker.Ow
 		ctx = WithWriteFailureCause(ctx, func(err error, cause broker.FailureCause) {
 			ReportWriteFailure(parent, err, cause)
 			_ = ticket.Advance(broker.PersistenceWork)
-			_ = ticket.PersistenceFailed()
+			_ = ticket.PersistenceFailed(cause)
 		})
 		observed := ctx
 		ctx = recap.WithPersistenceOutcome(ctx, func() error { return WriteFailure(observed) })

@@ -153,6 +153,13 @@ func TestOwnedRecapPersistenceBridge(t *testing.T) {
 				if work.Err == nil {
 					t.Fatal("failure hidden")
 				}
+				wantCause := broker.CauseExecution
+				if mode == "panic" {
+					wantCause = broker.CausePanic
+				}
+				if d := work.Ticket.Diagnostic(); d.FirstUnresolvedReason != wantCause {
+					t.Fatalf("failure category: %+v, want %s", d, wantCause)
+				}
 				if _, err := a.CloseOwner(owner, nil); !errors.Is(err, broker.ErrAdmissionBusy) {
 					t.Fatalf("failure blocker: %v", err)
 				}

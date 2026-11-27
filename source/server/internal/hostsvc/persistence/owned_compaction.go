@@ -25,7 +25,7 @@ func ScheduleOwnedCompaction(ctx context.Context, g *compactiongen.Generator, ow
 		ctx = WithWriteFailureCause(ctx, func(err error, cause broker.FailureCause) {
 			ReportWriteFailure(parent, err, cause)
 			_ = ticket.Advance(broker.PersistenceWork)
-			_ = ticket.PersistenceFailed()
+			_ = ticket.PersistenceFailed(cause)
 		})
 		observed := ctx
 		ctx = compactiongen.WithPersistenceOutcome(ctx, func() error { return WriteFailure(observed) })
