@@ -1,115 +1,135 @@
 # Shared desktop broker and computer-use integration
 
-Implement the approved spec using feat/client-workspace-execution as the integration foundation. macOS and Windows are required; Linux support and the full Avalonia application are excluded. All tasks below are pending. Prior Cua trials and historical execution tests are evidence for feasibility, not completion of these gates.
+Revised at the user's direction: develop independent computer-use components from main without waiting for feat/client-workspace-execution. Phases 1–7 deliver a separately verifiable local component milestone. Phases 8–9 integrate conversation-driven execution using the existing execution-location foundation and complete end-to-end acceptance. All tasks remain pending; historical trials are feasibility evidence, not completion of these gates.
 
-Planning documents currently reside in the main checkout. Before code changes, verify the actual feature base and carry the approved documents into an implementation worktree based on that branch. Do not replace the feature base with main, rewrite its work, remove its untracked evidence, or land either effort without explicit authorization. Failed Git inspection is an unresolved tooling/environment issue, not proof of repository damage.
+macOS and Windows are required; Linux production support and the full Avalonia application are excluded. Do not introduce a temporary model-driven host-local tool path, parallel remote router, or client-to-host forwarding bypass. Local direct consumers are explicitly local, separately authorized clients—not simulated host authority.
 
-Substantial implementation uses a linked worktree. Checkpoint solved units without pushing. Match tests to changed interfaces; record exact commands, environment, results, and limitations. Escalate genuine new architecture/security decisions before coding them. Approval of this plan does not authorize OS permission changes, installation into the user's live environment, or uncontrolled desktop interaction.
+Independent development uses a linked worktree based on verified main. Routing integration later uses a worktree based on the verified execution-location foundation, incorporating the independent component through reviewed integration. Preserve existing work and evidence. No pushing, landing, rewriting the foundation, live-environment installation, OS permission changes, or uncontrolled desktop interaction is authorized by this plan. Checkpoint solved units; record exact test commands, results and limitations. Escalate genuine architecture/security choices before implementing them.
 
-## Phase 1 — Verify foundation and close implementation boundaries
+## Phase 1 — Independent foundation and interface boundaries
 
-Objective: establish a trustworthy base and precise dependency map before implementation. Files: this effort; efforts/client-side-tool-execution/spec.md and plan.md on the feature branch; source/server/go.mod; source/clients/cli/go.mod; source/proto/generate.sh; source/server/Makefile; release/homebrew, release/chocolatey, release/linux and their referenced release workflows. Tests: bounded existing server/CLI baselines after verifying module-specific commands; no live desktop actions.
+Objective: establish the independent component's implementation boundaries without making unfinished execution-location work a prerequisite. Files: this effort; source/server/go.mod; source/clients/cli/go.mod; source/proto/generate.sh; source/server/Makefile; release/homebrew, release/chocolatey and their referenced workflows. Read efforts/client-side-tool-execution/spec.md and plan.md for interface alignment only. Tests: bounded relevant module baselines; no live desktop actions.
 
-- [ ] Verify feature-branch HEAD, worktree status, applicable instructions, and existing execution progress through delegated Git inspection
-  - [ ] Resolve the inspection failure without destructive repository repair
-  - [ ] Preserve existing changes and .windows-review-evidence artifacts
-  - [ ] Establish a linked implementation worktree based on the verified feature head and carry the approved planning documents into it without unrelated changes
-- [ ] Map existing execution-location tasks to broker prerequisites and identify ownership of overlapping work
-- [ ] Inspect the actual shared-package dependency manifests and install/update/uninstall machinery; reuse the existing model rather than infer conventions from directory names
-- [ ] Establish independent component/module placement, Go/C# generation locations, and the minimal .NET consumer build layout
-- [ ] Specify local authenticated transport, desktop-session discovery, credential storage, and endpoint protection for macOS and Windows
-- [ ] Specify bounded operation retention, acknowledgement, broker crash recovery, client-loss behavior, control-lease expiry, and idle shutdown
-- [ ] Present material unresolved choices for approval and record the resulting file/test map before implementing those boundaries
-- [ ] Record targeted baseline commands and results; distinguish pre-existing failures from new work
+- [ ] Verify main HEAD, working-tree state and applicable instructions through delegated inspection; establish an independent implementation worktree carrying approved planning documents
+- [ ] Inventory the intended execution-location interfaces read-only and record the future adapter boundary, distinguishing planned from implemented behavior
+- [ ] Separate broker-local client/session identities and operation records from future authenticated executor/conversation bindings
+- [ ] Identify integration-specific prerequisites without requiring unrelated workspace routing tasks to finish
+- [ ] Inspect shared-package dependency manifests and install/update/uninstall machinery; reuse existing conventions
+- [ ] Establish independent module placement, proto generation, Go/C# bindings and minimal .NET consumer layout
+- [ ] Specify local authenticated transport, desktop-session discovery, credential storage and endpoint protection on macOS and Windows
+- [ ] Specify bounded retention, acknowledgement, crash recovery, client-loss handling, control-lease expiry and idle shutdown
+- [ ] Present unresolved material choices for approval and record concrete implementation/test paths
+- [ ] Record targeted baseline commands and distinguish pre-existing failures from new work
 
-## Phase 2 — Establish execution-location prerequisites
+## Phase 2 — Independent contract and development compatibility
 
-Objective: complete or verify the necessary portions of the existing approved execution plan, not build a competing router. Files: existing execution effort; source/proto/agent.proto; source/server/internal/conversation; source/server/internal/hostsvc; source/server/internal/worker; source/server/pkg/agentclient; source/clients/cli and the shared execution packages identified in Phase 1. Tests: existing execution-plan security, binding, routing, disconnect and regression cases in targeted packages, plus cross-interface integration tests.
+Objective: establish a client-neutral broker API and explicit future executor adapter seam. Files: independent module/proto locations selected in Phase 1; shared generation entry points; Go/C# bindings and contract tests. Tests: reproducible generation, both consumer builds, serialization, negotiation, and rejection of incompatible or unauthorized requests.
 
-- [ ] Complete the existing routing/dependency inventory gate before assuming client execution is usable
-- [ ] Complete or verify approved executor authentication, pairing/revocation, local consent, and independent security review
-- [ ] Complete or verify explicit bindings, capability registration, executor/process identity, and stale-ownership rejection
-- [ ] Complete or verify execution identity, duplicate suppression, retained outcomes, acknowledgements, and cancellation/disconnect reconciliation
-- [ ] Verify delegated and nested work inherits execution location and unsupported entry points reject explicitly
-- [ ] Verify distinct host/client environments, denied consent, unavailable executors, and no host fallback
-- [ ] Document which existing prerequisite tasks were completed here versus independently completed on the foundation branch
-
-## Phase 3 — Independent contract and development compatibility
-
-Objective: establish a client-neutral broker API without manual protocol version churn. Files: independent broker module and proto locations selected in Phase 1; source/proto/generate.sh or its shared generation entry point; source/server/Makefile where applicable; Go/C# bindings and contract tests. Tests: reproducible generation, Go and C# compilation, schema/serialization cases, handshake mismatch and capability negotiation.
-
-- [ ] Define typed readiness, permissions, desktop/session identity, observations, captures, actions, and outcome messages
-- [ ] Define authenticated attachment, conversation attribution, leases, cancellation requests, retained status and reconciliation APIs
-- [ ] Separate request acceptance, input delivery, verified effect, refusal, and unknown/interrupted outcomes
+- [ ] Define typed readiness, permissions, desktop/session identity, observations, captures, actions and outcomes
+- [ ] Define authenticated local attachment, attributable operations, leases, cancellation, retained status and reconciliation
+- [ ] Define the later executor/conversation binding interface without treating caller-provided identity labels as authority
+- [ ] Keep local direct consumers separate from conversation-driven invocation; reject unsupported invocation paths
+- [ ] Separate request acceptance, input delivery, verified effect, refusal and unknown/interrupted outcomes
 - [ ] Generate Go and C# bindings reproducibly and compile both consumers
-- [ ] Implement unstable development mode, deterministic contract fingerprint, build identity, and capability handshake
-- [ ] Reject incompatible attachments without terminating or replacing another client's active broker
-- [ ] Document semantic compatibility limitations of fingerprints and the stable-version-1 transition required before independent client releases
+- [ ] Implement unstable development mode, deterministic contract fingerprint, build identity and capability handshake
+- [ ] Reject incompatible attachments without killing or replacing another client's active broker
+- [ ] Document fingerprint limitations and the stable-version-1 gate before independent client releases
 
-## Phase 4 — Broker lifecycle, authorization, and coordination
+## Phase 3 — Broker lifecycle, local authorization and coordination
 
-Objective: implement one independently owned broker per user/interactive desktop session. Files: new component core, local transports, session discovery, authorization, lifecycle and operation-record packages selected in Phase 1. Tests: unit and process-level integration tests using a fake backend, with no real desktop input.
+Objective: implement one independently owned broker per user/interactive desktop session, testable without any remote executor. Files: component core, local transport, authorization, discovery, lifecycle and operation-record packages selected in Phase 1. Tests: unit/process integration with a fake desktop backend; no real desktop input. Mock executor bindings do not establish remote security.
 
-- [ ] Implement private endpoint creation, authenticated attachments, session identity, discovery and single-launch coordination
-- [ ] Implement attachment lifecycle independent of the first launching client and bounded idle shutdown
-- [ ] Enforce executor/conversation/session ownership and separate desktop grants from workspace and operation approvals
-- [ ] Implement bounded control leases covering action sequences and explicit contention responses
-- [ ] Isolate observations, screenshots and results across clients/conversations
-- [ ] Implement operation records, acknowledgement/reconciliation, bounded retention and duplicate suppression
-- [ ] Implement honest cancellation, lease expiry, detach/disconnect, broker restart and unknown-outcome handling
-- [ ] Test simultaneous startup, first-launcher exit, multiple clients, denied/stale attachments, cross-conversation substitution, lost acknowledgements and restart uncertainty
-- [ ] Conduct adversarial security review before enabling a real backend
+- [ ] Implement protected endpoints, authenticated attachments, session identity and single-launch coordination
+- [ ] Implement lifecycle independent of the launching client and bounded idle shutdown
+- [ ] Enforce local client/session ownership and explicit desktop grants distinct from workspace consent and operation approvals
+- [ ] Implement binding-validation hooks for later trusted executor/conversation authorization, rejecting unauthenticated claims
+- [ ] Implement bounded control leases across action sequences and explicit contention responses
+- [ ] Isolate observations, screenshots and results across authorized local clients and operation scopes
+- [ ] Implement broker-local operation records, acknowledgements, bounded retention and duplicate suppression
+- [ ] Implement honest cancellation, lease expiry, detach, restart and unknown-outcome handling
+- [ ] Test simultaneous startup, first-launcher exit, unauthorized/stale attachments, substitution, lost acknowledgements and crash uncertainty
+- [ ] Conduct adversarial local security review before enabling a real backend
 
-## Phase 5 — Private Cua backend and platform feasibility
+## Phase 4 — Private Cua backend and platform feasibility
 
-Objective: implement replaceable backend semantics and prove signed/platform feasibility early, before completing UI integration. Files: broker backend interface, Cua adapter, supervisor and platform modules; package/signing manifests identified in Phase 1. Tests: adapter fixtures and fake subprocess tests first; bounded disposable desktop acceptance on authorized macOS/Windows environments afterward.
+Objective: implement replaceable desktop behavior and prove required platform/signing feasibility early. Files: backend interface, Cua adapter, supervisor, platform modules and packaging/signing definitions identified in Phase 1. Tests: fixtures and fake subprocesses first; bounded disposable trials only in authorized macOS/Windows environments.
 
-- [ ] Define backend interfaces and normalized error/outcome mappings without exposing Cua-specific client APIs
-- [ ] Select and verify a pinned Cua artifact for each required platform, licenses/notices, signing provenance and optional-component exclusions
-- [ ] Implement private helper supervision, session lifecycle, endpoint isolation, version checks and failure reporting
-- [ ] Disable and verify independent telemetry/update behavior
+- [ ] Define backend interfaces and normalized outcomes without exposing Cua syntax or result formats to clients
+- [ ] Verify pinned platform artifacts, source correspondence/provenance, licenses/notices and optional-component exclusions
+- [ ] Implement private helper supervision, endpoint isolation, session lifecycle, version checks and failure reporting
+- [ ] Disable and verify independent telemetry and update behavior
 - [ ] Implement reviewed observation, accessibility, pixel, keyboard and explicit foreground operations
-- [ ] Preserve capture identity, coordinate frame, dimensions, scale and delivery-route evidence; reject stale/invalid targeting
-- [ ] Implement platform readiness and permission checks; explicitly reject unsupported Linux environments
-- [ ] Prove macOS signed launch-path permission attribution and Windows user/session/privilege boundaries in approved test environments
-- [ ] Verify helper crash and refused/unverifiable outcomes without claiming a stopped or successful action
-- [ ] Stop and revisit the approved premise if shipped packaging or required platform behavior is not viable
+- [ ] Preserve capture identity, coordinate frame, dimensions, scale and delivery-route evidence; reject stale/invalid targets
+- [ ] Implement permission/readiness checks and explicit unsupported Linux behavior
+- [ ] Prove signed macOS launch-path permission attribution and Windows user/session/privilege boundaries in approved environments
+- [ ] Test helper crashes and refused/unverifiable outcomes without claiming input stopped or succeeded
+- [ ] Return material platform or packaging feasibility failures for review rather than invent a bypass
 
-## Phase 6 — Execution routing and CLI/.NET integration
+## Phase 5 — Direct local CLI and .NET consumers
 
-Objective: make both client technologies consume the shared broker through the existing execution-location model. Files: source/proto/agent.proto where extension is needed; execution adapters and shared packages from Phase 2; source/clients/cli; generated C# consumer and minimal .NET harness from Phase 1; existing MCP/image and vision adapters where required. Tests: fake-broker client integration, two-client process tests, selected-executor screenshot round trip and permission UI tests.
+Objective: make both client technologies use the shared component independently of host conversation routing. Files: source/clients/cli local integration, generated Go/C# clients, minimal .NET harness, broker integration fixtures and local UI tests. Tests: fake-broker integration, actual local two-client process tests and permission/status presentation; authorized desktop actions only on disposable surfaces.
 
-- [ ] Register broker capabilities with the selected executor; preserve authenticated bindings through host orchestration and delegated work
-- [ ] Implement CLI dependency discovery, attachment, permission/readiness presentation, active-control indication and stop requests
-- [ ] Implement the minimal C# consumer against the same generated contract without duplicating broker policy or Cua logic
-- [ ] Verify CLI and .NET simultaneous use, lease contention, isolated approvals/results and first-client exit
-- [ ] Carry screenshot bytes and capture metadata through executor transport with payload limits, sensitive-log protections and explicit vision destination
-- [ ] Test remote-host/client targeting, unavailable executor, denied/revoked permissions, interruption and reconnect without duplicate side effects
-- [ ] Verify that direct/external tool entry points either enforce the same ownership contract or reject unsupported use
+- [ ] Implement CLI broker dependency discovery, authenticated attachment, readiness and permission onboarding
+- [ ] Expose visible active-control status and stop requests for direct local use
+- [ ] Provide a bounded explicit-local consumer/test surface; do not register a temporary model-driven host-local fallback
+- [ ] Implement the minimal .NET consumer against the same generated contract without duplicating policy or Cua logic
+- [ ] Verify CLI/.NET coexistence, contention, isolated grants/results and first-client exit
+- [ ] Verify local screenshot bytes and capture metadata with payload bounds and sensitive-log protections
+- [ ] Test denied/revoked local grants, client loss, cancellation, retained outcomes and duplicate suppression
+- [ ] Document that local transport success is not remote executor, conversation or vision-routing acceptance
 
-## Phase 7 — Shared package delivery and upgrade safety
+## Phase 6 — Shared package delivery and upgrade safety
 
-Objective: make the broker a real independently versioned dependency of both client distributions. Files: existing macOS/Windows package manifests and release workflows, independent broker release definitions, client dependency metadata, signing and onboarding documentation. Tests: clean install, repair, upgrade, mixed-client compatibility and uninstall on approved macOS/Windows test machines.
+Objective: deliver an independent shared package without any execution-location branch dependency. Files: macOS/Windows manifests and release workflows, component release definitions, consumer dependency metadata, signing/onboarding documentation. Tests: approved clean-machine install, repair, upgrade, compatibility and uninstall on both required platforms.
 
-- [ ] Build the independent broker package with pinned helper and notices using existing dependency conventions
-- [ ] Declare CLI and desktop-client integration dependency metadata without requiring the full Avalonia app
-- [ ] Implement compatible discovery and explicit development-build override without disturbing active sessions
-- [ ] Verify upgrades do not replace an active incompatible broker or silently replay work
-- [ ] Verify removing either client retains a shared dependency still required by the other
-- [ ] Verify permission attribution, onboarding, revocation and upgrade behavior under the exact shipped launch paths
-- [ ] Document stable protocol release gate separately from component package versioning
+- [ ] Build the shared package with pinned helper and notices using existing dependency conventions
+- [ ] Declare CLI and desktop integration dependency metadata without building the full Avalonia app
+- [ ] Implement compatible discovery and explicit development overrides without disturbing active sessions
+- [ ] Verify upgrades do not replace an incompatible active broker or replay work
+- [ ] Verify removing one consumer retains dependencies needed by another
+- [ ] Verify permission attribution, onboarding, revocation and upgrades under shipped launch paths
+- [ ] Document stable protocol compatibility separately from component package versions
 
-## Phase 8 — Required-platform acceptance and handoff
+## Phase 7 — Independent-component acceptance milestone
 
-Objective: establish end-to-end evidence for macOS and Windows, and identify any remaining release blockers honestly. Files: component/client integration tests, platform acceptance scripts and fixtures, this effort's verification notes, CLI/agent and installation documentation. Tests: targeted unit/integration suites plus authorized real-platform acceptance; no unrelated full suite unless shared-interface impact warrants it.
+Objective: prove and report the useful local component milestone even if execution-location work is unavailable. Files: component/local-client tests, platform fixtures, this effort's verification notes and local integration documentation. Tests: targeted builds/unit/process tests, authorized macOS/Windows desktop trials and shipped-package lifecycle checks. No remote acceptance claims.
 
-- [ ] Run reproducible contract generation and Go/C# build gates
-- [ ] Run broker, execution-routing, adapter and client integration tests, including authentication and fault injection
-- [ ] On both required platforms, verify accessibility actions, genuine pixel delivery, keyboard/dialog workflow and independent resulting-state/artifact readback on disposable surfaces
-- [ ] Verify foreground-control indication, stop semantics, permission denial/revocation, target validation and documented human-focus limitations
-- [ ] Verify screenshot/vision transport end to end and no fallback to the wrong machine
-- [ ] Verify shared-package install/upgrade/uninstall and CLI/.NET coexistence using shipped artifacts
-- [ ] Run independent security and implementation review; resolve findings or report blockers rather than treating unknowns as passes
-- [ ] Document Linux follow-up and explicit unsupported behavior, API lifecycle, integration guidance, privacy boundaries and troubleshooting
-- [ ] Record final branch/SHA, commands and platform evidence, unresolved limitations and retained artifacts
-- [ ] Request completion review without pushing or landing the foundation/feature branches unless separately authorized
+- [ ] Run reproducible generation and Go/C# build gates
+- [ ] Run broker/backend/local-client tests including authentication, isolation, faults and recovery
+- [ ] On both required platforms, verify accessibility actions, genuine pixel input, keyboard/dialog workflow and independent application-state/artifact readback
+- [ ] Verify foreground indication, stop semantics, permission denial/revocation, target validation and documented human-focus limitations
+- [ ] Verify local screenshot transport, CLI/.NET coexistence and shared-package install/upgrade/uninstall
+- [ ] Verify Linux execution fails explicitly without machine fallback
+- [ ] Conduct independent component security and implementation review and resolve findings
+- [ ] Record exact commands, platform evidence, branch/SHA, retained artifacts and limitations
+- [ ] Mark the local milestone separately from full-effort completion; list deferred conversation-routing gates explicitly
+
+## Phase 8 — Execution-location prerequisites and integration
+
+Objective: connect conversation-driven computer use through the existing execution-location model only after, or in parallel with, independent component delivery. This phase depends on the necessary execution-location interfaces; Phases 1–7 do not. Files: existing execution effort; source/proto/agent.proto where required; source/server/internal/conversation, internal/hostsvc, internal/worker and pkg/agentclient; executor adapters, source/clients/cli and screenshot/vision adapters. Tests: targeted executor security/routing tests and cross-interface integration using distinct host/client environments.
+
+- [ ] Verify current execution-location branch HEAD, worktree state and implemented interfaces; preserve unrelated work and evidence
+- [ ] Establish a routing integration worktree based on that verified foundation and incorporate the independent component through reviewed integration
+- [ ] Map only required execution-location tasks to this integration; record unrelated workspace tasks separately rather than blocking local delivery
+- [ ] Complete or verify required executor authentication, pairing/revocation, local consent and security review using the existing contract
+- [ ] Complete or verify explicit bindings, capability registration, executor/process identity and stale-ownership rejection
+- [ ] Map remote execution IDs and acknowledgements to broker-local operation records; verify reconciliation and no replay across both boundaries
+- [ ] Register broker capabilities on the selected executor and validate trusted conversation/executor/session bindings end to end
+- [ ] Preserve execution location and approval ownership through delegated/nested work; reject unsupported entry points
+- [ ] Carry screenshots/capture metadata through executor transport with payload limits, protected logs and explicit vision destination
+- [ ] Verify unavailable executors, denied/revoked permissions, disconnect, cancellation and reconnect without host fallback or duplicate input
+- [ ] Document prerequisites actually completed versus independently delivered by the execution-location effort; do not assume planned code works
+
+## Phase 9 — Integrated acceptance and full-effort handoff
+
+Objective: establish full conversation-driven acceptance, distinct from the earlier local milestone. Files: cross-component integration tests, platform acceptance fixtures, verification notes and CLI/agent/installation documentation. Tests: authenticated routing and fault injection, both required platforms, selected-machine screenshot/vision round trips and delegation; broader suites only where shared-interface impact warrants them.
+
+- [ ] Verify explicit host-versus-client targeting with different machines or isolated controlled endpoints and prove no silent fallback
+- [ ] Verify real authentication, stale ownership rejection, cross-conversation isolation, delegated propagation and direct/external entry-point enforcement
+- [ ] Verify cancellation/disconnection and lost-response reconciliation across host, executor and broker without duplicate side effects
+- [ ] Verify screenshot and configured vision-processing destination end to end through the selected executor
+- [ ] Repeat affected macOS/Windows desktop and packaging gates through the integrated path; do not substitute mocked or historical local tests
+- [ ] Conduct independent integrated security and implementation review; resolve findings or report concrete blockers
+- [ ] Document supported boundaries, Linux follow-up, compatibility lifecycle, privacy and troubleshooting
+- [ ] Record final branch/SHA, exact verification commands, platform evidence, limitations and retained artifacts
+- [ ] Request full-effort completion review only when both milestones pass; no push or landing of either effort without separate authorization

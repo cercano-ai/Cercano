@@ -1,6 +1,6 @@
 # Shared desktop broker and computer-use integration
 
-Status: approved by the user in conversation on 2026-11-22. Implementation remains subject to approval of the execution plan.
+Status: original scope approved by the user on 2026-11-22; subsequently amended at the user's direction to develop independent computer-use components without waiting for the execution-location branch. The revised execution plan remains subject to approval.
 
 ## Problem and motivation
 
@@ -10,9 +10,15 @@ Computer control must occur on the explicitly selected client or host, which may
 
 ## Foundation and scope
 
-Implementation must build on feat/client-workspace-execution, not independently on main and not through a parallel remote-routing mechanism. Its existing effort is efforts/client-side-tool-execution. The branch's current HEAD and worktree state must be verified before implementation: earlier Git-tool inspection failed, so the historical SHA is not a verified current base.
+Develop the independent broker, gRPC contract, Cua backend, shared packaging, direct local Go/.NET consumers, and local CLI discovery/readiness integration from main in a dedicated implementation worktree. Their implementation and local macOS/Windows acceptance must not wait for feat/client-workspace-execution. An early read-only review of its intended interfaces informs adapter boundaries; neither completion of that branch nor importing its unfinished implementation is a prerequisite for independent work.
 
-The execution-location effort retains ownership of host orchestration, authenticated executor routing, conversation binding, workspace consent, operation approval, identity, duplicate suppression, and reconnect reconciliation. Its unfinished security and execution prerequisites are dependencies, not assumed functionality. The implementation plan must identify which prerequisites block computer use and extend the existing contract rather than duplicate them.
+Conversation-driven selected-machine integration must build on the existing execution-location work, whose effort is efforts/client-side-tool-execution, rather than introduce a parallel remote-routing mechanism. Verify the actual branch HEAD, worktree state, and implemented contracts when that integration begins. Use an integration worktree based on the verified execution-location foundation and bring in the independently developed component through reviewed integration; do not rewrite or silently land the foundation work.
+
+The execution-location effort retains ownership of host orchestration, authenticated executor routing, conversation binding, workspace consent, operation approval, identity, remote duplicate suppression, and reconnect reconciliation. Its necessary security and execution prerequisites gate conversation-routing integration and final end-to-end acceptance, not local component development. Identify the specific required interfaces and extend that contract without requiring unrelated workspace tasks to finish. Broker-local operation records and reconciliation remain this component's responsibility; later integration must map identities and outcomes across both boundaries.
+
+Direct local consumers authenticate to the local broker and operate under explicit local desktop grants. Their client/session and test-operation attribution is not host-issued conversation or executor authority. The contract must support the later trusted binding without accepting caller-supplied labels as authorization. No temporary model-driven host-local path, second remote listener, or client-to-host forwarding bypass is authorized by this staging change.
+
+The independent-component milestone is useful and separately verifiable, but does not establish conversation-driven computer use. Complete effort acceptance still requires authenticated selected-machine routing, delegated-work propagation, and end-to-end screenshot/vision transport through the existing execution-location model.
 
 This effort narrowly extends the existing no-persistent-client-service constraint: an on-demand desktop broker may outlive the client that launched it and serve other authenticated clients. This does not introduce a general persistent workspace executor or guarantee workspace-command survival after client exit.
 
@@ -113,7 +119,9 @@ Chosen: macOS and Windows acceptance, Linux follow-up. Chosen: gRPC shared contr
 
 ## Acceptance evidence
 
-Demonstrate explicit client-versus-host targeting with different machines or isolated controlled endpoints and prove no host fallback. Exercise CLI and a .NET client concurrently against one broker: startup races, lease contention, isolated grants/results, first-launcher exit, and orderly shutdown.
+Record independent-component acceptance separately from integrated conversation acceptance. The former covers authenticated direct local consumers, broker/backend behavior, shared packages, and macOS/Windows local trials without the execution-location branch. Fake executor adapters are contract tests only, not evidence of remote authentication, conversation ownership, or end-to-end routing. Missing integration prerequisites must not prevent reporting a completed local milestone, but must remain explicit blockers to full-effort completion.
+
+For integrated conversation acceptance, demonstrate explicit client-versus-host targeting with different machines or isolated controlled endpoints and prove no host fallback. Exercise CLI and a .NET client concurrently against one broker: startup races, lease contention, isolated grants/results, first-launcher exit, and orderly shutdown.
 
 On macOS and Windows, use disposable surfaces to verify accessibility input, genuine pixel delivery, keyboard/dialog interaction, capture validation, and foreground control with honest limitations. Verify resulting application state or artifacts independently rather than accepting driver success as proof.
 
