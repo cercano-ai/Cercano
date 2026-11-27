@@ -11,11 +11,11 @@ Independent development uses a linked worktree based on verified main. Routing i
 Objective: establish the independent component's implementation boundaries without making unfinished execution-location work a prerequisite. Files: this effort; source/server/go.mod; source/clients/cli/go.mod; source/proto/generate.sh; source/server/Makefile; release/homebrew, release/chocolatey and their referenced workflows. Read efforts/client-side-tool-execution/spec.md and plan.md for interface alignment only. Tests: bounded relevant module baselines; no live desktop actions.
 
 - [x] Verify main HEAD, working-tree state and applicable instructions through delegated inspection; establish an independent implementation worktree carrying approved planning documents
-- [~] Inventory the intended execution-location interfaces read-only and record the future adapter boundary, distinguishing planned from implemented behavior
-- [ ] Separate broker-local client/session identities and operation records from future authenticated executor/conversation bindings
-- [ ] Identify integration-specific prerequisites without requiring unrelated workspace routing tasks to finish
-- [ ] Inspect shared-package dependency manifests and install/update/uninstall machinery; reuse existing conventions
-- [ ] Establish independent module placement, proto generation, Go/C# bindings and minimal .NET consumer layout
+- [x] Inventory the intended execution-location interfaces read-only and record the future adapter boundary, distinguishing planned from implemented behavior
+- [x] Separate broker-local client/session identities and operation records from future authenticated executor/conversation bindings
+- [x] Identify integration-specific prerequisites without requiring unrelated workspace routing tasks to finish
+- [x] Inspect shared-package dependency manifests and install/update/uninstall machinery; reuse existing conventions
+- [~] Establish independent module placement, proto generation, Go/C# bindings and minimal .NET consumer layout
 - [ ] Specify local authenticated transport, desktop-session discovery, credential storage and endpoint protection on macOS and Windows
 - [ ] Specify bounded retention, acknowledgement, crash recovery, client-loss handling, control-lease expiry and idle shutdown
 - [ ] Present unresolved material choices for approval and record concrete implementation/test paths
