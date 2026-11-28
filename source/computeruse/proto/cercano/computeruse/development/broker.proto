@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+// Unstable development-only diagnostics. Rebuild all clients together.
+package cercano.computeruse.development;
+option go_package = "cercano/source/computeruse/gen/development;development";
+option csharp_namespace = "Cercano.ComputerUse.Development";
+
+// Public build metadata only. This is NOT authentication, attachment, consent,
+// semantic compatibility, executor identity, or desktop authorization.
+message DevelopmentIdentity {
+  string fingerprint_format = 1;
+  string source_bundle_sha256 = 2;
+  string build_identity = 3;
+}
+message IdentityRequest {}
+// No listener or implementation is provided by this scaffold.
+service DevelopmentIdentityService {
+  rpc GetIdentity(IdentityRequest) returns (DevelopmentIdentity);
+}
