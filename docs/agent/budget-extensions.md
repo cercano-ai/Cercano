@@ -1,9 +1,10 @@
 # Delegated-task budget extensions: implementation status
 
-**Not enabled.** This branch adds an isolated budget ledger and opt-in in-memory
-tool-loop continuations with deterministic tests. There is no production extension flow, model capability, saved-policy
-configuration switch, or CLI support. Existing dispatch budget behavior remains
-unchanged. Do not advertise automatic extensions on the strength of these tests.
+**Opt-in host integration implemented; disabled by default.** Trusted host code
+may call `taskrun.Manager.EnableBudgetExtensions()` before accepting work and
+bind an authenticated immediate-parent identity with `BindBudgetReviewer`.
+There is no model capability, automatic review scheduler, saved-policy switch,
+or CLI support. Ordinary dispatch behavior remains unchanged unless enabled.
 
 ## Intended approved policy
 
@@ -32,8 +33,8 @@ are rejected without partially mutating counters.
 
 This value is **not** an authorization boundary, concurrency manager, durable
 store, or executable continuation. `Decide` intentionally performs no identity
-lookup: a future host integration must authenticate the immediate parent and
-serialize/persist every mutation before scheduling continuation. Request IDs
+lookup: the host integration below authenticates the immediate parent and
+serializes/persists every mutation before scheduling continuation. Request IDs
 are ledger-local, not globally unique authorization tokens. JSON round-trip
 tests do not establish host restart persistence or side-effect safety.
 
@@ -81,7 +82,8 @@ closed. The checksum detects corruption; it is not authentication.
 A conditional single-row update commits the checkpoint envelope, cumulative ledger
 (including pending request), partial result and `safe_paused` lifecycle together.
 `taskrun.CommitBudgetPause` and `ClaimBudgetPause` are host-internal seams, not
-public approval APIs. They are deliberately not called by production dispatch.
+public approval APIs. Enabled production dispatch uses them through the manager
+integration described below.
 Claims atomically consume the exact pending envelope and persist the approved
 ledger plus fresh owner nonce as `running`; only one caller gets continuation
 bytes. Subsequent pauses must match that claimed envelope. Pending safe pauses
@@ -110,34 +112,57 @@ outcome fencing. Closed/fenced managers reject cancellation admission.
 Temporary-store tests cover reopen without execution replay, wrong-parent stop,
 concurrent duplicate stops, pending/already-claimed/concurrently-claimed pauses,
 partial-result preservation, wait visibility, completion notification count, and
-current managed-host ownership requirements. These are lifecycle integration
-tests, **not** fake-provider request/review/resume tests. No model request tool,
-review scheduler, extension configuration, or resume launcher is enabled here.
+current managed-host ownership requirements. These recovered-stop tests are lifecycle integration tests, separate from the
+fake-provider dispatch integration below. No model request tool or automatic
+review scheduler is enabled.
 
-## Remaining integration and acceptance gaps
+## Production dispatch integration
 
-- Production safe-point/ledger coupling and authenticated resume scheduling.
-- Connect in-memory tool-loop safe points to the ledger and manager/store;
-  enforce single-owner continuation and trusted absolute allowance increases.
-- Child request and host exhaustion wiring, with the same task identity and no
-  fresh-task allowance-reset path.
-- Bound-host parent authentication; wrong-parent/self-approval rejection;
-  concurrent duplicate approval and stop/resume race handling.
-- Scoped idle-parent review scheduling and bounded untrusted evidence delivery,
-  without increasing tools/permissions or changing other confirmation gates.
-- Saved host-policy configuration and production dependency wiring.
-- Model schemas, task status/wait/inspect and CLI compatibility audit.
-- Deterministic fake-provider request/review/resume integration tests covering
-  idle parents, actual restarts, cancellation independence, and no tool replay.
+The enabled manager installs a host-only `dispatch.Spec.BudgetPause` callback.
+`Engine.Dispatch` → `Service.RunAgenticDispatch` → `agent.RunToolLoop` runs the
+original child until a drained budget boundary. The callback charges the ledger
+and atomically persists checkpoint, ledger, partial result and safe-paused state.
+Only this child's executor waits; no parent wait or global executor lock is held.
+The retained invocation keeps provider, route, transcript callbacks, registry and
+original scoped grants alive. Approval consumes the durable pause exactly once,
+then decodes the checkpoint and resumes that invocation without another initial
+prompt or replaying completed calls. The current host profile is intersected with
+the original fence before pending tools execute; parallel reads remain parallel.
 
-## Verification of the foundation
+`BudgetReviewer.Decide(ctx, taskID, requestID, approve)` accepts no identity or
+numeric allowance argument. The host must bind the reviewer from its authenticated
+parent session, never model arguments. Decisions are serialized against stop and
+re-resolve ownership/admission on ownership-aware managers. Approval adds one
+original allowance in each exhausted capped dimension, up to the default 5x
+lifetime ceiling. Decline/ceiling terminate with partial evidence retained.
 
-From `source/server`:
+`TestBudgetExtensionDispatchIntegration` uses real engine, manager and host loop,
+a fake provider and temporary storage for ordinary/managed routing: approve,
+decline, wrong-parent/self rejection, concurrent duplicate decisions, stop race,
+profile revocation, cumulative iteration/token allowances, lifetime ceiling and
+same-child/no-replay checks. Existing termination tests cover disabled behavior.
+
+## Explicit remaining gaps
+
+- Pending durable pauses survive reopening, but a new manager cannot reconstruct
+  the original provider/service closures, scoped registry/grants and current
+  ownership admission. Approval reports `resume unavailable: live services and
+  original scoped grants were not rehydrated; recovered safe pause retained`.
+  The reopen test verifies this refusal without consuming the pending request;
+  it does not claim process-restart continuation. Claimed ambiguous crashes stay
+  interrupted and must never be automatically replayed.
+- Automatic idle-parent scheduling, early-request model capability, CLI/status
+  presentation and saved host-policy configuration remain deferred. This API is
+  a host-internal seam for a future authenticated capability/scheduler, not a
+  model-visible approval tool. No live provider or personal configuration changes.
+
+## Verification of this slice
+
+From `source/server` (all passed):
 
 ```sh
+go test ./internal/agent ./internal/dispatch ./internal/taskrun ./internal/hostsvc/tools ./internal/server ./internal/conversation -count=1
+go test -race ./internal/hostsvc/tools -run TestBudgetExtensionDispatchIntegration -count=5
 go test -race ./internal/taskrun -count=1
+go build -o /tmp/cercano-budget-slice ./cmd/cercano/
 ```
-
-Passed during this work (`ok cercano/source/server/internal/taskrun 4.756s`).
-This exercises the existing task manager tests plus the new isolated ledger tests;
-it is not end-to-end validation of the approved flow.

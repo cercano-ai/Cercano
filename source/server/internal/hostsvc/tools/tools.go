@@ -83,11 +83,18 @@ type DispatchScope func(context.Context, string, string) (context.Context, func(
 // SetDispatchScope installs a startup-only, fail-closed persistence authority.
 func (x *Service) SetDispatchScope(scope DispatchScope) { x.dispatchScope = scope }
 
+// SetDispatchProfile installs the current host capability fence. Configure before
+// accepting work; the resolver itself must support concurrent reads.
+func (x *Service) SetDispatchProfile(resolve func(context.Context, string) (agent.Profile, error)) {
+	x.dispatchProfile = resolve
+}
+
 type Service struct {
-	dispatchScope  DispatchScope
-	toolRegistry   *agenttools.Registry
-	capRegistry    *capabilities.Registry
-	dispatchEngine *dispatch.Engine
+	dispatchScope   DispatchScope
+	dispatchProfile func(context.Context, string) (agent.Profile, error)
+	toolRegistry    *agenttools.Registry
+	capRegistry     *capabilities.Registry
+	dispatchEngine  *dispatch.Engine
 
 	// Collaborators injected at construction time so RunAgenticDispatch
 	// never reaches back into Server.
@@ -827,7 +834,8 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 	}
 	ctx = agenttools.WithDelegationScope(ctx, agenttools.DelegationScope{Registry: reg, ReadOnly: readOnly, Accepted: children.accepted})
 	defer children.stop(ctx)
-	res, err := agent.RunToolLoop(ctx, agent.ToolLoopInput{
+	loopInput := agent.ToolLoopInput{
+		Resumable:          spec.BudgetPause != nil,
 		ChildResults:       children.drain,
 		Provider:           sel.Provider,
 		Model:              model,
@@ -857,6 +865,24 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 		ConversationID:     subConvID, // nested dispatches link to this sub-conversation
 		PreauthorizedTools: granted,
 		Profile:            profile,
+		CurrentProfile: func(ctx context.Context) (agent.Profile, error) {
+			if spec.BudgetPause == nil || x.dispatchProfile == nil {
+				return profile, nil
+			}
+			live, err := x.dispatchProfile(ctx, spec.ConversationID)
+			if err != nil {
+				return agent.Profile{}, err
+			}
+			// Intersect, never replace the original reconnaissance/grant fence.
+			bounded := agent.Profile{Name: "dispatch-current", AllowedTiers: map[llm.Permission]bool{llm.PermR: false}, ExtraCaps: map[string]bool{}}
+			for _, tool := range reg.All() {
+				tier := llm.Permission(tool.Permission())
+				if profile.Allows(tier, tool.Name()) && live.Allows(tier, tool.Name()) {
+					bounded.ExtraCaps[tool.Name()] = true
+				}
+			}
+			return bounded, nil
+		},
 		OnTextDelta: func(t string) {
 			buf.WriteString(t)
 			emitDispatchProgress(spec.Emit, agenttools.ProgressEvent{SubAgentID: subConvID, SubAgentParentID: spec.ConversationID, SubAgentTitle: subTitle, Kind: "token", Text: t, GrantedTools: granted, IgnoredTools: ignored})
@@ -880,7 +906,36 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 		OnTurnComplete: onTurn,
 		// PermissionRequester: nil — granted W/X tools are preauthorized, but forced
 		// confirmation still denies execution; child outcomes are joined before completion.
-	})
+	}
+	res, err := agent.RunToolLoop(ctx, loopInput)
+	for err == nil && res.Pause != nil && spec.BudgetPause != nil {
+		checkpoint, encodeErr := agent.EncodeLoopCheckpoint(res.Pause)
+		if encodeErr != nil {
+			err = encodeErr
+			break
+		}
+		continuation, pauseErr := spec.BudgetPause(ctx, dispatch.BudgetPause{
+			Checkpoint: checkpoint, Iterations: res.Iterations, Tokens: res.CumulativeTokens.Spent,
+			OriginalIterations: spec.MaxIterations, OriginalTokens: spec.TokenBudget,
+			Partial: dispatch.Result{Termination: "budget_pause", Text: res.FinalText, SubConversationID: subConvID,
+				Model: model, Provider: provider, Tier: string(spec.Tier), IsCloud: sel.IsCloud, GrantedTools: granted, IgnoredTools: ignored},
+		})
+		if pauseErr != nil {
+			err = pauseErr
+			res.Termination = "budget_extension_terminal"
+			break
+		}
+		if err = ctx.Err(); err != nil {
+			break
+		}
+		loopInput.Resume, err = agent.DecodeLoopCheckpoint(checkpoint)
+		if err != nil {
+			break
+		}
+		loopInput.MaxIterations, loopInput.TokenBudget = continuation.Iterations, continuation.Tokens
+		res, err = agent.RunToolLoop(ctx, loopInput)
+	}
+
 	loopReturned = true
 	sel, model = dispatch.CurrentRoute(sel, model)
 	if sel.Provider != nil {

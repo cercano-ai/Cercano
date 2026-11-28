@@ -1108,6 +1108,15 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			tool  agenttools.Tool
 			tier  llm.Permission
 		}
+		// Re-read the live host fence before classifying pending work, including
+		// a resumed response. Reads still execute in parallel after this fence.
+		if in.CurrentProfile != nil {
+			current, err := in.CurrentProfile(ctx)
+			if err != nil {
+				return ToolLoopResult{}, err
+			}
+			in.Profile = current
+		}
 		var rCalls, wxCalls []pendingCall
 		completed := map[string]bool{}
 		for _, r := range priorResults {

@@ -1,0 +1,205 @@
+package taskrun
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"cercano/source/server/internal/broker"
+	"cercano/source/server/internal/conversation"
+	"cercano/source/server/internal/dispatch"
+)
+
+type extensionWait struct {
+	ledger   BudgetLedger
+	expected json.RawMessage
+	ready    chan extensionDecision
+}
+type extensionDecision struct {
+	continuation dispatch.BudgetContinuation
+	err          error
+}
+
+// EnableBudgetExtensions is trusted host configuration, not a dispatch/model
+// option. It must be set before accepting work. Existing dispatch is unchanged
+// by default. A paused executor retains its live services and scoped grants.
+func (m *Manager) EnableBudgetExtensions() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.active) != 0 {
+		return errors.New("configure extensions before accepting work")
+	}
+	if _, ok := m.store.(conversation.SafePauseStore); !ok {
+		return errors.New("safe pause storage unavailable")
+	}
+	m.extensions = true
+	return nil
+}
+
+// BudgetReviewer is a host-bound immediate-parent identity. Never expose its
+// constructor to model arguments; capability/scheduler hosts bind their current
+// authenticated conversation, rather than accepting a conversation ID in a tool.
+type BudgetReviewer struct {
+	manager *Manager
+	parent  string
+}
+
+func (m *Manager) BindBudgetReviewer(parent string) (*BudgetReviewer, error) {
+	if parent == "" {
+		return nil, errors.New("authenticated parent required")
+	}
+	return &BudgetReviewer{m, parent}, nil
+}
+
+// Decide serializes claim, stop and scheduling. No numeric allowance overrides
+// are accepted. Claimed work is never automatically retried after a crash.
+func (r *BudgetReviewer) Decide(ctx context.Context, id, request string, approve bool) error {
+	m := r.manager
+	// Re-resolve current authority; the retained launch nonce is not authority.
+	var identity broker.Owner
+	var ticket *broker.WorkTicket
+	if m.admission != nil {
+		owner, err := m.ownership(ctx, r.parent)
+		if err != nil {
+			return err
+		}
+		if owner == nil || owner.ConversationID() != r.parent {
+			return errors.New("review ownership mismatch")
+		}
+		identity = broker.Owner{Conversation: owner.ConversationID(), Host: owner.HostInstance(), Epoch: owner.Epoch()}
+		ticket, err = m.admission.AdmitWork(identity, broker.PersistenceWork)
+		if err != nil {
+			return err
+		}
+		defer ticket.Complete()
+		ctx = conversation.WithOwnership(ctx, owner)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed.Load() || m.cutoverLocked(r.parent, identity) {
+		return broker.ErrAdmissionClosed
+	}
+	e := m.active[id]
+	if e == nil {
+		return errors.New("resume unavailable: live services and original scoped grants were not rehydrated; recovered safe pause retained")
+	}
+	if e.parent != r.parent {
+		return errors.New("only the immediate parent may decide")
+	}
+	if e.stop || (m.admission != nil && e.owner != identity) {
+		return errors.New("execution stopped or ownership changed")
+	}
+	w := e.extension
+	if w == nil {
+		return ErrBudgetRequest
+	}
+	store := m.store.(conversation.SafePauseStore)
+	raw, err := store.LoadSafePause(ctx, r.parent, id)
+	if err != nil {
+		return err
+	}
+	p, err := DecodeSafePause(raw)
+	if err != nil {
+		return err
+	}
+	if _, err = p.Ledger.Decide(request, approve); err != nil {
+		return err
+	}
+	if approve {
+		p, w.expected, _, err = claimExact(ctx, store, r.parent, id, request)
+		if err != nil {
+			return err
+		}
+	} else {
+		next, marshalErr := json.Marshal(p)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		ok, claimErr := store.ClaimSafePause(ctx, r.parent, id, raw, next)
+		if claimErr != nil {
+			return claimErr
+		}
+		if !ok {
+			return ErrBudgetRequest
+		}
+		w.expected = next
+	}
+	w.ledger = p.Ledger
+	decision := extensionDecision{continuation: dispatch.BudgetContinuation{Iterations: int(p.Ledger.Allowed.Iterations), Tokens: int(p.Ledger.Allowed.Tokens)}}
+	if decision.continuation.Tokens < 0 {
+		decision.continuation.Tokens = 0
+	}
+	if !approve {
+		decision.err = errors.New("budget extension declined; partial work retained")
+	}
+	e.extension = nil
+	w.ready <- decision
+	return nil
+}
+func claimExact(ctx context.Context, store conversation.SafePauseStore, parent, id, request string) (SafePause, json.RawMessage, bool, error) {
+	p, raw, ok, err := ClaimBudgetPause(ctx, store, parent, id, request)
+	if err == nil && !ok {
+		err = ErrBudgetRequest
+	}
+	return p, raw, ok, err
+}
+
+func (m *Manager) pauseHandler(t conversation.TaskRecord, e *execution) dispatch.BudgetPauseHandler {
+	var ledger *BudgetLedger
+	var expected json.RawMessage
+	return func(ctx context.Context, p dispatch.BudgetPause) (dispatch.BudgetContinuation, error) {
+		m.mu.Lock()
+		if e.stop || m.closed.Load() || ctx.Err() != nil {
+			m.mu.Unlock()
+			return dispatch.BudgetContinuation{}, context.Canceled
+		}
+		if ledger == nil {
+			tokens := p.OriginalTokens
+			if tokens <= 0 {
+				tokens = -1
+			}
+			b, err := NewBudgetLedger(BudgetAllowance{int64(p.OriginalIterations), int64(tokens)}, 0)
+			if err != nil {
+				m.mu.Unlock()
+				return dispatch.BudgetContinuation{}, err
+			}
+			ledger = &b
+		}
+		err := ledger.Charge(BudgetUsage{int64(p.Iterations) - ledger.Usage.Iterations, int64(p.Tokens) - ledger.Usage.Tokens})
+		if err == nil {
+			evidence := p.Partial.Text
+			if len(evidence) > maxBudgetEvidenceBytes {
+				evidence = evidence[:maxBudgetEvidenceBytes]
+			}
+			_, err = ledger.Request(ledger.Exhausted(), evidence)
+		}
+		if err != nil {
+			m.mu.Unlock()
+			return dispatch.BudgetContinuation{}, fmt.Errorf("budget extension: %w", err)
+		}
+		partial, _ := json.Marshal(p.Partial)
+		ok, err := CommitBudgetPause(ctx, m.store.(conversation.SafePauseStore), t.ParentID, t.ID, expected, p.Checkpoint, *ledger, partial)
+		if err == nil && !ok {
+			err = errors.New("safe pause persistence rejected")
+		}
+		if err != nil {
+			m.mu.Unlock()
+			return dispatch.BudgetContinuation{}, err
+		}
+		w := &extensionWait{ledger: *ledger, expected: expected, ready: make(chan extensionDecision, 1)}
+		e.extension = w
+		m.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return dispatch.BudgetContinuation{}, ctx.Err()
+		case d := <-w.ready:
+			ledger = &w.ledger
+			expected = w.expected
+			if err := ctx.Err(); err != nil {
+				return dispatch.BudgetContinuation{}, err
+			}
+			return d.continuation, d.err
+		}
+	}
+}

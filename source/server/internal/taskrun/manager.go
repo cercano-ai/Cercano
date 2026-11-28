@@ -26,6 +26,7 @@ type Executor func(context.Context, dispatch.Spec) (dispatch.Result, error)
 var ErrTerminalTransitionRejected = errors.New("task terminal transition was not applied")
 
 type execution struct {
+	extension  *extensionWait
 	parent     string
 	cancel     context.CancelFunc
 	done       chan struct{}
@@ -35,6 +36,7 @@ type execution struct {
 	owner      broker.Owner
 }
 type Manager struct {
+	extensions     bool
 	admission      *broker.Admission
 	ownership      OwnershipResolver
 	mu             sync.Mutex
@@ -190,6 +192,10 @@ func (m *Manager) Launch(ctx context.Context, spec dispatch.Spec) (conversation.
 	m.childParents[t.ChildID] = t.ParentID
 	spec.Tools = append([]string(nil), spec.Tools...)
 	spec.SubConversationID = t.ChildID
+	spec.BudgetPause = nil
+	if m.extensions {
+		spec.BudgetPause = m.pauseHandler(t, e)
+	}
 	spec.Emit = nil // main-turn callbacks must never escape into independent work
 	m.wg.Add(1)
 	go func() { defer m.wg.Done(); defer stopHost(); defer cancel(); m.run(child, t, spec, e) }()

@@ -36,7 +36,20 @@ const (
 )
 
 // Spec describes a unit of work to dispatch.
+// BudgetPause carries a drained loop safe point to the task owner. This is a
+// host-only service closure, never a capability/model argument.
+type BudgetPause struct {
+	Checkpoint                         []byte
+	Iterations, Tokens                 int
+	OriginalIterations, OriginalTokens int
+	Partial                            Result
+}
+type BudgetContinuation struct{ Iterations, Tokens int }
+type BudgetPauseHandler func(context.Context, BudgetPause) (BudgetContinuation, error)
+
 type Spec struct {
+	BudgetPause BudgetPauseHandler
+
 	// ReadOnly is a host-derived execution fence, never a model permission override.
 	ReadOnly bool
 	// LocalOffload explicitly retains the local tool's pre-existing placement

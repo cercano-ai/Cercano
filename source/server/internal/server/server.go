@@ -308,6 +308,16 @@ func (s *Server) SetContextLoader(l *projectctx.Loader) { s.persistSvc.SetContex
 // Call before InstallCapabilities.
 func (s *Server) SetDispatchEngine(e *dispatch.Engine) {
 	s.toolSvc.SetEngine(e)
+	if profiles, ok := s.toolSvc.(interface {
+		SetDispatchProfile(func(context.Context, string) (agent.Profile, error))
+	}); ok {
+		profiles.SetDispatchProfile(func(_ context.Context, parent string) (agent.Profile, error) {
+			if s.profileBroker == nil {
+				return agent.Profile{}, nil
+			}
+			return s.profileBroker.Active(parent), nil
+		})
+	}
 	s.ensureTaskManager()
 }
 

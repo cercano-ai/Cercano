@@ -21,6 +21,8 @@ type historyProbeProvider struct {
 	requests []llm.ChatRequest
 	name     string
 	answer   string
+	batches  int
+	usage    int
 }
 
 func (p *historyProbeProvider) Name() string { return p.name }
@@ -36,8 +38,13 @@ func (*historyProbeProvider) Chat(context.Context, llm.ChatRequest) (llm.ChatRes
 func (p *historyProbeProvider) StreamChat(_ context.Context, r llm.ChatRequest) (llm.StreamReader, error) {
 	p.requests = append(p.requests, r)
 	events := []llm.StreamEvent{{Type: llm.EventMessageStart}}
-	if len(p.requests) <= 2 {
-		name := []string{"Read", "Grep"}[len(p.requests)-1]
+	batches := p.batches
+	if batches == 0 {
+		batches = 2
+	}
+	if len(p.requests) <= batches {
+		name := []string{"Read", "Grep"}[(len(p.requests)-1)%2]
+		events[0].InputTokens = p.usage
 		events = append(events, llm.StreamEvent{Type: llm.EventToolUseStart, ToolName: name, ToolUseID: fmt.Sprintf("history-%d", len(p.requests))}, llm.StreamEvent{Type: llm.EventToolUseInputDelta, TextDelta: "{}"}, llm.StreamEvent{Type: llm.EventToolUseStop})
 	} else {
 		events = append(events, llm.StreamEvent{Type: llm.EventTextDelta, TextDelta: p.answer})
