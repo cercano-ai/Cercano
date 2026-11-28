@@ -113,6 +113,50 @@ Tests cover each malformed field (including NaN and both infinities), each field
 mismatch, exact matches, invalid actual/expected/both, non-normalization,
 non-mutation and redacted diagnostics. They do not establish live-window safety.
 
+## Local certificate validation core (implementation status)
+
+`localauth/certificate.go` is production-source, standard-library-only crypto
+validation, not a verification fixture or deployed authentication. Its named
+initial `ProfileP256SHA256` (`local-self-signed-p256-sha256-v1`) is a technical
+implementation **awaiting security/integration acceptance**, not approval of a
+production certificate lifetime or renewal lead default. Neither is selected.
+
+`NewTrustedSPKI` copies an exact P-256 SPKI DER pin from independently
+caller-protected authoritative metadata; it checks shape, not provenance. Never
+learn this trust input from the certificate under validation. `ValidateCertificate`
+parses one untrusted DER certificate (malformed/trailing bytes fail), requires a
+self-issued, self-signature-verified SHA256/ECDSA P-256 non-CA leaf, exact pin,
+only digitalSignature key usage, exactly the role's sole serverAuth/clientAuth
+EKU, and no unknown EKU or unhandled critical extension. Explicit nonzero times
+in years 1–9999 and an increasing validity interval are required; acceptance is
+strictly `now >= NotBefore && now < NotAfter`, without grace or system roots.
+The caller supplies a trustworthy clock; rollback handling is not implemented.
+
+`AssessRenewal` additionally matches the supplied existing signer's **public key**
+to the certificate/pin without signing or proving possession. Explicit lead must
+be positive and strictly shorter than lifetime. It reports not-due or due
+(including the exact lead boundary), never admitting expired/not-yet-valid
+certificates. **Neither result approves renewal.** No active-enrollment boolean
+can confer authority: the caller must establish current authoritative enrollment
+and atomically revalidate enrollment, identity/pin, key/revocation generations,
+validity and unchanged consent/grants at publication. Same-key automatic
+pre-expiry renewal is the approved policy, not an implemented service here.
+
+Errors are static/redacted and the pin wrapper formats redacted; raw DER/public
+key inputs remain caller-owned data and must not be logged. No issuance,
+scheduler, registry, native store, TLS/transport, disk publication, grant mutation,
+network or new dependency is included. Certificate validation is not TLS peer
+possession, session identity, enrollment or desktop authority. In-memory generated
+real x509 tests exercise both roles, pin/key/algorithm/purpose/CA/usage/signature
+rejection, exact validity/lead boundaries, malformed/trailing DER and diagnostics.
+
+Focused offline verification (passed on this bounded core):
+
+```sh
+(cd source/computeruse && GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local /opt/homebrew/bin/go test -race ./localauth -count=1 -timeout=60s)
+(cd source/computeruse && GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local /opt/homebrew/bin/go vet ./localauth)
+```
+
 ## Development generation/layout
 
 - `proto/cercano/computeruse/development/broker.proto`: explicitly **unstable** development namespace, not stable `v1`. Three public diagnostic strings (fingerprint format, source-bundle SHA-256, build identity) and an identity-only service. Generated service code compiles; no listener or service implementation runs.
