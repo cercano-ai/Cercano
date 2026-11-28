@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/failurelog"
@@ -18,15 +19,30 @@ import (
 	"cercano/source/server/internal/worker"
 )
 
+// Signal only after the underlying file write completes, so parsing cannot
+// observe a partial asynchronous record. Production delivery remains unchanged.
+type persistenceDiagnosticSink struct {
+	*os.File
+	delivered chan struct{}
+}
+
+func (s *persistenceDiagnosticSink) Write(b []byte) (int, error) {
+	n, err := s.File.Write(b)
+	s.delivered <- struct{}{}
+	return n, err
+}
+
 func TestPersistenceDiagnosticOriginalAdmission(t *testing.T) {
 	for _, operation := range []string{"", "original-operation"} {
 		t.Run(operation, func(t *testing.T) {
 			s, _, owner, _ := preparedWakeFixture(t)
 			path := filepath.Join(t.TempDir(), "failures.jsonl")
-			writer, err := failurelog.NewWriter(path)
+			file, err := os.Create(path)
 			if err != nil {
 				t.Fatal(err)
 			}
+			sink := &persistenceDiagnosticSink{File: file, delivered: make(chan struct{}, failurelog.DiagnosticQueueLimit+1)}
+			writer := failurelog.NewSinkWriter(sink)
 			originalWriter := s.failureLog
 			s.failureLog = writer
 			defer func() { s.failureLog = originalWriter; _ = writer.Close() }()
@@ -61,6 +77,18 @@ func TestPersistenceDiagnosticOriginalAdmission(t *testing.T) {
 			a.Close(&worker.CallbackCleanupError{Err: secret})
 			l.owners[owner.Conversation] = cap
 			l.mu.Unlock()
+			// Producers have returned and lifecycle locks are released. Wait for
+			// all three complete writes through the existing sink seam, not Close
+			// (which intentionally drops queued diagnostics rather than flushing).
+			timer := time.NewTimer(3 * time.Second)
+			defer timer.Stop()
+			for range 3 {
+				select {
+				case <-sink.delivered:
+				case <-timer.C:
+					t.Fatal("diagnostic delivery stalled")
+				}
+			}
 			data, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
