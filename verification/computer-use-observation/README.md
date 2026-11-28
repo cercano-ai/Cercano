@@ -1,0 +1,130 @@
+# Bounded disposable-window observation trial — review artifact only
+
+**Not run live. Not production integration or security acceptance.** Default execution
+compiles the Swift and Go helpers and runs synthetic offline tests only. It does
+not launch AppKit, MCP, a daemon, or a capture. No commits are made by this harness.
+
+```sh
+python3 verification/computer-use-observation/trial.py
+```
+
+Only after parent review, the separately gated invocation would be:
+
+```sh
+python3 verification/computer-use-observation/trial.py --run-approved --socket /ABSOLUTE/EXISTING/PRIVATE.sock
+```
+
+There is deliberately no default socket, discovery, installation, permissions
+repair, signing step, or daemon launcher. Do not run the second command during
+review. If the operator cannot supply an already-running, appropriate private
+endpoint, **stop**. Do not start a service to make this trial work.
+
+## Inspected local contract
+
+Installed `cua-driver --help` identifies version **0.59.1**. Its `mcp --help`
+explicitly documents `--embedded` without `--direct` as requiring a private
+service through `--socket` **instead of auto-launching the standalone app**.
+The harness uses exactly `mcp --embedded --socket <explicit endpoint>` and
+rechecks those help/version markers before opening the disposable window.
+No bare `mcp`, `--direct`, `serve`, permission commands, or launch fallback exist.
+Only help and static `describe start_session` / `describe get_window_state`
+metadata were inspected during preparation; no live screenshot was requested.
+No daemon status was needed and no installed socket was discovered or tested.
+
+`describe start_session` says it is optional: an ordinary call can create a
+named run. Accordingly this client initializes MCP, sends the initialized
+notification, and makes exactly **one** `tools/call` for `get_window_state`,
+with a UUID public session label. No explicit start/end session, revoke, stop,
+retry, tools/list, document lookup or window enumeration is sent.
+
+## Scope and bounds
+
+- One native AppKit window containing a fixed synthetic marker, no documents.
+  It reports its own `getpid()` and `NSWindow.windowNumber` (CGWindowID), not an
+  enumerated target. Python requires the PID to equal its own child PID.
+- No mouse or keyboard input, activation API, fullscreen, native credential
+  access, cloud calls, permission requests, service configuration or signing.
+  Showing a native window can still be visible/disruptive to a local user.
+- Single window-only request: PNG + Markdown AX; image long edge 512 pixels,
+  AX 64 nodes, depth 8, 2,000 ms; no output-file parameter, `since`, query,
+  verbose, full output or foreground action. No retry even for startup races,
+  incomplete trees, refusal, protocol mismatch or missing permissions.
+- Shared total **8 MiB** of stdout reads across live help, window identity, MCP
+  frames and decoder metadata. Stderr is redirected to the null device, never
+  read, logged or forwarded. Writes/reads and JSON processing are subject to
+  the live wall deadline. The Go input has an independent 8 MiB bound, image
+  encoded bytes 2 MiB, 512x512 pixels and eight content blocks.
+- The Go helper imports the existing component through the local `replace`.
+  It calls `cua.DecodeWindowState` on the **CallToolResult**, not the RPC wrapper,
+  accepts `ResultObservation` or `ResultPartial` with a nonnil observation,
+  requires the exact PID/window target, both available modalities and the
+  synthetic marker in `TreeMarkdown`. `elements_complete:false` is accepted
+  when those checks pass; completeness is not a modality-availability check.
+  It also fully decodes PNG in memory;
+  the component alone only validates PNG headers. Only a boolean is emitted.
+- Python prints fixed boolean metadata only, including on error; never raw
+  JSON, capture bytes, tree, diagnostics, identifiers, exception or traceback.
+  No screenshot/tree/response is written to disk. Temporary build files contain
+  executables only and are removed. Installed compiler caches may be used.
+- Live timer starts before socket validation: **35 seconds**, then at most
+  0.6 seconds per owned child (five maximum) of cleanup waits; nominal total
+  under 39 seconds, below 45. Compilation is outside that live interval.
+  Swift has a 34-second close timer and a process-level 35-second alarm.
+  Every direct child (including offline compilers/tests) starts a new session
+  (`start_new_session=True`). Cleanup sends TERM, then KILL if needed, only to
+  those recorded owned process groups, including when the leader has exited;
+  never to the daemon, a reported PID, or an unrelated process group. Each
+  child gets at most two 0.3-second waits for reaping and group disappearance.
+  Cleanup attempts every owned group even after an error. Any cleanup failure
+  prevents PASS and emits only fixed `{"trial_passed":false}` metadata.
+  SIGTERM takes the same exception/unwind cleanup path as the deadline; further
+  SIGTERM is ignored during bounded cleanup. The window is destroyed by its
+  owned process's termination.
+  Socket validation checks absolute path, non-symlink final entry, socket type,
+  same-user ownership and a one-second connect without sending application data.
+
+## Important limitations / review blockers
+
+This is a bounded client experiment, **not** proof of backend isolation. Socket
+ownership/reachability and CLI documentation do not authenticate the peer,
+exclude ancestor-path races, verify server configuration, guarantee daemon
+permission behavior, or prove that the daemon never internally enumerates
+windows while resolving an explicitly selected target. Parent review must
+confirm the supplied endpoint is appropriate; the harness does not inspect
+private credentials, daemon configuration or other clients to establish this.
+
+The <=60-second release bound applies to **harness-owned processes and memory**:
+normal completion/deadline/SIGTERM exits the decoder and client, drops Python references,
+and terminates owned children. Core dumps are disabled. This is not cryptographic
+zeroization, an OS swap/crash guarantee, or proof of shared-daemon payload/cache
+expiry. A daemon may retain snapshots/session state beyond disconnect. No
+`end_session` is sent because its effects on unrelated clients have not been
+established. If approval requires daemon-wide <=60-second retention or proof of
+no driver-side persistence, **do not run live** until that independent requirement
+is resolved; this harness cannot provide it safely under the current scope.
+
+Likewise existing daemon permissions and no-onboarding/no-recording behavior
+must already be suitable. The harness cannot prevent server-side prompts or
+logging with client flags without changing the server. It never repairs failures.
+POSIX timers and bounded waits are best effort under OS scheduling; an unkillable
+kernel process or a killed orchestrator cannot be given an absolute cleanup SLA.
+Swift's independent alarm remains a backstop. A passing result establishes only
+structural decode + synthetic text presence, not screenshot semantic inspection,
+security acceptance, action authorization or production readiness.
+
+## Offline verification
+
+`trial.py` runs Python byte-budget/frame/socket rejection tests, compiles Swift
+without executing it, runs Go positive synthetic PNG/tree and negative target,
+marker, missing modalities, corrupt PNG, wrapper and oversize tests; accepts
+partial observations with false completeness and both modalities; and builds
+the decoder. Synthetic Python subprocess tests cover owned descendants, an
+unrelated surviving process, TERM-to-KILL escalation, an exited child, fixed
+cleanup-failure reporting that prevents PASS, and SIGTERM/deadline cleanup.
+These tests never execute AppKit, a driver, MCP, or a live capture. Go uses
+`GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOWORK=off -mod=readonly`: no fetch or
+toolchain download. Build diagnostics are suppressed; a failure returns only
+`trial_passed:false`. No persistent capture fixtures are used. There is no
+live MCP compatibility or native/driver cleanup acceptance claim from these
+offline synthetic tests. Descendants that deliberately escape the owned process
+group cannot be contained by this mechanism; OS-level cleanup is best effort.
