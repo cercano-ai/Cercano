@@ -125,3 +125,49 @@ are stored under `docs/verification/cancellation-phase1/`:
 No live database/configuration/process changes, landing, or push. Parent independent
 review remains required. Uncertain commit is a controlled post-commit error hook,
 not a claim of reproducing an OS/SQLite crash or real network acknowledgement loss.
+
+
+## Test-only gate reliability follow-up (base 60f7e7b59cf1d6275dd6f0a747d4c90a1b7e748f)
+
+Confirmed `/tmp/cancel-final-race6-repeat.log`: snapshot truncated at 95 tasks
+(line 1741); race stacks originate in the two URL config tests' real Ollama
+monitors (lines 1859, 1919), conflicting with credential fixture transport
+restoration; task-insert diagnostics were read before delivery (line 1939).
+
+Only test fixtures/assertions changed:
+- Embed the real Ollama engine, recording monitor context, invocation count,
+  interval and threshold without background networking. Keep URL assertions
+  and assert the selected model. Production monitor lifetime/shutdown/join
+  ownership remains a separate unresolved concern; no health API changed.
+- Await diagnostic delivery before both provenance reads and require zero loss;
+  preserve drain, ownership, admission, provenance and privacy checks.
+- Reproduce deadline truncation using a first-Send barrier held until deadline
+  expiry, not sleeps. The successful probe has no stream deadline: cancel only
+  at snapshot completion, requiring all 129 tasks and the single cursor-filtered
+  progress record, with a separate 30-second harness watchdog. Capture return,
+  context error, duration and completion. The Send fixture returns cancellation
+  at the marker, modeling transport cancellation deterministically.
+
+An initial focused run exposed a separate production detail: if Send returns nil
+at cancellation and a polling tick is already ready, SubscribeTasks can attempt
+another store read and return Internal instead of context.Canceled. This follow-up
+neither fixes nor claims coverage of that polling/store error-mapping path; it
+checks cancellation returned by the completed transport Send instead. Initial
+output is preserved in `/tmp/cancel-gate-focused-race10.log`.
+
+Commands from `source/server`, complete output captured (no live service launched):
+
+- `go test -race ./internal/server -run 'TestUpdateConfig_OllamaURL|TestUpdateConfigLocusRefreshesDispatchSnapshot|TestWorkerPersistenceTerminalDrain|TestTaskSubscriptionPaginationCursorAndDismissal' -count=10 -v`
+  — PASS, `/tmp/cancel-gate-focused-race10-final.log` (40.383s).
+- `go test -race ./internal/server ./internal/compactiongen ./internal/recap ./internal/hostsvc/persistence ./internal/conversation ./internal/broker -count=2`
+  — PASS all six packages, `/tmp/cancel-gate-race6-count2.log` (server 246.634s).
+- `go test ./... -count=1` — FAIL, `/tmp/cancel-gate-full-suite.log`.
+  Server package passes (61.195s); worker package fails only
+  `TestSpawnWorkerStartupFailureReapsExactChild/{cancel,exit}` at
+  `spawn_unix_internal_test.go:107`: temporary child PID marker not observed
+  within the fixture's one-second wait. Not diagnosed or changed in this scope.
+- `go build -o bin/cercano ./cmd/cercano/` — PASS,
+  `/tmp/cancel-gate-build.log` (empty successful output); binary not launched.
+
+Overall gate is NOT green because of the worker fixture failure. No production
+edits, landing, push, or existing-document replacement.

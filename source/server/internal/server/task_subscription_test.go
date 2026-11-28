@@ -4,6 +4,7 @@ import (
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/taskrun"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"path/filepath"
@@ -162,31 +163,84 @@ func TestTaskSubscriptionPaginationCursorAndDismissal(t *testing.T) {
 	if err := s.persistSvc.Store().MarkSubagentDismissed(t.Context(), "child-001"); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	snapshots, progress := 0, 0
-	probe := &taskSnapshotProbe{ctx: ctx, send: func(event *proto.TaskSubscriptionEvent) error {
-		if task := event.GetTask(); task != nil {
-			snapshots++
-			if task.ChildId == "child-001" {
-				t.Fatal("dismissed child resurrected")
-			}
-		}
-		if record := event.GetProgress(); record != nil {
-			progress++
-			if record.Sequence != 3 {
-				t.Fatalf("cursor replayed old record %v", record)
-			}
-		}
-		if event.GetSnapshotComplete() {
-			cancel()
-		}
-		return nil
-	}}
-	_ = s.SubscribeTasks(&proto.SubscribeTasksRequest{ParentId: "owner", Cursors: []*proto.TaskProgressCursor{{TaskId: "task-000", Sequence: 2}, {TaskId: "foreign-task", Sequence: 999}}}, probe)
-	if snapshots != conversation.TaskSubscriptionPageSize+1 || progress != 1 {
-		t.Fatalf("snapshots=%d progress=%d", snapshots, progress)
+	request := &proto.SubscribeTasksRequest{ParentId: "owner", Cursors: []*proto.TaskProgressCursor{{TaskId: "task-000", Sequence: 2}, {TaskId: "foreign-task", Sequence: 999}}}
+	type result struct {
+		err, contextErr     error
+		duration            time.Duration
+		snapshots, progress int
+		complete            bool
 	}
+	run := func(t *testing.T, deadlineProbe bool) result {
+		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		if deadlineProbe {
+			var deadlineCancel context.CancelFunc
+			ctx, deadlineCancel = context.WithTimeout(ctx, time.Second)
+			defer deadlineCancel()
+		}
+		done := make(chan result, 1)
+		go func() {
+			r := result{}
+			started := time.Now()
+			probe := &taskSnapshotProbe{ctx: ctx, send: func(event *proto.TaskSubscriptionEvent) error {
+				if task := event.GetTask(); task != nil {
+					r.snapshots++
+					if task.ChildId == "child-001" {
+						return errors.New("dismissed child resurrected")
+					}
+					if deadlineProbe {
+						// Controlled transport backpressure: do not release the first Send
+						// until the deadline expires. No sleep or machine-speed assumption.
+						<-ctx.Done()
+						return ctx.Err()
+					}
+				}
+				if record := event.GetProgress(); record != nil {
+					r.progress++
+					if record.Sequence != 3 {
+						return fmt.Errorf("cursor replayed old record %v", record)
+					}
+				}
+				if event.GetSnapshotComplete() {
+					r.complete = true
+					cancel()
+					// Model a transport observing cancellation at the completed
+					// marker, before a ready polling tick can start another read.
+					return ctx.Err()
+				}
+				return nil
+			}}
+			r.err = s.SubscribeTasks(request, probe)
+			r.contextErr, r.duration = ctx.Err(), time.Since(started)
+			done <- r
+		}()
+		// Harness watchdog, not a stream deadline: expiry is always a failure,
+		// never permission to accept a partial snapshot.
+		watchdog := time.NewTimer(30 * time.Second)
+		defer watchdog.Stop()
+		select {
+		case r := <-done:
+			t.Logf("SubscribeTasks: return=%v context=%v duration=%v complete=%v snapshots=%d progress=%d", r.err, r.contextErr, r.duration, r.complete, r.snapshots, r.progress)
+			return r
+		case <-watchdog.C:
+			cancel()
+			t.Fatal("SubscribeTasks harness watchdog expired")
+			return result{}
+		}
+	}
+	t.Run("deadline-truncation-reproduction", func(t *testing.T) {
+		r := run(t, true)
+		if !errors.Is(r.err, context.DeadlineExceeded) || !errors.Is(r.contextErr, context.DeadlineExceeded) || r.complete || r.snapshots != 1 {
+			t.Fatalf("deadline probe did not reproduce truncation: %+v", r)
+		}
+	})
+	t.Run("completion-controlled-cancellation", func(t *testing.T) {
+		r := run(t, false)
+		if !errors.Is(r.err, context.Canceled) || !errors.Is(r.contextErr, context.Canceled) || !r.complete || r.snapshots != conversation.TaskSubscriptionPageSize+1 || r.progress != 1 {
+			t.Fatalf("incomplete or incorrectly canceled snapshot: %+v", r)
+		}
+	})
 }
 
 func TestTaskSubscriptionAfterStoreReopenReportsInterruptedWithoutReplay(t *testing.T) {

@@ -150,6 +150,10 @@ func TestWorkerPersistenceTerminalDrain(t *testing.T) {
 				if _, err := s.ListRetained(); err != nil {
 					t.Fatal(err)
 				}
+				awaitDiagnosticDelivery(t, log)
+				if lost := log.LostEvents(); lost != 0 {
+					t.Fatalf("lost diagnostics: %d", lost)
+				}
 				data, err := os.ReadFile(path)
 				if err != nil {
 					t.Fatal(err)
@@ -180,6 +184,10 @@ func TestWorkerPersistenceTerminalDrain(t *testing.T) {
 				state, err := conversation.ReadOwnership(t.Context(), l.store, owner.Conversation)
 				if err != nil || state.State != "released" {
 					t.Fatalf("not durably released: %+v %v", state, err)
+				}
+				awaitDiagnosticDelivery(t, log)
+				if lost := log.LostEvents(); lost != 0 {
+					t.Fatalf("lost diagnostics: %d", lost)
 				}
 				data, err := os.ReadFile(path)
 				if err != nil {

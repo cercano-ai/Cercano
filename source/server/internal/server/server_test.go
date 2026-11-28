@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"cercano/source/server/internal/agent"
 	"cercano/source/server/internal/dispatch"
@@ -228,9 +229,31 @@ func TestMapResponse_IncludesEndpoint(t *testing.T) {
 	}
 }
 
+// Record monitor configuration without starting background networking. Production
+// monitor shutdown/join ownership is a separate lifetime concern, not fixed here.
+type configTestOllamaEngine struct {
+	*ollama.OllamaEngine
+	monitorCalls     int
+	monitorContext   context.Context
+	monitorInterval  time.Duration
+	monitorThreshold int
+}
+
+func (e *configTestOllamaEngine) StartHealthMonitor(ctx context.Context, interval time.Duration, threshold int) {
+	e.monitorCalls++
+	e.monitorContext, e.monitorInterval, e.monitorThreshold = ctx, interval, threshold
+}
+
+func (e *configTestOllamaEngine) assertMonitorConfigured(t *testing.T) {
+	t.Helper()
+	if e.monitorCalls != 1 || e.monitorContext == nil || e.monitorContext.Err() != nil || e.monitorInterval != 30*time.Second || e.monitorThreshold != 3 {
+		t.Fatalf("monitor not configured: calls=%d context=%v interval=%v threshold=%d", e.monitorCalls, e.monitorContext, e.monitorInterval, e.monitorThreshold)
+	}
+}
+
 func TestUpdateConfig_OllamaURL(t *testing.T) {
 	registry := engine.NewEngineRegistry()
-	eng := ollama.NewOllamaEngine("http://localhost:11434")
+	eng := &configTestOllamaEngine{OllamaEngine: ollama.NewOllamaEngine("http://localhost:11434")}
 	registry.RegisterEngine(eng)
 	srv := NewServer(nil, nil, nil, nil, registry)
 
@@ -249,6 +272,8 @@ func TestUpdateConfig_OllamaURL(t *testing.T) {
 	if eng.GetActiveURL() != "http://mac-studio.local:11434" {
 		t.Errorf("Expected BaseURL 'http://mac-studio.local:11434', got '%s'", eng.GetActiveURL())
 	}
+	eng.assertMonitorConfigured(t)
+
 }
 
 func TestUpdateConfig_OllamaURL_InvalidURL(t *testing.T) {
@@ -376,7 +401,7 @@ func containsSubstring(s, substr string) bool {
 
 func TestUpdateConfig_OllamaURL_WithModel(t *testing.T) {
 	registry := engine.NewEngineRegistry()
-	eng := ollama.NewOllamaEngine("http://localhost:11434")
+	eng := &configTestOllamaEngine{OllamaEngine: ollama.NewOllamaEngine("http://localhost:11434")}
 	registry.RegisterEngine(eng)
 	srv := NewServer(nil, nil, nil, nil, registry)
 
@@ -395,6 +420,11 @@ func TestUpdateConfig_OllamaURL_WithModel(t *testing.T) {
 	if eng.GetActiveURL() != "http://192.168.1.100:11434" {
 		t.Errorf("Expected BaseURL 'http://192.168.1.100:11434', got '%s'", eng.GetActiveURL())
 	}
+	eng.assertMonitorConfigured(t)
+	if got := srv.ResolveOpenModel(config.TierEveryday); got != "llama3" {
+		t.Errorf("model = %q, want llama3", got)
+	}
+
 }
 
 func TestUpdateConfig_OpenRuntime(t *testing.T) {
