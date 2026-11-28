@@ -37,6 +37,7 @@ type execution struct {
 }
 type Manager struct {
 	extensions     bool
+	budgetEligible BudgetReviewEligibility
 	budgetNotify   func(context.Context, broker.Owner, string) error
 	admission      *broker.Admission
 	ownership      OwnershipResolver
@@ -162,6 +163,12 @@ func (m *Manager) Launch(ctx context.Context, spec dispatch.Spec) (conversation.
 		}
 		ctx = conversation.WithOwnership(ctx, owner)
 	}
+	// Snapshot trusted configuration, then call host code without manager locks.
+	// No capability means ordinary terminal exhaustion, not an unreviewable pause.
+	m.mu.Lock()
+	eligible := m.budgetEligible
+	m.mu.Unlock()
+	canReview := eligible != nil && eligible(ctx, t.ParentID)
 	// Resolve/admit before taking mu: lifecycle resolvers may reenter manager
 	// inspection while holding host locks. Recheck closure after admission so a
 	// concurrent Close cannot race WaitGroup.Add or leave an accepted task behind.
@@ -194,7 +201,7 @@ func (m *Manager) Launch(ctx context.Context, spec dispatch.Spec) (conversation.
 	spec.Tools = append([]string(nil), spec.Tools...)
 	spec.SubConversationID = t.ChildID
 	spec.BudgetPause = nil
-	if m.extensions {
+	if m.extensions && canReview {
 		spec.BudgetPause = m.pauseHandler(t, e)
 	}
 	spec.Emit = nil // main-turn callbacks must never escape into independent work

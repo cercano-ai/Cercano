@@ -171,12 +171,13 @@ type Server struct {
 	// enforces the decline/re-arm hysteresis. nil (or a zero-threshold config)
 	// means the feature is off and no offer is ever emitted. Wired via
 	// SetRolloverConfig from main.go.
-	rollover        *rolloverManager
-	runtimesSvc     runtimessvc.Supervisors // owns meridianMgr, runtimeManager, mcpManager
-	watchdogAuditMu sync.Mutex
-	watchdogAudits  []watchdog.AuditLogger
-	watchdogDeps    WatchdogDependencies
-	watchdog        *watchdog.Watchdog // protocol-supervision gate; nil = disabled (default)
+	rollover               *rolloverManager
+	runtimesSvc            runtimessvc.Supervisors // owns meridianMgr, runtimeManager, mcpManager
+	watchdogAuditMu        sync.Mutex
+	watchdogAudits         []watchdog.AuditLogger
+	watchdogDeps           WatchdogDependencies
+	watchdog               *watchdog.Watchdog // protocol-supervision gate; nil = disabled (default)
+	budgetReviewWorkerMode atomic.Bool        // startup mode selection; launch eligibility reads atomically
 	// Two runners coexist so the front door can pick per turn. inProcessRunner is
 	// always built (NewServer / SetPermissions) and is the embedded runnersvc.Core
 	// the test suite constructs. workerRunner is nil until SelectExecutionMode
@@ -1585,6 +1586,7 @@ func (s *Server) ConfigureInstalledWorker(policy worker.SpawnPolicy) error {
 
 func (s *Server) selectExecutionMode(policy worker.SpawnPolicy) {
 	mode := s.cfgSvc.Get().ExecutionMode
+	s.budgetReviewWorkerMode.Store(mode != "in_process")
 	if mode == "in_process" {
 		// Explicit embedded/test mode: no worker runner; all turns in-process.
 		s.workerRunner = nil

@@ -435,7 +435,7 @@ func (s *Server) drainOwnedTaskWakes(owner broker.Owner) {
 // EnableBudgetReviews is a trusted startup-only opt-in. It is deliberately not
 // exposed through model arguments, RPC configuration, or personal settings.
 func (s *Server) EnableBudgetReviews() error {
-	if s.workerRunner != nil {
+	if s.budgetReviewWorkerMode.Load() || s.workerRunner != nil {
 		return fmt.Errorf("budget reviews require the in-process runner")
 	}
 	if !s.ensureTaskManager() {
@@ -448,8 +448,24 @@ func (s *Server) EnableBudgetReviews() error {
 		}
 		s.notifyTaskChange(parent)
 		return nil
-	})
+	}, s.canReviewBudgetParent)
 }
+
+// canReviewBudgetParent checks host state, not the model's parent strings. Only
+// persisted native conversations have an idle-review scheduler. Busy native
+// turns remain eligible: the existing completion wake defers until they finish.
+func (s *Server) canReviewBudgetParent(ctx context.Context, parent string) bool {
+	if s.budgetReviewWorkerMode.Load() || parent == "" {
+		return false
+	}
+	store := s.persistSvc.Store()
+	if store == nil {
+		return false
+	}
+	info, err := store.Get(ctx, parent)
+	return err == nil && info.Kind == "main"
+}
+
 func (s *Server) budgetReviewManager() *taskrun.Manager {
 	s.taskRunMu.Lock()
 	defer s.taskRunMu.Unlock()

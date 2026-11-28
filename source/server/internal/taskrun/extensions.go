@@ -22,10 +22,17 @@ type extensionDecision struct {
 	err          error
 }
 
+// BudgetReviewEligibility is a host-established capability to review a child's
+// immediate parent. It must fail closed for unsupported/unknown parents, but
+// must not confuse a supported parent's busy turn with lack of capability.
+// It runs at launch, outside manager locks; dispatch/model fields cannot supply it.
+type BudgetReviewEligibility func(context.Context, string) bool
+
 // EnableBudgetExtensions is trusted host configuration, not a dispatch/model
 // option. It must be set before accepting work. Existing dispatch is unchanged
-// by default. A paused executor retains its live services and scoped grants.
-func (m *Manager) EnableBudgetExtensions() error {
+// by default. A nil eligibility capability fails closed (no launch can pause).
+// A paused executor retains its live services and scoped grants.
+func (m *Manager) EnableBudgetExtensions(eligible BudgetReviewEligibility) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.active) != 0 {
@@ -35,6 +42,7 @@ func (m *Manager) EnableBudgetExtensions() error {
 		return errors.New("safe pause storage unavailable")
 	}
 	m.extensions = true
+	m.budgetEligible = eligible
 	return nil
 }
 

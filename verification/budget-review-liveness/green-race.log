@@ -1,0 +1,5 @@
+ok  	cercano/source/server/internal/server	122.125s
+ok  	cercano/source/server/internal/taskrun	6.541s
+ok  	cercano/source/server/internal/hostsvc/tools	5.145s
+ok  	cercano/source/server/internal/dispatch	3.177s
+ok  	cercano/source/server/internal/agent	12.811s

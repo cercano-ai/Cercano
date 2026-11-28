@@ -1,0 +1,2 @@
+Command: go build -o bin/cercano ./cmd/cercano/
+EXIT=0

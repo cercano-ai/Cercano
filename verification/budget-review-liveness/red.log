@@ -1,0 +1,60 @@
+Baseline: 465ddd9a3172ef26adeac0fed9272fe4b0c32243
+Command: go test ./internal/server -run ^TestBudgetReviewUnsupportedLaunchExhausts$ -count=1 -v
+=== RUN   TestBudgetReviewUnsupportedLaunchExhausts
+=== RUN   TestBudgetReviewUnsupportedLaunchExhausts/nested
+2026/11/27 21:43:57 [dispatch] subagent grant: granted 1 tool(s) [r_read]
+2026/11/27 21:43:57 [dispatch] subagent start: conv=1eb45a39fe04e0cf2432fb65 route=open provider=scripted model=fixture tier=fast_light tools=[r_read]
+2026/11/27 21:43:57 [loop-compaction] dispatch: conv=1eb45a39fe04e0cf2432fb65 configured=false
+2026/11/27 21:43:57 [tool-loop] model request: conv=1eb45a39fe04e0cf2432fb65 provider=scripted model=fixture iter=1 stream=true temp=0 max_tokens=8192 tools=[r_read] lean_subagent_prompt=true flatten_tool_results=false system_prefix="You are a bounded Cercano sub-agent. Complete only the delegated task.\n\nRules:\n- The first user message is the original …" user_prefix="collect evidence" history=1 message_tokens=2 system_tokens=223 tool_schema_tokens=30 output_reserve_tokens=8192 estimated_request_tokens=8447 context_window=0 context_window_known=false prompt_budget=0
+2026/11/27 21:43:57 [tool-loop] model response: conv=1eb45a39fe04e0cf2432fb65 provider=scripted model=fixture iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+    budget_review_eligibility_test.go:80: unsupported reviewer left task nonterminal: context deadline exceeded; pending=true
+2026/11/27 21:43:59 [dispatch] subagent done: conv=1eb45a39fe04e0cf2432fb65 err=context canceled
+2026/11/27 21:43:59 [dispatch-history] persistence failed: dispatch=1eb45a39fe04e0cf2432fb65 seq=6 kind=dispatch_done error=canceled
+=== RUN   TestBudgetReviewUnsupportedLaunchExhausts/missing_parent
+2026/11/27 21:43:59 [dispatch] subagent grant: granted 1 tool(s) [r_read]
+2026/11/27 21:43:59 [dispatch] subagent start: conv=bc14ee1d29d4f32eccb6ca06 route=open provider=scripted model=fixture tier=fast_light tools=[r_read]
+2026/11/27 21:43:59 [loop-compaction] dispatch: conv=bc14ee1d29d4f32eccb6ca06 configured=false
+2026/11/27 21:43:59 [tool-loop] model request: conv=bc14ee1d29d4f32eccb6ca06 provider=scripted model=fixture iter=1 stream=true temp=0 max_tokens=8192 tools=[r_read] lean_subagent_prompt=true flatten_tool_results=false system_prefix="You are a bounded Cercano sub-agent. Complete only the delegated task.\n\nRules:\n- The first user message is the original …" user_prefix="collect evidence" history=1 message_tokens=2 system_tokens=223 tool_schema_tokens=30 output_reserve_tokens=8192 estimated_request_tokens=8447 context_window=0 context_window_known=false prompt_budget=0
+2026/11/27 21:43:59 [tool-loop] model response: conv=bc14ee1d29d4f32eccb6ca06 provider=scripted model=fixture iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+    budget_review_eligibility_test.go:80: unsupported reviewer left task nonterminal: context deadline exceeded; pending=true
+2026/11/27 21:44:01 [dispatch] subagent done: conv=bc14ee1d29d4f32eccb6ca06 err=context canceled
+2026/11/27 21:44:01 [dispatch-history] persistence failed: dispatch=bc14ee1d29d4f32eccb6ca06 seq=6 kind=dispatch_done error=canceled
+=== RUN   TestBudgetReviewUnsupportedLaunchExhausts/worker_before_enable
+2026/11/27 21:44:01 [server] execution mode: worker (turns run in isolated child processes; host MCP tools are proxied into the worker)
+2026/11/27 21:44:01 [dispatch] subagent grant: granted 1 tool(s) [r_read]
+2026/11/27 21:44:01 [dispatch] subagent start: conv=635d77da69a38bbc6770994d route=open provider=scripted model=fixture tier=fast_light tools=[r_read]
+2026/11/27 21:44:01 [loop-compaction] dispatch: conv=635d77da69a38bbc6770994d configured=false
+2026/11/27 21:44:01 [tool-loop] model request: conv=635d77da69a38bbc6770994d provider=scripted model=fixture iter=1 stream=true temp=0 max_tokens=8192 tools=[r_read] lean_subagent_prompt=true flatten_tool_results=false system_prefix="You are a bounded Cercano sub-agent. Complete only the delegated task.\n\nRules:\n- The first user message is the original …" user_prefix="collect evidence" history=1 message_tokens=2 system_tokens=223 tool_schema_tokens=30 output_reserve_tokens=8192 estimated_request_tokens=8447 context_window=0 context_window_known=false prompt_budget=0
+2026/11/27 21:44:01 [tool-loop] model response: conv=635d77da69a38bbc6770994d provider=scripted model=fixture iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+2026/11/27 21:44:01 [dispatch] subagent done: conv=635d77da69a38bbc6770994d route=open provider=scripted model=fixture tier=fast_light iterations=1 tokens_in=0 tokens_out=0
+2026/11/27 21:44:01 [dispatch] subagent read-only run: conv=635d77da69a38bbc6770994d called=[r_read] distinct_tool_names_count=1 tool_call_count=1
+=== RUN   TestBudgetReviewUnsupportedLaunchExhausts/worker_after_enable
+2026/11/27 21:44:01 [server] execution mode: worker (turns run in isolated child processes; host MCP tools are proxied into the worker)
+2026/11/27 21:44:01 [dispatch] subagent grant: granted 1 tool(s) [r_read]
+2026/11/27 21:44:01 [dispatch] subagent start: conv=f6ea1f5ea284c2e012400f7a route=open provider=scripted model=fixture tier=fast_light tools=[r_read]
+2026/11/27 21:44:01 [loop-compaction] dispatch: conv=f6ea1f5ea284c2e012400f7a configured=false
+2026/11/27 21:44:01 [tool-loop] model request: conv=f6ea1f5ea284c2e012400f7a provider=scripted model=fixture iter=1 stream=true temp=0 max_tokens=8192 tools=[r_read] lean_subagent_prompt=true flatten_tool_results=false system_prefix="You are a bounded Cercano sub-agent. Complete only the delegated task.\n\nRules:\n- The first user message is the original …" user_prefix="collect evidence" history=1 message_tokens=2 system_tokens=223 tool_schema_tokens=30 output_reserve_tokens=8192 estimated_request_tokens=8447 context_window=0 context_window_known=false prompt_budget=0
+2026/11/27 21:44:01 [tool-loop] model response: conv=f6ea1f5ea284c2e012400f7a provider=scripted model=fixture iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+    budget_review_eligibility_test.go:80: unsupported reviewer left task nonterminal: context deadline exceeded; pending=true
+2026/11/27 21:44:03 [dispatch] subagent done: conv=f6ea1f5ea284c2e012400f7a err=context canceled
+2026/11/27 21:44:03 [dispatch-history] persistence failed: dispatch=f6ea1f5ea284c2e012400f7a seq=6 kind=dispatch_done error=canceled
+=== RUN   TestBudgetReviewUnsupportedLaunchExhausts/default_worker_after_enable
+2026/11/27 21:44:03 [server] execution mode: worker (turns run in isolated child processes; host MCP tools are proxied into the worker)
+2026/11/27 21:44:03 [dispatch] subagent grant: granted 1 tool(s) [r_read]
+2026/11/27 21:44:03 [dispatch] subagent start: conv=accdcf07d5b7f10662ef500e route=open provider=scripted model=fixture tier=fast_light tools=[r_read]
+2026/11/27 21:44:03 [loop-compaction] dispatch: conv=accdcf07d5b7f10662ef500e configured=false
+2026/11/27 21:44:03 [tool-loop] model request: conv=accdcf07d5b7f10662ef500e provider=scripted model=fixture iter=1 stream=true temp=0 max_tokens=8192 tools=[r_read] lean_subagent_prompt=true flatten_tool_results=false system_prefix="You are a bounded Cercano sub-agent. Complete only the delegated task.\n\nRules:\n- The first user message is the original …" user_prefix="collect evidence" history=1 message_tokens=2 system_tokens=223 tool_schema_tokens=30 output_reserve_tokens=8192 estimated_request_tokens=8447 context_window=0 context_window_known=false prompt_budget=0
+2026/11/27 21:44:03 [tool-loop] model response: conv=accdcf07d5b7f10662ef500e provider=scripted model=fixture iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+    budget_review_eligibility_test.go:80: unsupported reviewer left task nonterminal: context deadline exceeded; pending=true
+2026/11/27 21:44:05 [dispatch] subagent done: conv=accdcf07d5b7f10662ef500e err=context canceled
+2026/11/27 21:44:05 [dispatch-history] persistence failed: dispatch=accdcf07d5b7f10662ef500e seq=6 kind=dispatch_done error=canceled
+--- FAIL: TestBudgetReviewUnsupportedLaunchExhausts (8.04s)
+    --- FAIL: TestBudgetReviewUnsupportedLaunchExhausts/nested (2.01s)
+    --- FAIL: TestBudgetReviewUnsupportedLaunchExhausts/missing_parent (2.01s)
+    --- PASS: TestBudgetReviewUnsupportedLaunchExhausts/worker_before_enable (0.00s)
+    --- FAIL: TestBudgetReviewUnsupportedLaunchExhausts/worker_after_enable (2.00s)
+    --- FAIL: TestBudgetReviewUnsupportedLaunchExhausts/default_worker_after_enable (2.01s)
+FAIL
+FAIL	cercano/source/server/internal/server	8.525s
+FAIL
+EXIT=1

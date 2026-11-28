@@ -82,7 +82,7 @@ func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer m.Close(context.Background())
-				if err = m.EnableBudgetExtensions(); err != nil {
+				if err = m.EnableBudgetExtensions(func(_ context.Context, parent string) bool { return parent == "parent" }); err != nil {
 					t.Fatal(err)
 				}
 				parent, cancel := context.WithCancel(t.Context())

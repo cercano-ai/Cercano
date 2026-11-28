@@ -15,11 +15,11 @@ import (
 
 // EnableBudgetReviews is trusted startup configuration. Neither models nor child
 // requests may install the notifier. It only queues host work, never runs a model.
-func (m *Manager) EnableBudgetReviews(notify func(context.Context, broker.Owner, string) error) error {
+func (m *Manager) EnableBudgetReviews(notify func(context.Context, broker.Owner, string) error, eligible BudgetReviewEligibility) error {
 	if notify == nil {
 		return errors.New("budget review notifier required")
 	}
-	if err := m.EnableBudgetExtensions(); err != nil {
+	if err := m.EnableBudgetExtensions(eligible); err != nil {
 		return err
 	}
 	m.mu.Lock()
