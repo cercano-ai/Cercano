@@ -1,0 +1,22 @@
+Production files restored to HEAD (1aad9fe) for reproduction; current regression tests retained.
+cwd: source/server
+argv: ['go', 'test', './internal/hostsvc/persistence', '-run', '^TestCompactionInferenceAndSQLiteOutcomes/partial_cancel$', '-count=1', '-v']
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes/partial_cancel
+[compaction] pass start c: 12021 tokens
+[compaction] pass FAILED c after 1ms: context canceled
+    compaction_inference_outcome_test.go:148: snapshot={HostRetainedSessions:1 Retired:false Retained:true Open:true Closed:false Draining:false Attachments:0 Work:map[5:1] UnresolvedWork:1 HostWork:map[] UnresolvedHostWork:0 Tickets:[{ID:host/d67a7321-c73f-4ee0-810a-c273372a7585 OriginalOwner:{Conversation:c Host:host Epoch:d22b97accde2d5e253b2472c} Created:2026-11-28 08:01:36.747572 +0000 UTC Producer:persistence/compaction_inference_outcome_test.go:134 OperationID: InitialKind:4 CurrentKind:5 Unresolved:true FirstUnresolvedReason:execution_failed FirstUnresolvedSource:compactiongen/owned_schedule.go:132}] HostTickets:[] TicketsOmitted:0 HostTicketsOmitted:0 Closure:<nil> RecentTransitions:[{At:2026-11-28 08:01:36.748984 +0000 UTC Transition:persistence_unresolved Ticket:0xadf2f09d2c0 Closure:<nil>}] TransitionsEvicted:0} err=context canceled
+        retained sessions or work prevent transition
+    compaction_inference_outcome_test.go:165: calls=2 saveCalls=1 canceledAtSave=true priorFrozen=1 candidateFrozen=100 durableFrozen=1 err=context canceled
+        retained sessions or work prevent transition joinErr=context canceled
+        retained sessions or work prevent transition
+    compaction_inference_outcome_test.go:173: join fence=context canceled
+        retained sessions or work prevent transition want=false
+    compaction_inference_outcome_test.go:190: retained sessions or work prevent transition
+--- FAIL: TestCompactionInferenceAndSQLiteOutcomes (0.05s)
+    --- FAIL: TestCompactionInferenceAndSQLiteOutcomes/partial_cancel (0.05s)
+FAIL
+FAIL	cercano/source/server/internal/hostsvc/persistence	0.549s
+FAIL
+
+exit: 1

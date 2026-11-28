@@ -1,0 +1,10 @@
+cwd: source/server
+argv: ['go', 'test', '-race', './internal/server', './internal/compactiongen', './internal/recap', './internal/hostsvc/persistence', './internal/conversation', './internal/broker', '-count=1', '-timeout=180s']
+ok  	cercano/source/server/internal/server	152.189s
+ok  	cercano/source/server/internal/compactiongen	4.049s
+ok  	cercano/source/server/internal/recap	3.674s
+ok  	cercano/source/server/internal/hostsvc/persistence	13.093s
+ok  	cercano/source/server/internal/conversation	21.742s
+ok  	cercano/source/server/internal/broker	3.104s
+
+exit: 0

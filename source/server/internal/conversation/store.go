@@ -1210,6 +1210,11 @@ func (s *sqliteStore) SaveCompaction(ctx context.Context, c Compaction) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Only this pre-mutation check proves refusal. Cancellation returned by
+	// execTarget remains an unknown write outcome and must retain its fence.
+	if err := ctx.Err(); err != nil {
+		return &CompactionWriteRefused{Err: err}
+	}
 	_, err := s.execTarget(ctx, c.ConversationID, `
 		INSERT INTO conversation_compaction
 			(conversation_id, frozen_through, segment_summaries, consolidated, compacted_tokens, updated_at)

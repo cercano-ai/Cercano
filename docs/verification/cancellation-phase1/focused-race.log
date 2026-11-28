@@ -1,0 +1,6 @@
+cwd: source/server
+argv: ['go', 'test', '-race', './internal/hostsvc/persistence', './internal/server', '-run', 'TestCompactionInferenceAndSQLiteOutcomes|TestPreparedCompactionRegistrationRefusalRace|TestPreparedAuxiliaryJoinOutcome|TestPreparedDispatchJoinsChildFinalCallback', '-count=10', '-timeout=180s']
+ok  	cercano/source/server/internal/hostsvc/persistence	48.473s
+ok  	cercano/source/server/internal/server	15.038s
+
+exit: 0

@@ -307,6 +307,11 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 		return nil
 	}
 	if err := g.store.SaveCompaction(ctx, newState); err != nil {
+		if _, refused := err.(*conversation.CompactionWriteRefused); refused {
+			if pass, ok := ctx.Value(ownedPassKey{}).(*ownedPass); ok {
+				pass.writeRefused = true
+			}
+		}
 		g.logf("[compaction] pass FAILED %s after %s: %v\n", conversationID, time.Since(start).Round(time.Millisecond), err)
 		return err
 	}

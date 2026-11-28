@@ -1,0 +1,142 @@
+cwd: source/server
+argv: ['go', 'test', './...', '-count=1', '-timeout=180s']
+ok  	cercano/source/server/cmd/agent	0.433s
+ok  	cercano/source/server/cmd/cercano	100.982s
+ok  	cercano/source/server/cmd/compaction-bakeoff	0.398s
+?   	cercano/source/server/cmd/compaction-repro	[no test files]
+?   	cercano/source/server/cmd/ctx-usage-probe	[no test files]
+?   	cercano/source/server/cmd/elide-probe	[no test files]
+?   	cercano/source/server/cmd/export-enterprise-catalog	[no test files]
+?   	cercano/source/server/cmd/keychain-read-diagnostic	[no test files]
+?   	cercano/source/server/cmd/mcp	[no test files]
+?   	cercano/source/server/cmd/proposal-repro	[no test files]
+ok  	cercano/source/server/cmd/upgrade-discovery-preflight	0.579s
+ok  	cercano/source/server/internal/acp	2.940s
+?   	cercano/source/server/internal/acp/v1	[no test files]
+ok  	cercano/source/server/internal/agent	4.153s
+ok  	cercano/source/server/internal/agenttools	1.501s
+ok  	cercano/source/server/internal/anthropicauth	0.864s
+ok  	cercano/source/server/internal/brewrestart	91.857s
+ok  	cercano/source/server/internal/broker	3.030s
+ok  	cercano/source/server/internal/capabilities	3.834s
+ok  	cercano/source/server/internal/capabilities/agentadapter	3.960s
+ok  	cercano/source/server/internal/capabilities/builtins	31.980s
+ok  	cercano/source/server/internal/capabilities/mcpadapter	4.546s
+ok  	cercano/source/server/internal/catalog	4.715s
+ok  	cercano/source/server/internal/catalogexport	4.923s
+ok  	cercano/source/server/internal/chatgptauth	5.220s
+ok  	cercano/source/server/internal/chatroute	5.197s
+ok  	cercano/source/server/internal/cloudcatalog	5.199s
+ok  	cercano/source/server/internal/cloudfactory	5.418s
+ok  	cercano/source/server/internal/compaction	6.675s
+ok  	cercano/source/server/internal/compactiongen	5.937s
+ok  	cercano/source/server/internal/compactor	20.656s
+ok  	cercano/source/server/internal/context	5.559s
+ok  	cercano/source/server/internal/contextedit	5.644s
+ok  	cercano/source/server/internal/contextmeter	4.935s
+ok  	cercano/source/server/internal/conversation	11.595s
+ok  	cercano/source/server/internal/crashlog	5.560s
+ok  	cercano/source/server/internal/credentialtest	4.740s
+ok  	cercano/source/server/internal/deepinfracatalog	4.778s
+ok  	cercano/source/server/internal/dispatch	4.751s
+ok  	cercano/source/server/internal/dispatchhistory	4.807s
+ok  	cercano/source/server/internal/document	4.697s
+ok  	cercano/source/server/internal/engine	4.701s
+ok  	cercano/source/server/internal/engine/llamaserver	5.659s
+ok  	cercano/source/server/internal/engine/mistralrs	4.240s
+ok  	cercano/source/server/internal/engine/ollama	4.087s
+ok  	cercano/source/server/internal/enterprise	4.917s
+ok  	cercano/source/server/internal/failurelog	3.824s
+ok  	cercano/source/server/internal/filelock	4.191s
+ok  	cercano/source/server/internal/gguf	3.355s
+ok  	cercano/source/server/internal/gitflow	14.492s
+ok  	cercano/source/server/internal/hostsvc/config	4.132s
+ok  	cercano/source/server/internal/hostsvc/credentials	3.957s
+ok  	cercano/source/server/internal/hostsvc/permissions	4.642s
+ok  	cercano/source/server/internal/hostsvc/persistence	5.743s
+ok  	cercano/source/server/internal/hostsvc/providers	5.644s
+?   	cercano/source/server/internal/hostsvc/runtimes	[no test files]
+ok  	cercano/source/server/internal/hostsvc/tools	6.455s
+ok  	cercano/source/server/internal/inference	5.363s
+ok  	cercano/source/server/internal/inference/profilechain	6.482s
+ok  	cercano/source/server/internal/inference/resilience	5.594s
+ok  	cercano/source/server/internal/invocationapproval	5.238s
+ok  	cercano/source/server/internal/llamacompat	5.398s
+ok  	cercano/source/server/internal/llm	5.598s
+ok  	cercano/source/server/internal/llm/anthropic	7.917s
+ok  	cercano/source/server/internal/llm/bedrock	6.114s
+ok  	cercano/source/server/internal/llm/httpx	5.452s
+ok  	cercano/source/server/internal/llm/ollama	5.150s
+ok  	cercano/source/server/internal/llm/openai	5.109s
+ok  	cercano/source/server/internal/llm/responses	5.248s
+ok  	cercano/source/server/internal/localruntime	5.046s
+ok  	cercano/source/server/internal/localruntime/catalogdefaults	4.502s
+ok  	cercano/source/server/internal/localruntime/llamaserver	25.354s
+?   	cercano/source/server/internal/localruntime/localruntimetest	[no test files]
+ok  	cercano/source/server/internal/localruntime/mistralrs	5.218s
+ok  	cercano/source/server/internal/locus	5.004s
+ok  	cercano/source/server/internal/loop	5.419s
+ok  	cercano/source/server/internal/loop/adapters	5.455s
+ok  	cercano/source/server/internal/loopcompact	5.194s
+ok  	cercano/source/server/internal/managedrouting	7.982s
+ok  	cercano/source/server/internal/managedsettings	4.835s
+?   	cercano/source/server/internal/managedsettings/settingstest	[no test files]
+ok  	cercano/source/server/internal/mcp	5.247s
+ok  	cercano/source/server/internal/mcp_host	5.217s
+ok  	cercano/source/server/internal/mistralcatalog	5.397s
+ok  	cercano/source/server/internal/mistralrscompat	5.540s
+ok  	cercano/source/server/internal/modelbudget	5.689s
+ok  	cercano/source/server/internal/modelcatalog	5.899s
+ok  	cercano/source/server/internal/modelevidence	5.967s
+ok  	cercano/source/server/internal/modelhost	23.123s
+ok  	cercano/source/server/internal/modelmetadata	6.323s
+ok  	cercano/source/server/internal/modelpolicy	6.339s
+ok  	cercano/source/server/internal/modelwindow	6.469s
+ok  	cercano/source/server/internal/ollamacatalog	6.479s
+ok  	cercano/source/server/internal/openmodels	5.790s
+ok  	cercano/source/server/internal/procx	8.269s
+ok  	cercano/source/server/internal/projectconfig	5.523s
+ok  	cercano/source/server/internal/protocols	5.116s
+ok  	cercano/source/server/internal/reasoningexperiment	6.772s
+ok  	cercano/source/server/internal/recap	6.248s
+?   	cercano/source/server/internal/recoveryguard	[no test files]
+ok  	cercano/source/server/internal/requestassembly	6.246s
+ok  	cercano/source/server/internal/research	6.617s
+ok  	cercano/source/server/internal/retention	5.824s
+ok  	cercano/source/server/internal/routinglog	5.440s
+ok  	cercano/source/server/internal/routingwire	5.383s
+ok  	cercano/source/server/internal/runner	6.780s
+ok  	cercano/source/server/internal/runtimebundle	5.724s
+ok  	cercano/source/server/internal/runtimecontrol	5.557s
+ok  	cercano/source/server/internal/secrets	5.734s
+ok  	cercano/source/server/internal/server	52.130s
+ok  	cercano/source/server/internal/setupreset	6.778s
+ok  	cercano/source/server/internal/setupresetcmd	5.536s
+ok  	cercano/source/server/internal/skills	5.399s
+ok  	cercano/source/server/internal/skills/consumer	5.633s
+ok  	cercano/source/server/internal/sysram	5.440s
+ok  	cercano/source/server/internal/taskmodel	5.373s
+ok  	cercano/source/server/internal/taskrun	7.098s
+ok  	cercano/source/server/internal/telemetry	8.153s
+ok  	cercano/source/server/internal/testfixtures	6.292s
+ok  	cercano/source/server/internal/tools	10.897s
+ok  	cercano/source/server/internal/toolstack	6.362s
+ok  	cercano/source/server/internal/trajectory	6.528s
+ok  	cercano/source/server/internal/usage	6.606s
+ok  	cercano/source/server/internal/visionattach	6.401s
+ok  	cercano/source/server/internal/visioninspect	6.712s
+ok  	cercano/source/server/internal/watchdog	6.872s
+ok  	cercano/source/server/internal/web	7.067s
+?   	cercano/source/server/internal/workadmission	[no test files]
+ok  	cercano/source/server/internal/worker	62.629s
+?   	cercano/source/server/pkg/accountidentity	[no test files]
+ok  	cercano/source/server/pkg/agentclient	76.601s
+?   	cercano/source/server/pkg/approvaldisclosure	[no test files]
+ok  	cercano/source/server/pkg/config	9.315s
+ok  	cercano/source/server/pkg/devhostauth	6.613s
+ok  	cercano/source/server/pkg/proto	5.875s
+ok  	cercano/source/server/pkg/setupstate	5.746s
+ok  	cercano/source/server/pkg/update	7.196s
+ok  	cercano/source/server/test/integration	6.553s
+
+exit: 0

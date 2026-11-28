@@ -23,16 +23,33 @@ import (
 // outcome is simulated AFTER a real committed SQLite write, not by a ticket.
 type compactionOutcomeStore struct {
 	conversation.Store
-	mode   string
-	writes int
+	mode           string
+	writes         int
+	candidate      conversation.Compaction
+	canceledAtSave bool
 }
 
 func (s *compactionOutcomeStore) SaveCompaction(ctx context.Context, c conversation.Compaction) error {
 	s.writes++
+	s.candidate = c
+	s.canceledAtSave = ctx.Err() != nil
 	if s.mode == "ownership" {
 		ctx = context.Background()
 	}
+	if s.mode == "partial_uncertain" {
+		// Commit despite caller cancellation, then lose the acknowledgement.
+		if err := s.Store.SaveCompaction(context.WithoutCancel(ctx), c); err != nil {
+			return err
+		}
+		return context.Canceled
+	}
 	err := s.Store.SaveCompaction(ctx, c)
+	if s.mode == "partial_unknown" {
+		return context.Canceled
+	}
+	if s.mode == "partial_joined" {
+		return errors.Join(err, errors.New("independent uncertain mutation"))
+	}
 	if err == nil && s.mode == "commit_uncertain" {
 		return errors.New("commit acknowledgement lost")
 	}
@@ -40,7 +57,7 @@ func (s *compactionOutcomeStore) SaveCompaction(ctx context.Context, c conversat
 }
 
 func TestCompactionInferenceAndSQLiteOutcomes(t *testing.T) {
-	for _, mode := range []string{"cancel", "provider", "success", "sqlite_abort", "ownership", "commit_uncertain", "cancel_with_write_failure"} {
+	for _, mode := range []string{"cancel", "provider", "success", "sqlite_abort", "ownership", "commit_uncertain", "cancel_with_write_failure", "partial_cancel", "partial_uncertain", "partial_unknown", "partial_joined", "partial_write_failure"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -87,7 +104,17 @@ func TestCompactionInferenceAndSQLiteOutcomes(t *testing.T) {
 				t.Fatal(err)
 			}
 			store := &compactionOutcomeStore{Store: st, mode: mode}
+			var cancelPass context.CancelFunc
+			calls := 0
 			g := compactiongen.New(store, func(ctx context.Context, _ []llm.Message) (compaction.StructuredSummary, error) {
+				calls++
+				if strings.HasPrefix(mode, "partial_") && calls == 2 {
+					if mode == "partial_write_failure" {
+						ReportWriteFailure(ctx, st.SaveContextUsage(context.Background(), conversation.ContextUsage{ConversationID: "c", TokensUsed: 10}))
+					}
+					cancelPass()
+					return compaction.StructuredSummary{}, context.Canceled
+				}
 				if mode == "cancel_with_write_failure" {
 					// Independent real ownership refusal during the inference callback.
 					ReportWriteFailure(ctx, st.SaveContextUsage(context.Background(), conversation.ContextUsage{ConversationID: "c", TokensUsed: 10}))
@@ -103,20 +130,22 @@ func TestCompactionInferenceAndSQLiteOutcomes(t *testing.T) {
 			g.SetEnabled(true)
 			defer g.Close(context.Background())
 			w, err := ScheduleOwnedCompaction(ctx, g, owner, func(ctx context.Context, o broker.Owner, k broker.WorkKind) (context.Context, *broker.WorkTicket, error) {
+				ctx, cancelPass = context.WithCancel(ctx)
 				ticket, err := a.AdmitWork(o, k)
 				return conversation.WithOwnership(ctx, cap), ticket, err
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer cancelPass()
 			select {
 			case <-w.Done:
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			fenced := mode != "cancel" && mode != "provider" && mode != "success"
+			fenced := mode != "cancel" && mode != "provider" && mode != "success" && mode != "partial_cancel"
 			if (a.Snapshot(owner).UnresolvedWork > 0) != fenced {
-				t.Fatalf("snapshot=%+v err=%v", a.Snapshot(owner), w.Err)
+				t.Errorf("snapshot=%+v err=%v", a.Snapshot(owner), w.Err)
 			}
 			if mode != "success" && w.Err == nil {
 				t.Fatal("lost failure")
@@ -128,9 +157,21 @@ func TestCompactionInferenceAndSQLiteOutcomes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			committed := mode == "success" || mode == "commit_uncertain"
+			committed := mode == "success" || mode == "commit_uncertain" || mode == "partial_uncertain"
 			if (state.FrozenThrough > prior.FrozenThrough) != committed {
 				t.Fatalf("durable state=%+v", state)
+			}
+			if strings.HasPrefix(mode, "partial_") {
+				t.Logf("calls=%d saveCalls=%d canceledAtSave=%v priorFrozen=%d candidateFrozen=%d durableFrozen=%d err=%v joinErr=%v", calls, store.writes, store.canceledAtSave, prior.FrozenThrough, store.candidate.FrozenThrough, state.FrozenThrough, w.Err, w.JoinErr)
+				if calls != 2 || store.writes != 1 || !store.canceledAtSave || store.candidate.FrozenThrough <= prior.FrozenThrough {
+					t.Fatal("partial-progress SaveCompaction boundary not reached")
+				}
+				if !committed && (state.ConsolidatedJSON != prior.ConsolidatedJSON || state.SegmentSummariesJSON != prior.SegmentSummariesJSON || state.FrozenThrough != prior.FrozenThrough) {
+					t.Fatalf("durable prior changed: %+v", state)
+				}
+				if (w.JoinErr != nil) != fenced {
+					t.Errorf("join fence=%v want=%v", w.JoinErr, fenced)
+				}
 			}
 			if mode == "cancel" || mode == "provider" || mode == "cancel_with_write_failure" {
 				if state.ConsolidatedJSON != prior.ConsolidatedJSON || state.SegmentSummariesJSON != prior.SegmentSummariesJSON || state.FrozenThrough != prior.FrozenThrough {

@@ -1,0 +1,12 @@
+cwd: source/server
+argv: ['go', 'test', './test/integration', '-count=1', '-v']
+=== RUN   TestGenericGenerator_Integration_GenerateValidCode
+    generic_generator_test.go:23: Skipping integration test; set INTEGRATION_TEST=1 to run
+--- SKIP: TestGenericGenerator_Integration_GenerateValidCode (0.00s)
+=== RUN   TestSandbox_GenerateAndRunTests
+    sandbox_test.go:20: Skipping sandbox test; set SANDBOX_TEST=1 to run
+--- SKIP: TestSandbox_GenerateAndRunTests (0.00s)
+PASS
+ok  	cercano/source/server/test/integration	0.367s
+
+exit: 0

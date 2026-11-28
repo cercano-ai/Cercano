@@ -1,0 +1,4 @@
+cwd: source/server
+argv: ['go', 'build', '-o', 'bin/cercano', './cmd/cercano/']
+
+exit: 0

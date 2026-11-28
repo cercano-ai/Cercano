@@ -1,0 +1,82 @@
+cwd: source/server
+argv: ['go', 'test', './internal/hostsvc/persistence', './internal/server', '-run', 'TestCompactionInferenceAndSQLiteOutcomes|TestPreparedCompactionRegistrationRefusalRace', '-count=1', '-v', '-timeout=30s']
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes/cancel
+[compaction] pass start c: 12021 tokens
+[compaction] pass FAILED c after 1ms: context canceled
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes/provider
+[compaction] pass start c: 12021 tokens
+[compaction] pass FAILED c after 0s: provider failed
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes/success
+[compaction] pass start c: 12021 tokens
+[compaction] pass ok c: 12021 -> 8015 tokens in 1ms (more=true)
+[compaction] pass start c: 8015 tokens
+[compaction] pass ok c: 8015 -> 4011 tokens in 1ms (more=true)
+[compaction] pass start c: 4011 tokens
+[compaction] pass ok c: 4011 -> 2009 tokens in 1ms (more=false)
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes/sqlite_abort
+[compaction] pass start c: 12021 tokens
+[compaction] pass FAILED c after 1ms: constraint failed: compaction write rejected (1811)
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes/ownership
+[compaction] pass start c: 12021 tokens
+[compaction] pass FAILED c after 0s: coexistence write requires explicit ownership capability
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes/commit_uncertain
+[compaction] pass start c: 12021 tokens
+[compaction] pass FAILED c after 1ms: commit acknowledgement lost
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes/cancel_with_write_failure
+[compaction] pass start c: 12021 tokens
+[compaction] pass FAILED c after 0s: context canceled
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes/partial_cancel
+[compaction] pass start c: 12021 tokens
+[compaction] pass FAILED c after 0s: context canceled
+    compaction_inference_outcome_test.go:165: calls=2 saveCalls=1 canceledAtSave=true priorFrozen=1 candidateFrozen=100 durableFrozen=1 err=context canceled joinErr=<nil>
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes/partial_uncertain
+[compaction] pass start c: 12021 tokens
+[compaction] pass FAILED c after 1ms: context canceled
+    compaction_inference_outcome_test.go:165: calls=2 saveCalls=1 canceledAtSave=true priorFrozen=1 candidateFrozen=100 durableFrozen=100 err=context canceled
+        retained sessions or work prevent transition joinErr=context canceled
+        retained sessions or work prevent transition
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes/partial_unknown
+[compaction] pass start c: 12021 tokens
+[compaction] pass FAILED c after 0s: context canceled
+    compaction_inference_outcome_test.go:165: calls=2 saveCalls=1 canceledAtSave=true priorFrozen=1 candidateFrozen=100 durableFrozen=1 err=context canceled
+        retained sessions or work prevent transition joinErr=context canceled
+        retained sessions or work prevent transition
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes/partial_joined
+[compaction] pass start c: 12021 tokens
+[compaction] pass FAILED c after 0s: context canceled
+independent uncertain mutation
+    compaction_inference_outcome_test.go:165: calls=2 saveCalls=1 canceledAtSave=true priorFrozen=1 candidateFrozen=100 durableFrozen=1 err=context canceled
+        independent uncertain mutation
+        retained sessions or work prevent transition joinErr=context canceled
+        independent uncertain mutation
+        retained sessions or work prevent transition
+=== RUN   TestCompactionInferenceAndSQLiteOutcomes/partial_write_failure
+[compaction] pass start c: 12021 tokens
+[compaction] pass FAILED c after 0s: context canceled
+    compaction_inference_outcome_test.go:165: calls=2 saveCalls=1 canceledAtSave=true priorFrozen=1 candidateFrozen=100 durableFrozen=1 err=context canceled
+        coexistence write requires explicit ownership capability
+        retained sessions or work prevent transition joinErr=context canceled
+        coexistence write requires explicit ownership capability
+        retained sessions or work prevent transition
+--- PASS: TestCompactionInferenceAndSQLiteOutcomes (0.22s)
+    --- PASS: TestCompactionInferenceAndSQLiteOutcomes/cancel (0.05s)
+    --- PASS: TestCompactionInferenceAndSQLiteOutcomes/provider (0.02s)
+    --- PASS: TestCompactionInferenceAndSQLiteOutcomes/success (0.02s)
+    --- PASS: TestCompactionInferenceAndSQLiteOutcomes/sqlite_abort (0.02s)
+    --- PASS: TestCompactionInferenceAndSQLiteOutcomes/ownership (0.02s)
+    --- PASS: TestCompactionInferenceAndSQLiteOutcomes/commit_uncertain (0.02s)
+    --- PASS: TestCompactionInferenceAndSQLiteOutcomes/cancel_with_write_failure (0.02s)
+    --- PASS: TestCompactionInferenceAndSQLiteOutcomes/partial_cancel (0.02s)
+    --- PASS: TestCompactionInferenceAndSQLiteOutcomes/partial_uncertain (0.02s)
+    --- PASS: TestCompactionInferenceAndSQLiteOutcomes/partial_unknown (0.01s)
+    --- PASS: TestCompactionInferenceAndSQLiteOutcomes/partial_joined (0.02s)
+    --- PASS: TestCompactionInferenceAndSQLiteOutcomes/partial_write_failure (0.01s)
+PASS
+ok  	cercano/source/server/internal/hostsvc/persistence	0.799s
+=== RUN   TestPreparedCompactionRegistrationRefusalRace
+--- PASS: TestPreparedCompactionRegistrationRefusalRace (0.10s)
+PASS
+ok  	cercano/source/server/internal/server	1.006s
+
+exit: 0

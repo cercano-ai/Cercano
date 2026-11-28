@@ -157,3 +157,87 @@ func TestPreparedAuxiliaryJoinOutcome(t *testing.T) {
 		}
 	}
 }
+
+// Deadline is consulted by WithExecutionBudget after the owned scheduler's
+// fence check and before runCompaction registers its execution. This barrier
+// exercises that race without a production test hook or timing dependency.
+type registrationBarrierContext struct {
+	context.Context
+	entered, resume chan struct{}
+	once            atomic.Bool
+}
+
+func (c *registrationBarrierContext) Deadline() (time.Time, bool) {
+	if c.once.CompareAndSwap(false, true) {
+		close(c.entered)
+		<-c.resume
+	}
+	return c.Context.Deadline()
+}
+
+func TestPreparedCompactionRegistrationRefusalRace(t *testing.T) {
+	var store *auxiliaryJoinStore
+	var generator *compactiongen.Generator
+	var calls, callbacks atomic.Int32
+	s, ctx, owner, _ := preparedWakeFixture(t, func(st conversation.Store) (*recap.Generator, *compactiongen.Generator) {
+		store = &auxiliaryJoinStore{Store: st}
+		generator = compactiongen.New(store, func(context.Context, []llm.Message) (compaction.StructuredSummary, error) {
+			calls.Add(1)
+			return compaction.StructuredSummary{}, errors.New("unexpected inference")
+		}, compactor.Config{}, contextmeter.Default(), 0)
+		generator.SetEnabled(true)
+		generator.SetContextUsageFn(func(context.Context, string, int, int) { callbacks.Add(1) })
+		return nil, generator
+	})
+	scoped, complete, err := s.beginPreparedDispatch(ctx, owner.Conversation, "refused-child")
+	if err != nil {
+		t.Fatal(err)
+	}
+	barrier := &registrationBarrierContext{Context: scoped, entered: make(chan struct{}), resume: make(chan struct{})}
+	resumed := false
+	defer func() {
+		if !resumed {
+			close(barrier.resume)
+		}
+		s.preparedScheduling.close()
+	}()
+	if err := s.agent.ScheduleCompactionContext(barrier, "refused-child"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-barrier.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("registration boundary not reached")
+	}
+	joined := make(chan error, 1)
+	go func() { joined <- complete(nil) }()
+	select {
+	case err := <-joined:
+		t.Fatalf("released before registration returned: %v", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+	if err := s.ReleaseRetained(ctx, owner, nil); !errors.Is(err, broker.ErrAdmissionBusy) {
+		t.Fatalf("unjoined work lost: %v", err)
+	}
+	generator.Fence()
+	close(barrier.resume)
+	resumed = true
+	select {
+	case err := <-joined:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("join hung")
+	}
+	if calls.Load() != 0 || callbacks.Load() != 0 || store.mutations.Load() != 0 {
+		t.Fatal("refused execution had effects")
+	}
+	state, err := conversation.ReadOwnership(ctx, s.coexistence.store, "refused-child")
+	if err != nil || state.State != "released" {
+		t.Fatalf("child ownership=%+v err=%v", state, err)
+	}
+	if err := s.ReleaseRetained(ctx, owner, nil); err != nil {
+		t.Fatal(err)
+	}
+}

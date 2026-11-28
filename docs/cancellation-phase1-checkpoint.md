@@ -37,10 +37,91 @@ Commands below run from `source/server` after the fix:
 - `go build -o bin/cercano ./cmd/cercano/` — PASS; not launched.
 - `go test ./test/integration -count=1 -v` — package passes, but BOTH external-provider tests SKIP without INTEGRATION_TEST/SANDBOX_TEST. No claim that those integration scenarios ran. The targeted server tests exercise actual disposable SQLite ownership and real scheduling.
 
-## Explicit remaining work
+## Remaining work at the descendant-join checkpoint (superseded below)
 
 - Reproduce partial-progress compaction cancellation exactly at SaveCompaction using disposable SQLite or a faithful pre-write/uncertain-commit fault hook. Current partial-save-error tests do not establish whether cancellation at that boundary is a false blocker. No change to compaction persistence classification is included.
 - Distinguish canceled refusal before any mutation from uncertain commit; add failing regressions before any additional fix. Preserve all genuine write/cleanup and unknown/unjoined fences.
 - Registration refusal is covered only by the existing `TestOwnedRefusedExecutionHasNoEffects` unit test; an actual scheduling + descendant-join registration-race reproduction is still required.
 - External-provider integration tests were not enabled. Run only if consistent with the no-live-actions constraint; otherwise record that limitation.
 - Parent independent review, then decide on landing separately. Root unrelated state was not modified by this slice.
+
+
+## Recovered save-boundary and scheduling slice
+
+Base: `1aad9fe`. Preserved and completed the partial test edits rather than
+resetting them. This completes the two local regression gaps above; it is not
+landing approval or external-provider validation.
+
+### Root cause and decision
+
+Partial inference progress survives cancellation of the second summary call:
+`Advance` produces a changed candidate and the generator calls `SaveCompaction`
+with an already-canceled context. On the base implementation the write returns
+`context.Canceled`, leaves SQLite unchanged, but the owned scheduler classifies
+that indistinguishably from an uncertain mutation and retains the ticket.
+
+Reproduction against the base production files is saved in
+`verification/cancellation-phase1/red-partial-cancel.log` (exit 1). It observes
+2 inference calls, 1 save, canceled-at-save=true, prior frozen=1,
+candidate frozen=100, durable frozen=1, and a nonnil join/admission blocker.
+The original regression was reproduced before implementing the fix; this saved
+reproduction repeats it with the completed test and base production files.
+Those files were restored to the fix immediately afterward.
+
+Decision: the SQLite store emits `*conversation.CompactionWriteRefused` only
+from an explicit context check under its mutex, before `execTarget`. SQL/commit
+errors are never marked. The generator accepts only the exact error type, not
+`errors.Is(context.Canceled)` or an `errors.As` search through joined errors.
+The scheduler exempts this proven refusal only if no independent write failure
+was reported. Execution diagnostics remain in `Err`; `JoinErr` reflects safe
+completion. No broker policy or unresolved-ticket clearing was added.
+
+Alternative: treat all canceled writes as safe. Rejected because cancellation
+can hide committed or uncertain mutations. The typed refusal adds a narrow
+store/producer contract and conservative false blockers for wrapped refusals;
+that cost is preferable to dropping independent failures from joined trees.
+The marker is an internal trusted-store contract, not proof for arbitrary
+third-party stores.
+
+### Regression evidence
+
+`green-focused.log` shows the same partial boundary with durable frozen=1 and
+nil JoinErr. Additional partial-progress controls preserve fences for:
+
+- a real committed SQLite save followed by `context.Canceled` (durable=100);
+- an untyped cancellation with no provenance, even when SQLite stayed unchanged;
+- an exact refusal joined with an independent error;
+- an independent real ownership/write failure reported during inference.
+
+Existing SQLite trigger abort, ownership refusal, provider failure, and
+uncertain acknowledgement controls remain. Full package race coverage retains
+unknown/read/validation, unjoined callback, panic, and cleanup controls.
+
+`TestPreparedCompactionRegistrationRefusalRace` uses actual prepared dispatch,
+owned scheduling, retained admission, descendant completion, and disposable
+SQLite ownership. A context Deadline barrier stops execution after the scheduler
+fence check but before generator registration. While blocked, dispatch completion
+and parent release cannot finish; fencing then resuming refuses registration.
+No inference, usage callback, or mutation occurs; the child releases and parent
+release succeeds. No production test hook or sleep-selected race is used (the
+short timeout only asserts that joining has not prematurely returned).
+
+### Verification and limits
+
+All commands ran with cwd `source/server`; complete argv, output, and exit codes
+are stored under `docs/verification/cancellation-phase1/`:
+
+- `green-focused.log`: targeted SQLite outcomes and registration race, PASS.
+- `focused-race.log`: targeted outcomes, registration race, auxiliary joins, and
+  final-callback join tests under `-race -count=10`, PASS.
+- `packages-race.log`: server, compactiongen, recap, persistence, conversation,
+  broker under `-race -count=1 -timeout=180s`, PASS.
+- `full-server.log`: `go test ./... -count=1 -timeout=180s`, PASS.
+- `build.log`: `go build -o bin/cercano ./cmd/cercano/`, PASS; never launched.
+- `integration.log`: integration package PASS but both external-provider tests
+  SKIP without INTEGRATION_TEST/SANDBOX_TEST; not enabled under the no-live-actions
+  constraint. The targeted regression fixtures exercise real disposable SQLite.
+
+No live database/configuration/process changes, landing, or push. Parent independent
+review remains required. Uncertain commit is a controlled post-commit error hook,
+not a claim of reproducing an OS/SQLite crash or real network acknowledgement loss.
