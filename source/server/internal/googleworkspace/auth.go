@@ -270,6 +270,9 @@ func (m *Manager) Disconnect(ctx context.Context) error {
 		return err
 	}
 	raw, readErr := m.store.Get(m.key)
+	if errors.Is(readErr, fs.ErrNotExist) {
+		return nil
+	}
 	var remote error
 	if readErr == nil && raw != "" {
 		var c credential

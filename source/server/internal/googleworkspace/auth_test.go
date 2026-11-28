@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"cercano/source/server/internal/secrets"
+
+	"github.com/99designs/keyring"
 )
 
 type transport func(*http.Request) (*http.Response, error)
@@ -225,6 +227,63 @@ func TestStorageAndGuards(t *testing.T) {
 		}
 	})
 }
+
+// Match keyringStore: Get normalizes absence, but Delete returns the native error.
+type absentKeychainStore struct {
+	secrets.Store
+	deletes int
+}
+
+func (s *absentKeychainStore) Delete(string) error {
+	s.deletes++
+	return keyring.ErrKeyNotFound
+}
+
+func TestDisconnectAbsentKeychain(t *testing.T) {
+	store := &absentKeychainStore{Store: secrets.NewMemory()}
+	m := manager(t, store, func(*http.Request) (*http.Response, error) {
+		t.Fatal("unexpected revocation for absent credential")
+		return nil, errors.New("unexpected HTTP")
+	})
+	for range 2 {
+		if err := m.Disconnect(context.Background()); err != nil {
+			t.Fatalf("disconnect absent credential: %v", err)
+		}
+	}
+	if store.deletes != 0 {
+		t.Fatalf("deleted known-absent credential %d times", store.deletes)
+	}
+}
+
+type unreadableStore struct{ brokenStore }
+
+func (unreadableStore) Get(string) (string, error) {
+	return "", errors.New("secret backend read detail")
+}
+
+func TestDisconnectReadFailure(t *testing.T) {
+	for _, deletionFails := range []bool{false, true} {
+		store := secrets.NewMemory()
+		m := manager(t, store, func(*http.Request) (*http.Response, error) {
+			t.Fatal("unexpected revocation for unreadable credential")
+			return nil, errors.New("unexpected HTTP")
+		})
+		seed(t, m, false)
+		m.store = unreadableStore{brokenStore{Store: store, deleteFail: deletionFails}}
+		err := m.Disconnect(context.Background())
+		if !errors.Is(err, ErrRevocation) || errors.Is(err, ErrCredential) != deletionFails {
+			t.Fatalf("read failure behavior changed: %v", err)
+		}
+		if strings.Contains(err.Error(), "secret backend") {
+			t.Fatal("backend error exposed", err)
+		}
+		_, readErr := store.Get(m.key)
+		if (readErr == nil) != deletionFails {
+			t.Fatal("local deletion not attempted after read failure")
+		}
+	}
+}
+
 func TestDisconnectFailures(t *testing.T) {
 	for _, deletionFails := range []bool{false, true} {
 		m := manager(t, secrets.NewMemory(), func(*http.Request) (*http.Response, error) { return response(503, "private-refresh"), nil })
