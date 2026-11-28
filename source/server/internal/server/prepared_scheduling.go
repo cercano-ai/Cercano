@@ -55,7 +55,7 @@ func (s *Server) installPreparedScheduling(a *agent.Agent, factory PreparedSched
 			}
 			work, err := persistsvc.ScheduleOwnedRecap(ctx, r, owner, s.BeginRetainedWork)
 			if err == nil && scope != nil {
-				scope.waits = append(scope.waits, func() error { <-work.Done; return work.Err })
+				scope.waits = append(scope.waits, func() error { <-work.Done; return work.JoinErr })
 			}
 			return err
 		},
@@ -83,7 +83,7 @@ func (s *Server) installPreparedScheduling(a *agent.Agent, factory PreparedSched
 			}
 			work, err := persistsvc.ScheduleOwnedCompaction(ctx, c, owner, s.BeginRetainedWork)
 			if err == nil && scope != nil {
-				scope.waits = append(scope.waits, func() error { <-work.Done; return work.Err })
+				scope.waits = append(scope.waits, func() error { <-work.Done; return work.JoinErr })
 			}
 			return err
 		},

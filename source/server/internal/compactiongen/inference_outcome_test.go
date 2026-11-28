@@ -67,6 +67,9 @@ func TestOwnedInferenceOutcome(t *testing.T) {
 					t.Fatal(ctx.Err())
 				}
 				fenced := mode == "reported_write" || mode == "partial_save_error" || mode == "validation" || mode == "read_error"
+				if fenced != (w.JoinErr != nil) {
+					t.Fatalf("join outcome disagrees with persistence fence: mode=%s join=%v execution=%v", mode, w.JoinErr, w.Err)
+				}
 				snap := a.Snapshot(o)
 				if fenced != (snap.UnresolvedWork > 0) {
 					t.Fatalf("mode=%s snapshot=%+v err=%v", mode, snap, w.Err)

@@ -16,9 +16,13 @@ type BeginOwnedWork func(context.Context, broker.Owner, broker.WorkKind) (contex
 // ScheduledWork exposes completion and the retained ticket for explicit durable
 // reconciliation after failure. Cancellation never resolves persistence failure.
 type ScheduledWork struct {
-	Ticket *broker.WorkTicket
-	Done   chan struct{}
-	Err    error // read only after Done closes
+	// JoinErr is the retained-work completion outcome, read only after Done.
+	// Err remains the execution diagnostic; a joined inference failure need not
+	// prevent ownership release when no persistence outcome is unresolved.
+	JoinErr error
+	Ticket  *broker.WorkTicket
+	Done    chan struct{}
+	Err     error // read only after Done closes
 }
 
 type ownedPass struct {
@@ -84,6 +88,7 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 			}
 			if err := ticket.Complete(); err != nil {
 				work.Err = errors.Join(work.Err, err)
+				work.JoinErr = work.Err
 			}
 		}()
 		for {
