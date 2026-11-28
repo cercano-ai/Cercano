@@ -1,5 +1,5 @@
-// Package cua contains private Cua request translation, not a driver client.
-// It implements no transport, execution, response parsing or authorization.
+// Package cua contains private Cua request translation and bounded result decoding.
+// It implements no transport, execution, native calls or authorization.
 package cua
 
 import (
