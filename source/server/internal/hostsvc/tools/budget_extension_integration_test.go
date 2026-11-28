@@ -29,7 +29,7 @@ import (
 
 func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 	for _, managed := range []bool{false, true} {
-		for _, action := range []string{"approve", "decline", "stop", "duplicate", "stop_race", "restrict", "ceiling", "tokens", "reopen"} {
+		for _, action := range []string{"early", "early_stop", "approve", "decline", "stop", "duplicate", "stop_race", "restrict", "ceiling", "tokens", "reopen"} {
 			t.Run(map[bool]string{false: "ordinary/", true: "managed/"}[managed]+action, func(t *testing.T) {
 				path := t.TempDir() + "/tasks.db"
 				store, err := conversation.Open(path)
@@ -41,6 +41,9 @@ func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 					t.Fatal(err)
 				}
 				p := &historyProbeProvider{name: "cloud", answer: "config.go:42 configuration evidence"}
+				if strings.HasPrefix(action, "early") {
+					p.early = true
+				}
 				if action == "ceiling" {
 					p.batches = 6
 				}
@@ -70,6 +73,9 @@ func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 					return config.TaskAssignment{Quality: config.CostEconomy, Destination: config.DestinationPrimary}
 				})
 				eng.SetDelegationConfig(func() config.DelegationConfig {
+					if strings.HasPrefix(action, "early") {
+						return config.DelegationConfig{Global: config.DelegationBudget{MaxIterations: 10, TokenBudget: 1000}}
+					}
 					if action == "tokens" {
 						p.usage = 10
 						return config.DelegationConfig{Global: config.DelegationBudget{MaxIterations: 10, TokenBudget: 10}}
@@ -151,7 +157,14 @@ func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 					}
 				}
 				switch action {
-				case "stop":
+				case "early":
+					if pause.Ledger.Usage.Iterations != 1 || pause.Ledger.Allowed.Iterations != 10 || !strings.Contains(pause.Ledger.Pending.Evidence, "need verification") {
+						t.Fatalf("not early: %+v", pause.Ledger)
+					}
+					if err = reviewer.Decide(ctx, accepted.ID, pause.Ledger.Pending.ID, true); err != nil {
+						t.Fatal(err)
+					}
+				case "stop", "early_stop":
 					if _, err = m.Stop(ctx, "parent", accepted.ID); err != nil {
 						t.Fatal(err)
 					}
@@ -247,7 +260,11 @@ func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 				if err = json.Unmarshal(record.ResultJSON, &result); err != nil {
 					t.Fatal(err)
 				}
-				if action == "approve" || action == "duplicate" || action == "restrict" || action == "tokens" || action == "reopen" {
+				if action == "early" {
+					if result.Termination != "completed" || executed.Load() != 3 || len(p.requests) != 3 {
+						t.Fatalf("early replay or resume failure: %+v calls=%d", result, executed.Load())
+					}
+				} else if action == "approve" || action == "duplicate" || action == "restrict" || action == "tokens" || action == "reopen" {
 					if result.Termination != "completed" {
 						t.Fatalf("%+v", result)
 					}
@@ -273,7 +290,7 @@ func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 					if result.Termination != "budget_extension_terminal" {
 						t.Fatalf("decline not terminal: %+v", result)
 					}
-				} else if action == "stop" || action == "stop_race" {
+				} else if action == "stop" || action == "stop_race" || action == "early_stop" {
 					if record.Status != "stopped" {
 						t.Fatalf("stop lost: %+v", record)
 					}

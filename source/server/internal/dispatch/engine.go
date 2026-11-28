@@ -35,10 +35,17 @@ const (
 	Agentic             // bounded tool loop
 )
 
-// Spec describes a unit of work to dispatch.
+// BudgetEarlyRequest is bounded untrusted child evidence, not an allowance or
+// authorization. The invocation-local host tool validates it before pausing.
+type BudgetEarlyRequest struct {
+	Iterations, Tokens bool
+	Evidence           string
+}
+
 // BudgetPause carries a drained loop safe point to the task owner. This is a
 // host-only service closure, never a capability/model argument.
 type BudgetPause struct {
+	Early                              *BudgetEarlyRequest
 	Checkpoint                         []byte
 	Iterations, Tokens                 int
 	OriginalIterations, OriginalTokens int

@@ -22,6 +22,7 @@ type historyProbeProvider struct {
 	name     string
 	answer   string
 	batches  int
+	early    bool
 	usage    int
 }
 
@@ -45,7 +46,17 @@ func (p *historyProbeProvider) StreamChat(_ context.Context, r llm.ChatRequest) 
 	if len(p.requests) <= batches {
 		name := []string{"Read", "Grep"}[(len(p.requests)-1)%2]
 		events[0].InputTokens = p.usage
-		events = append(events, llm.StreamEvent{Type: llm.EventToolUseStart, ToolName: name, ToolUseID: fmt.Sprintf("history-%d", len(p.requests))}, llm.StreamEvent{Type: llm.EventToolUseInputDelta, TextDelta: "{}"}, llm.StreamEvent{Type: llm.EventToolUseStop})
+		args := "{}"
+		if p.early && len(p.requests) == 1 {
+			name = "budget_request"
+			args = `{"progress":"eliminated wrong approach","reason":"need verification","dimensions":["iterations"]}`
+		}
+		if p.early && len(p.requests) == 1 {
+			for _, tool := range []string{"Read", "Grep"} {
+				events = append(events, llm.StreamEvent{Type: llm.EventToolUseStart, ToolName: tool, ToolUseID: "parallel-" + tool}, llm.StreamEvent{Type: llm.EventToolUseInputDelta, TextDelta: "{}"}, llm.StreamEvent{Type: llm.EventToolUseStop})
+			}
+		}
+		events = append(events, llm.StreamEvent{Type: llm.EventToolUseStart, ToolName: name, ToolUseID: fmt.Sprintf("history-%d", len(p.requests))}, llm.StreamEvent{Type: llm.EventToolUseInputDelta, TextDelta: args}, llm.StreamEvent{Type: llm.EventToolUseStop})
 	} else {
 		events = append(events, llm.StreamEvent{Type: llm.EventTextDelta, TextDelta: p.answer})
 	}

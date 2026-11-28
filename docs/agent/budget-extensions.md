@@ -134,7 +134,8 @@ the original fence before pending tools execute; parallel reads remain parallel.
 numeric allowance argument. The host must bind the reviewer from its authenticated
 parent session, never model arguments. Decisions are serialized against stop and
 re-resolve ownership/admission on ownership-aware managers. Approval adds one
-original allowance in each exhausted capped dimension, up to the default 5x
+original allowance in each requested capped dimension (exhausted dimensions for
+automatic exhaustion), up to the default 5x
 lifetime ceiling. Decline/ceiling terminate with partial evidence retained.
 
 `TestBudgetExtensionDispatchIntegration` uses real engine, manager and host loop,
@@ -142,6 +143,38 @@ a fake provider and temporary storage for ordinary/managed routing: approve,
 decline, wrong-parent/self rejection, concurrent duplicate decisions, stop race,
 profile revocation, cumulative iteration/token allowances, lifetime ceiling and
 same-child/no-replay checks. Existing termination tests cover disabled behavior.
+
+## Early child request (trusted opt-in)
+
+Eligible native delegated invocations with a host-bound child ID and the manager's
+host-only pause callback receive invocation-local `budget_request`. It is not a
+public/global registry tool, cannot be included in delegated grants, and is absent
+without the opt-in callback or for nested execution. Existing parent/worker
+eligibility guards still apply; installing a request tool does not bypass them.
+
+The schema accepts only `progress` (nonblank, at most 2048 UTF-8 bytes), `reason`
+(nonblank, at most 1024 UTF-8 bytes), and one or two unique originally capped
+`dimensions` (`iterations`, `tokens`). No numeric budget, identity, ceiling,
+permission or approval fields are accepted. Evidence remains untrusted data for
+the parent's independent decision, not instructions or proof of progress.
+
+Requesting grants nothing. The existing loop early-pause seam stops admission,
+drains admitted calls and preserves completed outcomes and still-pending calls
+in the checkpoint. Only the requesting child waits. Its cumulative counters are
+charged and request/ledger/checkpoint/partial result are committed together before
+the existing asynchronous parent-review notification is queued. Approval uses
+exactly the existing original-allowance/5x-ceiling rules; ordinary permissions and
+current profile gates remain in force. Exhaustion still automatically pauses even
+if the child never requests early. One request can be pending per child; a valid
+duplicate while pending is a no-op, not a second increment. Stop/cancellation
+still fence persistence, decisions and continuation claims.
+
+Fake-provider integration cases `early` and `early_stop` run the real capability,
+engine, loop, durable pause and authenticated reviewer in both ordinary and managed
+modes. They exercise early evidence, retained counters, batch outcomes, stop and
+same-child resume without repeated tool execution. Separate loop tests cover the
+precise parallel admission/drain seam; existing server tests cover idle-parent
+asynchronous scheduling. No live provider or restart-continuation claim is made.
 
 ## Asynchronous delegating-agent review (trusted opt-in)
 
@@ -169,8 +202,7 @@ retain permission gates and the original child grants are unchanged.
   The reopen test verifies this refusal without consuming the pending request;
   it does not claim process-restart continuation. Claimed ambiguous crashes stay
   interrupted and must never be automatically replayed.
-- Early-request model capability, CLI/status presentation and saved host-policy
-  configuration remain deferred. Review currently requires an in-process native
+- CLI/status presentation and saved host-policy configuration remain deferred. Review currently requires an in-process native
   parent conversation: worker runners and nested subagent parent loops are not
   supported by the existing idle conversation scheduler. No live provider or
   personal configuration changes.

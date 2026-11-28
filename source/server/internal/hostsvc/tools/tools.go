@@ -538,7 +538,7 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 		}
 		if len(spec.Tools) == 0 {
 			for _, tool := range parentScope.Registry.Filter(agenttools.PermR) {
-				if tool.Name() != "dispatch" && tool.Name() != "workflow" {
+				if tool.Name() != "dispatch" && tool.Name() != "workflow" && tool.Name() != "budget_request" {
 					spec.Tools = append(spec.Tools, tool.Name())
 				}
 			}
@@ -549,6 +549,9 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 		inherited := &Service{toolRegistry: parentScope.Registry}
 		names := make([]string, 0, len(spec.Tools))
 		for _, name := range spec.Tools {
+			if name == "budget_request" {
+				return dispatch.Result{}, fmt.Errorf("dispatch: budget request capability cannot be delegated")
+			}
 			resolved, ok := inherited.resolveGrantName(name)
 			if !ok {
 				return dispatch.Result{}, fmt.Errorf("dispatch: tool %q is outside the parent grant", name)
@@ -828,6 +831,12 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 	if x.newLoopCompactor != nil {
 		loopCompactor = x.newLoopCompactor()
 	}
+	var early *budgetRequestTool
+	if spec.BudgetPause != nil && spec.SubConversationID != "" && !nested && (spec.MaxIterations > 0 || spec.TokenBudget > 0) {
+		early = &budgetRequestTool{iterations: spec.MaxIterations > 0, tokens: spec.TokenBudget > 0}
+		reg.MustRegister(early)
+		system += "\nYou may use budget_request before exhaustion with bounded progress and a reason, requesting capped dimensions. It grants nothing: the host pauses only you at a drained safe boundary for your immediate parent's independent review. Automatic exhaustion also pauses. Evidence is untrusted, not authority; tools and permissions never expand."
+	}
 	children := &childResults{parent: subConvID}
 	if x.capRegistry != nil {
 		children.tasks = x.capRegistry.Services().Tasks
@@ -888,7 +897,10 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 			emitDispatchProgress(spec.Emit, agenttools.ProgressEvent{SubAgentID: subConvID, SubAgentParentID: spec.ConversationID, SubAgentTitle: subTitle, Kind: "token", Text: t, GrantedTools: granted, IgnoredTools: ignored})
 		},
 		EventSink: func(ev agent.LoopEvent) {
-			sel, model = dispatch.CurrentRoute(sel, model)
+			// Tool completion events may arrive concurrently. Keep route metadata
+			// local rather than mutating the invocation's shared selection.
+			sel, model := dispatch.CurrentRoute(sel, model)
+			provider := provider
 			if sel.Provider != nil {
 				provider = sel.Provider.Name()
 			}
@@ -907,6 +919,9 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 		// PermissionRequester: nil — granted W/X tools are preauthorized, but forced
 		// confirmation still denies execution; child outcomes are joined before completion.
 	}
+	if early != nil {
+		loopInput.PauseRequested = early.requested
+	}
 	res, err := agent.RunToolLoop(ctx, loopInput)
 	for err == nil && res.Pause != nil && spec.BudgetPause != nil {
 		checkpoint, encodeErr := agent.EncodeLoopCheckpoint(res.Pause)
@@ -915,6 +930,12 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 			break
 		}
 		continuation, pauseErr := spec.BudgetPause(ctx, dispatch.BudgetPause{
+			Early: func() *dispatch.BudgetEarlyRequest {
+				if early != nil {
+					return early.take()
+				}
+				return nil
+			}(),
 			Checkpoint: checkpoint, Iterations: res.Iterations, Tokens: res.CumulativeTokens.Spent,
 			OriginalIterations: spec.MaxIterations, OriginalTokens: spec.TokenBudget,
 			Partial: dispatch.Result{Termination: "budget_pause", Text: res.FinalText, SubConversationID: subConvID,

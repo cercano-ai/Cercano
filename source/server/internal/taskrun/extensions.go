@@ -181,7 +181,12 @@ func (m *Manager) pauseHandler(t conversation.TaskRecord, e *execution) dispatch
 			if len(evidence) > maxBudgetEvidenceBytes {
 				evidence = evidence[:maxBudgetEvidenceBytes]
 			}
-			_, err = ledger.Request(ledger.Exhausted(), evidence)
+			dimensions := ledger.Exhausted()
+			if p.Early != nil {
+				dimensions = BudgetDimensions{Iterations: p.Early.Iterations, Tokens: p.Early.Tokens}
+				evidence = p.Early.Evidence
+			}
+			_, err = ledger.Request(dimensions, evidence)
 		}
 		if err != nil {
 			m.mu.Unlock()
