@@ -30,3 +30,60 @@ Local final outputs: `.causality-evidence/{all-final,race-final,worker-recheck}.
 ## Limits
 
 Snapshots remain bounded and in-memory; omitted tickets are counted, not made durable. Phase detail is only as precise as the actual reporting boundary (e.g. save attempt, not an invented SQLite commit subphase). Writer counters are aggregate and not an atomic delivery receipt. Tests establish controlled failure behavior, not historical ticket causality or production deployment.
+
+## Constructor/attachment review correction (2026-11-28)
+
+Independent review identified a real composition gap at baseline
+`28c2f0d3ff15cda6e6dd6c4737f5949d5517b97f`: the lifecycle-only constructor
+had no writer, skipped the delivery reader, and its observer captured the
+lifecycle-only shell. Transferring its lifecycle did not transfer diagnostic
+ownership to the final server. The earlier manually wired broker tests did not
+establish constructor integration.
+
+Both `newPreparedServerWithLifecycle` and `AttachGenerationLifecycle` now install
+both diagnostic paths on the final service graph immediately after attaching the
+lifecycle. The observer captures that server, and the reader uses its existing
+writer. The lifecycle-only constructor retains absent-logger behavior. Inspected
+production assignments show these are the only lifecycle transfers; the ordinary
+composition root in `cmd/cercano/main.go` attaches after constructing the server
+writer, and `NewPreparedDurableServer` delegates to `NewPreparedServer`. There is
+no production late writer assignment. No ownership, admission, persistence, or
+sink-wait policy changed.
+
+Evidence from this correction (local logs under `source/server/.causality-evidence`,
+not committed):
+
+- **Red before edits:** actual ordinary attachment and prepared constructor both
+  failed to deliver uncertainty events; the stalled-sink attachment also failed
+  (`attachment-red.log`). A subsequent baseline replay of the complete tests
+  additionally showed `Available:false`, zero pending and zero loss in both
+  real file-backed FIFO constructor paths (`attachment-red-complete.log`).
+- **Green:** constructor regressions passed normal and race, each `-count=10`
+  (`attachment-green.log`, `attachment-race.log`). Both constructors emit the
+  uncertainty event, expose real writer loss, and preserve unavailable/zero
+  counters when opening the logger fails.
+- **Deterministic stalled delivery:** on Darwin/Linux, a prefilled FIFO stalls
+  each constructor's actual file-backed writer without replacing it or manually
+  wiring the broker. Under the lifecycle lock, 100 uncertainty events return
+  promptly; 32–33 remain pending and the rest are actual queue overflow losses.
+  The exact 32/33 split depends on whether the consumer has dequeued its first
+  record; pending plus lost is exactly 100. Snapshot counts match the actual
+  writer, and the uncertainty event arrives after draining the FIFO. A separate
+  barrier-sink ordinary-attachment test establishes exactly 33 pending/seven
+  lost out of 40 and retains the first cause and original owner.
+- Full affected-package normal tests (broker, compactiongen, hostsvc/persistence,
+  failurelog, server) passed (`attachment-affected.log`). Full race tests of the
+  four supporting packages and the full server package passed
+  (`attachment-packages-race.log`, `attachment-server-race.log`). An earlier
+  selected race run also passed but selected no compactiongen tests; the later
+  unfiltered run covers that gap (`attachment-affected-race.log`).
+- `go test ./... -count=1` passed in this correction (`attachment-all.log`).
+  This does **not** erase or explain the prior recorded worker timing failure;
+  its historical failure and isolated three-run pass above remain valid evidence.
+- Final `go build -o bin/cercano ./cmd/cercano/` passed
+  (`attachment-build.log`). No live changes, restart, landing, or push occurred.
+
+FIFO regressions are compiled on Darwin/Linux only; this execution was on Darwin.
+Telemetry remains bounded, best-effort and host-wide. These results establish
+constructor wiring and controlled queue behavior, not historical incident causes
+or a guarantee of durable delivery.

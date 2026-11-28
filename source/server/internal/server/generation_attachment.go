@@ -30,6 +30,7 @@ func (s *Server) AttachGenerationLifecycle(lifecycle *Server, scheduling Prepare
 		return fmt.Errorf("ordinary services must use the exact generation lifecycle store")
 	}
 	s.coexistence = l
+	s.installLifecycleDiagnostics()
 	s.ordinaryGeneration = true
 	l.options.Reload = nil
 	l.options.StageReload = func(ctx context.Context, store conversation.Store, cap *conversation.Ownership) (func(context.Context) error, error) {

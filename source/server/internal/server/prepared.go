@@ -81,6 +81,7 @@ func newPreparedServerWithLifecycle(o PreparedServerOptions, router RouterCloudU
 	s.SetCloudProviderBuilder(o.CloudBuilder)
 	s.SetWatchdogDependencies(o.Watchdog)
 	s.coexistence = lifecycle.coexistence
+	s.installLifecycleDiagnostics()
 	if o.WorkerRunner != nil {
 		s.workerRunner = o.WorkerRunner(s.persistSvc, s.cfgSvc, s.permBroker)
 		if s.workerRunner == nil {

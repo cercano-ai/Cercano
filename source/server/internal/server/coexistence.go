@@ -100,16 +100,27 @@ func NewCoexistenceServer(ctx context.Context, o CoexistenceOptions) (*Server, e
 		return nil, err
 	}
 	s := &Server{coexistence: &coexistenceLifecycle{options: o, store: store, retired: make(chan struct{}), admission: broker.NewAdmission(o.Host), owners: make(map[string]*conversation.Ownership), ready: make(map[broker.Owner]bool), incoming: make(map[broker.IncomingHandover]*IncomingAcceptance)}}
+	s.installLifecycleDiagnostics()
+	return s, nil
+}
+
+// installLifecycleDiagnostics binds both diagnostic paths to the server that
+// owns the final service graph. Call during construction/attachment only, before
+// admission; rebind on transfer so callbacks no longer capture the lifecycle shell.
+// Delivery and counter reads are nonblocking, including under lifecycle locks.
+func (s *Server) installLifecycleDiagnostics() {
 	if s.failureLog != nil {
 		s.coexistence.admission.SetDiagnosticDeliveryReader(s.failureLog)
+	} else {
+		s.coexistence.admission.SetDiagnosticDeliveryReader(nil)
 	}
 	s.coexistence.admission.SetDiagnosticObserver(func(e broker.DiagnosticEvent) {
 		if s.failureLog != nil {
 			s.failureLog.LogDiagnostic("lifecycle.ticket_uncertainty", failurelog.Event{"diagnostic": e})
 		}
 	})
-	return s, nil
 }
+
 func (s *Server) lifecycle() (*coexistenceLifecycle, error) {
 	if s.coexistence == nil {
 		return nil, fmt.Errorf("coexistence lifecycle not enabled")
