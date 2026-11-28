@@ -2,6 +2,24 @@
 
 Implement the approved spec.md without reopening Cercano's exclusive OAuth ownership or upfront supported-feature permission decisions. Continue implementation in `.google-workspace-oauth` on `feat/google-workspace-oauth-foundation`; preserve unrelated work. Do not push or land. Offline completion and live/release acceptance are distinct milestones. Do not fabricate Google registration metadata, access accounts, or install system-wide dependencies. Stop for consequential unresolved design choices rather than weaken the approved boundary.
 
+## Current execution boundary (2026-11-28)
+
+Phase 2 is implemented and offline-tested. Phase 3 generic HTTP transport is
+implemented and reviewed, but production Google resolver/session invalidation
+binding remains blocked on the pinned upstream strict-token-only adaptation and
+runtime contract acceptance. The available Python environment lacks fastmcp,
+google.auth, googleapiclient and httpx. No dependencies were installed and no
+upstream runtime was executed. Mock client/server and HTTP tests are separate
+acceptance slices, not a complete client-to-Google-to-Workspace end-to-end claim.
+The candidate scope inventory remains incomplete/unapproved; live/release gates
+remain separate. Phase 4 account surfaces are implemented and independently
+source-reviewed with non-blocking caveats; fresh targeted race tests and complete
+agentclient/MCP package suites pass. Phase 5 completed checkboxes refer to these
+implemented slices, not the blocked complete end-to-end acceptance flow.
+See docs/google-workspace-offline-verification.md,
+docs/google-workspace-integration-limitations.md and
+docs/google-workspace-phase1-audit.md for exact evidence and remaining work.
+
 ## Phase 1 — Establish baseline and integration contracts
 
 Objective: confirm the existing foundation and make the implementation seams and upstream contract reproducible. Files: existing googleworkspace package/tests, secrets coordination interfaces, MCP host implementation, and docs/google-workspace-integration-limitations.md. Tests: rerun targeted foundation and secrets tests offline; record exact commands and results. Read-only source inspection is not runtime verification.
@@ -11,7 +29,7 @@ Objective: confirm the existing foundation and make the implementation seams and
 - [x] Reverify foundation tests and the absent-keychain disconnect regression using available dependencies and offline settings.
 - [x] Trace actual agent startup/shutdown, coordinated secrets, client/server account-management interfaces, and MCP lifecycle; record exact implementation paths before editing.
 - [x] Identify and pin the community Workspace server revision and record license and dependency/runtime requirements.
-- [ ] Audit external-token handling through authentication, tool dispatch, caches, credential stores, session binding, scope/expiry validation, refresh paths, and shutdown.
+- [x] Audit external-token handling through authentication, tool dispatch, caches, credential stores, session binding, scope/expiry validation, refresh paths, and shutdown.
   - [ ] Establish whether tokens or OAuth state are persisted and whether independent login/refresh can occur.
   - [x] Record reproducible evidence and any required upstream patches in the limitations ledger.
   - [ ] Stop for approval if meeting the contract requires a new architectural choice; do not substitute refresh-token delivery or plaintext storage.
@@ -38,10 +56,10 @@ Objective: add runtime short-lived-token delivery through the existing MCP host 
 - [x] Add non-secret transport configuration using repository compatibility conventions; keep existing command/args/env configurations working.
 - [x] Supply credentials through a runtime resolver tied to request admission, never through persisted headers, ordinary environment configuration, command arguments, or logs.
 - [x] Restrict credential delivery to the intended endpoint; reject unsafe redirects and enforce remote authenticated encryption.
-- [ ] Integrate connection startup, cancellation, restart, shutdown, and credential changes with the existing MCP manager.
+- [-] Integrate connection startup, cancellation, restart, shutdown, and credential changes with the existing MCP manager.
 - [x] Define and test authentication failure handling without automatically replaying side-effecting tool calls.
 - [-] Connect the pinned upstream external-token mode only when its audited contract is satisfied; isolate any necessary upstream patch and document ownership and maintenance costs.
-- [ ] Test token expiry, identity/session mismatch, missing grants, revoked authorization, disconnect during requests, redaction, and absence of credential persistence.
+- [-] Test token expiry, identity/session mismatch, missing grants, revoked authorization, disconnect during requests, redaction, and absence of credential persistence.
 - [x] Verify existing subprocess MCP integration, tool discovery, permissions, confirmations, and allowlists remain unchanged.
 - [x] Run targeted transport and host integration tests offline; obtain independent review and checkpoint explicit files.
 
@@ -49,27 +67,27 @@ Objective: add runtime short-lived-token delivery through the existing MCP host 
 
 Objective: expose Connect Google, status, reconnect, and disconnect through existing client/server patterns without leaking credentials or claiming unsupported topology. Files: server account-management handlers and protocol definitions identified in Phase 1, generated bindings where required, source/clients/cli integration surfaces, and associated tests/docs. Tests: client/server integration and UI state tests using fake browser and authorization services.
 
-- [ ] Add credential-free account lifecycle request/response contracts using the project's compatibility conventions.
-- [ ] Implement Connect Google, cancellation, account identity/status, reconnect, and disconnect surfaces.
-- [ ] Distinguish setup required, permission declined, insufficient grants, reauthentication required, secret storage unavailable, and upstream unavailable states.
-- [ ] Check callback topology before launching authorization; report unsupported remote/container sign-in clearly rather than opening a browser on the wrong host.
-- [ ] Preserve tool-action approval independently of Google consent.
-- [ ] Test client/server boundaries, cancellation and shutdown, partial failures, redaction, and truthful status after failed revocation or upstream connection failure.
-- [ ] Run targeted server/client integration tests and applicable UI tests; review and checkpoint explicit files.
+- [x] Add credential-free account lifecycle request/response contracts using the project's compatibility conventions.
+- [x] Implement Connect Google, cancellation, account identity/status, reconnect, and disconnect surfaces.
+- [x] Distinguish setup required, permission declined, insufficient grants, reauthentication required, secret storage unavailable, and upstream unavailable states.
+- [x] Check callback topology before launching authorization; report unsupported remote/container sign-in clearly rather than opening a browser on the wrong host.
+- [x] Preserve tool-action approval independently of Google consent.
+- [x] Test client/server boundaries, cancellation and shutdown, partial failures, redaction, and truthful status after failed revocation or upstream connection failure.
+- [x] Run targeted server/client integration tests and applicable UI tests; review and checkpoint explicit files.
 
 ## Phase 5 — Offline acceptance and limitation disposition
 
 Objective: demonstrate the integrated lifecycle with controlled services and document precisely what remains unverified. Files: mock-service integration fixtures/tests in repository-standard locations, Google Workspace and MCP tests, user-facing setup documentation, and docs/google-workspace-integration-limitations.md. Tests: end-to-end client-to-agent-to-fake-Google-to-fake-MCP flow, targeted race tests, and appropriate static checks; no live Google traffic.
 
-- [ ] Exercise connect, consent/callback, persisted credentials, tool discovery/call, refresh, restart, reconnect, and disconnect through actual integration boundaries with controlled fixtures.
-- [ ] Cover denied/partial grants, state and PKCE validation, callback cleanup, expired tokens, identity mismatch, storage failures, stale refresh, and remote revocation failure.
-- [ ] Demonstrate endpoint-bound token delivery and credential-free config, logs, errors, and status payloads.
+- [-] Exercise connect, consent/callback, persisted credentials, tool discovery/call, refresh, restart, reconnect, and disconnect through actual integration boundaries with controlled fixtures.
+- [x] Cover denied/partial grants, state and PKCE validation, callback cleanup, expired tokens, identity mismatch, storage failures, stale refresh, and remote revocation failure.
+- [x] Demonstrate endpoint-bound token delivery and credential-free config, logs, errors, and status payloads.
 - [-] Run pinned upstream contract tests where an approved local runtime is available; otherwise mark this acceptance gate blocked rather than substituting source review for execution.
-- [ ] Recheck standard subprocess MCP behavior and permission enforcement.
-- [ ] Run targeted tests, race tests, and static checks appropriate to changed packages; expand integration coverage when interfaces change.
-- [ ] Obtain independent security and correctness review; reproduce any failures before fixing them and add regression coverage.
-- [ ] Update every limitation with evidence, owner, workaround costs, disposition, and verification status.
-- [ ] Checkpoint solved units using explicit paths and report branch/full SHA, worktree state, commands/results, offline acceptance status, and remaining gates. Retain the feature worktree because landing is not authorized.
+- [x] Recheck standard subprocess MCP behavior and permission enforcement.
+- [x] Run targeted tests, race tests, and static checks appropriate to changed packages; expand integration coverage when interfaces change.
+- [x] Obtain independent security and correctness review; reproduce any failures before fixing them and add regression coverage.
+- [x] Update every limitation with evidence, owner, workaround costs, disposition, and verification status.
+- [x] Checkpoint solved units using explicit paths and report branch/full SHA, worktree state, commands/results, offline acceptance status, and remaining gates. Retain the feature worktree because landing is not authorized.
 
 ## Phase 6 — Authorized live acceptance and release gates
 

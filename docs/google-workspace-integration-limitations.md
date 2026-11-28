@@ -1,10 +1,15 @@
 # Google Workspace OAuth foundation — integration limitations
 
-The Google OAuth library now has Google-only coordinated storage, validated
-identity, explicit disabled-by-default configuration, and retained agent lifecycle
-wiring. It is not yet a usable Workspace tool integration: client/RPC surfaces and
-production upstream binding remain pending; HTTP transport is a separate slice.
-No Google account was accessed, app registered, or live sign-in performed.
+Google-only native credential coordination, validated identity, explicit
+disabled-by-default host configuration, and retained agent lifecycle wiring are
+implemented and offline verified. Generic endpoint-bound HTTP MCP transport is
+implemented and independently reviewed, but has no production Google resolver or
+upstream session wiring. Credential-free account RPCs and the Connect Google UI
+are implemented, mock-tested, and independently source-reviewed with no blocking
+finding in the bounded review (see google-workspace-offline-verification.md).
+Workspace tools remain
+disabled: this is not full end-to-end integration. No Google account was accessed,
+app registered, or live sign-in performed.
 
 ## Ownership and contract
 
@@ -18,7 +23,7 @@ variables, command arguments, config files, or logs.
 `NewManager` requires an explicit registered client ID and a nonempty, unique
 supported-feature scope set. There are no default Google scopes or fabricated
 client credentials. Register a Google Desktop OAuth client and configure its
-metadata at the future host boundary. A desktop client secret, if required by
+metadata through the implemented disabled-by-default host configuration. A desktop client secret, if required by
 Google, is public application metadata, not a confidential client credential.
 Use one Manager per connection. Keys are namespaced `google-workspace:<connection>`;
 connection identifiers must be stable and application-controlled, not account
@@ -59,47 +64,47 @@ sign-in; it does not silently delete local credentials or infer account identity
 
 | Item | Owner | Evidence / present boundary | Workaround and cost | Disposition |
 |---|---|---|---|---|
-| HTTP MCP integration | Cercano integration maintainer | This package has no MCP dependency or caller. `Token` returns access only; no transport sends it. | No Workspace tools usable yet. Implement authenticated HTTP MCP lifecycle, request-time token delivery and expiry handling without token env/config persistence. | Pending separate unit. |
-| Supported-scope configuration | Cercano feature owner | `Config.Scopes` is mandatory, explicit and testable; partial/empty grants and expanded required scopes fail closed. The complete Workspace feature/scope inventory is not settled here. | Define a reviewed supported-feature matrix and pass its full scope union upfront. Cannot enable production login until configured. No administrator privileges are implicitly selected. | Pending configuration; ownership/upfront-consent decisions remain settled. |
-| External-token scope validation, expiry, persistence | Cercano + upstream MCP maintainer | This library validates Google-issued response scopes and expiry for its own grant only. It has no import API. Upstream external-token acceptance, scope checks, expiry behavior, and caches have NOT been verified in this unit. | Audit pinned upstream source and test partial/expired tokens and absence of disk persistence before integration. Do not assume an access token proves scope coverage or disables upstream caching. | Blocking MCP integration, not implemented. |
-| Upstream no-refresh-token boundary | Cercano + upstream MCP maintainer | Manager never exports refresh tokens; no upstream code runs in this unit. Tool-only external-token mode is a requirement, not verified upstream behavior. The [Phase 1 record](google-workspace-phase1-audit.md) specifies the required strict-mode patch contract, not an implemented upstream diff. | Pin/audit or adapt upstream so OAuth initiation, refresh, ambient-credential fallback and credential persistence are disabled throughout dispatch/caches; test request-time identity/scope/expiry binding and disconnect/shutdown cleanup. A maintained patch may require rebases and repeated security regression review; exact cost remains unknown. | Blocking MCP integration; pinned source evidence recovered in Phase 1 record, strict-mode patch and runtime acceptance still outstanding. |
+| Google HTTP/session integration | Cercano integration maintainer | Generic endpoint-bound HTTP MCP and injected per-request resolver are implemented/reviewed (`internal/mcp_host/http.go`; HTTP verification below). No production Google resolver/session wiring. | Bind actual identity, grants, expiry and coordinated revision to each request; invalidate sessions on disconnect/replacement and test integrated races. Already admitted remote work cannot be recalled. | Blocking Google enablement; transport alone is not Workspace readiness. |
+| Identity, configuration and retained lifecycle | Cercano host/credential maintainer | Implemented/offline verified: fixed authenticated UserInfo, legacy reauthentication, disabled-by-default config, `OpenGoogleStore` startup composition, cancellation/fence/drain. See identity verification below. | Genuine metadata and approved scopes still required; configuration changes require restart. Native/browser acceptance remains separate. | Implemented slice; not live acceptance. |
+| Account UI/RPC surfaces | Cercano UI/RPC maintainer | Implemented and mock-tested; bounded independent source review found no blocker. Google/Settings/Account race tests and full agentclient/MCP tests pass. See [verification](google-workspace-offline-verification.md). | Loopback peers cannot prove absence of forwarding. Unary/initial-stream client errors are not universally sanitized; current UI substitutes generic copy. Future callers must preserve that boundary. Old-server interoperability was not independently exercised. | Offline account surface complete with stated review limitations; no live or Workspace-tool acceptance. |
+| Supported-scope configuration | Cercano feature owner | `Config.Scopes` is mandatory, explicit and testable; partial/empty grants and expanded required scopes fail closed. The Phase 1 read-only candidate inventory is incomplete and UNAPPROVED; the complete read/write feature/scope inventory remains unsettled. | Define a reviewed supported-feature matrix and pass its full scope union upfront. Cannot enable production login until configured. No administrator privileges are implicitly selected. | Pending configuration; ownership/upfront-consent decisions remain settled. |
+| Actual upstream strict token contract | Cercano + upstream MCP maintainer | [Phase 1 source audit](google-workspace-phase1-audit.md) pins `6df4ad5a9fd1209f1e946c12cdffa64226b5f694` (declared MIT, Python >=3.11, FastMCP >=4.1.2). Unmodified source fails the actual-grant/absolute-expiry and strict ownership contract: synthesized metadata and alternate recovery/persistence paths are not acceptable. Manager exports access tokens only; that does not enforce upstream behavior. | Implement isolated strict-mode patch and tests excluding login, refresh, ambient fallback, credential/OAuth-state persistence; validate real grants, expiry, subject/client/session binding and cache cleanup. Maintain notices, dependency pinning, rebases and repeated security review; exact cost unknown. | Blocking; audit complete as source evidence only, strict patch NOT implemented, runtime acceptance NOT run. |
+| Upstream runtime prerequisites | Cercano release/test owner | Recorded 2026-11-28 Python 3.14.6 probe: fastmcp, google.auth, googleapiclient and httpx absent. No installs or actual upstream execution. | Provision reviewed dependencies and genuine application metadata before executable strict-contract tests; mock SDK servers/source review are not runtime acceptance. | Blocked in probed environment; no compatibility acceptance. |
 | Google registration / verification | Cercano app owner | Client ID is required; no registered credentials supplied, no verification claim made. Scope sensitivity/verification depends on the final supported scope inventory. | Register Desktop app, configure consent branding/test users, assess sensitive/restricted scope verification and any required security assessment. Testing-mode refresh-token lifetime and organization policy may limit use. | Pending external setup and Google approval as applicable. |
 | Remote-host callback topology | Cercano host/UI maintainer | Listener is on the server process's `127.0.0.1`; opener is injected. No manual/OOB or remote relay fallback. | Supported topology is browser and Manager on the same desktop only. Remote/container hosts need a separately reviewed local broker/forwarding topology; do not expose callback on all interfaces. | Explicitly unsupported in this unit. |
-| Shared credential coordination | Cercano host maintainer | Google-only native-secret adapter and revision-fenced manager paths are implemented: locked bootstrap, conditional login publication, refresh snapshots, request admission, and revision-aware disconnect. Missing coordinated records retain a tombstone revision so disconnect fences pending first login. Legacy/unrecognized records are rejected, not migrated. | Production wiring must route every Google participant through this authority and exclude legacy writers. No other provider is migrated. Native keychain acceptance and host wiring remain pending. | Offline library implementation; not an integrated product claim. |
+| Shared credential coordination | Cercano host maintainer | Google-only native-secret adapter and revision-fenced manager paths are implemented: locked bootstrap, conditional login publication, refresh snapshots, request admission, and revision-aware disconnect. Missing coordinated records retain a tombstone revision so disconnect fences pending first login. Legacy/unrecognized records are rejected, not migrated. | Production wiring must route every Google participant through this authority and exclude legacy writers. No other provider is migrated. Retained host wiring through `OpenGoogleStore` is implemented/offline verified; real native-keychain acceptance remains pending. | Implemented coordination/lifecycle slice, not full product acceptance. |
 | Private lock authority / platform support | Cercano credential maintainer | Google opts into descriptor-relative no-follow traversal, owner/ancestor/ACL checks, and root-identity validation. Lock files must be private, regular, single-link, and current-user-owned. Darwin tests cover unsafe ancestors, replacement, and ACL rejection. | Symlinked or ACL-bearing authority paths fail closed. Linux is cross-compiled, not runtime-tested. Windows and other unsupported platforms reject Google coordination until audited native equivalents exist. Local filesystem/flock semantics and trusted root/current UID are assumptions. | Explicit platform limitation; other providers' locking behavior unchanged. |
 | Refresh rotation persistence failure | Cercano credential owner | Refresh rotations are persisted before returning access tokens; a failed save returns `ErrCredential` without releasing the new access token. Google may already have invalidated the previously stored refresh token. | Repair credential storage and retry; if Google rejects the old refresh token, reauthentication is required. No atomic transaction spans Google rotation and local persistence. | Explicit recovery limitation. |
-| Runtime verification | Cercano release/test owner | Offline mock transport, memory-secret, guard, callback-handler and local-loopback tests pass. No real keychain, browser launch, Google HTTP, Workspace API, or MCP runtime was exercised. | Authorized manual desktop acceptance and platform keychain coverage remain necessary; do not interpret Go test success as full integration success. | Outstanding. |
+| Runtime verification | Cercano release/test owner | Offline mock transport, memory-secret, guard, callback-handler and local-loopback tests pass. No real keychain, browser launch, Google HTTP, Workspace API, or actual Google upstream MCP runtime was exercised; local SDK fake-server HTTP was exercised. | Authorized manual desktop acceptance and platform keychain coverage remain necessary; do not interpret Go test success as full integration success. | Outstanding. |
 
-## Integration baseline and production coordination gate
+## Current coordination and upstream gates
 
-The approved integration planning documents were carried into this feature branch
-as `56f3288cf502d3fc66898e3b5d7c5aba96416f48`, preserving the foundation commits.
-A subsequent offline baseline reran the two package test suites, the focused
-`TestDisconnectAbsentKeychain` regression, and both package race suites with
-`GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local`; all passed. No integrated or live
-acceptance is implied.
+The earlier foundation assertions that native bootstrap/lock-root selection,
+host configuration, validated identity and lifecycle wiring were absent are
+superseded. `source/server/internal/hostsvc/credentials/google.go` implements
+Google-only native bootstrap and a stable private home-relative lock authority;
+`source/server/cmd/cercano/google.go` supplies `OpenGoogleStore` to the retained
+lifecycle. Coordinated manager paths are implemented, not categorically rejected.
+Raw legacy/noncanonical records remain rejected rather than migrated. All Google
+participants must use this authority; no other provider is migrated. Darwin
+filesystem/ACL tests are not real native-keychain acceptance; Linux has compile/
+vet evidence only, and Windows coordination intentionally fails closed.
 
-Source inspection found a prerequisite beyond connecting existing interfaces:
-`source/server/internal/hostsvc/credentials/coordinated.go` explicitly supplies no
-native record adapter, initial-record creation/adoption, or production lock-root
-selection. Its exclusion root must be private, stable across generations, and
-shared by all participants in the credential authority. Raw legacy records are
-rejected rather than adopted. These are security and persistence semantics, not
-mere transport plumbing. Production Google wiring must not simply remove the
-manager's coordinated-store rejection or wrap the legacy store without defining
-bootstrap and exclusion authority. The user has now approved the Google-only
-production coordination prerequisite. This approval permits that narrowly scoped
-implementation; it does not establish implementation or test completion, authorize
-implicit migration of existing provider credentials, or approve broader credential
-architecture changes. The parent recovered the completed upstream source audit:
-revision `6df4ad5a9fd1209f1e946c12cdffa64226b5f694`, declared MIT license,
-Python >=3.11 and FastMCP >=4.1.2. Unmodified external-token mode does not meet
-the actual-grant/expiry and strict ownership contract. See the
-[Phase 1 audit record](google-workspace-phase1-audit.md) for pinned source evidence,
-required patches, the explicitly UNAPPROVED candidate feature/tool/scope inventory,
-and runtime prerequisites. No upstream runtime contract tests have run; source
-review is not compatibility acceptance. The supported integration must stay
-disabled until the strict contract is implemented and tested.
+The [Phase 1 audit](google-workspace-phase1-audit.md) supplies the recovered pin
+and source findings, superseding any missing-audit/pin assertion. The actual
+unmodified upstream contract fails; the strict patch is not implemented and no
+upstream runtime acceptance has run. Its read-only inventory is candidate-only,
+incomplete and UNAPPROVED, not a final read/write product scope or permission to
+sign in. Supported scopes, genuine app registration, Google consent/verification,
+production resolver/session wiring and separately authorized live acceptance all
+remain gates. Keep Workspace tools disabled until those gates are satisfied.
+
+### Historical integration baseline
+
+The recorded offline baseline reran Google/secrets package tests, focused
+`TestDisconnectAbsentKeychain`, and both package race suites with
+`GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local`; all passed. This is retained historical
+foundation evidence, not current host/upstream or live end-to-end acceptance.
 
 ## Token-only HTTP transport slice (2026-11-28)
 
@@ -139,8 +144,8 @@ metadata, stable connection, same-desktop topology and approved explicit scopes
 Setup validation runs before opening secrets, browser or Google HTTP. Startup
 composition retains one lifecycle using `OpenGoogleStore`; fence cancels work,
 and shutdown drains it without revoking the account. Configuration is frozen
-until restart. Internal lifecycle/status APIs contain no credentials; RPC/UI and
-upstream wiring remain later gates.
+until restart. Internal lifecycle/status APIs contain no credentials. The UI/RPC
+task remains running and unaccepted; production upstream wiring remains absent.
 
 Independent review found one opener deadline propagation defect, reproduced by
 an offline probe and fixed with a context-aware login entry while preserving the
@@ -172,12 +177,21 @@ root/current-user trust boundary; its tests, race tests, vet, targeted Darwin
 probes, Linux/Windows test cross-compilation/vet and diff whitespace checks passed.
 Cross-compilation is not runtime acceptance. No accounts/native keychain were used.
 
-Host wiring, validated Google identity, HTTP MCP, user surfaces and upstream
-runtime tests remain outstanding. Windows Google coordination intentionally fails
-closed. Earlier foundation verification below is historical, not integrated
-acceptance evidence.
+This coordination review preceded the identity/lifecycle and generic HTTP slices
+recorded above; its then-outstanding host/identity/transport assertions are
+superseded by those slices, not by full integration acceptance. User-surface
+acceptance, production Google resolver/session wiring and upstream runtime tests
+remain outstanding. Windows Google coordination intentionally fails closed.
 
-## Recorded verification
+Evidence records: `scratch/google-coordination-rereview.md`,
+`scratch/google-lifecycle-implementation.md`, `scratch/google-lifecycle-review.md`,
+`scratch/google-opener-fix.md`, `scratch/google-fixture-update.md`,
+`scratch/google-http-implementation.md`, `scratch/google-http-review.md`, and
+`scratch/google-http-rereview.md`. Earlier defect findings are historical where
+subsequent fixes/re-review are recorded. Reported test results above are retained
+verification records, not tests rerun during this ledger reconciliation.
+
+## Historical foundation verification (superseded boundaries)
 
 Commands run from the feature worktree's `source/server` with `GOPROXY=off` and
 `GOTOOLCHAIN=local` (no dependency/toolchain installs):
