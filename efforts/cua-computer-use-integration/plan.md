@@ -19,7 +19,7 @@ Objective: establish the independent component's implementation boundaries witho
 - [~] Specify local authenticated transport, desktop-session discovery, credential storage and endpoint protection on macOS and Windows
 - [~] Specify bounded retention, acknowledgement, crash recovery, client-loss handling, control-lease expiry and idle shutdown
 - [ ] Present unresolved material choices for approval and record concrete implementation/test paths
-- [ ] Record targeted baseline commands and distinguish pre-existing failures from new work
+- [x] Record targeted baseline commands and distinguish pre-existing failures from new work
 
 ## Phase 2 — Independent contract and development compatibility
 
