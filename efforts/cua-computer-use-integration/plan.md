@@ -49,7 +49,7 @@ Objective: implement one independently owned broker per user/interactive desktop
 - [ ] Implement binding-validation hooks for later trusted executor/conversation authorization, rejecting unauthenticated claims
 - [ ] Implement bounded control leases across action sequences and explicit contention responses
 - [ ] Isolate observations, screenshots and results across authorized local clients and operation scopes
-- [ ] Implement broker-local operation records, acknowledgements, bounded retention and duplicate suppression
+- [~] Implement broker-local operation records, acknowledgements, bounded retention and duplicate suppression
 - [ ] Implement honest cancellation, lease expiry, detach, restart and unknown-outcome handling
 - [ ] Test simultaneous startup, first-launcher exit, unauthorized/stale attachments, substitution, lost acknowledgements and crash uncertainty
 - [ ] Conduct adversarial local security review before enabling a real backend
