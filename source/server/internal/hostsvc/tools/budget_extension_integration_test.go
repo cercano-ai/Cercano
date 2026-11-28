@@ -5,6 +5,7 @@ import (
 	"cercano/source/server/internal/agenttools"
 	"cercano/source/server/internal/llm"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/capabilities"
 	"cercano/source/server/internal/capabilities/agentadapter"
 	"cercano/source/server/internal/capabilities/builtins"
@@ -29,7 +31,7 @@ import (
 
 func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 	for _, managed := range []bool{false, true} {
-		for _, action := range []string{"early", "early_stop", "approve", "decline", "stop", "duplicate", "stop_race", "restrict", "ceiling", "tokens", "reopen"} {
+		for _, action := range []string{"early", "early_stop", "approve", "decline", "stop", "duplicate", "stop_race", "restrict", "ceiling", "tokens", "reopen", "reopen_restrict", "reopen_stop", "stop_reopen", "reopen_unknown", "reopen_corrupt", "reopen_claim"} {
 			t.Run(map[bool]string{false: "ordinary/", true: "managed/"}[managed]+action, func(t *testing.T) {
 				path := t.TempDir() + "/tasks.db"
 				store, err := conversation.Open(path)
@@ -47,7 +49,6 @@ func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 				if action == "ceiling" {
 					p.batches = 6
 				}
-				svc := New(nil, nil, func() conversation.Store { return store }, nil)
 				reg := historyProbeRegistry()
 				var executed atomic.Int32
 				reg = agenttools.NewRegistry()
@@ -55,34 +56,39 @@ func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 					reg.MustRegister(budgetCountTool{historyProbeTool{permStub{name, agenttools.PermR}}, &executed})
 				}
 				reg.MustRegister(agentadapter.AsTool(builtins.GetSharedSkill(), "", capabilities.Services{}))
-				svc.SetRegistry(reg)
 				var restricted atomic.Bool
-				svc.SetDispatchProfile(func(context.Context, string) (agent.Profile, error) {
-					if restricted.Load() {
-						return agent.Profile{Name: "host-revoked", AllowedTiers: map[llm.Permission]bool{llm.PermR: false}}, nil
-					}
-					return agent.Profile{}, nil
-				})
-				installTestFailureLog(t, svc)
-				tiers := inference.Tiers{Cloud: p, Open: p, ManagedRoute: func(context.Context, v1.Route, config.Destination) (inference.Candidate, error) {
-					return inference.Candidate{Provider: p, IsCloud: true}, nil
-				}}
-				eng := dispatch.NewEngine(func() inference.Tiers { return tiers }, func() locus.Mode { return locus.CloudPrimary }, nil)
-				eng.SetModelFor(func(bool, config.Tier) string { return "model" })
-				eng.SetTaskAssignment(func(config.Task) config.TaskAssignment {
-					return config.TaskAssignment{Quality: config.CostEconomy, Destination: config.DestinationPrimary}
-				})
-				eng.SetDelegationConfig(func() config.DelegationConfig {
-					if strings.HasPrefix(action, "early") {
-						return config.DelegationConfig{Global: config.DelegationBudget{MaxIterations: 10, TokenBudget: 1000}}
-					}
-					if action == "tokens" {
-						p.usage = 10
-						return config.DelegationConfig{Global: config.DelegationBudget{MaxIterations: 10, TokenBudget: 10}}
-					}
-					return config.DelegationConfig{Global: config.DelegationBudget{MaxIterations: 1, TokenBudget: 1000}}
-				})
-				svc.SetEngine(eng)
+				buildEngine := func(store conversation.Store) *dispatch.Engine {
+					svc := New(nil, nil, func() conversation.Store { return store }, nil)
+					svc.SetRegistry(reg)
+					svc.SetDispatchProfile(func(context.Context, string) (agent.Profile, error) {
+						if restricted.Load() {
+							return agent.Profile{Name: "host-revoked", AllowedTiers: map[llm.Permission]bool{llm.PermR: false}}, nil
+						}
+						return agent.Profile{}, nil
+					})
+					installTestFailureLog(t, svc)
+					tiers := inference.Tiers{Cloud: p, Open: p, ManagedRoute: func(context.Context, v1.Route, config.Destination) (inference.Candidate, error) {
+						return inference.Candidate{Provider: p, IsCloud: true}, nil
+					}}
+					eng := dispatch.NewEngine(func() inference.Tiers { return tiers }, func() locus.Mode { return locus.CloudPrimary }, nil)
+					eng.SetModelFor(func(bool, config.Tier) string { return "model" })
+					eng.SetTaskAssignment(func(config.Task) config.TaskAssignment {
+						return config.TaskAssignment{Quality: config.CostEconomy, Destination: config.DestinationPrimary}
+					})
+					eng.SetDelegationConfig(func() config.DelegationConfig {
+						if strings.HasPrefix(action, "early") {
+							return config.DelegationConfig{Global: config.DelegationBudget{MaxIterations: 10, TokenBudget: 1000}}
+						}
+						if action == "tokens" {
+							p.usage = 10
+							return config.DelegationConfig{Global: config.DelegationBudget{MaxIterations: 10, TokenBudget: 10}}
+						}
+						return config.DelegationConfig{Global: config.DelegationBudget{MaxIterations: 1, TokenBudget: 1000}}
+					})
+					svc.SetEngine(eng)
+					return eng
+				}
+				eng := buildEngine(store)
 				m, err := taskrun.New(store.(conversation.TaskStore), eng.Dispatch, nil)
 				if err != nil {
 					t.Fatal(err)
@@ -102,7 +108,7 @@ func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				ctx, cancelWait := context.WithTimeout(t.Context(), 5*time.Second)
+				ctx, cancelWait := context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
 				defer cancelWait()
 				pauseStore := store.(conversation.SafePauseStore)
 				awaitPause := func() taskrun.SafePause {
@@ -124,28 +130,121 @@ func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 					}
 				}
 				pause := awaitPause()
-				if action == "reopen" {
-					reopened, openErr := conversation.Open(path)
-					if openErr != nil {
-						t.Fatal(openErr)
+				restarting := strings.Contains(action, "reopen")
+				if restarting {
+					if action == "stop_reopen" {
+						if _, err = m.Stop(ctx, "parent", accepted.ID); err != nil {
+							t.Fatal(err)
+						}
 					}
-					defer reopened.Close()
-					recovered, recoverErr := taskrun.New(reopened.(conversation.TaskStore), eng.Dispatch, nil)
-					if recoverErr != nil {
-						t.Fatal(recoverErr)
+					if err = m.Close(ctx); err != nil {
+						t.Fatal(err)
 					}
-					defer recovered.Close(context.Background())
-					r, _ := recovered.BindBudgetReviewer("parent")
-					if e := r.Decide(ctx, accepted.ID, pause.Ledger.Pending.ID, true); e == nil || !strings.Contains(e.Error(), "not rehydrated") {
-						t.Fatalf("unsafe recovery: %v", e)
+					if action == "reopen_unknown" || action == "reopen_corrupt" {
+						bad := pause
+						descriptor := *pause.Execution
+						bad.Execution = &descriptor
+						if action == "reopen_unknown" {
+							descriptor.Version = 99
+							descriptor.Seal()
+						} else {
+							descriptor.Task += " altered"
+						}
+						next, _ := json.Marshal(bad)
+						// Simulate on-disk corruption, bypassing the validating store API.
+						db, e := sql.Open("sqlite", path)
+						if e != nil {
+							t.Fatal(e)
+						}
+						_, e = db.ExecContext(ctx, "UPDATE delegated_tasks SET pause_json=? WHERE id=?", next, accepted.ID)
+						_ = db.Close()
+						if e != nil {
+							t.Fatal(e)
+						}
 					}
-					raw, e := reopened.(conversation.SafePauseStore).LoadSafePause(ctx, "parent", accepted.ID)
+					if action == "reopen_claim" {
+						if _, _, ok, e := taskrun.ClaimBudgetPause(ctx, pauseStore, "parent", accepted.ID, pause.Ledger.Pending.ID); e != nil || !ok {
+							t.Fatalf("claim: %v %v", ok, e)
+						}
+					}
+					if err = store.Close(); err != nil {
+						t.Fatal(err)
+					}
+					reopened, e := conversation.Open(path)
 					if e != nil {
 						t.Fatal(e)
 					}
-					saved, e := taskrun.DecodeSafePause(raw)
-					if e != nil || saved.Ledger.Pending == nil {
-						t.Fatalf("recovered pause lost: %v", e)
+					defer reopened.Close()
+					eng = buildEngine(reopened) // new host services and constructors, no old invocation
+					m, err = taskrun.New(reopened.(conversation.TaskStore), eng.Dispatch, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer m.Close(context.Background())
+					if err = m.EnableBudgetReviews(func(context.Context, broker.Owner, string) error { return nil }, func(_ context.Context, parent string) bool { return parent == "parent" }); err != nil {
+						t.Fatal(err)
+					}
+					if action == "reopen_restrict" {
+						restricted.Store(true)
+					}
+					err = m.RecoverBudgetPauses(ctx, "parent")
+					invalid := action == "reopen_unknown" || action == "reopen_corrupt"
+					if invalid {
+						if err == nil || !strings.Contains(err.Error(), "retained") {
+							t.Fatalf("corrupt recovery: %v", err)
+						}
+						record, e := m.Inspect(ctx, "parent", accepted.ID)
+						if e != nil || len(record.ResultJSON) == 0 || record.Status != "safe_paused" {
+							t.Fatalf("lost evidence: %+v %v", record, e)
+						}
+						return
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					if action == "reopen_claim" || action == "stop_reopen" {
+						record, e := m.Inspect(ctx, "parent", accepted.ID)
+						want := "interrupted"
+						if action == "stop_reopen" {
+							want = "stopped"
+						}
+						if e != nil || record.Status != want || m.PendingBudgetReviews("parent") {
+							t.Fatalf("replayed: %+v %v", record, e)
+						}
+						return
+					}
+					if err = m.RecoverBudgetPauses(ctx, "parent"); err != nil {
+						t.Fatal(err)
+					} // idempotent
+					if !m.PendingBudgetReviews("parent") {
+						t.Fatal("missing recovered review")
+					}
+					reviewer, _ := m.BindBudgetReviewer("parent")
+					batch, _ := reviewer.ClaimBudgetReview()
+					if batch == nil {
+						t.Fatalf("review: %v", e)
+					}
+					if m.PendingBudgetReviews("parent") {
+						t.Fatal("duplicate review")
+					}
+					if again, _ := reviewer.ClaimBudgetReview(); again != nil {
+						t.Fatalf("duplicate batch: %v", e)
+					}
+					store = reopened
+					pauseStore = reopened.(conversation.SafePauseStore)
+					if action == "reopen_stop" {
+						if _, err = m.Stop(ctx, "parent", accepted.ID); err != nil {
+							t.Fatal(err)
+						}
+						r, _ := m.BindBudgetReviewer("parent")
+						if err = r.Decide(ctx, accepted.ID, pause.Ledger.Pending.ID, true); err == nil {
+							t.Fatal("approval after recovered stop")
+						}
+						record, e := m.Wait(ctx, "parent", accepted.ID)
+						if e != nil || record.Status != "stopped" {
+							t.Fatalf("stop: %+v %v", record, e)
+						}
+						return
 					}
 				}
 				cancel() // parent cancellation must not cancel the paused child
@@ -264,13 +363,13 @@ func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 					if result.Termination != "completed" || executed.Load() != 3 || len(p.requests) != 3 {
 						t.Fatalf("early replay or resume failure: %+v calls=%d", result, executed.Load())
 					}
-				} else if action == "approve" || action == "duplicate" || action == "restrict" || action == "tokens" || action == "reopen" {
+				} else if action == "approve" || action == "duplicate" || action == "restrict" || action == "tokens" || strings.HasPrefix(action, "reopen") {
 					if result.Termination != "completed" {
 						t.Fatalf("%+v", result)
 					}
 					assertHistoryFormat(t, p, true)
 					wantExecuted := int32(2)
-					if action == "restrict" {
+					if action == "restrict" || action == "reopen_restrict" {
 						wantExecuted = 1
 					}
 					if executed.Load() != wantExecuted {

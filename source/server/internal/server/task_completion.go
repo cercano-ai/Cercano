@@ -442,13 +442,53 @@ func (s *Server) EnableBudgetReviews() error {
 		return fmt.Errorf("task manager unavailable")
 	}
 	m := s.budgetReviewManager()
-	return m.EnableBudgetReviews(func(ctx context.Context, owner broker.Owner, parent string) error {
+	if err := m.EnableBudgetReviews(func(ctx context.Context, owner broker.Owner, parent string) error {
 		if s.coexistence != nil {
 			return s.notifyOwnedTaskChange(ctx, owner, parent)
 		}
 		s.notifyTaskChange(parent)
 		return nil
-	}, s.canReviewBudgetParent)
+	}, s.canReviewBudgetParent); err != nil {
+		return err
+	}
+	// Discover only safe-paused rows, never running/claimed tasks. Reconstruct
+	// with current host services and policy, not a saved foreground context.
+	listing, ok := s.persistSvc.Store().(interface {
+		ListSafePausedTasks(context.Context, string) ([]conversation.TaskRecord, error)
+	})
+	if !ok {
+		return fmt.Errorf("budget pause recovery listing unavailable")
+	}
+	tasks, err := listing.ListSafePausedTasks(context.Background(), "")
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, task := range tasks {
+		parent := task.ParentID
+		if seen[parent] {
+			continue
+		}
+		seen[parent] = true
+		ctx := context.Background()
+		finish := func() {}
+		if s.backgroundWorkAdmission != nil {
+			var admissionErr error
+			ctx, finish, admissionErr = s.backgroundWorkAdmission(ctx)
+			if admissionErr != nil {
+				log.Printf("budget recovery %s: %v", parent, admissionErr)
+				continue
+			}
+		}
+		if err := m.RecoverBudgetPauses(ctx, parent); err != nil {
+			log.Printf("budget recovery %s: %v", parent, err)
+		}
+		finish()
+		if m.PendingBudgetReviews(parent) {
+			s.notifyTaskChange(parent)
+		}
+	}
+	return nil
 }
 
 // canReviewBudgetParent checks host state, not the model's parent strings. Only

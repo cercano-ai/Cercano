@@ -8,16 +8,18 @@ import (
 	"fmt"
 
 	"cercano/source/server/internal/conversation"
+	"cercano/source/server/internal/dispatch"
 )
 
 // SafePause is an internal persistence envelope, not a model/public schema.
 // Checkpoint must come from agent.EncodeLoopCheckpoint at a drained safe point.
 // Owner fences subsequent commits; it is not an authorization credential.
 type SafePause struct {
-	Version    int          `json:"version"`
-	Checkpoint []byte       `json:"checkpoint"`
-	Ledger     BudgetLedger `json:"ledger"`
-	Owner      string       `json:"owner"`
+	Version    int                           `json:"version"`
+	Checkpoint []byte                        `json:"checkpoint"`
+	Ledger     BudgetLedger                  `json:"ledger"`
+	Owner      string                        `json:"owner"`
+	Execution  *dispatch.ExecutionDescriptor `json:"execution,omitempty"`
 }
 
 func DecodeSafePause(raw json.RawMessage) (SafePause, error) {
@@ -34,7 +36,7 @@ func DecodeSafePause(raw json.RawMessage) (SafePause, error) {
 // CommitBudgetPause requires exact cumulative accounting from the same loop.
 // It does not create a request or reset a ledger. expected is nil initially,
 // then the exact envelope returned by the previous successful claim.
-func CommitBudgetPause(ctx context.Context, store conversation.SafePauseStore, parent, id string, expected json.RawMessage, checkpoint []byte, ledger BudgetLedger, partial json.RawMessage) (bool, error) {
+func CommitBudgetPause(ctx context.Context, store conversation.SafePauseStore, parent, id string, expected json.RawMessage, checkpoint []byte, ledger BudgetLedger, partial json.RawMessage, descriptors ...*dispatch.ExecutionDescriptor) (bool, error) {
 	if err := ledger.Validate(); err != nil {
 		return false, err
 	}
@@ -52,7 +54,16 @@ func CommitBudgetPause(ctx context.Context, store conversation.SafePauseStore, p
 		}
 		owner = old.Owner
 	}
-	next, err := json.Marshal(SafePause{1, checkpoint, ledger, owner})
+	var descriptor *dispatch.ExecutionDescriptor
+	if len(descriptors) > 0 {
+		descriptor = descriptors[0]
+	}
+	if descriptor != nil {
+		if err := descriptor.Validate(); err != nil {
+			return false, err
+		}
+	}
+	next, err := json.Marshal(SafePause{Version: 1, Checkpoint: checkpoint, Ledger: ledger, Owner: owner, Execution: descriptor})
 	if err != nil {
 		return false, err
 	}

@@ -45,6 +45,7 @@ type BudgetEarlyRequest struct {
 // BudgetPause carries a drained loop safe point to the task owner. This is a
 // host-only service closure, never a capability/model argument.
 type BudgetPause struct {
+	Execution                          *ExecutionDescriptor
 	Early                              *BudgetEarlyRequest
 	Checkpoint                         []byte
 	Iterations, Tokens                 int
@@ -56,6 +57,7 @@ type BudgetPauseHandler func(context.Context, BudgetPause) (BudgetContinuation, 
 
 type Spec struct {
 	BudgetPause BudgetPauseHandler
+	Restart     *RestartContinuation
 
 	// ReadOnly is a host-derived execution fence, never a model permission override.
 	ReadOnly bool
@@ -305,6 +307,17 @@ func (e *Engine) Dispatch(ctx context.Context, spec Spec) (result Result, err er
 			spec.TokenBudget = 0
 		}
 
+		if spec.Restart != nil {
+			d := spec.Restart.Descriptor
+			if err := d.Validate(); err != nil {
+				return Result{}, err
+			}
+			if providerName(sel) != d.Provider || model != d.Model || sel.IsCloud != d.IsCloud || sel.Profile != d.Profile || string(sel.Destination) != d.Destination {
+				return Result{}, errors.New("resume unavailable: current route differs from original trusted route; partial work retained")
+			}
+			// Resolved originals are immutable, including disabled dimensions.
+			spec.MaxIterations, spec.TokenBudget = d.Iterations, d.Tokens
+		}
 		result, err := e.agenticRunner(ctx, spec, sel, model)
 		current, servedModel := CurrentRoute(sel, model)
 		if current.IsCloud != sel.IsCloud {

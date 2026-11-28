@@ -174,7 +174,8 @@ engine, loop, durable pause and authenticated reviewer in both ordinary and mana
 modes. They exercise early evidence, retained counters, batch outcomes, stop and
 same-child resume without repeated tool execution. Separate loop tests cover the
 precise parallel admission/drain seam; existing server tests cover idle-parent
-asynchronous scheduling. No live provider or restart-continuation claim is made.
+asynchronous scheduling. These early-request cases do not exercise restart;
+restart coverage is described below. No live provider is used.
 
 ## Asynchronous delegating-agent review (trusted opt-in)
 
@@ -193,22 +194,57 @@ stop, single-claim and ceiling gates still govern decisions. A superseded turn
 revokes the capability. Only this decision tool is preauthorized; ordinary tools
 retain permission gates and the original child grants are unchanged.
 
+## Safe-pause restart continuation (trusted opt-in)
+
+Committed pauses now include a version-1 host-authored `dispatch.ExecutionDescriptor`
+with task/parent/child identity, task and cwd, original resolved allowances,
+read-only restriction, original tool grants and permission classes, route provenance
+and loop system configuration. The existing envelope retains the exact loop checkpoint,
+cumulative ledger and partial result atomically. No provider, callback, context or
+credential is serialized. Descriptor digests detect corruption, not authentication:
+these internal records must remain in the trusted host store, never model input.
+
+`Manager.RecoverBudgetPauses(ctx, parent)` validates identity, allowances, descriptor
+and checkpoint and installs review waiters only for persisted `safe_paused` rows.
+`Server.EnableBudgetReviews()` discovers these rows under current host admission
+and native-parent eligibility. Review recovery is idempotent in a host lifetime.
+Approval atomically claims the exact envelope once before invoking the ordinary
+`Engine.Dispatch` / `Service.RunAgenticDispatch` constructors with a host-only
+`RestartContinuation`. This resumes the same child/checkpoint without a fresh user
+turn or replaying completed calls. Original cumulative counters and 5x ceiling remain.
+
+Current route must match the trusted original route. Original tools must still be
+installed with matching permission classes; otherwise reconstruction fails closed.
+Live host permissions are intersected with the original grant fence before tools
+execute. Foreground permission callbacks are never restored. Invalid/unknown
+versions retain partial evidence and report resume unavailable. Only safe-paused
+rows qualify: running/claimed/ambiguous executions reconcile to interrupted and
+are never replayed. Durable stops invalidate future claims before and after reopen.
+
+Fake-provider `TestBudgetExtensionDispatchIntegration` ordinary/managed `reopen*`
+cases close the manager and temporary SQLite store, reopen/reconstruct services,
+claim pending parent review, approve and resume the same child. They cover pending
+tool execution once, completed calls not replayed, restrictive permission changes,
+stops before/after reopen, duplicate recovery/review, corrupt/unknown descriptors,
+crash after claim and cumulative allowances/counters. No live provider or real
+server restart is exercised.
+
+`TestBudgetReviewServerRecoveryDiscovery` additionally closes the first server's
+task manager and joins its wake workers before closing the temporary store. A new
+server reopens that store and calls the actual `EnableBudgetReviews` startup path.
+The fake provider and review runner establish discovery without pre-approval
+execution, asynchronous approval, same-child completion and no repeated read.
+This is deterministic in-process server reconstruction, not a process restart.
+
 ## Explicit remaining gaps
 
-- Pending durable pauses survive reopening, but a new manager cannot reconstruct
-  the original provider/service closures, scoped registry/grants and current
-  ownership admission. Approval reports `resume unavailable: live services and
-  original scoped grants were not rehydrated; recovered safe pause retained`.
-  The reopen test verifies this refusal without consuming the pending request;
-  it does not claim process-restart continuation. Claimed ambiguous crashes stay
-  interrupted and must never be automatically replayed.
-- CLI/status presentation and saved host-policy configuration remain deferred. Review currently requires an in-process native
-  parent conversation: worker runners and nested subagent parent loops are not
-  supported by the existing idle conversation scheduler. No live provider or
-  personal configuration changes.
-- Each batch is offered once, even if its model turn fails or omits a decision.
-  The child stays paused with retained evidence; automatic wake retries do not
-  replay an ambiguous review. Recovery/re-offering is not implemented.
+- CLI/status presentation and saved host-policy configuration remain deferred.
+  Default stays disabled pending configuration and independent security review.
+- Review requires an in-process native parent: worker runners and nested subagent
+  parent loops remain unsupported; routing has not been broadened.
+- Each batch is offered once in a host lifetime, even if its model turn fails or
+  omits a decision. Recovery can re-offer an unclaimed persisted safe pause in a
+  new host; ambiguous claimed work is never replayed.
 
 ## Historical foundation verification
 
@@ -234,4 +270,15 @@ go build -o /tmp/cercano-budget-review ./cmd/cercano/
 The parent lifecycle test uses the real runner and wake scheduler and substitutes
 only the child's dispatch safe boundary. The separate dispatch integration test
 covers real ordinary/managed dispatch. These are complementary checks, not a
-claim that nested parent scheduling or restart continuation works.
+claim that nested parent scheduling works. Restart continuation now has the
+separate deterministic coverage described above; production configuration and
+default enablement are still absent.
+
+## Fresh restart-continuation verification
+
+See [bounded command/output artifact](verification/budget-restart-20261127.txt).
+The first broad targeted race run exposed a test shutdown bug (`SQLITE_BUSY` on
+reopen): cancelling wake workers without joining them left database work active.
+The recovery test now uses the server's joining shutdown path before store close.
+The artifact retains the failure as well as post-fix results. Historical logs above
+are not evidence for the restart changes.

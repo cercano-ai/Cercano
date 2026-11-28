@@ -1,6 +1,7 @@
 package taskrun
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,10 +13,11 @@ import (
 )
 
 type extensionWait struct {
-	ledger   BudgetLedger
-	expected json.RawMessage
-	ready    chan extensionDecision
-	offered  bool
+	ledger         BudgetLedger
+	expected       json.RawMessage
+	recoveredPause json.RawMessage
+	ready          chan extensionDecision
+	offered        bool
 }
 type extensionDecision struct {
 	continuation dispatch.BudgetContinuation
@@ -108,6 +110,9 @@ func (r *BudgetReviewer) Decide(ctx context.Context, id, request string, approve
 	if err != nil {
 		return err
 	}
+	if len(w.recoveredPause) > 0 && !bytes.Equal(raw, w.recoveredPause) {
+		return errors.New("resume unavailable: recovered pause changed; partial evidence retained")
+	}
 	p, err := DecodeSafePause(raw)
 	if err != nil {
 		return err
@@ -155,8 +160,9 @@ func claimExact(ctx context.Context, store conversation.SafePauseStore, parent, 
 }
 
 func (m *Manager) pauseHandler(t conversation.TaskRecord, e *execution) dispatch.BudgetPauseHandler {
-	var ledger *BudgetLedger
-	var expected json.RawMessage
+	return m.continuingPauseHandler(t, e, nil, nil)
+}
+func (m *Manager) continuingPauseHandler(t conversation.TaskRecord, e *execution, ledger *BudgetLedger, expected json.RawMessage) dispatch.BudgetPauseHandler {
 	return func(ctx context.Context, p dispatch.BudgetPause) (dispatch.BudgetContinuation, error) {
 		m.mu.Lock()
 		if e.stop || m.closed.Load() || ctx.Err() != nil {
@@ -192,8 +198,16 @@ func (m *Manager) pauseHandler(t conversation.TaskRecord, e *execution) dispatch
 			m.mu.Unlock()
 			return dispatch.BudgetContinuation{}, fmt.Errorf("budget extension: %w", err)
 		}
+		if p.Execution != nil {
+			p.Execution.TaskID = t.ID
+			p.Execution.Seal()
+			if p.Execution.ParentID != t.ParentID || p.Execution.ChildID != t.ChildID || p.Execution.Task != t.Task || p.Execution.WorkDir != t.WorkDir {
+				m.mu.Unlock()
+				return dispatch.BudgetContinuation{}, errors.New("safe pause execution identity mismatch")
+			}
+		}
 		partial, _ := json.Marshal(p.Partial)
-		ok, err := CommitBudgetPause(ctx, m.store.(conversation.SafePauseStore), t.ParentID, t.ID, expected, p.Checkpoint, *ledger, partial)
+		ok, err := CommitBudgetPause(ctx, m.store.(conversation.SafePauseStore), t.ParentID, t.ID, expected, p.Checkpoint, *ledger, partial, p.Execution)
 		if err == nil && !ok {
 			err = errors.New("safe pause persistence rejected")
 		}

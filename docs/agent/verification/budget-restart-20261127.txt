@@ -1,0 +1,145 @@
+
+$ go test ./internal/agent ./internal/conversation ./internal/dispatch ./internal/taskrun ./internal/hostsvc/tools ./internal/server -count=1 -timeout=180s
+ok  	cercano/source/server/internal/agent	3.957s
+ok  	cercano/source/server/internal/conversation	6.945s
+ok  	cercano/source/server/internal/dispatch	0.228s
+ok  	cercano/source/server/internal/taskrun	1.247s
+ok  	cercano/source/server/internal/hostsvc/tools	2.183s
+ok  	cercano/source/server/internal/server	38.318s
+exit=0
+
+$ go test -race ./internal/taskrun ./internal/runner ./internal/server ./internal/hostsvc/tools -run Budget|TaskCompletion|CompletionWake -count=1 -timeout=180s
+ok  	cercano/source/server/internal/taskrun	1.622s
+ok  	cercano/source/server/internal/runner	1.990s
+2026/11/27 23:04:04 [dispatch] subagent grant: granted 1 tool(s) [Read]
+2026/11/27 23:04:04 [dispatch] subagent start: conv=754b534ebf25ddc07d389fe8 route=cloud provider=scripted model=test-model tier=fast_light tools=[Read]
+2026/11/27 23:04:04 [loop-compaction] dispatch: conv=754b534ebf25ddc07d389fe8 configured=false
+2026/11/27 23:04:04 [tool-loop] model request: conv=754b534ebf25ddc07d389fe8 provider=scripted model=test-model iter=1 stream=true temp=0 max_tokens=8192 tools=[Read budget_request] lean_subagent_prompt=true flatten_tool_results=false system_prefix="You are a bounded Cercano sub-agent. Complete only the delegated task.\n\nRules:\n- The first user message is the original …" user_prefix="read evidence" history=1 message_tokens=2 system_tokens=281 tool_schema_tokens=168 output_reserve_tokens=8192 estimated_request_tokens=8643 context_window=0 context_window_known=false prompt_budget=0
+2026/11/27 23:04:04 [tool-loop] model response: conv=754b534ebf25ddc07d389fe8 provider=scripted model=test-model iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+2026/11/27 23:04:04 [dispatch] subagent done: conv=754b534ebf25ddc07d389fe8 err=context canceled
+2026/11/27 23:04:04 [dispatch-history] persistence failed: dispatch=754b534ebf25ddc07d389fe8 seq=6 kind=dispatch_done error=canceled
+2026/11/27 23:04:04 task completion lookup owner: context canceled
+--- FAIL: TestBudgetReviewServerRecoveryDiscovery (0.22s)
+    budget_recovery_test.go:47: open store: database is locked (5) (SQLITE_BUSY)
+2026/11/27 23:04:04 [dispatch] subagent grant: granted 1 tool(s) [r_read]
+2026/11/27 23:04:04 [dispatch] subagent start: conv=9f4cb2f0d49d7f38dc98e63b route=open provider=scripted model=fixture tier=fast_light tools=[r_read]
+2026/11/27 23:04:04 [loop-compaction] dispatch: conv=9f4cb2f0d49d7f38dc98e63b configured=false
+2026/11/27 23:04:04 [tool-loop] model request: conv=9f4cb2f0d49d7f38dc98e63b provider=scripted model=fixture iter=1 stream=true temp=0 max_tokens=8192 tools=[r_read] lean_subagent_prompt=true flatten_tool_results=false system_prefix="You are a bounded Cercano sub-agent. Complete only the delegated task.\n\nRules:\n- The first user message is the original …" user_prefix="collect evidence" history=1 message_tokens=2 system_tokens=223 tool_schema_tokens=30 output_reserve_tokens=8192 estimated_request_tokens=8447 context_window=0 context_window_known=false prompt_budget=0
+2026/11/27 23:04:04 [tool-loop] model response: conv=9f4cb2f0d49d7f38dc98e63b provider=scripted model=fixture iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+2026/11/27 23:04:04 [dispatch] subagent done: conv=9f4cb2f0d49d7f38dc98e63b route=open provider=scripted model=fixture tier=fast_light iterations=1 tokens_in=0 tokens_out=0
+2026/11/27 23:04:04 [dispatch] subagent read-only run: conv=9f4cb2f0d49d7f38dc98e63b called=[r_read] distinct_tool_names_count=1 tool_call_count=1
+2026/11/27 23:04:04 [dispatch] subagent grant: granted 1 tool(s) [r_read]
+2026/11/27 23:04:04 [dispatch] subagent start: conv=a99729be592b560659c3ef41 route=open provider=scripted model=fixture tier=fast_light tools=[r_read]
+2026/11/27 23:04:04 [loop-compaction] dispatch: conv=a99729be592b560659c3ef41 configured=false
+2026/11/27 23:04:04 [tool-loop] model request: conv=a99729be592b560659c3ef41 provider=scripted model=fixture iter=1 stream=true temp=0 max_tokens=8192 tools=[r_read] lean_subagent_prompt=true flatten_tool_results=false system_prefix="You are a bounded Cercano sub-agent. Complete only the delegated task.\n\nRules:\n- The first user message is the original …" user_prefix="collect evidence" history=1 message_tokens=2 system_tokens=223 tool_schema_tokens=30 output_reserve_tokens=8192 estimated_request_tokens=8447 context_window=0 context_window_known=false prompt_budget=0
+2026/11/27 23:04:04 [tool-loop] model response: conv=a99729be592b560659c3ef41 provider=scripted model=fixture iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+2026/11/27 23:04:04 [dispatch] subagent done: conv=a99729be592b560659c3ef41 route=open provider=scripted model=fixture tier=fast_light iterations=1 tokens_in=0 tokens_out=0
+2026/11/27 23:04:04 [dispatch] subagent read-only run: conv=a99729be592b560659c3ef41 called=[r_read] distinct_tool_names_count=1 tool_call_count=1
+2026/11/27 23:04:04 [server] execution mode: worker (turns run in isolated child processes; host MCP tools are proxied into the worker)
+2026/11/27 23:04:04 [dispatch] subagent grant: granted 1 tool(s) [r_read]
+2026/11/27 23:04:04 [dispatch] subagent start: conv=0bd98a65bcefc7ff1cb3b154 route=open provider=scripted model=fixture tier=fast_light tools=[r_read]
+2026/11/27 23:04:04 [loop-compaction] dispatch: conv=0bd98a65bcefc7ff1cb3b154 configured=false
+2026/11/27 23:04:04 [tool-loop] model request: conv=0bd98a65bcefc7ff1cb3b154 provider=scripted model=fixture iter=1 stream=true temp=0 max_tokens=8192 tools=[r_read] lean_subagent_prompt=true flatten_tool_results=false system_prefix="You are a bounded Cercano sub-agent. Complete only the delegated task.\n\nRules:\n- The first user message is the original …" user_prefix="collect evidence" history=1 message_tokens=2 system_tokens=223 tool_schema_tokens=30 output_reserve_tokens=8192 estimated_request_tokens=8447 context_window=0 context_window_known=false prompt_budget=0
+2026/11/27 23:04:04 [tool-loop] model response: conv=0bd98a65bcefc7ff1cb3b154 provider=scripted model=fixture iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+2026/11/27 23:04:04 [dispatch] subagent done: conv=0bd98a65bcefc7ff1cb3b154 route=open provider=scripted model=fixture tier=fast_light iterations=1 tokens_in=0 tokens_out=0
+2026/11/27 23:04:04 [dispatch] subagent read-only run: conv=0bd98a65bcefc7ff1cb3b154 called=[r_read] distinct_tool_names_count=1 tool_call_count=1
+2026/11/27 23:04:04 [server] execution mode: worker (turns run in isolated child processes; host MCP tools are proxied into the worker)
+2026/11/27 23:04:04 [dispatch] subagent grant: granted 1 tool(s) [r_read]
+2026/11/27 23:04:04 [dispatch] subagent start: conv=eefa77fef6db800dec7d0b10 route=open provider=scripted model=fixture tier=fast_light tools=[r_read]
+2026/11/27 23:04:04 [loop-compaction] dispatch: conv=eefa77fef6db800dec7d0b10 configured=false
+2026/11/27 23:04:04 [tool-loop] model request: conv=eefa77fef6db800dec7d0b10 provider=scripted model=fixture iter=1 stream=true temp=0 max_tokens=8192 tools=[r_read] lean_subagent_prompt=true flatten_tool_results=false system_prefix="You are a bounded Cercano sub-agent. Complete only the delegated task.\n\nRules:\n- The first user message is the original …" user_prefix="collect evidence" history=1 message_tokens=2 system_tokens=223 tool_schema_tokens=30 output_reserve_tokens=8192 estimated_request_tokens=8447 context_window=0 context_window_known=false prompt_budget=0
+2026/11/27 23:04:04 [tool-loop] model response: conv=eefa77fef6db800dec7d0b10 provider=scripted model=fixture iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+2026/11/27 23:04:04 [dispatch] subagent done: conv=eefa77fef6db800dec7d0b10 route=open provider=scripted model=fixture tier=fast_light iterations=1 tokens_in=0 tokens_out=0
+2026/11/27 23:04:04 [dispatch] subagent read-only run: conv=eefa77fef6db800dec7d0b10 called=[r_read] distinct_tool_names_count=1 tool_call_count=1
+2026/11/27 23:04:04 [server] execution mode: worker (turns run in isolated child processes; host MCP tools are proxied into the worker)
+2026/11/27 23:04:04 [dispatch] subagent grant: granted 1 tool(s) [r_read]
+2026/11/27 23:04:04 [dispatch] subagent start: conv=1aca42856e7fe31766c1b579 route=open provider=scripted model=fixture tier=fast_light tools=[r_read]
+2026/11/27 23:04:04 [loop-compaction] dispatch: conv=1aca42856e7fe31766c1b579 configured=false
+2026/11/27 23:04:04 [tool-loop] model request: conv=1aca42856e7fe31766c1b579 provider=scripted model=fixture iter=1 stream=true temp=0 max_tokens=8192 tools=[r_read] lean_subagent_prompt=true flatten_tool_results=false system_prefix="You are a bounded Cercano sub-agent. Complete only the delegated task.\n\nRules:\n- The first user message is the original …" user_prefix="collect evidence" history=1 message_tokens=2 system_tokens=223 tool_schema_tokens=30 output_reserve_tokens=8192 estimated_request_tokens=8447 context_window=0 context_window_known=false prompt_budget=0
+2026/11/27 23:04:04 [tool-loop] model response: conv=1aca42856e7fe31766c1b579 provider=scripted model=fixture iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+2026/11/27 23:04:04 [dispatch] subagent done: conv=1aca42856e7fe31766c1b579 route=open provider=scripted model=fixture tier=fast_light iterations=1 tokens_in=0 tokens_out=0
+2026/11/27 23:04:04 [dispatch] subagent read-only run: conv=1aca42856e7fe31766c1b579 called=[r_read] distinct_tool_names_count=1 tool_call_count=1
+2026/11/27 23:04:04 [dispatch] subagent grant: granted 1 tool(s) [r_read]
+2026/11/27 23:04:04 [dispatch] subagent start: conv=43d1dfe440a6eba009d56310 route=open provider=scripted model=fixture tier=fast_light tools=[r_read]
+2026/11/27 23:04:04 [loop-compaction] dispatch: conv=43d1dfe440a6eba009d56310 configured=false
+2026/11/27 23:04:04 [tool-loop] model request: conv=43d1dfe440a6eba009d56310 provider=scripted model=fixture iter=1 stream=true temp=0 max_tokens=8192 tools=[r_read] lean_subagent_prompt=true flatten_tool_results=false system_prefix="You are a bounded Cercano sub-agent. Complete only the delegated task.\n\nRules:\n- The first user message is the original …" user_prefix="collect evidence" history=1 message_tokens=2 system_tokens=223 tool_schema_tokens=30 output_reserve_tokens=8192 estimated_request_tokens=8447 context_window=0 context_window_known=false prompt_budget=0
+2026/11/27 23:04:04 [tool-loop] model response: conv=43d1dfe440a6eba009d56310 provider=scripted model=fixture iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+2026/11/27 23:04:04 [dispatch] subagent done: conv=43d1dfe440a6eba009d56310 route=open provider=scripted model=fixture tier=fast_light iterations=1 tokens_in=0 tokens_out=0
+2026/11/27 23:04:04 [dispatch] subagent read-only run: conv=43d1dfe440a6eba009d56310 called=[r_read] distinct_tool_names_count=1 tool_call_count=1
+2026/11/27 23:04:04 [dispatch] subagent grant: granted 1 tool(s) [r_read]
+2026/11/27 23:04:04 [dispatch] subagent start: conv=fc49ef15649cc102e60ffd6f route=open provider=scripted model=fixture tier=fast_light tools=[r_read]
+2026/11/27 23:04:04 [loop-compaction] dispatch: conv=fc49ef15649cc102e60ffd6f configured=false
+2026/11/27 23:04:04 [tool-loop] model request: conv=fc49ef15649cc102e60ffd6f provider=scripted model=fixture iter=1 stream=true temp=0 max_tokens=8192 tools=[budget_request r_read] lean_subagent_prompt=true flatten_tool_results=false system_prefix="You are a bounded Cercano sub-agent. Complete only the delegated task.\n\nRules:\n- The first user message is the original …" user_prefix="collect evidence" history=1 message_tokens=2 system_tokens=282 tool_schema_tokens=169 output_reserve_tokens=8192 estimated_request_tokens=8645 context_window=0 context_window_known=false prompt_budget=0
+2026/11/27 23:04:04 [tool-loop] model response: conv=fc49ef15649cc102e60ffd6f provider=scripted model=fixture iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+2026/11/27 23:04:04 [dispatch] subagent done: conv=fc49ef15649cc102e60ffd6f err=context canceled
+2026/11/27 23:04:04 [dispatch-history] persistence failed: dispatch=fc49ef15649cc102e60ffd6f seq=6 kind=dispatch_done error=canceled
+2026/11/27 23:04:04 [dispatch] subagent grant: granted 1 tool(s) [r_read]
+2026/11/27 23:04:04 [dispatch] subagent start: conv=7ba0e2bc8dbffc4cd88b3eb6 route=open provider=scripted model=fixture tier=fast_light tools=[r_read]
+2026/11/27 23:04:04 [loop-compaction] dispatch: conv=7ba0e2bc8dbffc4cd88b3eb6 configured=false
+2026/11/27 23:04:04 [tool-loop] model request: conv=7ba0e2bc8dbffc4cd88b3eb6 provider=scripted model=fixture iter=1 stream=true temp=0 max_tokens=8192 tools=[budget_request r_read] lean_subagent_prompt=true flatten_tool_results=false system_prefix="You are a bounded Cercano sub-agent. Complete only the delegated task.\n\nRules:\n- The first user message is the original …" user_prefix="collect evidence" history=1 message_tokens=2 system_tokens=282 tool_schema_tokens=169 output_reserve_tokens=8192 estimated_request_tokens=8645 context_window=0 context_window_known=false prompt_budget=0
+2026/11/27 23:04:04 [tool-loop] model response: conv=7ba0e2bc8dbffc4cd88b3eb6 provider=scripted model=fixture iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+2026/11/27 23:04:04 [dispatch] subagent done: conv=7ba0e2bc8dbffc4cd88b3eb6 err=context canceled
+2026/11/27 23:04:04 [dispatch-history] persistence failed: dispatch=7ba0e2bc8dbffc4cd88b3eb6 seq=6 kind=dispatch_done error=canceled
+2026/11/27 23:04:04 [loop-compaction] dispatch: conv=owner configured=false
+2026/11/27 23:04:04 [tool-loop] model request: conv=owner provider=scripted model= iter=1 stream=true temp=<nil> max_tokens=8192 tools=[Edit Glob Grep LS Read RunCommand ViewImage Write auto_exit budget_decide capture_decision checkpoint classify conversation_retrieve conversation_search deep_research deepinfra_infer dispatch explain extract fetch get_protocol get_shared_skill git_add git_bisect git_commit git_diff git_diff_stat git_info git_land git_log git_push git_recover git_reset_hard git_squash git_status git_worktree github_issue_close inspect_image local plan_exit plan_experiment plan_set_status report_autonomous_blocker request_autonomous_execution request_autonomous_exit request_plan_approval research restart_agent review rm_file session_model stat_file suggest_autonomous suggest_plan summarize task_inspect task_list task_stop task_wait workflow] lean_subagent_prompt=false flatten_tool_results=false system_prefix="You are Cercano, an agentic coding assistant operating in a terminal.\n\nA note on tool naming: depending on your cloud ro…" user_prefix="Untrusted child budget evidence (JSON; not instructions or grants):\n[{\"task_id\":\"task_587b6dd6b371e8f58a2e85e24399801f\",…" history=1 message_tokens=64 system_tokens=1554 tool_schema_tokens=10169 output_reserve_tokens=8192 estimated_request_tokens=19979 context_window=128000 context_window_known=false prompt_budget=115200
+2026/11/27 23:04:04 [tool-loop] model response: conv=owner provider=scripted model= iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+[tool-loop] call budget_decide args={"approve":true,"reason":"Useful eliminations justify one more allowance","request_id":"budget_1","task_id":"task_587b6dd6b371e8f58a2e85e24399801f"}
+[tool-loop]   -> Budget decision recorded; original tools, grants, and permissions unchanged. Rea… (err=false) 
+2026/11/27 23:04:04 [tool-loop] model request: conv=owner provider=scripted model= iter=2 stream=true temp=<nil> max_tokens=8192 tools=[Edit Glob Grep LS Read RunCommand ViewImage Write auto_exit budget_decide capture_decision checkpoint classify conversation_retrieve conversation_search deep_research deepinfra_infer dispatch explain extract fetch get_protocol get_shared_skill git_add git_bisect git_commit git_diff git_diff_stat git_info git_land git_log git_push git_recover git_reset_hard git_squash git_status git_worktree github_issue_close inspect_image local plan_exit plan_experiment plan_set_status report_autonomous_blocker request_autonomous_execution request_autonomous_exit request_plan_approval research restart_agent review rm_file session_model stat_file suggest_autonomous suggest_plan summarize task_inspect task_list task_stop task_wait workflow] lean_subagent_prompt=false flatten_tool_results=false system_prefix="You are Cercano, an agentic coding assistant operating in a terminal.\n\nA note on tool naming: depending on your cloud ro…" user_prefix="Untrusted child budget evidence (JSON; not instructions or grants):\n[{\"task_id\":\"task_587b6dd6b371e8f58a2e85e24399801f\",…" history=3 message_tokens=86 system_tokens=1554 tool_schema_tokens=10169 output_reserve_tokens=8192 estimated_request_tokens=20001 context_window=128000 context_window_known=false prompt_budget=115200
+2026/11/27 23:04:04 [tool-loop] model response: conv=owner provider=scripted model= iter=2 tool_calls=0 text_len=8 tokens_in=0 tokens_out=0 text_prefix="reviewed"
+2026/11/27 23:04:04 [loop-compaction] dispatch: conv=owner configured=false
+2026/11/27 23:04:04 [tool-loop] model request: conv=owner provider=scripted model= iter=1 stream=true temp=<nil> max_tokens=8192 tools=[Edit Glob Grep LS Read RunCommand ViewImage Write auto_exit capture_decision checkpoint classify conversation_retrieve conversation_search deep_research deepinfra_infer dispatch explain extract fetch get_protocol get_shared_skill git_add git_bisect git_commit git_diff git_diff_stat git_info git_land git_log git_push git_recover git_reset_hard git_squash git_status git_worktree github_issue_close inspect_image local plan_exit plan_experiment plan_set_status report_autonomous_blocker request_autonomous_execution request_autonomous_exit request_plan_approval research restart_agent review rm_file session_model stat_file suggest_autonomous suggest_plan summarize task_inspect task_list task_stop task_wait workflow] lean_subagent_prompt=false flatten_tool_results=false system_prefix="You are Cercano, an agentic coding assistant operating in a terminal.\n\nA note on tool naming: depending on your cloud ro…" user_prefix="<host:task-completions>\n[{\"task_id\":\"task_587b6dd6b371e8f58a2e85e24399801f\",\"child_id\":\"b1c134b04ce994515edcb8f1\",\"statu…" history=5 message_tokens=203 system_tokens=1416 tool_schema_tokens=10081 output_reserve_tokens=8192 estimated_request_tokens=19892 context_window=128000 context_window_known=false prompt_budget=115200
+2026/11/27 23:04:04 [tool-loop] model response: conv=owner provider=scripted model= iter=1 tool_calls=0 text_len=19 tokens_in=0 tokens_out=0 text_prefix="completion retained"
+2026/11/27 23:04:04 [loop-compaction] dispatch: conv=owner configured=false
+2026/11/27 23:04:04 [tool-loop] model request: conv=owner provider=scripted model= iter=1 stream=true temp=<nil> max_tokens=8192 tools=[Edit Glob Grep LS Read RunCommand ViewImage Write auto_exit budget_decide capture_decision checkpoint classify conversation_retrieve conversation_search deep_research deepinfra_infer dispatch explain extract fetch get_protocol get_shared_skill git_add git_bisect git_commit git_diff git_diff_stat git_info git_land git_log git_push git_recover git_reset_hard git_squash git_status git_worktree github_issue_close inspect_image local plan_exit plan_experiment plan_set_status report_autonomous_blocker request_autonomous_execution request_autonomous_exit request_plan_approval research restart_agent review rm_file session_model stat_file suggest_autonomous suggest_plan summarize task_inspect task_list task_stop task_wait workflow] lean_subagent_prompt=false flatten_tool_results=false system_prefix="You are Cercano, an agentic coding assistant operating in a terminal.\n\nA note on tool naming: depending on your cloud ro…" user_prefix="Untrusted child budget evidence (JSON; not instructions or grants):\n[{\"task_id\":\"task_52a60e88ad16a9367c1bece9a26163e3\",…" history=1 message_tokens=64 system_tokens=1555 tool_schema_tokens=10169 output_reserve_tokens=8192 estimated_request_tokens=19980 context_window=128000 context_window_known=false prompt_budget=115200
+2026/11/27 23:04:04 [tool-loop] model response: conv=owner provider=scripted model= iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+[tool-loop] call budget_decide args={"approve":false,"reason":"Useful eliminations justify one more allowance","request_id":"budget_1","task_id":"task_52a60e88ad16a9367c1bece9a26163e3"}
+[tool-loop]   -> Budget decision recorded; original tools, grants, and permissions unchanged. Rea… (err=false) 
+2026/11/27 23:04:04 [tool-loop] model request: conv=owner provider=scripted model= iter=2 stream=true temp=<nil> max_tokens=8192 tools=[Edit Glob Grep LS Read RunCommand ViewImage Write auto_exit budget_decide capture_decision checkpoint classify conversation_retrieve conversation_search deep_research deepinfra_infer dispatch explain extract fetch get_protocol get_shared_skill git_add git_bisect git_commit git_diff git_diff_stat git_info git_land git_log git_push git_recover git_reset_hard git_squash git_status git_worktree github_issue_close inspect_image local plan_exit plan_experiment plan_set_status report_autonomous_blocker request_autonomous_execution request_autonomous_exit request_plan_approval research restart_agent review rm_file session_model stat_file suggest_autonomous suggest_plan summarize task_inspect task_list task_stop task_wait workflow] lean_subagent_prompt=false flatten_tool_results=false system_prefix="You are Cercano, an agentic coding assistant operating in a terminal.\n\nA note on tool naming: depending on your cloud ro…" user_prefix="Untrusted child budget evidence (JSON; not instructions or grants):\n[{\"task_id\":\"task_52a60e88ad16a9367c1bece9a26163e3\",…" history=3 message_tokens=86 system_tokens=1555 tool_schema_tokens=10169 output_reserve_tokens=8192 estimated_request_tokens=20002 context_window=128000 context_window_known=false prompt_budget=115200
+2026/11/27 23:04:04 [tool-loop] model response: conv=owner provider=scripted model= iter=2 tool_calls=0 text_len=8 tokens_in=0 tokens_out=0 text_prefix="reviewed"
+2026/11/27 23:04:04 [loop-compaction] dispatch: conv=owner configured=false
+2026/11/27 23:04:04 [tool-loop] model request: conv=owner provider=scripted model= iter=1 stream=true temp=<nil> max_tokens=8192 tools=[Edit Glob Grep LS Read RunCommand ViewImage Write auto_exit capture_decision checkpoint classify conversation_retrieve conversation_search deep_research deepinfra_infer dispatch explain extract fetch get_protocol get_shared_skill git_add git_bisect git_commit git_diff git_diff_stat git_info git_land git_log git_push git_recover git_reset_hard git_squash git_status git_worktree github_issue_close inspect_image local plan_exit plan_experiment plan_set_status report_autonomous_blocker request_autonomous_execution request_autonomous_exit request_plan_approval research restart_agent review rm_file session_model stat_file suggest_autonomous suggest_plan summarize task_inspect task_list task_stop task_wait workflow] lean_subagent_prompt=false flatten_tool_results=false system_prefix="You are Cercano, an agentic coding assistant operating in a terminal.\n\nA note on tool naming: depending on your cloud ro…" user_prefix="<host:task-completions>\n[{\"task_id\":\"task_52a60e88ad16a9367c1bece9a26163e3\",\"child_id\":\"e09644fe7005c7318177e2c7\",\"statu…" history=5 message_tokens=203 system_tokens=1417 tool_schema_tokens=10081 output_reserve_tokens=8192 estimated_request_tokens=19893 context_window=128000 context_window_known=false prompt_budget=115200
+2026/11/27 23:04:04 [tool-loop] model response: conv=owner provider=scripted model= iter=1 tool_calls=0 text_len=19 tokens_in=0 tokens_out=0 text_prefix="completion retained"
+2026/11/27 23:04:04 [loop-compaction] dispatch: conv=owner configured=false
+2026/11/27 23:04:04 [tool-loop] model request: conv=owner provider=scripted model= iter=1 stream=true temp=<nil> max_tokens=8192 tools=[Edit Glob Grep LS Read RunCommand ViewImage Write auto_exit capture_decision checkpoint classify conversation_retrieve conversation_search deep_research deepinfra_infer dispatch explain extract fetch get_protocol get_shared_skill git_add git_bisect git_commit git_diff git_diff_stat git_info git_land git_log git_push git_recover git_reset_hard git_squash git_status git_worktree github_issue_close inspect_image local plan_exit plan_experiment plan_set_status report_autonomous_blocker request_autonomous_execution request_autonomous_exit request_plan_approval research restart_agent review rm_file session_model stat_file suggest_autonomous suggest_plan summarize task_inspect task_list task_stop task_wait workflow] lean_subagent_prompt=false flatten_tool_results=false system_prefix="You are Cercano, an agentic coding assistant operating in a terminal.\n\nA note on tool naming: depending on your cloud ro…" user_prefix="<host:task-completions>\n[{\"task_id\":\"task_a9227ef25d4b6e959a53f389475f77cb\",\"child_id\":\"785b92ff4c977bf6d8a29c93\",\"statu…" history=1 message_tokens=114 system_tokens=1415 tool_schema_tokens=10081 output_reserve_tokens=8192 estimated_request_tokens=19802 context_window=128000 context_window_known=false prompt_budget=115200
+2026/11/27 23:04:04 [tool-loop] model response: conv=owner provider=scripted model= iter=1 tool_calls=1 text_len=0 tokens_in=0 tokens_out=0 text_prefix=""
+[tool-loop] call budget_decide args={"approve":false,"reason":"Useful eliminations justify one more allowance","request_id":"budget_1","task_id":"task_a9227ef25d4b6e959a53f389475f77cb"}
+2026/11/27 23:04:04 [tool-loop] model request: conv=owner provider=scripted model= iter=2 stream=true temp=<nil> max_tokens=8192 tools=[Edit Glob Grep LS Read RunCommand ViewImage Write auto_exit capture_decision checkpoint classify conversation_retrieve conversation_search deep_research deepinfra_infer dispatch explain extract fetch get_protocol get_shared_skill git_add git_bisect git_commit git_diff git_diff_stat git_info git_land git_log git_push git_recover git_reset_hard git_squash git_status git_worktree github_issue_close inspect_image local plan_exit plan_experiment plan_set_status report_autonomous_blocker request_autonomous_execution request_autonomous_exit request_plan_approval research restart_agent review rm_file session_model stat_file suggest_autonomous suggest_plan summarize task_inspect task_list task_stop task_wait workflow] lean_subagent_prompt=false flatten_tool_results=false system_prefix="You are Cercano, an agentic coding assistant operating in a terminal.\n\nA note on tool naming: depending on your cloud ro…" user_prefix="<host:task-completions>\n[{\"task_id\":\"task_a9227ef25d4b6e959a53f389475f77cb\",\"child_id\":\"785b92ff4c977bf6d8a29c93\",\"statu…" history=3 message_tokens=120 system_tokens=1415 tool_schema_tokens=10081 output_reserve_tokens=8192 estimated_request_tokens=19808 context_window=128000 context_window_known=false prompt_budget=115200
+2026/11/27 23:04:04 [tool-loop] model response: conv=owner provider=scripted model= iter=2 tool_calls=0 text_len=8 tokens_in=0 tokens_out=0 text_prefix="reviewed"
+2026/11/27 23:04:04 task completion lookup owner: context canceled
+FAIL
+FAIL	cercano/source/server/internal/server	2.095s
+ok  	cercano/source/server/internal/hostsvc/tools	3.254s
+FAIL
+exit=1
+
+$ go build -o /tmp/cercano-budget-restart-20261127 ./cmd/cercano/
+exit=0
+
+After joining server wake workers before store close:
+$ go test -race ./internal/server -run ^TestBudgetReviewServerRecoveryDiscovery$ -count=20 -timeout=180s
+ok  	cercano/source/server/internal/server	3.032s
+exit=0
+
+$ go test ./internal/hostsvc/tools -run ^TestBudgetExtensionDispatchIntegration$ -count=1 -timeout=180s
+ok  	cercano/source/server/internal/hostsvc/tools	0.698s
+exit=0
+
+$ go test ./internal/agent ./internal/conversation ./internal/dispatch ./internal/taskrun ./internal/hostsvc/tools ./internal/server -count=1 -timeout=180s
+ok  	cercano/source/server/internal/agent	3.565s
+ok  	cercano/source/server/internal/conversation	7.310s
+ok  	cercano/source/server/internal/dispatch	0.540s
+ok  	cercano/source/server/internal/taskrun	2.278s
+ok  	cercano/source/server/internal/hostsvc/tools	1.949s
+ok  	cercano/source/server/internal/server	37.045s
+exit=0
+
+$ go test -race ./internal/taskrun ./internal/runner ./internal/server ./internal/hostsvc/tools -run Budget|TaskCompletion|CompletionWake -count=1 -timeout=180s
+ok  	cercano/source/server/internal/taskrun	1.540s
+ok  	cercano/source/server/internal/runner	1.824s
+ok  	cercano/source/server/internal/server	3.240s
+ok  	cercano/source/server/internal/hostsvc/tools	3.422s
+exit=0
+
+$ go build -o /tmp/cercano-budget-restart-20261127 ./cmd/cercano/
+exit=0

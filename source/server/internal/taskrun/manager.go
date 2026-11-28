@@ -221,12 +221,32 @@ func (m *Manager) run(ctx context.Context, t conversation.TaskRecord, spec dispa
 				runErr = fmt.Errorf("task executor panic: %v", p)
 			}
 		}()
-		if err := m.store.StartTask(ctx, t.ParentID, t.ID); err != nil {
-			runErr = err
-			return
+		if spec.Restart == nil {
+			if err := m.store.StartTask(ctx, t.ParentID, t.ID); err != nil {
+				runErr = err
+				return
+			}
 		}
 		result, runErr = m.execute(ctx, spec)
 	}()
+	// Constructor/policy failures may happen before the resumed loop produces a
+	// result. Keep the committed partial output and cumulative counters visible.
+	if spec.Restart != nil && runErr != nil {
+		var partial dispatch.Result
+		if json.Unmarshal(t.ResultJSON, &partial) == nil {
+			if result.Text == "" {
+				result.Text = partial.Text
+			}
+			if result.SubConversationID == "" {
+				result.SubConversationID = t.ChildID
+			}
+			result.InputTokens = max(result.InputTokens, partial.InputTokens)
+			result.OutputTokens = max(result.OutputTokens, partial.OutputTokens)
+		}
+	}
+	m.finish(ctx, t, e, result, runErr)
+}
+func (m *Manager) finish(ctx context.Context, t conversation.TaskRecord, e *execution, result dispatch.Result, runErr error) {
 	t.Status = "completed"
 	if runErr != nil {
 		t.Status = "failed"
@@ -237,6 +257,18 @@ func (m *Manager) run(ctx context.Context, t conversation.TaskRecord, spec dispa
 	}
 	result.ClassifyTermination(runErr)
 	m.mu.Lock()
+	// A committed drained pause survives graceful shutdown as well as a crash.
+	// No terminal write or notification may invalidate its pending review.
+	if m.closed.Load() && !e.stop && e.extension != nil {
+		e.persistErr = nil
+		close(e.done)
+		delete(m.active, t.ID)
+		m.mu.Unlock()
+		if e.ticket != nil {
+			_ = e.ticket.Complete()
+		}
+		return
+	}
 	// Serialize explicit stop versus completion; the first terminal write wins.
 	if e.stop {
 		t.Status = "stopped"

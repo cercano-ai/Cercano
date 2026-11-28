@@ -216,3 +216,28 @@ func (s *sqliteStore) HandleTaskNotification(ctx context.Context, parent, id str
 	_, err := s.execResolvedTarget(ctx, parent, "SELECT parent_id FROM delegated_tasks WHERE id=?", id, `UPDATE delegated_tasks SET notification_pending=0 WHERE parent_id=? AND id=?`, parent, id)
 	return err
 }
+
+// ListSafePausedTasks enumerates only committed safe points. An empty parent is
+// reserved for trusted startup discovery, not a model-facing task query.
+func (s *sqliteStore) ListSafePausedTasks(ctx context.Context, parent string) ([]TaskRecord, error) {
+	query := `SELECT ` + taskColumns + ` FROM delegated_tasks WHERE status='safe_paused'`
+	var args []any
+	if parent != "" {
+		query += ` AND parent_id=?`
+		args = append(args, parent)
+	}
+	rows, err := s.db.QueryContext(ctx, query+` ORDER BY created_at,id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tasks []TaskRecord
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		tasks = append(tasks, t)
+	}
+	return tasks, rows.Err()
+}
