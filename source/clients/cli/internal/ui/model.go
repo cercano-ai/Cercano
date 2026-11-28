@@ -362,7 +362,9 @@ type Model struct {
 
 	// chatgptLoginModal is the open ChatGPT subscription sign-in modal (nil =
 	// closed), driven by the StartChatGPTLogin stream.
-	chatgptLoginModal *chatgptLoginModal
+	chatgptLoginModal    *chatgptLoginModal
+	googleAccountModal   *googleAccountModal
+	googleAccountAttempt uint64
 	// claudeLoginModal is the open Claude subscription sign-in modal (nil =
 	// closed), driven by the StartClaudeLogin loopback stream.
 	claudeLoginModal *claudeLoginModal
@@ -1105,6 +1107,10 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 	}
 
 	switch msg := msg.(type) {
+	case openGoogleAccountMsg:
+		return m.startGoogleAccount("status")
+	case googleAccountResultMsg:
+		return m.googleAccountResult(msg)
 	case shutdownDecisionMsg:
 		if msg.client != m.agent || msg.conversation != m.convID || msg.generation != m.taskSubscriptionGeneration {
 			return m, nil
@@ -1484,6 +1490,9 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 		return m, cmd
 
 	case tea.KeyPressMsg:
+		if m.googleAccountModal != nil {
+			return m.googleAccountKey(msg.String())
+		}
 		if m.activeSessionTierPicker() {
 			cmd := m.sessionTierKey(msg.String())
 			return m, cmd
@@ -5790,6 +5799,10 @@ func (m Model) View() tea.View {
 		}
 		box := m.chatgptLoginModal.View(m.styles, m.palette, m.width, m.height)
 		out = composeOverlay(out, box, x, y)
+	}
+	if m.googleAccountModal != nil {
+		box := m.styles.Bright.Render(m.googleAccountModal.view())
+		out = composeOverlay(out, box, 2, 2)
 	}
 	if m.activeSessionTierPicker() {
 		box, x, y := m.sessionTierBox()

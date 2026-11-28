@@ -108,6 +108,9 @@ const (
 	Agent_RemoveCloudProfile_FullMethodName                    = "/agent.Agent/RemoveCloudProfile"
 	Agent_ListCloudProfileModels_FullMethodName                = "/agent.Agent/ListCloudProfileModels"
 	Agent_StartChatGPTLogin_FullMethodName                     = "/agent.Agent/StartChatGPTLogin"
+	Agent_ConnectGoogle_FullMethodName                         = "/agent.Agent/ConnectGoogle"
+	Agent_GetGoogleStatus_FullMethodName                       = "/agent.Agent/GetGoogleStatus"
+	Agent_DisconnectGoogle_FullMethodName                      = "/agent.Agent/DisconnectGoogle"
 	Agent_StartClaudeLogin_FullMethodName                      = "/agent.Agent/StartClaudeLogin"
 	Agent_SubmitClaudeLoginCode_FullMethodName                 = "/agent.Agent/SubmitClaudeLoginCode"
 	Agent_ReauthenticateCloud_FullMethodName                   = "/agent.Agent/ReauthenticateCloud"
@@ -356,6 +359,11 @@ type AgentClient interface {
 	// verification_url to display; a terminal frame (done=true) reports the
 	// outcome and the created profile.
 	StartChatGPTLogin(ctx context.Context, in *StartChatGPTLoginRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StartChatGPTLoginEvent], error)
+	// Google credentials remain agent-local. Connect also handles reconnect;
+	// cancellation closes the loopback attempt. No callback relay is supported.
+	ConnectGoogle(ctx context.Context, in *GoogleAccountRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GoogleAccountStatus], error)
+	GetGoogleStatus(ctx context.Context, in *GoogleAccountRequest, opts ...grpc.CallOption) (*GoogleAccountStatus, error)
+	DisconnectGoogle(ctx context.Context, in *GoogleAccountRequest, opts ...grpc.CallOption) (*GoogleAccountStatus, error)
 	// StartClaudeLogin runs the Claude Max/Pro subscription sign-in: a PKCE
 	// authorization-code flow with a loopback redirect. The first frame carries
 	// the authorize URL for the client to open; the terminal frame (done=true)
@@ -1378,9 +1386,48 @@ func (c *agentClient) StartChatGPTLogin(ctx context.Context, in *StartChatGPTLog
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Agent_StartChatGPTLoginClient = grpc.ServerStreamingClient[StartChatGPTLoginEvent]
 
+func (c *agentClient) ConnectGoogle(ctx context.Context, in *GoogleAccountRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GoogleAccountStatus], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &Agent_ServiceDesc.Streams[11], Agent_ConnectGoogle_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[GoogleAccountRequest, GoogleAccountStatus]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Agent_ConnectGoogleClient = grpc.ServerStreamingClient[GoogleAccountStatus]
+
+func (c *agentClient) GetGoogleStatus(ctx context.Context, in *GoogleAccountRequest, opts ...grpc.CallOption) (*GoogleAccountStatus, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GoogleAccountStatus)
+	err := c.cc.Invoke(ctx, Agent_GetGoogleStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentClient) DisconnectGoogle(ctx context.Context, in *GoogleAccountRequest, opts ...grpc.CallOption) (*GoogleAccountStatus, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GoogleAccountStatus)
+	err := c.cc.Invoke(ctx, Agent_DisconnectGoogle_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *agentClient) StartClaudeLogin(ctx context.Context, in *StartClaudeLoginRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StartClaudeLoginEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &Agent_ServiceDesc.Streams[11], Agent_StartClaudeLogin_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &Agent_ServiceDesc.Streams[12], Agent_StartClaudeLogin_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1409,7 +1456,7 @@ func (c *agentClient) SubmitClaudeLoginCode(ctx context.Context, in *SubmitClaud
 
 func (c *agentClient) ReauthenticateCloud(ctx context.Context, in *CloudReauthenticationRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[CloudLoginEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &Agent_ServiceDesc.Streams[12], Agent_ReauthenticateCloud_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &Agent_ServiceDesc.Streams[13], Agent_ReauthenticateCloud_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1687,6 +1734,11 @@ type AgentServer interface {
 	// verification_url to display; a terminal frame (done=true) reports the
 	// outcome and the created profile.
 	StartChatGPTLogin(*StartChatGPTLoginRequest, grpc.ServerStreamingServer[StartChatGPTLoginEvent]) error
+	// Google credentials remain agent-local. Connect also handles reconnect;
+	// cancellation closes the loopback attempt. No callback relay is supported.
+	ConnectGoogle(*GoogleAccountRequest, grpc.ServerStreamingServer[GoogleAccountStatus]) error
+	GetGoogleStatus(context.Context, *GoogleAccountRequest) (*GoogleAccountStatus, error)
+	DisconnectGoogle(context.Context, *GoogleAccountRequest) (*GoogleAccountStatus, error)
 	// StartClaudeLogin runs the Claude Max/Pro subscription sign-in: a PKCE
 	// authorization-code flow with a loopback redirect. The first frame carries
 	// the authorize URL for the client to open; the terminal frame (done=true)
@@ -1986,6 +2038,15 @@ func (UnimplementedAgentServer) ListCloudProfileModels(context.Context, *ListClo
 }
 func (UnimplementedAgentServer) StartChatGPTLogin(*StartChatGPTLoginRequest, grpc.ServerStreamingServer[StartChatGPTLoginEvent]) error {
 	return status.Error(codes.Unimplemented, "method StartChatGPTLogin not implemented")
+}
+func (UnimplementedAgentServer) ConnectGoogle(*GoogleAccountRequest, grpc.ServerStreamingServer[GoogleAccountStatus]) error {
+	return status.Error(codes.Unimplemented, "method ConnectGoogle not implemented")
+}
+func (UnimplementedAgentServer) GetGoogleStatus(context.Context, *GoogleAccountRequest) (*GoogleAccountStatus, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetGoogleStatus not implemented")
+}
+func (UnimplementedAgentServer) DisconnectGoogle(context.Context, *GoogleAccountRequest) (*GoogleAccountStatus, error) {
+	return nil, status.Error(codes.Unimplemented, "method DisconnectGoogle not implemented")
 }
 func (UnimplementedAgentServer) StartClaudeLogin(*StartClaudeLoginRequest, grpc.ServerStreamingServer[StartClaudeLoginEvent]) error {
 	return status.Error(codes.Unimplemented, "method StartClaudeLogin not implemented")
@@ -3548,6 +3609,53 @@ func _Agent_StartChatGPTLogin_Handler(srv interface{}, stream grpc.ServerStream)
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Agent_StartChatGPTLoginServer = grpc.ServerStreamingServer[StartChatGPTLoginEvent]
 
+func _Agent_ConnectGoogle_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(GoogleAccountRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(AgentServer).ConnectGoogle(m, &grpc.GenericServerStream[GoogleAccountRequest, GoogleAccountStatus]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Agent_ConnectGoogleServer = grpc.ServerStreamingServer[GoogleAccountStatus]
+
+func _Agent_GetGoogleStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GoogleAccountRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).GetGoogleStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_GetGoogleStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).GetGoogleStatus(ctx, req.(*GoogleAccountRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Agent_DisconnectGoogle_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GoogleAccountRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).DisconnectGoogle(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_DisconnectGoogle_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).DisconnectGoogle(ctx, req.(*GoogleAccountRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Agent_StartClaudeLogin_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(StartClaudeLoginRequest)
 	if err := stream.RecvMsg(m); err != nil {
@@ -3944,6 +4052,14 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _Agent_ListCloudProfileModels_Handler,
 		},
 		{
+			MethodName: "GetGoogleStatus",
+			Handler:    _Agent_GetGoogleStatus_Handler,
+		},
+		{
+			MethodName: "DisconnectGoogle",
+			Handler:    _Agent_DisconnectGoogle_Handler,
+		},
+		{
 			MethodName: "SubmitClaudeLoginCode",
 			Handler:    _Agent_SubmitClaudeLoginCode_Handler,
 		},
@@ -4010,6 +4126,11 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "StartChatGPTLogin",
 			Handler:       _Agent_StartChatGPTLogin_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "ConnectGoogle",
+			Handler:       _Agent_ConnectGoogle_Handler,
 			ServerStreams: true,
 		},
 		{

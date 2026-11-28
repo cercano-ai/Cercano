@@ -623,6 +623,8 @@ func (sp *settingsPage) onCommit(key, value string) (string, tea.Cmd, error) {
 
 	// Theme-specific keys (fall through classifyCommit as commitNoop).
 	switch key {
+	case "google-account":
+		return "Google account", func() tea.Msg { return openGoogleAccountMsg{} }, nil
 	case "theme-select":
 		if t, ok := sp.themes.Get(value); ok {
 			sp.working = t

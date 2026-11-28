@@ -290,6 +290,12 @@ service Agent {
   // outcome and the created profile.
   rpc StartChatGPTLogin(StartChatGPTLoginRequest) returns (stream StartChatGPTLoginEvent);
 
+  // Google credentials remain agent-local. Connect also handles reconnect;
+  // cancellation closes the loopback attempt. No callback relay is supported.
+  rpc ConnectGoogle(GoogleAccountRequest) returns (stream GoogleAccountStatus);
+  rpc GetGoogleStatus(GoogleAccountRequest) returns (GoogleAccountStatus);
+  rpc DisconnectGoogle(GoogleAccountRequest) returns (GoogleAccountStatus);
+
   // StartClaudeLogin runs the Claude Max/Pro subscription sign-in: a PKCE
   // authorization-code flow with a loopback redirect. The first frame carries
   // the authorize URL for the client to open; the terminal frame (done=true)
@@ -2869,4 +2875,19 @@ message LifecycleOriginalRecovery {
  bool legacy = 4;
  // Unsupported historical mode; must remain false.
  bool takeover = 5;
+}
+
+// Intentionally no credential, identity or topology inputs.
+message GoogleAccountRequest {}
+message GoogleAccountStatus {
+  string state = 1;
+  string action = 2;
+  string subject = 3;
+  string email = 4;
+  bool credential_connected = 5;
+  bool tools_available = 6;
+  string upstream_state = 7;
+  bool done = 8;
+  bool local_removed = 9;
+  bool revocation_unconfirmed = 10;
 }

@@ -1638,3 +1638,13 @@ var _ proto.AgentClient = (*mockAgentClient)(nil)
 func (m *mockAgentClient) ReopenSubAgent(ctx context.Context, in *proto.ReopenSubAgentRequest, opts ...grpc.CallOption) (*proto.ReopenSubAgentResponse, error) {
 	return &proto.ReopenSubAgentResponse{}, nil
 }
+
+func (*mockAgentClient) GetGoogleStatus(context.Context, *proto.GoogleAccountRequest, ...grpc.CallOption) (*proto.GoogleAccountStatus, error) {
+	return nil, status.Error(codes.Unimplemented, "Google not mocked")
+}
+func (*mockAgentClient) DisconnectGoogle(context.Context, *proto.GoogleAccountRequest, ...grpc.CallOption) (*proto.GoogleAccountStatus, error) {
+	return nil, status.Error(codes.Unimplemented, "Google not mocked")
+}
+func (*mockAgentClient) ConnectGoogle(context.Context, *proto.GoogleAccountRequest, ...grpc.CallOption) (grpc.ServerStreamingClient[proto.GoogleAccountStatus], error) {
+	return nil, status.Error(codes.Unimplemented, "Google not mocked")
+}

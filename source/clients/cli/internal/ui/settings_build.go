@@ -90,6 +90,14 @@ func accentColorOptions() []form.Option {
 }
 
 func buildSettingsSections(cfg *agentclient.Config, mode, accentToken string) []form.Section {
+	google := googleAccountSection()
+	// Keep the settings action short at narrow widths; the modal explains
+	// status, connect, reconnect, and disconnect.
+	for i, field := range google.Fields {
+		if field.Key() == "google-account" {
+			google.Fields[i] = form.NewButton("google-account", "Google account", true)
+		}
+	}
 	return []form.Section{
 		{Title: "Permissions", Fields: []form.Field{
 			form.NewSelect("permission-mode", "permission-mode", []form.Option{
@@ -102,6 +110,8 @@ func buildSettingsSections(cfg *agentclient.Config, mode, accentToken string) []
 			form.NewReadOnly("port", "port", cfg.Port, "(read-only)"),
 			form.NewToggle("agent-shutdown-on-last-client", "shutdown-agent", cfg.AgentShutdownOnLastClient),
 		}},
+		// Preserve the existing initial permission selection and section order.
+		google,
 	}
 }
 
