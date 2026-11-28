@@ -2,6 +2,7 @@ package mcphost
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,11 +10,16 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ServerConfig describes one external MCP server launched over stdio.
+// ServerConfig contains only non-secret HTTP routing references or a stdio launch.
 type ServerConfig struct {
-	Command string            `yaml:"command" json:"command"`
-	Args    []string          `yaml:"args" json:"args"`
-	Env     map[string]string `yaml:"env" json:"env"`
+	Transport         string            `yaml:"transport,omitempty" json:"transport,omitempty"`
+	Endpoint          string            `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
+	CredentialRef     string            `yaml:"credentialRef,omitempty" json:"credentialRef,omitempty"`
+	ConnectionID      string            `yaml:"connectionId,omitempty" json:"connectionId,omitempty"`
+	AllowLoopbackHTTP bool              `yaml:"allowLoopbackHTTP,omitempty" json:"allowLoopbackHTTP,omitempty"`
+	Command           string            `yaml:"command" json:"command"`
+	Args              []string          `yaml:"args" json:"args"`
+	Env               map[string]string `yaml:"env" json:"env"`
 }
 
 // Config is the parsed mcp.yaml. The YAML/JSON key is "mcpServers" to match
@@ -72,5 +78,44 @@ func LoadConfig(dir string) (Config, error) {
 		return out, err
 	}
 
+	for _, cfg := range out.Servers {
+		if err := cfg.Validate(); err != nil {
+			return Config{Servers: map[string]ServerConfig{}}, err
+		}
+	}
 	return out, nil
+}
+
+// Validate prevents ambiguous routing and secret-bearing URL configuration.
+func (c ServerConfig) Validate() error {
+	switch c.Transport {
+	case "", "stdio":
+		if c.Endpoint != "" || c.CredentialRef != "" || c.ConnectionID != "" || c.AllowLoopbackHTTP {
+			return errors.New("mcp: HTTP fields are incompatible with stdio")
+		}
+	case "http":
+		if c.Command != "" || len(c.Args) != 0 || len(c.Env) != 0 {
+			return errors.New("mcp: HTTP and stdio configuration are mutually exclusive")
+		}
+		if !validReference(c.CredentialRef) || !validReference(c.ConnectionID) {
+			return errors.New("mcp: HTTP requires credential and connection references")
+		}
+		_, err := validateEndpoint(c.Endpoint, c.AllowLoopbackHTTP)
+		return err
+	default:
+		return errors.New("mcp: unsupported transport")
+	}
+	return nil
+}
+
+func validReference(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == ':' || r == '.') {
+			return false
+		}
+	}
+	return true
 }

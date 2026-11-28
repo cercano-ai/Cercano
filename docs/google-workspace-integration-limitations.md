@@ -101,6 +101,36 @@ and runtime prerequisites. No upstream runtime contract tests have run; source
 review is not compatibility acceptance. The supported integration must stay
 disabled until the strict contract is implemented and tested.
 
+## Token-only HTTP transport slice (2026-11-28)
+
+MCP host supports explicit nonsecret HTTP endpoint/credential references and an
+injected per-request credential resolver. Existing stdio configuration and tool
+permission behavior remain intact. The HTTP transport restricts credentials to
+the configured endpoint, rejects redirects and unsafe URLs, uses HTTPS remotely,
+and permits only the narrow literal-loopback HTTP case. Missing resolver fails
+closed. SDK stream retries are disabled; failed tool calls are not replayed.
+
+Local fake-server tests exercise actual SDK initialization, discovery and calls,
+credential rotation/admission, config persistence, cancellation/shutdown,
+401/404/connection failures and single mutation attempts. Independent review
+reproduced two echo leaks (previous bearer after rotation and JSON-escaped bearer
+in multiline SSE); permanent regressions fail before fixes. Bounded in-memory
+session history and complete-event JSON sanitization close those cases. Resource
+limits fail closed. This is protection against accidental/raw/JSON token echoes
+from a trusted endpoint, not prevention of arbitrary malicious encoding by a
+server that has already received a bearer token.
+
+Independent re-review found no blocker; full MCP-host race tests, focused normal
+tests, vet and whitespace checks passed. Parent reran the full MCP-host race suite
+with offline Go settings successfully. Production Google resolver/session wiring
+and real upstream remain disabled pending strict upstream contract acceptance;
+this transport slice alone does not expose Workspace tools.
+
+The available `python3` 3.14.6 environment was probed without installs on
+2026-11-28: fastmcp, google.auth, googleapiclient and httpx were all absent.
+Upstream runtime contract execution is blocked in this environment. Pinned source
+review and mock-server integration are not substitutes for that execution.
+
 ## Identity and retained agent lifecycle (2026-11-28)
 
 `config.GoogleWorkspace` is disabled by default. Registered Desktop client

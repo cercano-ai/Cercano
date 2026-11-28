@@ -29,13 +29,18 @@ const (
 // launch config (Command/Args/Env) so clients can render server details and
 // reconstruct the server if it is later removed.
 type ServerStatus struct {
-	Name      string
-	State     ServerState
-	ToolCount int
-	Err       string
-	Command   string
-	Args      []string
-	Env       map[string]string
+	Name              string
+	State             ServerState
+	ToolCount         int
+	Err               string
+	Command           string
+	Args              []string
+	Env               map[string]string
+	Transport         string
+	Endpoint          string
+	CredentialRef     string
+	ConnectionID      string
+	AllowLoopbackHTTP bool
 }
 
 // serverHandle tracks the live state of one hosted server.
@@ -74,7 +79,7 @@ func New(reg *agenttools.Registry, dir string, callWait time.Duration) *Manager 
 		callWait: callWait,
 		servers:  map[string]*serverHandle{},
 	}
-	m.dialFn = m.stdioDial
+	m.dialFn = func(ctx context.Context, cfg ServerConfig) (*conn, error) { return m.configuredDial(ctx, cfg, nil) }
 	return m
 }
 
@@ -131,9 +136,16 @@ func (m *Manager) startServer(ctx context.Context, name string, cfg ServerConfig
 	m.servers[name] = h
 	m.mu.Unlock()
 
-	log.Printf("[mcphost] %q: connecting (command=%q args=%v)", name, cfg.Command, cfg.Args)
+	log.Printf("[mcphost] %q: connecting", name)
 
-	c, err := m.dialFn(cctx, cfg) // path 1 on error
+	var c *conn
+	err := cfg.Validate()
+	if err == nil {
+		c, err = m.dialFn(cctx, cfg)
+	} // path 1 on error
+	if err != nil && cfg.Transport == "http" {
+		err = errHTTP
+	}
 	if err != nil {
 		log.Printf("[mcphost] %q: connect failed: %v", name, err)
 		h.fail(err)
@@ -141,6 +153,9 @@ func (m *Manager) startServer(ctx context.Context, name string, cfg ServerConfig
 	}
 	tools, err := c.listTools(cctx) // path 2 on error
 	if err != nil {
+		if cfg.Transport == "http" {
+			err = errHTTP
+		}
 		log.Printf("[mcphost] %q: list tools failed: %v", name, err)
 		_ = c.close()
 		h.fail(err)
@@ -239,6 +254,7 @@ func (m *Manager) List() []ServerStatus {
 			Command:   h.cfg.Command,
 			Args:      h.cfg.Args,
 			Env:       h.cfg.Env,
+			Transport: h.cfg.Transport, Endpoint: h.cfg.Endpoint, CredentialRef: h.cfg.CredentialRef, ConnectionID: h.cfg.ConnectionID, AllowLoopbackHTTP: h.cfg.AllowLoopbackHTTP,
 		})
 		h.mu.Unlock()
 	}
@@ -277,6 +293,9 @@ func (m *Manager) Start(ctx context.Context) {
 // If a server with the same name already exists, it is torn down before the
 // new one starts (prevents a leaked connection and orphaned tool registrations).
 func (m *Manager) Add(ctx context.Context, name string, cfg ServerConfig) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
 	log.Printf("[mcphost] Add %q requested", name)
 	m.mu.Lock()
 	old := m.servers[name]
@@ -373,6 +392,9 @@ func (m *Manager) teardown(h *serverHandle) {
 }
 
 func (m *Manager) persistAdd(name string, cfg ServerConfig) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
 	c, _ := LoadConfig(m.dir)
 	if c.Servers == nil {
 		c.Servers = map[string]ServerConfig{}

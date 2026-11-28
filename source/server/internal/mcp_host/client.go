@@ -24,6 +24,7 @@ type remoteTool struct {
 // conn is one live MCP client session over a transport.
 type conn struct {
 	sess *mcp.ClientSession
+	http bool
 }
 
 // dial connects an MCP client over the given transport and completes the
@@ -42,6 +43,9 @@ func dial(ctx context.Context, t mcp.Transport) (*conn, error) {
 func (c *conn) listTools(ctx context.Context) ([]remoteTool, error) {
 	res, err := c.sess.ListTools(ctx, nil)
 	if err != nil {
+		if c.http {
+			return nil, errHTTP
+		}
 		return nil, err
 	}
 	out := make([]remoteTool, 0, len(res.Tools))
@@ -75,7 +79,13 @@ func (c *conn) call(ctx context.Context, tool string, args json.RawMessage) (str
 	}
 	res, err := c.sess.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: arguments})
 	if err != nil {
+		if c.http {
+			return "", nil, false, errHTTP
+		}
 		return "", nil, false, err
+	}
+	if c.http && res.IsError {
+		return "tool reported an error", nil, true, nil
 	}
 	text, images := flattenContent(res.Content)
 	return text, images, res.IsError, nil
@@ -85,7 +95,11 @@ func (c *conn) close() error {
 	if c.sess == nil {
 		return nil
 	}
-	return c.sess.Close()
+	err := c.sess.Close()
+	if err != nil && c.http {
+		return errHTTP
+	}
+	return err
 }
 
 // flattenContent splits an MCP tool result into its concatenated text parts and

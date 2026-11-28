@@ -35,15 +35,15 @@ Objective: integrate the Google manager with existing revision-fenced secrets an
 
 Objective: add runtime short-lived-token delivery through the existing MCP host without changing subprocess behavior or tool authorization. Files: source/server/internal/mcp_host/config.go, manager.go, transport implementation/tests, and Google Workspace integration adapters. Tests: local fake HTTP MCP servers, config compatibility tests, token-isolation tests, and lifecycle integration tests.
 
-- [ ] Add non-secret transport configuration using repository compatibility conventions; keep existing command/args/env configurations working.
-- [ ] Supply credentials through a runtime resolver tied to request admission, never through persisted headers, ordinary environment configuration, command arguments, or logs.
-- [ ] Restrict credential delivery to the intended endpoint; reject unsafe redirects and enforce remote authenticated encryption.
+- [x] Add non-secret transport configuration using repository compatibility conventions; keep existing command/args/env configurations working.
+- [x] Supply credentials through a runtime resolver tied to request admission, never through persisted headers, ordinary environment configuration, command arguments, or logs.
+- [x] Restrict credential delivery to the intended endpoint; reject unsafe redirects and enforce remote authenticated encryption.
 - [ ] Integrate connection startup, cancellation, restart, shutdown, and credential changes with the existing MCP manager.
-- [ ] Define and test authentication failure handling without automatically replaying side-effecting tool calls.
-- [ ] Connect the pinned upstream external-token mode only when its audited contract is satisfied; isolate any necessary upstream patch and document ownership and maintenance costs.
+- [x] Define and test authentication failure handling without automatically replaying side-effecting tool calls.
+- [-] Connect the pinned upstream external-token mode only when its audited contract is satisfied; isolate any necessary upstream patch and document ownership and maintenance costs.
 - [ ] Test token expiry, identity/session mismatch, missing grants, revoked authorization, disconnect during requests, redaction, and absence of credential persistence.
-- [ ] Verify existing subprocess MCP integration, tool discovery, permissions, confirmations, and allowlists remain unchanged.
-- [ ] Run targeted transport and host integration tests offline; obtain independent review and checkpoint explicit files.
+- [x] Verify existing subprocess MCP integration, tool discovery, permissions, confirmations, and allowlists remain unchanged.
+- [x] Run targeted transport and host integration tests offline; obtain independent review and checkpoint explicit files.
 
 ## Phase 4 — Connect Google user experience
 
@@ -64,7 +64,7 @@ Objective: demonstrate the integrated lifecycle with controlled services and doc
 - [ ] Exercise connect, consent/callback, persisted credentials, tool discovery/call, refresh, restart, reconnect, and disconnect through actual integration boundaries with controlled fixtures.
 - [ ] Cover denied/partial grants, state and PKCE validation, callback cleanup, expired tokens, identity mismatch, storage failures, stale refresh, and remote revocation failure.
 - [ ] Demonstrate endpoint-bound token delivery and credential-free config, logs, errors, and status payloads.
-- [ ] Run pinned upstream contract tests where an approved local runtime is available; otherwise mark this acceptance gate blocked rather than substituting source review for execution.
+- [-] Run pinned upstream contract tests where an approved local runtime is available; otherwise mark this acceptance gate blocked rather than substituting source review for execution.
 - [ ] Recheck standard subprocess MCP behavior and permission enforcement.
 - [ ] Run targeted tests, race tests, and static checks appropriate to changed packages; expand integration coverage when interfaces change.
 - [ ] Obtain independent security and correctness review; reproduce any failures before fixing them and add regression coverage.
