@@ -362,8 +362,9 @@ func vendorByHost(baseURL string) string {
 // strips them so disk reflects the profile-only world. New code should
 // always read through the active profile (see Server.activeCloudModel).
 type Config struct {
-	snapshot       ConfigSnapshot
-	sharedReadOnly bool // Runtime-only, retained by Clone; never serialized.
+	GoogleWorkspace GoogleWorkspaceConfig `yaml:"google_workspace,omitempty"`
+	snapshot        ConfigSnapshot
+	sharedReadOnly  bool // Runtime-only, retained by Clone; never serialized.
 	// CaptureDispatchReasoning records plaintext model reasoning in dispatch
 	// history. Debugging aid, off by default: reasoning restates conversation
 	// and tool content, so it is normally redacted to a byte count. Enable it
@@ -1225,6 +1226,7 @@ func applyEnvOverrides(cfg *Config) {
 // array.
 func (c Config) Clone() Config {
 	out := c
+	out.GoogleWorkspace.Scopes = append([]string(nil), c.GoogleWorkspace.Scopes...)
 	if c.BackupCloudProfiles != nil {
 		out.BackupCloudProfiles = append([]string{}, c.BackupCloudProfiles...)
 	}
@@ -1371,3 +1373,8 @@ func (c LlamaServerConfig) Validate() error {
 // WithSharedReadOnly freezes persistence on this snapshot and all its clones.
 // Apply before startup reconciliation; it cannot unfreeze an existing snapshot.
 func (c Config) WithSharedReadOnly() Config { c.sharedReadOnly = true; return c }
+
+// GoogleSecretsOptions preserves startup read-only policy for Google mutations.
+func (c Config) GoogleSecretsOptions() secrets.Options {
+	return secrets.Options{ReadOnly: c.sharedReadOnly}
+}

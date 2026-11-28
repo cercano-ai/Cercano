@@ -29,7 +29,12 @@ func response(status int, body string) *http.Response {
 }
 func manager(t *testing.T, store secrets.Store, f transport) *Manager {
 	t.Helper()
-	m, err := NewManager(store, "test", Config{ClientID: "configured-test-client", Scopes: []string{"scope-a", "scope-b"}, Client: &http.Client{Transport: f}})
+	m, err := NewManager(store, "test", Config{ClientID: "configured-test-client", Scopes: []string{"scope-a", "scope-b"}, Client: &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() == identityURL {
+			return response(200, `{"sub":"test-subject","email":"test@example.test","email_verified":true}`), nil
+		}
+		return f(r)
+	})}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +46,7 @@ func seed(t *testing.T, m *Manager, expired bool) {
 	if expired {
 		exp = time.Now().Add(-time.Hour)
 	}
-	if err := m.save(credential{ClientID: m.config.ClientID, Access: "old-access", Refresh: "private-refresh", ExpiresAt: exp, Scopes: m.config.Scopes}); err != nil {
+	if err := m.save(credential{Subject: "test-subject", Email: "test@example.test", ClientID: m.config.ClientID, Access: "old-access", Refresh: "private-refresh", ExpiresAt: exp, Scopes: m.config.Scopes}); err != nil {
 		t.Fatal(err)
 	}
 }

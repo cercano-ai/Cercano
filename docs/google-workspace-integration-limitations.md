@@ -1,9 +1,10 @@
 # Google Workspace OAuth foundation — integration limitations
 
-This unit is an internal Go library (`source/server/internal/googleworkspace`),
-not a usable Google Workspace integration. No command, UI, config loader, host
-lifecycle wiring, MCP transport, or Workspace tools are added. No Google account
-was accessed, app registered, or live sign-in performed during implementation.
+The Google OAuth library now has Google-only coordinated storage, validated
+identity, explicit disabled-by-default configuration, and retained agent lifecycle
+wiring. It is not yet a usable Workspace tool integration: client/RPC surfaces and
+production upstream binding remain pending; HTTP transport is a separate slice.
+No Google account was accessed, app registered, or live sign-in performed.
 
 ## Ownership and contract
 
@@ -21,8 +22,11 @@ metadata at the future host boundary. A desktop client secret, if required by
 Google, is public application metadata, not a confidential client credential.
 Use one Manager per connection. Keys are namespaced `google-workspace:<connection>`;
 connection identifiers must be stable and application-controlled, not account
-identity claims. Status is local stored-grant status, not an assertion of remote
-validity or which Google account signed in.
+identity claims. Grants obtain immutable subject and verified email from Google's
+fixed authenticated HTTPS UserInfo endpoint before publication; refresh rejects
+subject mismatch. Legacy payloads without identity require reauthentication.
+Status describes the stored validated identity and local grant state, not
+continuing remote authorization. Identity scopes are explicit, not auto-added.
 
 The browser flow binds IPv4 loopback on an ephemeral port, uses random state and
 S256 PKCE, requests offline access and consent for the entire configured scope
@@ -96,6 +100,31 @@ required patches, the explicitly UNAPPROVED candidate feature/tool/scope invento
 and runtime prerequisites. No upstream runtime contract tests have run; source
 review is not compatibility acceptance. The supported integration must stay
 disabled until the strict contract is implemented and tested.
+
+## Identity and retained agent lifecycle (2026-11-28)
+
+`config.GoogleWorkspace` is disabled by default. Registered Desktop client
+metadata, stable connection, same-desktop topology and approved explicit scopes
+(including identity scopes) are required. No defaults silently enable sign-in.
+Setup validation runs before opening secrets, browser or Google HTTP. Startup
+composition retains one lifecycle using `OpenGoogleStore`; fence cancels work,
+and shutdown drains it without revoking the account. Configuration is frozen
+until restart. Internal lifecycle/status APIs contain no credentials; RPC/UI and
+upstream wiring remain later gates.
+
+Independent review found one opener deadline propagation defect, reproduced by
+an offline probe and fixed with a context-aware login entry while preserving the
+legacy callback API. Permanent tests cover attempt timeout, caller cancellation,
+shutdown, callback cleanup and manager release. The old coordination fixture
+lacked validated identity; its timeout was reproduced, its fake UserInfo/payload
+updated without weakening production checks, and bounded waits added.
+
+Parent verification passed normal Google/credentials/config suites and targeted
+race tests across googleworkspace, hostsvc/credentials, config, server and command
+composition (`TestIdentity|TestLegacyIdentity|TestLifecycle|TestGoogle|
+TestProductionComposition|Test.*Shutdown|Test.*Fence`). Implementer/reviewer vet
+and targeted integration checks passed. All used offline Go settings and mock
+Google/native-store dependencies. These are not live keychain/browser acceptance.
 
 ## Coordinated credential slice verification (2026-11-28)
 

@@ -22,6 +22,16 @@ import (
 )
 
 const googleTestKey = "google-workspace:test"
+const googleTestSubject = "test-subject"
+const googleTestEmail = "test@example.test"
+const googleTestUserInfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
+
+func googleUserInfo(r *http.Request, access string) (*http.Response, error) {
+	if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+access {
+		return nil, errors.New("unexpected UserInfo authentication")
+	}
+	return googleResponse(200, `{"sub":"`+googleTestSubject+`","email":"`+googleTestEmail+`","email_verified":true}`), nil
+}
 
 type googleTransport func(*http.Request) (*http.Response, error)
 
@@ -62,7 +72,7 @@ func googlePayload(expired bool) string {
 	if expired {
 		expiry = time.Now().Add(-time.Hour)
 	}
-	b, _ := json.Marshal(map[string]any{"client_id": "test-client", "access": "old-access", "refresh": "old-refresh", "expires_at": expiry, "scopes": []string{"scope"}})
+	b, _ := json.Marshal(map[string]any{"subject": googleTestSubject, "verified_email": googleTestEmail, "client_id": "test-client", "access": "old-access", "refresh": "old-refresh", "expires_at": expiry, "scopes": []string{"scope"}})
 	return string(b)
 }
 func TestGoogleBootstrap(t *testing.T) {
@@ -130,7 +140,8 @@ func TestGoogleBootstrap(t *testing.T) {
 	}
 }
 func TestGoogleManagersRefreshAndLogout(t *testing.T) {
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
 	native := secrets.NewMemory()
 	root := googleRoot(t)
 	s := googleOpen(t, native, root, secrets.Options{})
@@ -140,15 +151,28 @@ func TestGoogleManagersRefreshAndLogout(t *testing.T) {
 	}
 	initial, _ := s.(secrets.Coordinated).CredentialRevision(ctx, googleTestKey)
 	entered, release := make(chan struct{}), make(chan struct{})
-	var calls atomic.Int32
+	var calls, identities atomic.Int32
 	transport := googleTransport(func(r *http.Request) (*http.Response, error) {
-		if strings.HasSuffix(r.URL.Path, "/revoke") {
+		switch r.URL.String() {
+		case "https://oauth2.googleapis.com/revoke":
 			return googleResponse(500, ""), nil
+		case googleTestUserInfoURL:
+			identities.Add(1)
+			return googleUserInfo(r, "new-access")
+		case "https://oauth2.googleapis.com/token":
+			if calls.Add(1) != 1 {
+				return nil, errors.New("refresh replayed")
+			}
+			close(entered)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			}
+			return googleResponse(200, `{"access_token":"new-access","refresh_token":"rotated-refresh","token_type":"Bearer","expires_in":3600}`), nil
+		default:
+			return nil, errors.New("unexpected Google endpoint")
 		}
-		calls.Add(1)
-		close(entered)
-		<-release
-		return googleResponse(200, `{"access_token":"new-access","refresh_token":"rotated-refresh","token_type":"Bearer","expires_in":3600}`), nil
 	})
 	m1 := googleManager(t, s, transport, secrets.Options{})
 	m2 := googleManager(t, s2, transport, secrets.Options{})
@@ -160,7 +184,13 @@ func TestGoogleManagersRefreshAndLogout(t *testing.T) {
 		}
 		done <- err
 	}()
-	<-entered
+	select {
+	case <-entered:
+	case err := <-done:
+		t.Fatalf("refresh worker exited before token endpoint: %v", err)
+	case <-ctx.Done():
+		t.Fatal("waiting for token endpoint:", ctx.Err())
+	}
 	if _, err := m2.Token(ctx); !errors.Is(err, ErrBusy) {
 		t.Fatal("concurrent refresh", err)
 	}
@@ -168,11 +198,16 @@ func TestGoogleManagersRefreshAndLogout(t *testing.T) {
 		t.Fatal("concurrent disconnect", err)
 	}
 	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("waiting for refresh worker:", ctx.Err())
 	}
-	if calls.Load() != 1 {
-		t.Fatal("refresh replayed")
+	if calls.Load() != 1 || identities.Load() != 1 {
+		t.Fatalf("refresh requests: token=%d UserInfo=%d", calls.Load(), identities.Load())
 	}
 	snapshot, err := s.(secrets.RequestCredentials).CredentialSnapshot(ctx, googleTestKey)
 	if err != nil || !strings.Contains(snapshot.Payload, "rotated-refresh") {
@@ -230,7 +265,14 @@ func TestGoogleRefreshFailureCancellationAndPolicy(t *testing.T) {
 			defer cancel()
 			var calls atomic.Int32
 			m := googleManager(t, s, func(r *http.Request) (*http.Response, error) {
-				calls.Add(1)
+				switch r.URL.String() {
+				case googleTestUserInfoURL:
+					return googleUserInfo(r, "never-return")
+				case "https://oauth2.googleapis.com/token":
+					calls.Add(1)
+				default:
+					return nil, errors.New("unexpected Google endpoint")
+				}
 				if mode == "persist" {
 					native.fail.Store(true)
 				}

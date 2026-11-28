@@ -58,6 +58,23 @@ func callbackHandler(host, state string, done chan<- callback) http.Handler {
 // The mutex intentionally serializes login with refresh/disconnect, as in the
 // enterprise browser precedent. Context cancellation/timeout closes the listener.
 func (m *Manager) Login(ctx context.Context, openBrowser func(string) error) error {
+	if openBrowser == nil {
+		return m.LoginContext(ctx, nil)
+	}
+	return m.LoginContext(ctx, func(_ context.Context, target string) error { return openBrowser(target) })
+}
+
+const loginAttemptTimeout = 5 * time.Minute
+
+// LoginContext passes the bounded login-attempt context to the synchronous
+// opener. The opener must honor cancellation; Login cannot interrupt an opener
+// that ignores its context. Login is retained for legacy callback compatibility.
+func (m *Manager) LoginContext(ctx context.Context, openBrowser func(context.Context, string) error) error {
+	return m.login(ctx, openBrowser, loginAttemptTimeout)
+}
+
+// login accepts a shorter timeout for offline lifecycle regression tests.
+func (m *Manager) login(ctx context.Context, openBrowser func(context.Context, string) error, timeout time.Duration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.mutation(); err != nil {
@@ -77,7 +94,7 @@ func (m *Manager) Login(ctx context.Context, openBrowser func(string) error) err
 			return err
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -93,7 +110,10 @@ func (m *Manager) Login(ctx context.Context, openBrowser func(string) error) err
 	defer srv.Close()
 	go func() { _ = srv.Serve(ln) }()
 	target := authorizeURL + "?" + url.Values{"client_id": {m.config.ClientID}, "redirect_uri": {redirect}, "response_type": {"code"}, "scope": {strings.Join(m.config.Scopes, " ")}, "state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(hash[:])}, "code_challenge_method": {"S256"}, "access_type": {"offline"}, "prompt": {"consent"}}.Encode()
-	if openBrowser(target) != nil {
+	if openBrowser(ctx, target) != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return errors.New("Google Workspace browser could not be opened")
 	}
 	var cb callback

@@ -148,6 +148,9 @@ func composeProductionServices(s *server.Server, a *agent.Agent, loader *project
 	if s == nil || a == nil || loader == nil {
 		return fmt.Errorf("production service dependencies required")
 	}
+	if err := composeProductionGoogle(s); err != nil {
+		return err
+	}
 	deps := toolstack.EngineDeps{
 		// Resolve providers and models live, never from a captured startup config.
 		Providers: s.DispatchCandidates,

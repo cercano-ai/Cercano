@@ -4,12 +4,14 @@ package credentials
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"cercano/source/server/internal/googleworkspace"
 	"cercano/source/server/internal/secrets"
 )
 
@@ -104,5 +106,51 @@ func TestGoogleTombstoneDisconnectPreservesConcurrentReconnect(t *testing.T) {
 	}
 	if _, err := base.Get(googleTestKey); err != nil {
 		t.Fatal("reconnect deleted", err)
+	}
+}
+
+// Legacy fixtures must fail before refresh, not leave a test waiting for HTTP.
+func TestGoogleMissingValidatedIdentityPreventsRefresh(t *testing.T) {
+	for _, missing := range []string{"both", "subject", "verified_email"} {
+		t.Run(missing, func(t *testing.T) {
+			ctx := context.Background()
+			native := secrets.NewMemory()
+			s := googleOpen(t, native, googleRoot(t), secrets.Options{})
+			var payload map[string]any
+			if err := json.Unmarshal([]byte(googlePayload(true)), &payload); err != nil {
+				t.Fatal(err)
+			}
+			if missing == "both" {
+				delete(payload, "subject")
+				delete(payload, "verified_email")
+			} else {
+				delete(payload, missing)
+			}
+			raw, err := json.Marshal(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Set(googleTestKey, string(raw)); err != nil {
+				t.Fatal(err)
+			}
+			before, err := native.Get(googleTestKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			m := googleManager(t, s, func(*http.Request) (*http.Response, error) {
+				calls++
+				return nil, errors.New("legacy identity reached HTTP")
+			}, secrets.Options{})
+			if token, err := m.Token(ctx); token != "" || !errors.Is(err, googleworkspace.ErrIdentity) {
+				t.Fatalf("missing %s: token=%q err=%v", missing, token, err)
+			}
+			if calls != 0 {
+				t.Fatalf("legacy identity made %d HTTP calls", calls)
+			}
+			if after, err := native.Get(googleTestKey); err != nil || after != before {
+				t.Fatalf("legacy credential changed: %v", err)
+			}
+		})
 	}
 }

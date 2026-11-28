@@ -43,6 +43,7 @@ import (
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/engine"
 	"cercano/source/server/internal/failurelog"
+	"cercano/source/server/internal/googleworkspace"
 	cfgsvc "cercano/source/server/internal/hostsvc/config"
 	"cercano/source/server/internal/hostsvc/permissions"
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
@@ -113,6 +114,7 @@ type McpManager interface {
 
 // Server is the gRPC server for the Agent service.
 type Server struct {
+	googleLifecycle       *googleworkspace.Lifecycle
 	shutdownOnce          sync.Once
 	shutdownErr           error
 	watchAdmission        workadmission.Gate
@@ -605,6 +607,9 @@ func (s *Server) SetSecrets(st secrets.Store) error { return s.cfgSvc.SetSecrets
 // GracefulStop).
 func (s *Server) Shutdown() error {
 	s.shutdownOnce.Do(func() {
+		if s.googleLifecycle != nil {
+			s.googleLifecycle.Close()
+		}
 		defer s.diagnosticClose.Do(func() {
 			s.shutdownErr = errors.Join(s.shutdownErr, s.routingLog.Close())
 			s.shutdownErr = errors.Join(s.shutdownErr, s.failureLog.Close())

@@ -20,14 +20,17 @@ import (
 
 const authorizeURL = "https://accounts.google.com/o/oauth2/v2/auth"
 const tokenURL = "https://oauth2.googleapis.com/token"
+const identityURL = "https://openidconnect.googleapis.com/v1/userinfo"
 const revokeURL = "https://oauth2.googleapis.com/revoke"
 
 var (
-	ErrLoginRequired = errors.New("Google Workspace sign-in required")
-	ErrScopes        = errors.New("Google Workspace required scopes not granted")
-	ErrCredential    = errors.New("Google Workspace credential unavailable or malformed")
-	ErrOAuth         = errors.New("Google Workspace OAuth request failed")
-	ErrRevocation    = errors.New("Google Workspace remote revocation unconfirmed; revoke access in Google account settings")
+	ErrIdentity         = errors.New("Google Workspace validated identity required; sign in again")
+	ErrIdentityMismatch = errors.New("Google Workspace account changed during refresh; sign in again")
+	ErrLoginRequired    = errors.New("Google Workspace sign-in required")
+	ErrScopes           = errors.New("Google Workspace required scopes not granted")
+	ErrCredential       = errors.New("Google Workspace credential unavailable or malformed")
+	ErrOAuth            = errors.New("Google Workspace OAuth request failed")
+	ErrRevocation       = errors.New("Google Workspace remote revocation unconfirmed; revoke access in Google account settings")
 )
 
 // Config requires a registered Google Desktop OAuth client and an explicit full
@@ -43,6 +46,8 @@ type Config struct {
 }
 
 type credential struct {
+	Subject   string    `json:"subject"`
+	Email     string    `json:"verified_email"`
 	ClientID  string    `json:"client_id"`
 	Access    string    `json:"access"`
 	Refresh   string    `json:"refresh"`
@@ -128,6 +133,9 @@ func (m *Manager) decode(raw string) (credential, error) {
 	if json.Unmarshal([]byte(raw), &c) != nil || c.ClientID != m.config.ClientID || c.Access == "" || c.Refresh == "" || c.ExpiresAt.IsZero() {
 		return credential{}, ErrCredential
 	}
+	if c.Subject == "" || c.Email == "" {
+		return credential{}, ErrIdentity
+	}
 	if !covers(c.Scopes, m.config.Scopes) {
 		return credential{}, ErrScopes
 	}
@@ -147,6 +155,8 @@ func (m *Manager) save(c credential) error {
 // Status is local credential state, not proof Google still accepts the grant.
 // It deliberately contains neither credentials nor an inferred account identity.
 type Status struct {
+	Subject      string
+	Email        string
 	Connected    bool
 	NeedsRefresh bool
 	Scopes       []string
@@ -165,7 +175,7 @@ func (m *Manager) Status() (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	return Status{Connected: true, NeedsRefresh: !m.now().Before(c.ExpiresAt.Add(-30 * time.Second)), Scopes: append([]string(nil), c.Scopes...)}, nil
+	return Status{Subject: c.Subject, Email: c.Email, Connected: true, NeedsRefresh: !m.now().Before(c.ExpiresAt.Add(-30 * time.Second)), Scopes: append([]string(nil), c.Scopes...)}, nil
 }
 
 // Token returns only a short-lived access token. Persist-before-return ensures
@@ -195,6 +205,9 @@ func (m *Manager) Token(ctx context.Context) (string, error) {
 	next, err := m.grant(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {c.Refresh}}, c.Scopes)
 	if err != nil {
 		return "", err
+	}
+	if next.Subject != c.Subject {
+		return "", ErrIdentityMismatch
 	}
 	if next.Refresh == "" {
 		next.Refresh = c.Refresh
@@ -274,7 +287,11 @@ func (m *Manager) grant(ctx context.Context, form url.Values, inherited []string
 	if !covers(scopes, m.config.Scopes) {
 		return credential{}, ErrScopes
 	}
-	return credential{ClientID: m.config.ClientID, Access: tr.Access, Refresh: tr.Refresh, ExpiresAt: m.now().Add(time.Duration(tr.Expires) * time.Second), Scopes: append([]string(nil), scopes...)}, nil
+	subject, email, err := m.identity(ctx, tr.Access)
+	if err != nil {
+		return credential{}, err
+	}
+	return credential{Subject: subject, Email: email, ClientID: m.config.ClientID, Access: tr.Access, Refresh: tr.Refresh, ExpiresAt: m.now().Add(time.Duration(tr.Expires) * time.Second), Scopes: append([]string(nil), scopes...)}, nil
 }
 
 // Disconnect always attempts local deletion even if remote revocation fails.
@@ -371,6 +388,9 @@ func (m *Manager) coordinatedToken(ctx context.Context) (string, error) {
 			if err != nil {
 				return "", err
 			}
+			if next.Subject != current.Subject {
+				return "", ErrIdentityMismatch
+			}
 			if next.Refresh == "" {
 				next.Refresh = current.Refresh
 			}
@@ -426,4 +446,30 @@ func (m *Manager) coordinatedDisconnect(ctx context.Context) error {
 		return ErrRevocation
 	}
 	return nil
+}
+
+// identity accepts only Google's authenticated fixed HTTPS userinfo response.
+// No caller email, token claims decoded without verification, or configurable
+// issuer/URL is an identity authority. Redirects are disabled by NewManager.
+func (m *Manager) identity(ctx context.Context, access string) (string, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, identityURL, nil)
+	if err != nil {
+		return "", "", ErrIdentity
+	}
+	req.Header.Set("Authorization", "Bearer "+access)
+	resp, err := m.config.Client.Do(req)
+	if err != nil {
+		return "", "", ErrIdentity
+	}
+	defer resp.Body.Close()
+	var v struct {
+		Subject  string `json:"sub"`
+		Email    string `json:"email"`
+		Verified bool   `json:"email_verified"`
+	}
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, (64<<10)+1))
+	if resp.StatusCode != http.StatusOK || readErr != nil || len(body) > 64<<10 || json.Unmarshal(body, &v) != nil || strings.TrimSpace(v.Subject) == "" || strings.TrimSpace(v.Email) == "" || !v.Verified {
+		return "", "", ErrIdentity
+	}
+	return v.Subject, v.Email, nil
 }
