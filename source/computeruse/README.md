@@ -83,6 +83,36 @@ Focused offline verification:
 (cd source/computeruse && GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local /opt/homebrew/bin/go vet ./backend/cua)
 ```
 
+## Capture metadata shape and consistency only
+
+`capture/` is a standard-library-only pure validator for internal typed metadata,
+not a wire contract. `Metadata` preserves opaque capture/frame IDs, int64
+process/window selectors and image dimensions, and float64 scale.
+`ValidateShape` rejects empty or whitespace-only IDs, nonpositive selectors or
+dimensions, and nonfinite/nonpositive scale. Valid IDs are not normalized.
+`ValidateConsistency(actual, expected)` validates both shapes, then requires
+exact equality of every field (no scale tolerance).
+
+Expected metadata must come independently from a **trusted caller**, not from
+untrusted wire labels. Success establishes only shape and consistency, **not
+freshness, target liveness, authentication or authorization**. Selectors are not
+proof of ownership. This component has no coordinate conversions or bounds
+policy, capture registry, age policy, native calls, transport/proto changes,
+Cua response parsing or execution. It mutates neither input. Errors are static
+and metadata formatting is redacted for all fmt verbs; extracted fields remain
+sensitive. This is not an authorization-to-input safety boundary.
+
+Focused offline verification (installed local Go, no downloads):
+
+```sh
+(cd source/computeruse && GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off go test -race ./capture -count=1 -timeout=30s)
+(cd source/computeruse && GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off go vet ./capture)
+```
+
+Tests cover each malformed field (including NaN and both infinities), each field
+mismatch, exact matches, invalid actual/expected/both, non-normalization,
+non-mutation and redacted diagnostics. They do not establish live-window safety.
+
 ## Development generation/layout
 
 - `proto/cercano/computeruse/development/broker.proto`: explicitly **unstable** development namespace, not stable `v1`. Three public diagnostic strings (fingerprint format, source-bundle SHA-256, build identity) and an identity-only service. Generated service code compiles; no listener or service implementation runs.
