@@ -1,0 +1,149 @@
+# cercano/source/server/cmd/keychain-read-diagnostic
+cmd/keychain-read-diagnostic/main.go:14:41: warning: 'SecKeychainSetUserInteractionAllowed' is deprecated: first deprecated in macOS 10.10 - SecKeychain is deprecated [-Wdeprecated-declarations]
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/Security.framework/Headers/SecKeychain.h:639:10: note: 'SecKeychainSetUserInteractionAllowed' has been explicitly marked deprecated here
+cmd/keychain-read-diagnostic/main.go:17:15: warning: 'SecKeychainCopyDefault' is deprecated: first deprecated in macOS 10.10 - SecKeychain is deprecated [-Wdeprecated-declarations]
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/Security.framework/Headers/SecKeychain.h:384:10: note: 'SecKeychainCopyDefault' has been explicitly marked deprecated here
+cmd/keychain-read-diagnostic/main.go:23:15: warning: 'SecKeychainCopySearchList' is deprecated: first deprecated in macOS 10.10 - SecKeychain is deprecated [-Wdeprecated-declarations]
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/Security.framework/Headers/SecKeychain.h:404:10: note: 'SecKeychainCopySearchList' has been explicitly marked deprecated here
+cmd/keychain-read-diagnostic/main.go:31:6: warning: 'SecKeychainCopyDefault' is deprecated: first deprecated in macOS 10.10 - SecKeychain is deprecated [-Wdeprecated-declarations]
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/Security.framework/Headers/SecKeychain.h:384:10: note: 'SecKeychainCopyDefault' has been explicitly marked deprecated here
+cmd/keychain-read-diagnostic/main.go:33:15: warning: 'SecKeychainGetPath' is deprecated: first deprecated in macOS 10.10 - SecKeychain is deprecated [-Wdeprecated-declarations]
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/Security.framework/Headers/SecKeychain.h:474:10: note: 'SecKeychainGetPath' has been explicitly marked deprecated here
+ok  	cercano/source/server/cmd/agent	0.443s
+ok  	cercano/source/server/cmd/cercano	97.140s
+ok  	cercano/source/server/cmd/compaction-bakeoff	0.860s
+?   	cercano/source/server/cmd/compaction-repro	[no test files]
+?   	cercano/source/server/cmd/ctx-usage-probe	[no test files]
+?   	cercano/source/server/cmd/elide-probe	[no test files]
+?   	cercano/source/server/cmd/export-enterprise-catalog	[no test files]
+?   	cercano/source/server/cmd/keychain-read-diagnostic	[no test files]
+?   	cercano/source/server/cmd/mcp	[no test files]
+?   	cercano/source/server/cmd/proposal-repro	[no test files]
+ok  	cercano/source/server/cmd/upgrade-discovery-preflight	1.032s
+ok  	cercano/source/server/internal/acp	1.754s
+?   	cercano/source/server/internal/acp/v1	[no test files]
+ok  	cercano/source/server/internal/agent	4.764s
+ok  	cercano/source/server/internal/agenttools	1.869s
+ok  	cercano/source/server/internal/anthropicauth	2.092s
+ok  	cercano/source/server/internal/brewrestart	80.195s
+ok  	cercano/source/server/internal/broker	2.609s
+ok  	cercano/source/server/internal/capabilities	2.536s
+ok  	cercano/source/server/internal/capabilities/agentadapter	2.633s
+ok  	cercano/source/server/internal/capabilities/builtins	27.344s
+ok  	cercano/source/server/internal/capabilities/mcpadapter	3.257s
+ok  	cercano/source/server/internal/catalog	3.391s
+ok  	cercano/source/server/internal/catalogexport	3.566s
+ok  	cercano/source/server/internal/chatgptauth	3.881s
+ok  	cercano/source/server/internal/chatroute	3.910s
+ok  	cercano/source/server/internal/cloudcatalog	3.962s
+ok  	cercano/source/server/internal/cloudfactory	4.018s
+ok  	cercano/source/server/internal/compaction	5.253s
+ok  	cercano/source/server/internal/compactiongen	4.085s
+ok  	cercano/source/server/internal/compactor	18.592s
+ok  	cercano/source/server/internal/context	4.165s
+ok  	cercano/source/server/internal/contextedit	3.724s
+ok  	cercano/source/server/internal/contextmeter	4.030s
+ok  	cercano/source/server/internal/conversation	10.458s
+ok  	cercano/source/server/internal/crashlog	3.964s
+ok  	cercano/source/server/internal/credentialtest	3.491s
+ok  	cercano/source/server/internal/deepinfracatalog	3.475s
+ok  	cercano/source/server/internal/dispatch	3.360s
+ok  	cercano/source/server/internal/dispatchhistory	3.664s
+ok  	cercano/source/server/internal/document	3.577s
+ok  	cercano/source/server/internal/engine	3.625s
+ok  	cercano/source/server/internal/engine/llamaserver	4.525s
+ok  	cercano/source/server/internal/engine/mistralrs	3.224s
+ok  	cercano/source/server/internal/engine/ollama	3.103s
+ok  	cercano/source/server/internal/enterprise	3.659s
+ok  	cercano/source/server/internal/failurelog	3.292s
+ok  	cercano/source/server/internal/filelock	3.349s
+ok  	cercano/source/server/internal/gguf	2.737s
+ok  	cercano/source/server/internal/gitflow	13.867s
+ok  	cercano/source/server/internal/hostsvc/config	3.332s
+ok  	cercano/source/server/internal/hostsvc/credentials	3.303s
+ok  	cercano/source/server/internal/hostsvc/permissions	3.403s
+ok  	cercano/source/server/internal/hostsvc/persistence	4.061s
+ok  	cercano/source/server/internal/hostsvc/providers	4.023s
+?   	cercano/source/server/internal/hostsvc/runtimes	[no test files]
+ok  	cercano/source/server/internal/hostsvc/tools	4.954s
+ok  	cercano/source/server/internal/inference	4.586s
+ok  	cercano/source/server/internal/inference/profilechain	5.650s
+ok  	cercano/source/server/internal/inference/resilience	4.884s
+ok  	cercano/source/server/internal/invocationapproval	4.857s
+ok  	cercano/source/server/internal/llamacompat	4.948s
+ok  	cercano/source/server/internal/llm	5.413s
+ok  	cercano/source/server/internal/llm/anthropic	6.831s
+ok  	cercano/source/server/internal/llm/bedrock	5.049s
+ok  	cercano/source/server/internal/llm/httpx	4.841s
+ok  	cercano/source/server/internal/llm/ollama	4.452s
+ok  	cercano/source/server/internal/llm/openai	4.673s
+ok  	cercano/source/server/internal/llm/responses	3.797s
+ok  	cercano/source/server/internal/localruntime	4.192s
+ok  	cercano/source/server/internal/localruntime/catalogdefaults	4.103s
+ok  	cercano/source/server/internal/localruntime/llamaserver	21.183s
+?   	cercano/source/server/internal/localruntime/localruntimetest	[no test files]
+ok  	cercano/source/server/internal/localruntime/mistralrs	4.508s
+ok  	cercano/source/server/internal/locus	4.202s
+ok  	cercano/source/server/internal/loop	4.703s
+ok  	cercano/source/server/internal/loop/adapters	4.871s
+ok  	cercano/source/server/internal/loopcompact	5.058s
+ok  	cercano/source/server/internal/managedrouting	7.997s
+ok  	cercano/source/server/internal/managedsettings	4.870s
+?   	cercano/source/server/internal/managedsettings/settingstest	[no test files]
+ok  	cercano/source/server/internal/mcp	5.233s
+ok  	cercano/source/server/internal/mcp_host	5.094s
+ok  	cercano/source/server/internal/mistralcatalog	4.847s
+ok  	cercano/source/server/internal/mistralrscompat	4.992s
+ok  	cercano/source/server/internal/modelbudget	5.160s
+ok  	cercano/source/server/internal/modelcatalog	4.519s
+ok  	cercano/source/server/internal/modelevidence	5.118s
+ok  	cercano/source/server/internal/modelhost	21.191s
+ok  	cercano/source/server/internal/modelmetadata	4.798s
+ok  	cercano/source/server/internal/modelpolicy	5.049s
+ok  	cercano/source/server/internal/modelwindow	4.506s
+ok  	cercano/source/server/internal/ollamacatalog	5.174s
+ok  	cercano/source/server/internal/openmodels	4.714s
+ok  	cercano/source/server/internal/procx	7.601s
+ok  	cercano/source/server/internal/projectconfig	4.866s
+ok  	cercano/source/server/internal/protocols	4.798s
+ok  	cercano/source/server/internal/reasoningexperiment	5.961s
+ok  	cercano/source/server/internal/recap	5.426s
+?   	cercano/source/server/internal/recoveryguard	[no test files]
+ok  	cercano/source/server/internal/requestassembly	5.417s
+ok  	cercano/source/server/internal/research	5.495s
+ok  	cercano/source/server/internal/retention	5.405s
+ok  	cercano/source/server/internal/routinglog	5.043s
+ok  	cercano/source/server/internal/routingwire	5.024s
+ok  	cercano/source/server/internal/runner	6.399s
+ok  	cercano/source/server/internal/runtimebundle	5.248s
+ok  	cercano/source/server/internal/runtimecontrol	5.204s
+ok  	cercano/source/server/internal/secrets	5.334s
+ok  	cercano/source/server/internal/server	47.744s
+ok  	cercano/source/server/internal/setupreset	4.820s
+ok  	cercano/source/server/internal/setupresetcmd	4.827s
+ok  	cercano/source/server/internal/skills	4.425s
+ok  	cercano/source/server/internal/skills/consumer	4.591s
+ok  	cercano/source/server/internal/sysram	4.759s
+ok  	cercano/source/server/internal/taskmodel	4.984s
+ok  	cercano/source/server/internal/taskrun	6.420s
+ok  	cercano/source/server/internal/telemetry	8.170s
+ok  	cercano/source/server/internal/testfixtures	5.602s
+ok  	cercano/source/server/internal/tools	13.509s
+ok  	cercano/source/server/internal/toolstack	5.961s
+ok  	cercano/source/server/internal/trajectory	6.036s
+ok  	cercano/source/server/internal/usage	5.962s
+ok  	cercano/source/server/internal/visionattach	5.470s
+ok  	cercano/source/server/internal/visioninspect	5.661s
+ok  	cercano/source/server/internal/watchdog	5.783s
+ok  	cercano/source/server/internal/web	5.937s
+?   	cercano/source/server/internal/workadmission	[no test files]
+ok  	cercano/source/server/internal/worker	62.849s
+?   	cercano/source/server/pkg/accountidentity	[no test files]
+ok  	cercano/source/server/pkg/agentclient	74.655s
+?   	cercano/source/server/pkg/approvaldisclosure	[no test files]
+ok  	cercano/source/server/pkg/config	8.881s
+ok  	cercano/source/server/pkg/devhostauth	5.161s
+ok  	cercano/source/server/pkg/proto	4.901s
+ok  	cercano/source/server/pkg/setupstate	3.827s
+ok  	cercano/source/server/pkg/update	5.756s
+ok  	cercano/source/server/test/integration	4.121s

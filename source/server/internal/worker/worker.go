@@ -257,6 +257,8 @@ func (w *WorkerServer) runTurn(stream proto.Worker_RunTurnServer, authRecovery, 
 				return // stream closed or host hung up
 			}
 			switch {
+			case msg.GetHistoryResponse() != nil:
+				historyReader.deliver(msg.GetHistoryResponse())
 			case msg.GetRuntimeResponse() != nil:
 				runtimeControl.deliver(msg.GetRuntimeResponse())
 			case msg.GetMcpResponse() != nil:
