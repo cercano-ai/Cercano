@@ -63,6 +63,28 @@ sign-in; it does not silently delete local credentials or infer account identity
 | Refresh rotation persistence failure | Cercano credential owner | Refresh rotations are persisted before returning access tokens; a failed save returns `ErrCredential` without releasing the new access token. Google may already have invalidated the previously stored refresh token. | Repair credential storage and retry; if Google rejects the old refresh token, reauthentication is required. No atomic transaction spans Google rotation and local persistence. | Explicit recovery limitation. |
 | Runtime verification | Cercano release/test owner | Offline mock transport, memory-secret, guard, callback-handler and local-loopback tests pass. No real keychain, browser launch, Google HTTP, Workspace API, or MCP runtime was exercised. | Authorized manual desktop acceptance and platform keychain coverage remain necessary; do not interpret Go test success as full integration success. | Outstanding. |
 
+## Integration baseline and production coordination gate
+
+The approved integration planning documents were carried into this feature branch
+as `56f3288cf502d3fc66898e3b5d7c5aba96416f48`, preserving the foundation commits.
+A subsequent offline baseline reran the two package test suites, the focused
+`TestDisconnectAbsentKeychain` regression, and both package race suites with
+`GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local`; all passed. No integrated or live
+acceptance is implied.
+
+Source inspection found a prerequisite beyond connecting existing interfaces:
+`source/server/internal/hostsvc/credentials/coordinated.go` explicitly supplies no
+native record adapter, initial-record creation/adoption, or production lock-root
+selection. Its exclusion root must be private, stable across generations, and
+shared by all participants in the credential authority. Raw legacy records are
+rejected rather than adopted. These are security and persistence semantics, not
+mere transport plumbing. Production Google wiring must not simply remove the
+manager's coordinated-store rejection or wrap the legacy store without defining
+bootstrap and exclusion authority. Approval of the narrowly scoped production
+coordination approach is required before that implementation; existing provider
+credentials must not be migrated implicitly. The pinned upstream audit remains
+in progress and is not an established compatibility result.
+
 ## Recorded verification
 
 Commands run from the feature worktree's `source/server` with `GOPROXY=off` and

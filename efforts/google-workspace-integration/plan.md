@@ -6,10 +6,10 @@ Implement the approved spec.md without reopening Cercano's exclusive OAuth owner
 
 Objective: confirm the existing foundation and make the implementation seams and upstream contract reproducible. Files: existing googleworkspace package/tests, secrets coordination interfaces, MCP host implementation, and docs/google-workspace-integration-limitations.md. Tests: rerun targeted foundation and secrets tests offline; record exact commands and results. Read-only source inspection is not runtime verification.
 
-- [ ] Inspect repository instructions and delegate git inspection of the existing feature worktree; record branch, full SHA, and unrelated changes.
-- [ ] Carry the approved planning-document commit into the existing feature worktree without losing its foundation commits or modifying unrelated work; do not merge or land onto main.
-- [ ] Reverify foundation tests and the absent-keychain disconnect regression using available dependencies and offline settings.
-- [ ] Trace actual agent startup/shutdown, coordinated secrets, client/server account-management interfaces, and MCP lifecycle; record exact implementation paths before editing.
+- [x] Inspect repository instructions and delegate git inspection of the existing feature worktree; record branch, full SHA, and unrelated changes.
+- [x] Carry the approved planning-document commit into the existing feature worktree without losing its foundation commits or modifying unrelated work; do not merge or land onto main.
+- [x] Reverify foundation tests and the absent-keychain disconnect regression using available dependencies and offline settings.
+- [x] Trace actual agent startup/shutdown, coordinated secrets, client/server account-management interfaces, and MCP lifecycle; record exact implementation paths before editing.
 - [ ] Identify and pin the community Workspace server revision and record license and dependency/runtime requirements.
 - [ ] Audit external-token handling through authentication, tool dispatch, caches, credential stores, session binding, scope/expiry validation, refresh paths, and shutdown.
   - [ ] Establish whether tokens or OAuth state are persisted and whether independent login/refresh can occur.
