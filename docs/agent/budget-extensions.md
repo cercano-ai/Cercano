@@ -1,7 +1,7 @@
 # Delegated-task budget extensions: implementation status
 
 **Opt-in host integration implemented; disabled by default.** Enable in saved
-host YAML before startup (ordinary server, prepared production, or standalone agent):
+host YAML before startup (ordinary server or prepared production):
 
 ```yaml
 execution_mode: in_process
@@ -20,6 +20,12 @@ Disabled/omitted `enabled` preserves ordinary exhaustion behavior. Explicit
 startup enablement with a worker runner fails with an actionable configuration
 error: choose `in_process` or disable extensions. Nested parent loops remain
 ineligible and exhaust normally; enabling never bypasses eligibility.
+
+The standalone `cmd/agent` entry point does not install a dispatch engine/task
+manager. Explicit `delegation.extensions.enabled: true` therefore fails startup
+with `task manager unavailable`, even with `execution_mode: in_process`. Disable
+extensions there, or use `cmd/cercano` with a supported in-process dispatch engine.
+Disabled/omitted enablement remains supported by the standalone agent.
 
 Trusted integrations must use `Server.EnableBudgetReviews()` (or saved-policy
 `ConfigureBudgetReviews`) after installing their runner, not manager-only setup,
