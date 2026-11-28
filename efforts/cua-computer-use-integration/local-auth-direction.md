@@ -2,6 +2,12 @@
 
 2026-11-27. **The user approved pinned mutual TLS with native key storage (macOS Keychain / Windows Credential Manager).** This selects the credential scheme, not every earlier proposal: ECDSA P-256 and TLS 1.3 are technical recommendations pending implementation/security review. The user explicitly deferred cross-client access management (one Cercano client managing or revoking another client's permission). Lost-key recovery/reset, self-revocation and rollback policy remain unresolved; deferral does not approve their implementation. Approval does **not** authorize live store access, native trials, installation or desktop actions. This document specifies a candidate implementation, not implemented authentication or completed Phase 1 native selection. Read `onboarding.md` for the other settled decisions.
 
+### Approved certificate renewal policy (2026-11-28)
+
+The user selected **automatic renewal before expiry using the existing key**, only while enrollment remains valid. Renewal must preserve the pinned public key, installation/client identity, key and revocation generations, and exact consent/grants. It must not rotate keys, extend grants, undo revocation, or repair expired, missing, or inconsistent identities. Failure blocks rather than silently resetting identity. Authoritative enrollment revalidation and fencing at publication remain required; a stale active-enrollment snapshot is insufficient.
+
+This approval selects renewal policy, not a deployed renewal service. Certificate profile, lifetime/lead-time parameters, clock handling, protected publication and native-store integration still require implementation and security review. It grants no additional permission for live credential access, signing, installation, or desktop trials.
+
 ## 1. Settled boundaries and identity model
 
 Same-login processes are trusted; other users/sessions and remote callers are not. Mandatory signed-client admission is not required. Pairing persists. One Enable prompt authorizes screen observation, clicking/background input, typing and bringing windows forward for this client on this computer until revoked; clipboard/future scopes are excluded. Enrollment, consent, grant, OS readiness and operation approval remain distinct. No TCP fallback, second remote listener, privileged broker or host-local model-tool bypass.
@@ -104,6 +110,37 @@ Proposed .NET path: `SocketsHttpHandler.ConnectCallback` returns the validated r
 **Actual design/security blockers:** select race-safe macOS peer audit/interactive-session binding and Windows logon/desktop-token binding; finalize endpoint roots/DACL/handle access, certificate profile/renewal and pin rules, pending-key/consent connection provenance and concurrency bounds, registry/secret transactional reconciliation and dispatch fencing. Deferred feature: cross-client access management (one Cercano client managing or revoking another client's permission) is not in scope for implementation now. Product-policy decisions still open: lost-key/reinstall/broker-replacement recovery/reset, self-revocation, rollback/restored-state handling and tombstone retention/resource bounds. Deferring cross-client management approves neither recovery/reset nor self-revocation implementation. Until resolved, inconsistent/changed state is blocked, not repaired. Atomic rename is neither anti-rollback nor a transaction across native stores and files. No remaining question about **whether** to use pinned mTLS/native stores.
 
 **Native test gates after reviewed implementation and separate authorization:** real other-user/session/remote refusal, endpoint squatting/races, locked/denied/not-found mapping, Go/.NET server-before-client proof and reconnect/registry revocation, two-client continuity, signing/upgrade access, logout/RDP/switch/lock transitions, crash/recovery and supported rollback behavior. Shipped macOS Keychain/TCC paths and native Windows ACL/session behavior cannot be proved by source inspection or cross-compilation. No live store access or native trial is authorized now; none was performed. Phase 1 local-auth item remains partial while native API selection is unresolved.
+
+## Implementation status — bounded certificate crypto core (2026-11-28)
+
+`source/computeruse/localauth/certificate.go` now implements only local certificate
+cryptographic validation and same-key renewal **timing assessment**, with real
+in-memory x509 tests in `certificate_test.go`. The named initial
+`ProfileP256SHA256` (`local-self-signed-p256-sha256-v1`) implements the proposed
+ECDSA P-256/SHA256 profile pending security and integration acceptance; it does
+not settle production lifetime, lead defaults, clock/rollback policy or native
+integration. No lifetime or renewal-lead default is selected.
+
+The core requires an exact independently caller-protected SPKI DER pin, a
+self-issued/self-signature-verified non-CA leaf, sole role-specific EKU and
+only digitalSignature usage, no unhandled critical extensions, and explicit
+nonzero increasing validity with `now >= NotBefore && now < NotAfter`. Malformed
+or trailing DER fails closed. Renewal assessment compares an existing signer's
+public key without signing, requires explicit positive lead shorter than
+lifetime, and reports only not-due/due for currently valid certificates. Static
+errors and redacted pin formatting expose no certificate/client diagnostics.
+
+Neither result is renewal approval or current enrollment authority. Callers must
+load current authoritative enrollment and atomically revalidate enrollment,
+identity/pin, key/revocation generations, validity and unchanged consent/grants
+at publication; an active boolean or stale snapshot is insufficient. The approved
+automatic same-key pre-expiry policy above is preserved, not implemented as a
+service. No issuance, scheduler, registry, native store, transport, disk
+publication or grant mutation is included. No live APIs, stores, network,
+installation or binary signing were exercised. Offline
+`go test -race ./localauth -count=1 -timeout=60s` and `go vet ./localauth` pass
+with downloads disabled. This is not authentication integration, native platform
+acceptance or Phase 1 completion; all existing broader gates remain.
 
 ## 8. Documentation-only inspection record
 
