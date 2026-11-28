@@ -126,8 +126,11 @@ type ToolLoopInput struct {
 	// CurrentProfile reads authoritative session state before queued execution and after approval.
 	// Errors fail closed; nil retains the loop-local profile.
 	CurrentProfile func(context.Context) (Profile, error)
-	ConvHistory    []llm.Message
-	UserInput      string
+
+	// Autonomy reads durable host context, never continuation or tool authority.
+	Autonomy    AutonomyContextReader
+	ConvHistory []llm.Message
+	UserInput   string
 
 	// PinUserInput retains the original delegated task verbatim as the first
 	// user message. Only execution history is compactable or trimmable.
@@ -664,6 +667,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 	// A permission/control stop remains a stop: child evidence may require a
 	// final model continuation, but must not reopen tool execution past it.
 	earlyCompletion := false
+	baseSystem := in.System
 	for iter := 0; unlimitedIters || iter < maxIters; iter++ {
 		if in.ChildResults != nil {
 			note, err := in.ChildResults(ctx, false)
@@ -697,6 +701,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 		// iteration.
 		hist = RewriteImagesToPlaceholders(in.VisionStore, in.ConversationID, hist)
 		catalog = buildCompactToolCatalog(in.Registry, in.Profile, in.TightContextFallback, hydratedTools, in.DebugMode)
+		in.System = baseSystem + autonomyContext(ctx, in.Autonomy, in.ConversationID)
 		effectiveSystem := in.System
 		if in.TightContextFallback {
 			effectiveSystem += compactToolDirectory(in.Registry, in.Profile, hydratedTools, in.DebugMode)
@@ -1420,6 +1425,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 		}
 	}
 completion:
+	in.System = baseSystem + autonomyContext(ctx, in.Autonomy, in.ConversationID)
 	iterationExhausted = !earlyCompletion
 	// The no-tools degradation pass is another attempted finalization. Collect
 	// every remaining child outcome before its model request; drain may return

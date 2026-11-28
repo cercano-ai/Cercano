@@ -320,6 +320,11 @@ func (w *WorkerServer) runTurn(stream proto.Worker_RunTurnServer, authRecovery, 
 	}
 
 	if md, ok := metadata.FromIncomingContext(ctx); ok {
+		// This is transport availability, not approval. Only the host ledger
+		// response can supply context; no profile value authorizes a run.
+		if values := md.Get(autonomyContextHeader); len(values) == 1 && values[0] == "true" {
+			deps.Autonomy = autonomyLedger
+		}
 		if values := md.Get("cercano-initial-profile"); len(values) != 0 {
 			var profile agent.Profile
 			if len(values) != 1 || json.Unmarshal([]byte(values[0]), &profile) != nil {
@@ -448,6 +453,8 @@ func (w *WorkerServer) runTurn(stream proto.Worker_RunTurnServer, authRecovery, 
 }
 
 // ─── buildDeps ────────────────────────────────────────────────────────────────
+
+const autonomyContextHeader = "cercano-autonomy-context"
 
 func (w *WorkerServer) buildDeps(ctx context.Context, start *proto.StartTurn, credSource *streamCredentialSource, openProxy *streamOpenProvider, subPersist *streamSubagentPersist, profileCtl *streamSessionProfileController, mcpControl *streamMCPControl, autonomyLedger *streamAutonomyLedger, permStoreRef *atomic.Pointer[agent.PermissionStore], sessionModel chatroute.Control, tasks capabilities.Tasks, history conversation.HistoryReader, restart ...runtimeRestartFunc) (runner.Deps, error) {
 	if w.prepared {
@@ -663,13 +670,14 @@ func (w *WorkerServer) buildDeps(ctx context.Context, start *proto.StartTurn, cr
 
 	return runner.Deps{
 		CurrentProfile: profileCtl.CurrentProfile,
-		Providers:      provSvc,
-		Tools:          toolSvc,
-		Persist:        nil, // set by caller after history decode
-		Config:         cfgService,
-		Perms:          permBroker,
-		Agent:          nil,
-		Watchdog:       func() *watchdog.Watchdog { return wd },
+
+		Providers: provSvc,
+		Tools:     toolSvc,
+		Persist:   nil, // set by caller after history decode
+		Config:    cfgService,
+		Perms:     permBroker,
+		Agent:     nil,
+		Watchdog:  func() *watchdog.Watchdog { return wd },
 		// Shared with the worker's inspect_image VisionService (built above): the
 		// runner registers image placeholders here; the tool looks them up.
 		VisionStore: visionStore,

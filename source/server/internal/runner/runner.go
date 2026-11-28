@@ -100,6 +100,7 @@ type TurnRunner interface {
 type ConfigReader interface{ Get() config.Config }
 
 type Deps struct {
+	Autonomy  agent.AutonomyContextReader
 	Providers providers.Resolver
 	Tools     ToolSvc     // narrow interface; tools.Catalog satisfies it
 	Persist   TurnHistory // narrow interface; persistence.Service satisfies it

@@ -1498,10 +1498,15 @@ func newServerWithConfig(a *agent.Agent, router RouterCloudUpdater, coordinator 
 // runnerDeps builds the runner.Deps snapshot from current server state.
 // Called at NewServer time and again when SetPermissions wires the broker.
 func (s *Server) runnerDeps() runnersvc.Deps {
+	var autonomy agent.AutonomyContextReader
+	if s.persistSvc != nil {
+		autonomy = s.persistSvc.Store()
+	}
 	return runnersvc.Deps{
 		Providers: s.providerSvc,
 		Tools:     s.toolSvc,
 		Persist:   s.persistSvc,
+		Autonomy:  autonomy,
 		Config:    s.cfgSvc,
 		Perms:     s.permBroker,
 		Agent:     s.agent,

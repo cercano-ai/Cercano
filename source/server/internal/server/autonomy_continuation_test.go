@@ -1,6 +1,8 @@
 package server
 
 import (
+	"cercano/source/server/internal/agent"
+	"cercano/source/server/internal/inference"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1299,5 +1301,65 @@ func TestStreamToolLoop_AutonomousContinuation_NewUserMessageSupersedesChain(t *
 	}
 	if cur.RunID != run.RunID || cur.State != "running" {
 		t.Fatalf("supersession must not mutate the durable run, got %q state=%q", cur.RunID, cur.State)
+	}
+}
+
+// Context restoration and continuation authority are separate. Exercise the
+// client resume entry point, not just the ledger formatter.
+func TestResumeApprovedBriefContextDoesNotAuthorizeContinuation(t *testing.T) {
+	for _, tc := range []struct {
+		name, state           string
+		manual, blocked, want bool
+	}{
+		{name: "review pending", state: "review_pending", want: true},
+		{name: "completed", state: "completed"},
+		{name: "abandoned", state: "abandoned"},
+		{name: "manual override", state: "review_pending", manual: true, want: true},
+		{name: "blocked pending review", state: "review_pending", blocked: true, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, store := newServerWithStore(t)
+			run := createAutonomyRun(t, store, "resume-brief", tc.state)
+			run.BriefJSON = `{"goal":"resume-goal-marker","done_when":["resume-done-marker"],"constraints":["resume-constraint-marker"]}`
+			if tc.blocked {
+				run.BlockerJSON = `{"reason":"review required"}`
+			}
+			if err := store.UpdateAutonomyRun(t.Context(), run); err != nil {
+				t.Fatal(err)
+			}
+			if tc.manual {
+				if err := srv.profileBroker.SetActive("resume-brief", agent.PlanProfile().Name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			prov := &scriptedProvider{scripts: [][]llm.Block{{{Type: llm.BlockText, Text: "waiting"}}}, caps: inference.Capabilities{SupportsTools: true}}
+			srv.SetCloudLLMProvider(prov)
+			stream := &fakeStream{ctx: t.Context()}
+			if err := srv.streamProcessRequestWithToolLoop(&proto.ProcessRequestRequest{ConversationId: "resume-brief", Input: "resume"}, stream); err != nil {
+				t.Fatal(err)
+			}
+			if prov.calls != 1 {
+				t.Fatalf("context authorized continuation: calls=%d", prov.calls)
+			}
+			for _, marker := range []string{"resume-goal-marker", "resume-done-marker", "resume-constraint-marker"} {
+				want := 0
+				if tc.want {
+					want = 1
+				}
+				if got := strings.Count(prov.systems[0], marker); got != want {
+					t.Errorf("%s count=%d want=%d", marker, got, want)
+				}
+			}
+			if tc.manual && srv.profileBroker.Active("resume-brief").Name != agent.PlanProfile().Name {
+				t.Error("manual override lost")
+			}
+			got, err := store.GetLatestAutonomyRun(t.Context(), "resume-brief")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.State != tc.state || got.BlockerJSON != run.BlockerJSON {
+				t.Fatalf("context changed run authority: %+v", got)
+			}
+		})
 	}
 }

@@ -47,6 +47,7 @@ type scriptedProvider struct {
 	scripts [][]llm.Block
 	calls   int
 	caps    inference.Capabilities
+	systems []string
 	seen    [][]llm.Message // req.Messages captured per StreamChat call
 	usage   [2]int          // [inputTokens, outputTokens] to emit; zero means skip
 }
@@ -64,6 +65,7 @@ func (p *scriptedProvider) StreamChat(ctx context.Context, req llm.ChatRequest) 
 	}
 	blocks := p.scripts[p.calls]
 	p.seen = append(p.seen, req.Messages)
+	p.systems = append(p.systems, req.System)
 	evs := blocksToEvents(blocks)
 	if p.usage[0] != 0 {
 		evs[0].InputTokens = p.usage[0]           // EventMessageStart is always events[0]

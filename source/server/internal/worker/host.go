@@ -575,6 +575,12 @@ func (w *workerRunner) RunTurn(
 		md.Set(preparedCredentialPolicyHeader, "true")
 		ctx = metadata.NewOutgoingContext(ctx, md)
 	}
+	// Advertise support for prompt-time ledger reads independently of profile
+	// metadata. Legacy/raw clients may not service host RPCs before the model.
+	md, _ := metadata.FromOutgoingContext(ctx)
+	md = md.Copy()
+	md.Set(autonomyContextHeader, "true")
+	ctx = metadata.NewOutgoingContext(ctx, md)
 	// ── 1. Pre-assemble history + project context ──────────────────────────
 	history := []llm.Message(nil)
 	if w.persist != nil {

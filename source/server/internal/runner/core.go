@@ -850,6 +850,7 @@ func (c *Core) runLoop(
 		Permissions:          permStore,
 		Profile:              profile,
 		CurrentProfile:       currentProfile,
+		Autonomy:             c.d.Autonomy,
 		UserInput:            req.Input,
 		Images:               req.Images,
 		Model:                model,
