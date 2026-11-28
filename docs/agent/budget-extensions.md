@@ -96,6 +96,24 @@ store claim before decoding/launching. Store seams trust host callers to supply 
 checkpoint from a real safe boundary and matching loop accounting. They do not
 authenticate reviewers. Ledger IDs and owner nonces are not approval credentials.
 
+## Production lifecycle wiring: stopping recovered pauses
+
+`taskrun.Manager.Stop` now terminalizes durable nonterminal tasks even when no
+in-memory executor exists (including recovered pending pauses and orphaned
+claims). It preserves pause partial results, prevents later claims/commits, and
+uses the normal terminal completion notification/waiter path exactly once.
+Managed hosts must resolve current parent ownership and obtain a persistence
+admission ticket; a saved claim nonce alone never authorizes cancellation.
+Terminal persistence or completion callback failures retain the existing unresolved
+outcome fencing. Closed/fenced managers reject cancellation admission.
+
+Temporary-store tests cover reopen without execution replay, wrong-parent stop,
+concurrent duplicate stops, pending/already-claimed/concurrently-claimed pauses,
+partial-result preservation, wait visibility, completion notification count, and
+current managed-host ownership requirements. These are lifecycle integration
+tests, **not** fake-provider request/review/resume tests. No model request tool,
+review scheduler, extension configuration, or resume launcher is enabled here.
+
 ## Remaining integration and acceptance gaps
 
 - Production safe-point/ledger coupling and authenticated resume scheduling.

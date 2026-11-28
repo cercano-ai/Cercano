@@ -246,6 +246,12 @@ func (m *Manager) run(ctx context.Context, t conversation.TaskRecord, spec dispa
 	if !applied && e.persistErr == nil {
 		e.persistErr = ErrTerminalTransitionRejected
 	}
+	m.completeLocked(ctx, t, e)
+}
+
+// completeLocked releases mu before invoking host lifecycle callbacks. The caller
+// retains the exact admission ticket and ownership capability through writeback.
+func (m *Manager) completeLocked(ctx context.Context, t conversation.TaskRecord, e *execution) {
 	if e.persistErr != nil && e.ticket != nil {
 		cause := broker.CauseTerminalStorage
 		if errors.Is(e.persistErr, ErrTerminalTransitionRejected) {
@@ -301,17 +307,69 @@ func (m *Manager) List(ctx context.Context, parent string, limit int) ([]convers
 	return m.store.ListTasks(ctx, parent, limit)
 }
 func (m *Manager) Stop(ctx context.Context, parent, id string) (conversation.TaskRecord, error) {
+	// A recovered safe pause has no execution entry. Acquire current host
+	// authority, not the saved claim nonce, before changing its durable state.
+	// Resolve outside mu: host lifecycle resolvers can reenter inspection.
+	var ticket *broker.WorkTicket
+	var identity broker.Owner
+	if m.admission != nil {
+		owner, err := m.ownership(ctx, parent)
+		if err != nil {
+			return conversation.TaskRecord{}, err
+		}
+		if owner == nil || owner.ConversationID() != parent {
+			return conversation.TaskRecord{}, errors.New("task ownership scope mismatch")
+		}
+		identity = broker.Owner{Conversation: owner.ConversationID(), Host: owner.HostInstance(), Epoch: owner.Epoch()}
+		ticket, err = m.admission.AdmitWork(identity, broker.PersistenceWork)
+		if err != nil {
+			return conversation.TaskRecord{}, err
+		}
+		ctx = conversation.WithOwnership(ctx, owner)
+	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	if m.closed.Load() || m.cutoverLocked(parent, identity) {
+		m.mu.Unlock()
+		if ticket != nil {
+			_ = ticket.Complete()
+		}
+		return conversation.TaskRecord{}, broker.ErrAdmissionClosed
+	}
 	t, err := m.store.GetTask(ctx, parent, id)
-	if err != nil {
+	if err != nil || t.Terminal() || m.active[id] != nil {
+		if err == nil {
+			if e := m.active[id]; e != nil && !t.Terminal() {
+				e.stop = true
+				e.cancel()
+			}
+		}
+		m.mu.Unlock()
+		if ticket != nil {
+			_ = ticket.Complete()
+		}
 		return t, err
 	}
-	if e := m.active[id]; e != nil && !t.Terminal() {
-		e.stop = true
-		e.cancel()
+	// FinishTask fences both pending and concurrently claimed pauses. Empty
+	// ResultJSON deliberately preserves partial evidence from the pause.
+	t.Status = "stopped"
+	t.Error = "Task stopped; any saved partial work retained."
+	t.ResultJSON = nil
+	e := &execution{parent: parent, owner: identity, ticket: ticket, cancel: func() {}, done: make(chan struct{})}
+	m.active[id] = e
+	// Close must drain this lifecycle write and its completion bridge too, not
+	// just goroutines launched by Launch. Add while holding the admission lock.
+	m.wg.Add(1)
+	defer m.wg.Done()
+	applied, persistErr := m.store.FinishTask(ctx, t)
+	if persistErr == nil && !applied {
+		persistErr = ErrTerminalTransitionRejected
 	}
-	return t, nil
+	e.persistErr = persistErr
+	m.completeLocked(ctx, t, e) // unlocks, delivers the ordinary completion wake
+	if e.persistErr != nil {
+		return t, e.persistErr
+	}
+	return m.store.GetTask(ctx, parent, id)
 }
 
 // Wait observes; canceling its context never cancels the task itself. When
