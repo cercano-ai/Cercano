@@ -22,6 +22,9 @@ static class Native
     [DllImport(Sec)] internal static extern int SecKeychainGetUserInteractionAllowed(out byte allowed);
     [DllImport(Sec)] internal static extern int SecKeychainSetUserInteractionAllowed(byte allowed);
     [DllImport(Sec)] static extern int SecItemCopyMatching(nint q, out nint result);
+    [DllImport(Sec)] static extern int SecItemAdd(nint q, nint result);
+    [DllImport(Sec)] static extern int SecItemDelete(nint q);
+    [DllImport(Sec, EntryPoint = "SecItemCopyMatching")] static extern int PresenceOnly(nint q, nint result);
     [DllImport(Sec)] static extern int SecItemUpdate(nint q, nint changes);
     static nint Dict() => Require(CFDictionaryCreateMutable(0, 0, NativeLibrary.GetExport(cf, "kCFTypeDictionaryKeyCallBacks"), NativeLibrary.GetExport(cf, "kCFTypeDictionaryValueCallBacks")));
     static nint Require(nint p) => p != 0 ? p : throw new InvalidOperationException();
@@ -41,6 +44,29 @@ static class Native
             Put(q, "kSecUseAuthenticationUI", "kSecUseAuthenticationUIFail");
             return q;
         } catch { CFRelease(q); throw; }
+    }
+    internal static int Presence(string s, string a)
+    {
+        nint q = Query(s,a);
+        try {
+            Put(q, "kSecMatchLimit", "kSecMatchLimitOne");
+            // No return-data/attributes/ref flags; NULL result, presence only.
+            return PresenceOnly(q, 0);
+        } finally { CFRelease(q); }
+    }
+    internal static int Add(string s, string a, byte[] value)
+    {
+        nint q = Query(s,a), data = 0;
+        try {
+            data = Require(CFDataCreate(0, value, value.Length));
+            CFDictionarySetValue(q, Constant("kSecValueData"), data);
+            return SecItemAdd(q, 0);
+        } finally { if (data != 0) CFRelease(data); CFRelease(q); }
+    }
+    internal static int Delete(string s, string a)
+    {
+        nint q = Query(s,a);
+        try { return SecItemDelete(q); } finally { CFRelease(q); }
     }
     internal static bool Read(string s, string a, byte[] expected)
     {
@@ -77,9 +103,18 @@ static class Program
         if (args.Length == 1 && args[0] == "--self-test") {
             string s="cercano.computeruse-interop.service.11111111-1111-4111-8111-111111111111", a=s.Replace("service.","account.",StringComparison.Ordinal);
             if (!Valid(s,a) || Valid(s+"\n",a) || Valid("cercano",a) || Valid(s,s) || Value(s,a,"first").SequenceEqual(Value(s,a,"second"))) return 1;
+            LifecycleTests.Run();
             Console.WriteLine("dotnet-synthetic=PASS (no native calls)"); return 0;
         }
-        if (args.Length != 3 || args[0] != "--run-approved" || !Valid(args[1],args[2])) return 2;
+        if (args.Length != 3 || (args[0] != "--run-approved" && args[0] != "--run-dotnet-approved") || !Valid(args[1],args[2])) return 2;
+        if (args[0] == "--run-dotnet-approved") {
+            byte[] initial = Value(args[1],args[2],"first"), updated = Value(args[1],args[2],"second");
+            bool passed;
+            try { passed = Lifecycle.Run(new NativeLifecycle(args[1],args[2]), initial, updated); }
+            finally { CryptographicOperations.ZeroMemory(initial); CryptographicOperations.ZeroMemory(updated); }
+            Console.WriteLine(passed ? "dotnet-lifecycle=PASS" : "dotnet-lifecycle=BLOCKED/FAIL; retain exact selectors; no retry/ACL workaround");
+            return passed ? 0 : 1;
+        }
         // Harness starts this worker only after creator reports successful ownership.
         bool ok = false;
         byte[] first=Value(args[1],args[2],"first"), second=Value(args[1],args[2],"second");

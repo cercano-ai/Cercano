@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile only by default; no store/interaction APIs without --run-approved."""
+"""Compile only by default; no store/interaction APIs without an explicit approved live mode."""
 import argparse
 import os
 from pathlib import Path
@@ -106,12 +106,28 @@ def trial(binary, dll, env):
                   'review creator delete/missing-after evidence; no retry/delete/ACL change.', flush=True)
 
 
+def dotnet_trial(dll, env):
+    service = 'cercano.computeruse-interop.service.' + str(uuid.uuid4())
+    account = 'cercano.computeruse-interop.account.' + str(uuid.uuid4())
+    print(f'selectors class=generic-password synchronizable=false service={service} account={account}', flush=True)
+    completed = False
+    try:
+        bounded(['dotnet', str(dll), '--run-dotnet-approved', service, account], env, 10)
+        completed = True
+    finally:
+        if not completed:
+            print(f'BLOCKED/INDETERMINATE: retain exact selectors service={service} account={account}; '
+                  'review dotnet delete/missing-after and interaction restoration evidence; '
+                  'no retry/delete/ACL change.', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--compile-only', action='store_true')
     mode.add_argument('--self-test', action='store_true')
     mode.add_argument('--run-approved', action='store_true')
+    mode.add_argument('--run-dotnet-approved', action='store_true')
     args = parser.parse_args()
     if sys.platform != 'darwin':
         parser.error('macOS installed SDK required')
@@ -138,6 +154,8 @@ def main():
         if args.self_test:
             bounded(['go', 'test', '-count=1', '-timeout=20s', './...'], env, 120)
             bounded(['dotnet', str(dll), '--self-test'], env, 10)
+        elif args.run_dotnet_approved:
+            dotnet_trial(dll, env)
         elif args.run_approved:
             trial(binary, dll, env)
         else:
