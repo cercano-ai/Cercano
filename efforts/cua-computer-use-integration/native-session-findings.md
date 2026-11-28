@@ -18,4 +18,8 @@ These findings explain the observed ID equality. They do not supersede the insta
 
 No clean positive admission rule has yet been established for peer-to-intended-GUI-session binding and readiness/invalidation across lock and user switching. Same UID/ASID, graphic-access flags, console presence and login completion must not silently substitute for that rule. Native production authorization remains disabled pending a supported design and verification strategy. Additional test permission is not the missing prerequisite. A security-design review is needed before choosing an alternative; this report does not approve weaker semantics.
 
-Native Windows testing also still needs an available Windows environment. Neither local-component acceptance nor integrated conversation-routing acceptance is complete. No push or landing occurred.
+## Scope correction after requirements audit
+
+The unresolved native admission rule gates production native authorization, not all component implementation. The approved spec explicitly disclaims focus-race elimination (`spec.md`, Shared lifecycle and coordination). Broker synchronization against observed revocation/detach/readiness changes is required engineering; an atomic OS-wide guarantee that the desktop cannot lock or switch during input is not an established universal prerequisite. Do not silently weaken attachment authentication, consent, target validation or stale-authority rejection, but proceed with independent approved component work while native integration remains disabled.
+
+The user's existing priority is macOS first, now explicit in `plan.md`. Windows-specific investigation, implementation and native acceptance are deferred; a Windows environment is not a blocker for macOS progress. Neither local-component acceptance nor integrated conversation-routing acceptance is complete. No push or landing occurred.
