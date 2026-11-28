@@ -1,0 +1,48 @@
+# Operation retention and lifecycle — review candidate
+
+2026-11-27. Proposed design only; no production retention, recovery or management policy is implemented or approved by this document. The approved persistent desktop grant and pinned mutual TLS direction are unchanged. This addresses the next Phase 1 task; it is not a replacement spec or plan.
+
+## Privacy boundary requiring approval
+
+Recommended: sensitive payloads (screenshots, accessibility content, typed input) are memory-only, retained for at most 60 seconds and released earlier on acknowledgement, revocation or explicit detach. No request/result bodies in journals or diagnostics. This is not secure-erasure or swap/crash-dump exclusion proof. Previously transferred client/history/provider copies are outside broker deletion control.
+
+Retain nonpayload operation details for up to 24 hours, then compact. These contain opaque attribution, sequence, generation, timestamps and outcome classification, not window titles, input text, screenshot bytes, raw backend errors or low-entropy content hashes. Revocation authority and duplicate-prevention fences do not expire with result detail. Admission refuses when safety-state capacity is exhausted rather than evicting safety authority.
+
+Alternative: encrypted durable payload recovery would allow retrieval after a broker crash but increases sensitive data at rest and requires encryption/key-deletion and crash-recovery design. It is not recommended for the initial component.
+
+## Proposed engineering bounds, subject to test and review
+
+- Capture: 16 MiB maximum; two retained captures and 32 MiB per client; 128 MiB broker-wide. Apply explicit limits to other sensitive buffers too.
+- Outcome detail: 10,000 records per client, 100,000 total, 64 MiB total; whichever bound is reached first. Reserve storage before admission and compact only terminal records.
+- Registry: 1,024 identities including tombstones. Never erase revocation to admit another identity.
+- At most four operation streams per client, one outstanding operation per stream; strictly increasing sequence numbers. These are engineering candidates, not established throughput results.
+- Control lease: 15 seconds, renewable, maximum 60-second tenure before explicit reacquisition. Busy response rather than an unbounded wait queue.
+- Admission deadline: at most 30 seconds; check again before dispatch using runtime monotonic time. Restart invalidates deadlines.
+- Attachment heartbeat: five seconds; expiry after 15 seconds. Transport loss, explicit detach and cancellation remain distinct.
+- Idle shutdown: 120 seconds without live attachments, leases, dispatch or unresolved helper activity. Durable terminal unknown outcomes do not keep the process alive forever.
+
+## No-replay design
+
+Broker-issued streams bind authenticated client, installation, attachment/incarnation and authorization generations. Durably consume a sequence and reserve outcome capacity before acceptance or dispatch. A consumed sequence cannot execute again: return retained status, or `OutcomeExpired` with explicit non-executable semantics after compaction. Never treat absence of retained detail as permission to resubmit.
+
+Close streams irreversibly. Previous-incarnation requests are inadmissible after restart, even when their detailed outcome was evicted. Reconciliation may read retained records but cannot reopen a stream. Current fences are bounded; history cannot become executable through compaction. Exact encoding and crash consistency require design review and tests before implementation.
+
+Persist acceptance and dispatch-start before contacting the helper; persist terminal outcome before reporting durable completion. Recovery never dispatches unfinished work. Accepted records demonstrably not dispatched become interrupted/not-dispatched; records potentially delivered without durable outcome become unknown. ACK permits payload release/detail compaction, never removal of replay or revocation fences. Expired payload is reported expired, not silently recaptured.
+
+## Client loss, leases and cancellation
+
+Explicit detach/stop prevents further dispatch; connection silence alone is not proof that client or input execution stopped. Heartbeat expiry ends actionable attachment authority. Already delivered input cannot be undone. Never grant conflicting control while an old helper operation may still execute: require confirmed quiescence or remain visibly blocked. A killed process or canceled wait alone does not establish that an OS input event cannot still take effect.
+
+First-launcher exit does not terminate another client's authorized work. A retained desktop grant does not retain an attachment, lease or permission to replay operations.
+
+## Remaining policy boundaries
+
+1. Approve memory-only sensitive payload retention and bounded nonpayload history, versus durable encrypted payload recovery.
+2. Decide cross-client management authority and explicit recovery/reset behavior before exposing those operations. Until then they remain unavailable; changed keys and inconsistent stores fail closed.
+3. Establish restored-state/rollback handling before durable authority production wiring. Atomic rename does not prove anti-rollback. Do not silently reset generations, erase tombstones or preserve grants through an unapproved repair.
+
+## Required verification
+
+Fault injection at every admission/journal/helper boundary; lost acceptance/result/ACK; eviction then duplicate submission; restart with old IDs; registry saturation; storage failures before dispatch; revoke/dispatch races; fake-clock expiry; two-client isolation; first-client exit; blocked helper quiescence; and payload-free journals/diagnostics. Existing onboarding fixtures and the pure authorization evaluator do not verify this lifecycle.
+
+Source basis: effort spec shared-lifecycle/security sections, onboarding sections 6–8, and delegated read-only inspection of `verification/computer-use-onboarding/coordinator.go` and `source/computeruse/authorization/policy.go`. No tests, native operations, retention implementation or policy approval are asserted here.
