@@ -58,6 +58,12 @@ func TestRunToolLoopRespectsMaxIterations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("capped loop should degrade gracefully, not error: %v", err)
 	}
+	if got := result.Termination; got != "iteration_exhaustion" {
+		t.Errorf("missing truthful iteration exhaustion classification: %v", got)
+	}
+	if result.FinalText != "Best answer." || len(result.History) == 0 {
+		t.Fatalf("lost cap summary/evidence: %+v", result)
+	}
 	// 2 tool-call turns + 1 final no-tools pass = 3
 	want := 2 + 1
 	if prov.calls != want {
@@ -69,7 +75,7 @@ func TestRunToolLoopRespectsMaxIterations(t *testing.T) {
 }
 
 // TestRunToolLoopZeroMaxIterationsUsesDefault verifies that MaxIterations=0
-// leaves behavior unchanged — the loop runs to the package default cap of 50.
+// leaves behavior unchanged — the loop runs to the package default cap.
 func TestRunToolLoopZeroMaxIterationsUsesDefault(t *testing.T) {
 	prov := &alwaysToolProvider{}
 	reg := testDefaultRegistry()

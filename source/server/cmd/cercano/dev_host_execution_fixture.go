@@ -40,6 +40,7 @@ func configureDevHostExecution(s *server.Server) {
 			return config.TaskAssignment{Destination: config.DestinationPrimary}
 		}}
 	}, func() locus.Mode { return locus.Mode("local") }, nil)
+	engine.SetDelegationConfig(s.DelegationConfig)
 	s.SetDispatchEngine(engine)
 	engine.SetAgenticRunner(func(ctx context.Context, spec dispatch.Spec, _ inference.Selection, _ string) (dispatch.Result, error) {
 		if fixtureWorker == nil || spec.Task != "blocked synthetic sibling" || len(spec.Tools) != 1 || spec.Tools[0] != "fixture_read" {

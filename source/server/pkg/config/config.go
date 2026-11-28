@@ -422,6 +422,7 @@ type Config struct {
 	MistralRS                MistralRSConfig   `yaml:"mistralrs"`
 	Compaction               CompactionConfig  `yaml:"compaction"`
 	Watchdog                 WatchdogConfig    `yaml:"watchdog"`
+	Delegation               DelegationConfig  `yaml:"delegation,omitempty"`
 	ToolLoop                 ToolLoopConfig    `yaml:"tool_loop"`
 	Models                   ModelsConfig      `yaml:"models"`
 	// ModelProfiles is the vendor-keyed baked cloud model selection table. Save
@@ -1068,6 +1069,9 @@ func LoadWithOptions(path string, options secrets.Options) (Config, error) {
 	migrateCloudProfiles(&cfg)
 	collapseLegacySubscriptionAliases(&cfg)
 	normalizeCloudModelDefaults(&cfg)
+	if err := cfg.Delegation.Validate(); err != nil {
+		return cfg, err
+	}
 	if err := cfg.LlamaServer.Validate(); err != nil {
 		return cfg, err
 	}

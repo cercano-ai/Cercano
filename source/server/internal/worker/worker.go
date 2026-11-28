@@ -548,10 +548,10 @@ func (w *WorkerServer) buildDeps(ctx context.Context, start *proto.StartTurn, cr
 		Providers: func() inference.Tiers {
 			return provSvc.Candidates()
 		},
-		LocusMode:      func() locus.Mode { m, _ := locus.ParseMode(cfg.LocusMode); return m },
-		CtxLoader:      ctxLoader,
-		ModelFor:       workerDispatchModelFor(cfg),
-		TaskAssignment: cfg.TaskAssignment,
+		LocusMode:        func() locus.Mode { m, _ := locus.ParseMode(cfg.LocusMode); return m },
+		CtxLoader:        ctxLoader,
+		ModelFor:         workerDispatchModelFor(cfg),
+		DelegationConfig: func() pkgcfg.DelegationConfig { return cfg.Delegation }, TaskAssignment: cfg.TaskAssignment,
 		DestinationModelFor: func(sel inference.Selection, tier pkgcfg.Tier) string {
 			if !sel.IsCloud {
 				return openTierModel(cfg, tier)

@@ -221,7 +221,7 @@ func (m *Manager) run(ctx context.Context, t conversation.TaskRecord, spec dispa
 	if result.SubConversationID != "" {
 		t.ChildID = result.SubConversationID
 	}
-	t.ResultJSON, _ = json.Marshal(result) // Result contains only JSON-safe fields.
+	result.ClassifyTermination(runErr)
 	m.mu.Lock()
 	// Serialize explicit stop versus completion; the first terminal write wins.
 	if e.stop {
@@ -229,6 +229,10 @@ func (m *Manager) run(ctx context.Context, t conversation.TaskRecord, spec dispa
 	} else if m.closed.Load() {
 		t.Status = "interrupted"
 	}
+	if t.Status == "stopped" || t.Status == "interrupted" {
+		result.Termination = "cancellation"
+	}
+	t.ResultJSON, _ = json.Marshal(result) // Result contains only JSON-safe fields.
 	if t.Status == "interrupted" && t.Error == "" {
 		t.Error = "Agent stopped; execution was not replayed. Inspect partial work before retrying."
 	}

@@ -25,8 +25,8 @@ func TestResolveTokenBudget(t *testing.T) {
 		want int
 	}{
 		{"economy-task-default", Spec{RoutingTask: config.Task("reconnaissance")}, 1_000_000},
-		{"premium-task-default", Spec{RoutingTask: config.Task("implementation")}, 10_000_000},
-		{"standard-task-default", Spec{RoutingTask: config.Task("investigation")}, 10_000_000},
+		{"premium-task-default", Spec{RoutingTask: config.Task("implementation")}, 25_000_000},
+		{"standard-task-default", Spec{RoutingTask: config.Task("investigation")}, 25_000_000},
 		{"explicit-budget-wins", Spec{RoutingTask: config.Task("implementation"), TokenBudget: 42_000}, 42_000},
 		{"explicit-unlimited-disables", Spec{RoutingTask: config.Task("implementation"), TokenBudget: config.UnlimitedDispatchTokenBudget}, 0},
 		// No routing task (legacy role dispatch): still bounded, never zero.

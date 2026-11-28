@@ -117,6 +117,9 @@ func TestToolLoopStopsAtTokenBudget(t *testing.T) {
 	if !errors.As(err, &le) || le.Class != llm.ErrTokenBudgetExhausted {
 		t.Fatalf("expected token budget error, got %v", err)
 	}
+	if res.Termination != "cumulative_token_exhaustion" {
+		t.Fatalf("termination: %s", res.Termination)
+	}
 	// bill+64 per call: call1=4064, call2=8128, call3=12192 → stop after 3rd.
 	if provider.calls != 3 {
 		t.Fatalf("calls=%d want 3", provider.calls)
@@ -235,4 +238,52 @@ func TestCompactionExhaustionStopsBeforeAnotherModelRequest(t *testing.T) {
 	if !strings.Contains(err.Error(), "6 estimated") {
 		t.Fatal(err)
 	}
+}
+
+// The final no-tools pass must use normalized usage even when legacy counts
+// are zero. Boundary cases pin the total at exactly 10 + 100 = 110.
+func TestToolLoopFinalSummaryNormalizedUsage(t *testing.T) {
+	for _, limit := range []int{100, 110, 111} {
+		t.Run(fmt.Sprint(limit), func(t *testing.T) {
+			executed := 0
+			p := &finalSummaryUsageProvider{}
+			res, err := RunToolLoop(t.Context(), ToolLoopInput{
+				Provider: p, Model: "m", UserInput: "go",
+				Registry: probeRegistry(t, &executed), Permissions: NewStaticPermissionStore(ModeBypass),
+				MaxIterations: 1, TokenBudget: limit,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "cumulative_token_exhaustion"
+			if limit > 110 {
+				want = "iteration_exhaustion"
+			}
+			if res.Termination != want {
+				t.Errorf("termination=%s want %s (10 tool + 100 normalized summary tokens)", res.Termination, want)
+			}
+			if p.calls != 2 || executed != 1 || res.FinalText != "retained summary" {
+				t.Fatalf("calls=%d executed=%d result=%+v", p.calls, executed, res)
+			}
+		})
+	}
+}
+
+type finalSummaryUsageProvider struct{ budgetProbeProvider }
+
+func (p *finalSummaryUsageProvider) StreamChat(_ context.Context, req llm.ChatRequest) (llm.StreamReader, error) {
+	p.calls++
+	blocks := []llm.Block{{Type: llm.BlockToolUse, ToolUseID: "summary-probe", ToolName: "probe", ToolInput: json.RawMessage(`{}`)}}
+	usage := llm.TokenUsage{Input: llm.ReportedTokens(10)}
+	if len(req.Tools) == 0 {
+		blocks = []llm.Block{{Type: llm.BlockText, Text: "retained summary"}}
+		usage.Input = llm.ReportedTokens(100)
+	}
+	events := blocksToEvents(blocks)
+	for i := range events {
+		if events[i].Type == llm.EventMessageStop {
+			events[i].Usage = usage
+		}
+	}
+	return &scriptedStream{events: events}, nil
 }

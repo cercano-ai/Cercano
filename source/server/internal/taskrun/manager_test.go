@@ -191,7 +191,10 @@ func TestTerminalResultRetainsDispatchEvidence(t *testing.T) {
 			name = "failed"
 		}
 		t.Run(name, func(t *testing.T) {
-			expected := dispatch.Result{Text: "partial transcript and final summary", Model: "model", Provider: "provider", Tier: "standard", IsCloud: true, Notice: "route notice", InputTokens: 123, OutputTokens: 45, GrantedTools: []string{"Read"}, IgnoredTools: []string{"unknown"}, Suspicious: failed, SuspicionReason: "inspect actual tool evidence", Profile: "profile", Destination: "secondary", ContextWindow: 8192, ContextWindowKnown: true}
+			expected := dispatch.Result{Termination: "completed", Text: "partial transcript and final summary", Model: "model", Provider: "provider", Tier: "standard", IsCloud: true, Notice: "route notice", InputTokens: 123, OutputTokens: 45, GrantedTools: []string{"Read"}, IgnoredTools: []string{"unknown"}, Suspicious: failed, SuspicionReason: "inspect actual tool evidence", Profile: "profile", Destination: "secondary", ContextWindow: 8192, ContextWindowKnown: true}
+			if failed {
+				expected.Termination = "execution_failure"
+			}
 			m, _ := newManager(t, func(_ context.Context, s dispatch.Spec) (dispatch.Result, error) {
 				result := expected
 				result.SubConversationID = s.SubConversationID
@@ -264,5 +267,55 @@ func TestLaunchDoesNotRetainMainTurnProgressCallback(t *testing.T) {
 	close(release)
 	if _, err := m.Wait(deadline(t), "parent", accepted.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPersistedTerminationForEveryOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		name, termination string
+		err               error
+		panic             bool
+	}{
+		{"success", "completed", nil, false},
+		{"failure", "execution_failure", errors.New("provider unavailable"), false},
+		{"cancel", "cancellation", context.Canceled, false},
+		{"deadline", "cancellation", context.DeadlineExceeded, false},
+		{"panic", "execution_failure", nil, true},
+		{"rounds", "iteration_exhaustion", nil, false},
+		{"tokens", "cumulative_token_exhaustion", errors.New("budget"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _ := newManager(t, func(context.Context, dispatch.Spec) (dispatch.Result, error) {
+				if tc.panic {
+					panic("probe")
+				}
+				r := dispatch.Result{Text: "partial evidence"}
+				if tc.name == "rounds" || tc.name == "tokens" {
+					r.Termination = tc.termination
+				}
+				return r, tc.err
+			})
+			accepted, err := m.Launch(context.Background(), taskSpec())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = m.Wait(deadline(t), "parent", accepted.ID); err != nil {
+				t.Fatal(err)
+			}
+			record, err := m.Inspect(context.Background(), "parent", accepted.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var r dispatch.Result
+			if err = json.Unmarshal(record.ResultJSON, &r); err != nil {
+				t.Fatal(err)
+			}
+			if r.Termination != tc.termination {
+				t.Fatalf("termination=%q want %q", r.Termination, tc.termination)
+			}
+			if !tc.panic && r.Text != "partial evidence" {
+				t.Fatalf("lost evidence: %+v", r)
+			}
+		})
 	}
 }

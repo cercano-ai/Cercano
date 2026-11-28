@@ -55,3 +55,5 @@ func (s *Server) DestinationModelFor(sel inference.Selection, tier config.Tier) 
 	}
 	return ""
 }
+
+func (s *Server) DelegationConfig() config.DelegationConfig { return s.cfgSvc.Get().Delegation }

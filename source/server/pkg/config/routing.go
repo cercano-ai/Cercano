@@ -103,9 +103,9 @@ func (c Config) TaskAssignment(task Task) TaskAssignment {
 
 // DispatchTokenBudget caps cumulative token volume (input + output across model
 // calls) for one delegated dispatch; it is not a monetary billing limit.
-// Standard and Premium allow 10M tokens for sustained investigation and
-// implementation, including repeatedly submitted context. Economy allows 1M
-// tokens for broader work while still providing some budget protection.
+// These quality fallbacks allow 10M tokens for Standard/Premium and 1M for
+// Economy, including repeatedly submitted context. DelegationConfig.Resolve
+// applies class defaults (25M for investigation/implementation) and saved policy.
 // Unknown qualities use the Standard default. UnlimitedDispatchTokenBudget
 // explicitly disables the cap; main turns use no cumulative dispatch cap.
 func (q CostTier) DispatchTokenBudget() int {
@@ -334,6 +334,9 @@ func (c Config) ResolveDestination(d Destination) (Destination, error) {
 }
 
 func (c Config) ValidateRouting() error {
+	if err := c.Delegation.Validate(); err != nil {
+		return err
+	}
 	if err := c.ValidateDestinationRedirects(); err != nil {
 		return err
 	}

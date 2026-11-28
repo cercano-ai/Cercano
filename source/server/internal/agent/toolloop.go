@@ -257,6 +257,8 @@ type ToolLoopInput struct {
 }
 
 type ToolLoopResult struct {
+	// Termination describes why execution ended, independently of usable final text.
+	Termination  string
 	Route        *llm.ServingRoute
 	FinalText    string
 	FinalBlocks  []llm.Block
@@ -444,6 +446,24 @@ func fenceDenialMessage(profileName, toolName string, tier llm.Permission) strin
 }
 
 func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult, returnErr error) {
+	iterationExhausted := false
+	tokenExhausted := false
+	defer func() {
+		returned.Termination = "completed"
+		var le *llm.Error
+		switch {
+		case errors.Is(returnErr, context.Canceled), errors.Is(returnErr, context.DeadlineExceeded):
+			returned.Termination = "cancellation"
+		case errors.As(returnErr, &le) && le.Class == llm.ErrTokenBudgetExhausted:
+			returned.Termination = "cumulative_token_exhaustion"
+		case returnErr != nil:
+			returned.Termination = "execution_failure"
+		case tokenExhausted:
+			returned.Termination = "cumulative_token_exhaustion"
+		case iterationExhausted:
+			returned.Termination = "iteration_exhaustion"
+		}
+	}()
 	requestedModel := in.Model
 	var actualRoute *llm.ServingRoute
 	defer func() {
@@ -477,6 +497,12 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 	maxIters, unlimitedIters := config.EffectiveMaxIterations(in.MaxIterations)
 	tokenBudget := TokenBudget{Limit: in.TokenBudget}
 	progress := &executionProgress{detect: in.DetectNonProgress}
+	defer func() {
+		tokenExhausted = tokenBudget.Exhausted()
+		if (returnErr != nil || iterationExhausted || tokenExhausted) && returned.FinalText == "" {
+			returned.FinalText = progress.handoff(nil)
+		}
+	}()
 	maxTokens := config.DefaultToolLoopMaxTokensPerTurn
 	if in.MaxTokensPerTurn > 0 {
 		maxTokens = in.MaxTokensPerTurn
@@ -1394,6 +1420,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 		}
 	}
 completion:
+	iterationExhausted = !earlyCompletion
 	// The no-tools degradation pass is another attempted finalization. Collect
 	// every remaining child outcome before its model request; drain may return
 	// one completed batch while other children are still running.
@@ -1441,6 +1468,7 @@ completion:
 	resp, err := collectStream(ctx, rdr, in.OnTextDelta, noticeSink(in))
 	rdr.Close()
 	tr.ModelResponse(maxIters+1, in.Provider.Name(), resp.Model, resp, err)
+	tokenBudget.AddUsage(resp.Usage, resp.InputTokens, resp.OutputTokens)
 	if err != nil {
 		providerInput := lastIn
 		if resp.InputTokens > 0 {

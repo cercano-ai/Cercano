@@ -32,7 +32,7 @@ type Mode int
 
 const (
 	OneShot Mode = iota // single routed inference.Provider.Chat call
-	Agentic             // bounded tool loop (not yet implemented)
+	Agentic             // bounded tool loop
 )
 
 // Spec describes a unit of work to dispatch.
@@ -92,12 +92,11 @@ type Spec struct {
 	Emit func(agenttools.ProgressEvent)
 
 	// MaxIterations caps the number of LLM round-trips in the loop.
-	// 0 means use the package default (agent.MaxToolLoopIterations = 50).
+	// 0 inherits saved delegation policy; -1 removes only this cap.
 	MaxIterations int
 
-	// TokenBudget caps cumulative billed tokens (input+output over every model
-	// call) for this dispatch. 0 resolves the class default from the routing
-	// assignment's cost tier (CostTier.DispatchTokenBudget);
+	// TokenBudget caps cumulative token volume (input+output over every model
+	// call) for this dispatch. 0 inherits saved delegation policy;
 	// config.UnlimitedDispatchTokenBudget disables the cap explicitly.
 	TokenBudget  int
 	FallbackTier config.Tier // per-invocation override fallback intent
@@ -105,6 +104,7 @@ type Spec struct {
 
 // Result holds the outcome of a dispatched call.
 type Result struct {
+	Termination  string
 	Text         string
 	Model        string
 	Provider     string
@@ -144,6 +144,7 @@ type Result struct {
 
 // Engine routes dispatch calls to the appropriate provider.
 type Engine struct {
+	delegationConfig    func() config.DelegationConfig
 	attemptSinkMu       sync.RWMutex
 	attemptSink         usage.AttemptSink
 	providersFn         func() inference.Tiers
@@ -231,7 +232,8 @@ func (e *Engine) PreparedTarget(ctx context.Context, spec Spec) (modelbudget.Tar
 }
 
 // Dispatch executes spec and returns a Result.
-func (e *Engine) Dispatch(ctx context.Context, spec Spec) (Result, error) {
+func (e *Engine) Dispatch(ctx context.Context, spec Spec) (result Result, err error) {
+	defer func() { result.ClassifyTermination(err) }()
 	e.attemptSinkMu.RLock()
 	sink := e.attemptSink
 	e.attemptSinkMu.RUnlock()
@@ -269,12 +271,20 @@ func (e *Engine) Dispatch(ctx context.Context, spec Spec) (Result, error) {
 		if e.agenticRunner == nil {
 			return Result{}, errors.New("dispatch: agentic runner not configured")
 		}
-		if managed && spec.TokenBudget == 0 {
-			quality, _ := config.CostTierForCapability(tier)
-			spec.TokenBudget = quality.DispatchTokenBudget()
-		} else {
-			spec.TokenBudget = e.resolveTokenBudget(spec)
+		quality, _ := config.CostTierForCapability(tier)
+		saved := config.DelegationConfig{}
+		if e.delegationConfig != nil {
+			saved = e.delegationConfig()
 		}
+		budget, err := saved.Resolve(spec.RoutingTask, quality, config.DelegationBudget{MaxIterations: spec.MaxIterations, TokenBudget: spec.TokenBudget})
+		if err != nil {
+			return Result{}, err
+		}
+		spec.MaxIterations, spec.TokenBudget = budget.MaxIterations, budget.TokenBudget
+		if spec.TokenBudget == -1 {
+			spec.TokenBudget = 0
+		}
+
 		result, err := e.agenticRunner(ctx, spec, sel, model)
 		current, servedModel := CurrentRoute(sel, model)
 		if current.IsCloud != sel.IsCloud {
@@ -386,6 +396,8 @@ func avoidedTokens(tokens int, isCloud bool) int {
 	return tokens
 }
 
+func (e *Engine) SetDelegationConfig(fn func() config.DelegationConfig) { e.delegationConfig = fn }
+
 func (e *Engine) SetTaskAssignment(fn func(config.Task) config.TaskAssignment) { e.taskAssignment = fn }
 func (e *Engine) SetDestinationModelFor(fn func(inference.Selection, config.Tier) string) {
 	e.destinationModelFor = fn
@@ -407,7 +419,8 @@ func (e *Engine) resolveTokenBudget(spec Spec) int {
 	if e.taskAssignment != nil && spec.RoutingTask != "" {
 		assignment = e.taskAssignment(spec.RoutingTask)
 	}
-	return assignment.Quality.DispatchTokenBudget()
+	b, _ := (config.DelegationConfig{}).Resolve(spec.RoutingTask, assignment.Quality, config.DelegationBudget{})
+	return b.TokenBudget
 }
 
 // resolveForContext applies the pinned enterprise layer before personal routing.
@@ -521,4 +534,23 @@ func (e *Engine) SetAttemptSink(sink usage.AttemptSink) {
 	e.attemptSinkMu.Lock()
 	e.attemptSink = sink
 	e.attemptSinkMu.Unlock()
+}
+
+// ClassifyTermination fills pre-loop failures too, while preserving specific
+// exhaustion evidence supplied by the loop even when a final summary succeeds.
+func (r *Result) ClassifyTermination(err error) {
+	if r.Termination != "" && !(r.Termination == "completed" && err != nil) {
+		return
+	}
+	var le *llm.Error
+	switch {
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		r.Termination = "cancellation"
+	case errors.As(err, &le) && le.Class == llm.ErrTokenBudgetExhausted:
+		r.Termination = "cumulative_token_exhaustion"
+	case err != nil:
+		r.Termination = "execution_failure"
+	default:
+		r.Termination = "completed"
+	}
 }

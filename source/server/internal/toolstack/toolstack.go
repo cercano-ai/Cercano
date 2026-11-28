@@ -44,6 +44,7 @@ import (
 // and MUST return RAW, unwrapped providers — the engine emits usage itself and
 // conditionally, so already-wrapped providers would double-count.
 type EngineDeps struct {
+	DelegationConfig    func() config.DelegationConfig
 	AttemptSink         usage.AttemptSink
 	Providers           func() inference.Tiers
 	LocusMode           func() locus.Mode
@@ -61,6 +62,7 @@ func NewEngine(d EngineDeps) *dispatch.Engine {
 	e := dispatch.NewEngine(d.Providers, d.LocusMode, d.CtxLoader)
 	e.SetAttemptSink(d.AttemptSink)
 	e.SetTaskAssignment(d.TaskAssignment)
+	e.SetDelegationConfig(d.DelegationConfig)
 	e.SetDestinationModelFor(d.DestinationModelFor)
 	if d.ModelFor != nil {
 		e.SetModelFor(d.ModelFor)

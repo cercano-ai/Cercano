@@ -919,7 +919,7 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 		// the partial handoff text and the transcript pointer, like the budget
 		// path — not as a bare generic error that drops both.
 		var le *llm.Error
-		if errors.As(err, &le) && (le.Class == llm.ErrTokenBudgetExhausted || le.Class == llm.ErrOutputTruncated) {
+		if res.Termination != "" || (errors.As(err, &le) && (le.Class == llm.ErrTokenBudgetExhausted || le.Class == llm.ErrOutputTruncated)) {
 			handoff := res.FinalText
 			if handoff == "" {
 				handoff = "Partial work — task not completed; review the recorded transcript."
@@ -932,7 +932,7 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 			}
 			text := handoff + "\n" + location
 			emitDispatchProgress(spec.Emit, agenttools.ProgressEvent{SubAgentID: subConvID, Kind: "error", Text: text, IsError: true})
-			return dispatch.Result{Text: text, SubConversationID: subID, Model: model, Provider: provider, Tier: string(spec.Tier), IsCloud: sel.IsCloud, InputTokens: res.InputTokens, OutputTokens: res.OutputTokens, GrantedTools: granted, IgnoredTools: ignored}, fmt.Errorf("%w\n%s", err, text)
+			return dispatch.Result{Termination: res.Termination, Text: text, SubConversationID: subID, Model: model, Provider: provider, Tier: string(spec.Tier), IsCloud: sel.IsCloud, InputTokens: res.InputTokens, OutputTokens: res.OutputTokens, GrantedTools: granted, IgnoredTools: ignored}, fmt.Errorf("%w\n%s", err, text)
 		}
 
 		return dispatch.Result{}, err
@@ -988,6 +988,7 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 		})
 		emitDispatchProgress(spec.Emit, agenttools.ProgressEvent{SubAgentID: subConvID, SubAgentParentID: spec.ConversationID, SubAgentTitle: subTitle, Kind: "error", Text: suspiciousNoOpMessage(reason), GrantedTools: granted, IgnoredTools: ignored, IsError: true})
 		return dispatch.Result{
+			Termination:       res.Termination,
 			Text:              text,
 			Model:             model,
 			Provider:          provider,
@@ -1023,9 +1024,10 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 		route = *res.Route
 	}
 	return dispatch.Result{
-		Text:     text,
-		Model:    model,
-		Provider: provider, Profile: route.Profile, Destination: route.Destination, ContextWindow: route.ContextWindow, ContextWindowKnown: route.ContextWindowKnown,
+		Termination: res.Termination,
+		Text:        text,
+		Model:       model,
+		Provider:    provider, Profile: route.Profile, Destination: route.Destination, ContextWindow: route.ContextWindow, ContextWindowKnown: route.ContextWindowKnown,
 		Tier:              string(spec.Tier),
 		IsCloud:           sel.IsCloud,
 		InputTokens:       res.InputTokens,

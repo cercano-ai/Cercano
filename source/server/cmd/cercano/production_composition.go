@@ -153,7 +153,7 @@ func composeProductionServices(s *server.Server, a *agent.Agent, loader *project
 		Providers: s.DispatchCandidates,
 		LocusMode: func() locus.Mode { m, _ := locus.ParseMode(s.LocusMode()); return m },
 		CtxLoader: loader, ModelFor: s.DispatchModelFor,
-		TaskAssignment: s.TaskAssignment, DestinationModelFor: s.DestinationModelFor,
+		DelegationConfig: s.DelegationConfig, TaskAssignment: s.TaskAssignment, DestinationModelFor: s.DestinationModelFor,
 		UsageSink: accounting.UsageSink, AttemptSink: accounting.AttemptSink,
 	}
 	dispatch := toolstack.NewEngine(deps)
