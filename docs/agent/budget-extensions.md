@@ -1,12 +1,29 @@
 # Delegated-task budget extensions: implementation status
 
-**Opt-in host integration implemented; disabled by default.** Trusted host code
-may call `taskrun.Manager.EnableBudgetExtensions()` before accepting work and
-bind an authenticated immediate-parent identity with `BindBudgetReviewer`.
-Trusted host startup may additionally call `Server.EnableBudgetReviews()` for
-asynchronous idle-parent review with a scoped `budget_decide` capability. No saved
-policy switch or CLI support is enabled. Ordinary dispatch remains unchanged by
-default; production enablement still requires configuration and independent review.
+**Opt-in host integration implemented; disabled by default.** Enable in saved
+host YAML before startup (ordinary server, prepared production, or standalone agent):
+
+```yaml
+execution_mode: in_process
+delegation:
+  extensions:
+    enabled: true
+    lifetime_multiplier: 5
+```
+
+Omitted/zero `lifetime_multiplier` means exactly **5**; positive integers are
+accepted subject to overflow validation. Negative values are rejected. The host
+freezes ceilings when creating a ledger; later config changes do not rewrite
+existing ledgers. Each approval adds exactly one original allowance, capped by
+that frozen ceiling. No model-supplied amounts or multipliers are accepted.
+Disabled/omitted `enabled` preserves ordinary exhaustion behavior. Explicit
+startup enablement with a worker runner fails with an actionable configuration
+error: choose `in_process` or disable extensions. Nested parent loops remain
+ineligible and exhaust normally; enabling never bypasses eligibility.
+
+Trusted integrations must use `Server.EnableBudgetReviews()` (or saved-policy
+`ConfigureBudgetReviews`) after installing their runner, not manager-only setup,
+to install notification and persisted-pause recovery as well as review tools.
 
 ## Intended approved policy
 
@@ -238,13 +255,20 @@ This is deterministic in-process server reconstruction, not a process restart.
 
 ## Explicit remaining gaps
 
-- CLI/status presentation and saved host-policy configuration remain deferred.
-  Default stays disabled pending configuration and independent security review.
+- Default stays disabled; CLI/status presentation is maintained separately.
 - Review requires an in-process native parent: worker runners and nested subagent
   parent loops remain unsupported; routing has not been broadened.
-- Each batch is offered once in a host lifetime, even if its model turn fails or
-  omits a decision. Recovery can re-offer an unclaimed persisted safe pause in a
-  new host; ambiguous claimed work is never replayed.
+- Each claimed batch gets one scoped review attempt. After the runner joins,
+  only still-pending exact request IDs from that batch are finalized as
+  `review_undecided`, retaining partial evidence. Provider failure, cancellation,
+  or success without a decision is not an explicit parent decline. Already
+  decided/stopped/replaced requests are skipped. Cleanup admission is bounded
+  to five seconds and detached from review cancellation; ownership, stop, and
+  durable claim fences still apply. There is no automatic approval or retry.
+- Recovery may discover unclaimed persisted pauses in a new host. Ambiguous
+  claimed work is never replayed. Storage/admission/ownership failure can prevent
+  finalization; inspect durable task evidence and stop or launch a new task rather
+  than assuming the paused work resumed. This is not a watchdog/retry mechanism.
 
 ## Historical foundation verification
 

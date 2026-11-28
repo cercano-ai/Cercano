@@ -119,7 +119,7 @@ func (b BudgetLedger) Validate() error {
 	if b.Terminal != "" && b.Pending != nil {
 		return fmt.Errorf("terminal budget has pending approval")
 	}
-	if b.Terminal != "" && b.Terminal != "stopped" && b.Terminal != "declined" && b.Terminal != "ceiling" {
+	if b.Terminal != "" && b.Terminal != "stopped" && b.Terminal != "declined" && b.Terminal != "ceiling" && b.Terminal != "review_undecided" {
 		return fmt.Errorf("invalid budget terminal reason")
 	}
 	if b.Pending != nil {

@@ -180,11 +180,13 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	defer release()
 	input, notices := claimCompletionBatch(ctx, store, parent, pending, false)
 	var review *runnersvc.BudgetReview
+	var reviewBatch interface{ Finalize(context.Context) error }
 	if m != nil {
 		reviewer, bindErr := m.BindBudgetReviewer(parent)
 		if bindErr == nil {
 			tool, evidence := reviewer.ClaimBudgetReview()
 			if tool != nil {
+				reviewBatch, _ = tool.(interface{ Finalize(context.Context) error })
 				review = &runnersvc.BudgetReview{Tool: &currentBudgetDecision{Tool: tool, current: func() bool { return ctx.Err() == nil && s.turnIsCurrent(parent, gen) }}, Instructions: taskrun.BudgetReviewInstructions}
 				input += "\n" + evidence
 			}
@@ -195,6 +197,13 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	}
 	stream := &completionTurnStream{ctx: ctx, server: s, parent: parent, generation: gen, baselineTurnID: s.latestCompletionTurn(parent).ID}
 	err = s.streamConversationTurn(&proto.ProcessRequestRequest{ConversationId: parent, Input: input, WorkDir: info.ProjectDir, DebugMode: info.DevWorkDir != ""}, stream, &completionTurnLease{ctx: ctx, gen: gen, release: release, review: review})
+	if reviewBatch != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		if finalErr := reviewBatch.Finalize(cleanup); finalErr != nil {
+			log.Printf("budget review finalization %s: %v", parent, finalErr)
+		}
+		cancel()
+	}
 	if !stream.succeeded && ctx.Value(ownedCompletionKey{}) == nil {
 		s.turnBroker.Publish(parent, gen, runnersvc.Event{Kind: runnersvc.EventDone, Result: runnersvc.Result{Notice: "Automatic follow-up did not finish; task results remain available."}})
 	}
@@ -433,15 +442,21 @@ func (s *Server) drainOwnedTaskWakes(owner broker.Owner) {
 }
 
 // EnableBudgetReviews is a trusted startup-only opt-in. It is deliberately not
-// exposed through model arguments, RPC configuration, or personal settings.
+// exposed through model arguments or RPC configuration.
 func (s *Server) EnableBudgetReviews() error {
 	if s.budgetReviewWorkerMode.Load() || s.workerRunner != nil {
-		return fmt.Errorf("budget reviews require the in-process runner")
+		return fmt.Errorf("delegation.extensions.enabled requires execution_mode: in_process; worker budget reviews are unsupported; disable extensions or select in_process")
 	}
 	if !s.ensureTaskManager() {
 		return fmt.Errorf("task manager unavailable")
 	}
 	m := s.budgetReviewManager()
+	if err := s.cfgSvc.Get().Delegation.Validate(); err != nil {
+		return err
+	}
+	if err := m.SetBudgetLifetimeMultiplier(s.cfgSvc.Get().Delegation.Extensions.Multiplier()); err != nil {
+		return err
+	}
 	if err := m.EnableBudgetReviews(func(ctx context.Context, owner broker.Owner, parent string) error {
 		if s.coexistence != nil {
 			return s.notifyOwnedTaskChange(ctx, owner, parent)
@@ -526,4 +541,12 @@ func (t *currentBudgetDecision) Execute(ctx context.Context, args json.RawMessag
 		return nil, fmt.Errorf("budget review turn no longer current")
 	}
 	return t.Tool.Execute(ctx, args)
+}
+
+// ConfigureBudgetReviews applies saved opt-in policy after runner installation.
+func (s *Server) ConfigureBudgetReviews() error {
+	if !s.cfgSvc.Get().Delegation.Extensions.Enabled {
+		return nil
+	}
+	return s.EnableBudgetReviews()
 }

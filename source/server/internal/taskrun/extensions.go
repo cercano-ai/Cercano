@@ -66,6 +66,10 @@ func (m *Manager) BindBudgetReviewer(parent string) (*BudgetReviewer, error) {
 // Decide serializes claim, stop and scheduling. No numeric allowance overrides
 // are accepted. Claimed work is never automatically retried after a crash.
 func (r *BudgetReviewer) Decide(ctx context.Context, id, request string, approve bool) error {
+	return r.decide(ctx, id, request, approve, false)
+}
+
+func (r *BudgetReviewer) decide(ctx context.Context, id, request string, approve, unfinished bool) error {
 	m := r.manager
 	// Re-resolve current authority; the retained launch nonce is not authority.
 	var identity broker.Owner
@@ -93,16 +97,22 @@ func (r *BudgetReviewer) Decide(ctx context.Context, id, request string, approve
 	}
 	e := m.active[id]
 	if e == nil {
+		if unfinished {
+			return ErrBudgetRequest
+		}
 		return errors.New("resume unavailable: live services and original scoped grants were not rehydrated; recovered safe pause retained")
 	}
 	if e.parent != r.parent || id == r.parent {
 		return errors.New("only the immediate parent may decide")
 	}
+	if unfinished && e.stop {
+		return ErrBudgetRequest
+	}
 	if e.stop || (m.admission != nil && e.owner != identity) {
 		return errors.New("execution stopped or ownership changed")
 	}
 	w := e.extension
-	if w == nil {
+	if w == nil || (unfinished && (w.ledger.Pending == nil || w.ledger.Pending.ID != request)) {
 		return ErrBudgetRequest
 	}
 	store := m.store.(conversation.SafePauseStore)
@@ -117,7 +127,14 @@ func (r *BudgetReviewer) Decide(ctx context.Context, id, request string, approve
 	if err != nil {
 		return err
 	}
-	if _, err = p.Ledger.Decide(request, approve); err != nil {
+	if unfinished {
+		if p.Ledger.Pending == nil || p.Ledger.Pending.ID != request {
+			return ErrBudgetRequest
+		}
+		p.Ledger.TerminalRequest = p.Ledger.Pending
+		p.Ledger.Pending = nil
+		p.Ledger.Terminal = "review_undecided"
+	} else if _, err = p.Ledger.Decide(request, approve); err != nil {
 		return err
 	}
 	if approve {
@@ -146,6 +163,9 @@ func (r *BudgetReviewer) Decide(ctx context.Context, id, request string, approve
 	}
 	if !approve {
 		decision.err = errors.New("budget extension declined; partial work retained")
+		if unfinished {
+			decision.err = errors.New("budget review ended without a decision; partial work retained")
+		}
 	}
 	e.extension = nil
 	w.ready <- decision
@@ -174,7 +194,7 @@ func (m *Manager) continuingPauseHandler(t conversation.TaskRecord, e *execution
 			if tokens <= 0 {
 				tokens = -1
 			}
-			b, err := NewBudgetLedger(BudgetAllowance{int64(p.OriginalIterations), int64(tokens)}, 0)
+			b, err := NewBudgetLedger(BudgetAllowance{int64(p.OriginalIterations), int64(tokens)}, m.budgetMultiplier)
 			if err != nil {
 				m.mu.Unlock()
 				return dispatch.BudgetContinuation{}, err
@@ -237,4 +257,18 @@ func (m *Manager) continuingPauseHandler(t conversation.TaskRecord, e *execution
 			return d.continuation, d.err
 		}
 	}
+}
+
+// SetBudgetLifetimeMultiplier freezes policy for newly created ledgers only.
+func (m *Manager) SetBudgetLifetimeMultiplier(multiplier int64) error {
+	if multiplier < 0 {
+		return errors.New("budget lifetime multiplier must be positive")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.active) != 0 {
+		return errors.New("configure budget policy before accepting work")
+	}
+	m.budgetMultiplier = multiplier
+	return nil
 }

@@ -1570,8 +1570,9 @@ func (s *Server) runnerDeps() runnersvc.Deps {
 // Called from cmd/cercano/main.go's server wiring AFTER the real config,
 // permissions, and secrets are injected — so production arms worker mode while
 // the hermetic test suite keeps the in-process default untouched.
-func (s *Server) SelectExecutionMode() {
+func (s *Server) SelectExecutionMode() error {
 	s.selectExecutionMode(worker.SpawnPolicy{})
+	return s.ConfigureBudgetReviews()
 }
 
 // ConfigureInstalledWorker preserves ordinary host services and execution-mode
@@ -1581,7 +1582,7 @@ func (s *Server) ConfigureInstalledWorker(policy worker.SpawnPolicy) error {
 		return err
 	}
 	s.selectExecutionMode(policy)
-	return nil
+	return s.ConfigureBudgetReviews()
 }
 
 func (s *Server) selectExecutionMode(policy worker.SpawnPolicy) {

@@ -114,7 +114,7 @@ func (s *Server) configureLifecycleWorker(policy worker.SpawnPolicy) error {
 	}
 	s.workerRunner = r
 	s.configureWorkerAccounting()
-	return nil
+	return s.ConfigureBudgetReviews()
 }
 
 type preparedWorkerAuthority struct {

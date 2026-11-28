@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
 	"cercano/source/server/internal/taskrun"
+	"cercano/source/server/pkg/config"
 )
 
 // Real parent runner/tool loop with a deterministic provider; the child executor
@@ -40,6 +42,7 @@ func TestBudgetReviewIdleLifecycle(t *testing.T) {
 			s.taskManager = m
 			s.taskWakeCtx, s.taskWakeCancel = context.WithCancel(context.Background())
 			t.Cleanup(s.closeTaskManager)
+			s.SetConfigPersistence("", config.Config{Delegation: config.DelegationConfig{Extensions: config.DelegationExtensions{Enabled: true, LifetimeMultiplier: 3}}})
 			if err := s.EnableBudgetReviews(); err != nil {
 				t.Fatal(err)
 			}
@@ -56,6 +59,14 @@ func TestBudgetReviewIdleLifecycle(t *testing.T) {
 					t.Fatal("pause notification missing")
 				}
 				time.Sleep(time.Millisecond)
+			}
+			raw, err := store.(conversation.SafePauseStore).LoadSafePause(t.Context(), "owner", accepted.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pause, err := taskrun.DecodeSafePause(raw)
+			if err != nil || pause.Ledger.Ceiling.Iterations != 3 {
+				t.Fatalf("configured multiplier not carried: %+v %v", pause.Ledger, err)
 			}
 			s.tryTaskCompletionWake(t.Context(), "owner")
 			if !s.turnIsCurrent("owner", gen) || busy.Err() != nil || !m.PendingBudgetReviews("owner") {
@@ -203,5 +214,55 @@ func TestBudgetReviewAfterLaunchingTurnEnds(t *testing.T) {
 	}
 	if _, err := m.Wait(ctx, "owner", childID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBudgetReviewUndecidedTerminates(t *testing.T) {
+	for _, outcome := range []string{"success", "failure", "cancelled"} {
+		t.Run(outcome, func(t *testing.T) {
+			s, _ := newServerWithStore(t)
+			if err := s.persistSvc.Store().EnsureConversation(t.Context(), "owner", t.TempDir(), "fixture"); err != nil {
+				t.Fatal(err)
+			}
+			m, err := taskrun.New(s.persistSvc.Store().(conversation.TaskStore), func(ctx context.Context, spec dispatch.Spec) (dispatch.Result, error) {
+				_, err := spec.BudgetPause(ctx, dispatch.BudgetPause{Checkpoint: json.RawMessage(`{"fixture":true}`), Iterations: 1, OriginalIterations: 1, Partial: dispatch.Result{Text: "partial evidence"}})
+				return dispatch.Result{Text: "partial evidence"}, err
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.taskManager = m
+			s.taskWakeCtx, s.taskWakeCancel = context.WithCancel(t.Context())
+			defer s.closeTaskManager()
+			s.inProcessRunner = completionProbeRunner{run: func(ctx context.Context, req runner.Request, _ runner.PermissionRequester) (runner.Result, error) {
+				if outcome == "cancelled" {
+					s.taskWakeCancel()
+					return runner.Result{}, context.Canceled
+				}
+				if outcome == "failure" {
+					return runner.Result{}, fmt.Errorf("provider unavailable")
+				}
+				return runner.Result{Model: "fixture"}, nil
+			}}
+			if err := s.EnableBudgetReviews(); err != nil {
+				t.Fatal(err)
+			}
+			child, err := m.Launch(t.Context(), dispatch.Spec{ConversationID: "owner", Task: "bounded"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			if _, err := m.Wait(ctx, "owner", child.ID); err != nil {
+				t.Fatalf("undecided review stranded child: %v", err)
+			}
+			rec, err := s.persistSvc.Store().(conversation.TaskStore).GetTask(ctx, "owner", child.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(rec.Error, "review ended without a decision") || !strings.Contains(string(rec.ResultJSON), "partial evidence") {
+				t.Fatalf("untruthful terminal result: %s", rec.ResultJSON)
+			}
+		})
 	}
 }

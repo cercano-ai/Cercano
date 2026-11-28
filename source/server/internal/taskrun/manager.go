@@ -36,20 +36,21 @@ type execution struct {
 	owner      broker.Owner
 }
 type Manager struct {
-	extensions     bool
-	budgetEligible BudgetReviewEligibility
-	budgetNotify   func(context.Context, broker.Owner, string) error
-	admission      *broker.Admission
-	ownership      OwnershipResolver
-	mu             sync.Mutex
-	store          conversation.TaskStore
-	execute        Executor
-	ctx            context.Context
-	cancel         context.CancelFunc
-	active         map[string]*execution
-	cutoverParents map[string]bool
-	cutoverEpoch   map[string]string
-	childParents   map[string]string
+	extensions       bool
+	budgetEligible   BudgetReviewEligibility
+	budgetMultiplier int64
+	budgetNotify     func(context.Context, broker.Owner, string) error
+	admission        *broker.Admission
+	ownership        OwnershipResolver
+	mu               sync.Mutex
+	store            conversation.TaskStore
+	execute          Executor
+	ctx              context.Context
+	cancel           context.CancelFunc
+	active           map[string]*execution
+	cutoverParents   map[string]bool
+	cutoverEpoch     map[string]string
+	childParents     map[string]string
 	// waitWake holds one edge-triggered wake channel per registered Wait on a
 	// still-running task, keyed by the waiter's parent conversation. Only a
 	// completion signaled AFTER registration can wake a waiter, so

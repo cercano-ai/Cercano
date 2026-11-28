@@ -90,6 +90,14 @@ func newPreparedServerWithLifecycle(o PreparedServerOptions, router RouterCloudU
 	if o.Scheduling != nil {
 		s.installPreparedScheduling(a, o.Scheduling)
 	}
+	// Dispatch installation follows construction in production. Fail unsupported
+	// injected workers now; the composition root activates supported policy after
+	// installing the dispatch engine.
+	if o.Config.Delegation.Extensions.Enabled && s.workerRunner != nil {
+		if err := s.ConfigureBudgetReviews(); err != nil {
+			return nil, preparedConstructionFailure(o, s, true, err)
+		}
+	}
 	return s, nil
 }
 
