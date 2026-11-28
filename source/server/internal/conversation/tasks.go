@@ -69,10 +69,28 @@ func (s *sqliteStore) InitTasks(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Additive migration, matching the store's duplicate-column migration pattern.
-	_, err = s.execOwned(ctx, `ALTER TABLE delegated_tasks ADD COLUMN pause_json TEXT NOT NULL DEFAULT ''`)
+	// Keep normal initialization ownership-fenced, including marker races.
+	_, err = s.execOwned(ctx, taskPauseMigrationSQL)
 	if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
 		return err
+	}
+	return nil
+}
+
+const taskPauseMigrationSQL = `ALTER TABLE delegated_tasks ADD COLUMN pause_json TEXT NOT NULL DEFAULT ''`
+
+// migrateTaskPause is the only schema change permitted during a declared-store
+// reopen. It is additive and does not reconcile tasks or touch ownership. The
+// startup callers hold SQLite writer admission; InitTasks also tolerates a
+// duplicate column when another initializer has already added it.
+func migrateTaskPause(ctx context.Context, db *sql.DB) error {
+	exists, err := tableExists(db, "delegated_tasks")
+	if err != nil || !exists {
+		return err
+	}
+	_, err = db.ExecContext(ctx, taskPauseMigrationSQL)
+	if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+		return fmt.Errorf("migrate task pause: %w", err)
 	}
 	return nil
 }

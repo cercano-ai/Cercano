@@ -451,6 +451,9 @@ func Open(path string) (Store, error) {
 }
 
 func initializeConversationSchema(db *sql.DB) error {
+	if err := migrateTaskPause(context.Background(), db); err != nil {
+		return err
+	}
 	if err := migrateAutonomyRunsToAppendOnly(db); err != nil {
 		return fmt.Errorf("migrate autonomy runs: %w", err)
 	}

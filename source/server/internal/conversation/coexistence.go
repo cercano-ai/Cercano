@@ -147,8 +147,10 @@ func PreflightCoexistence(ctx context.Context, path string, expected Coexistence
 }
 
 // OpenCoexistence opens only an explicitly prepared declared store, never running Open
-// migrations or task initialization/reconciliation. It rechecks metadata on the
-// writable connection before setting connection-local options. Mutations require
+// general migrations or task initialization/reconciliation. The compatible task
+// pause column is added under writer admission after metadata revalidation.
+// It rechecks metadata on the writable connection before setting connection-local
+// options. Mutations require
 // explicit capabilities supplied by WithOwnership. This is a storage foundation,
 // not application admission, quiescence, or crash recovery.
 func OpenCoexistence(ctx context.Context, path string, expected CoexistenceDeclaration) (Store, error) {
@@ -176,6 +178,24 @@ func OpenCoexistence(ctx context.Context, path string, expected CoexistenceDecla
 	}
 	// No journal_mode assignment: preparation alone selects persistent settings.
 	if _, err := db.ExecContext(ctx, "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	// A declaration match permits this backwards-compatible additive column,
+	// not the global initializer (which can change representation/ownership).
+	if _, err := db.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	err = validateCoexistenceSnapshot(ctx, db, expected)
+	if err == nil {
+		err = migrateTaskPause(ctx, db)
+	}
+	if err == nil {
+		_, err = db.ExecContext(ctx, "COMMIT")
+	}
+	if err != nil {
+		db.Exec("ROLLBACK")
 		db.Close()
 		return nil, err
 	}
@@ -274,24 +294,33 @@ func validateCoexistence(ctx context.Context, db *sql.DB, expected CoexistenceDe
 		return fmt.Errorf("coexistence preflight: %w", err)
 	}
 	defer tx.Rollback()
+	if err := validateCoexistenceSnapshot(ctx, tx, expected); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func validateCoexistenceSnapshot(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, expected CoexistenceDeclaration) error {
 	var actual CoexistenceDeclaration
 	var count, version int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM coexistence_metadata`).Scan(&count); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM coexistence_metadata`).Scan(&count); err != nil {
 		return fmt.Errorf("coexistence marker required: %w", err)
 	}
 	if count != 1 {
 		return fmt.Errorf("coexistence requires exactly one marker")
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT contract, schema_version FROM coexistence_metadata WHERE singleton=1`).Scan(&actual.Contract, &actual.SchemaVersion); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT contract, schema_version FROM coexistence_metadata WHERE singleton=1`).Scan(&actual.Contract, &actual.SchemaVersion); err != nil {
 		return fmt.Errorf("coexistence marker: %w", err)
 	}
-	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+	if err := q.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
 	if actual != expected || version != expected.SchemaVersion {
 		return fmt.Errorf("coexistence mismatch: store=%+v user_version=%d expected=%+v", actual, version, expected)
 	}
-	return tx.Commit()
+	return nil
 }
 
 // beginWrite preserves context errors at writer admission. SQLite's busy wait
