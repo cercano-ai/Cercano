@@ -43,6 +43,46 @@ Focused offline verification from the repository root (macOS, installed local Go
 
 Tests cover exact expiry (including delayed callbacks), scheduled cleanup without reads, all early release paths and isolation, duplicates without overwrite/deadline refresh, explicit capacity bounds/reclamation, invalid configuration, closed behavior, stale callbacks, concurrent lifecycle races, redacted diagnostics and caller mutation. The system scheduler smoke test polls internal ownership without triggering expiry through public access. A race-test pass verifies this core's tested concurrency, not broker authorization-to-dispatch atomicity, hard-real-time cleanup or platform erasure.
 
+## Cua window-observation request construction only
+
+`backend/cua/` adds a standard-library-only, client-neutral typed
+`WindowObservationRequest` and shape validation, with a **private** translation
+to the fixed `get_window_state` tool name and JSON arguments. This is a macOS
+backend construction slice, not a driver client, public protocol, or completed
+backend. It adds no execution method, transport, helper supervision, response
+parser, native observation, desktop action or authorization claim. No Windows
+work or platform acceptance is included.
+
+The trusted backend supplies positive process/window IDs and a required nonblank
+public session label; a caller label is not authenticated identity or authority.
+Every request must explicitly choose a positive image long-edge cap, positive AX
+node/depth caps, and an AX walk budget of **100–120000 ms** inclusive, even if a
+modality is disabled. There are no default production quotas. The source schema
+has no maximum for dimension/nodes/depth; the request imposes no invented upper
+quotas. The image cap uses `max_image_dimension` to override session/global
+settings; zero/native resolution is deliberately rejected as unbounded. The AX
+budget bounds the tree walk, not transport or the entire observation lifetime.
+At least one of screenshot/tree must be enabled.
+
+Private JSON selects PNG, markdown, explicit screenshot/tree booleans and
+`display_only:false`, `full_output:false`, `verbose:false`. A full snapshot means
+**no `since`**, not expanded `full_output`. No screenshot output-file path, raw
+argument map, tool-name override, query, foreground action or generic tool
+forwarder is exposed. Validation errors are static and contain no input values;
+request labels/encoded arguments must still not be logged as diagnostics.
+
+`backend/cua/testdata/` preserves exact non-sensitive version/describe stdout
+from installed **cua-driver 0.59.1**, with command/environment provenance. This
+is source **input-schema evidence only**, not response-shape proof or evidence
+that a real observation succeeds. Tests use fixtures only and never launch Cua.
+
+Focused offline verification:
+
+```sh
+(cd source/computeruse && GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local /opt/homebrew/bin/go test -race ./backend/cua -count=1)
+(cd source/computeruse && GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local /opt/homebrew/bin/go vet ./backend/cua)
+```
+
 ## Development generation/layout
 
 - `proto/cercano/computeruse/development/broker.proto`: explicitly **unstable** development namespace, not stable `v1`. Three public diagnostic strings (fingerprint format, source-bundle SHA-256, build identity) and an identity-only service. Generated service code compiles; no listener or service implementation runs.
