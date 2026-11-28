@@ -95,3 +95,43 @@ func TestAutonomyContextFreshAcrossCompactionAndFinalization(t *testing.T) {
 		}
 	}
 }
+
+// Compaction may update the authoritative ledger before the next request.
+func TestAutonomyContextRefreshAfterCompaction(t *testing.T) {
+	for _, state := range []string{"running", "completed"} {
+		t.Run(state, func(t *testing.T) {
+			run := conversation.AutonomyRun{ConversationID: "mine", State: "running", BriefJSON: `{"goal":"original-marker"}`}
+			ledger := briefReaderFunc(func(_ context.Context, id string) (conversation.AutonomyRun, error) {
+				if id != run.ConversationID {
+					t.Fatalf("ledger conversation=%s", id)
+				}
+				return run, nil
+			})
+			p := &mockProvider{caps: inference.Capabilities{SupportsTools: true}, scripts: [][]llm.Block{{{Type: llm.BlockText, Text: "done"}}}}
+			compactions := 0
+			_, err := RunToolLoop(t.Context(), ToolLoopInput{Provider: p, Registry: agenttools.NewRegistry(), Permissions: NewStaticPermissionStore(ModeBypass), ConversationID: "mine", Autonomy: ledger, System: "base", UserInput: "work", LoopCompactor: LoopCompactorFunc(func(_ context.Context, h []llm.Message) ([]llm.Message, int, error) {
+				compactions++
+				run.State = state
+				run.BriefJSON = `{"goal":"revised-marker"}`
+				return h, 0, nil
+			})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if compactions != 1 || len(p.reqs) != 1 {
+				t.Fatalf("compactions=%d requests=%d", compactions, len(p.reqs))
+			}
+			system := p.reqs[0].System
+			if strings.Contains(system, "original-marker") {
+				t.Fatalf("pre-compaction brief survived: %s", system)
+			}
+			if state == "completed" {
+				if system != "base" {
+					t.Fatalf("completed context survived: %s", system)
+				}
+			} else if strings.Count(system, "revised-marker") != 1 {
+				t.Fatalf("missing revised brief: %s", system)
+			}
+		})
+	}
+}

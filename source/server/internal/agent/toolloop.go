@@ -701,12 +701,6 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 		// iteration.
 		hist = RewriteImagesToPlaceholders(in.VisionStore, in.ConversationID, hist)
 		catalog = buildCompactToolCatalog(in.Registry, in.Profile, in.TightContextFallback, hydratedTools, in.DebugMode)
-		in.System = baseSystem + autonomyContext(ctx, in.Autonomy, in.ConversationID)
-		effectiveSystem := in.System
-		if in.TightContextFallback {
-			effectiveSystem += compactToolDirectory(in.Registry, in.Profile, hydratedTools, in.DebugMode)
-			log.Printf("[tool-loop] compact fallback catalog: conv=%s provider=%s model=%s iter=%d tools=%d hydrated=%d names=%v", in.ConversationID, in.Provider.Name(), in.Model, iter+1, len(catalog), len(hydratedTools), toolNamesForLog(catalog))
-		}
 		// Compact BEFORE estimating the request budget so a compaction pass can
 		// actually relieve pressure, rather than running after mechanical
 		// trimming has already dropped messages. Sub-agent dispatches keep
@@ -749,6 +743,13 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			}
 			// Include no-op/failing passes and same-size rewrites as well.
 			tr.Compaction(iter+1, beforeForTrace, hist, tokenBudget.Spent-spentBeforeTrace, dispatchhistory.CompactionAccounting{ReportedTokens: tokenBudget.Spent - spentBeforeTrace - (tokenBudget.Estimated - estimatedBeforeTrace), EstimatedTokens: tokenBudget.Estimated - estimatedBeforeTrace})
+		}
+		// Refresh after synchronous compaction, which may update the scoped ledger.
+		in.System = baseSystem + autonomyContext(ctx, in.Autonomy, in.ConversationID)
+		effectiveSystem := in.System
+		if in.TightContextFallback {
+			effectiveSystem += compactToolDirectory(in.Registry, in.Profile, hydratedTools, in.DebugMode)
+			log.Printf("[tool-loop] compact fallback catalog: conv=%s provider=%s model=%s iter=%d tools=%d hydrated=%d names=%v", in.ConversationID, in.Provider.Name(), in.Model, iter+1, len(catalog), len(hydratedTools), toolNamesForLog(catalog))
 		}
 		preserveTail := preservedLoopTail(hist, priorHistoryCount, protectedPrefix)
 		beforeTrim := len(hist)
