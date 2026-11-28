@@ -62,15 +62,43 @@ on an authorized continuation, before another provider request. Early pauses
 stop admission and drain admitted parallel reads; completed results are retained
 without replay. Other tasks and the delegating agent remain independent.
 
-This is not a serialization format or an in-flight journal. There is no taskrun
-dependency, single-use enforcement, store integration, or crash recovery. A future
-host must atomically commit safe pause checkpoints before recovery is allowed;
-ambiguous in-flight tool crashes remain interrupted. Duplicate/concurrent resume
-is unsupported and must be prevented by that host.
+The loop itself is not an in-flight journal and has no taskrun dependency or
+single-use enforcement. The internal codec/store foundation below supplies durable
+safe-point storage, but production callers must wire those seams before enabling
+extensions. Ambiguous in-flight tool crashes remain interrupted.
+
+## Durable safe-pause foundation (internal only)
+
+`agent.EncodeLoopCheckpoint` / `DecodeLoopCheckpoint` use an explicit version-1
+value DTO, gob payload and SHA-256 corruption checksum. Raw argument bytes,
+provider/reasoning extras, transcript, pending drained outcomes, progress state,
+effective context and cumulative counters are retained without history conversion.
+Live providers, permission closures and execution services are not serialized.
+Unknown formats, corrupt payloads and unsupported opaque concrete types fail
+closed. The checksum detects corruption; it is not authentication.
+
+`conversation.SafePauseStore` adds an idempotent additive `pause_json` migration.
+A conditional single-row update commits the checkpoint envelope, cumulative ledger
+(including pending request), partial result and `safe_paused` lifecycle together.
+`taskrun.CommitBudgetPause` and `ClaimBudgetPause` are host-internal seams, not
+public approval APIs. They are deliberately not called by production dispatch.
+Claims atomically consume the exact pending envelope and persist the approved
+ledger plus fresh owner nonce as `running`; only one caller gets continuation
+bytes. Subsequent pauses must match that claimed envelope. Pending safe pauses
+survive reconciliation; claimed/ambiguous in-flight work remains interrupted,
+never replayed. Stop terminalizes either state and prevents further claims or
+commits; empty stop results preserve stored partial evidence. An already claimed
+runner still requires the existing host cancellation/ownership gate before tools.
+No global executor lock, parent wait, permission grant or allowance API is added.
+
+The in-memory loop itself still permits duplicate resumes: callers must use the
+store claim before decoding/launching. Store seams trust host callers to supply a
+checkpoint from a real safe boundary and matching loop accounting. They do not
+authenticate reviewers. Ledger IDs and owner nonces are not approval credentials.
 
 ## Remaining integration and acceptance gaps
 
-- Atomic task/ledger/continuation persistence and restart recovery.
+- Production safe-point/ledger coupling and authenticated resume scheduling.
 - Connect in-memory tool-loop safe points to the ledger and manager/store;
   enforce single-owner continuation and trusted absolute allowance increases.
 - Child request and host exhaustion wiring, with the same task identity and no

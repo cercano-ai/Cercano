@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -65,7 +66,15 @@ func (s *sqliteStore) InitTasks(ctx context.Context) error {
  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
  notification_pending INTEGER NOT NULL DEFAULT 0, wake_claimed INTEGER NOT NULL DEFAULT 0
  ); CREATE INDEX IF NOT EXISTS delegated_tasks_parent ON delegated_tasks(parent_id, created_at);`)
-	return err
+	if err != nil {
+		return err
+	}
+	// Additive migration, matching the store's duplicate-column migration pattern.
+	_, err = s.execOwned(ctx, `ALTER TABLE delegated_tasks ADD COLUMN pause_json TEXT NOT NULL DEFAULT ''`)
+	if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+		return err
+	}
+	return nil
 }
 
 func (s *sqliteStore) InsertTask(ctx context.Context, t TaskRecord) error {
@@ -160,7 +169,7 @@ func (s *sqliteStore) FinishTask(ctx context.Context, t TaskRecord) (bool, error
 	if !json.Valid([]byte(resultJSON)) {
 		return false, fmt.Errorf("invalid task result JSON")
 	}
-	result, err := s.execResolvedTarget(ctx, t.ParentID, "SELECT parent_id FROM delegated_tasks WHERE id=?", t.ID, `UPDATE delegated_tasks SET status=?,child_id=?,result_json=?,error=?,updated_at=?,notification_pending=1,wake_claimed=0 WHERE parent_id=? AND id=? AND status IN ('accepted','running')`, t.Status, t.ChildID, resultJSON, t.Error, time.Now().UnixMilli(), t.ParentID, t.ID)
+	result, err := s.execResolvedTarget(ctx, t.ParentID, "SELECT parent_id FROM delegated_tasks WHERE id=?", t.ID, `UPDATE delegated_tasks SET status=?,child_id=?,result_json=CASE WHEN ?='stopped' AND ?=1 AND pause_json<>'' THEN result_json ELSE ? END,error=?,updated_at=?,notification_pending=1,wake_claimed=0 WHERE parent_id=? AND id=? AND (status IN ('accepted','running') OR (status='safe_paused' AND ?='stopped'))`, t.Status, t.ChildID, t.Status, len(t.ResultJSON) == 0, resultJSON, t.Error, time.Now().UnixMilli(), t.ParentID, t.ID, t.Status)
 	if err != nil {
 		return false, err
 	}

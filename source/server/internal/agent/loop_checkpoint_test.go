@@ -73,7 +73,7 @@ func TestContinuationIterationMultiple(t *testing.T) {
 			if result.Pause == nil || result.Pause.Reason != "iterations" || result.Termination != "budget_pause" || p.calls != limit {
 				t.Fatalf("pause: %+v", result)
 			}
-			in.Resume = result.Pause
+			in.Resume = persistedCheckpoint(t, result.Pause)
 			// Returned history is not the checkpoint storage.
 			result.History[0].Blocks[0].Text = "mutated"
 		} else if result.Pause != nil || result.FinalText != "done" || tool.calls.Load() != 2 {
@@ -113,12 +113,12 @@ func TestContinuationTokenPendingPermission(t *testing.T) {
 				t.Fatalf("crossing: %+v %v", r, err)
 			}
 			// Without an approved absolute ceiling increase no work is admitted.
-			in.Resume = r.Pause
+			in.Resume = persistedCheckpoint(t, r.Pause)
 			unchanged, err := RunToolLoop(t.Context(), in)
 			if err != nil || unchanged.Pause == nil || p.calls != 1 {
 				t.Fatalf("unchanged: %+v %v", unchanged, err)
 			}
-			in.Resume = unchanged.Pause
+			in.Resume = persistedCheckpoint(t, unchanged.Pause)
 			in.TokenBudget = 30
 			r, err = RunToolLoop(t.Context(), in)
 			want := int32(1)
@@ -149,7 +149,7 @@ func TestContinuationEarlyParallelDrain(t *testing.T) {
 	if err != nil || r.Pause == nil || r.Pause.Reason != "requested" || read.calls.Load() != 2 || write.calls.Load() != 0 || p.calls != 1 || len(r.Pause.pending.results) != 2 {
 		t.Fatalf("drain: %+v %v", r, err)
 	}
-	in.Resume = r.Pause
+	in.Resume = persistedCheckpoint(t, r.Pause)
 	requested.Store(false)
 	r, err = RunToolLoop(t.Context(), in)
 	if err != nil || r.FinalText != "done" || read.calls.Load() != 2 || write.calls.Load() != 1 || r.ToolCallCount != 3 || p.calls != 2 {
@@ -182,7 +182,7 @@ func TestContinuationReattachesPermissionGate(t *testing.T) {
 			if err != nil || r.Pause == nil {
 				t.Fatalf("pause: %+v %v", r, err)
 			}
-			in.Resume = r.Pause
+			in.Resume = persistedCheckpoint(t, r.Pause)
 			in.TokenBudget = 30
 			in.Permissions = NewStaticPermissionStore(ModeStrict)
 			gates := 0
@@ -205,7 +205,7 @@ func TestContinuationReattachesPermissionGate(t *testing.T) {
 			if err != nil || gates != 1 || tool.calls.Load() != want || p.calls != 1 || r.Pause == nil || r.Pause.Reason != "iterations" {
 				t.Fatalf("gates=%d calls=%d result=%+v err=%v", gates, tool.calls.Load(), r, err)
 			}
-			in.Resume = r.Pause
+			in.Resume = persistedCheckpoint(t, r.Pause)
 			in.MaxIterations = 2
 			r, err = RunToolLoop(t.Context(), in)
 			if err != nil || r.FinalText != "done" || gates != 1 || tool.calls.Load() != want {
@@ -290,7 +290,7 @@ func TestContinuationServingWindow(t *testing.T) {
 			if err != nil || r.Pause == nil {
 				t.Fatalf("pause: %v %+v", err, r)
 			}
-			in.Resume = r.Pause
+			in.Resume = persistedCheckpoint(t, r.Pause)
 			in.TokenBudget = 30
 			r, err = RunToolLoop(t.Context(), in)
 		}
