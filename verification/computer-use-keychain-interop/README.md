@@ -23,6 +23,9 @@ python3 -B verification/computer-use-keychain-interop/run.py --self-test
 
 # Parent ONLY after review; LIVE access to one disposable synthetic item:
 python3 -B verification/computer-use-keychain-interop/run.py --run-approved
+
+# Parent ONLY after review; separate LIVE .NET-owned disposable lifecycle:
+python3 -B verification/computer-use-keychain-interop/run.py --run-dotnet-approved
 ```
 
 Requires installed macOS SDK/C compiler, Go 1.26+, .NET 10 SDK, Python 3. No
@@ -34,7 +37,7 @@ All intermediate/build caches are in a fresh fixture-local `.build-*` directory,
 removed on normal exit. SDK/runtime tools themselves are installed externally.
 Core dumps and .NET diagnostic/minidump generation are disabled for children.
 
-## Exact lifecycle and safety review points
+## Cross-process lifecycle and safety review points
 
 1. Harness generates independent cryptographically random UUIDv4 service/account
    suffixes, with fixed `cercano.computeruse-interop.service.` and `.account.`
@@ -65,7 +68,7 @@ Core dumps and .NET diagnostic/minidump generation are disabled for children.
 5. Creator always attempts one exact owned delete after success or peer/read
    failure, then missing-after on successful delete (also checks absence after
    delete-not-found, but reports FAIL). Denied delete is residual and never retried.
-   Worker cannot create or delete. There is no standalone cleanup mode.
+   The cross-process worker mode cannot create or delete. There is no standalone cleanup mode.
    Cross-process ACL denial is an expected possible **BLOCKED/FAIL** result:
    **do not approve prompts, edit ACLs, sign/install binaries as a workaround,
    retry with UI, or reinterpret denial as absence.** Stop/report unexpected UI.
@@ -90,8 +93,9 @@ Memory tests do not validate actual P/Invoke ABI, ACL behavior or native queries
 
 ## Limits and interpretation
 
-- Only Go-create -> .NET-read/update -> Go-read/delete is covered, not the reverse
-  creator direction. Using `dotnet Interop.dll` tests this framework-hosted process,
+- Cross-process mode covers only Go-create -> .NET-read/update -> Go-read/delete,
+  not the reverse creator direction. The separate .NET-only mode below is not an
+  interoperability test. Using `dotnet Interop.dll` tests this framework-hosted process,
   not a published apphost, packaged .NET app, stable signing or upgrade continuity.
 - No existing item data is requested during presence checks. No enumeration or
   broad selector exists. Direct manual invocation of consumers is unsupported;
@@ -149,3 +153,78 @@ was performed. Cross-process interoperability **did not pass**. This does not sh
 that independent per-client credentials are unusable or that production needs
 cross-client private-key sharing. Choosing another identity/launch configuration or
 performing another live trial requires separately scoped review and approval.
+
+
+## Separate .NET-only disposable lifecycle (implementation; not live-run)
+
+`--run-dotnet-approved` is mutually exclusive with all other harness modes. It
+builds the fixture offline as before, but executes **only one .NET consumer**, not
+Go, and does not reuse the prior live selectors or evidence above. The harness
+generates and flushes a fresh independent random UUIDv4 service/account pair.
+The default remains compile-only; `--self-test` uses only fake/memory backends,
+never Security store or interaction-control calls.
+
+The new mode saves interaction state, disables and verifies it, then performs a
+presence-only exact precheck (NULL result pointer, no data/attribute/ref return).
+Only -25300 means absent. Only successful `SecItemAdd` grants ownership. Collision,
+precheck denial, duplicate, failed or throwing Add never permit read, update or
+cleanup. After successful Add, the same process reads/compares initial synthetic
+bytes, updates data only, and reads/compares updated bytes. Its finally funnel
+attempts exactly one owned delete even after read/update failure or exception,
+then checks absence on delete success (or delete-not-found, which still fails).
+Every query retains exact generic-password service/account, synchronizable=false
+and authentication-UI Fail. No enumeration, existing data reads, ACL, signing,
+installation, accessibility, search-list or production-policy changes are made.
+Interaction restoration and readback verification are attempted after every saved
+state, including failed disable/verification; failed restoration cannot PASS.
+
+The .NET subprocess has a 10-second overall deadline, followed on timeout or
+interruption by the existing TERM/5 s/KILL/5 s bound. Forced termination may bypass
+managed finally blocks: absence and interaction restoration are **not guaranteed**.
+The harness reprints exact selectors on any failure/interruption; retain those and
+native delete/missing-after/restore evidence for parent review. No automatic retry,
+cleanup process or permission workaround exists. A failed/throwing Add can be
+indeterminate but never grants cleanup ownership. Add's success-to-bookkeeping
+window, malicious replacement, native blocking, host crashes and memory-copy
+zeroization limitations remain as above. Values are never logged or written to
+files; only public selectors/statuses/boolean comparisons are emitted.
+
+Passing would establish one framework-hosted .NET process's own disposable CRUD
+lifecycle, **not** cross-process sharing, published apphost/signing continuity,
+production readiness, or a remedy for the recorded cross-process read failure.
+
+Validation for this extension (2026-11-28): offline `--self-test` exited 0; Go build
+and existing fake tests passed; .NET restore/build passed with 0 warnings/errors;
+46 .NET fake cases passed across initially enabled/disabled interaction states.
+Cases include precheck collision/denial, duplicate/denied/throwing Add, read/update
+failure/exception, wrong update, denied/throwing/missing delete, non-absent/denied
+postcheck and interaction save/disable/verify/restore failures. Tests assert no
+unowned cleanup/data access, one owned cleanup, gating, no retries and restoration.
+Installed SDK emitted bookkeeping records for already-installed workloads; no
+installer or download command was invoked. **No live/native store or interaction
+calls were run for this extension. Parent review precedes the single live run.**
+
+## Approved .NET-owned live result (2026-11-28)
+
+Parent ran `python3 -B verification/computer-use-keychain-interop/run.py --run-dotnet-approved`
+exactly once after independent safety review. Exit 0; build and trial took 7.186 seconds.
+The .NET build had zero warnings/errors. The SDK emitted bookkeeping installation-record
+messages for already-installed workload packs, as in the earlier trial.
+
+Save/disable/verify interaction all returned 0. Presence-before returned -25300.
+Create, first read, update, second read and delete all returned 0; both exact-data
+comparisons were True. Presence-after returned -25300. Restore/verify interaction
+both returned 0. Final result: `dotnet-lifecycle=PASS`.
+
+Disposable selectors (no credential values):
+
+- Service: `cercano.computeruse-interop.service.44a123d5-d3d1-4124-a325-165d36fefee4`
+- Account: `cercano.computeruse-interop.account.9914d751-9c87-43f1-a3b0-162da4b7572f`
+
+No retry, ACL change, signing change or permission workaround was performed.
+Cleanup was confirmed by delete and missing-after. This proves only this single
+framework-hosted .NET process's disposable native lifecycle on this machine. It
+does not reverse the earlier cross-process failure, prove restart/upgrade identity
+continuity, signed-package access, locked-store behavior, production authentication,
+or Windows support. Independent per-client storage is feasible in this narrow trial;
+production identity and lifecycle gates remain unresolved.
