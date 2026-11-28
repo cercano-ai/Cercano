@@ -15,6 +15,7 @@ type extensionWait struct {
 	ledger   BudgetLedger
 	expected json.RawMessage
 	ready    chan extensionDecision
+	offered  bool
 }
 type extensionDecision struct {
 	continuation dispatch.BudgetContinuation
@@ -84,7 +85,7 @@ func (r *BudgetReviewer) Decide(ctx context.Context, id, request string, approve
 	if e == nil {
 		return errors.New("resume unavailable: live services and original scoped grants were not rehydrated; recovered safe pause retained")
 	}
-	if e.parent != r.parent {
+	if e.parent != r.parent || id == r.parent {
 		return errors.New("only the immediate parent may decide")
 	}
 	if e.stop || (m.admission != nil && e.owner != identity) {
@@ -189,7 +190,14 @@ func (m *Manager) pauseHandler(t conversation.TaskRecord, e *execution) dispatch
 		}
 		w := &extensionWait{ledger: *ledger, expected: expected, ready: make(chan extensionDecision, 1)}
 		e.extension = w
+		notify := m.budgetNotify
 		m.mu.Unlock()
+		// Scheduling only: no model request or parent wait under the manager lock.
+		if notify != nil {
+			if err := notify(ctx, e.owner, t.ParentID); err != nil {
+				return dispatch.BudgetContinuation{}, fmt.Errorf("budget notification: %w", err)
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return dispatch.BudgetContinuation{}, ctx.Err()

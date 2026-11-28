@@ -50,7 +50,14 @@ type ToolSvc interface {
 // inference.Provider and NO assembled history — the runner resolves the provider and
 // assembles history itself (so it works across a process boundary; see the
 // plan's load-bearing decision).
+// BudgetReview is an in-process, host-only capability. It is never serialized to workers.
+type BudgetReview struct {
+	Tool         agenttools.Tool
+	Instructions string
+}
+
 type Request struct {
+	BudgetReview *BudgetReview `json:"-"`
 	// ReportWriteFailure reports in-process setup mutations that bypass PersistFunc.
 	// Worker requests have no local store; the host reports their setup failures.
 	ReportWriteFailure func(error) `json:"-"`

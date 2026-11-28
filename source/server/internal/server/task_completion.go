@@ -3,14 +3,17 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"sync/atomic"
 	"time"
 
+	"cercano/source/server/internal/agenttools"
 	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/conversation"
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
 	runnersvc "cercano/source/server/internal/runner"
+	"cercano/source/server/internal/taskrun"
 	"cercano/source/server/pkg/proto"
 	"google.golang.org/grpc"
 )
@@ -26,6 +29,7 @@ type completionTurnLease struct {
 	ctx     context.Context
 	gen     uint64
 	release func()
+	review  *runnersvc.BudgetReview
 }
 
 // The host is the initiating subscriber for a disconnected completion turn.
@@ -127,7 +131,8 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 			break
 		}
 	}
-	if !fresh {
+	m := s.budgetReviewManager()
+	if !fresh && (m == nil || !m.PendingBudgetReviews(parent)) {
 		return
 	}
 	// Do not manufacture native chats for unbound external callers or child loops.
@@ -174,11 +179,22 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	// completions arriving during this turn; normal main turns retry on release.
 	defer release()
 	input, notices := claimCompletionBatch(ctx, store, parent, pending, false)
-	if len(notices) == 0 {
+	var review *runnersvc.BudgetReview
+	if m != nil {
+		reviewer, bindErr := m.BindBudgetReviewer(parent)
+		if bindErr == nil {
+			tool, evidence := reviewer.ClaimBudgetReview()
+			if tool != nil {
+				review = &runnersvc.BudgetReview{Tool: &currentBudgetDecision{Tool: tool, current: func() bool { return ctx.Err() == nil && s.turnIsCurrent(parent, gen) }}, Instructions: taskrun.BudgetReviewInstructions}
+				input += "\n" + evidence
+			}
+		}
+	}
+	if len(notices) == 0 && review == nil {
 		return
 	}
 	stream := &completionTurnStream{ctx: ctx, server: s, parent: parent, generation: gen, baselineTurnID: s.latestCompletionTurn(parent).ID}
-	err = s.streamConversationTurn(&proto.ProcessRequestRequest{ConversationId: parent, Input: input, WorkDir: info.ProjectDir, DebugMode: info.DevWorkDir != ""}, stream, &completionTurnLease{ctx, gen, release})
+	err = s.streamConversationTurn(&proto.ProcessRequestRequest{ConversationId: parent, Input: input, WorkDir: info.ProjectDir, DebugMode: info.DevWorkDir != ""}, stream, &completionTurnLease{ctx: ctx, gen: gen, release: release, review: review})
 	if !stream.succeeded && ctx.Value(ownedCompletionKey{}) == nil {
 		s.turnBroker.Publish(parent, gen, runnersvc.Event{Kind: runnersvc.EventDone, Result: runnersvc.Result{Notice: "Automatic follow-up did not finish; task results remain available."}})
 	}
@@ -205,7 +221,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil && w.failed.Load() {
 		return
 	}
-	if len(notices) == 64 {
+	if len(notices) == 64 || (m != nil && m.PendingBudgetReviews(parent)) {
 		if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
 			if err := s.notifyOwnedTaskChange(ctx, w.owner, parent); err != nil {
 				w.fail(broker.CauseScheduling)
@@ -414,4 +430,44 @@ func (s *Server) drainOwnedTaskWakes(owner broker.Owner) {
 		// but this scheduling attempt is finished. Never poll an occupied broker.
 		_ = w.ticket.Complete()
 	}
+}
+
+// EnableBudgetReviews is a trusted startup-only opt-in. It is deliberately not
+// exposed through model arguments, RPC configuration, or personal settings.
+func (s *Server) EnableBudgetReviews() error {
+	if s.workerRunner != nil {
+		return fmt.Errorf("budget reviews require the in-process runner")
+	}
+	if !s.ensureTaskManager() {
+		return fmt.Errorf("task manager unavailable")
+	}
+	m := s.budgetReviewManager()
+	return m.EnableBudgetReviews(func(ctx context.Context, owner broker.Owner, parent string) error {
+		if s.coexistence != nil {
+			return s.notifyOwnedTaskChange(ctx, owner, parent)
+		}
+		s.notifyTaskChange(parent)
+		return nil
+	})
+}
+func (s *Server) budgetReviewManager() *taskrun.Manager {
+	s.taskRunMu.Lock()
+	defer s.taskRunMu.Unlock()
+	return s.taskManager
+}
+
+// A later parent turn revokes even an already-built decision capability.
+type currentBudgetDecision struct {
+	agenttools.Tool
+	current func() bool
+}
+
+func (t *currentBudgetDecision) Execute(ctx context.Context, args json.RawMessage) (*agenttools.Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if !t.current() {
+		return nil, fmt.Errorf("budget review turn no longer current")
+	}
+	return t.Tool.Execute(ctx, args)
 }

@@ -37,6 +37,7 @@ type execution struct {
 }
 type Manager struct {
 	extensions     bool
+	budgetNotify   func(context.Context, broker.Owner, string) error
 	admission      *broker.Admission
 	ownership      OwnershipResolver
 	mu             sync.Mutex

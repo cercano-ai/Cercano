@@ -3,8 +3,10 @@
 **Opt-in host integration implemented; disabled by default.** Trusted host code
 may call `taskrun.Manager.EnableBudgetExtensions()` before accepting work and
 bind an authenticated immediate-parent identity with `BindBudgetReviewer`.
-There is no model capability, automatic review scheduler, saved-policy switch,
-or CLI support. Ordinary dispatch behavior remains unchanged unless enabled.
+Trusted host startup may additionally call `Server.EnableBudgetReviews()` for
+asynchronous idle-parent review with a scoped `budget_decide` capability. No saved
+policy switch or CLI support is enabled. Ordinary dispatch remains unchanged by
+default; production enablement still requires configuration and independent review.
 
 ## Intended approved policy
 
@@ -113,8 +115,7 @@ Temporary-store tests cover reopen without execution replay, wrong-parent stop,
 concurrent duplicate stops, pending/already-claimed/concurrently-claimed pauses,
 partial-result preservation, wait visibility, completion notification count, and
 current managed-host ownership requirements. These recovered-stop tests are lifecycle integration tests, separate from the
-fake-provider dispatch integration below. No model request tool or automatic
-review scheduler is enabled.
+fake-provider dispatch integration below. Automatic review remains opt-in.
 
 ## Production dispatch integration
 
@@ -142,6 +143,23 @@ decline, wrong-parent/self rejection, concurrent duplicate decisions, stop race,
 profile revocation, cumulative iteration/token allowances, lifetime ceiling and
 same-child/no-replay checks. Existing termination tests cover disabled behavior.
 
+## Asynchronous delegating-agent review (trusted opt-in)
+
+A persisted child pause queues a notification outside the manager lock. The
+existing completion wake coalescer and parent turn broker serialize review:
+busy parents keep requests pending, and the foreground release hook retries
+once the launching turn ends. No synchronous parent wait is introduced.
+`task_wait` cancellation and launching-parent cancellation do not cancel children.
+
+The host binds the real parent, claims at most 16 requests after acquiring its
+turn lease, and supplies bounded JSON evidence separately from host review
+instructions. The in-process capability is not serialized to workers or installed
+in a shared registry. It accepts only scoped task/request IDs, approve/decline,
+and a reason, never identity or numeric allowance overrides. Existing ownership,
+stop, single-claim and ceiling gates still govern decisions. A superseded turn
+revokes the capability. Only this decision tool is preauthorized; ordinary tools
+retain permission gates and the original child grants are unchanged.
+
 ## Explicit remaining gaps
 
 - Pending durable pauses survive reopening, but a new manager cannot reconstruct
@@ -151,12 +169,16 @@ same-child/no-replay checks. Existing termination tests cover disabled behavior.
   The reopen test verifies this refusal without consuming the pending request;
   it does not claim process-restart continuation. Claimed ambiguous crashes stay
   interrupted and must never be automatically replayed.
-- Automatic idle-parent scheduling, early-request model capability, CLI/status
-  presentation and saved host-policy configuration remain deferred. This API is
-  a host-internal seam for a future authenticated capability/scheduler, not a
-  model-visible approval tool. No live provider or personal configuration changes.
+- Early-request model capability, CLI/status presentation and saved host-policy
+  configuration remain deferred. Review currently requires an in-process native
+  parent conversation: worker runners and nested subagent parent loops are not
+  supported by the existing idle conversation scheduler. No live provider or
+  personal configuration changes.
+- Each batch is offered once, even if its model turn fails or omits a decision.
+  The child stays paused with retained evidence; automatic wake retries do not
+  replay an ambiguous review. Recovery/re-offering is not implemented.
 
-## Verification of this slice
+## Historical foundation verification
 
 From `source/server` (all passed):
 
@@ -166,3 +188,18 @@ go test -race ./internal/hostsvc/tools -run TestBudgetExtensionDispatchIntegrati
 go test -race ./internal/taskrun -count=1
 go build -o /tmp/cercano-budget-slice ./cmd/cercano/
 ```
+
+## Async wiring verification
+
+From `source/server` (passed with deterministic providers and temporary stores):
+
+```sh
+go test ./internal/taskrun ./internal/runner ./internal/server ./internal/hostsvc/tools -run 'Budget|TaskCompletion|CompletionWake' -count=1
+go test -race ./internal/taskrun ./internal/runner ./internal/server ./internal/hostsvc/tools -run 'Budget|TaskCompletion|CompletionWake' -count=1
+go build -o /tmp/cercano-budget-review ./cmd/cercano/
+```
+
+The parent lifecycle test uses the real runner and wake scheduler and substitutes
+only the child's dispatch safe boundary. The separate dispatch integration test
+covers real ordinary/managed dispatch. These are complementary checks, not a
+claim that nested parent scheduling or restart continuation works.

@@ -522,6 +522,16 @@ func (c *Core) RunTurn(
 	// 4. Build watchdog gate/turn-end and the per-turn gated registry.
 	// Watchdog is default-OFF (d.Watchdog == nil ⇒ unchanged behavior).
 	gateRegistry := c.d.Tools.Registry()
+	if req.BudgetReview != nil {
+		reg := agenttools.NewRegistry()
+		for _, t := range gateRegistry.All() {
+			_ = reg.Register(t)
+		}
+		if err := reg.Register(req.BudgetReview.Tool); err != nil {
+			return Result{}, err
+		}
+		gateRegistry = reg
+	}
 	var wdGate agent.WatchdogGate
 	var wdTurnEnd agent.WatchdogTurnEnd
 	var wd *watchdog.Watchdog
@@ -539,7 +549,7 @@ func (c *Core) RunTurn(
 			return agent.WatchdogDecision{Action: d.Action, Protocol: d.Protocol, Challenge: d.Challenge, Revise: d.Revise}
 		}
 		reg := agenttools.NewRegistry()
-		for _, t := range c.d.Tools.Registry().All() {
+		for _, t := range gateRegistry.All() {
 			_ = reg.Register(t)
 		}
 		_ = reg.Register(wd.JustifyTool(convID))
@@ -562,6 +572,15 @@ func (c *Core) RunTurn(
 	var profile agent.Profile
 	if c.d.Profiles != nil {
 		profile = c.d.Profiles(req.ConversationID)
+	}
+
+	if req.BudgetReview != nil {
+		caps := make(map[string]bool, len(profile.ExtraCaps)+1)
+		for k, v := range profile.ExtraCaps {
+			caps[k] = v
+		}
+		caps[req.BudgetReview.Tool.Name()] = true
+		profile.ExtraCaps = caps
 	}
 
 	// 6. Internal adapter: agent.LoopEvent → runner.Event, forwarded to sink.
@@ -855,7 +874,8 @@ func (c *Core) runLoop(
 		Images:               req.Images,
 		Model:                model,
 		Tier:                 tier,
-		System:               BuildSystemPrompt(c.d, req.WorkDir, profile) + managedsettings.SkillPrompt(ctx),
+		System:               BuildSystemPrompt(c.d, req.WorkDir, profile) + managedsettings.SkillPrompt(ctx) + budgetReviewInstructions(req),
+		PreauthorizedTools:   budgetReviewPreauthorization(req),
 		WorkDir:              req.WorkDir,
 		ConversationID:       req.ConversationID,
 		VisionStore:          c.d.VisionStore,
@@ -1282,4 +1302,17 @@ func truncateRunes(s string, max int) string {
 		return s
 	}
 	return string(r[:max]) + "…"
+}
+
+func budgetReviewInstructions(req Request) string {
+	if req.BudgetReview == nil {
+		return ""
+	}
+	return "\n\n" + req.BudgetReview.Instructions
+}
+func budgetReviewPreauthorization(req Request) []string {
+	if req.BudgetReview == nil {
+		return nil
+	}
+	return []string{req.BudgetReview.Tool.Name()}
 }

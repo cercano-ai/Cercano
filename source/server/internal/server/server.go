@@ -4186,6 +4186,9 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			// fail the turn with the policy's denial, never a silent fallback.
 			ModelOverride: req.GetModelOverride(),
 		}
+		if reserved != nil {
+			runReq.BudgetReview = reserved.review
+		}
 		images = nil // attachments apply to the user's turn only
 
 		if req.GetSupportsAuthRecovery() {

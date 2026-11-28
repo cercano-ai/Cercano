@@ -1,0 +1,207 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"cercano/source/server/internal/runner"
+	"cercano/source/server/pkg/proto"
+	"time"
+
+	"cercano/source/server/internal/conversation"
+	"cercano/source/server/internal/dispatch"
+	"cercano/source/server/internal/inference"
+	"cercano/source/server/internal/llm"
+	"cercano/source/server/internal/taskrun"
+)
+
+// Real parent runner/tool loop with a deterministic provider; the child executor
+// substitutes only the already-tested dispatch safe boundary, not the scheduler.
+func TestBudgetReviewIdleLifecycle(t *testing.T) {
+	for _, action := range []string{"approve", "decline", "stop"} {
+		t.Run(action, func(t *testing.T) {
+			s, store := newServerWithStore(t)
+			if err := store.EnsureConversation(t.Context(), "owner", t.TempDir(), "fixture"); err != nil {
+				t.Fatal(err)
+			}
+			resumed := make(chan dispatch.BudgetContinuation, 1)
+			m, err := taskrun.New(store.(conversation.TaskStore), func(ctx context.Context, spec dispatch.Spec) (dispatch.Result, error) {
+				c, err := spec.BudgetPause(ctx, dispatch.BudgetPause{Checkpoint: []byte("retained-continuation"), Iterations: 1, OriginalIterations: 1, Partial: dispatch.Result{Text: "useful elimination"}})
+				if err == nil {
+					resumed <- c
+				}
+				return dispatch.Result{Text: "useful elimination", Termination: "completed"}, err
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.taskManager = m
+			s.taskWakeCtx, s.taskWakeCancel = context.WithCancel(context.Background())
+			t.Cleanup(s.closeTaskManager)
+			if err := s.EnableBudgetReviews(); err != nil {
+				t.Fatal(err)
+			}
+			parent, cancelParent := context.WithCancel(t.Context())
+			busy, gen, release := s.beginTurn(parent, "owner")
+			defer release()
+			accepted, err := m.Launch(parent, dispatch.Spec{ConversationID: "owner", Task: "investigate", Mode: dispatch.Agentic})
+			if err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			for !m.PendingBudgetReviews("owner") {
+				if time.Now().After(deadline) {
+					t.Fatal("pause notification missing")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			s.tryTaskCompletionWake(t.Context(), "owner")
+			if !s.turnIsCurrent("owner", gen) || busy.Err() != nil || !m.PendingBudgetReviews("owner") {
+				t.Fatal("busy parent replaced or request consumed")
+			}
+			wrong, _ := m.BindBudgetReviewer("other")
+			self, _ := m.BindBudgetReviewer(accepted.ID)
+			for _, r := range []*taskrun.BudgetReviewer{wrong, self} {
+				if err := r.Decide(t.Context(), accepted.ID, "budget_1", true); err == nil {
+					t.Fatal("unauthorized decision")
+				}
+			}
+			// Canceling the launching parent and a task_wait caller never stops the child.
+			cancelParent()
+			waitCtx, cancelWait := context.WithCancel(t.Context())
+			cancelWait()
+			_, _ = m.Wait(waitCtx, "owner", accepted.ID)
+			if !m.PendingBudgetReviews("owner") {
+				t.Fatal("parent/wait cancellation consumed pause")
+			}
+			approve := action == "approve"
+			args, _ := json.Marshal(map[string]any{"task_id": accepted.ID, "request_id": "budget_1", "approve": approve, "reason": "Useful eliminations justify one more allowance"})
+			p := &scriptedProvider{caps: inference.Capabilities{SupportsTools: true}, scripts: [][]llm.Block{
+				{{Type: llm.BlockToolUse, ToolUseID: "review", ToolName: "budget_decide", ToolInput: args}},
+				{{Type: llm.BlockText, Text: "reviewed"}},
+				{{Type: llm.BlockText, Text: "completion retained"}},
+			}}
+			s.SetCloudLLMProvider(p)
+			if action == "stop" {
+				if _, err := m.Stop(t.Context(), "owner", accepted.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			release()
+			// Same serialized wake used by the launching-turn release hook.
+			s.tryTaskCompletionWake(t.Context(), "owner")
+			s.tryTaskCompletionWake(t.Context(), "owner")
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			result, err := m.Wait(ctx, "owner", accepted.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = result
+			if approve {
+				select {
+				case c := <-resumed:
+					if c.Iterations != 2 {
+						t.Fatalf("allowance=%+v", c)
+					}
+				default:
+					t.Fatal("same child did not resume")
+				}
+			} else {
+				select {
+				case <-resumed:
+					t.Fatal("declined/stopped child resumed")
+				default:
+				}
+			}
+			r, _ := m.BindBudgetReviewer("owner")
+			if err := r.Decide(t.Context(), accepted.ID, "budget_1", true); err == nil {
+				t.Fatal("duplicate/stop decision accepted")
+			}
+			if m.PendingBudgetReviews("owner") {
+				t.Fatal("review pending after decision")
+			}
+			retained, err := store.(conversation.TaskStore).GetTask(t.Context(), "owner", accepted.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(retained.ResultJSON), "useful elimination") {
+				t.Fatal("partial evidence lost")
+			}
+		})
+	}
+}
+
+// Exercise the actual foreground release hook, rather than manually releasing
+// the broker lease: a request arriving during its launching turn stays pending.
+func TestBudgetReviewAfterLaunchingTurnEnds(t *testing.T) {
+	s, _ := newServerWithStore(t)
+	store := s.persistSvc.Store()
+	if err := store.EnsureConversation(t.Context(), "owner", t.TempDir(), "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	ts := store.(conversation.TaskStore)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	paused := make(chan struct{})
+	m, err := taskrun.New(ts, func(ctx context.Context, spec dispatch.Spec) (dispatch.Result, error) {
+		close(paused)
+		_, err := spec.BudgetPause(ctx, dispatch.BudgetPause{Checkpoint: json.RawMessage(`{"fixture":true}`), Iterations: 1, OriginalIterations: 1, Partial: dispatch.Result{Text: "useful elimination"}})
+		return dispatch.Result{Text: "resumed"}, err
+	}, s.notifyTaskChange)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.taskManager = m
+	s.taskWakeCtx, s.taskWakeCancel = context.WithCancel(t.Context())
+	defer s.closeTaskManager()
+	if err := s.EnableBudgetReviews(); err != nil {
+		t.Fatal(err)
+	}
+	reviewDone := make(chan struct{}, 1)
+	var childID string
+	s.inProcessRunner = completionProbeRunner{run: func(ctx context.Context, req runner.Request, _ runner.PermissionRequester) (runner.Result, error) {
+		if req.Input == "launch" {
+			child, err := m.Launch(ctx, dispatch.Spec{ConversationID: "owner", Task: "bounded"})
+			if err != nil {
+				return runner.Result{}, err
+			}
+			childID = child.ID
+			<-paused
+			deadline := time.After(2 * time.Second)
+			for !m.PendingBudgetReviews("owner") {
+				select {
+				case <-deadline:
+					t.Error("request not pending")
+					return runner.Result{}, nil
+				default:
+					time.Sleep(time.Millisecond)
+				}
+			}
+			s.tryTaskCompletionWake(ctx, "owner")
+			if !m.PendingBudgetReviews("owner") {
+				t.Error("busy parent consumed request")
+			}
+		} else if req.BudgetReview != nil {
+			args, _ := json.Marshal(map[string]any{"task_id": childID, "request_id": "budget_1", "approve": true, "reason": "useful elimination"})
+			if _, err := req.BudgetReview.Tool.Execute(ctx, args); err != nil {
+				return runner.Result{}, err
+			}
+			reviewDone <- struct{}{}
+		}
+		return runner.Result{Model: "fixture"}, nil
+	}}
+	if err := s.streamProcessRequestWithToolLoop(&proto.ProcessRequestRequest{ConversationId: "owner", Input: "launch"}, &fakeStream{ctx: ctx}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-reviewDone:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if _, err := m.Wait(ctx, "owner", childID); err != nil {
+		t.Fatal(err)
+	}
+}
