@@ -1,0 +1,36 @@
+[
+  {
+    "Name": "empty-source",
+    "Sources": [
+      {
+        "Name": "a.proto",
+        "Text": ""
+      }
+    ],
+    "Digest": "7971955a8d6c26a0b38c757833490ddafaa75ec15d48d3ddc1e2f69e57f74dfb"
+  },
+  {
+    "Name": "unicode-multifile",
+    "Sources": [
+      {
+        "Name": "z.proto",
+        "Text": "// café\n"
+      },
+      {
+        "Name": "nested/a.proto",
+        "Text": "syntax = \"proto3\";\n"
+      }
+    ],
+    "Digest": "c3ff1ce07aa1b59e9f4b428f92946a4822bb8a29e45177566056c2032ca05ff7"
+  },
+  {
+    "Name": "transport-probe",
+    "Sources": [
+      {
+        "Name": "echo.proto",
+        "Text": "syntax = \"proto3\";\npackage transportfixture;\noption go_package = \"transportfixture/gen;pb\";\noption csharp_namespace = \"TransportFixture\";\nservice Probe {\n rpc Echo(Packet) returns (Packet);\n rpc Events(Packet) returns (stream Packet);\n rpc Wait(Packet) returns (Packet);\n rpc Stats(Packet) returns (Observations);\n}\nmessage Packet {\n bytes payload = 1;\n string nonce = 2;\n string capture_id = 3;\n uint32 width = 4;\n uint32 height = 5;\n double scale = 6;\n string coordinate_frame = 7;\n uint32 sequence = 8;\n}\n\n// Context reasons are reported verbatim, not inferred from client status.\nmessage ContextEnds {\n uint32 canceled = 1;\n uint32 deadline_exceeded = 2;\n uint32 other = 3;\n uint32 canceled_before_deadline = 4;\n}\nmessage Observations {\n ContextEnds stream = 1;\n ContextEnds unary = 2;\n}\n"
+      }
+    ],
+    "Digest": "c870da9374d22a178bd55dfdfb3213a29046b5621083ce9c3674ce3d241f332e"
+  }
+]

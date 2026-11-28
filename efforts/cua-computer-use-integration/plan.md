@@ -15,8 +15,8 @@ Objective: establish the independent component's implementation boundaries witho
 - [x] Separate broker-local client/session identities and operation records from future authenticated executor/conversation bindings
 - [x] Identify integration-specific prerequisites without requiring unrelated workspace routing tasks to finish
 - [x] Inspect shared-package dependency manifests and install/update/uninstall machinery; reuse existing conventions
-- [~] Establish independent module placement, proto generation, Go/C# bindings and minimal .NET consumer layout
-- [ ] Specify local authenticated transport, desktop-session discovery, credential storage and endpoint protection on macOS and Windows
+- [x] Establish independent module placement, proto generation, Go/C# bindings and minimal .NET consumer layout
+- [~] Specify local authenticated transport, desktop-session discovery, credential storage and endpoint protection on macOS and Windows
 - [ ] Specify bounded retention, acknowledgement, crash recovery, client-loss handling, control-lease expiry and idle shutdown
 - [ ] Present unresolved material choices for approval and record concrete implementation/test paths
 - [ ] Record targeted baseline commands and distinguish pre-existing failures from new work

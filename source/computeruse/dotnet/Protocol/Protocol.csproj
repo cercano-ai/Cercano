@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" Version="[3.33.1]" />
+    <PackageReference Include="Grpc.Core.Api" Version="[2.76.0]" />
+    <PackageReference Include="Grpc.Tools" Version="[2.76.0]" PrivateAssets="All" />
+    <EmbeddedResource Include="../../proto/cercano/computeruse/development/broker.proto" LogicalName="cercano/computeruse/development/broker.proto" />
+  </ItemGroup>
+</Project>
