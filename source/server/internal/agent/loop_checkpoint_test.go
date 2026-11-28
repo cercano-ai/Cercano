@@ -3,7 +3,9 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -226,4 +228,132 @@ func TestContinuationExactTranscript(t *testing.T) {
 			t.Fatalf("transcript changed: %+v", got)
 		}
 	}
+}
+
+// errorUsageStream models a failed read carrying the last normalized snapshot.
+type errorUsageStream struct{}
+
+func (*errorUsageStream) Next() (llm.StreamEvent, bool, error) {
+	return llm.StreamEvent{Usage: llm.TokenUsage{Input: llm.ReportedTokens(7), Output: llm.ReportedTokens(3)}}, false, errContinuationStream
+}
+func (*errorUsageStream) Close() error { return nil }
+
+var errContinuationStream = errors.New("interrupted stream")
+
+type errorUsageProvider struct{ *continuationProvider }
+
+func (p *errorUsageProvider) StreamChat(ctx context.Context, req llm.ChatRequest) (llm.StreamReader, error) {
+	if p.calls == 1 {
+		p.calls++
+		return &errorUsageStream{}, nil
+	}
+	return p.continuationProvider.StreamChat(ctx, req)
+}
+func TestContinuationInterruptedUsage(t *testing.T) {
+	reg := agenttools.NewRegistry()
+	reg.Register(&continuationTool{name: "read", tier: agenttools.PermR})
+	p := &errorUsageProvider{continuationProv([]llm.Block{continuationCall("1", "read")})}
+	r, err := RunToolLoop(t.Context(), ToolLoopInput{Provider: p, Registry: reg, UserInput: "once", Resumable: true, MaxIterations: 4, TokenBudget: 20})
+	if !errors.Is(err, errContinuationStream) || r.Termination != "execution_failure" || r.Pause != nil || r.CumulativeTokens.Spent != 20 || r.CumulativeInputTokens != 14 || r.CumulativeOutputTokens != 6 {
+		t.Fatalf("spent=%d input=%d output=%d termination=%s pause=%t err=%v", r.CumulativeTokens.Spent, r.CumulativeInputTokens, r.CumulativeOutputTokens, r.Termination, r.Pause != nil, err)
+	}
+}
+
+type servingWindowProvider struct{ *continuationProvider }
+
+func (p *servingWindowProvider) StreamChat(ctx context.Context, req llm.ChatRequest) (llm.StreamReader, error) {
+	rdr, err := p.continuationProvider.StreamChat(ctx, req)
+	if err == nil {
+		rdr.(*scriptedStream).events[0].Route = &llm.ServingRoute{ContextWindow: 32000, ContextWindowKnown: true}
+	}
+	return rdr, err
+}
+
+type largeContinuationTool struct{ continuationTool }
+
+func (t *largeContinuationTool) Execute(context.Context, json.RawMessage) (*agenttools.Result, error) {
+	t.calls.Add(1)
+	return agenttools.NewTextResult(strings.Repeat("x", 100000)), nil
+}
+func TestContinuationServingWindow(t *testing.T) {
+	run := func(paused bool) string {
+		tool := &largeContinuationTool{continuationTool: continuationTool{name: "read", tier: agenttools.PermR}}
+		reg := agenttools.NewRegistry()
+		reg.Register(tool)
+		p := &servingWindowProvider{continuationProv([]llm.Block{continuationCall("1", "read")}, []llm.Block{{Type: llm.BlockText, Text: "done"}})}
+		in := ToolLoopInput{Provider: p, Registry: reg, UserInput: "once", Resumable: true, MaxIterations: 4, TokenBudget: 30, ContextWindow: 200000, ContextWindowKnown: true}
+		if paused {
+			in.TokenBudget = 10
+		}
+		r, err := RunToolLoop(t.Context(), in)
+		if paused {
+			if err != nil || r.Pause == nil {
+				t.Fatalf("pause: %v %+v", err, r)
+			}
+			in.Resume = r.Pause
+			in.TokenBudget = 30
+			r, err = RunToolLoop(t.Context(), in)
+		}
+		if err != nil || r.FinalText != "done" || tool.calls.Load() != 1 || p.calls != 2 {
+			t.Fatalf("completion: %v %+v", err, r)
+		}
+		for _, m := range r.History {
+			for _, b := range m.Blocks {
+				if b.Type == llm.BlockToolResult {
+					return b.Content
+				}
+			}
+		}
+		t.Fatal("missing tool result")
+		return ""
+	}
+	uninterrupted, resumed := run(false), run(true)
+	if uninterrupted != resumed {
+		t.Fatalf("serving-window cap differs: uninterrupted=%d resumed=%d bytes", len(uninterrupted), len(resumed))
+	}
+}
+
+func TestContinuationCancellationWinsPause(t *testing.T) {
+	t.Run("before_entry", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		p := continuationProv()
+		r, err := RunToolLoop(ctx, ToolLoopInput{Provider: p, Registry: agenttools.NewRegistry(), Resumable: true, PauseRequested: func() bool { return true }})
+		if !errors.Is(err, context.Canceled) || r.Pause != nil || r.Termination != "cancellation" || p.calls != 0 {
+			t.Fatalf("termination=%s pause=%t requests=%d err=%v", r.Termination, r.Pause != nil, p.calls, err)
+		}
+	})
+	t.Run("parallel_drain", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var requested atomic.Bool
+		started := make(chan struct{}, 2)
+		release := make(chan struct{})
+		read := &continuationTool{name: "read", tier: agenttools.PermR, run: func() { started <- struct{}{}; <-release }}
+		write := &continuationTool{name: "write", tier: agenttools.PermW}
+		reg := agenttools.NewRegistry()
+		reg.Register(read)
+		reg.Register(write)
+		p := continuationProv([]llm.Block{continuationCall("1", "read"), continuationCall("2", "read"), continuationCall("3", "write")})
+		go func() { <-started; <-started; requested.Store(true); cancel(); close(release) }()
+		var persisted int
+		r, err := RunToolLoop(ctx, ToolLoopInput{Provider: p, Registry: reg, Resumable: true, MaxIterations: 4, PauseRequested: requested.Load, OnTurnComplete: func(m llm.Message) {
+			for _, b := range m.Blocks {
+				if b.Type == llm.BlockToolResult {
+					persisted++
+				}
+			}
+		}})
+		results := 0
+		for _, m := range r.History {
+			for _, b := range m.Blocks {
+				if b.Type == llm.BlockToolResult {
+					results++
+				}
+			}
+		}
+		if !errors.Is(err, context.Canceled) || r.Pause != nil || r.Termination != "cancellation" || read.calls.Load() != 2 || write.calls.Load() != 0 || p.calls != 1 || r.CumulativeTokens.Spent != 10 || results != 2 || persisted != 2 {
+			t.Fatalf("termination=%s pause=%t reads=%d writes=%d requests=%d spent=%d results=%d persisted=%d err=%v", r.Termination, r.Pause != nil, read.calls.Load(), write.calls.Load(), p.calls, r.CumulativeTokens.Spent, results, persisted, err)
+		}
+	})
 }

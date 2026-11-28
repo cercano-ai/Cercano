@@ -30,6 +30,8 @@ type LoopCheckpoint struct {
 	seenToolUse, hydratedTools                     map[string]bool
 	profile                                        Profile
 	route                                          *llm.ServingRoute
+	contextWindow                                  int
+	contextWindowKnown                             bool
 }
 
 type loopPending struct {

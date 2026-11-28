@@ -472,10 +472,11 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 		returned.Termination = "completed"
 		var le *llm.Error
 		switch {
+		case errors.Is(returnErr, context.Canceled), errors.Is(returnErr, context.DeadlineExceeded):
+			returned.Pause = nil
+			returned.Termination = "cancellation"
 		case returned.Pause != nil:
 			returned.Termination = "budget_pause"
-		case errors.Is(returnErr, context.Canceled), errors.Is(returnErr, context.DeadlineExceeded):
-			returned.Termination = "cancellation"
 		case errors.As(returnErr, &le) && le.Class == llm.ErrTokenBudgetExhausted:
 			returned.Termination = "cumulative_token_exhaustion"
 		case returnErr != nil:
@@ -687,18 +688,33 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 		cumulativeIn, cumulativeOut = cp.cumulativeIn, cp.cumulativeOut
 		calledTools, toolCallCount, seenToolUse = cp.calledTools, cp.toolCallCount, cp.seenToolUse
 		hydratedTools, in.Profile, actualRoute = cp.hydratedTools, cp.profile, cp.route
+		// Pending tool outcomes must use the same serving capacity as the
+		// original response, not the caller's configured pre-fallback route.
+		in.ContextWindow, in.ContextWindowKnown = cp.contextWindow, cp.contextWindowKnown
 		for _, name := range calledTools {
 			calledSeen[name] = true
 		}
 	}
 	pauseRequested := func() bool { return in.Resumable && in.PauseRequested != nil && in.PauseRequested() }
 	pause := func(reason string, iterations int, batch *loopPending) (ToolLoopResult, error) {
+		// Cancellation is terminal, even when a safe pause was also requested.
+		// Keep drained outcomes in the transcript, but never offer a checkpoint
+		// that would let a canceled task resume its remaining calls.
+		if err := ctx.Err(); err != nil {
+			if batch != nil && len(batch.results) > 0 {
+				appendTurn(llm.Message{Role: llm.RoleUser, Blocks: batch.results})
+			}
+			return ToolLoopResult{History: hist, Iterations: iterations,
+				InputTokens: lastIn, OutputTokens: lastOut, CalledTools: append([]string(nil), calledTools...),
+				ToolCallCount: toolCallCount, LastRequestBudget: lastBudget}, err
+		}
 		cp := (&LoopCheckpoint{Reason: reason, history: hist, protectedPrefix: protectedPrefix,
 			priorHistoryCount: priorHistoryCount, iterations: iterations, pending: batch,
 			cumulativeIn: cumulativeIn, cumulativeOut: cumulativeOut, tokens: tokenBudget, progress: *progress, errors: consecutiveErrors,
 			truncationErrors: consecutiveTruncationErrors, lastIn: lastIn, lastOut: lastOut,
 			lastBudget: lastBudget, calledTools: calledTools, toolCallCount: toolCallCount,
-			seenToolUse: seenToolUse, hydratedTools: hydratedTools, profile: in.Profile, route: actualRoute}).clone()
+			seenToolUse: seenToolUse, hydratedTools: hydratedTools, profile: in.Profile, route: actualRoute,
+			contextWindow: in.ContextWindow, contextWindowKnown: in.ContextWindowKnown}).clone()
 		partialText := ""
 		if batch != nil {
 			partialText = batch.finalText
@@ -957,6 +973,10 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			// usage, actual serving route, and the exact returned blocks (partial
 			// responses and stream errors are recorded too, with safe error codes).
 			tr.ModelResponse(iter+1, in.Provider.Name(), resp.Model, resp, err)
+			// Collection retains known usage even on an interrupted read. Charge
+			// this physical response once, without making it resumable.
+			addUsage(resp)
+			tokenBudget.AddUsage(resp.Usage, resp.InputTokens, resp.OutputTokens)
 			if err != nil {
 				providerInput := lastIn
 				if resp.InputTokens > 0 {
@@ -969,8 +989,6 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 				return ToolLoopResult{Iterations: iter + 1, History: hist, InputTokens: providerInput, OutputTokens: providerOutput, LastRequestBudget: budget, CalledTools: calledTools, ToolCallCount: toolCallCount}, err
 			}
 			lastIn, lastOut = resp.InputTokens, resp.OutputTokens
-			addUsage(resp)
-			tokenBudget.AddUsage(resp.Usage, resp.InputTokens, resp.OutputTokens)
 			noteAssembledTurn(in.ConversationID, resp.Blocks, seenToolUse)
 
 			for _, b := range resp.Blocks {
@@ -1247,7 +1265,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			results = append(results, blocks...)
 		}
 
-		if pauseRequested() {
+		if ctx.Err() != nil || pauseRequested() {
 			return pause("requested", iter+1, &loopPending{response: resp, calls: toolCalls, finalText: finalText, flatten: flattenToolResults, results: results, truncRejections: truncRejections, watchdogIntervened: priorWatchdogIntervened})
 		}
 		watchdogIntervened := priorWatchdogIntervened
