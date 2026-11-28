@@ -108,3 +108,21 @@ func (s *Service) AdmitAttempt(ctx context.Context, name, revision string) error
 	}
 	return c.AdmitAttempt(ctx, name, revision)
 }
+
+func (s *Service) DeleteAtRevision(ctx context.Context, name, revision string) error {
+	if err := s.CheckMutation(); err != nil {
+		return err
+	}
+	p := s.profile(name)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	c, ok := p.store.(secrets.RevisionDeleter)
+	if !ok || !secrets.IsCoordinated(p.store) {
+		return ErrCoordination
+	}
+	if err := c.DeleteAtRevision(ctx, name, revision); err != nil {
+		return err
+	}
+	p.invalidate()
+	return nil
+}

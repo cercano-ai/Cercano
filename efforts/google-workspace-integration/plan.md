@@ -22,13 +22,13 @@ Objective: confirm the existing foundation and make the implementation seams and
 Objective: integrate the Google manager with existing revision-fenced secrets and agent lifecycle. Files: source/server/internal/googleworkspace/auth.go, login.go, auth_test.go, relevant secrets coordination adapters/tests, and agent lifecycle files identified in Phase 1. Tests: mock-backed grant/refresh/reconnect/disconnect concurrency and policy tests, plus targeted race tests. Preserve existing secrets consumers.
 
 - [~] Define the connection lifecycle against existing coordination interfaces and request-admission rules; reuse established identity and configuration conventions.
-- [ ] Support coordinated credential loading, publication, and refresh without falling back to independent CRUD managers.
-- [ ] Fence refresh results against reconnect/disconnect and concurrent credential revisions; withhold credentials when persistence or admission fails.
+- [x] Support coordinated credential loading, publication, and refresh without falling back to independent CRUD managers.
+- [x] Fence refresh results against reconnect/disconnect and concurrent credential revisions; withhold credentials when persistence or admission fails.
 - [ ] Bind the authorized Google identity to the connection and reject account mismatches.
 - [ ] Wire manager creation, cancellation, and shutdown into the agent with explicit client metadata and scope configuration.
 - [ ] Keep missing registration and unapproved scope configuration as actionable setup-required states rather than enabling login with defaults.
-- [ ] Preserve local disconnect idempotence and separate local credential removal from remote revocation outcome.
-- [ ] Add regression tests for stale publication, simultaneous refresh, reconnect/disconnect races, mutation restrictions, storage failures, and rotation followed by failed persistence.
+- [x] Preserve local disconnect idempotence and separate local credential removal from remote revocation outcome.
+- [~] Add regression tests for stale publication, simultaneous refresh, reconnect/disconnect races, mutation restrictions, storage failures, and rotation followed by failed persistence.
 - [ ] Run targeted Google Workspace and secrets tests and race tests offline; independently review the credential boundary and checkpoint explicit files.
 
 ## Phase 3 — Authenticated HTTP MCP lifecycle

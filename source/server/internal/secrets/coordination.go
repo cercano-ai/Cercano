@@ -74,3 +74,13 @@ func (s readOnlyStore) AdmitAttempt(ctx context.Context, name, revision string) 
 	}
 	return c.AdmitAttempt(ctx, name, revision)
 }
+
+// RevisionDeleter commits local logout only if the observed revision is current.
+// Implementations retain a non-secret tombstone to fence earlier publications.
+type RevisionDeleter interface {
+	DeleteAtRevision(context.Context, string, string) error
+}
+
+func (s readOnlyStore) DeleteAtRevision(context.Context, string, string) error {
+	return s.CheckMutation()
+}

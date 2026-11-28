@@ -30,7 +30,7 @@ var ErrProviderIntegration = errors.New("coordinated token source integration no
 // identity. All participants must use the same exclusion root and exclude legacy
 // readers/writers. Replace errors are reported, never acknowledged as success;
 // no quarantine, recovery, backend CAS or native durability guarantee is implied.
-// No native adapter or adoption path is supplied.
+// Native Google bootstrap is supplied separately; no adoption path is supplied.
 type RecordBackend interface {
 	Read(string) (string, error)
 	Replace(string, string) error
@@ -86,8 +86,9 @@ func decodeRecord(raw string) (credentialRecord, error) {
 // for this backend authority, never a per-generation config override. Lock files
 // are non-secret exclusion only, not a journal. Production preflight is pending.
 type CoordinatedStore struct {
-	backend RecordBackend
-	root    string
+	backend          RecordBackend
+	root             string
+	privateAuthority *filelock.PrivateAuthority
 }
 
 func NewCoordinatedStore(backend RecordBackend, root string) (*CoordinatedStore, error) {
@@ -101,7 +102,15 @@ func (s *CoordinatedStore) lock(ctx context.Context, name string) (func(), error
 		return nil, err
 	}
 	sum := sha256.Sum256([]byte("cercano\x00" + name))
-	release, ok, err := filelock.TryLock(filepath.Join(s.root, hex.EncodeToString(sum[:])+".commit.lock"))
+	name = hex.EncodeToString(sum[:]) + ".commit.lock"
+	var release func()
+	var ok bool
+	var err error
+	if s.privateAuthority != nil {
+		release, ok, err = s.privateAuthority.TryLock(name)
+	} else {
+		release, ok, err = filelock.TryLock(filepath.Join(s.root, name))
+	}
 	if err != nil {
 		return nil, ErrCoordination
 	}
@@ -174,6 +183,9 @@ func (s *CoordinatedStore) replace(ctx context.Context, name, expected, state, p
 	}
 	if expected != "" && r.Revision != expected {
 		return ErrStale
+	}
+	if err = ctx.Err(); err != nil {
+		return err
 	}
 	_, err = s.write(name, state, payload)
 	return err
@@ -263,4 +275,11 @@ func (s *CoordinatedStore) RefreshSnapshot(ctx context.Context, name, expected s
 		return zero, err
 	}
 	return secrets.CredentialSnapshot{Payload: committed.Payload, Revision: committed.Revision}, nil
+}
+
+func (s *CoordinatedStore) DeleteAtRevision(ctx context.Context, name, expected string) error {
+	if expected == "" {
+		return ErrStale
+	}
+	return s.replace(ctx, name, expected, "logged-out", "")
 }

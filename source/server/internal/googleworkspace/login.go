@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"cercano/source/server/internal/secrets"
 )
 
 func randomToken() string {
@@ -64,6 +66,17 @@ func (m *Manager) Login(ctx context.Context, openBrowser func(string) error) err
 	if openBrowser == nil {
 		return errors.New("Google Workspace browser opener required")
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var revision string
+	if secrets.IsCoordinated(m.store) {
+		var err error
+		revision, err = m.store.(secrets.Coordinated).CredentialRevision(ctx, m.key)
+		if err != nil {
+			return err
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -100,7 +113,7 @@ func (m *Manager) Login(ctx context.Context, openBrowser func(string) error) err
 	if c.Refresh == "" {
 		err = ErrLoginRequired
 	} else {
-		err = m.save(c)
+		err = m.saveAt(ctx, c, revision)
 	}
 	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -1,6 +1,6 @@
 // Package googleworkspace owns Google OAuth credentials for Cercano. It does not
-// configure or authenticate an MCP server. Callers must retain one Manager per
-// connection to serialize login, refresh and disconnect.
+// configure or authenticate an MCP server. Coordinated stores fence operations
+// across managers and processes; legacy CRUD stores require one Manager.
 package googleworkspace
 
 import (
@@ -64,10 +64,16 @@ func NewManager(store secrets.Store, connection string, config Config) (*Manager
 	if store == nil || strings.TrimSpace(connection) == "" || strings.TrimSpace(config.ClientID) == "" || len(config.Scopes) == 0 {
 		return nil, errors.New("Google Workspace requires store, connection, registered client ID and supported scopes")
 	}
-	// This bounded library uses legacy CRUD stores only. Do not silently bypass
-	// revision fencing when a host later wires its coordinated credential store.
 	if secrets.IsCoordinated(store) {
-		return nil, errors.New("Google Workspace coordinated credential publication is not yet supported")
+		if _, ok := store.(secrets.RequestCredentials); !ok {
+			return nil, ErrCredential
+		}
+		if _, ok := store.(secrets.SnapshotRefresher); !ok {
+			return nil, ErrCredential
+		}
+		if _, ok := store.(secrets.RevisionDeleter); !ok {
+			return nil, ErrCredential
+		}
 	}
 	seen := map[string]bool{}
 	for _, s := range config.Scopes {
@@ -115,6 +121,9 @@ func (m *Manager) load() (credential, error) {
 	if err != nil {
 		return credential{}, ErrCredential
 	}
+	return m.decode(raw)
+}
+func (m *Manager) decode(raw string) (credential, error) {
 	var c credential
 	if json.Unmarshal([]byte(raw), &c) != nil || c.ClientID != m.config.ClientID || c.Access == "" || c.Refresh == "" || c.ExpiresAt.IsZero() {
 		return credential{}, ErrCredential
@@ -167,6 +176,12 @@ func (m *Manager) Token(ctx context.Context) (string, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if secrets.IsCoordinated(m.store) {
+		return m.coordinatedToken(ctx)
+	}
 	c, err := m.load()
 	if err != nil {
 		return "", err
@@ -183,6 +198,9 @@ func (m *Manager) Token(ctx context.Context) (string, error) {
 	}
 	if next.Refresh == "" {
 		next.Refresh = c.Refresh
+	}
+	if err = ctx.Err(); err != nil {
+		return "", err
 	}
 	if err = m.save(next); err != nil {
 		return "", err
@@ -269,6 +287,12 @@ func (m *Manager) Disconnect(ctx context.Context) error {
 	if err := m.mutation(); err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if secrets.IsCoordinated(m.store) {
+		return m.coordinatedDisconnect(ctx)
+	}
 	raw, readErr := m.store.Get(m.key)
 	if errors.Is(readErr, fs.ErrNotExist) {
 		return nil
@@ -302,6 +326,103 @@ func (m *Manager) revoke(ctx context.Context, token string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		return ErrRevocation
+	}
+	return nil
+}
+
+// saveAt publishes only against the revision captured before browser consent.
+func (m *Manager) saveAt(ctx context.Context, c credential, revision string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := m.mutation(); err != nil {
+		return err
+	}
+	if !secrets.IsCoordinated(m.store) {
+		return m.save(c)
+	}
+	b, _ := json.Marshal(c)
+	return m.store.(secrets.Coordinated).SetAtRevision(ctx, m.key, revision, string(b))
+}
+func (m *Manager) coordinatedToken(ctx context.Context) (string, error) {
+	requests := m.store.(secrets.RequestCredentials)
+	snapshot, err := requests.CredentialSnapshot(ctx, m.key)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", ErrLoginRequired
+	}
+	if err != nil {
+		return "", err
+	}
+	c, err := m.decode(snapshot.Payload)
+	if err != nil {
+		return "", err
+	}
+	if !m.now().Before(c.ExpiresAt.Add(-30 * time.Second)) {
+		if err = m.mutation(); err != nil {
+			return "", err
+		}
+		snapshot, err = m.store.(secrets.SnapshotRefresher).RefreshSnapshot(ctx, m.key, snapshot.Revision, func(refreshCtx context.Context, raw string) (string, error) {
+			current, err := m.decode(raw)
+			if err != nil {
+				return "", err
+			}
+			next, err := m.grant(refreshCtx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {current.Refresh}}, current.Scopes)
+			if err != nil {
+				return "", err
+			}
+			if next.Refresh == "" {
+				next.Refresh = current.Refresh
+			}
+			if err = m.mutation(); err != nil {
+				return "", err
+			}
+			b, _ := json.Marshal(next)
+			return string(b), nil
+		})
+		if err != nil {
+			return "", err
+		}
+		c, err = m.decode(snapshot.Payload)
+		if err != nil {
+			return "", err
+		}
+	}
+	if err = requests.AdmitAttempt(ctx, m.key, snapshot.Revision); err != nil {
+		return "", err
+	}
+	return c.Access, nil
+}
+
+// Local deletion linearizes before remote revocation. A stale observer must not
+// delete or revoke a newly connected account. A returned token from an earlier
+// admitted attempt may still be usable remotely after local logout.
+func (m *Manager) coordinatedDisconnect(ctx context.Context) error {
+	snapshot, err := m.store.(secrets.RequestCredentials).CredentialSnapshot(ctx, m.key)
+	if errors.Is(err, fs.ErrNotExist) {
+		// Google tombstones carry the observed revision even without a payload.
+		// Advance it conditionally: consent begun before logout cannot publish,
+		// and a concurrent reconnect must not be deleted or revoked.
+		if snapshot.Revision != "" {
+			return m.store.(secrets.RevisionDeleter).DeleteAtRevision(ctx, m.key, snapshot.Revision)
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err = m.store.(secrets.RevisionDeleter).DeleteAtRevision(ctx, m.key, snapshot.Revision); err != nil {
+		return err
+	}
+	var c credential
+	if json.Unmarshal([]byte(snapshot.Payload), &c) != nil {
+		return ErrRevocation
+	}
+	token := c.Refresh
+	if token == "" {
+		token = c.Access
+	}
+	if token == "" || m.revoke(ctx, token) != nil {
 		return ErrRevocation
 	}
 	return nil
