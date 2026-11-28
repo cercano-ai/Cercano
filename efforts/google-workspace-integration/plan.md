@@ -10,18 +10,18 @@ Objective: confirm the existing foundation and make the implementation seams and
 - [x] Carry the approved planning-document commit into the existing feature worktree without losing its foundation commits or modifying unrelated work; do not merge or land onto main.
 - [x] Reverify foundation tests and the absent-keychain disconnect regression using available dependencies and offline settings.
 - [x] Trace actual agent startup/shutdown, coordinated secrets, client/server account-management interfaces, and MCP lifecycle; record exact implementation paths before editing.
-- [ ] Identify and pin the community Workspace server revision and record license and dependency/runtime requirements.
+- [x] Identify and pin the community Workspace server revision and record license and dependency/runtime requirements.
 - [ ] Audit external-token handling through authentication, tool dispatch, caches, credential stores, session binding, scope/expiry validation, refresh paths, and shutdown.
   - [ ] Establish whether tokens or OAuth state are persisted and whether independent login/refresh can occur.
-  - [ ] Record reproducible evidence and any required upstream patches in the limitations ledger.
+  - [x] Record reproducible evidence and any required upstream patches in the limitations ledger.
   - [ ] Stop for approval if meeting the contract requires a new architectural choice; do not substitute refresh-token delivery or plaintext storage.
-- [ ] Draft the supported-feature, tool, and scope inventory for human review, including Google sensitive/restricted classifications and rationale; keep unapproved scope configuration disabled.
+- [~] Draft the supported-feature, tool, and scope inventory for human review, including Google sensitive/restricted classifications and rationale; keep unapproved scope configuration disabled.
 
 ## Phase 2 — Coordinated credentials and agent lifecycle
 
 Objective: integrate the Google manager with existing revision-fenced secrets and agent lifecycle. Files: source/server/internal/googleworkspace/auth.go, login.go, auth_test.go, relevant secrets coordination adapters/tests, and agent lifecycle files identified in Phase 1. Tests: mock-backed grant/refresh/reconnect/disconnect concurrency and policy tests, plus targeted race tests. Preserve existing secrets consumers.
 
-- [ ] Define the connection lifecycle against existing coordination interfaces and request-admission rules; reuse established identity and configuration conventions.
+- [~] Define the connection lifecycle against existing coordination interfaces and request-admission rules; reuse established identity and configuration conventions.
 - [ ] Support coordinated credential loading, publication, and refresh without falling back to independent CRUD managers.
 - [ ] Fence refresh results against reconnect/disconnect and concurrent credential revisions; withhold credentials when persistence or admission fails.
 - [ ] Bind the authorized Google identity to the connection and reject account mismatches.

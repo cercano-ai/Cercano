@@ -56,7 +56,7 @@ sign-in; it does not silently delete local credentials or infer account identity
 | HTTP MCP integration | Cercano integration maintainer | This package has no MCP dependency or caller. `Token` returns access only; no transport sends it. | No Workspace tools usable yet. Implement authenticated HTTP MCP lifecycle, request-time token delivery and expiry handling without token env/config persistence. | Pending separate unit. |
 | Supported-scope configuration | Cercano feature owner | `Config.Scopes` is mandatory, explicit and testable; partial/empty grants and expanded required scopes fail closed. The complete Workspace feature/scope inventory is not settled here. | Define a reviewed supported-feature matrix and pass its full scope union upfront. Cannot enable production login until configured. No administrator privileges are implicitly selected. | Pending configuration; ownership/upfront-consent decisions remain settled. |
 | External-token scope validation, expiry, persistence | Cercano + upstream MCP maintainer | This library validates Google-issued response scopes and expiry for its own grant only. It has no import API. Upstream external-token acceptance, scope checks, expiry behavior, and caches have NOT been verified in this unit. | Audit pinned upstream source and test partial/expired tokens and absence of disk persistence before integration. Do not assume an access token proves scope coverage or disables upstream caching. | Blocking MCP integration, not implemented. |
-| Upstream no-refresh-token boundary | Cercano + upstream MCP maintainer | Manager never exports refresh tokens; no upstream code runs in this unit. Tool-only external-token mode is a requirement, not verified upstream behavior. | Pin/audit or adapt upstream so OAuth initiation, refresh and credential persistence are disabled; test that only access tokens cross the boundary and disappear on disconnect. Engineering cost still unknown. | Blocking MCP integration. |
+| Upstream no-refresh-token boundary | Cercano + upstream MCP maintainer | Manager never exports refresh tokens; no upstream code runs in this unit. Tool-only external-token mode is a requirement, not verified upstream behavior. The [Phase 1 record](google-workspace-phase1-audit.md) specifies the required strict-mode patch contract, not an implemented upstream diff. | Pin/audit or adapt upstream so OAuth initiation, refresh, ambient-credential fallback and credential persistence are disabled throughout dispatch/caches; test request-time identity/scope/expiry binding and disconnect/shutdown cleanup. A maintained patch may require rebases and repeated security regression review; exact cost remains unknown. | Blocking MCP integration; retained task inaccessible, pin/license/runtime and upstream path-level evidence missing. |
 | Google registration / verification | Cercano app owner | Client ID is required; no registered credentials supplied, no verification claim made. Scope sensitivity/verification depends on the final supported scope inventory. | Register Desktop app, configure consent branding/test users, assess sensitive/restricted scope verification and any required security assessment. Testing-mode refresh-token lifetime and organization policy may limit use. | Pending external setup and Google approval as applicable. |
 | Remote-host callback topology | Cercano host/UI maintainer | Listener is on the server process's `127.0.0.1`; opener is injected. No manual/OOB or remote relay fallback. | Supported topology is browser and Manager on the same desktop only. Remote/container hosts need a separately reviewed local broker/forwarding topology; do not expose callback on all interfaces. | Explicitly unsupported in this unit. |
 | Shared credential coordination | Cercano host maintainer | Mutex serializes one Manager only. Coordinated stores are explicitly rejected rather than bypassing revision fencing. Disabled/read-only guards are honored before browser/refresh/revoke mutations. | Future host wiring must use existing coordinated publication/request-admission patterns, not multiple CRUD managers or cross-process last-write-wins. Until then use this only as an isolated library with a legacy CRUD store. | Pending host integration; not a new coordination architecture. |
@@ -80,10 +80,19 @@ shared by all participants in the credential authority. Raw legacy records are
 rejected rather than adopted. These are security and persistence semantics, not
 mere transport plumbing. Production Google wiring must not simply remove the
 manager's coordinated-store rejection or wrap the legacy store without defining
-bootstrap and exclusion authority. Approval of the narrowly scoped production
-coordination approach is required before that implementation; existing provider
-credentials must not be migrated implicitly. The pinned upstream audit remains
-in progress and is not an established compatibility result.
+bootstrap and exclusion authority. The user has now approved the Google-only
+production coordination prerequisite. This approval permits that narrowly scoped
+implementation; it does not establish implementation or test completion, authorize
+implicit migration of existing provider credentials, or approve broader credential
+architecture changes. The parent recovered the completed upstream source audit:
+revision `6df4ad5a9fd1209f1e946c12cdffa64226b5f694`, declared MIT license,
+Python >=3.11 and FastMCP >=4.1.2. Unmodified external-token mode does not meet
+the actual-grant/expiry and strict ownership contract. See the
+[Phase 1 audit record](google-workspace-phase1-audit.md) for pinned source evidence,
+required patches, the explicitly UNAPPROVED candidate feature/tool/scope inventory,
+and runtime prerequisites. No upstream runtime contract tests have run; source
+review is not compatibility acceptance. The supported integration must stay
+disabled until the strict contract is implemented and tested.
 
 ## Recorded verification
 
