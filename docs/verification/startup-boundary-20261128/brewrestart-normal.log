@@ -1,0 +1,12 @@
+=== RUN   TestNativeCoordinatorRestartsWithoutClients
+--- PASS: TestNativeCoordinatorRestartsWithoutClients (0.85s)
+=== RUN   TestNativeCoordinatorRestartsWithoutClients
+--- PASS: TestNativeCoordinatorRestartsWithoutClients (0.87s)
+=== RUN   TestNativeCoordinatorRestartsWithoutClients
+--- PASS: TestNativeCoordinatorRestartsWithoutClients (0.88s)
+=== RUN   TestNativeCoordinatorRestartsWithoutClients
+--- PASS: TestNativeCoordinatorRestartsWithoutClients (0.88s)
+=== RUN   TestNativeCoordinatorRestartsWithoutClients
+--- PASS: TestNativeCoordinatorRestartsWithoutClients (0.90s)
+PASS
+ok  	cercano/source/server/internal/brewrestart	4.605s

@@ -1,0 +1,32 @@
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild/cancel
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild/exit
+--- PASS: TestSpawnWorkerStartupFailureReapsExactChild (2.27s)
+    --- PASS: TestSpawnWorkerStartupFailureReapsExactChild/cancel (0.27s)
+    --- PASS: TestSpawnWorkerStartupFailureReapsExactChild/exit (2.00s)
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild/cancel
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild/exit
+--- PASS: TestSpawnWorkerStartupFailureReapsExactChild (2.21s)
+    --- PASS: TestSpawnWorkerStartupFailureReapsExactChild/cancel (0.21s)
+    --- PASS: TestSpawnWorkerStartupFailureReapsExactChild/exit (2.01s)
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild/cancel
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild/exit
+--- PASS: TestSpawnWorkerStartupFailureReapsExactChild (2.20s)
+    --- PASS: TestSpawnWorkerStartupFailureReapsExactChild/cancel (0.20s)
+    --- PASS: TestSpawnWorkerStartupFailureReapsExactChild/exit (2.00s)
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild/cancel
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild/exit
+--- PASS: TestSpawnWorkerStartupFailureReapsExactChild (2.21s)
+    --- PASS: TestSpawnWorkerStartupFailureReapsExactChild/cancel (0.20s)
+    --- PASS: TestSpawnWorkerStartupFailureReapsExactChild/exit (2.01s)
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild/cancel
+=== RUN   TestSpawnWorkerStartupFailureReapsExactChild/exit
+--- PASS: TestSpawnWorkerStartupFailureReapsExactChild (2.21s)
+    --- PASS: TestSpawnWorkerStartupFailureReapsExactChild/cancel (0.21s)
+    --- PASS: TestSpawnWorkerStartupFailureReapsExactChild/exit (2.01s)
+PASS
+ok  	cercano/source/server/internal/worker	11.461s
