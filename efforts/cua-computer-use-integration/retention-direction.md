@@ -1,10 +1,10 @@
-# Operation retention and lifecycle — review candidate
+# Operation retention and lifecycle — approved privacy limits and design candidate
 
-2026-11-27. Proposed design only; no production retention, recovery or management policy is implemented or approved by this document. The approved persistent desktop grant and pinned mutual TLS direction are unchanged. This addresses the next Phase 1 task; it is not a replacement spec or plan.
+2026-11-27. The user approved the privacy limits below after clarification of sensitive content and broker-only deletion scope. No production retention implementation is claimed. Engineering bounds and lifecycle mechanisms remain candidates; recovery/reset, cross-client management and rollback policy are not approved by this decision. The approved persistent desktop grant and pinned mutual TLS direction are unchanged. This addresses the next Phase 1 task; it is not a replacement spec or plan.
 
-## Privacy boundary requiring approval
+## Approved privacy boundary
 
-Recommended: sensitive payloads (screenshots, accessibility content, typed input) are memory-only, retained for at most 60 seconds and released earlier on acknowledgement, revocation or explicit detach. No request/result bodies in journals or diagnostics. This is not secure-erasure or swap/crash-dump exclusion proof. Previously transferred client/history/provider copies are outside broker deletion control.
+Approved: sensitive payloads (screenshots, accessibility content, typed input) are memory-only, retained for at most 60 seconds and released earlier on acknowledgement, revocation or explicit detach. No request/result bodies in journals or diagnostics. This is not secure-erasure or swap/crash-dump exclusion proof. Previously transferred client/history/provider copies are outside broker deletion control.
 
 Retain nonpayload operation details for up to 24 hours, then compact. These contain opaque attribution, sequence, generation, timestamps and outcome classification, not window titles, input text, screenshot bytes, raw backend errors or low-entropy content hashes. Revocation authority and duplicate-prevention fences do not expire with result detail. Admission refuses when safety-state capacity is exhausted rather than evicting safety authority.
 
@@ -37,7 +37,7 @@ First-launcher exit does not terminate another client's authorized work. A retai
 
 ## Remaining policy boundaries
 
-1. Approve memory-only sensitive payload retention and bounded nonpayload history, versus durable encrypted payload recovery.
+1. Resolved: the user approved memory-only sensitive payloads for at most 60 seconds (earlier release on acknowledgement, revocation or explicit detach), and nonpayload operation details for up to 24 hours. This does not approve durable encrypted payload recovery or expiration of duplicate-prevention/revocation authority.
 2. Decide cross-client management authority and explicit recovery/reset behavior before exposing those operations. Until then they remain unavailable; changed keys and inconsistent stores fail closed.
 3. Establish restored-state/rollback handling before durable authority production wiring. Atomic rename does not prove anti-rollback. Do not silently reset generations, erase tombstones or preserve grants through an unapproved repair.
 
@@ -45,4 +45,4 @@ First-launcher exit does not terminate another client's authorized work. A retai
 
 Fault injection at every admission/journal/helper boundary; lost acceptance/result/ACK; eviction then duplicate submission; restart with old IDs; registry saturation; storage failures before dispatch; revoke/dispatch races; fake-clock expiry; two-client isolation; first-client exit; blocked helper quiescence; and payload-free journals/diagnostics. Existing onboarding fixtures and the pure authorization evaluator do not verify this lifecycle.
 
-Source basis: effort spec shared-lifecycle/security sections, onboarding sections 6–8, and delegated read-only inspection of `verification/computer-use-onboarding/coordinator.go` and `source/computeruse/authorization/policy.go`. No tests, native operations, retention implementation or policy approval are asserted here.
+Source basis: effort spec shared-lifecycle/security sections, onboarding sections 6–8, and delegated read-only inspection of `verification/computer-use-onboarding/coordinator.go` and `source/computeruse/authorization/policy.go`. The privacy approval is recorded above. No tests, native operations, retention implementation or approval of the remaining policy boundaries are asserted here.
