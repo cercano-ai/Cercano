@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"cercano/source/server/internal/agent"
 	"cercano/source/server/internal/conversation"
 	cfgsvc "cercano/source/server/internal/hostsvc/config"
 	"cercano/source/server/internal/hostsvc/providers"
@@ -69,6 +70,13 @@ func TestHistoryWorkerTransport(t *testing.T) {
 	}
 	cfg := cfgsvc.New("", config.Config{LocusMode: "open_only"}, secrets.NewMemory())
 	r := worker.NewWorkerRunnerWithDial(&recordingHistory{}, cfg, newTestBroker(), dial)
+	// Tool execution reads the authoritative host profile, as in production.
+	r.(worker.ProfileReaderSetter).SetProfileReader(func(id string) agent.Profile {
+		if id != "active" {
+			t.Errorf("profile read for unexpected conversation %q", id)
+		}
+		return agent.Profile{Name: "developer"}
+	})
 	var mu sync.Mutex
 	var queries []conversation.HistoryQuery
 	r.(worker.HistorySetter).SetHistory(conversation.HistoryReaderFunc(func(_ context.Context, id string, q conversation.HistoryQuery) ([]conversation.HistoryEntry, error) {

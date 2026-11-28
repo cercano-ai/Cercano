@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"cercano/source/server/internal/agent"
 	"cercano/source/server/internal/agenttools"
 	"cercano/source/server/internal/capabilities"
 	"cercano/source/server/internal/capabilities/agentadapter"
@@ -90,6 +91,13 @@ func TestManagedWorkerLoadsPinnedSharedSkill(t *testing.T) {
 	defer server.Stop()
 	store := secrets.NewMemory()
 	host := worker.NewWorkerRunnerForTest(&fakeHistory{}, cfgsvc.New("", config.Defaults(), store), newTestBroker(), store, worker.BufconnDial(listener))
+	// Tool execution reads the authoritative host profile, as in production.
+	host.(worker.ProfileReaderSetter).SetProfileReader(func(id string) agent.Profile {
+		if id != "skills" {
+			t.Errorf("profile read for unexpected conversation %q", id)
+		}
+		return agent.Profile{Name: "developer"}
+	})
 	for i, org := range []string{"company-a", "company-b", "company-a"} {
 		snapshot := settingstest.Snapshot(org, fmt.Sprint(i+1), "unique instruction "+org)
 		want := "used " + snapshot.Skills[0].Content
