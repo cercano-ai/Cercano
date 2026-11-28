@@ -75,7 +75,7 @@ func TestWorkingAgentTabAnimation(t *testing.T) {
 }
 
 func TestWorkingAgentTabsStaticStates(t *testing.T) {
-	for _, status := range []string{"accepted", "completed", "failed", "stopped", "interrupted"} {
+	for _, status := range []string{"accepted", "safe_paused", "completed", "failed", "stopped", "interrupted"} {
 		t.Run(status, func(t *testing.T) {
 			m := workingTabsModel(t)
 			for _, id := range []string{"one", "two"} {
@@ -91,6 +91,9 @@ func TestWorkingAgentTabsStaticStates(t *testing.T) {
 			want := "Research"
 			if status == "accepted" {
 				want += " ○"
+			}
+			if status == "safe_paused" {
+				want += " — awaiting budget review"
 			}
 			if status == "failed" {
 				want += " !"

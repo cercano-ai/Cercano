@@ -120,3 +120,42 @@ func TestTaskSubscriptionRestoresNestedTitles(t *testing.T) {
 		t.Fatal("replayed snapshot changed hierarchy numbering")
 	}
 }
+
+func TestTaskSubscriptionSafePausedLifecycle(t *testing.T) {
+	for _, terminal := range []string{"completed", "failed", "stopped", "interrupted"} {
+		t.Run(terminal, func(t *testing.T) {
+			m := New(nil, false)
+			m = send(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+			m.convID = "owner"
+			m.ensureTaskSubscription()
+			deliver := func(event *proto.TaskSubscriptionEvent) {
+				m.applyTaskSubscription(taskSubscriptionMsg{parent: "owner", generation: m.taskSubscriptionGeneration, update: agentclient.TaskUpdate{Event: event}})
+			}
+			var seq int64
+			var tab *chatTab
+			for _, status := range []string{"running", "safe_paused", "running", terminal} {
+				deliver(&proto.TaskSubscriptionEvent{Payload: &proto.TaskSubscriptionEvent_Task{Task: &proto.TaskLifecycleSnapshot{TaskId: "task", ChildId: "child", Status: status}}})
+				if current := m.chatTabs.tabs["child"]; current != nil {
+					tab = current
+				}
+				if status == "safe_paused" && m.chatTabs.tabs["child"] == nil {
+					t.Fatal("paused tab retired")
+				}
+				// Durable progress may be replayed after its lifecycle snapshot.
+				seq++
+				deliver(&proto.TaskSubscriptionEvent{Payload: &proto.TaskSubscriptionEvent_Progress{Progress: &proto.TaskProgressRecord{TaskId: "task", ChildId: "child", Sequence: seq, Kind: "model_response", PayloadJson: `{"blocks":[{"type":"text","text":"partial"}]}`}}})
+				if tab.view.streaming != (status == "running") || tab.done != (status == terminal) || tab.errored != (status == "failed") {
+					t.Fatalf("%s: streaming=%v done=%v error=%v", status, tab.view.streaming, tab.done, tab.errored)
+				}
+				if status == "safe_paused" {
+					if m.hasWorkingAgentTabs() || m.chatTabItems()[1].Label != tab.title+" — awaiting budget review" {
+						t.Fatal("paused tab still working or missing budget label")
+					}
+				}
+				if status == "running" && !m.hasWorkingAgentTabs() {
+					t.Fatal("resumed tab not working")
+				}
+			}
+		})
+	}
+}

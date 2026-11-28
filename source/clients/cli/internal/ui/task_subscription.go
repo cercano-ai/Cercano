@@ -106,7 +106,7 @@ func (m *Model) applyTaskSubscription(msg taskSubscriptionMsg) tea.Cmd {
 		if (fresh || changed) && task.Error != "" {
 			tab.view.AppendEntry(&Entry{Role: RoleSystem, Content: "Task " + task.Status + ": " + task.Error})
 		}
-		tab.view.SetStreaming(!tab.done)
+		tab.view.SetStreaming(!tab.done && tab.taskStatus != "safe_paused")
 		tab.view.rebuild()
 		// Regression probe task_terminal_retire_test.go: an independent task that
 		// completes while no parent turn is running must retire its own tab now,

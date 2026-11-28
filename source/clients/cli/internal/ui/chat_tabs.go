@@ -184,7 +184,9 @@ func (m *Model) chatTabItems() []tabStripItem {
 		} else if tab.isWorkingAgent() {
 			label += " " + string(workingAgentFrames[m.workingAgentFrame])
 		} else if !tab.done && id != mainChatTabID {
-			if tab.taskStatus == "accepted" {
+			if tab.taskStatus == "safe_paused" {
+				label += " — awaiting budget review"
+			} else if tab.taskStatus == "accepted" {
 				label += " ○"
 			} else {
 				label += " •"
@@ -707,7 +709,7 @@ func (tab *chatTab) applyTaskLifecycle(taskID, taskStatus string) bool {
 
 	// Apply authoritative status
 	switch taskStatus {
-	case "accepted", "running":
+	case "accepted", "running", "safe_paused":
 		// Live even if transcript empty/sparse
 		if tab.done || tab.errored {
 			tab.done = false
@@ -723,7 +725,8 @@ func (tab *chatTab) applyTaskLifecycle(taskID, taskStatus string) bool {
 		}
 	}
 
-	if tab.done {
+	// A budget pause retains the live task, but has no active stream or tools.
+	if tab.done || taskStatus == "safe_paused" {
 		if tab.view.streaming || tab.view.hasInProgressTool() {
 			changed = true
 		}

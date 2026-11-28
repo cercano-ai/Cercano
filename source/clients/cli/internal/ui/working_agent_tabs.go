@@ -7,10 +7,10 @@ import "strings"
 var workingAgentFrames = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
 func (tab *chatTab) isWorkingAgent() bool {
-	return tab != nil && tab.id != mainChatTabID && !strings.HasPrefix(tab.id, "activity:") && !tab.done && !tab.errored && tab.taskStatus != "accepted"
+	return tab != nil && tab.id != mainChatTabID && !strings.HasPrefix(tab.id, "activity:") && !tab.done && !tab.errored && tab.taskStatus != "accepted" && tab.taskStatus != "safe_paused"
 }
 
-// Queued children and retained terminal tabs are static. Content pages hide the
+// Queued/paused children and retained terminal tabs are static. Content pages hide the
 // strip, so it must not keep the shared animation loop alive there.
 func (m Model) hasWorkingAgentTabs() bool {
 	if m.contentPageActive() {

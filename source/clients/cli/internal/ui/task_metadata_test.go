@@ -17,10 +17,14 @@ func TestTaskLifecycleHelper(t *testing.T) {
 		status       string
 		done, failed bool
 	}{
-		{"accepted", false, false}, {"running", false, false}, {"completed", true, false}, {"failed", true, true}, {"stopped", true, false}, {"interrupted", true, false}, {"unknown", false, false},
+		{"accepted", false, false}, {"running", false, false}, {"safe_paused", false, false}, {"completed", true, false}, {"failed", true, true}, {"stopped", true, false}, {"interrupted", true, false}, {"unknown", false, false},
 	} {
 		t.Run(tc.status, func(t *testing.T) {
 			tab := &chatTab{}
+			if tc.status == "safe_paused" {
+				// Authoritative pause clears transcript-inferred terminal/error state.
+				tab.done, tab.errored = true, true
+			}
 			if !tab.applyTaskLifecycle("task", tc.status) {
 				t.Fatal("metadata not applied")
 			}
@@ -39,14 +43,27 @@ func TestTaskLifecycleHelper(t *testing.T) {
 }
 
 func TestTaskTerminalStatusClearsStreaming(t *testing.T) {
-	m := New(nil, false)
-	m = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	m.applySubAgentEvent(subAgentEventMsg{id: "child", kind: "started"})
-	m.applySubAgentEvent(subAgentEventMsg{id: "child", kind: "token", inner: chatAssistantDeltaMsg{token: "partial"}})
-	tab := m.chatTabs.tabs["child"]
-	tab.applyTaskLifecycle("task", "failed")
-	if tab.view.streaming || (tab.view.lastAssistantEntry() != nil && tab.view.lastAssistantEntry().Streaming) {
-		t.Fatal("terminal task retained streaming spinner")
+	for _, terminal := range []string{"completed", "failed", "stopped", "interrupted"} {
+		t.Run(terminal, func(t *testing.T) {
+			m := New(nil, false)
+			m = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+			m.applySubAgentEvent(subAgentEventMsg{id: "child", kind: "started"})
+			tab := m.chatTabs.tabs["child"]
+			for _, status := range []string{"safe_paused", "running", terminal} {
+				tab.view.Apply(chatAssistantDeltaMsg{token: "partial"})
+				tab.view.SetStreaming(true)
+				tab.applyTaskLifecycle("task", status)
+				if status == "running" {
+					continue
+				}
+				if tab.view.streaming || (tab.view.lastAssistantEntry() != nil && tab.view.lastAssistantEntry().Streaming) {
+					t.Fatalf("%s retained streaming spinner", status)
+				}
+				if tab.done != (status == terminal) || tab.errored != (status == "failed") {
+					t.Fatalf("%s: done=%v error=%v", status, tab.done, tab.errored)
+				}
+			}
+		})
 	}
 }
 
