@@ -42,6 +42,7 @@ func (w *Writer) LogDiagnostic(event string, fields Event) {
 	}
 	if w.diagnosticQueue == nil {
 		w.diagnosticQueue = make(chan []byte, DiagnosticQueueLimit)
+		w.diagnosticDone = make(chan struct{})
 		go w.deliverDiagnostics(w.diagnosticQueue)
 	}
 	w.diagnosticPending.Add(1)
@@ -54,6 +55,7 @@ func (w *Writer) LogDiagnostic(event string, fields Event) {
 }
 
 func (w *Writer) deliverDiagnostics(queue <-chan []byte) {
+	defer close(w.diagnosticDone)
 	defer w.f.Close()
 	for b := range queue {
 		w.mu.Lock()
@@ -79,3 +81,16 @@ func (w *Writer) PendingDiagnostics() int64 {
 // and bounded asynchronous LogDiagnostic delivery as file-backed writers.
 // Close never joins an active diagnostic worker; sink closure follows delivery.
 func NewSinkWriter(sink io.WriteCloser) *Writer { return &Writer{f: sink} }
+
+// DiagnosticDeliveryDone observes completion of the lazily started delivery
+// worker, including sink Close. It returns nil if no worker has been started.
+// Observe after producers have stopped and Close has been requested. This does
+// not request shutdown or join; a stalled sink can leave the channel open forever.
+func (w *Writer) DiagnosticDeliveryDone() <-chan struct{} {
+	if w == nil {
+		return nil
+	}
+	w.diagnosticMu.Lock()
+	defer w.diagnosticMu.Unlock()
+	return w.diagnosticDone
+}

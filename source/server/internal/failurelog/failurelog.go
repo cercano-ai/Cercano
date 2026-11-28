@@ -22,6 +22,7 @@ type Writer struct {
 	lost              atomic.Uint64
 	diagnosticMu      sync.Mutex
 	diagnosticQueue   chan []byte
+	diagnosticDone    chan struct{}
 	diagnosticClosed  bool
 	diagnosticPending atomic.Int64
 }

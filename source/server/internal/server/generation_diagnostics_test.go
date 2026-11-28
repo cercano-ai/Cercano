@@ -58,6 +58,7 @@ func diagnosticConstructionAt(t *testing.T, prepared bool, writer *failurelog.Wr
 	}
 	t.Cleanup(func() {
 		_ = s.Shutdown()
+		waitDiagnosticDelivery(t, s.failureLog)
 		for _, o := range s.coexistence.owners {
 			_ = o.Close()
 		}
@@ -120,9 +121,11 @@ func (s *generationDiagnosticSink) Close() error { return nil }
 
 func TestGenerationDiagnosticAttachmentStalledSink(t *testing.T) {
 	sink := &generationDiagnosticSink{entered: make(chan struct{}), release: make(chan struct{})}
-	defer close(sink.release)
+	// Cleanup is registered below the server cleanup so it unblocks and joins first.
 	writer := failurelog.NewSinkWriter(sink)
+	t.Cleanup(func() { _ = writer.Close(); waitDiagnosticDelivery(t, writer) })
 	s, _ := diagnosticConstruction(t, false, writer)
+	fixture := newDiagnosticCleanup(t, writer, func() { close(sink.release) }, nil)
 	owner, err := s.Retain(t.Context(), "conversation")
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +145,9 @@ func TestGenerationDiagnosticAttachmentStalledSink(t *testing.T) {
 		t.Fatal("constructor observer did not reach sink")
 	}
 	done := make(chan broker.AdmissionSnapshot, 1)
+	fixture.producerDone = make(chan struct{})
 	go func() {
+		defer close(fixture.producerDone)
 		// Exercise under the lifecycle lock as real ownership paths do.
 		s.coexistence.mu.Lock()
 		defer s.coexistence.mu.Unlock()
@@ -197,6 +202,81 @@ func TestGenerationDiagnosticConstructorsAbsentLogger(t *testing.T) {
 			if got := s.coexistence.admission.Snapshot(owner).DiagnosticDelivery; got.Available || got.WriterLostEvents != 0 || got.PendingDiagnostics != 0 {
 				t.Fatalf("absent delivery: %+v", got)
 			}
+		})
+	}
+}
+
+// Cleanup must run before server/store cleanup: release sink/producer barriers,
+// join producers, request writer closure, then observe delivery-worker completion.
+// PendingDiagnostics is deliberately not used as a termination signal.
+type diagnosticCleanup struct {
+	producerDone chan struct{}
+	run          func()
+}
+
+func waitDiagnosticDone(t *testing.T, done <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Errorf("timed out joining %s", what)
+	}
+}
+func waitDiagnosticDelivery(t *testing.T, writer *failurelog.Writer) {
+	t.Helper()
+	if done := writer.DiagnosticDeliveryDone(); done != nil {
+		waitDiagnosticDone(t, done, "diagnostic delivery worker (including sink Close)")
+	}
+}
+func newDiagnosticCleanup(t *testing.T, writer *failurelog.Writer, unblock, finish func()) *diagnosticCleanup {
+	t.Helper()
+	f := &diagnosticCleanup{}
+	var once sync.Once
+	f.run = func() {
+		once.Do(func() {
+			unblock()
+			if f.producerDone != nil {
+				waitDiagnosticDone(t, f.producerDone, "diagnostic producer")
+			}
+			_ = writer.Close()
+			waitDiagnosticDelivery(t, writer)
+			if finish != nil {
+				finish()
+			}
+		})
+	}
+	t.Cleanup(f.run)
+	return f
+}
+
+// Return before consuming a producer result, as on timeout/Fatal, without
+// intentionally failing the test. The producer cannot finish until cleanup.
+func TestGenerationDiagnosticCleanupEarlyReturn(t *testing.T) {
+	for _, producer := range []bool{false, true} {
+		t.Run(map[bool]string{false: "before-producer", true: "producer-timeout"}[producer], func(t *testing.T) {
+			sink := &generationDiagnosticSink{entered: make(chan struct{}), release: make(chan struct{})}
+			writer := failurelog.NewSinkWriter(sink)
+			gate := make(chan struct{})
+			fixture := newDiagnosticCleanup(t, writer, func() { close(sink.release); close(gate) }, nil)
+			writer.LogDiagnostic("fixture", nil)
+			waitDiagnosticDone(t, sink.entered, "sink entry")
+			if producer {
+				fixture.producerDone = make(chan struct{})
+				entered := make(chan struct{})
+				go func() {
+					defer close(fixture.producerDone)
+					close(entered)
+					<-gate
+					writer.LogDiagnostic("late-producer", nil)
+				}()
+				waitDiagnosticDone(t, entered, "producer entry")
+				select {
+				case <-fixture.producerDone:
+					t.Fatal("producer escaped barrier")
+				default:
+				}
+			}
+			// Registered cleanup is exercised by returning with delivery still blocked.
 		})
 	}
 }

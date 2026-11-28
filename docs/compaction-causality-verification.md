@@ -87,3 +87,58 @@ FIFO regressions are compiled on Darwin/Linux only; this execution was on Darwin
 Telemetry remains bounded, best-effort and host-wide. These results establish
 constructor wiring and controlled queue behavior, not historical incident causes
 or a guarantee of durable delivery.
+
+## Fixture teardown review correction (2026-11-28)
+
+Baseline: `2ab52166ca24b2c9b7c0cfaa41bdad781c05e432`. Production constructor
+wiring was already correct. The remaining gap was test ownership: releasing a
+barrier or draining pending records did not join the delivery worker, and a
+producer timeout could return without joining the producer before store/FD cleanup.
+
+Before editing implementation, `TestDiagnosticCompletionBarriers` deterministically
+characterized both missing guarantees: `Writer.Close` returned while `Write` was
+held at a barrier; after releasing Write, pending reached zero while sink Close
+was held at a second barrier. The probe passed by asserting these existing
+semantics (`cleanup-probe.log`), rather than manufacturing a failing test. Thus
+this correction has characterization-before/green-after evidence, not a claimed
+red test failure. The committed regression additionally observes worker completion.
+
+A minimal observational `Writer.DiagnosticDeliveryDone` channel is created with
+the lazy worker and closed by its final defer, **after sink Close returns**. It is
+nil when no worker has started. This seam is necessary because server-package
+fixtures cannot observe a private worker's return, and neither a sink Write
+receipt nor pending==0 proves it. It adds no wait, cancellation, queue behavior,
+or shutdown policy change. Production `Server.Shutdown` and `Writer.Close` remain
+nonjoining for active diagnostic delivery; a permanently stalled sink can still
+retain its worker. No admission/ownership/diagnostic policy was changed.
+
+Fixture cleanup now releases barriers (or starts a FIFO drainer), joins explicit
+producer-done channels, requests writer closure, observes delivery completion
+with a three-second bound, and joins the FIFO drainer before closing the FD.
+Server cleanup then shuts down the server and observes delivery completion before
+closing owners/store. Ordinary file constructor tests also observe completion
+after shutdown. Early returns exercise both a stalled sink without a producer and
+a producer held until cleanup; both real FIFO constructor paths also return with
+a gated producer before consuming its result. These simulate early-Fatal/timeout
+control flow without deliberately failing committed tests. Existing exact
+33-pending/seven-lost, FIFO conservation, first-cause/owner, constructor and
+absent-logger assertions remain intact; privacy assertions elsewhere are unchanged.
+
+Verification on Darwin (each command explicitly reported **exit code 0**):
+
+- Focused server diagnostic and failurelog completion tests, normal `-count=20`
+  and race `-count=20`: `cleanup-focused.log`, `cleanup-focused-race.log`.
+- Entire failurelog and server packages, normal and race `-count=1`:
+  `cleanup-related.log`, `cleanup-related-race.log`.
+- `go test ./... -count=1`: `cleanup-all.log`.
+- `go build -o bin/cercano ./cmd/cercano/`: `cleanup-build.log`; build success
+  is established by captured exit code, not by its empty log. Full-suite/build
+  exit codes are also saved in `cleanup-exits.log`.
+
+All logs remain in untracked `source/server/.causality-evidence`; no evidence
+files are checkpointed. The prior worker timing failure remains **unexplained**;
+this passing suite does not erase it. FIFO coverage is Darwin/Linux-only and was
+not executed on Linux. Bounded cleanup reports a test error if a future regression
+prevents completion; it cannot forcibly terminate arbitrary stuck Go code. The
+completion channel is a termination observation, not proof of delivery/durability
+(Close may discard queued records). No live changes, restart, push or landing.
