@@ -1,7 +1,7 @@
 # Delegated-task budget extensions: implementation status
 
-**Not enabled.** This branch currently adds only an isolated budget ledger and
-unit tests. There is no production extension flow, model capability, saved-policy
+**Not enabled.** This branch adds an isolated budget ledger and opt-in in-memory
+tool-loop continuations with deterministic tests. There is no production extension flow, model capability, saved-policy
 configuration switch, or CLI support. Existing dispatch budget behavior remains
 unchanged. Do not advertise automatic extensions on the strength of these tests.
 
@@ -37,11 +37,42 @@ serialize/persist every mutation before scheduling continuation. Request IDs
 are ledger-local, not globally unique authorization tokens. JSON round-trip
 tests do not establish host restart persistence or side-effect safety.
 
+## Tool-loop continuation foundation
+
+`agent.RunToolLoop(ctx context.Context, in ToolLoopInput) (ToolLoopResult, error)`
+now accepts these internal, host-only inputs:
+
+- `Resumable bool`: opt in; ordinary callers retain terminal caps/degradation.
+- `Resume *LoopCheckpoint`: opaque, single-owner in-memory continuation.
+- `PauseRequested func() bool`: thread-safe, nonblocking early-request seam.
+
+A safe pause returns nil error, `Termination == "budget_pause"`, and
+`ToolLoopResult.Pause *LoopCheckpoint`. `CumulativeTokens TokenBudget` and
+`CumulativeInputTokens, CumulativeOutputTokens int` include every charged response.
+`History`, partial `FinalText`, tool accounting and the opaque checkpoint retain
+progress. The checkpoint additionally retains exact pending response/calls,
+drained outcomes, error streaks and repetition-detector state. Resume must use
+original trusted configuration with live permission gates; allowance fields are
+absolute cumulative ceilings approved by the host, not fresh per-resume grants.
+No new model/public allowance schema or permission grant is introduced.
+
+Iteration pauses precede the no-tools degradation request. Token crossing keeps
+the crossing response and runs its pending calls once through the existing gates
+on an authorized continuation, before another provider request. Early pauses
+stop admission and drain admitted parallel reads; completed results are retained
+without replay. Other tasks and the delegating agent remain independent.
+
+This is not a serialization format or an in-flight journal. There is no taskrun
+dependency, single-use enforcement, store integration, or crash recovery. A future
+host must atomically commit safe pause checkpoints before recovery is allowed;
+ambiguous in-flight tool crashes remain interrupted. Duplicate/concurrent resume
+is unsupported and must be prevented by that host.
+
 ## Remaining integration and acceptance gaps
 
 - Atomic task/ledger/continuation persistence and restart recovery.
-- Tool-loop safe points retaining messages, completed tool outcomes, pending
-  calls, partial results, and cumulative accounting; no prompt replay.
+- Connect in-memory tool-loop safe points to the ledger and manager/store;
+  enforce single-owner continuation and trusted absolute allowance increases.
 - Child request and host exhaustion wiring, with the same task identity and no
   fresh-task allowance-reset path.
 - Bound-host parent authentication; wrong-parent/self-approval rejection;

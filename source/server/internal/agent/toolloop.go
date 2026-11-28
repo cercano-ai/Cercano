@@ -111,6 +111,17 @@ func loopProgressEvent(defaultToolUseID, defaultToolName string, progress agentt
 }
 
 type ToolLoopInput struct {
+	// Resumable opts into nonterminal safe-boundary pauses. Resume is an opaque
+	// checkpoint from a previous pause, never reconstructed from persisted turns.
+	// MaxIterations and TokenBudget remain absolute cumulative ceilings on resume;
+	// only the trusted caller may grant larger ceilings after approval.
+	Resumable bool
+	Resume    *LoopCheckpoint
+	// PauseRequested is a thread-safe, nonblocking early-request seam. It must
+	// remain true until a pause is returned. Only this loop is affected. Already
+	// admitted parallel reads drain before the checkpoint is returned.
+	PauseRequested func() bool
+
 	DebugMode   bool
 	Provider    inference.Provider
 	Registry    *agenttools.Registry
@@ -260,6 +271,12 @@ type ToolLoopInput struct {
 }
 
 type ToolLoopResult struct {
+	// Pause is non-nil only at a drained safe boundary; err is nil and
+	// Termination is "budget_pause". It is not a completed task or final answer.
+	Pause                                         *LoopCheckpoint
+	CumulativeTokens                              TokenBudget
+	CumulativeInputTokens, CumulativeOutputTokens int
+
 	// Termination describes why execution ended, independently of usable final text.
 	Termination  string
 	Route        *llm.ServingRoute
@@ -455,6 +472,8 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 		returned.Termination = "completed"
 		var le *llm.Error
 		switch {
+		case returned.Pause != nil:
+			returned.Termination = "budget_pause"
 		case errors.Is(returnErr, context.Canceled), errors.Is(returnErr, context.DeadlineExceeded):
 			returned.Termination = "cancellation"
 		case errors.As(returnErr, &le) && le.Class == llm.ErrTokenBudgetExhausted:
@@ -467,6 +486,9 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			returned.Termination = "iteration_exhaustion"
 		}
 	}()
+	if in.Resume != nil && !in.Resumable {
+		return ToolLoopResult{}, fmt.Errorf("resume requires Resumable")
+	}
 	requestedModel := in.Model
 	var actualRoute *llm.ServingRoute
 	defer func() {
@@ -506,6 +528,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			returned.FinalText = progress.handoff(nil)
 		}
 	}()
+	defer func() { returned.CumulativeTokens = tokenBudget }()
 	maxTokens := config.DefaultToolLoopMaxTokensPerTurn
 	if in.MaxTokensPerTurn > 0 {
 		maxTokens = in.MaxTokensPerTurn
@@ -535,25 +558,30 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 	}
 
 	userMessage := llm.Message{Role: llm.RoleUser, Blocks: buildUserBlocks(in.UserInput, in.Images)}
-	hist := append([]llm.Message{}, in.ConvHistory...)
+	hist := []llm.Message(nil)
 	protectedPrefix := 0
-	if in.PinUserInput {
-		// Keep the task at user priority, separate from generated summaries.
-		hist = append([]llm.Message{userMessage}, hist...)
-		protectedPrefix = 1
-	} else {
-		hist = append(hist, userMessage)
-	}
+	priorHistoryCount := 0
+	if in.Resume == nil {
+		hist = append(hist, in.ConvHistory...)
+		if in.PinUserInput {
+			// Keep the task at user priority, separate from generated summaries.
+			hist = append([]llm.Message{userMessage}, hist...)
+			protectedPrefix = 1
+		} else {
+			hist = append(hist, userMessage)
+		}
 
-	// Vision-as-tool: replace raw image blocks with text placeholders and
-	// register each image in the per-conversation store, so the reasoning model
-	// sees an inspect_image affordance instead of pixels. No-op when the store is
-	// nil (vision-as-tool unconfigured) or ConversationID is empty. Copy-on-write:
-	// leaves non-image history untouched.
-	hist = RewriteImagesToPlaceholders(in.VisionStore, in.ConversationID, hist)
-	priorHistoryCount := len(hist) - 1
-	if priorHistoryCount < 0 {
-		priorHistoryCount = 0
+		// Vision-as-tool: replace raw image blocks with text placeholders and
+		// register each image in the per-conversation store, so the reasoning model
+		// sees an inspect_image affordance instead of pixels. No-op when the store is
+		// nil (vision-as-tool unconfigured) or ConversationID is empty. Copy-on-write:
+		// leaves non-image history untouched.
+		hist = RewriteImagesToPlaceholders(in.VisionStore, in.ConversationID, hist)
+		priorHistoryCount = len(hist) - 1
+		if priorHistoryCount < 0 {
+			priorHistoryCount = 0
+		}
+
 	}
 
 	// Advertisement half of the capability profile (see profile.go): when the
@@ -618,6 +646,19 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 	// "the tools themselves kept failing".
 	consecutiveTruncationErrors := 0
 	var lastIn, lastOut int
+	var cumulativeIn, cumulativeOut int
+	defer func() { returned.CumulativeInputTokens, returned.CumulativeOutputTokens = cumulativeIn, cumulativeOut }()
+	addUsage := func(resp llm.ChatResponse) {
+		input, output := resp.InputTokens, resp.OutputTokens
+		if resp.Usage.Input.Known {
+			input = int(resp.Usage.Input.Value)
+		}
+		if resp.Usage.Output.Known {
+			output = int(resp.Usage.Output.Value)
+		}
+		cumulativeIn += max(0, input)
+		cumulativeOut += max(0, output)
+	}
 
 	// seenToolUse tracks every tool_use id already emitted in this conversation
 	// (seeded from prior turns). A well-formed stream never reuses a tool_use id
@@ -632,6 +673,61 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 		}
 	}
 
+	startIter := 0
+	var pending *loopPending
+	var lastBudget RequestBudgetResult
+	if in.Resume != nil {
+		cp := in.Resume.clone()
+		hist, protectedPrefix, priorHistoryCount = cp.history, cp.protectedPrefix, cp.priorHistoryCount
+		startIter, pending = cp.iterations, cp.pending
+		tokenBudget.Spent, tokenBudget.Estimated = cp.tokens.Spent, cp.tokens.Estimated
+		*progress = cp.progress
+		consecutiveErrors, consecutiveTruncationErrors = cp.errors, cp.truncationErrors
+		lastIn, lastOut, lastBudget = cp.lastIn, cp.lastOut, cp.lastBudget
+		cumulativeIn, cumulativeOut = cp.cumulativeIn, cp.cumulativeOut
+		calledTools, toolCallCount, seenToolUse = cp.calledTools, cp.toolCallCount, cp.seenToolUse
+		hydratedTools, in.Profile, actualRoute = cp.hydratedTools, cp.profile, cp.route
+		for _, name := range calledTools {
+			calledSeen[name] = true
+		}
+	}
+	pauseRequested := func() bool { return in.Resumable && in.PauseRequested != nil && in.PauseRequested() }
+	pause := func(reason string, iterations int, batch *loopPending) (ToolLoopResult, error) {
+		cp := (&LoopCheckpoint{Reason: reason, history: hist, protectedPrefix: protectedPrefix,
+			priorHistoryCount: priorHistoryCount, iterations: iterations, pending: batch,
+			cumulativeIn: cumulativeIn, cumulativeOut: cumulativeOut, tokens: tokenBudget, progress: *progress, errors: consecutiveErrors,
+			truncationErrors: consecutiveTruncationErrors, lastIn: lastIn, lastOut: lastOut,
+			lastBudget: lastBudget, calledTools: calledTools, toolCallCount: toolCallCount,
+			seenToolUse: seenToolUse, hydratedTools: hydratedTools, profile: in.Profile, route: actualRoute}).clone()
+		partialText := ""
+		if batch != nil {
+			partialText = batch.finalText
+		}
+		if partialText == "" {
+			var calls []llm.Block
+			if batch != nil {
+				calls = batch.calls
+			}
+			partialText = progress.handoff(calls)
+		}
+		return ToolLoopResult{Pause: cp, FinalText: partialText, History: cp.clone().history, Iterations: iterations,
+			InputTokens: lastIn, OutputTokens: lastOut, CalledTools: append([]string(nil), calledTools...),
+			ToolCallCount: toolCallCount, LastRequestBudget: lastBudget}, nil
+	}
+	if in.Resumable {
+		if tokenBudget.Exhausted() {
+			return pause("tokens", startIter, pending)
+		}
+		if !unlimitedIters && (startIter > maxIters || (startIter == maxIters && pending == nil)) {
+			return pause("iterations", startIter, pending)
+		}
+		if pauseRequested() {
+			return pause("requested", startIter, pending)
+		}
+	}
+	if pending != nil {
+		startIter--
+	} // finish the already-accounted response first
 	// Scoped diagnostic trace for this loop: nil (all records no-ops) unless
 	// the dispatch front door enabled one via ctx (internal/dispatchhistory).
 	// Main turns and un-traced dispatches pay one context lookup and nothing
@@ -668,218 +764,248 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 	// final model continuation, but must not reopen tool execution past it.
 	earlyCompletion := false
 	baseSystem := in.System
-	for iter := 0; unlimitedIters || iter < maxIters; iter++ {
-		if in.ChildResults != nil {
-			note, err := in.ChildResults(ctx, false)
-			if err != nil {
-				return ToolLoopResult{History: hist}, err
+	for iter := startIter; unlimitedIters || iter < maxIters; iter++ {
+		if pauseRequested() {
+			count := iter
+			if pending != nil {
+				count++
 			}
-			if note != "" {
-				appendTurn(llm.Message{Role: llm.RoleUser, Blocks: []llm.Block{{Type: llm.BlockText, Text: note}}})
-			}
+			return pause("requested", count, pending)
 		}
-		target := inference.TargetForContext(ctx, in.Provider, inference.Call{Model: requestedModel, Tier: in.Tier, FallbackTier: in.FallbackTier})
-		if target.Profile != "" || target.Destination == "local" {
-			in.Model = target.Model
-			in.ContextWindow = target.ContextWindow
-			in.ContextWindowKnown = target.ContextWindowKnown
-		}
-		// Authentication can select Local at a live inference boundary. Prepare
-		// that actual serving instance before budgeting the next iteration.
-		if in.Provider.Name() == "llama_server" {
-			capacity, err := llm.ResolveRuntimeContext(ctx, in.Provider, in.Model, true)
-			if err != nil {
-				return ToolLoopResult{}, err
-			}
-			in.ContextWindow, in.ContextWindowKnown = capacity.Window, true
-			ctx = llm.WithRuntimeContext(ctx, capacity)
-		}
-
-		// Tool results can add image blocks after the initial user/history rewrite.
-		// Re-apply the vision-as-tool transform before every provider request so a
-		// screenshot returned by a tool cannot be replayed as raw base64 on the next
-		// iteration.
-		hist = RewriteImagesToPlaceholders(in.VisionStore, in.ConversationID, hist)
-		catalog = buildCompactToolCatalog(in.Registry, in.Profile, in.TightContextFallback, hydratedTools, in.DebugMode)
-		// Compact BEFORE estimating the request budget so a compaction pass can
-		// actually relieve pressure, rather than running after mechanical
-		// trimming has already dropped messages. Sub-agent dispatches keep
-		// history only in memory, so this synchronous pass is their only
-		// compaction opportunity (the store-backed generator serves main turns).
-		if iter == 0 {
-			log.Printf("[loop-compaction] dispatch: conv=%s configured=%t", in.ConversationID, in.LoopCompactor != nil)
-		}
-		if in.LoopCompactor != nil {
-			beforeCompact := len(hist)
-			// Trace-only copy of the pre-compaction history; skipped entirely
-			// (no allocation) when tracing is off.
-			var beforeForTrace []llm.Message
-			spentBeforeTrace := 0
-			estimatedBeforeTrace := 0
-			if tr != nil {
-				beforeForTrace = dispatchhistory.Snapshot(hist)
-				spentBeforeTrace = tokenBudget.Spent
-				estimatedBeforeTrace = tokenBudget.Estimated
-			}
-			// Stamp dispatch correlation so the compactor's metadata telemetry
-			// names the conversation and iteration every pass belongs to.
-			compactCtx := WithLoopCompactionScope(ctx, LoopCompactionScope{ConversationID: in.ConversationID, Iteration: iter + 1, ContextWindow: in.ContextWindow, ContextWindowKnown: in.ContextWindowKnown})
-			// Reaching here means a dispatch: LoopCompactor is set only by the
-			// dispatch path, where UserInput is spec.Task. Main chat compaction is
-			// background-only (compactiongen) and never enters this loop.
-			compactCtx = compaction.WithTaskReference(compactCtx, in.UserInput)
-			working := compactLoopHistory(compactCtx, in.LoopCompactor, hist[protectedPrefix:], &tokenBudget)
-			// A capacity-limited prefix prevents append from overwriting history
-			// retained by observers. The task is reference context, never input to freeze.
-			hist = append(hist[:protectedPrefix:protectedPrefix], working...)
-			if len(hist) != beforeCompact {
-				// priorHistoryCount indexes into hist for tail preservation; a
-				// compacted view invalidates it, so clamp instead of letting a
-				// stale count mispreserve (or over-preserve) the tail.
-				if priorHistoryCount > len(hist) {
-					priorHistoryCount = len(hist)
-				}
-				log.Printf("[tool-loop] compacted loop history: conv=%s model=%s iter=%d before_messages=%d after_messages=%d", in.ConversationID, in.Model, iter+1, beforeCompact, len(hist))
-			}
-			// Include no-op/failing passes and same-size rewrites as well.
-			tr.Compaction(iter+1, beforeForTrace, hist, tokenBudget.Spent-spentBeforeTrace, dispatchhistory.CompactionAccounting{ReportedTokens: tokenBudget.Spent - spentBeforeTrace - (tokenBudget.Estimated - estimatedBeforeTrace), EstimatedTokens: tokenBudget.Estimated - estimatedBeforeTrace})
-		}
-		// Refresh after synchronous compaction, which may update the scoped ledger.
-		in.System = baseSystem + autonomyContext(ctx, in.Autonomy, in.ConversationID)
-		effectiveSystem := in.System
-		if in.TightContextFallback {
-			effectiveSystem += compactToolDirectory(in.Registry, in.Profile, hydratedTools, in.DebugMode)
-			log.Printf("[tool-loop] compact fallback catalog: conv=%s provider=%s model=%s iter=%d tools=%d hydrated=%d names=%v", in.ConversationID, in.Provider.Name(), in.Model, iter+1, len(catalog), len(hydratedTools), toolNamesForLog(catalog))
-		}
-		preserveTail := preservedLoopTail(hist, priorHistoryCount, protectedPrefix)
-		beforeTrim := len(hist)
-		if tokenBudget.Exhausted() {
-			return ToolLoopResult{FinalText: progress.handoff(nil), Iterations: iter, History: hist, InputTokens: lastIn, OutputTokens: lastOut, CalledTools: calledTools, ToolCallCount: toolCallCount}, tokenBudget.Err()
-		}
-		trimmed, budget := TrimMessagesToBudget(RequestBudgetInput{
-			System:          effectiveSystem,
-			Messages:        hist,
-			ProtectedPrefix: protectedPrefix,
-			Tools:           catalog,
-			MaxTokens:       maxTokens,
-			ContextWindow:   in.ContextWindow,
-		}, preserveTail)
-		if budget.TrimmedMessages > 0 {
-			hist = trimmed
-			priorHistoryCount -= budget.TrimmedMessages
-			if priorHistoryCount < 0 {
-				priorHistoryCount = 0
-			}
-			log.Printf("[tool-loop] context budget trimmed history: conv=%s provider=%s model=%s iter=%d before_messages=%d after_messages=%d estimated_tokens=%d tool_tokens=%d output_reserve=%d limit=%d budget=%d", in.ConversationID, in.Provider.Name(), in.Model, iter+1, beforeTrim, len(hist), budget.EstimatedUsed, budget.ToolTokens, budget.OutputReserve, budget.Limit, budget.PromptBudget)
-			if in.EventSink != nil {
-				in.EventSink(LoopEvent{Kind: LoopNotice, Summary: "Conversation exceeds the model’s input budget — older messages were omitted from this request. Saved conversation history is unchanged."})
-			}
-		}
-		if !budget.Fits {
-			log.Printf("[tool-loop] context budget overflow before provider call: conv=%s provider=%s model=%s iter=%d estimated_tokens=%d tool_tokens=%d output_reserve=%d limit=%d budget=%d messages=%d tools=%d", in.ConversationID, in.Provider.Name(), in.Model, iter+1, budget.EstimatedUsed, budget.ToolTokens, budget.OutputReserve, budget.Limit, budget.PromptBudget, len(hist), len(catalog))
-			return ToolLoopResult{Iterations: iter + 1, History: hist, InputTokens: lastIn, OutputTokens: lastOut, LastRequestBudget: budget, CalledTools: calledTools, ToolCallCount: toolCallCount}, budget.OverflowError()
-		}
-		emit(LoopEvent{
-			Kind:  LoopRequestAccounting,
-			Model: in.Model, Provider: in.Provider.Name(), RuntimeInstanceID: llm.ExpectedRuntimeContext(ctx).InstanceID,
-			MessageTokens:          budget.MessageTokens,
-			SystemTokens:           budget.SystemTokens,
-			ToolSchemaTokens:       budget.ToolTokens,
-			OutputReserveTokens:    budget.OutputReserve,
-			EstimatedRequestTokens: budget.EstimatedUsed,
-			ContextWindow:          budget.Limit,
-			ContextWindowKnown:     in.ContextWindowKnown,
-		})
-
-		req := llm.ChatRequest{
-			Model:          in.Model,
-			Tier:           in.Tier,
-			FallbackTier:   in.FallbackTier,
-			System:         effectiveSystem,
-			Messages:       hist,
-			Tools:          catalog,
-			MaxTokens:      maxTokens,
-			Temperature:    in.Temperature,
-			ConversationID: in.ConversationID,
-			RequestID:      fmt.Sprintf("%s:%d", in.ConversationID, iter+1),
-		}
-		log.Printf("[tool-loop] model request: conv=%s provider=%s model=%s iter=%d stream=true temp=%s max_tokens=%d tools=%v lean_subagent_prompt=%t flatten_tool_results=%t system_prefix=%q user_prefix=%q history=%d message_tokens=%d system_tokens=%d tool_schema_tokens=%d output_reserve_tokens=%d estimated_request_tokens=%d context_window=%d context_window_known=%t prompt_budget=%d",
-			in.ConversationID, in.Provider.Name(), in.Model, iter+1, temperatureForLog(req.Temperature), req.MaxTokens, toolNamesForLog(req.Tools), systemHasLeanSubagentMarker(req.System), in.flattenToolResults(), truncateRunes(strings.TrimSpace(req.System), 120), truncateRunes(strings.TrimSpace(in.UserInput), 120), len(req.Messages), budget.MessageTokens, budget.SystemTokens, budget.ToolTokens, budget.OutputReserve, budget.EstimatedUsed, budget.Limit, in.ContextWindowKnown, budget.PromptBudget)
-		// The exact model-facing request (post-compaction, post-trim, pre
-		// provider serialization) plus the budget accounting that produced it.
-		tr.ModelRequest(iter+1, in.Provider.Name(), req, dispatchhistory.BudgetView{
-			MessageTokens:          budget.MessageTokens,
-			SystemTokens:           budget.SystemTokens,
-			ToolTokens:             budget.ToolTokens,
-			OutputReserve:          budget.OutputReserve,
-			EstimatedRequestTokens: budget.EstimatedUsed,
-			ContextWindow:          budget.Limit,
-			ContextWindowKnown:     in.ContextWindowKnown,
-			PromptBudget:           budget.PromptBudget,
-			TrimmedMessages:        budget.TrimmedMessages,
-		})
-		rdr, err := in.Provider.StreamChat(ctx, req)
-		if err != nil {
-			tr.ModelResponse(iter+1, in.Provider.Name(), in.Model, llm.ChatResponse{}, err)
-			return ToolLoopResult{Iterations: iter + 1, History: hist, InputTokens: lastIn, OutputTokens: lastOut, LastRequestBudget: budget, CalledTools: calledTools, ToolCallCount: toolCallCount}, err
-		}
-		resp, err := collectStream(ctx, rdr, in.OnTextDelta, noticeSink(in))
-		rdr.Close()
-		if resp.Route != nil {
-			actualRoute = resp.Route
-			in.ContextWindow = resp.Route.ContextWindow
-			in.ContextWindowKnown = resp.Route.ContextWindowKnown
-		}
-		// The aggregated provider response: finish/stop reason, normalized
-		// usage, actual serving route, and the exact returned blocks (partial
-		// responses and stream errors are recorded too, with safe error codes).
-		tr.ModelResponse(iter+1, in.Provider.Name(), resp.Model, resp, err)
-		if err != nil {
-			providerInput := lastIn
-			if resp.InputTokens > 0 {
-				providerInput = resp.InputTokens
-			}
-			providerOutput := lastOut
-			if resp.OutputTokens > 0 {
-				providerOutput = resp.OutputTokens
-			}
-			return ToolLoopResult{Iterations: iter + 1, History: hist, InputTokens: providerInput, OutputTokens: providerOutput, LastRequestBudget: budget, CalledTools: calledTools, ToolCallCount: toolCallCount}, err
-		}
-		lastIn, lastOut = resp.InputTokens, resp.OutputTokens
-		tokenBudget.AddUsage(resp.Usage, resp.InputTokens, resp.OutputTokens)
-		noteAssembledTurn(in.ConversationID, resp.Blocks, seenToolUse)
-
-		flattenToolResults := in.flattenToolResults()
+		var resp llm.ChatResponse
 		var toolCalls []llm.Block
 		var finalText string
-		for _, b := range resp.Blocks {
-			if b.Type == llm.BlockToolUse {
-				toolCalls = append(toolCalls, b)
-			}
-			if b.Type == llm.BlockText {
-				finalText += b.Text
-			}
-		}
-		recordCalled(toolCalls)
-		if len(toolCalls) > 0 && flattenToolResults {
-			persistTurn(llm.Message{Role: llm.RoleAssistant, Blocks: resp.Blocks})
-			appendModelTurn(llm.Message{Role: llm.RoleAssistant, Blocks: []llm.Block{{Type: llm.BlockText, Text: flattenToolUseSummary(toolCalls)}}})
+		var budget RequestBudgetResult
+		flattenToolResults := in.flattenToolResults()
+		var priorResults []llm.Block
+		priorTruncRejections := 0
+		priorWatchdogIntervened := false
+		if pending != nil {
+			resp, toolCalls, finalText = pending.response, pending.calls, pending.finalText
+			flattenToolResults = pending.flatten
+			priorResults, priorTruncRejections = pending.results, pending.truncRejections
+			priorWatchdogIntervened = pending.watchdogIntervened
+			budget = lastBudget
+			pending = nil
 		} else {
-			appendTurn(llm.Message{Role: llm.RoleAssistant, Blocks: resp.Blocks})
-		}
-		log.Printf("[tool-loop] model response: conv=%s provider=%s model=%s iter=%d tool_calls=%d text_len=%d tokens_in=%d tokens_out=%d text_prefix=%q",
-			in.ConversationID, in.Provider.Name(), in.Model, iter+1, len(toolCalls), len([]rune(finalText)), lastIn, lastOut, truncateRunes(strings.TrimSpace(finalText), 160))
-		if tokenBudget.Exhausted() && len(toolCalls) > 0 {
-			// The crossing response is kept (already billed and recorded above),
-			// but its tool calls never run: each executed call invites another
-			// model round-trip, and the budget exists to stop exactly that.
-			// A final no-tool-call answer is allowed to complete normally —
-			// failing a finished dispatch would waste the whole spend.
-			log.Printf("[tool-loop] token budget exhausted: conv=%s provider=%s model=%s iter=%d spent=%d budget=%d pending_tool_calls=%d",
-				in.ConversationID, in.Provider.Name(), in.Model, iter+1, tokenBudget.Spent, tokenBudget.Limit, len(toolCalls))
-			emit(LoopEvent{Kind: LoopNotice, Summary: fmt.Sprintf("dispatch stopped: token budget exhausted (~%d of %d tokens)", tokenBudget.Spent, tokenBudget.Limit)})
-			return ToolLoopResult{FinalText: progress.handoff(toolCalls), Iterations: iter + 1, History: hist, InputTokens: lastIn, OutputTokens: lastOut, CalledTools: calledTools, ToolCallCount: toolCallCount, LastRequestBudget: budget}, tokenBudget.Err()
-		}
+			if in.ChildResults != nil {
+				note, err := in.ChildResults(ctx, false)
+				if err != nil {
+					return ToolLoopResult{History: hist}, err
+				}
+				if note != "" {
+					appendTurn(llm.Message{Role: llm.RoleUser, Blocks: []llm.Block{{Type: llm.BlockText, Text: note}}})
+				}
+			}
+			target := inference.TargetForContext(ctx, in.Provider, inference.Call{Model: requestedModel, Tier: in.Tier, FallbackTier: in.FallbackTier})
+			if target.Profile != "" || target.Destination == "local" {
+				in.Model = target.Model
+				in.ContextWindow = target.ContextWindow
+				in.ContextWindowKnown = target.ContextWindowKnown
+			}
+			// Authentication can select Local at a live inference boundary. Prepare
+			// that actual serving instance before budgeting the next iteration.
+			if in.Provider.Name() == "llama_server" {
+				capacity, err := llm.ResolveRuntimeContext(ctx, in.Provider, in.Model, true)
+				if err != nil {
+					return ToolLoopResult{}, err
+				}
+				in.ContextWindow, in.ContextWindowKnown = capacity.Window, true
+				ctx = llm.WithRuntimeContext(ctx, capacity)
+			}
+
+			// Tool results can add image blocks after the initial user/history rewrite.
+			// Re-apply the vision-as-tool transform before every provider request so a
+			// screenshot returned by a tool cannot be replayed as raw base64 on the next
+			// iteration.
+			hist = RewriteImagesToPlaceholders(in.VisionStore, in.ConversationID, hist)
+			catalog = buildCompactToolCatalog(in.Registry, in.Profile, in.TightContextFallback, hydratedTools, in.DebugMode)
+			// Compact BEFORE estimating the request budget so a compaction pass can
+			// actually relieve pressure, rather than running after mechanical
+			// trimming has already dropped messages. Sub-agent dispatches keep
+			// history only in memory, so this synchronous pass is their only
+			// compaction opportunity (the store-backed generator serves main turns).
+			if iter == 0 {
+				log.Printf("[loop-compaction] dispatch: conv=%s configured=%t", in.ConversationID, in.LoopCompactor != nil)
+			}
+			if in.LoopCompactor != nil {
+				beforeCompact := len(hist)
+				// Trace-only copy of the pre-compaction history; skipped entirely
+				// (no allocation) when tracing is off.
+				var beforeForTrace []llm.Message
+				spentBeforeTrace := 0
+				estimatedBeforeTrace := 0
+				if tr != nil {
+					beforeForTrace = dispatchhistory.Snapshot(hist)
+					spentBeforeTrace = tokenBudget.Spent
+					estimatedBeforeTrace = tokenBudget.Estimated
+				}
+				// Stamp dispatch correlation so the compactor's metadata telemetry
+				// names the conversation and iteration every pass belongs to.
+				compactCtx := WithLoopCompactionScope(ctx, LoopCompactionScope{ConversationID: in.ConversationID, Iteration: iter + 1, ContextWindow: in.ContextWindow, ContextWindowKnown: in.ContextWindowKnown})
+				// Reaching here means a dispatch: LoopCompactor is set only by the
+				// dispatch path, where UserInput is spec.Task. Main chat compaction is
+				// background-only (compactiongen) and never enters this loop.
+				compactCtx = compaction.WithTaskReference(compactCtx, in.UserInput)
+				working := compactLoopHistory(compactCtx, in.LoopCompactor, hist[protectedPrefix:], &tokenBudget)
+				// A capacity-limited prefix prevents append from overwriting history
+				// retained by observers. The task is reference context, never input to freeze.
+				hist = append(hist[:protectedPrefix:protectedPrefix], working...)
+				if len(hist) != beforeCompact {
+					// priorHistoryCount indexes into hist for tail preservation; a
+					// compacted view invalidates it, so clamp instead of letting a
+					// stale count mispreserve (or over-preserve) the tail.
+					if priorHistoryCount > len(hist) {
+						priorHistoryCount = len(hist)
+					}
+					log.Printf("[tool-loop] compacted loop history: conv=%s model=%s iter=%d before_messages=%d after_messages=%d", in.ConversationID, in.Model, iter+1, beforeCompact, len(hist))
+				}
+				// Include no-op/failing passes and same-size rewrites as well.
+				tr.Compaction(iter+1, beforeForTrace, hist, tokenBudget.Spent-spentBeforeTrace, dispatchhistory.CompactionAccounting{ReportedTokens: tokenBudget.Spent - spentBeforeTrace - (tokenBudget.Estimated - estimatedBeforeTrace), EstimatedTokens: tokenBudget.Estimated - estimatedBeforeTrace})
+			}
+			// Refresh after synchronous compaction, which may update the scoped ledger.
+			in.System = baseSystem + autonomyContext(ctx, in.Autonomy, in.ConversationID)
+			effectiveSystem := in.System
+			if in.TightContextFallback {
+				effectiveSystem += compactToolDirectory(in.Registry, in.Profile, hydratedTools, in.DebugMode)
+				log.Printf("[tool-loop] compact fallback catalog: conv=%s provider=%s model=%s iter=%d tools=%d hydrated=%d names=%v", in.ConversationID, in.Provider.Name(), in.Model, iter+1, len(catalog), len(hydratedTools), toolNamesForLog(catalog))
+			}
+			preserveTail := preservedLoopTail(hist, priorHistoryCount, protectedPrefix)
+			beforeTrim := len(hist)
+			if tokenBudget.Exhausted() {
+				if in.Resumable {
+					return pause("tokens", iter, nil)
+				}
+				return ToolLoopResult{FinalText: progress.handoff(nil), Iterations: iter, History: hist, InputTokens: lastIn, OutputTokens: lastOut, CalledTools: calledTools, ToolCallCount: toolCallCount}, tokenBudget.Err()
+			}
+			trimmed, computedBudget := TrimMessagesToBudget(RequestBudgetInput{
+				System:          effectiveSystem,
+				Messages:        hist,
+				ProtectedPrefix: protectedPrefix,
+				Tools:           catalog,
+				MaxTokens:       maxTokens,
+				ContextWindow:   in.ContextWindow,
+			}, preserveTail)
+			budget = computedBudget
+			if budget.TrimmedMessages > 0 {
+				hist = trimmed
+				priorHistoryCount -= budget.TrimmedMessages
+				if priorHistoryCount < 0 {
+					priorHistoryCount = 0
+				}
+				log.Printf("[tool-loop] context budget trimmed history: conv=%s provider=%s model=%s iter=%d before_messages=%d after_messages=%d estimated_tokens=%d tool_tokens=%d output_reserve=%d limit=%d budget=%d", in.ConversationID, in.Provider.Name(), in.Model, iter+1, beforeTrim, len(hist), budget.EstimatedUsed, budget.ToolTokens, budget.OutputReserve, budget.Limit, budget.PromptBudget)
+				if in.EventSink != nil {
+					in.EventSink(LoopEvent{Kind: LoopNotice, Summary: "Conversation exceeds the model’s input budget — older messages were omitted from this request. Saved conversation history is unchanged."})
+				}
+			}
+			if !budget.Fits {
+				log.Printf("[tool-loop] context budget overflow before provider call: conv=%s provider=%s model=%s iter=%d estimated_tokens=%d tool_tokens=%d output_reserve=%d limit=%d budget=%d messages=%d tools=%d", in.ConversationID, in.Provider.Name(), in.Model, iter+1, budget.EstimatedUsed, budget.ToolTokens, budget.OutputReserve, budget.Limit, budget.PromptBudget, len(hist), len(catalog))
+				return ToolLoopResult{Iterations: iter + 1, History: hist, InputTokens: lastIn, OutputTokens: lastOut, LastRequestBudget: budget, CalledTools: calledTools, ToolCallCount: toolCallCount}, budget.OverflowError()
+			}
+			emit(LoopEvent{
+				Kind:  LoopRequestAccounting,
+				Model: in.Model, Provider: in.Provider.Name(), RuntimeInstanceID: llm.ExpectedRuntimeContext(ctx).InstanceID,
+				MessageTokens:          budget.MessageTokens,
+				SystemTokens:           budget.SystemTokens,
+				ToolSchemaTokens:       budget.ToolTokens,
+				OutputReserveTokens:    budget.OutputReserve,
+				EstimatedRequestTokens: budget.EstimatedUsed,
+				ContextWindow:          budget.Limit,
+				ContextWindowKnown:     in.ContextWindowKnown,
+			})
+
+			req := llm.ChatRequest{
+				Model:          in.Model,
+				Tier:           in.Tier,
+				FallbackTier:   in.FallbackTier,
+				System:         effectiveSystem,
+				Messages:       hist,
+				Tools:          catalog,
+				MaxTokens:      maxTokens,
+				Temperature:    in.Temperature,
+				ConversationID: in.ConversationID,
+				RequestID:      fmt.Sprintf("%s:%d", in.ConversationID, iter+1),
+			}
+			log.Printf("[tool-loop] model request: conv=%s provider=%s model=%s iter=%d stream=true temp=%s max_tokens=%d tools=%v lean_subagent_prompt=%t flatten_tool_results=%t system_prefix=%q user_prefix=%q history=%d message_tokens=%d system_tokens=%d tool_schema_tokens=%d output_reserve_tokens=%d estimated_request_tokens=%d context_window=%d context_window_known=%t prompt_budget=%d",
+				in.ConversationID, in.Provider.Name(), in.Model, iter+1, temperatureForLog(req.Temperature), req.MaxTokens, toolNamesForLog(req.Tools), systemHasLeanSubagentMarker(req.System), in.flattenToolResults(), truncateRunes(strings.TrimSpace(req.System), 120), truncateRunes(strings.TrimSpace(in.UserInput), 120), len(req.Messages), budget.MessageTokens, budget.SystemTokens, budget.ToolTokens, budget.OutputReserve, budget.EstimatedUsed, budget.Limit, in.ContextWindowKnown, budget.PromptBudget)
+			// The exact model-facing request (post-compaction, post-trim, pre
+			// provider serialization) plus the budget accounting that produced it.
+			tr.ModelRequest(iter+1, in.Provider.Name(), req, dispatchhistory.BudgetView{
+				MessageTokens:          budget.MessageTokens,
+				SystemTokens:           budget.SystemTokens,
+				ToolTokens:             budget.ToolTokens,
+				OutputReserve:          budget.OutputReserve,
+				EstimatedRequestTokens: budget.EstimatedUsed,
+				ContextWindow:          budget.Limit,
+				ContextWindowKnown:     in.ContextWindowKnown,
+				PromptBudget:           budget.PromptBudget,
+				TrimmedMessages:        budget.TrimmedMessages,
+			})
+			rdr, err := in.Provider.StreamChat(ctx, req)
+			if err != nil {
+				tr.ModelResponse(iter+1, in.Provider.Name(), in.Model, llm.ChatResponse{}, err)
+				return ToolLoopResult{Iterations: iter + 1, History: hist, InputTokens: lastIn, OutputTokens: lastOut, LastRequestBudget: budget, CalledTools: calledTools, ToolCallCount: toolCallCount}, err
+			}
+			resp, err = collectStream(ctx, rdr, in.OnTextDelta, noticeSink(in))
+			rdr.Close()
+			if resp.Route != nil {
+				actualRoute = resp.Route
+				in.ContextWindow = resp.Route.ContextWindow
+				in.ContextWindowKnown = resp.Route.ContextWindowKnown
+			}
+			// The aggregated provider response: finish/stop reason, normalized
+			// usage, actual serving route, and the exact returned blocks (partial
+			// responses and stream errors are recorded too, with safe error codes).
+			tr.ModelResponse(iter+1, in.Provider.Name(), resp.Model, resp, err)
+			if err != nil {
+				providerInput := lastIn
+				if resp.InputTokens > 0 {
+					providerInput = resp.InputTokens
+				}
+				providerOutput := lastOut
+				if resp.OutputTokens > 0 {
+					providerOutput = resp.OutputTokens
+				}
+				return ToolLoopResult{Iterations: iter + 1, History: hist, InputTokens: providerInput, OutputTokens: providerOutput, LastRequestBudget: budget, CalledTools: calledTools, ToolCallCount: toolCallCount}, err
+			}
+			lastIn, lastOut = resp.InputTokens, resp.OutputTokens
+			addUsage(resp)
+			tokenBudget.AddUsage(resp.Usage, resp.InputTokens, resp.OutputTokens)
+			noteAssembledTurn(in.ConversationID, resp.Blocks, seenToolUse)
+
+			for _, b := range resp.Blocks {
+				if b.Type == llm.BlockToolUse {
+					toolCalls = append(toolCalls, b)
+				}
+				if b.Type == llm.BlockText {
+					finalText += b.Text
+				}
+			}
+			recordCalled(toolCalls)
+			if len(toolCalls) > 0 && flattenToolResults {
+				persistTurn(llm.Message{Role: llm.RoleAssistant, Blocks: resp.Blocks})
+				appendModelTurn(llm.Message{Role: llm.RoleAssistant, Blocks: []llm.Block{{Type: llm.BlockText, Text: flattenToolUseSummary(toolCalls)}}})
+			} else {
+				appendTurn(llm.Message{Role: llm.RoleAssistant, Blocks: resp.Blocks})
+			}
+			log.Printf("[tool-loop] model response: conv=%s provider=%s model=%s iter=%d tool_calls=%d text_len=%d tokens_in=%d tokens_out=%d text_prefix=%q",
+				in.ConversationID, in.Provider.Name(), in.Model, iter+1, len(toolCalls), len([]rune(finalText)), lastIn, lastOut, truncateRunes(strings.TrimSpace(finalText), 160))
+			lastBudget = budget
+			if tokenBudget.Exhausted() && len(toolCalls) > 0 {
+				if in.Resumable {
+					return pause("tokens", iter+1, &loopPending{response: resp, calls: toolCalls, finalText: finalText, flatten: flattenToolResults})
+				}
+				// The crossing response is kept (already billed and recorded above),
+				// but its tool calls never run: each executed call invites another
+				// model round-trip, and the budget exists to stop exactly that.
+				// A final no-tool-call answer is allowed to complete normally —
+				// failing a finished dispatch would waste the whole spend.
+				log.Printf("[tool-loop] token budget exhausted: conv=%s provider=%s model=%s iter=%d spent=%d budget=%d pending_tool_calls=%d",
+					in.ConversationID, in.Provider.Name(), in.Model, iter+1, tokenBudget.Spent, tokenBudget.Limit, len(toolCalls))
+				emit(LoopEvent{Kind: LoopNotice, Summary: fmt.Sprintf("dispatch stopped: token budget exhausted (~%d of %d tokens)", tokenBudget.Spent, tokenBudget.Limit)})
+				return ToolLoopResult{FinalText: progress.handoff(toolCalls), Iterations: iter + 1, History: hist, InputTokens: lastIn, OutputTokens: lastOut, CalledTools: calledTools, ToolCallCount: toolCallCount, LastRequestBudget: budget}, tokenBudget.Err()
+			}
+		} // provider phase; a resumed batch must not request or record this response again
 		if len(toolCalls) == 0 {
 			if in.ChildResults != nil {
 				note, err := in.ChildResults(ctx, true)
@@ -944,17 +1070,20 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			}, nil
 		}
 
+		if pauseRequested() {
+			return pause("requested", iter+1, &loopPending{response: resp, calls: toolCalls, finalText: finalText, flatten: flattenToolResults, results: priorResults, truncRejections: priorTruncRejections, watchdogIntervened: priorWatchdogIntervened})
+		}
 		for _, tc := range toolCalls {
 			emit(LoopEvent{Kind: LoopToolUseStart, ToolUseID: tc.ToolUseID, ToolName: tc.ToolName})
 			emit(LoopEvent{Kind: LoopToolUseStop, ToolUseID: tc.ToolUseID, ToolName: tc.ToolName, ArgsJSON: string(tc.ToolInput)})
 		}
 
-		results := make([]llm.Block, 0, len(toolCalls))
+		results := append([]llm.Block(nil), priorResults...)
 		// truncRejections counts this iteration's tool calls rejected before
 		// execution because length truncation sliced their arguments mid-JSON.
 		// It feeds the consecutive-error abort below, which classifies a run of
 		// truncation rejections distinctly from generic tool failures.
-		truncRejections := 0
+		truncRejections := priorTruncRejections
 
 		type pendingCall struct {
 			block llm.Block
@@ -962,7 +1091,16 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			tier  llm.Permission
 		}
 		var rCalls, wxCalls []pendingCall
+		completed := map[string]bool{}
+		for _, r := range priorResults {
+			if r.Type == llm.BlockToolResult {
+				completed[r.ToolUseRef] = true
+			}
+		}
 		for _, tc := range toolCalls {
+			if completed[tc.ToolUseID] {
+				continue
+			}
 			// Ordered exactly as the model requested the calls, with the raw
 			// arguments it emitted — the trace's tool-call record.
 			tr.ToolCall(iter+1, tc.ToolUseID, tc.ToolName, string(tc.ToolInput))
@@ -1054,7 +1192,12 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			blocks []llm.Block
 		}
 		rChan := make(chan rr, len(rCalls))
+		admitted := 0
 		for i, pc := range rCalls {
+			if pauseRequested() {
+				break
+			}
+			admitted++
 			go func(i int, pc pendingCall) {
 				execCtx := agenttools.WithProgressEmitter(ctx, func(progress agenttools.ProgressEvent) {
 					emit(loopProgressEvent(pc.block.ToolUseID, pc.block.ToolName, progress))
@@ -1092,8 +1235,8 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 				rChan <- rr{idx: i, blocks: blocks}
 			}(i, pc)
 		}
-		rResults := make([][]llm.Block, len(rCalls))
-		for range rCalls {
+		rResults := make([][]llm.Block, admitted)
+		for range admitted {
 			r := <-rChan
 			rResults[r.idx] = r.blocks
 		}
@@ -1104,8 +1247,14 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			results = append(results, blocks...)
 		}
 
-		watchdogIntervened := false
+		if pauseRequested() {
+			return pause("requested", iter+1, &loopPending{response: resp, calls: toolCalls, finalText: finalText, flatten: flattenToolResults, results: results, truncRejections: truncRejections, watchdogIntervened: priorWatchdogIntervened})
+		}
+		watchdogIntervened := priorWatchdogIntervened
 		for _, pc := range wxCalls {
+			if pauseRequested() {
+				return pause("requested", iter+1, &loopPending{response: resp, calls: toolCalls, finalText: finalText, flatten: flattenToolResults, results: results, truncRejections: truncRejections, watchdogIntervened: watchdogIntervened})
+			}
 			// Check each queued entry, not just batch classification: an earlier
 			// entry or an external /plan during inference may have changed state.
 			// This precedes watchdog escalation as well as the normal confirm gate.
@@ -1428,6 +1577,9 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 completion:
 	in.System = baseSystem + autonomyContext(ctx, in.Autonomy, in.ConversationID)
 	iterationExhausted = !earlyCompletion
+	if in.Resumable && !earlyCompletion {
+		return pause("iterations", maxIters, nil)
+	}
 	// The no-tools degradation pass is another attempted finalization. Collect
 	// every remaining child outcome before its model request; drain may return
 	// one completed batch while other children are still running.
@@ -1475,6 +1627,7 @@ completion:
 	resp, err := collectStream(ctx, rdr, in.OnTextDelta, noticeSink(in))
 	rdr.Close()
 	tr.ModelResponse(maxIters+1, in.Provider.Name(), resp.Model, resp, err)
+	addUsage(resp)
 	tokenBudget.AddUsage(resp.Usage, resp.InputTokens, resp.OutputTokens)
 	if err != nil {
 		providerInput := lastIn
