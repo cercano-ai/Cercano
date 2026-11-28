@@ -1,0 +1,83 @@
+# Google Workspace OAuth foundation — integration limitations
+
+This unit is an internal Go library (`source/server/internal/googleworkspace`),
+not a usable Google Workspace integration. No command, UI, config loader, host
+lifecycle wiring, MCP transport, or Workspace tools are added. No Google account
+was accessed, app registered, or live sign-in performed during implementation.
+
+## Ownership and contract
+
+Cercano owns the Google Desktop OAuth registration, browser consent, refresh,
+credential storage through `secrets.Store`, local status, and disconnect/revoke.
+The community `google_workspace_mcp` is intended to provide tools only. It must
+never receive refresh tokens or persisted credentials. Future integration must
+supply only short-lived access tokens, not place tokens in MCP environment
+variables, command arguments, config files, or logs.
+
+`NewManager` requires an explicit registered client ID and a nonempty, unique
+supported-feature scope set. There are no default Google scopes or fabricated
+client credentials. Register a Google Desktop OAuth client and configure its
+metadata at the future host boundary. A desktop client secret, if required by
+Google, is public application metadata, not a confidential client credential.
+Use one Manager per connection. Keys are namespaced `google-workspace:<connection>`;
+connection identifiers must be stable and application-controlled, not account
+identity claims. Status is local stored-grant status, not an assertion of remote
+validity or which Google account signed in.
+
+The browser flow binds IPv4 loopback on an ephemeral port, uses random state and
+S256 PKCE, requests offline access and consent for the entire configured scope
+set upfront, and validates callback host, method, path, origin, state cardinality,
+and code/error exclusivity. Invalid callbacks do not consume the attempt; valid
+callbacks are one-shot. The five-minute flow/context closes the listener. Token
+HTTP is HTTPS to fixed Google endpoints, bounded in time and response size, and
+never follows redirects. Provider bodies and transport errors are not exposed.
+
+Refresh is serialized, starts 30 seconds before expiry, preserves an omitted
+refresh token, and persists rotations before returning an access token. Initial
+consent must return a refresh token and explicit sufficient granted scopes;
+refresh responses may omit scopes and then inherit the stored grant (OAuth token
+response semantics), but an explicit reduced scope response fails closed.
+Configured required scopes are checked on every credential load. There is no
+external-token import or Google token introspection in this unit.
+
+Disconnect attempts remote revocation using the refresh token (access token
+fallback), then attempts local deletion even if revocation fails. Failure to
+confirm remote revocation is surfaced separately from deletion failure. Missing
+local credentials make disconnect idempotent. Rejected/unpersistable newly issued
+browser grants receive best-effort revocation. No auxiliary token retry file is
+created. A lost response or malformed provider response can prevent cleanup;
+Google account settings remain the recovery path. `invalid_grant` requires new
+sign-in; it does not silently delete local credentials or infer account identity.
+
+## Limitations ledger
+
+| Item | Owner | Evidence / present boundary | Workaround and cost | Disposition |
+|---|---|---|---|---|
+| HTTP MCP integration | Cercano integration maintainer | This package has no MCP dependency or caller. `Token` returns access only; no transport sends it. | No Workspace tools usable yet. Implement authenticated HTTP MCP lifecycle, request-time token delivery and expiry handling without token env/config persistence. | Pending separate unit. |
+| Supported-scope configuration | Cercano feature owner | `Config.Scopes` is mandatory, explicit and testable; partial/empty grants and expanded required scopes fail closed. The complete Workspace feature/scope inventory is not settled here. | Define a reviewed supported-feature matrix and pass its full scope union upfront. Cannot enable production login until configured. No administrator privileges are implicitly selected. | Pending configuration; ownership/upfront-consent decisions remain settled. |
+| External-token scope validation, expiry, persistence | Cercano + upstream MCP maintainer | This library validates Google-issued response scopes and expiry for its own grant only. It has no import API. Upstream external-token acceptance, scope checks, expiry behavior, and caches have NOT been verified in this unit. | Audit pinned upstream source and test partial/expired tokens and absence of disk persistence before integration. Do not assume an access token proves scope coverage or disables upstream caching. | Blocking MCP integration, not implemented. |
+| Upstream no-refresh-token boundary | Cercano + upstream MCP maintainer | Manager never exports refresh tokens; no upstream code runs in this unit. Tool-only external-token mode is a requirement, not verified upstream behavior. | Pin/audit or adapt upstream so OAuth initiation, refresh and credential persistence are disabled; test that only access tokens cross the boundary and disappear on disconnect. Engineering cost still unknown. | Blocking MCP integration. |
+| Google registration / verification | Cercano app owner | Client ID is required; no registered credentials supplied, no verification claim made. Scope sensitivity/verification depends on the final supported scope inventory. | Register Desktop app, configure consent branding/test users, assess sensitive/restricted scope verification and any required security assessment. Testing-mode refresh-token lifetime and organization policy may limit use. | Pending external setup and Google approval as applicable. |
+| Remote-host callback topology | Cercano host/UI maintainer | Listener is on the server process's `127.0.0.1`; opener is injected. No manual/OOB or remote relay fallback. | Supported topology is browser and Manager on the same desktop only. Remote/container hosts need a separately reviewed local broker/forwarding topology; do not expose callback on all interfaces. | Explicitly unsupported in this unit. |
+| Shared credential coordination | Cercano host maintainer | Mutex serializes one Manager only. Coordinated stores are explicitly rejected rather than bypassing revision fencing. Disabled/read-only guards are honored before browser/refresh/revoke mutations. | Future host wiring must use existing coordinated publication/request-admission patterns, not multiple CRUD managers or cross-process last-write-wins. Until then use this only as an isolated library with a legacy CRUD store. | Pending host integration; not a new coordination architecture. |
+| Runtime verification | Cercano release/test owner | Offline mock transport, memory-secret, guard, callback-handler and local-loopback tests pass. No real keychain, browser launch, Google HTTP, Workspace API, or MCP runtime was exercised. | Authorized manual desktop acceptance and platform keychain coverage remain necessary; do not interpret Go test success as full integration success. | Outstanding. |
+
+## Recorded verification
+
+Commands run from the feature worktree's `source/server` with `GOPROXY=off` and
+`GOTOOLCHAIN=local` (no dependency/toolchain installs):
+
+- `go test ./internal/googleworkspace ./internal/secrets -count=1`: PASS.
+- `go test -race ./internal/googleworkspace ./internal/secrets -count=1`: PASS.
+- `go vet ./internal/googleworkspace`: PASS.
+
+Tests cover configured scope requirements, fresh/missing/expired tokens,
+serialized refresh and rotation persistence, omitted refresh token, changed
+required scopes, malformed/provider/network errors with redaction, invalid grant,
+read-only/disabled policy, storage failures, disconnect revocation and deletion
+failure, callback state/host/origin/method/duplicate/replay rejection, PKCE exchange,
+consent denial, cancellation/opener failure, missing refresh/scopes, cleanup after
+save failure, redirect rejection, and coordinated-store fail-closed behavior.
+Token/revoke HTTP uses a mock RoundTripper only. Browser-flow tests make HTTP
+requests exclusively to their ephemeral local loopback callback, not Google.
+No full server/CLI suite or end-to-end acceptance is claimed.

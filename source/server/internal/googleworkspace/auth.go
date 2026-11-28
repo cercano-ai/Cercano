@@ -1,0 +1,305 @@
+// Package googleworkspace owns Google OAuth credentials for Cercano. It does not
+// configure or authenticate an MCP server. Callers must retain one Manager per
+// connection to serialize login, refresh and disconnect.
+package googleworkspace
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"cercano/source/server/internal/secrets"
+)
+
+const authorizeURL = "https://accounts.google.com/o/oauth2/v2/auth"
+const tokenURL = "https://oauth2.googleapis.com/token"
+const revokeURL = "https://oauth2.googleapis.com/revoke"
+
+var (
+	ErrLoginRequired = errors.New("Google Workspace sign-in required")
+	ErrScopes        = errors.New("Google Workspace required scopes not granted")
+	ErrCredential    = errors.New("Google Workspace credential unavailable or malformed")
+	ErrOAuth         = errors.New("Google Workspace OAuth request failed")
+	ErrRevocation    = errors.New("Google Workspace remote revocation unconfirmed; revoke access in Google account settings")
+)
+
+// Config requires a registered Google Desktop OAuth client and an explicit full
+// supported-feature scope set. No administrator scopes or client ID are defaulted.
+// A desktop client secret is public application metadata, not a confidentiality
+// boundary. Client is injectable for offline transport tests; redirects are never followed.
+type Config struct {
+	ClientID     string
+	ClientSecret string
+	Scopes       []string
+	Client       *http.Client
+	Options      secrets.Options
+}
+
+type credential struct {
+	ClientID  string    `json:"client_id"`
+	Access    string    `json:"access"`
+	Refresh   string    `json:"refresh"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Scopes    []string  `json:"scopes"`
+}
+
+// Manager stores only in the supplied secrets abstraction, under a namespaced
+// connection key. It never exposes refresh tokens, including in errors/status.
+type Manager struct {
+	mu     sync.Mutex
+	store  secrets.Store
+	key    string
+	config Config
+	now    func() time.Time
+}
+
+func NewManager(store secrets.Store, connection string, config Config) (*Manager, error) {
+	if store == nil || strings.TrimSpace(connection) == "" || strings.TrimSpace(config.ClientID) == "" || len(config.Scopes) == 0 {
+		return nil, errors.New("Google Workspace requires store, connection, registered client ID and supported scopes")
+	}
+	// This bounded library uses legacy CRUD stores only. Do not silently bypass
+	// revision fencing when a host later wires its coordinated credential store.
+	if secrets.IsCoordinated(store) {
+		return nil, errors.New("Google Workspace coordinated credential publication is not yet supported")
+	}
+	seen := map[string]bool{}
+	for _, s := range config.Scopes {
+		if s == "" || strings.ContainsAny(s, " \t\r\n") || seen[s] {
+			return nil, errors.New("Google Workspace scopes must be nonempty unique OAuth scope values")
+		}
+		seen[s] = true
+	}
+	config.Scopes = append([]string(nil), config.Scopes...)
+	client := http.Client{Timeout: 30 * time.Second}
+	if config.Client != nil {
+		client = *config.Client
+	}
+	if client.Timeout <= 0 {
+		client.Timeout = 30 * time.Second
+	}
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	config.Client = &client
+	return &Manager{store: store, key: "google-workspace:" + connection, config: config, now: time.Now}, nil
+}
+
+func (m *Manager) mutation() error {
+	if err := m.config.Options.CheckMutation(); err != nil {
+		return err
+	}
+	return secrets.CheckMutation(m.store)
+}
+func covers(granted, required []string) bool {
+	set := map[string]bool{}
+	for _, s := range granted {
+		set[s] = true
+	}
+	for _, s := range required {
+		if !set[s] {
+			return false
+		}
+	}
+	return true
+}
+func (m *Manager) load() (credential, error) {
+	raw, err := m.store.Get(m.key)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && raw == "") {
+		return credential{}, ErrLoginRequired
+	}
+	if err != nil {
+		return credential{}, ErrCredential
+	}
+	var c credential
+	if json.Unmarshal([]byte(raw), &c) != nil || c.ClientID != m.config.ClientID || c.Access == "" || c.Refresh == "" || c.ExpiresAt.IsZero() {
+		return credential{}, ErrCredential
+	}
+	if !covers(c.Scopes, m.config.Scopes) {
+		return credential{}, ErrScopes
+	}
+	return c, nil
+}
+func (m *Manager) save(c credential) error {
+	if err := m.mutation(); err != nil {
+		return err
+	}
+	b, _ := json.Marshal(c)
+	if m.store.Set(m.key, string(b)) != nil {
+		return ErrCredential
+	}
+	return nil
+}
+
+// Status is local credential state, not proof Google still accepts the grant.
+// It deliberately contains neither credentials nor an inferred account identity.
+type Status struct {
+	Connected    bool
+	NeedsRefresh bool
+	Scopes       []string
+}
+
+func (m *Manager) Status() (Status, error) {
+	if err := secrets.CheckAllowed(); err != nil {
+		return Status{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, err := m.load()
+	if errors.Is(err, ErrLoginRequired) {
+		return Status{}, nil
+	}
+	if err != nil {
+		return Status{}, err
+	}
+	return Status{Connected: true, NeedsRefresh: !m.now().Before(c.ExpiresAt.Add(-30 * time.Second)), Scopes: append([]string(nil), c.Scopes...)}, nil
+}
+
+// Token returns only a short-lived access token. Persist-before-return ensures
+// refresh rotations survive restarts. This is not an MCP transport integration.
+func (m *Manager) Token(ctx context.Context) (string, error) {
+	if err := secrets.CheckAllowed(); err != nil {
+		return "", err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, err := m.load()
+	if err != nil {
+		return "", err
+	}
+	if m.now().Before(c.ExpiresAt.Add(-30 * time.Second)) {
+		return c.Access, nil
+	}
+	if err = m.mutation(); err != nil {
+		return "", err
+	}
+	next, err := m.grant(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {c.Refresh}}, c.Scopes)
+	if err != nil {
+		return "", err
+	}
+	if next.Refresh == "" {
+		next.Refresh = c.Refresh
+	}
+	if err = m.save(next); err != nil {
+		return "", err
+	}
+	return next.Access, nil
+}
+
+func (m *Manager) post(ctx context.Context, endpoint string, form url.Values) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, ErrOAuth
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := m.config.Client.Do(req)
+	if err != nil {
+		return nil, ErrOAuth
+	}
+	return resp, nil
+}
+func (m *Manager) grant(ctx context.Context, form url.Values, inherited []string) (result credential, grantErr error) {
+	form.Set("client_id", m.config.ClientID)
+	if m.config.ClientSecret != "" {
+		form.Set("client_secret", m.config.ClientSecret)
+	}
+	resp, err := m.post(ctx, tokenURL, form)
+	if err != nil {
+		return credential{}, err
+	}
+	defer resp.Body.Close()
+	var tr struct {
+		Access  string  `json:"access_token"`
+		Refresh string  `json:"refresh_token"`
+		Type    string  `json:"token_type"`
+		Expires int64   `json:"expires_in"`
+		Scope   *string `json:"scope"`
+		Error   string  `json:"error"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&tr) != nil {
+		return credential{}, ErrOAuth
+	}
+	if resp.StatusCode != http.StatusOK {
+		if tr.Error == "invalid_grant" {
+			return credential{}, ErrLoginRequired
+		}
+		return credential{}, ErrOAuth
+	}
+	// Best-effort cleanup of an unusable newly issued browser grant. Never
+	// revoke an existing refresh grant merely because refresh validation failed.
+	defer func() {
+		if grantErr != nil && form.Get("grant_type") == "authorization_code" {
+			token := tr.Refresh
+			if token == "" {
+				token = tr.Access
+			}
+			if token != "" {
+				cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if m.revoke(cleanup, token) != nil {
+					grantErr = errors.Join(grantErr, ErrRevocation)
+				}
+			}
+		}
+	}()
+	if tr.Access == "" || !strings.EqualFold(tr.Type, "Bearer") || tr.Expires <= 30 || tr.Expires > 86400 {
+		return credential{}, ErrOAuth
+	}
+	scopes := inherited
+	if tr.Scope != nil {
+		scopes = strings.Fields(*tr.Scope)
+	}
+	if !covers(scopes, m.config.Scopes) {
+		return credential{}, ErrScopes
+	}
+	return credential{ClientID: m.config.ClientID, Access: tr.Access, Refresh: tr.Refresh, ExpiresAt: m.now().Add(time.Duration(tr.Expires) * time.Second), Scopes: append([]string(nil), scopes...)}, nil
+}
+
+// Disconnect always attempts local deletion even if remote revocation fails.
+// Returned ErrRevocation means local deletion alone cannot remove Google's grant.
+// On failure the user must revoke via Google account settings; no token is kept
+// in an auxiliary retry file. Delete failures are reported, never hidden.
+func (m *Manager) Disconnect(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.mutation(); err != nil {
+		return err
+	}
+	raw, readErr := m.store.Get(m.key)
+	var remote error
+	if readErr == nil && raw != "" {
+		var c credential
+		if json.Unmarshal([]byte(raw), &c) != nil {
+			remote = ErrRevocation
+		} else {
+			token := c.Refresh
+			if token == "" {
+				token = c.Access
+			}
+			if token == "" || m.revoke(ctx, token) != nil {
+				remote = ErrRevocation
+			}
+		}
+	} else if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+		remote = ErrRevocation
+	}
+	if err := m.store.Delete(m.key); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return errors.Join(remote, ErrCredential)
+	}
+	return remote
+}
+func (m *Manager) revoke(ctx context.Context, token string) error {
+	resp, err := m.post(ctx, revokeURL, url.Values{"token": {token}})
+	if err != nil {
+		return ErrRevocation
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ErrRevocation
+	}
+	return nil
+}
