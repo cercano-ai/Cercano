@@ -13,6 +13,74 @@ Read constraints: root `AGENTS.md`, prior `computer-use-keychain` probe/harness/
 README, and effort `local-auth-direction.md`, `onboarding.md`, `spec.md`. Nothing
 outside this fixture is modified. No new package dependencies or downloads.
 
+## Offline continuity slice (2026-11-28)
+
+**Pure orchestration/fake support only; native multiprocess continuity remains
+blocked.** `continuity.py` models separate owner-create → owner-exit →
+restart/read → replacement/read → cleanup phases. Replacement means a planned
+alternative owner executable reading the **same** synthetic value, never replacing
+credentials after an error. No shipped identifiers, packaging or signing identity
+has been selected. Fake owner objects are not OS processes.
+
+```sh
+# Python-only, bounded to 10 seconds; no SDK, Keychain or native API calls:
+python3 -B verification/computer-use-keychain-interop/run.py --continuity-self-test
+# Also included in the existing offline build + self-test mode:
+python3 -B verification/computer-use-keychain-interop/run.py --self-test
+```
+
+The immutable in-memory record holds only validated fixture service/account
+selectors, at most five phase/results, ownership, failure and cleanup categories.
+It has no credential field, serialization, resume/import path or native adapter.
+The selectors retain the existing full UUIDv4 fixture-only namespace; generic
+password class, non-synchronizable selection and no-UI behavior remain fixed
+native invariants, not caller-selectable configuration. Synthetic bytes exist
+only in the fake store's memory and use the existing public-selector SHA-256
+`first` recipe. Neither bytes nor exception details enter the record or output.
+
+- Only an explicit successful create (presence-only absence followed by successful
+  Add) establishes **simulated** ownership. Failed, duplicate, throwing, malformed
+  or ambiguous create stops without any read/replacement/cleanup authority.
+- Exit is a separate required phase. No next owner, replacement or cleanup may
+  start without confirmed termination of the prior process. Unconfirmed exit is
+  blocked/indeterminate, including an otherwise successful read result.
+- Successful read results represent exact comparison plus the existing per-owner
+  save/disable/verify/restore no-UI contract. This model does not implement or
+  empirically verify that contract; existing Go/.NET fake tests still test its
+  actual guard code. Only successful restart/read advances to replacement/read.
+- Failed or unknown reads with confirmed exit go only to one owned fake cleanup;
+  no create, update, recovery, regrant, alternate reader, or retry occurs. Without
+  confirmed exit cleanup is blocked to avoid racing an active owner.
+- Cleanup success represents exact delete, missing-after, no-UI restoration and
+  process exit. Cleanup failure is residual/indeterminate, never retried. Confirmed
+  cleanup after an earlier failure does not turn the trial into PASS. Reordered,
+  replayed and post-terminal phases are rejected. Callback exceptions lose exit
+  certainty and are conservatively blocked, with details suppressed.
+
+**Why no native runner:** existing Go/.NET native lifecycle ownership is proven
+only by successful Add in the still-running creator, which also performs cleanup.
+Exiting that creator discards this proof. A selector, successful read, process ID,
+argv claim or synthetic phase record cannot authorize a new native cleanup owner.
+This slice does not invent durable ownership transfer, authenticated handoff or
+crash recovery policy. There is no native continuity flag or standalone native
+cleanup command. Existing live modes remain explicit opt-in and unchanged; they
+are not continuity modes. A separately reviewed ownership/cleanup design and
+explicit live authorization are required before implementing native multiprocess
+execution. Parent/process death and ambiguous Add remain unresolved native gates,
+not automatically recoverable conditions.
+
+Validation: `--continuity-self-test` and `--self-test` both exited 0. Eight Python
+tests (including phase × failed/unknown × stopped/unconfirmed subcases) cover
+ordering, ambiguity, exception/malformed responses, collision, failed comparisons,
+cleanup and distinct in-memory owners. The integrated command also passed Go cgo
+build/tests and offline .NET restore/build/self-tests, with 0 build warnings/errors.
+The installed .NET SDK emitted bookkeeping records for already-installed workload
+packs; no installer/download command was invoked. No live Keychain/session calls,
+signing command or optional signing hook, installation, permission/desktop action,
+network access or production authentication was performed. Build directories were
+removed by the existing harness. These results establish **fake phase sequencing
+only**, not real process, Keychain, restart, replacement-binary or upgrade continuity.
+
 ## Commands from worktree root
 
 ```sh

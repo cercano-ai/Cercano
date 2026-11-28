@@ -126,9 +126,15 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--compile-only', action='store_true')
     mode.add_argument('--self-test', action='store_true')
+    mode.add_argument('--continuity-self-test', action='store_true',
+                      help='pure fake phase tests only; no native continuity runner exists')
     mode.add_argument('--run-approved', action='store_true')
     mode.add_argument('--run-dotnet-approved', action='store_true')
     args = parser.parse_args()
+    if args.continuity_self_test:
+        bounded([sys.executable, '-B', '-m', 'unittest', '-v', 'test_continuity'],
+                dict(os.environ), 10)
+        return
     if sys.platform != 'darwin':
         parser.error('macOS installed SDK required')
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -152,6 +158,7 @@ def main():
         dll = build/'net/Interop.dll'
         print('compile=PASS (Go cgo + independent .NET P/Invoke)', flush=True)
         if args.self_test:
+            bounded([sys.executable, '-B', '-m', 'unittest', '-v', 'test_continuity'], env, 10)
             bounded(['go', 'test', '-count=1', '-timeout=20s', './...'], env, 120)
             bounded(['dotnet', str(dll), '--self-test'], env, 10)
         elif args.run_dotnet_approved:
