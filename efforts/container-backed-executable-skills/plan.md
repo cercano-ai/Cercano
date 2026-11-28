@@ -10,7 +10,7 @@ Execution boundaries: use an effort worktree after plan approval; delegate bound
 
 Objective: map all actual execution paths and finalize testable contracts without reopening settled architecture. Files to inspect: source/server/internal/skills/consumer/consumer.go, capabilities/builtins/builtins.go, capabilities/registry.go, capabilities/agentadapter/adapter.go (confirm exact adapter location), toolstack/toolstack.go, agent/toolloop.go, capabilities/builtins/dispatch_cap.go, dispatch/engine.go, taskrun/manager.go, server/foreground.go, and concrete tool-locus, storage, configuration, and MCP invocation files located from those call sites. Record exact resulting paths in this plan. Tests to identify: consumer/boundary tests, skill_load_integration_test.go, dispatch_cap_test.go, taskrun/manager_test.go, server/toolloop_persist_test.go, adapter and permission tests.
 
-- [ ] Create an effort worktree using the repository worktree workflow after approval; preserve unrelated work.
+- [~] Create an effort worktree using the repository worktree workflow after approval; preserve unrelated work.
 - [ ] Trace host and connected-client workspace execution, ordinary file/command tools, direct invocation, MCP, and nested dispatch; classify host orchestration separately from workspace operations.
 - [ ] Locate persistence migrations and task/conversation loading paths; identify where workspace identity must survive restart and resume.
 - [ ] Verify a supported local Mac runtime and Linux test runtime are available without installing or changing them implicitly.
