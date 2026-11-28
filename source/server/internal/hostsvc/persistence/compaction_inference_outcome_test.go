@@ -17,6 +17,7 @@ import (
 	"cercano/source/server/internal/contextmeter"
 	"cercano/source/server/internal/conversation"
 	"cercano/source/server/internal/llm"
+	"cercano/source/server/internal/usage"
 )
 
 // Return the actual store error without ReportWriteFailure. Unknown commit
@@ -106,8 +107,11 @@ func TestCompactionInferenceAndSQLiteOutcomes(t *testing.T) {
 			store := &compactionOutcomeStore{Store: st, mode: mode}
 			var cancelPass context.CancelFunc
 			calls := 0
+			var auxiliaryID string
 			g := compactiongen.New(store, func(ctx context.Context, _ []llm.Message) (compaction.StructuredSummary, error) {
 				calls++
+				attribution, _ := usage.AttributionFromContext(ctx)
+				auxiliaryID = attribution.OperationID
 				if strings.HasPrefix(mode, "partial_") && calls == 2 {
 					if mode == "partial_write_failure" {
 						ReportWriteFailure(ctx, st.SaveContextUsage(context.Background(), conversation.ContextUsage{ConversationID: "c", TokensUsed: 10}))
@@ -127,6 +131,7 @@ func TestCompactionInferenceAndSQLiteOutcomes(t *testing.T) {
 				}
 				return compaction.StructuredSummary{Goal: "g"}, nil
 			}, compactor.Config{ActivationFloorTokens: 100, SegmentTokens: 1000, VerbatimRecent: 2}, contextmeter.Default(), 0)
+			g.SetAttemptSink(func(usage.AttemptObservation) bool { return true })
 			g.SetEnabled(true)
 			defer g.Close(context.Background())
 			w, err := ScheduleOwnedCompaction(ctx, g, owner, func(ctx context.Context, o broker.Owner, k broker.WorkKind) (context.Context, *broker.WorkTicket, error) {
@@ -147,6 +152,26 @@ func TestCompactionInferenceAndSQLiteOutcomes(t *testing.T) {
 			if (a.Snapshot(owner).UnresolvedWork > 0) != fenced {
 				t.Errorf("snapshot=%+v err=%v", a.Snapshot(owner), w.Err)
 			}
+			d := w.Ticket.Diagnostic()
+			if mode != "success" && (auxiliaryID == "" || d.FirstFailure.AuxiliaryOperationID != auxiliaryID) {
+				t.Fatalf("lost actual auxiliary identity: %+v", d)
+			}
+			if mode != "success" {
+				phase := broker.PhaseSave
+				mutation := broker.MutationAttemptedUncertain
+				switch mode {
+				case "cancel", "provider":
+					phase, mutation = broker.PhaseInference, broker.MutationNeverEntered
+				case "partial_cancel":
+					mutation = broker.MutationNeverEntered
+				case "cancel_with_write_failure", "partial_write_failure":
+					phase, mutation = broker.PhasePersistenceCallback, broker.MutationUnknown
+				}
+				if d.FirstFailure.At.IsZero() || d.FirstFailure.Phase != phase || d.FirstFailure.Mutation != mutation || d.OriginalOwner != owner {
+					t.Errorf("mode=%s provenance=%+v", mode, d)
+				}
+			}
+
 			if mode != "success" && w.Err == nil {
 				t.Fatal("lost failure")
 			}

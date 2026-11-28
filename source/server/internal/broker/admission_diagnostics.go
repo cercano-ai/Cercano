@@ -4,6 +4,7 @@ package broker
 // HostWork is host-wide and cannot be attributed to the requested owner.
 // Diagnostic ticket identities are copies; no capabilities, terminals or receipts are exposed.
 type AdmissionSnapshot struct {
+	DiagnosticDelivery   DiagnosticDeliverySnapshot
 	HostRetainedSessions int
 	Retired              bool
 	Retained             bool
@@ -30,6 +31,9 @@ func (a *Admission) Snapshot(o Owner) AdmissionSnapshot {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := AdmissionSnapshot{HostRetainedSessions: len(a.sessions), Retired: a.retired, Work: make(map[WorkKind]int), HostWork: make(map[WorkKind]int)}
+	if a.diagnosticDelivery != nil {
+		out.DiagnosticDelivery = DiagnosticDeliverySnapshot{Available: true, WriterLostEvents: a.diagnosticDelivery.LostEvents(), PendingDiagnostics: a.diagnosticDelivery.PendingDiagnostics()}
+	}
 	for t := range a.hostWork {
 		out.HostWork[t.kind]++
 		out.HostTickets = appendDiagnosticBounded(out.HostTickets, t)
@@ -78,4 +82,23 @@ func (a *Admission) Snapshot(o Owner) AdmissionSnapshot {
 		out.RecentTransitions = append(out.RecentTransitions, e)
 	}
 	return out
+}
+
+// DiagnosticDeliveryReader must provide nonblocking atomic reads only. The writer
+// retains ownership; these host-wide counts are not owner-filtered, nor delivery
+// acknowledgements. WriterLostEvents includes non-diagnostic failure-log losses.
+type DiagnosticDeliveryReader interface {
+	LostEvents() uint64
+	PendingDiagnostics() int64
+}
+type DiagnosticDeliverySnapshot struct {
+	Available          bool
+	WriterLostEvents   uint64
+	PendingDiagnostics int64
+}
+
+func (a *Admission) SetDiagnosticDeliveryReader(reader DiagnosticDeliveryReader) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.diagnosticDelivery = reader
 }

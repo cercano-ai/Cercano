@@ -66,6 +66,7 @@ type Admission struct {
 	diagnosticSequence uint64
 	diagnosticEvents   []DiagnosticEvent
 	diagnosticObserver func(DiagnosticEvent)
+	diagnosticDelivery DiagnosticDeliveryReader
 }
 
 func NewAdmission(host string) *Admission {
@@ -326,6 +327,9 @@ func (t *WorkTicket) PersistenceFailed(cause ...FailureCause) error {
 			if len(cause) > 0 {
 				t.diagnostic.FirstUnresolvedReason = SafeFailureCause(cause[0])
 			}
+		}
+		if t.diagnostic.FirstFailure.At.IsZero() {
+			t.diagnostic.FirstFailure = FailureDiagnostic{At: time.Now().UTC(), Phase: PhaseUnknown, Category: t.diagnostic.FirstUnresolvedReason, Mutation: MutationUnknown}
 		}
 		t.unresolved = true
 		event = t.a.ticketEventLocked(t, "persistence_unresolved")

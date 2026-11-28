@@ -78,6 +78,7 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 		release()
 		return nil, errors.New("invalid owned admission result")
 	}
+	ctx = broker.WithFailureRecorder(ctx, ticket.RecordFailure)
 	work := &ScheduledWork{Ticket: ticket, Done: make(chan struct{})}
 	go func() {
 		defer release()

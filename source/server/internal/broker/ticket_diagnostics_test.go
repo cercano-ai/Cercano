@@ -1,9 +1,12 @@
 package broker
 
 import (
+	"cercano/source/server/internal/failurelog"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func failDiagnosticOne(w *WorkTicket) error { return w.PersistenceFailed() }
@@ -141,5 +144,91 @@ func TestSafeFirstCause(t *testing.T) {
 	mustOK(t, w.PersistenceFailed())
 	if w.Diagnostic().FirstUnresolvedReason != CauseUnknown {
 		t.Fatal("implicit unknown")
+	}
+}
+
+// Analytical bounds: 1 in flight + 32 queued + 7 lost = 40 events;
+// the host ring retains 32, evicting 8, independently of writer losses.
+type stalledDiagnosticSink struct {
+	entered, release chan struct{}
+	once             sync.Once
+}
+
+func (s *stalledDiagnosticSink) Write(b []byte) (int, error) {
+	s.once.Do(func() { close(s.entered) })
+	<-s.release
+	return len(b), nil
+}
+func (*stalledDiagnosticSink) Close() error { return nil }
+func TestFirstFailureSurvivesDiagnosticLoss(t *testing.T) {
+	a, o := fixtureAdmission(t)
+	sink := &stalledDiagnosticSink{entered: make(chan struct{}), release: make(chan struct{})}
+	writer := failurelog.NewSinkWriter(sink)
+	defer close(sink.release)
+	defer writer.Close()
+	a.SetDiagnosticDeliveryReader(writer)
+	a.SetDiagnosticObserver(func(e DiagnosticEvent) { writer.LogDiagnostic("ticket", failurelog.Event{"ticket": e}) })
+	w, err := a.AdmitWork(o, PersistenceWork)
+	mustOK(t, err)
+	w.RecordFailure(FailureDiagnostic{Phase: PhaseSave, Category: CauseWrite, Mutation: MutationAttemptedUncertain, AuxiliaryOperationID: "aux-1"})
+	first := w.Diagnostic().FirstFailure
+	mustOK(t, w.PersistenceFailed(CauseWrite))
+	select {
+	case <-sink.entered:
+	case <-time.After(time.Second):
+		t.Fatal("writer did not enter")
+	}
+	for range 39 {
+		other, err := a.AdmitWork(o, PersistenceWork)
+		mustOK(t, err)
+		mustOK(t, other.PersistenceFailed())
+	}
+	w.RecordFailure(FailureDiagnostic{Phase: PhaseInference, Category: CauseExecution, Mutation: MutationNeverEntered})
+	done := make(chan AdmissionSnapshot, 1)
+	go func() { done <- a.Snapshot(o) }()
+	var snap AdmissionSnapshot
+	select {
+	case snap = <-done:
+	case <-time.After(time.Second):
+		t.Fatal("snapshot blocked on sink")
+	}
+	if snap.TransitionsEvicted != 8 || snap.TicketsOmitted != 8 || snap.DiagnosticDelivery.WriterLostEvents != 7 || snap.DiagnosticDelivery.PendingDiagnostics != 33 || !snap.DiagnosticDelivery.Available {
+		t.Fatalf("loss accounting: %+v", snap)
+	}
+	found := false
+	for _, d := range snap.Tickets {
+		if d.ID == w.Diagnostic().ID {
+			found = true
+			if d.FirstFailure != first || d.OriginalOwner != o || !d.Unresolved {
+				t.Fatalf("lost cause: %+v", d)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("oldest blocked ticket omitted")
+	}
+	wantErr(t, w.Complete(), ErrAdmissionBusy)
+}
+func TestFailureDiagnosticSafeAndImmutable(t *testing.T) {
+	a, o := fixtureAdmission(t)
+	w, err := a.AdmitWork(o, PersistenceWork)
+	mustOK(t, err)
+	const secret = "https://private.invalid/credential SECRET"
+	w.RecordFailure(FailureDiagnostic{Phase: FailurePhase(secret), Category: FailureCause(secret), Mutation: MutationOutcome(secret), AuxiliaryOperationID: secret})
+	first := w.Diagnostic().FirstFailure
+	if first.At.IsZero() || first.Phase != PhaseUnknown || first.Category != CauseUnknown || first.Mutation != MutationUnknown || first.AuxiliaryOperationID != "" {
+		t.Fatalf("unsafe: %+v", first)
+	}
+	mustOK(t, w.PersistenceFailed(CauseExecution))
+	mustOK(t, w.ResolvePersistence())
+	w.RecordFailure(FailureDiagnostic{Phase: PhaseSave, Mutation: MutationAcknowledged})
+	mustOK(t, w.PersistenceFailed(CauseWrite))
+	if w.Diagnostic().FirstFailure != first || w.Diagnostic().OriginalOwner != o {
+		t.Fatal("first failure changed")
+	}
+	b, err := json.Marshal(a.Snapshot(o))
+	mustOK(t, err)
+	if strings.Contains(string(b), "SECRET") || strings.Contains(string(b), "private.invalid") {
+		t.Fatal("content leaked")
 	}
 }

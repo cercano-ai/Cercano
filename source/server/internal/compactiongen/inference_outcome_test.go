@@ -1,6 +1,7 @@
 package compactiongen
 
 import (
+	"cercano/source/server/internal/broker"
 	"context"
 	"errors"
 	"testing"
@@ -84,6 +85,18 @@ func TestOwnedInferenceOutcome(t *testing.T) {
 					t.Fatal(w.Err)
 				}
 				if fenced {
+					d := w.Ticket.Diagnostic()
+					if d.FirstFailure.AuxiliaryOperationID != "" {
+						t.Fatal("invented auxiliary operation ID")
+					}
+					phase := map[string]broker.FailurePhase{"reported_write": broker.PhaseInference, "partial_save_error": broker.PhaseSave, "validation": broker.PhaseAdvance, "read_error": broker.PhaseReadTurns}[mode]
+					mutation := broker.MutationNeverEntered
+					if mode == "partial_save_error" {
+						mutation = broker.MutationAttemptedUncertain
+					}
+					if d.FirstFailure.At.IsZero() || d.FirstFailure.Phase != phase || d.FirstFailure.Mutation != mutation || d.OriginalOwner != o {
+						t.Fatalf("mode=%s provenance=%+v", mode, d)
+					}
 					break
 				}
 			}

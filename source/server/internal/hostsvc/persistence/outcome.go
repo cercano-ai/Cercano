@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"cercano/source/server/internal/broker"
+	"cercano/source/server/internal/conversation"
+	"cercano/source/server/internal/usage"
 )
 
 type outcomeKey struct{}
@@ -52,6 +54,19 @@ func ReportWriteFailure(ctx context.Context, err error, cause ...broker.FailureC
 	if len(cause) > 0 {
 		o.cause = broker.SafeFailureCause(cause[0])
 	}
+	mutation := broker.MutationUnknown
+	switch err.(type) {
+	case *conversation.CompactionWriteRefused:
+		mutation = broker.MutationNeverEntered
+	case *conversation.MutationError:
+		mutation = broker.MutationAttemptedUncertain
+	}
+	a, ok := usage.AttributionFromContext(ctx)
+	id := ""
+	if ok && a.Source == "compaction" {
+		id = a.OperationID
+	}
+	broker.ReportFailure(ctx, broker.FailureDiagnostic{Phase: broker.PhasePersistenceCallback, Category: o.cause, Mutation: mutation, AuxiliaryOperationID: id})
 	if o.failed != nil {
 		o.failed(err, o.cause)
 	}

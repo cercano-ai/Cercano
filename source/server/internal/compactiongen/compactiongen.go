@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"cercano/source/server/internal/agent"
+	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/compaction"
 	"cercano/source/server/internal/compactor"
 	"cercano/source/server/internal/contextmeter"
@@ -201,12 +202,14 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 	ctx, cancel := compaction.WithExecutionBudget(ctx)
 	defer cancel()
 	pass, _ := ctx.Value(ownedPassKey{}).(*ownedPass)
+	registrationCtx := ctx
 	ctx, release, ok := g.startWork(ctx)
 	if !ok {
 		// Close can fence between ScheduleOwned's check and this registration.
 		// No store, inference, or usage callback has run in this pass.
 		if pass != nil {
 			pass.executionRefused = true
+			reportCompactionFailure(registrationCtx, broker.PhaseRegistration, broker.MutationNeverEntered)
 		}
 		return context.Canceled
 	}
@@ -227,6 +230,7 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 		start := time.Now()
 		pre, post, stubbed, changed, err := elide(ctx, conversationID)
 		if err != nil {
+			reportCompactionFailure(ctx, broker.PhaseElision, broker.MutationUnknown)
 			g.logf("[compaction] pass FAILED %s (elision-only): %v\n", conversationID, err)
 			return err
 		}
@@ -239,6 +243,7 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 		// The writer preserves any previously cached raw value.
 		g.recordUsage(ctx, conversationID, post, 0)
 		if err := ownedPersistenceOutcome(ctx); err != nil {
+			reportCompactionFailure(ctx, broker.PhasePersistenceCallback, broker.MutationUnknown)
 			return err
 		}
 		g.logf("[compaction] pass ok %s (elision-only): %d -> %d tokens in %s (%d tool results stubbed)\n",
@@ -248,6 +253,7 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 
 	turns, err := g.store.GetTurns(ctx, conversationID)
 	if err != nil {
+		reportCompactionFailure(ctx, broker.PhaseReadTurns, broker.MutationNeverEntered)
 		g.logf("[compaction] pass FAILED %s: %v\n", conversationID, err)
 		return err
 	}
@@ -257,6 +263,7 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 	}
 	state, err := g.store.GetCompaction(ctx, conversationID)
 	if err != nil {
+		reportCompactionFailure(ctx, broker.PhaseReadState, broker.MutationNeverEntered)
 		g.logf("[compaction] pass FAILED %s: %v\n", conversationID, err)
 		return err
 	}
@@ -299,6 +306,11 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 			g.logf("[compaction] pass deferred %s after %s: %v\n", conversationID, time.Since(start).Round(time.Millisecond), err)
 			return nil
 		}
+		phase := broker.PhaseAdvance
+		if summaryErr != nil && errors.Is(err, summaryErr) {
+			phase = broker.PhaseInference
+		}
+		reportCompactionFailure(ctx, phase, broker.MutationNeverEntered)
 		g.logf("[compaction] pass FAILED %s after %s: %v\n", conversationID, time.Since(start).Round(time.Millisecond), err)
 		return err
 	}
@@ -307,6 +319,16 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 		return nil
 	}
 	if err := g.store.SaveCompaction(ctx, newState); err != nil {
+		mutation := broker.MutationAttemptedUncertain
+		// The save call was entered; no successful acknowledgement was received.
+		// Exact types only: a joined refusal plus independent error proves nothing.
+		switch err.(type) {
+		case *conversation.CompactionWriteRefused:
+			mutation = broker.MutationNeverEntered
+		case *conversation.MutationError:
+			mutation = broker.MutationAttemptedUncertain
+		}
+		reportCompactionFailure(ctx, broker.PhaseSave, mutation)
 		if _, refused := err.(*conversation.CompactionWriteRefused); refused {
 			if pass, ok := ctx.Value(ownedPassKey{}).(*ownedPass); ok {
 				pass.writeRefused = true
@@ -324,6 +346,7 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 	// the meter never has to reassemble this conversation to answer a poll.
 	g.recordUsage(ctx, conversationID, post, rawTokensOf(turns))
 	if err := ownedPersistenceOutcome(ctx); err != nil {
+		reportCompactionFailure(ctx, broker.PhasePersistenceCallback, broker.MutationUnknown)
 		return err
 	}
 	g.logf("[compaction] pass ok %s: %d -> %d tokens in %s (more=%v)\n", conversationID, pre, post, time.Since(start).Round(time.Millisecond), more)
@@ -504,4 +527,14 @@ func (g *Generator) accountingContext(ctx context.Context, conversation string) 
 	sink := g.attemptSink
 	g.mu.Unlock()
 	return usage.ForOperation(ctx, sink, "compaction", conversation)
+}
+
+// Capture at the executing branch, while the actual auxiliary scope is available.
+func reportCompactionFailure(ctx context.Context, phase broker.FailurePhase, mutation broker.MutationOutcome) {
+	a, ok := usage.AttributionFromContext(ctx)
+	id := ""
+	if ok && a.Source == "compaction" {
+		id = a.OperationID
+	}
+	broker.ReportFailure(ctx, broker.FailureDiagnostic{Phase: phase, Category: broker.CauseExecution, Mutation: mutation, AuxiliaryOperationID: id})
 }

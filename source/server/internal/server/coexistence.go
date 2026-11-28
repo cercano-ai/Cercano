@@ -100,6 +100,9 @@ func NewCoexistenceServer(ctx context.Context, o CoexistenceOptions) (*Server, e
 		return nil, err
 	}
 	s := &Server{coexistence: &coexistenceLifecycle{options: o, store: store, retired: make(chan struct{}), admission: broker.NewAdmission(o.Host), owners: make(map[string]*conversation.Ownership), ready: make(map[broker.Owner]bool), incoming: make(map[broker.IncomingHandover]*IncomingAcceptance)}}
+	if s.failureLog != nil {
+		s.coexistence.admission.SetDiagnosticDeliveryReader(s.failureLog)
+	}
 	s.coexistence.admission.SetDiagnosticObserver(func(e broker.DiagnosticEvent) {
 		if s.failureLog != nil {
 			s.failureLog.LogDiagnostic("lifecycle.ticket_uncertainty", failurelog.Event{"diagnostic": e})

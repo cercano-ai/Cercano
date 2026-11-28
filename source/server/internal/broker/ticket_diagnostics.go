@@ -15,6 +15,7 @@ const DiagnosticLimit = 32
 // TicketDiagnostic is metadata, not authority. OriginalOwner never follows a
 // replacement epoch. Host-only work deliberately has no invented session owner.
 type TicketDiagnostic struct {
+	FirstFailure          FailureDiagnostic
 	ID                    string
 	OriginalOwner         Owner
 	Created               time.Time
