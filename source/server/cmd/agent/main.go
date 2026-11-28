@@ -192,6 +192,9 @@ func main() {
 
 	srv.SetRuntimeManager(runtimeManager)
 	srv.SetConfigPersistence(config.DefaultPath(), cfg)
+	if err := srv.ConfigureBudgetReviews(); err != nil {
+		log.Fatalf("configure saved delegation.extensions policy: %v; disable delegation.extensions.enabled or use cercano with a supported in_process dispatch engine", err)
+	}
 	proto.RegisterAgentServer(s, srv)
 
 	fmt.Printf("Server listening at %v\n", lis.Addr())

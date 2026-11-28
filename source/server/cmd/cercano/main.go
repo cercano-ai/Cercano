@@ -800,6 +800,9 @@ func startGRPCServerWithLifecycle(cfg config.Config, bindAddr string, events *cr
 	if err := installExecution(); err != nil {
 		return "", nil, err
 	}
+	if err := srv.ConfigureBudgetReviews(); err != nil {
+		return "", nil, fmt.Errorf("configure saved delegation.extensions policy: %w; disable delegation.extensions.enabled or use a supported in_process dispatch engine", err)
+	}
 
 	if lifecycle.afterWiring != nil {
 		lifecycle.afterWiring(srv)
