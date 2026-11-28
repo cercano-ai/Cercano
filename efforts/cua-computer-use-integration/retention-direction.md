@@ -1,6 +1,6 @@
 # Operation retention and lifecycle — approved privacy limits and design candidate
 
-2026-11-27. The user approved the privacy limits below after clarification of sensitive content and broker-only deletion scope. No production retention implementation is claimed. Engineering bounds and lifecycle mechanisms remain candidates; recovery/reset, cross-client management and rollback policy are not approved by this decision. The approved persistent desktop grant and pinned mutual TLS direction are unchanged. This addresses the next Phase 1 task; it is not a replacement spec or plan.
+2026-11-27. The user approved the privacy limits below after clarification of sensitive content and broker-only deletion scope. No production retention implementation is claimed. Engineering bounds and lifecycle mechanisms remain candidates. The user explicitly deferred cross-client access management (one Cercano client managing or revoking another client's permission); this does not approve lost-key recovery/reset or self-revocation implementation. Recovery/reset, self-revocation and rollback policy remain unresolved. The approved persistent desktop grant and pinned mutual TLS direction are unchanged. This addresses the next Phase 1 task; it is not a replacement spec or plan.
 
 ## Approved privacy boundary
 
@@ -38,7 +38,7 @@ First-launcher exit does not terminate another client's authorized work. A retai
 ## Remaining policy boundaries
 
 1. Resolved: the user approved memory-only sensitive payloads for at most 60 seconds (earlier release on acknowledgement, revocation or explicit detach), and nonpayload operation details for up to 24 hours. This does not approve durable encrypted payload recovery or expiration of duplicate-prevention/revocation authority.
-2. Decide cross-client management authority and explicit recovery/reset behavior before exposing those operations. Until then they remain unavailable; changed keys and inconsistent stores fail closed.
+2. Deferred feature: cross-client access management (one Cercano client managing or revoking another client's permission) remains unavailable and out of scope for implementation now. Lost-key recovery/reset and self-revocation remain unresolved policy questions, not approved implementations; decide their behavior before exposing those operations. Changed keys and inconsistent stores still fail closed.
 3. Establish restored-state/rollback handling before durable authority production wiring. Atomic rename does not prove anti-rollback. Do not silently reset generations, erase tombstones or preserve grants through an unapproved repair.
 
 ## Required verification
