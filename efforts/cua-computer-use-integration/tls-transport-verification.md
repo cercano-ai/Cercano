@@ -1,0 +1,13 @@
+# Bounded TLS and gRPC transport verification — 2026-11-29
+
+The stalled review was stopped without findings. A replacement absolute-path source review of `localauth/handshake.go`, `handshake_test.go` and `certificate.go` found no concrete blockers. It did not independently inspect Go runtime callback ordering; the implementation tests exercise server rejection before client certificate disclosure. The handshake slice was checkpointed as `72ccf1aab709`.
+
+`source/computeruse/localauth/transport.go` now adapts these handshakes to gRPC transport credentials. Constructors require native preflight and role-appropriate trust inputs; every connection performs preflight and fresh TLS authentication. No default native checker, listener, store, enrollment registry, broker attachment or desktop authority is provided. Authority strings and certificate subjects do not select trust. Configuration byte slices are copied; signer, clock and callback dependencies remain shared trusted dependencies that must be bounded and concurrency safe.
+
+Independent static review found a socket-interface compatibility gap: returning TLS directly dropped `syscall.Conn`. A synthetic regression reproduced this before the fix. The corrected adapter preserves this interface only when the original stream provides it, forwarding ordinary stream operations through TLS. The pinned gRPC v1.77.0 TLS implementation follows this pattern; contrary to the initial review wording, its interface documentation does not explicitly require preserving `syscall.Conn`. Synthetic tests cover forwarding, no falsely advertised interface, TLS I/O and close ownership, not actual descriptor operations.
+
+The parent ran `python3 -B source/computeruse/scripts/verify.py` after the fix: exit 0 in 17.533 seconds. Generation checks, Go race tests/vet, Python tooling tests and Go/.NET consumers passed; .NET reported zero warnings/errors. The implementation also reports focused offline localauth race tests and vet passing. In-memory gRPC tests cover successful calls and refusal after failed preflight, pin or enrollment checks.
+
+## Not established
+
+These results do not establish native endpoint protection, target-desktop selection, consent provenance, durable enrollment/revocation, .NET TLS interoperability, installed identity continuity, production broker startup, or desktop acceptance. The injected native checker and enrollment lookup are trust boundaries, not implemented native adapters. TLS identity must not be substituted for desktop permission or a broker attachment. Existing service attachment resolution remains separate. No live endpoint, credential store, driver, permission change, installation, push or landing was performed for this slice.
