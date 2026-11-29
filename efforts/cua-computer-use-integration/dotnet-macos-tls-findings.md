@@ -63,3 +63,28 @@ Read-only investigation of official runtime tags `v10.0.12` and `v11.0.0` report
 
 These source findings support the managed application-data gate; they are not runtime acceptance or proof of all Apple-internal buffering behavior. Proposed verification is a synthetic TLS server counting decrypted application bytes while a bounded client pin callback is held, rejected, throws, or succeeds. Rejection must yield zero HTTP/2 preface/RPC bytes; acceptance must permit progress only after validation. No such test was executed during this investigation.
 
+### Paired-broker fresh-authentication enforcement
+
+Follow-up inspected the configured Go 1.26.3 runtime and `localauth/handshake.go`.
+`baseTLS` sets TLS 1.3 only and `SessionTicketsDisabled: true`; `ServerHandshake`
+also rejects `DidResume`, checks current enrollment and validates the client
+profile/pin. In Go `crypto/tls/handshake_server_tls13.go:292–298`, disabled tickets
+cause return from resumption checking before ticket unwrap or PSK selection.
+The parent independently read this early return and the component configuration.
+The investigation additionally traced fresh client CertificateVerify/Finished
+verification before successful handshake return and disabled ticket issuance.
+Thus the paired broker enforces fresh authentication of accepted connections;
+this is not merely a claim that no new tickets are issued. Even assuming native
+client caching of a rogue or old ticket, this broker cannot accept it as resumed
+authentication while those settings remain in force. This closes the source-level
+paired-broker resumption question without relaxing policy or claiming universal
+client-side resumption suppression against arbitrary servers. Per-RPC enrollment
+and revocation fencing remain separate responsibilities.
+
+The configured absolute `/opt/homebrew/bin/dotnet` was reported by the follow-up
+to provide SDK 10.0.401/runtime 10.0.12. An earlier PATH-only probe reported a
+different installation (10.0.203/10.0.7) and does not establish a tooling blocker
+for the existing absolute-path fixture. No installation or runtime change was made.
+Native .NET interoperability and application-data boundary tests remain unrun;
+fixture preparation must not be reported as runtime acceptance.
+
