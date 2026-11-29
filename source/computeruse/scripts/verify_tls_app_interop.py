@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Default OFFLINE build/fake checks only. Native run requires renewed user approval."""
+"""Default OFFLINE build/fake checks only. Native run requires explicit bounded-trial opt-in."""
 import argparse
 import os
 import select
@@ -7,11 +7,13 @@ import signal
 import subprocess
 import sys
 import time
+import tempfile
 from common import ROOT, CACHE, GO, DOTNET, ENV, validate
 
 
 class FixtureFailed(Exception):
-    def __init__(self):
+    def __init__(self, cleanup_confirmed=False):
+        self.cleanup_confirmed = cleanup_confirmed
         super().__init__('fixture failed; residual process status unknown')
 
 
@@ -26,6 +28,7 @@ def owned_run(command, env, observe_timeout=60):
     kq = None
     reader = writer = None
     clean = False
+    status = None
     valid = False
     failed = False
     try:
@@ -79,7 +82,7 @@ def owned_run(command, env, observe_timeout=60):
                         witness += data
                         if len(witness) > 16:
                             break
-                clean = eof and witness == b'G' and status == 0
+                clean = eof and witness == b'G'
             except BaseException:
                 failed = True
         if reader is not None:
@@ -92,8 +95,42 @@ def owned_run(command, env, observe_timeout=60):
                 kq.close()
             except OSError:
                 failed = True
-    if failed or not valid or not clean:
-        raise FixtureFailed() from None
+    if failed or not valid or not clean or status != 0:
+        raise FixtureFailed(cleanup_confirmed=clean and not failed) from None
+
+
+def native_run(command, env):
+    """Own only this private directory; never remove residual entries."""
+    directory = tempfile.mkdtemp(prefix='cu-tls-')
+    # mkdtemp creates mode 0700, independent of a permissive umask.
+    print(f'native fixture owned temporary directory: {directory}', flush=True)
+    child_env = env.copy()
+    child_env['TMPDIR'] = directory
+    try:
+        owned_run(command, child_env)
+    except FixtureFailed as failure:
+        if failure.cleanup_confirmed:
+            report_presence(directory)
+        else:
+            print(f'process cleanup uncertain; directory retained without inspection: {directory}', flush=True)
+        raise SystemExit('native fixture failed; no clean PASS; owned directory retained') from None
+    # Inspection is permitted only after the group/witness cleanup barrier.
+    if report_presence(directory):
+        raise SystemExit('native fixture residue; no clean PASS; owned directory retained')
+    try:
+        os.rmdir(directory)  # nonrecursive; a late entry also fails closed
+    except OSError:
+        raise SystemExit(f'owned directory removal failed; no clean PASS: {directory}') from None
+
+
+def report_presence(directory):
+    try:
+        with os.scandir(directory) as entries:
+            present = next(entries, None) is not None
+    except OSError:
+        raise SystemExit(f'owned directory inspection failed; no clean PASS: {directory}') from None
+    print(f'owned directory entries_present={present}: {directory}', flush=True)
+    return present
 
 
 def main():
@@ -127,10 +164,7 @@ def main():
         import resource
         # Inherited by both cooperating children. No core files even on abort.
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        try:
-            owned_run([DOTNET, assembly, '--native-approved', server], env)
-        except FixtureFailed:
-            raise SystemExit('fixture failed; residual process status unknown') from None
+        native_run([DOTNET, assembly, '--native-approved', server], env)
         print('synthetic bounded HTTP/2 preface observation PASS (not RPC acceptance)')
     else:
         print('offline TLS fixture preparation PASS; native TLS NOT executed')

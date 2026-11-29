@@ -10,6 +10,10 @@ using System.Text.Json;
 internal static class Program
 {
     internal static void Require(bool value) { if (!value) throw new InvalidOperationException("TLS fixture assertion failed"); }
+    static string stage = "arguments";
+    static int currentMode = -1;
+    static void Diagnostic(bool failed, int connections = 0) =>
+        Console.Error.WriteLine($"TLS fixture stage={stage} mode={currentMode} failed={failed} connections={connections}");
     static async Task Main(string[] args)
     {
         try
@@ -20,7 +24,7 @@ internal static class Program
             await Native(args[1]);
             // The outer owner reports PASS only after group cleanup and witness EOF.
         }
-        catch { Console.Error.WriteLine("TLS fixture failed"); Environment.ExitCode = 1; }
+        catch { Diagnostic(true); Environment.ExitCode = 1; }
     }
 
     // Synchronous validation callback, bounded even if its controller disappears.
@@ -55,7 +59,8 @@ internal static class Program
                                                Bytes = bytes, Observation = observation, Terminal = terminal });
     static async Task SelfTest()
     {
-        Require(Held(Fake()) && Suppressed(Fake(), true));
+        Require(Held(Fake()) && Suppressed(Fake(terminal: "eof"), true));
+        Require(Suppressed(Fake(terminal: "alert"), true));
         Require(!Held(Fake(bytes: 1)) && !Suppressed(Fake(bytes: 1), true));
         Require(!Held(Fake(handshake: false)) && !Suppressed(Fake(handshake: false), true));
         Require(!Held(Fake(read: false)) && !Suppressed(Fake(read: false), true));
@@ -85,11 +90,13 @@ internal static class Program
     static async Task Native(string executable)
     {
         if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException("macOS fixture only");
-        // Runtime v10.0.12 AppleCertificatePal.Keys.macOS.cs shows
-        // CopyWithPrivateKey may create a temporary Keychain for the identity.
-        // Fail before key creation until that lifecycle is reviewed and approved.
-        // The native opt-in is NOT approval for implicit key persistence.
-        if (OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException("native identity lifecycle not approved");
+        stage = "runtime-and-temp";
+        Require(Environment.Version == new Version(10, 0, 12));
+        var directory = Environment.GetEnvironmentVariable("TMPDIR");
+        Require(!string.IsNullOrEmpty(directory) && Path.IsPathFullyQualified(directory));
+        Require(Path.TrimEndingDirectorySeparator(Path.GetTempPath()) == directory);
+        Require(File.GetUnixFileMode(directory!) == (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute));
+        stage = "identity";
         using var overall = new CancellationTokenSource(TimeSpan.FromSeconds(50));
         var token = overall.Token;
         // Independent process-local signers. Only public SPKI crosses the child pipes.
@@ -97,13 +104,12 @@ internal static class Program
         using var client = Client(key);
         using var unknownKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var unknown = Client(unknownKey);
-        var directory = Path.Combine("/tmp", "cu-tls-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         using var child = new Process { StartInfo = new ProcessStartInfo(executable) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true } };
-        child.StartInfo.ArgumentList.Add("--fixture"); child.StartInfo.ArgumentList.Add(Path.Combine(directory, "s"));
+        child.StartInfo.ArgumentList.Add("--fixture"); child.StartInfo.ArgumentList.Add(Path.Combine(directory!, "s"));
         bool startAttempted = false, started = false, statusKnown = false, cleanupOK = true;
         try
         {
+            stage = "server-start";
             startAttempted = true;
             started = child.Start(); Require(started);
             var errors = child.StandardError.ReadToEndAsync(token);
@@ -121,12 +127,14 @@ internal static class Program
                 using var doc = JsonDocument.Parse(new string(buffer, 0, length)); return doc.RootElement.Clone();
             }
             async Task Send(string value) { await child.StandardInput.WriteLineAsync(value.AsMemory(), token); await child.StandardInput.FlushAsync(token); }
+            stage = "server-ready";
             var ready = await Read();
             var pin = Convert.FromBase64String(ready.GetProperty("Pin").GetString()!); Require(pin.Length == 91);
             await Send(Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()));
             // Reject, throw, accept twice (fresh connection), unknown client.
             foreach (int mode in new[] { 0, 2, 1, 1, 3 })
             {
+                currentMode = mode; stage = "mode-start"; Diagnostic(false);
                 await Send("start");
                 using var gate = new Gate();
                 using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
@@ -135,7 +143,7 @@ internal static class Program
                 {
                     Require(Interlocked.Increment(ref connections) == 1); // forbid transparent retry
                     var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-                    try { await socket.ConnectAsync(new UnixDomainSocketEndPoint(Path.Combine(directory, "s")), ct); return new NetworkStream(socket, ownsSocket: true); }
+                    try { await socket.ConnectAsync(new UnixDomainSocketEndPoint(Path.Combine(directory!, "s")), ct); return new NetworkStream(socket, ownsSocket: true); }
                     catch { socket.Dispose(); throw; }
                 };
                 handler.SslOptions = new SslClientAuthenticationOptions
@@ -156,21 +164,25 @@ internal static class Program
                 using var request = new HttpRequestMessage(HttpMethod.Post, "https://unix.invalid/fixture") { Version = HttpVersion.Version20, VersionPolicy = HttpVersionPolicy.RequestVersionExact, Content = new ByteArrayContent(new byte[] { 0, 0, 0, 0, 0 }) };
                 // Unknown-client rejection may abort native TLS before managed validation.
                 if (mode == 3) gate.Release(1);
+                stage = "handshake-callback";
                 var pending = http.SendAsync(request, token);
                 if (mode != 3)
                 {
                     await gate.Entered.WaitAsync(TimeSpan.FromSeconds(8), token);
                     Require(!pending.IsCompleted);
                 }
+                stage = "held-observation";
                 await Send("probe"); var observation = await Read();
                 // Unknown-client is admission refusal only, never suppression coverage.
                 if (mode != 3) Require(Held(observation));
                 if (mode != 3) gate.Release(mode);
+                stage = "released-observation";
                 await Send("finish"); // allow the server's post-release read before waiting for HTTP failure
                 // Server intentionally stops at the HTTP/2 preface; no HTTP/RPC service or retry acceptance.
                 try { using var response = await pending.WaitAsync(TimeSpan.FromSeconds(10), token); Require(false); }
                 catch (HttpRequestException) { }
                 Require(connections == 1);
+                stage = "result"; Diagnostic(false, connections);
                 var result = await Read();
                 Require(!result.GetProperty("DidResume").GetBoolean());
                 var bytes = result.GetProperty("Bytes").GetInt64();
@@ -182,6 +194,7 @@ internal static class Program
                     && !result.GetProperty("ReadAttempted").GetBoolean()
                     && result.GetProperty("Observation").GetString() == "handshake-failed");
             }
+            stage = "server-exit";
             child.StandardInput.Close();
             await child.WaitForExitAsync(token); statusKnown = true;
             Require(child.ExitCode == 0 && (await errors).Length == 0);
@@ -199,13 +212,10 @@ internal static class Program
                 }
                 catch { cleanupOK = false; }
             }
-            // Preserve evidence when Start threw or child status remains unknown.
-            if ((!startAttempted || statusKnown) && cleanupOK)
-            {
-                try { Directory.Delete(directory, recursive: true); }
-                catch { cleanupOK = false; }
-            }
-            else cleanupOK = false;
+            // Only the Python owner inspects/removes the directory after its
+            // signal-before-reap and nested-child witness barrier. Never delete
+            // Keychain residue here (including on a clean child exit).
+            if ((startAttempted && !statusKnown) || !cleanupOK) cleanupOK = false;
             // Do not throw from finally and mask the original failure.
             if (!cleanupOK) Environment.ExitCode = 1;
         }
