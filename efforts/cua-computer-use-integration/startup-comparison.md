@@ -6,11 +6,11 @@ Source review with bounded synthetic Darwin follow-on, updated 2026-11-28: the u
 
 Startup demand can come from the first client in either design. Direct spawn versus launchd activation determines launch ownership, not desktop authorization. In either case the broker owns attachment tracking, idle drain, operation records and private-helper supervision. Neither process detachment nor a registered job proves the intended GUI session, enrolled identity, consent, safe recovery, or helper cleanup after broker death.
 
-## Headless callers and target desktops
+## Headless callers and target desktops — user approval 2026-11-28
 
-A visible TUI or GUI client is not a prerequisite for agent orchestration or continued broker lifetime. Headless/remote-controlled agent hosts and SSH-launched callers are not excluded merely by their launch mode. Caller execution context and the target interactive desktop are separate: requests must reach the selected executor through the existing execution-location transport and attach to the intended desktop broker with authenticated identity and explicit desktop authority. Direct local consumers remain subject to the same local authorization boundary.
+A visible TUI or GUI client is not a prerequisite for agent orchestration or continued broker lifetime. Headless/remote-controlled agent hosts and SSH-launched callers are not excluded merely by their launch mode. Caller execution context and the target interactive desktop are separate: requests must reach the selected executor through the existing execution-location transport and attach to the intended desktop broker with authenticated identity and explicit desktop authority. Direct local consumers remain subject to the same local authorization boundary. The caller need not originate in a GUI terminal: an authenticated client with an explicit grant for the chosen desktop may attach from a different caller context, subject to that desktop's OS permissions and readiness.
 
-The proposed GUI-local-only caller restriction was withdrawn after user clarification. This does not make an SSH process a GUI-session member, authorize selecting the active console implicitly, or approve a new remote listener. Absent/ambiguous desktop selection, missing grants, and unavailable OS permissions still fail closed. A caller UI need not remain open; required active-control status and stop facilities are separate responsibilities. Native desktop selection and attachment remain unimplemented/unverified.
+The proposed GUI-local-only caller restriction was withdrawn after user clarification. This does not make an SSH process a GUI-session member, authorize selecting the active console implicitly, or approve a new remote listener. Absent/ambiguous desktop selection, missing grants, and unavailable OS permissions still fail closed. A caller UI need not remain open; required active-control status and stop facilities are separate responsibilities. Verify the explicitly chosen desktop, not the caller's interactive-session membership; same UID/ASID is not desktop authority. This approval does not grant cross-user permission, change existing execution-location routing, or authorize live trials. Native target validation and attachment remain unresolved implementation/security proof; this is a documentation clarification, not new design/spec.
 
 ## Evidence and trade-offs
 
@@ -38,7 +38,7 @@ The hardest objection to direct launch is that legitimate clients can inherit di
 
 ## Concrete implementation outline, not native acceptance
 
-1. Resolve a validated runtime scope; fail closed when session selection is unresolved.
+1. Resolve a validated runtime scope for the explicitly chosen desktop independently of caller context; fail closed when target selection or validation is unresolved. Never default to the active console.
 2. Classify discovery as absent, starting, compatible, incompatible, uncertain or unsafe. Only established absence permits startup.
 3. Acquire scoped startup exclusion and recheck. Broker must also own singleton exclusion through publication/lifetime; launcher exclusion alone cannot survive launcher death safely.
 4. Launch once and wait boundedly for a fresh incarnation. Caller cancellation ends its wait, not shared broker lifetime; do not blindly relaunch after timeout.
