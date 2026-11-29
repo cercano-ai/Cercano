@@ -1,5 +1,6 @@
-// Package localauth implements cryptographic checks only, not authentication,
-// enrollment authority, issuance, or renewal approval.
+// Package localauth implements certificate checks and pinned stream TLS
+// authentication, not enrollment authority, desktop grants, issuance or renewal
+// approval. Native protection and authorization remain composition obligations.
 package localauth
 
 import (
