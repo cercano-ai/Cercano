@@ -15,12 +15,14 @@ import (
 var ErrStopped = errors.New("Google Workspace lifecycle stopped")
 var ErrSetupRequired = errors.New("Google Workspace setup required; inspect lifecycle status")
 
-// LifecycleDependencies are invocation-local offline seams. Production supplies
-// only OpenGoogleStore; it must never pass a raw native Google writer.
+// LifecycleDependencies are startup-only trusted composition seams. Production
+// supplies OpenGoogleStore, never a raw native Google writer. PrivateTools is an
+// optional static release bootstrap; absence never enables a runtime.
 type LifecycleDependencies struct {
-	OpenStore   func(context.Context, string, secrets.Options) (secrets.Store, error)
-	OpenBrowser func(context.Context, string) error
-	Client      *http.Client
+	OpenStore    func(context.Context, string, secrets.Options) (secrets.Store, error)
+	OpenBrowser  func(context.Context, string) error
+	Client       *http.Client
+	PrivateTools *PrivateToolRuntime
 }
 
 // Lifecycle is retained for one agent generation. Public control/status operations
@@ -36,6 +38,13 @@ type Lifecycle struct {
 	setup       string
 	unavailable bool
 	closeOnce   sync.Once
+	controlOnce sync.Once
+	control     chan struct{}
+	toolsMu     sync.Mutex
+	tools       *privateToolGeneration
+	toolsEpoch  uint64
+	runtime     *PrivateToolRuntime
+	connection  string
 }
 
 type LifecycleStatus struct {
@@ -47,6 +56,16 @@ type LifecycleStatus struct {
 func NewLifecycle(ctx context.Context, cfg config.GoogleWorkspaceConfig, options secrets.Options, d LifecycleDependencies) *Lifecycle {
 	root, cancel := context.WithCancel(ctx)
 	l := &Lifecycle{ctx: root, cancel: cancel, browser: d.OpenBrowser, setup: cfg.SetupIssue()}
+	l.connection = cfg.Connection
+	if d.PrivateTools != nil {
+		r := *d.PrivateTools
+		r.Args = append([]string(nil), r.Args...)
+		r.ToolScopes = map[string][]string{}
+		for id, scopes := range d.PrivateTools.ToolScopes {
+			r.ToolScopes[id] = append([]string(nil), scopes...)
+		}
+		l.runtime = &r
+	}
 	if l.setup != "" {
 		return l
 	}
@@ -88,6 +107,29 @@ func (l *Lifecycle) enter(parent context.Context) (context.Context, func(), erro
 	return ctx, done, nil
 }
 
+// enterControl counts queued operations in the shutdown drain, and waits without
+// a goroutine per waiter. Cancellation is checked again after acquiring the slot
+// so an expired waiter cannot mutate credentials even when both cases are ready.
+func (l *Lifecycle) enterControl(parent context.Context) (context.Context, func(), error) {
+	ctx, leave, err := l.enter(parent)
+	if err != nil {
+		return nil, nil, err
+	}
+	l.controlOnce.Do(func() { l.control = make(chan struct{}, 1) })
+	select {
+	case l.control <- struct{}{}:
+	case <-ctx.Done():
+		leave()
+		return nil, nil, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		<-l.control
+		leave()
+		return nil, nil, err
+	}
+	return ctx, func() { <-l.control; leave() }, nil
+}
+
 func (l *Lifecycle) Status(ctx context.Context) (LifecycleStatus, error) {
 	_, done, err := l.enter(ctx)
 	if err != nil {
@@ -118,7 +160,8 @@ func (l *Lifecycle) Connect(ctx context.Context) error {
 
 // connect keeps the production attempt path testable without a five-minute wait.
 func (l *Lifecycle) connect(ctx context.Context, timeout time.Duration) error {
-	ctx, done, err := l.enter(ctx)
+	l.stopTools(false)
+	ctx, done, err := l.enterControl(ctx)
 	if err != nil {
 		return err
 	}
@@ -132,10 +175,12 @@ func (l *Lifecycle) connect(ctx context.Context, timeout time.Duration) error {
 	if l.browser == nil {
 		return errors.New("Google Workspace browser opener unavailable")
 	}
+	l.stopTools(true)
 	return l.manager.login(ctx, l.browser, timeout)
 }
 func (l *Lifecycle) Disconnect(ctx context.Context) error {
-	ctx, done, err := l.enter(ctx)
+	l.stopTools(false)
+	ctx, done, err := l.enterControl(ctx)
 	if err != nil {
 		return err
 	}
@@ -146,6 +191,7 @@ func (l *Lifecycle) Disconnect(ctx context.Context) error {
 	if l.unavailable {
 		return ErrCredential
 	}
+	l.stopTools(true)
 	return l.manager.Disconnect(ctx)
 }
 
@@ -179,4 +225,4 @@ func (l *Lifecycle) admitAccess(ctx context.Context) (AccessSnapshot, error) {
 // Fence is nonblocking: close admission and cancel HTTP/callback work before
 // dependencies are drained. Shutdown never disconnects/revokes the account.
 func (l *Lifecycle) Fence() { l.gate.Fence(); l.cancel() }
-func (l *Lifecycle) Close() { l.closeOnce.Do(func() { l.Fence(); l.gate.Wait() }) }
+func (l *Lifecycle) Close() { l.closeOnce.Do(func() { l.Fence(); l.gate.Wait(); l.stopTools(true) }) }

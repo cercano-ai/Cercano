@@ -52,7 +52,7 @@ func (s *Server) googleStatus(ctx context.Context) *proto.GoogleAccountStatus {
 		}
 		return r
 	}
-	return &proto.GoogleAccountStatus{State: st.State, Action: st.Action, Subject: st.Account.Subject, Email: st.Account.Email, CredentialConnected: st.Account.Connected, UpstreamState: "disabled", Done: true}
+	return &proto.GoogleAccountStatus{State: st.State, Action: st.Action, Subject: st.Account.Subject, Email: st.Account.Email, CredentialConnected: st.Account.Connected, UpstreamState: s.googleLifecycle.PrivateToolsState(), Done: true}
 }
 func (s *Server) GetGoogleStatus(ctx context.Context, _ *proto.GoogleAccountRequest) (*proto.GoogleAccountStatus, error) {
 	ctx, work, err := s.beginOrdinaryServiceWork(ctx, "")

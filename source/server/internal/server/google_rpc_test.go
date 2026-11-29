@@ -149,7 +149,7 @@ func TestGoogleRPCConnectStatusDisconnect(t *testing.T) {
 				t.Fatal("credential leaked")
 			}
 		}
-		if last == nil || last.State != "connected" || last.UpstreamState != "disabled" || last.Email != "fake@example.test" {
+		if last == nil || last.State != "connected" || last.UpstreamState != "setup-required" || last.Email != "fake@example.test" {
 			t.Fatal(last)
 		}
 	}

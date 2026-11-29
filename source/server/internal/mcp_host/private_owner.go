@@ -15,3 +15,6 @@ type OwnedPrivateHTTP struct {
 }
 
 func (p *OwnedPrivateHTTP) Close() error { p.cancel(); <-p.done; return nil }
+
+// Done closes after the owned child exits and is reaped.
+func (p *OwnedPrivateHTTP) Done() <-chan struct{} { return p.done }
