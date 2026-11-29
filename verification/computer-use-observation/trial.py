@@ -167,13 +167,13 @@ def spawn(argv, owned, env=None, cwd=None, quiet=False):
 def offline(build, diagnostics=None):
     env = dict(os.environ, GOPROXY='off', GOSUMDB='off', GOTOOLCHAIN='local', GOWORK='off')
     commands = [
-        [sys.executable, '-B', '-m', 'unittest', 'test_trial', 'test_ownership', 'test_ownership_failures'],
+        [sys.executable, '-B', '-m', 'unittest', 'test_trial', 'test_ownership', 'test_ownership_failures', 'test_pipes'],
         ['swiftc', str(HERE / 'window.swift'), '-o', str(build / 'window')],
         ['go', 'test', '-mod=readonly', '.'],
         ['go', 'build', '-mod=readonly', '-o', str(build / 'decode'), '.'],
     ]
     for cmd in commands:
-        # Compile diagnostics are suppressed too. No binary is executed except Go unit tests.
+        # Compile diagnostics are suppressed too. Only synthetic test programs execute; window helper is compiled only.
         with process_scope(diagnostics=diagnostics) as owned:
             p = spawn(cmd, owned, env=env, cwd=HERE, quiet=True)
             if p.wait(timeout=90) != 0:

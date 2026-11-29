@@ -25,6 +25,13 @@ func decode(data []byte, pid, wid int64) bool {
 		JSONBytes: capBytes, ContentBlocks: 8, ImageBytes: 2 << 20,
 		PixelWidth: 512, PixelHeight: 512, PixelArea: 512 * 512,
 	})
+	return validateObservation(out, err)
+}
+
+func validateObservation(out cua.WindowResult, err error) bool {
+	if out.Observation != nil {
+		defer clear(out.Observation.PNG)
+	}
 	if err != nil || (out.Kind != cua.ResultObservation && out.Kind != cua.ResultPartial) || out.Observation == nil {
 		return false
 	}
@@ -35,11 +42,16 @@ func decode(data []byte, pid, wid int64) bool {
 	// The component validates PNG headers only. This trial also decompresses in memory.
 	// Pixel allocation is bounded by the component's 512x512/area checks above.
 	_, err = png.Decode(bytes.NewReader(o.PNG))
-	clear(o.PNG)
 	return err == nil
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--synthetic-pipes" {
+		if !syntheticPipes() {
+			os.Exit(1)
+		}
+		return
+	}
 	// Never print decoder errors, text, identifiers or payloads.
 	ok := false
 	if len(os.Args) == 3 {

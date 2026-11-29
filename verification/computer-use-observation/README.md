@@ -279,3 +279,63 @@ success output. These tests make no live call. The historical attempts remain
 recorded in `trial-status.md`; subsequent authorized probing isolated the cleanup
 failure to a decoder signal/exit race and live verification passed after repair.
 The earlier boolean-only failure cannot be retrospectively assigned a cause.
+
+## Synthetic inherited-FD SDK integration (2026-11-28)
+
+The default offline suite now includes `test_pipes`: it builds the fixed Go
+fixture and executes **only fake programs**. The existing window helper is still
+compiled, never executed in this mode. `--sdk-transport` remains refused; this is
+not a live SDK transport option. No production package changes are involved.
+
+The Python parent directly creates two independent `ownership.Owned` children:
+its scripted fake peer and the exec'd Go worker. Anonymous OS pipes connect them;
+FD 3 is worker input, FD 4 output, and FD 5 the cooperating ownership witness.
+The worker accepts no executable/argument/target configuration, calls `NewPipes`,
+and, after successful initialization, exactly one `ExecuteWindowObservation`
+with synthetic PID 123/window 456, session `observation-trial`, and the decoder's
+existing explicit observation/result bounds. Initialization/call are each bounded
+at one second, worker context at two seconds, stream close at 200 ms. The parent
+has a separate three-second deadline (150 ms in the deadline case), followed by
+bounded owner cleanup. SDK Go code implements MCP; the Python fake only checks a
+fixed request sequence and emits fixed synthetic replies, echoing SDK request IDs.
+
+Validation is shared with the decoder: both modalities, synthetic marker, target,
+component bounds, and full in-memory PNG decompression must pass. Worker success
+also requires stream close. Parent success additionally requires zero worker exit
+status **and both owners' cleanup**. NOTE_EXIT does not reap; final group signalling
+precedes sole-parent reaping. Unused inherited descriptors are closed, including
+other owners' witnesses. Output is static, stderr discarded, core dumps disabled
+for these children, and payloads are never written to files. Executables alone
+are built in a temporary directory.
+
+Matrix: success; malformed initialization; malformed result; explicit MCP tool refusal; missing marker;
+valid-header/truncated PNG; actual Go worker exit on initialization EOF; SIGKILL
+of the exec'd Go worker after its initialize request; SIGSTOP-stalled Go worker;
+peer call stall; and shorter parent deadline. Every case checks both owners'
+cleanup/reaping, bounded duration, and unrelated sentinel survival. A separate
+fault test verifies valid content cannot override reported cleanup failure.
+Existing ownership fault-injection tests remain part of the default suite.
+
+Exact offline reproduction from this directory (existing cache only):
+
+```sh
+export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOWORK=off
+export GOMODCACHE="$PWD/../computer-use-transport/.cache/gomod"
+export GOCACHE="$PWD/../computer-use-transport/.cache/gobuild"
+python3 -B -m unittest test_trial test_ownership test_ownership_failures test_pipes
+go test -mod=readonly .
+python3 -B trial.py
+```
+
+Observed: 26 Python tests passed; Go tests passed; default harness reported
+`{"offline_passed": true, "live_passed": false}`. Fixture-only go.mod/go.sum now
+record the cached SDK dependencies. An initial attempt with the host default
+module cache failed offline (missing x/sys); the existing fixture cache succeeded
+without downloads or installs.
+
+Limitations: Darwin kqueue only (integration tests skip elsewhere); trusted
+cooperating synthetic descendants/witness only, not containment of arbitrary
+children or escaped process groups; no cleanup claim if the parent dies. This
+proves neither live driver interoperability nor desktop observation, real endpoint
+authorization, credential handling, or production supervision. Memory clearing is
+best effort, not erasure of Go/Python/SDK copies, swap, or host crash artifacts.
