@@ -5,7 +5,12 @@
 Credential coordination, identity/lifecycle, generic authenticated HTTP MCP, and
 credential-free account RPC/UI slices are implemented. This is **not a usable
 Workspace tool integration or release acceptance**. Production Google resolver /
-session wiring and strict upstream adaptation remain blocked/incomplete. Actual
+session wiring remain absent. Reviewed private transport/metadata/launcher foundations
+and production-host synthetic integration pass; the experimental strict real Tasks
+sample patch passes bounded direct-tool tests and single-sample MCP composition
+normally and under race, independently reviewed in
+`scratch/google-final-composition-review.md`, not full upstream resource-server
+startup, production application composition or approved tools-inventory acceptance. Actual
 pinned upstream code has now executed with mocked Google boundaries: imports and
 27 baseline tests pass; strict contract probes report 11 failures and 3 passes.
 No live account, native keychain, browser or Workspace API acceptance was performed.
@@ -107,13 +112,155 @@ shared pytest basetemp requires sequential-only runs. See
 `scratch/google-upstream-review.md` for the review and its limits. Ignored detailed reports: `scratch/google-upstream-runtime.md`
 and `scratch/google-upstream-contract.md`.
 
+## New admission and private-transport evidence — 2026-11-28
+
+These are recorded results, not commands rerun during this documentation update.
+The user approved continued trust-boundary work. The selected implementation is
+trusted host issuance metadata with the exact request over an owned local HTTP
+channel using an inherited, host-prebound Unix listener. No diagnostic tokeninfo
+production authority or new signing service is selected. See the brief
+[selected implementation record](google-workspace-integration-limitations.md#selected-implementation-record-and-new-bounded-evidence-2026-11-28)
+for authority and residual boundaries; this records evidence, not a spec/plan change.
+
+- Coordinated immutable admission snapshots are implemented at `e16e4266e3a8`;
+  expiry-origin fix `6c5a303ad48f` preserves the pre-exchange time anchor and
+  rejects lifetime consumed by token/identity latency. Independent review found
+  no other blocking admission/expiry finding, but reproduced `%d`/`%f` raw
+  synthetic credential leakage. The parent reproduced that finding, fixed an
+  unconditional `fmt.Formatter`, and reported fresh passing
+  `go test -race ./internal/googleworkspace ./internal/hostsvc/credentials`.
+  Formatting protection does not protect deliberate accessor/reflection extraction.
+- The separate actual FastMCP 4.1.4 / uvicorn 0.44.0 synthetic probe on macOS
+  passed over a Go-prebound inherited AF_UNIX listener (0700 current-UID-owned
+  directory, 0600 socket). Real HTTP MCP initialize/initialized/list/call/DELETE
+  delivered checked request-local metadata to the synthetic tool; deleted session
+  returned 404. Missing/duplicate/body-mismatch metadata was rejected before MCP.
+- Owner-control EOF closed child/listener; child death left no listener; EOF during
+  delayed startup and invalid bootstrap FD produced no readiness. No synthetic
+  bearer appeared in child output. Final local-only combined command exited 0;
+  child reported zero unexpected guard blocks. Separate controls denied AF_INET,
+  DNS and subprocess. The connected socketpair experiment failed with EINVAL at
+  uvicorn's listener API, not a general impossibility result.
+
+The probe used CPython 3.13.9 and imported no Workspace startup/provider/tools;
+no Google calls, real credentials or native keychain were used. The durable
+upstream runner/guard was unchanged. This proves pinned-runtime transport
+feasibility, **not real Workspace acceptance** or a complete strict metadata gate.
+Actual host SIGKILL, application disconnect/reconnect races, sustained SSE/load,
+Linux runtime and Windows were not tested. The synthetic marker is not a
+validated identity/grants/expiry/revision/generation envelope.
+
+Authority remains the trusted desktop current UID/root boundary, not isolation
+from same-UID malware/root or an OS/native-code sandbox. Owner EOF observation
+is asynchronous; already-admitted work can execute. Neither local admission nor
+channel closure guarantees immediate Google revocation or rollback. Actual
+OAuth response grants/lifetime and exact-token provenance are the authority;
+requested scopes or UserInfo success alone are not substitutes. No new default
+scopes are introduced.
+
+Evidence: `scratch/google-token-authority-research.md`,
+`scratch/google-trust-boundary-review.md`, `scratch/google-private-http-probe.md`
+(including exact reproduction commands and artifact hashes), and
+`scratch/google-admission-review.md` (earlier failing probe and independent test
+commands). The Formatter correction and fresh race pass above are parent-reported
+superseding evidence, not results claimed by the earlier review.
+
+## Superseding reviewed foundation evidence — 2026-11-28
+
+Recorded reports (not rerun in this docs-only update) now establish:
+
+- Private transport `859123214639`: bounded owned-child supervision and exact
+  request transport. Root/generation/socket continuity, replacement-preserving
+  cleanup and casefold-safe protocol-only headers correct the review findings;
+  focused permanent race re-review found no blocker. Validation is **not atomic**
+  with pathname connect/unlink; same-UID/root namespace races, replace-and-restore
+  and inode reuse remain excluded from guarantees. This is no same-UID sandbox.
+- Metadata/launcher `bf28e21fd12c`: exact token/body/header and trusted
+  identity/grants/original-expiry/revision/generation/nonce binding, bounded replay,
+  use-time checks and request revocation. Fresh `AdmitAccess` is a caller duty,
+  not something successful encoding proves. The earlier token-lifetime and numeric
+  formatting issues are corrected, not open findings.
+- The metadata review's plain reused-worker reproduction does not model installed
+  MCP **2.3.0** per-message context propagation. Actual stateful FastMCP 4.1.4 /
+  uvicorn 0.44.0 tests now durably prove three distinct current-request admissions
+  (bearer hash, grants, issued-at, nonce and object identity), with prior objects
+  revoked/token-cleared. Detached/background/SSE/reconnect paths are not accepted.
+- Launcher failure regressions now require nonzero failure, no inappropriate
+  READY and exactly `private launcher failed` rather than a bootstrap traceback.
+  Secret-bearing startup/factory/cancellation/shutdown cases and FD cleanup pass.
+  Arbitrary trusted factory output and pre-boundary failures are not sanitized.
+- Actual `StartOwnedPrivateHTTP` + SDK MCP initialize/discovery/tools + coordinated
+  memory-store `Manager.AdmitAccess` + encoder + production Python admission and
+  launcher passed **normal and race** host integration. Tests prove distinct fresh
+  request authority, no replay of the MCP mutation error, mocked refresh revision
+  fencing/disconnect denial and close/startup cancellation. The root is canonical
+  per-user `EvalSymlinks(os.TempDir())` + `MkdirTemp`, accepted by unchanged
+  production `NewPrivateAuthority`. The original home ACL still rejects: no
+  authority relaxation, `/tmp` fallback or native-keychain acceptance occurred.
+  Timed delayed startup is not proof of a particular lifespan interleaving; the
+  MCP error case is not a connection-drop test.
+- Parent fresh race suites passed for `./internal/googleworkspace`,
+  `./internal/hostsvc/credentials`, `./internal/mcp_host`, `./internal/filelock`
+  **with both** `CERCANO_PRIVATE_HOST_PYTHON` and
+  `CERCANO_PRIVATE_METADATA_PYTHON` pointing at the existing venv Python. Runs
+  without those opt-ins can skip Python integration and are not equivalent proof.
+- The experimental real Tasks `list_task_lists` direct-tool patch passes **30
+  guarded cases normally**, plus **4 preparation tests normally and the same 4
+  under `-O`**, as recorded in the fixes report. The parent additionally reports
+  the **30 guarded cases passing under `-O`**; this docs-only update did not rerun them.
+  Fixes verify pinned archive/tree/blob provenance before destination mutation,
+  replace optimization-removable assertions, restrict the exact Tasks GET
+  destination, disable redirect/refresh fallback, and return fixed 401/403
+  credential-unavailable copy without login advice. Bounded single Tasks sample
+  MCP composition also passes normally and under race, independently reviewed in
+  `scratch/google-final-composition-review.md`. This is not full upstream
+  resource-server startup, production application composition, approved tool
+  inventory or release readiness.
+
+### Final bounded verification reconciliation (2026-11-28)
+
+Parent-reported full four-package race suites (`./internal/googleworkspace`,
+`./internal/hostsvc/credentials`, `./internal/mcp_host`, `./internal/filelock`)
+passed with all three opt-ins pointing at the existing venv Python:
+`CERCANO_PRIVATE_HOST_PYTHON`, `CERCANO_PRIVATE_METADATA_PYTHON`, and
+`CERCANO_PRIVATE_UPSTREAM_PYTHON`. An earlier combined run failed at missing-scope
+child startup while the independent reviewer regenerated the shared strict-copy.
+The exact original failure cause was not captured; concurrent preparation is not
+a definitively proven cause. Three sequential race repetitions of the bounded
+composition and a full sequential four-package race rerun passed. Concurrent
+preparation/testing is unsupported; the upstream verification README requires
+sequential-only runs. These are reported results, not tests rerun for this
+docs-only reconciliation.
+
+The independent final review (`scratch/google-final-composition-review.md`)
+confirms only one real Tasks `list_task_lists` sample on a fresh test FastMCP app,
+with production admission/private host transport and synthetic provider/Google
+HTTP: normal and race PASS, not full product/startup/tools-inventory acceptance.
+Full upstream resource-server startup and production application composition
+remain engineering work. Scopes/tool inventory remain unapproved; live Google,
+platform/keychain and release gates remain separate and blocked.
+
+The selected design remains private local host issuance metadata, not an auth
+broker/tokeninfo authority or signing service. See the
+[complete current foundation record](google-workspace-integration-limitations.md#selected-implementation-record-and-new-bounded-evidence-2026-11-28).
+Evidence read: `scratch/google-private-transport-{implementation,review,fixes,rereview}.md`,
+`google-private-metadata-review.md`, `google-private-launcher-{review,fixes}.md`,
+`google-private-host-integration.md`, and `google-strict-adaptation-{review,fixes}.md`
+(all report names under `scratch/`). Earlier feasibility-marker paragraphs above
+are historical, not the limit of the now implemented metadata receiver.
+
 ## Remaining gates
 
-- Executed pinned-source probes fail the strict actual-grant/expiry and exclusive
-  token-ownership contract; no auth adaptation is implemented.
-- Authoritative trusted grant/expiry/subject/client metadata and connection-generation
-  binding remain unresolved security architecture requiring review. No new trusted
-  attestation protocol, validation channel or topology is chosen; fail closed.
+- Historical unchanged pinned-source probes still fail the strict actual-grant/
+  expiry and exclusive token-ownership contract: 11 failed / 3 passed, unchanged.
+  These are unchanged-source results, not results for the experimental patch.
+- Reviewed private foundations establish bounded exact-request metadata,
+  generation/revision/session, replay and lifetime enforcement with synthetic
+  production-host evidence. Full upstream startup and reachable-route exclusion
+  of OAuth/storage/signing/refresh fallbacks remain unaccepted. The bounded single
+  Tasks sample composition PASS does not establish full upstream resource-server
+  startup or production application composition.
+  Fail closed until that broader acceptance is established.
 - Packaged installation and broader lifecycle/persistence contracts remain
   outstanding; bounded independent harness review is complete, not acceptance.
 - Production Google-to-MCP identity/revision/session binding and complete

@@ -55,9 +55,73 @@ bash verification/google-workspace-upstream/run-offline.sh contracts   # exit 1;
 
 The 14 desired-safe contract probes have no setup errors and zero blocked events (as do imports/baseline). Failures demonstrate configured rather than actual grants, synthesized/sliding expiry, inherited JWT delegation, mocked proxy refresh-credential recovery, unvalidated raw fallback and missing-scope service fallback. Passing controls reject invalid identity and closed providers, and show non-refreshable/no-store raw conversion when proxy mappings are absent. JWT delegation is not proof of JWT acceptance; raw/session helper calls and populated-store mocks do not establish full HTTP route reachability. These results are not general no-persistence or lifecycle acceptance. The guard is a bounded Python audit hook, not an OS/native sandbox.
 
-No auth adaptation or production binding is implemented. Bounded independent review completed: sequential reruns reproduced 27 passed baseline tests, 11 failed / 3 passed contracts, guard exit 97 and seven passing imports, with no blocking harness defect for sequential use. The failures are overlapping probes, not 11 independent vulnerabilities. Absent authoritative grant/expiry attestation is not proof of acceptance of live expired Google tokens. Installed dependency files/hashes were not independently revalidated; shared pytest basetemp requires sequential-only runs. See `scratch/google-upstream-review.md` for the review and limitations. The authoritative trusted grants/expiry/subject/client metadata source and its connection-generation/replay binding remain unresolved security architecture requiring review. Fail closed: no new attestation protocol, validation channel or topology has been chosen.
+The results in this section are historical unchanged-source evidence, not results
+for the later experimental patch. Production binding remains absent. Reviewed
+private transport (`859123214639`) and metadata/launcher (`bf28e21fd12c`)
+foundations now pass synthetic production-host MCP integration; the unactivated
+real Tasks sample adaptation passes bounded direct-tool tests. See the current
+foundation record below. Bounded independent review completed: sequential reruns reproduced 27 passed baseline tests, 11 failed / 3 passed contracts, guard exit 97 and seven passing imports, with no blocking harness defect for sequential use. The failures are overlapping probes, not 11 independent vulnerabilities. Absent authoritative grant/expiry attestation is not proof of acceptance of live expired Google tokens. Installed dependency files/hashes were not independently revalidated; shared pytest basetemp requires sequential-only runs. See `scratch/google-upstream-review.md` for the review and limitations. The earlier unresolved-channel conclusion is superseded by the selected private
+local host issuance metadata mechanism and reviewed foundations below. It is not
+an auth broker, diagnostic tokeninfo authority or new signing service. Fail closed
+until full upstream acceptance; the selected design does not enable tools.
 
 Still required: revoked tokens; complete account/subject/session/revision binding; reconnect/disconnect races; login/refresh/persistence exclusion over reachable routes; token leakage, shutdown and unsafe replay contracts; integrated Cercano-to-upstream HTTP acceptance and packaged-install readiness. Genuine application metadata and separate authorization remain live-test gates. Exact historical run evidence is in ignored `scratch/google-upstream-runtime.md` and `scratch/google-upstream-contract.md`; the durable harness is the reproducible record.
+
+## CURRENT — reviewed foundations, not upstream acceptance
+
+Private transport `859123214639` and metadata/launcher `bf28e21fd12c` are reviewed
+foundations. Actual production-host synthetic MCP integration passed normally and
+under `-race` using the canonical per-user temporary root accepted by unchanged
+production authority. The original home ancestor ACL still rejects; this is not
+native-keychain acceptance or permission relaxation. Parent fresh race suites for
+Google Workspace, credentials, MCP host and filelock passed with **both host and
+metadata Python opt-in environment variables** set.
+
+Installed MCP 2.3.0 per-message context propagation resolves the earlier ordinary
+stateful request-response ContextVar limitation. Durable three-request proof
+checks distinct current admissions and revoked/token-cleared prior objects;
+background/detached/SSE/reconnect modes remain unaccepted. Lifetime/numeric-format,
+root/socket continuity, casefold headers and raw bootstrap traceback findings are
+corrected. Namespace validation is not atomic with connect/unlink and is not an
+absolute same-UID sandbox.
+
+The selected private local metadata design has no auth broker/tokeninfo authority.
+The experimental real Tasks sample patch corrects source provenance/preparation,
+destination policy and 401/403 login advice. Recorded bounded validation is 30
+cases plus 4 preparation tests, with normal/`-O` passes: the fixes report records
+30 guarded cases normally and 4 preparation tests in each interpreter mode;
+the optimized 30-case integration pass is parent-reported. **Bounded single Tasks
+sample MCP composition PASS: normal and race**, independently reviewed in
+`scratch/google-final-composition-review.md`. This is not full upstream
+resource-server startup, production application composition, an approved
+product/tools inventory or release readiness. Keep tools disabled. See the
+[current evidence and exclusions](google-workspace-integration-limitations.md#selected-implementation-record-and-new-bounded-evidence-2026-11-28)
+and [verification record](google-workspace-offline-verification.md#superseding-reviewed-foundation-evidence-2026-11-28).
+The unchanged-source findings above remain historical evidence, not experimental
+patch results. No tests were rerun for this docs-only reconciliation.
+
+### Final bounded verification reconciliation (2026-11-28)
+
+Parent-reported full four-package race suites (`./internal/googleworkspace`,
+`./internal/hostsvc/credentials`, `./internal/mcp_host`, `./internal/filelock`)
+passed with all three opt-ins pointing at the existing venv Python:
+`CERCANO_PRIVATE_HOST_PYTHON`, `CERCANO_PRIVATE_METADATA_PYTHON`, and
+`CERCANO_PRIVATE_UPSTREAM_PYTHON`. An earlier combined run failed at missing-scope
+child startup while the independent reviewer regenerated the shared strict-copy.
+The exact original failure cause was not captured; concurrent preparation is not
+a definitively proven cause. Three sequential race repetitions of the bounded
+composition and a full sequential four-package race rerun passed. Concurrent
+preparation/testing is unsupported; the upstream verification README requires
+sequential-only runs. These are reported results, not tests rerun for this
+docs-only reconciliation.
+
+The independent final review (`scratch/google-final-composition-review.md`)
+confirms only one real Tasks `list_task_lists` sample on a fresh test FastMCP app,
+with production admission/private host transport and synthetic provider/Google
+HTTP: normal and race PASS, not full product/startup/tools-inventory acceptance.
+Full upstream resource-server startup and production application composition
+remain engineering work. Scopes/tool inventory remain unapproved; live Google,
+platform/keychain and release gates remain separate and blocked.
 
 ## Candidate feature/tool/scope inventory — UNAPPROVED
 

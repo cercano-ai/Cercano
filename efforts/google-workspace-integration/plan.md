@@ -4,47 +4,45 @@ Implement the approved spec.md without reopening Cercano's exclusive OAuth owner
 
 ## Current execution boundary (2026-11-28)
 
-Phase 2 is implemented and offline-tested. Phase 3 generic HTTP transport is
-implemented and reviewed, but production Google resolver/session invalidation
-binding remains blocked on the pinned upstream strict-token-only adaptation and
-runtime contract acceptance. User-authorized project-local CPython 3.13.9 / uv
-0.9.13 now use the frozen upstream lock: seven imports and 27 upstream baseline
-tests pass, while 14 strict desired-safe contract probes yield 11 failures and 3
-passes. The earlier missing-dependency/no-execution state is superseded. Actual
-unchanged pinned upstream code executed with mocked Google boundaries, not live
-Google or integrated Cercano/upstream HTTP. Source-only readiness is established;
-packaged installation failed offline due to missing build cache. Direct-helper
-probes do not establish HTTP route reachability or general no-persistence.
-No auth adaptation or production binding has been implemented. The authoritative
-trusted grants/expiry/identity metadata source and connection-generation binding
-remain unresolved security architecture requiring review; no new protocol,
-validation channel or topology has been chosen. Bounded independent review of
-the new harness/runtime evidence completed: sequential reruns reproduced 27
-passed, 11 failed / 3 passed, guard exit 97 and passing imports, with no blocking
-harness defect for sequential use. The failures overlap, not 11 independent
-vulnerabilities; absent authoritative attestation does not prove live expired
-Google tokens are accepted. JWT delegation is not JWT acceptance, and the audit
-guard is not an OS/native sandbox. Installed dependency files/hashes were not
-independently revalidated; shared pytest basetemp requires sequential-only runs.
-See scratch/google-upstream-review.md. Completed review checkboxes below still
-refer to their earlier slices, not full integration acceptance. Mock client/server and HTTP tests remain
-separate acceptance slices, not a complete client-to-Google-to-Workspace claim.
-The candidate scope inventory remains incomplete/unapproved; live/release gates
-remain separate. Phase 4 account surfaces are implemented and independently
-source-reviewed with non-blocking caveats; fresh targeted race tests and complete
-agentclient/MCP package suites pass. Phase 5 completed checkboxes refer to these
-implemented slices, not the blocked complete end-to-end acceptance flow.
-See docs/google-workspace-offline-verification.md,
-docs/google-workspace-integration-limitations.md and
-docs/google-workspace-phase1-audit.md for exact evidence and remaining work.
-The durable harness at verification/google-workspace-upstream/README.md records
-pins/provisioning and reproducible repository-root commands:
-`bash verification/google-workspace-upstream/run-offline.sh imports` (exit 0),
-`tests` (exit 0; 27 passed), `contracts` (exit 1; 11 failed / 3 passed), and
-`guard-check` (expected exit 97; one import-time DNS denial). The other three
-modes report zero blocked events. Detailed ignored reports are
-scratch/google-upstream-runtime.md and scratch/google-upstream-contract.md.
-These executed failures keep acceptance blocked; task checkbox glyphs are unchanged.
+Phase 2 and the account surfaces have offline-tested implementation slices. The
+user approved the bounded, unactivated experimental strict adaptation and sample
+composition testing; this is not approval of the complete feature/scope inventory,
+production enablement, live access or release acceptance. The selected design is
+trusted host issuance metadata over an owned private local HTTP channel with an
+inherited prebound Unix listener, not an auth broker/tokeninfo/signing service.
+Private transport and metadata/launcher foundations are implemented and reviewed.
+
+The experimental patch now verifies pinned source provenance, bounds the Tasks
+GET destination, disables redirects/refresh and uses fixed 401/403 failure copy.
+Direct-tool evidence records 30 guarded cases and 4 preparation tests with normal
+and optimized passes (optimized 30-case pass is parent-reported). Bounded single
+Tasks `list_task_lists` MCP composition passes normally and under race through
+production admission/private host transport, with synthetic provider/Google HTTP.
+Independent review: `scratch/google-final-composition-review.md`. Exactly one
+sample is served on a fresh test FastMCP app: not full upstream resource-server
+startup, production application composition or product/tools-inventory acceptance.
+
+Parent reports all four package race suites (googleworkspace, hostsvc/credentials,
+mcp_host, filelock) passing with all three host/metadata/upstream Python opt-ins.
+An earlier combined run had a missing-scope child startup failure while the
+independent reviewer regenerated shared strict-copy. The exact original cause
+was not captured; concurrent preparation is not a definitively proven cause.
+Three sequential composition race repetitions and a full sequential four-package
+race rerun passed. Concurrent preparation/testing is unsupported; the upstream
+verification README requires sequential-only runs. No tests were rerun for this
+docs-only reconciliation. Ignored runtime and scratch evidence are retained.
+
+Historical unchanged-source probes remain 11 failed / 3 passed, not experimental
+patch results. Full upstream resource-server startup, reachable-route exclusion
+of login/refresh/persistence fallbacks, production application composition and
+Google identity/revision/session invalidation wiring remain engineering gates.
+The complete supported-feature/scope inventory is unapproved; genuine application
+metadata, separate live authorization, platform/keychain acceptance and release
+gates remain outstanding. No broad acceptance, enabled Workspace connection or
+native sandbox is claimed. Existing review checkboxes below refer only to their
+earlier slices; no checkbox or spec is changed by this narrative reconciliation.
+See docs/google-workspace-{integration-limitations,offline-verification,setup,phase1-audit}.md
+for the current bounded evidence and exclusions.
 
 ## Phase 1 — Establish baseline and integration contracts
 
@@ -58,7 +56,7 @@ Objective: confirm the existing foundation and make the implementation seams and
 - [x] Audit external-token handling through authentication, tool dispatch, caches, credential stores, session binding, scope/expiry validation, refresh paths, and shutdown.
   - [ ] Establish whether tokens or OAuth state are persisted and whether independent login/refresh can occur.
   - [x] Record reproducible evidence and any required upstream patches in the limitations ledger.
-  - [ ] Stop for approval if meeting the contract requires a new architectural choice; do not substitute refresh-token delivery or plaintext storage.
+  - [x] Stop for approval if meeting the contract requires a new architectural choice; do not substitute refresh-token delivery or plaintext storage.
 - [~] Draft the supported-feature, tool, and scope inventory for human review, including Google sensitive/restricted classifications and rationale; keep unapproved scope configuration disabled.
 
 ## Phase 2 — Coordinated credentials and agent lifecycle
