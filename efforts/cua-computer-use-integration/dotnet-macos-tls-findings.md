@@ -1,8 +1,8 @@
 # macOS .NET TLS interoperability gate — 2026-11-29
 
-Status: blocked on a reviewed transport implementation direction, not permission to downgrade security. No implementation, native TLS trial, credential access, desktop action, runtime switch, dependency installation or policy change was performed for this investigation.
+Status: runtime acceptance remains unproven; the pre-disclosure blocker interpretation below is superseded by the user-approved 2026-11-29 narrow amendment. No implementation, native TLS trial, credential access, desktop action, runtime switch or dependency installation was performed for this investigation. The later policy amendment is documentation-only.
 
-## Evidence
+## Historical source evidence (preserved)
 
 Delegated investigation reported the configured SDK 10.0.401, runtime Microsoft.NETCore.App 10.0.12 (commit 95017c711e), osx-arm64. Inspected official runtime source tag `v10.0.12`, not Linux/OpenSSL behavior. The existing ServiceInterop fixture uses plaintext HTTP/2 over Unix sockets and fake attachment resolvers; its successful gate is not mutual TLS acceptance.
 
@@ -15,12 +15,51 @@ Source base: https://github.com/dotnet/runtime/blob/v10.0.12/
 
 Installed reference XML reported by the investigator exposes `EnabledSslProtocols`, `ApplicationProtocols`, `AllowTlsResume`, `LocalCertificateSelectionCallback`, and `RemoteCertificateValidationCallback`. Existence of settings does not prove backend enforcement. In particular, no-resumption compliance on the opt-in backend was not established.
 
-## Interpretation and limits
+## Current policy and interpretation (2026-11-29)
 
-The approved component policy requires TLS 1.3, fresh authentication, and checking the protected broker pin and server proof before client identity disclosure. Local certificate selection, passing an identity into native TLS, actual wire disclosure, and verification of server CertificateVerify/Finished are distinct events. No wire-disclosure attack was executed here, and Apple's internal message ordering was not established. The inspected backend nevertheless does not gate native continuation/client identity on successful managed pin validation. Do not enable it as an assumed fix.
+The user expressly permits public client certificate disclosure during the TLS
+handshake. The protected broker SPKI pin and cryptographic server proof must
+validate **before any application traffic**, including the HTTP/2 preface and
+RPCs. Private keys stay private; server-side client authentication, current
+enrollment checks and separate desktop authorization are unchanged. TLS 1.3,
+fresh authentication on every connection, no resumption and no early application
+data remain required. See `local-auth-direction.md` for the authoritative amendment.
 
-Go transport credentials and plaintext Go/.NET lifecycle interoperability remain useful independent components. Neither establishes the required macOS .NET TLS path. Do not add plaintext fallback, downgrade TLS, change trust to system roots/names, share private keys with another process, or interpret delayed rejection as pre-disclosure authentication.
+The earlier interpretation required protected pin/server-proof validation before
+client identity disclosure and treated the inspected backend's lack of a
+pre-disclosure managed validation gate as a blocker. That interpretation is now
+superseded, not the source findings above. Certificate selection, native identity
+handoff, wire disclosure and cryptographic server-proof verification remain
+distinct events; no wire-disclosure attack or Apple internal message ordering was
+established. The reported native `complete(true)` behavior is historical evidence,
+not authorization to add blanket validation bypass.
 
-## Next decision
+Neither .NET 10 nor .NET 11 runtime acceptance is proven. The amended policy alone
+does not establish that pin and cryptographic server-proof validation precede
+application traffic, nor that TLS 1.3, fresh authentication and no resumption are
+enforced. Go transport credentials and plaintext Go/.NET lifecycle interoperability
+remain independent evidence, not macOS .NET mutual TLS acceptance.
 
-Recommend a bounded design/feasibility review of an alternative macOS TLS transport implementation that preserves the existing policy and separate credential ownership. No new backend, native library, helper ownership boundary or runtime patch is selected by this note. An alternative is to defer authenticated macOS .NET support until a suitable runtime implementation is available; that leaves the local two-consumer milestone incomplete. Both require explicit direction before changing the approved architecture or completion scope. Windows remains deferred under macOS-first sequencing, not a workaround for this macOS gate.
+## Remaining review boundary
+
+Source investigation is a separate task; this amendment adds no source findings
+or runtime results. A reviewed path must still establish the application-traffic
+gate and every unchanged requirement before acceptance. No alternative backend,
+native library, helper boundary or runtime patch is selected. No blanket bypass
+validation, system-root fallback, plaintext fallback, TLS downgrade, private-key
+sharing, installation or live trial is authorized by this amendment. Bounded
+offline implementation/testing remains governed by the existing run; no runtime
+switch or production integration is enabled here. The local two-consumer milestone
+remains incomplete; Windows remains deferred under macOS-first sequencing.
+
+## Follow-up source investigation under amended policy
+
+Read-only investigation of official runtime tags `v10.0.12` and `v11.0.0` reports:
+
+- `SslStream.IO.cs:299–319,582–639` (10) and `:307–320,621–698` (11): native handshake completion is followed by managed certificate validation; `_handshakeCompleted` is set only on success. Ordinary managed writes require authenticated state. Callback rejection fails authentication; callback exceptions also fail rather than authorize traffic.
+- `System.Net.Http/.../SocketsHttpHandler/ConnectionPool/HttpConnectionPool.cs:613–628,657–671` (10), `:639–654,683–697` (11), and `ConnectHelper.cs:58–109`: HTTPS over a raw stream from ConnectCallback awaits TLS authentication before returning the connection. Returning a prebuilt SslStream instead changes responsibilities and should not be assumed to receive handler validation again.
+- `HttpConnectionPool.Http2.cs:185–253` (10), `:194–262` (11), and `Http2Connection.cs:197–208` (10), `:200–211` (11): normal HTTP/2 setup/preface follows that awaited authentication. Trusted callbacks must not independently write application bytes.
+- `Pal.OSX/SafeDeleteNwContext.cs:381–420` (10), `:386–432` (11): the inspected native setup does not pass `AllowTlsResume`. This means the client setting alone is not demonstrated enforcement, not that resumption has been observed. Whether the existing ticket-disabled, resumed-state-rejecting Go broker provides sufficient fresh-authentication enforcement for accepted paired connections is a separate follow-up.
+
+These source findings support the managed application-data gate; they are not runtime acceptance or proof of all Apple-internal buffering behavior. Proposed verification is a synthetic TLS server counting decrypted application bytes while a bounded client pin callback is held, rejected, throws, or succeeds. Rejection must yield zero HTTP/2 preface/RPC bytes; acceptance must permit progress only after validation. No such test was executed during this investigation.
+
