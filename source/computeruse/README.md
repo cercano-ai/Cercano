@@ -1,6 +1,6 @@
 # Independent computer-use component — policy and development generation
 
-Module `cercano/source/computeruse` (`go 1.26.0`), following the sibling placement in `efforts/cua-computer-use-integration/foundation.md`. The `authorization` package remains a standard-library-only **pure policy evaluator**. The module also contains a bounded memory-only `payloads` core, a transport-independent observation-only [`internal/broker`](internal/broker/README.md) orchestration core with fake-backend integration tests, and a Phase 1 generation/layout scaffold with protobuf/gRPC dependencies. These are not a runnable production broker or authentication implementation. No workspace or authorization-policy changes are required.
+Module `cercano/source/computeruse` (`go 1.26.0`), following the sibling placement in `efforts/cua-computer-use-integration/foundation.md`. The `authorization` package remains a standard-library-only **pure policy evaluator**. The module also contains a bounded memory-only `payloads` core, a transport-independent observation-only [`internal/broker`](internal/broker/README.md) orchestration core with fake-backend integration tests, an unstable shared Go/C# [observation protocol](proto/OBSERVATION.md), and an `internal/service` generated-server adapter tested against the core using fake identity resolution and backends. Reproducible generation uses protobuf/gRPC dependencies. These are not a runnable production broker or authentication implementation. No workspace or authorization-policy changes are required.
 
 ## Approved policy
 

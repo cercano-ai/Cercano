@@ -4,9 +4,10 @@ This is a changeable, unstable development slice, not a stable compatibility
 contract. Rebuild consumers together. The single import-free
 `cercano/computeruse/development/broker.proto` retains the identity service and
 adds unary Observe, GetStatus, Fetch, Acknowledge, and Cancel methods. Generated
-Go and C# bindings and local selfchecks are the entire transport scope here.
-There is no listener, handler, authentication implementation, native integration,
-network exercise, or new dependency. Identity fingerprints remain source/build
+Go and C# bindings and local selfchecks define the shared wire surface.
+`internal/service` now implements the Go handler adapter with direct-invocation
+fake-backend tests. There is no listener, authentication implementation, native
+integration, network exercise, or new dependency. Identity fingerprints remain source/build
 diagnostics, not authentication or semantic compatibility.
 
 ## Wire semantics
@@ -29,16 +30,22 @@ diagnostics, not authentication or semantic compatibility.
   not a barrier against future publication. Cancel is advisory. Both return an
   empty receipt, not proof of cancellation or payload availability.
 
-## Future authenticated mapping
+## Service adapter and future authenticated mapping
 
-A future adapter must derive trusted attachment scope, client identity and
-permissions from authenticated context, never from target or caller-supplied
-labels. It must validate IDs/statuses and map the scoped operation ID and target
-into broker operations while preserving duplicate suppression and the status,
-fetch, ACK, and cancellation semantics above. Attachment lifecycle remains out
-of band. Authorization, lifecycle mapping, envelope encoding/protection, resource
-limits, error mapping, and concurrent delivery behavior are not implemented or
-validated by this protocol slice. No broker behavior is changed here.
+`internal/service` implements the generated server interface against the broker
+core, using an injected trusted attachment resolver. It rejects missing identity,
+invalid IDs, invalid UTF-8 and targets beyond an explicit byte cap; maps statuses
+and errors explicitly; and preserves duplicate suppression and the status,
+fetch, ACK, and cancellation semantics above. Direct-invocation tests exercise
+client isolation, concurrent duplicates, cancellation, capacity, payload ownership
+and sanitized errors without a listener.
+
+Production composition must authenticate context and derive trusted attachment
+scope there, never from target, request metadata or caller-supplied labels. The
+injected resolver is a trust boundary, not implemented authentication. Attachment
+lifecycle remains out of band. Native authorization, transport protection, envelope
+encoding, message-size limits before deserialization, and actual cross-process
+Go/.NET delivery remain unimplemented or unverified.
 
 ## Offline checks
 
