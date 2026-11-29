@@ -1,8 +1,10 @@
 # Google Workspace feature/tool/scope inventory — UNAPPROVED
 
-Review draft, 2026-11-28. **No approval, enablement, sign-in authorization, or support commitment.** This is a concrete initial end-user read-oriented selection for Tasks, Calendar, Drive, Docs, Sheets and Gmail, not the full upstream catalog. Unlisted features are outside this draft, not permanently excluded from the product.
+Review draft, updated 2026-11-29. **Product direction confirmed: broad end-user READ AND WRITE across Gmail, Calendar, Drive, Docs, Sheets, Tasks and the wider suite. No exact OAuth scope/permission approval, enablement, sign-in authorization, or support commitment.** The earlier read-only selection is superseded as a product boundary. Section 3 retains that historical initial read sample; section 9 adds an initial representative read/write annex including Slides, not an exhaustive catalog or final scope union.
 
 ## 1. Status and authority
+
+- The confirmed read/write product direction is not approval of any exact tool/action selection or OAuth scope set. Historical read-only exclusions below do not limit that direction; all unsampled services and actions still require audit.
 
 - **Implemented/tested strict subset: `list_task_lists` only**, an unactivated experimental Tasks-list sample. Current evidence includes the actual policy-bound resource-only factory and Go Lifecycle-owned runtime/catalog, with opted-in normal/race offline integration and independent cancellation re-review. The ceiling remains Tasks v1, exactly `tasks.readonly`; final cold review records 48 strict tests and one allowed local IPv6 capability bind (not outbound). Those are historical results, not tests rerun for this inventory. `list_tasks` (listing individual tasks) is **not** that sample.
 - All other tool IDs below are **potential future candidates: not supported, strict-adapted, or integration-audited by this inventory**. Inspecting decorator metadata is not behavioral/security acceptance. Even the sample is not production support or full application/startup acceptance.
@@ -35,7 +37,7 @@ Every table entry in section 3 resolves through this dictionary; multi-group ent
 
 Unknown does **not** mean non-sensitive or exempt. The earlier audit's Calendar sensitivity suggestion is not promoted to verified fact: the targeted Calendar page does not label tiers. No further broad research was performed to resolve Calendar/Tasks classification.
 
-## 3. Exact candidate tool IDs → literal required scope groups
+## 3. Historical initial read sample: exact tool IDs → literal required scope groups
 
 Status **S** = implemented/tested experimental strict sample, still disabled/unapproved. **F** = future-only candidate, unsupported and not strict-integration-audited. Scope URLs for each literal group are given verbatim in section 2.
 
@@ -59,7 +61,9 @@ Status **S** = implemented/tested experimental strict sample, still disabled/una
 | Gmail: read thread content | `get_gmail_thread_content` | `gmail_read` | F | `gmail/gmail_tools.py:3859–3861` |
 | Gmail: list labels | `list_gmail_labels` | `gmail_read` | F | `gmail/gmail_tools.py:4132–4133` |
 
-### App-level scope unions and breadth to review
+### Historical read-sample scope unions and breadth to review
+
+The following selections and exclusions describe the earlier sample only, not the confirmed read/write product direction.
 
 - **Tasks:** `https://www.googleapis.com/auth/tasks.readonly`. Google describes this as “View your tasks” [G1]; it is broader than just listing task-list containers. Existing strict sample destination enforcement is GET Tasks-list only; the same grant does not authorize exposing other endpoints/tools in the host policy.
 - **Calendar:** `https://www.googleapis.com/auth/calendar.readonly`. Google describes access to see/download any accessible calendar [G2], not just a selected calendar or free/busy. Narrower event/calendar-list scopes exist, but substituting them requires a separate metadata/behavior review; this draft records the pin faithfully.
@@ -68,7 +72,7 @@ Status **S** = implemented/tested experimental strict sample, still disabled/una
 - **Sheets:** `https://www.googleapis.com/auth/spreadsheets.readonly` for the two selected tools only. The broad upstream read-only **service** map also adds `drive.readonly`; those selected per-tool decorators do **not**. Do not inherit it. Google states scopes apply to the spreadsheet file, not one tab [G5]. Spreadsheet discovery by Drive is not selected here.
 - **Gmail:** `https://www.googleapis.com/auth/gmail.readonly`. Google describes viewing messages and settings [G6]; selecting only label listing would still request the pin's broad read grant unless separately redesigned. Sending, drafting, label mutation and settings changes are not selected.
 
-If all six apps were eventually selected unchanged, the hypothetical API union is exactly the six distinct OAuth URLs in section 2. This is a review calculation, **not** a configured/requested scope set; identity is separate below. Selecting only the strict sample would use only `tasks.readonly` at the API layer.
+If only these historical read-sample tools were eventually selected unchanged, the hypothetical API union is exactly the six distinct OAuth URLs in section 2. This is a review calculation, **not** a configured/requested scope set; identity is separate below. Selecting only the strict sample would use only `tasks.readonly` at the API layer.
 
 ## 4. Explicit identity selection, never implicit defaults
 
@@ -80,13 +84,13 @@ If all six apps were eventually selected unchanged, the hypothetical API union i
 
 Upstream `BASE_SCOPES` includes email, profile and openid; `PROTOCOL_AUTH_SCOPES` includes userinfo.email and openid (`auth/scopes.py:145–148`). These are upstream behavior, **not Cercano defaults or approval**. [G7] establishes identity semantics, not a sensitivity-tier table; identity sensitivity classification is **unverified in this bounded review**. Email permission does not grant mailbox access. Identity does not authorize impersonation or domain-wide access.
 
-## 5. Excluded actions and unsupported service groups
+## 5. Superseded read-only exclusions and remaining service audit
 
-No initial selection includes create/update/delete/move/clear, send/compose/draft, mutation of labels/settings, uploads, sharing/permissions/ACL edits, administration, impersonation, domain-wide delegation, service-account credentials or unattended service-account actions. Writes are excluded from this draft rather than permanently ruled out of the product. End-user identity is the only candidate principal model.
+The prior draft excluded create/update/delete/move/clear, send/compose/draft, label/settings mutation, uploads and sharing/permissions edits from its initial read sample. **That read-only product boundary is superseded by the confirmed broad end-user read/write direction.** Section 9 begins representative write inventory; it does not approve those actions, exact permissions or any live use. Administration, impersonation, domain-wide delegation, service-account credentials and unattended service-account actions are not authorized by end-user product direction.
 
-Explicitly **not selected** scope families include full `tasks`, `calendar`, `calendar.events`, `drive`, `drive.file`, `documents`, `spreadsheets`, Gmail send/compose/modify/labels/settings scopes, and `https://mail.google.com/`. `drive.file` is non-sensitive per [G3] but permits writes and selected-file access; it is not a drop-in read-only substitute for the pinned tools' all-file read metadata. Likewise `gmail.labels` permits edits [G6]. Do not add either just because classification is lower.
+Full `tasks`, `calendar`, `calendar.events`, `drive`, `drive.file`, `documents`, `spreadsheets`, Gmail send/compose/modify/labels/settings scopes and `https://mail.google.com/` remain unapproved; some are now represented in the annex as metadata, not requested permissions. `drive.file` is non-sensitive per [G3] but write-capable and not a drop-in substitute for all-file read metadata. Likewise `gmail.labels` permits edits [G6]. Lower classification does not justify adding either.
 
-The entire upstream catalog is not certified here. Static `TOOL_SCOPES_MAP`/`TOOL_READONLY_SCOPES_MAP` (`auth/scopes.py:231–278`) additionally enumerate **chat, forms, slides, contacts, search and appscript**. None is selected/supported by this inventory; their full group expansions, data flows and sensitivity tiers are **not audited/verified here**. Slides `get_presentation` remains an older audit candidate, not an initial selected feature in this six-app draft. Other read-only tools within the six apps are also excluded unless individually listed above. No full-catalog annex is asserted: dynamic/action-based decorators (for example Apps Script) make a flat name/decorator grep an unreliable complete scope inventory.
+The entire upstream catalog is not certified here. Static service maps (`auth/scopes.py:231–278`) additionally enumerate chat, forms, slides, contacts, search and appscript. Slides now has a representative annex sample; the other services, additional tools within sampled apps, dynamic/action-based scopes and full data flows remain audit work, not product exclusions. End-user identity is the only candidate principal model.
 
 ## 6. Upstream defaults and filtering are not acceptance
 
@@ -115,3 +119,53 @@ Fetched 2026-11-28; classifications above are limited to what the returned prima
 - **[G7] Google OpenID Connect:** <https://developers.google.com/identity/openid-connect/openid-connect> — explicit `openid email` identity request and email/profile claim semantics. Retrieved text was capped at 32 KiB; relevant scope-parameter and claim descriptions were present. Documentation examples mentioning account/token endpoints were read only; those endpoints were not called.
 
 Bounded method/evidence report: [`scratch/google-scope-inventory.md`](../scratch/google-scope-inventory.md). No tests rerun, no approval inferred, no commit.
+
+## 9. Initial representative read/write annex — not exhaustive or a final scope union
+
+Added 2026-11-29 following confirmation of broad **end-user read and write** product direction across Gmail, Calendar, Drive, Docs, Sheets, Tasks and the wider suite, including Slides. This supersedes the earlier read-only feature-selection boundary, **not** OAuth approval, supported-tool status or live enablement. Every annex tool is a future candidate (F); no strict sample is repeated here: **only `list_task_lists` has historical strict-runtime test evidence**. No annex tool was runtime-tested in this pass.
+
+The historical section 3 read table is retained as the initial read sample; Slides `get_presentation` adds one representative read entry below. Each app has 2–3 representative write tool IDs. These are static decorated function IDs, not assertions that every action or option is safe or supported. Paths/lines below are relative to the pinned upstream checkout described in section 2.
+
+| App directory | Exact tool ID | Literal decorator `scopes` expression | Kind | Static decorator/function evidence |
+|---|---|---|---|---|
+| gtasks | `manage_task_list` | `'tasks'` | Write | `gtasks/tasks_tools.py:279–281` |
+| gtasks | `manage_task` | `'tasks'` | Write | `gtasks/tasks_tools.py:831–833` |
+| gcalendar | `manage_event` | `'calendar_events'` | Write | `gcalendar/calendar_tools.py:918–919` |
+| gcalendar | `manage_out_of_office` | `'calendar_events'` | Write | `gcalendar/calendar_tools.py:1478–1479` |
+| gcalendar | `manage_calendar` | `'calendar'` | Write | `gcalendar/calendar_tools.py:2173–2174` |
+| gdrive | `create_drive_folder` | `'drive_file'` | Write | `gdrive/drive_tools.py:996–997` |
+| gdrive | `create_drive_file` | `'drive_file'` | Write | `gdrive/drive_tools.py:1034–1035` |
+| gdrive | `update_drive_file` | `'drive_file'` | Write | `gdrive/drive_tools.py:1975–1976` |
+| gdocs | `create_doc` | `'docs_write'` | Write | `gdocs/docs_tools.py:571–572` |
+| gdocs | `modify_doc_text` | `'docs_write'` | Write | `gdocs/docs_tools.py:735–736` |
+| gdocs | `batch_update_doc` | `'docs_write'` | Write | `gdocs/docs_tools.py:1416–1417` |
+| gsheets | `modify_sheet_values` | `'sheets_write'` | Write | `gsheets/sheets_tools.py:392–393` |
+| gsheets | `create_spreadsheet` | `'sheets_write'` | Write | `gsheets/sheets_tools.py:1555–1556` |
+| gsheets | `create_sheet` | `'sheets_write'` | Write | `gsheets/sheets_tools.py:1628–1629` |
+| gmail | `send_gmail_message` | `['gmail_read', GMAIL_SEND_SCOPE]` | Write | `gmail/gmail_tools.py:2621–2622` |
+| gmail | `draft_gmail_message` | `GMAIL_COMPOSE_SCOPE` | Write | `gmail/gmail_tools.py:3289–3290` |
+| gmail | `modify_gmail_message_labels` | `GMAIL_MODIFY_SCOPE` | Write | `gmail/gmail_tools.py:4583–4584` |
+| gslides | `create_presentation` | `'slides'` | Write | `gslides/slides_tools.py:45–46` |
+| gslides | `batch_update_presentation` | `'slides'` | Write | `gslides/slides_tools.py:173–174` |
+| gslides | `get_presentation` | `'slides_read'` | Read | `gslides/slides_tools.py:90–91` |
+
+Literal scope resolution below was obtained by Python stdlib `ast` parsing of source text, never importing or executing upstream. Quoted strings denote group keys; uppercase identifiers denote direct scope constants. Lists require the union of their entries. `auth/service_decorator.py:680–689` resolves groups and passes through other literal scopes. No sensitivity tier is newly established for these write scopes.
+
+| Literal group / constant in expression | Constant | Actual OAuth scope | Resolution evidence |
+|---|---|---|---|
+| `'calendar'` | `CALENDAR_SCOPE` | `https://www.googleapis.com/auth/calendar` | `auth/service_decorator.py:641`; `auth/scopes.py:19` |
+| `'calendar_events'` | `CALENDAR_EVENTS_SCOPE` | `https://www.googleapis.com/auth/calendar.events` | `auth/service_decorator.py:643`; `auth/scopes.py:21` |
+| `'docs_write'` | `DOCS_WRITE_SCOPE` | `https://www.googleapis.com/auth/documents` | `auth/service_decorator.py:639`; `auth/scopes.py:30` |
+| `'drive_file'` | `DRIVE_FILE_SCOPE` | `https://www.googleapis.com/auth/drive.file` | `auth/service_decorator.py:636`; `auth/scopes.py:26` |
+| `'gmail_read'` | `GMAIL_READONLY_SCOPE` | `https://www.googleapis.com/auth/gmail.readonly` | `auth/service_decorator.py:626`; `auth/scopes.py:33` |
+| `'sheets_write'` | `SHEETS_WRITE_SCOPE` | `https://www.googleapis.com/auth/spreadsheets` | `auth/service_decorator.py:646`; `auth/scopes.py:51` |
+| `'slides'` | `SLIDES_SCOPE` | `https://www.googleapis.com/auth/presentations` | `auth/service_decorator.py:657`; `auth/scopes.py:61` |
+| `'slides_read'` | `SLIDES_READONLY_SCOPE` | `https://www.googleapis.com/auth/presentations.readonly` | `auth/service_decorator.py:658`; `auth/scopes.py:62` |
+| `'tasks'` | `TASKS_SCOPE` | `https://www.googleapis.com/auth/tasks` | `auth/service_decorator.py:660`; `auth/scopes.py:65` |
+| `GMAIL_COMPOSE_SCOPE` | `GMAIL_COMPOSE_SCOPE` | `https://www.googleapis.com/auth/gmail.compose` | `auth/scopes.py:35` (direct constant, not a group) |
+| `GMAIL_MODIFY_SCOPE` | `GMAIL_MODIFY_SCOPE` | `https://www.googleapis.com/auth/gmail.modify` | `auth/scopes.py:36` (direct constant, not a group) |
+| `GMAIL_SEND_SCOPE` | `GMAIL_SEND_SCOPE` | `https://www.googleapis.com/auth/gmail.send` | `auth/scopes.py:34` (direct constant, not a group) |
+
+**Remaining audit work:** exhaustive decorated-tool discovery, dynamic/action-dependent scopes (including Apps Script), wrapper/decorator behavior and metadata gaps, per-action data flows, destructive/send/share confirmations, actual-grant admission, sensitivity/verification requirements, and exact feature-specific OAuth unions with separately selected identity scopes. Chat, Forms, Contacts, Search and Apps Script remain wider-suite audit work; Slides here is only a three-tool sample. Full service maps, scope hierarchy and defaults must not be inherited as approval. Broad Drive or write grants do not by themselves authorize every tool. No final consent union is calculated from this annex and none should be requested from it.
+
+This is local static documentation work only: no network, installs, accounts, keychains, tests, source/config/runtime/production/spec/plan changes, scope/permission approval, activation or commit. See the extraction record in [`scratch/google-readwrite-inventory.md`](../scratch/google-readwrite-inventory.md).
