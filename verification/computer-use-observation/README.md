@@ -62,7 +62,7 @@ retry, tools/list, document lookup or window enumeration is sent.
   when those checks pass; completeness is not a modality-availability check.
   It also fully decodes PNG in memory;
   the component alone only validates PNG headers. Only a boolean is emitted.
-- Python prints fixed boolean metadata only, including on error; never raw
+- Python prints fixed enum/boolean metadata only, including on error; never raw
   JSON, capture bytes, tree, diagnostics, identifiers, exception or traceback.
   No screenshot/tree/response is written to disk. Temporary build files contain
   executables only and are removed. Installed compiler caches may be used.
@@ -76,7 +76,7 @@ retry, tools/list, document lookup or window enumeration is sent.
   never to the daemon, a reported PID, or an unrelated process group. Each
   child gets at most two 0.3-second waits for reaping and group disappearance.
   Cleanup attempts every owned group even after an error. Any cleanup failure
-  prevents PASS and emits only fixed `{"trial_passed":false}` metadata.
+  prevents PASS and emits only the fixed failure metadata described below.
   SIGTERM takes the same exception/unwind cleanup path as the deadline; further
   SIGTERM is ignored during bounded cleanup. The window is destroyed by its
   owned process's termination.
@@ -123,8 +123,40 @@ unrelated surviving process, TERM-to-KILL escalation, an exited child, fixed
 cleanup-failure reporting that prevents PASS, and SIGTERM/deadline cleanup.
 These tests never execute AppKit, a driver, MCP, or a live capture. Go uses
 `GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOWORK=off -mod=readonly`: no fetch or
-toolchain download. Build diagnostics are suppressed; a failure returns only
-`trial_passed:false`. No persistent capture fixtures are used. There is no
+toolchain download. Build diagnostics are suppressed; failures return only the fixed enum/boolean
+metadata below. No persistent capture fixtures are used. There is no
 live MCP compatibility or native/driver cleanup acceptance claim from these
 offline synthetic tests. Descendants that deliberately escape the owned process
 group cannot be contained by this mechanism; OS-level cleanup is best effort.
+
+## Fixed failure diagnostics
+
+Success output is unchanged: `offline_passed:true` and a boolean `live_passed`.
+Failure exits 1 and emits exactly `trial_passed:false`, `stage`,
+`capture_attempted`, and `cleanup`. No exception message, path, process/window or
+session identifier, raw child output, response, or traceback is included.
+
+- `stage` is one of `offline`, `socket`, `help`, `window`, `initialize`,
+  `capture`, `decode`, `cleanup`. It identifies the active bounded step, not a
+  diagnosis of native/backend behavior. `offline` includes compilation/tests;
+  `initialize` includes MCP startup/initialization; `decode` includes response
+  serialization and decoder validation. Temporary build teardown failures after
+  otherwise successful work are also classified as `cleanup`.
+- `capture_attempted` starts false and becomes true immediately **before** the
+  single `tools/call` write, including a failed/partial write. It does not mean
+  capture succeeded or even reached the server. No retry is added.
+- `cleanup` describes harness-owned child-group cleanup: `not_started` before
+  any scope cleanup, `confirmed` when all attempted scope cleanups completed,
+  `failed` if any owned-group cleanup failed, or `unknown` if cleanup was
+  interrupted before confirmation. `failed` is sticky across scopes. This is
+  not a daemon/session retention or temporary-file deletion guarantee.
+- A work failure retains its original stage even if cleanup also fails.
+  `stage:cleanup` is used only when cleanup itself is the cause of failure.
+  Cleanup still attempts every owned group after ordinary cleanup errors.
+
+Before this diagnostic change, an offline injected `Refused` reproduced the
+old gap: exit 1 with only `trial_passed:false`. Fake/mocked tests now cover every
+work stage, pre-write capture attempts, cleanup-only failure versus preservation
+of the original failure, interrupted cleanup, privacy sentinels and unchanged
+success output. These tests make no live call. The parent's prior live evidence
+in `trial-status.md` is unchanged; its root cause remains unknown.
