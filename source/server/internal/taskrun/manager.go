@@ -258,9 +258,11 @@ func (m *Manager) finish(ctx context.Context, t conversation.TaskRecord, e *exec
 	}
 	result.ClassifyTermination(runErr)
 	m.mu.Lock()
-	// A committed drained pause survives graceful shutdown as well as a crash.
-	// No terminal write or notification may invalidate its pending review.
-	if m.closed.Load() && !e.stop && e.extension != nil {
+	// A committed drained pause survives executor cancellation as well as
+	// shutdown. Never attempt an ordinary terminal write against safe_paused,
+	// or leave a dead waiter available for a later approval to claim running.
+	// Explicit stop still owns the terminal transition below.
+	if !e.stop && e.extension != nil {
 		e.persistErr = nil
 		close(e.done)
 		delete(m.active, t.ID)

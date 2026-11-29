@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 
 	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/conversation"
@@ -13,6 +14,8 @@ import (
 )
 
 type extensionWait struct {
+	// Nil for recovered pauses; live decisions require a viable executor.
+	ctx            context.Context
 	ledger         BudgetLedger
 	expected       json.RawMessage
 	recoveredPause json.RawMessage
@@ -114,6 +117,9 @@ func (r *BudgetReviewer) decide(ctx context.Context, id, request string, approve
 	w := e.extension
 	if w == nil || (unfinished && (w.ledger.Pending == nil || w.ledger.Pending.ID != request)) {
 		return ErrBudgetRequest
+	}
+	if w.ctx != nil && w.ctx.Err() != nil {
+		return errors.New("resume unavailable: paused executor canceled; safe pause retained")
 	}
 	store := m.store.(conversation.SafePauseStore)
 	raw, err := store.LoadSafePause(ctx, r.parent, id)
@@ -235,14 +241,17 @@ func (m *Manager) continuingPauseHandler(t conversation.TaskRecord, e *execution
 			m.mu.Unlock()
 			return dispatch.BudgetContinuation{}, err
 		}
-		w := &extensionWait{ledger: *ledger, expected: expected, ready: make(chan extensionDecision, 1)}
+		w := &extensionWait{ctx: ctx, ledger: *ledger, expected: expected, ready: make(chan extensionDecision, 1)}
 		e.extension = w
 		notify := m.budgetNotify
 		m.mu.Unlock()
 		// Scheduling only: no model request or parent wait under the manager lock.
 		if notify != nil {
 			if err := notify(ctx, e.owner, t.ParentID); err != nil {
-				return dispatch.BudgetContinuation{}, fmt.Errorf("budget notification: %w", err)
+				// The pause is already durable and this executor is its sole
+				// continuation owner. A failed scheduling hint cannot unwind it:
+				// a later parent turn may still decide the pending request.
+				log.Printf("budget notification for task %s: %v; continuation retained", t.ID, err)
 			}
 		}
 		select {
