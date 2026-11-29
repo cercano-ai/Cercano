@@ -69,9 +69,16 @@ coverage, like Phase 1's trusted-factory contract closure, not full inventory,
 product or live acceptance. Phase 3 upstream activation and Phase 6 human scope
 approval/assessment remain blocked. The concrete next prerequisite is human
 supported-feature/exact-scope selection, genuine registration and explicit
-install/native/live authorization; assessment needs actual deployment/provider
-dataflow. Current runtime uses the existing source-only venv, not an authorized
-or verified broader packaged release. Canceled handles fail, but post-list atomic
+authorization for future additional installs/native/live work; assessment needs
+actual deployment/provider dataflow. The strict runtime remains source-only in the
+existing venv: not packaged or exercised as an installed-wheel runtime.
+User-approved **option 2 only** [upstream packaging validation](../verification/google-workspace-upstream/packaging.md)
+built, offline-installed with existing dependencies and statically verified the
+unchanged upstream 2.7.1 wheel on Darwin arm64. Independent review passed **101
+wheel RECORD rows** and offline `uv pip check` (**110 packages, all compatible**).
+This supersedes the historical missing-setuptools/wheel failure only for that
+bounded artifact. Scopes remain unapproved; release packaging/activation and live
+gates remain blocked. Canceled handles fail, but post-list atomic
 registration exclusion remains unproven; the generic visibility gap is neither a
 new demonstrated security bypass nor solved.
 Post-list atomic exclusion remains unproven, and the historical intermittent
@@ -235,9 +242,12 @@ User-authorized project-local CPython 3.13.9 / uv 0.9.13 and frozen upstream
 `6df4ad5a9fd1209f1e946c12cdffa64226b5f694`. Earlier absent-dependency/no-runtime
 observations are superseded. Seven imports and 27 upstream baseline tests pass;
 strict desired-safe probes yield **11 failed, 3 passed**, not acceptance. This is
-source-only readiness (`--no-install-project`); offline packaged installation
-failed because build requirements were absent from cache, not a successful wheel
-install. No system-wide environment change is required or claimed.
+historical source-only readiness (`--no-install-project`); offline packaged
+installation failed then because build requirements were absent from cache.
+That historical failure is superseded only by the bounded unchanged-upstream
+[packaging result](../verification/google-workspace-upstream/packaging.md) in the
+current checkpoint above, not strict-adapter or release acceptance. No system-wide
+environment change is required or claimed.
 
 The [durable harness README](../verification/google-workspace-upstream/README.md)
 provides exact pins and provisioning. From the repository root, recorded commands

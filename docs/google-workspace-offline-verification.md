@@ -91,10 +91,17 @@ coverage, as Phase 1 contract closure is only for the trusted one-tool factory;
 neither closes full inventory/product/live acceptance. Phase 3 upstream activation
 remains blocked. Phase 6 human scope approval and deployment-based assessment
 remain blocked. The next prerequisite is human selection of supported features
-and exact upfront scopes, genuine registration, and explicit installation/native/
-live authorization; assessment also needs actual deployment/provider data flows.
-The runtime is the existing source-only venv, not an authorized or verified broader
-packaged release. Post-list atomic registration exclusion remains **unproven**;
+and exact upfront scopes, genuine registration, and explicit authorization for
+future additional installs/native/live work; assessment also needs actual
+deployment/provider data flows. The strict runtime remains source-only in the
+existing venv: not packaged or exercised as an installed-wheel runtime.
+User-approved **option 2 only** [upstream packaging validation](../verification/google-workspace-upstream/packaging.md)
+built, offline-installed with existing dependencies and statically verified the
+unchanged upstream 2.7.1 wheel on Darwin arm64. Independent review passed **101
+wheel RECORD rows** and offline `uv pip check` (**110 packages, all compatible**).
+This supersedes the historical missing-setuptools/wheel failure only for that
+bounded upstream artifact. Scopes remain unapproved; release packaging/activation
+and live gates remain blocked. Post-list atomic registration exclusion remains **unproven**;
 canceled handles fail, but the generic transient visibility gap is neither a new
 demonstrated security bypass nor solved. No production semantics/defaults changed.
 Native/live/release and broader lifecycle gates remain open.
@@ -212,7 +219,7 @@ listener. Host tests use a canonical per-user temporary authority with unchanged
 validation; home ancestor ACL rejection remains unresolved for deployment, not
 relaxed. Namespace validation/connect/unlink is not atomic; already-admitted
 remote effects cannot be recalled. Native keychain/browser, Linux runtime, Windows
-(fail-closed coordination), packaging/wheel dependencies, sustained SSE/load,
+(fail-closed coordination), strict-adapter release packaging/runtime, sustained SSE/load,
 complete reconnect/owner-exit scheduling, genuine registration, scope approval,
 Google verification/security assessment and separately authorized live/release
 acceptance remain gates. No default Workspace activation is authorized.
@@ -304,9 +311,12 @@ contains exact public-source/Python artifact pins, frozen provisioning commands,
 guard boundaries and interpretation. CPython 3.13.9 / uv 0.9.13 use unchanged
 upstream `6df4ad5a9fd1209f1e946c12cdffa64226b5f694` and its committed `uv.lock`
 (blob `0a1a4fb412d3ec60e27fa87572afe0e299c1c8e5`). Source-only frozen offline
-sync with `--no-install-project` succeeds; the project-install attempt failed
-offline because setuptools/wheel build requirements were not cached. Installed
-wheel/build readiness is not established.
+sync with `--no-install-project` succeeds. **Historical:** the project-install
+attempt failed offline because setuptools/wheel build requirements were not cached;
+wheel/build readiness was not established at that checkpoint. The current
+[option-2 packaging result](../verification/google-workspace-upstream/packaging.md)
+supersedes that failure only for unchanged upstream, not strict-adapter runtime
+or release acceptance.
 
 Recorded commands from the repository root (not rerun for this documentation update):
 

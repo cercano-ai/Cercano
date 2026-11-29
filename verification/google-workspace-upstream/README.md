@@ -78,11 +78,20 @@ env -i HOME="$R/home" PATH=/usr/bin:/bin XDG_CONFIG_HOME="$R/config" \
 # After caching, repeat sync with --offline to verify reproducibility.
 ```
 
-This is a source-import/test environment, not a wheel/install acceptance result.
-Upstream `--no-install-project` is intentional: the earlier packaged-install
-attempt failed offline because setuptools build requirements were not cached.
-No dependency or upstream patch fixes that failure here. Important lock-resolved
-versions: fastmcp 4.1.4, mcp 2.3.0, google-auth 2.49.2,
+This provisioning recipe establishes source-import/test readiness only.
+**Historical:** the earlier packaged-install attempt failed offline because
+setuptools/wheel build requirements were not cached. That failure is superseded
+only by the separately authorized **option-2** [packaging validation](packaging.md):
+the unchanged upstream 2.7.1 wheel was built, offline-installed with existing
+runtime dependencies, and statically verified on Darwin arm64. Independent review
+passed all **101 wheel RECORD rows** and offline `uv pip check` (**110 packages,
+all compatible**). Only setuptools 80.9.0, wheel 0.45.1, then workspace-mcp 2.7.1
+were added; no upstream patch or dependency repair was made.
+The strict adapter remains source-only: it was not packaged or exercised as an
+installed-wheel runtime. Release packaging/activation and live gates remain
+blocked; scopes remain unapproved. Future additional installs/native/live work
+require separate authorization, not retroactive permission for this completed run.
+Important lock-resolved versions: fastmcp 4.1.4, mcp 2.3.0, google-auth 2.49.2,
 google-api-python-client 2.201.0, pytest 9.0.3, pytest-asyncio 1.3.0.
 
 ## Interpretation and boundary of evidence

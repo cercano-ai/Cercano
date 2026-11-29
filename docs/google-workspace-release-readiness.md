@@ -83,17 +83,25 @@ The parent marked Phase 3 lifecycle tests done for bounded one-tool offline
 coverage only. Like Phase 1 trusted-factory test closure, this is not full
 inventory/product/live acceptance. **Phase 3 upstream activation and Phase 6 human
 scope approval/assessment remain blocked.** Next requires human supported-feature/
-exact-scope selection, genuine registration and explicit install/native/live
-authorization, plus actual deployment/provider dataflow for assessment. The current
-runtime is the existing source-only venv; broader packaged release is neither
-authorized nor verified. Post-list atomic registration exclusion remains unproven:
+exact-scope selection, genuine registration and explicit authorization for future
+additional installs/native/live work, plus actual deployment/provider dataflow for
+assessment. The strict runtime remains source-only in the existing venv; it was
+not packaged or exercised as an installed-wheel runtime. Separately, user-approved
+**option 2 only** [upstream packaging validation](../verification/google-workspace-upstream/packaging.md)
+built, offline-installed with existing dependencies and statically verified the
+unchanged upstream 2.7.1 wheel on Darwin arm64. Independent review passed **101
+wheel RECORD rows** and offline `uv pip check` (**110 packages, all compatible**).
+This supersedes the historical missing-setuptools/wheel failure only for that
+bounded artifact; scopes remain unapproved and release packaging/activation and
+live gates remain blocked. Post-list atomic registration exclusion remains unproven:
 canceled handles fail, but the generic visibility gap is neither a new demonstrated
 security bypass nor solved. No production changes/default activation follow.
 
 These are recorded results, not tests rerun for this report. Synthetic Google,
 memory secrets and opt-in fixtures do not establish actual deployments, real
-Google behavior, provider policy compliance, full upstream startup, or packaged
-installation. Source-import readiness is not release readiness.
+Google behavior, provider policy compliance, full upstream startup, or strict-adapter
+packaged installation/runtime. Bounded upstream packaging success and source-import
+readiness are not release readiness.
 
 ## 2. Known data flow versus deployment unknowns
 
@@ -204,7 +212,7 @@ logs/caches and local model/runtime behavior rather than a label alone.
 | Genuine registration and consent | Cercano application-registration owner | Owned Desktop OAuth project/client metadata, branding, consent-screen configuration, designated test users, applicable publishing/organization restrictions and testing-mode lifetime review | **Blocked:** no genuine registration evidence supplied; installed-app client secret is public metadata, not a confidential user credential |
 | Google verification/assessment | App owner + privacy/security reviewer | Evidence listed in section 3, tied to actual deployment and final scopes | **Blocked/undetermined:** no verification or exemption assumed |
 | Provider/data disclosures | Privacy/security + inference owner + product disclosure owner | Section 4 evidence, reviewed notices, retention/deletion controls and effective route trace | **Blocked/unknown:** no provider retention, training, subprocessor or Limited Use conclusion |
-| Package/install/build cache | Release/package maintainer | Reproducible frozen build/install from intended release artifacts, complete cached build requirements, platform-specific artifact hashes/provenance, install/startup/upgrade/uninstall evidence | **Blocked:** `--no-install-project` source tests pass historically; offline packaged install failed on uncached setuptools/wheel requirements. No wheel/install acceptance; hashes/byte checks are not a full provenance audit |
+| Package/install/build cache | Release/package maintainer | Reproducible frozen build/install from intended release artifacts, complete cached build requirements, platform-specific artifact hashes/provenance, install/startup/upgrade/uninstall evidence | **Partial, release blocked:** [authorized option-2 packaging](../verification/google-workspace-upstream/packaging.md) supersedes the historical uncached setuptools/wheel failure only for unchanged upstream 2.7.1 built/offline-installed and statically verified on Darwin arm64 with existing dependencies; independent review: 101 wheel RECORD rows, offline pip check 110 compatible. Strict adapter not packaged or installed-wheel-runtime exercised; no cross-platform, deterministic-rebuild or full provenance acceptance |
 | Native platform and authority path | Platform/security maintainer | Real supported-platform runtime tests, audited authority/ACL handling and supported filesystem behavior without weakening checks | **Blocked:** Darwin mocks/temp paths only; home ancestor ACL rejection retained. Linux cross-compilation is not runtime acceptance; Windows/unsupported coordination fails closed |
 | Native keychain/browser and durable restart | Credential/platform maintainer + acceptance owner | Authorized native-store persistence across real agent/process restart; real browser consent; expiry/rotation, reconnect/disconnect, stale publication and recovery evidence | **Blocked:** retained-memory in-process reconstruction is not durable process restart; no real keychain/browser/account acceptance |
 | Runtime concurrency and lifecycle breadth | Host/MCP integration maintainer | Deterministic post-list publication and broader issuer-response/reconnect/disconnect interleavings; drain/deadline behavior, owner exit and sustained SSE/load evidence appropriate to supported product | **Partial offline only:** bounded issuer lock/busy, cancellation withholding, post-unlock admission and canceled-handle cases pass; post-list atomic exclusion still unproven (not an established security bypass); fresh-ready client disconnect/tombstone/fencing/artifact drain independently pass; asynchronous cleanup, Close bounds, long no-respawn and startup-root-cause limits remain |
