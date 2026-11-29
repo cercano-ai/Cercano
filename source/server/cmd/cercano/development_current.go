@@ -43,8 +43,9 @@ func publishCurrentTarget(state string, s launchSelection) error {
 }
 
 // Missing/invalid discovery cannot authorize retirement. The existing reservation
-// remains the sole judge of open sessions and outstanding work; disconnect is
-// deliberately not a drain signal. There is no supersession ledger.
+// remains the sole judge of open sessions and outstanding work. The superseded
+// callback may drain owners with positively established client exit; observer
+// stream completion alone is not client exit. There is no supersession ledger.
 func retireIfNotCurrent(ctx context.Context, state string, identity *pb.LifecycleIdentity, startupTarget string, retire func(context.Context) error) {
 	var current launchSelection
 	if launchRead(filepath.Join(state, "current-target.json"), &current) != nil {

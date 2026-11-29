@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/stats"
 	"path/filepath"
 	"testing"
 	"time"
@@ -38,18 +40,21 @@ func TestCurrentTargetRetiresOnlyDrainedPreviousHost(t *testing.T) {
 		default:
 		}
 	}
-	retireIfNotCurrent(ctx, state, id, "", srv.RetireCoexistence)
+	retireIfNotCurrent(ctx, state, id, "", srv.RetireSupersededCoexistence)
 	assertAlive() // No discovery record cannot retire a host.
 	if err := publishCurrentTarget(state, launchSelection{Identity: id}); err != nil {
 		t.Fatal(err)
 	}
-	retireIfNotCurrent(ctx, state, id, "", srv.RetireCoexistence)
+	retireIfNotCurrent(ctx, state, id, "", srv.RetireSupersededCoexistence)
 	assertAlive() // Current idle host must remain usable.
 	owner, err := srv.Retain(ctx, "existing-A-session")
 	if err != nil {
 		t.Fatal(err)
 	}
-	attachment, err := srv.AttachRetained(owner)
+	lifetime := srv.TerminalLifetimeStats()
+	conn := lifetime.TagConn(ctx, &stats.ConnTagInfo{})
+	bound := metadata.NewIncomingContext(conn, metadata.Pairs("cercano-host-instance", owner.Host, "cercano-conversation-id", owner.Conversation, "cercano-ownership-epoch", owner.Epoch, "cercano-terminal-attachment", "terminal"))
+	_, attachment, _, err := srv.BeginTerminalStream(bound, owner.Conversation, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +62,7 @@ func TestCurrentTargetRetiresOnlyDrainedPreviousHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stop := watchCurrentTarget(ctx, state, id, srv.RetireCoexistence)
+	stop := watchCurrentTarget(ctx, state, id, srv.RetireSupersededCoexistence)
 	defer stop()
 	// A distinct host supersedes A even when both run the identical build.
 	// Real retirement accounting must still protect A's attachments and work.
@@ -65,27 +70,26 @@ func TestCurrentTargetRetiresOnlyDrainedPreviousHost(t *testing.T) {
 	if err := publishCurrentTarget(state, launchSelection{Identity: b}); err != nil {
 		t.Fatal(err)
 	}
-	retireIfNotCurrent(ctx, state, id, "", srv.RetireCoexistence)
+	retireIfNotCurrent(ctx, state, id, "", srv.RetireSupersededCoexistence)
 	assertAlive()
 	attachment.Detach()
-	retireIfNotCurrent(ctx, state, id, "", srv.RetireCoexistence)
-	assertAlive() // Disconnect is not session closure, nor work completion.
-	if err := srv.ReleaseRetained(ctx, owner, nil); err == nil {
-		t.Fatal("released outstanding work")
-	}
-	if err := ticket.Complete(); err != nil {
-		t.Fatal(err)
-	}
-	retireIfNotCurrent(ctx, state, id, "", srv.RetireCoexistence)
-	assertAlive() // Completed work does not close the session.
+	retireIfNotCurrent(ctx, state, id, "", srv.RetireSupersededCoexistence)
+	assertAlive() // Observer completion is not client exit.
 	later, err := srv.AdmitRetainedWork(owner, broker.ForegroundWork)
 	if err != nil {
-		t.Fatalf("later A work refused: %v", err)
+		t.Fatalf("live client lost admission: %v", err)
 	}
 	if err := later.Complete(); err != nil {
 		t.Fatal(err)
 	}
-	if err := srv.ReleaseRetained(ctx, owner, nil); err != nil {
+	lifetime.HandleConn(conn, &stats.ConnEnd{})
+	retireIfNotCurrent(ctx, state, id, "", srv.RetireSupersededCoexistence)
+	assertAlive() // Accepted work survives final client departure.
+	if extra, err := srv.AdmitRetainedWork(owner, broker.ForegroundWork); err == nil {
+		_ = extra.Complete()
+		t.Fatal("disconnected superseded owner still admits work")
+	}
+	if err := ticket.Complete(); err != nil {
 		t.Fatal(err)
 	}
 	select {

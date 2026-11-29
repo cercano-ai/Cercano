@@ -217,7 +217,7 @@ func runDevelopmentHostWithFactory(ctx context.Context, args []string, out io.Wr
 		return fmt.Errorf("authenticated readiness: %w", err)
 	}
 	conn.Close()
-	stopWatch := watchCurrentTarget(ctx, filepath.Dir(o.Identity.Store), o.Identity, srv.RetireCoexistence)
+	stopWatch := watchCurrentTarget(ctx, filepath.Dir(o.Identity.Store), o.Identity, srv.RetireSupersededCoexistence)
 	defer stopWatch()
 	record := developmentHostSelection{Fixture: true, ConfigAuthority: o.ConfigAuthority, Endpoint: endpoint, TokenFile: o.TokenFile, Identity: o.Identity}
 	if err := publishDevelopmentRecord(o.Record, record); err != nil {
@@ -243,7 +243,7 @@ func waitDevelopmentHost(ctx context.Context, served <-chan error, retired <-cha
 
 func newDevelopmentHostTransport(srv *server.Server, dependencies *preparedShutdown, auth *devhostauth.Auth) (*grpc.Server, *preparedShutdown) {
 	gate := newProductionAdmissionGate()
-	transport := grpc.NewServer(append(auth.ServerOptions(), grpc.ChainUnaryInterceptor(gate.unary), grpc.ChainStreamInterceptor(gate.stream))...)
+	transport := grpc.NewServer(append(auth.ServerOptions(), grpc.StatsHandler(srv.TerminalLifetimeStats()), grpc.ChainUnaryInterceptor(gate.unary), grpc.ChainStreamInterceptor(gate.stream))...)
 	proto.RegisterAgentServer(transport, srv)
 	shutdown := newPreparedShutdown(func() { gate.close(); srv.FenceBackgroundWork() }, func() error {
 		srv.BeginShutdown()

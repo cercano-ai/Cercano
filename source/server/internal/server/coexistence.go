@@ -79,6 +79,7 @@ type coexistenceLifecycle struct {
 	acquisitionStage     map[broker.Owner]string // diagnostic only; guarded by mu
 	closures             map[broker.Owner]*relinquishReservation
 	forced               map[broker.Owner]bool
+	terminalLifetimes    map[broker.Owner]bool // authenticated connection observed; guarded by mu
 
 	// nil uses directory Sync; testable publication boundary.
 	resumeJournalSync func(*os.File) error
@@ -497,6 +498,7 @@ func (l *coexistenceLifecycle) commitRelinquishLocked(ctx context.Context, o bro
 	}
 	delete(l.owners, o.Conversation)
 	delete(l.ready, o)
+	delete(l.terminalLifetimes, o)
 	if r.control == nil {
 		delete(l.closures, o)
 	} // Controls retain the exact result for explicit lost-response retries.

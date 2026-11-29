@@ -67,6 +67,10 @@ func (s *Server) BeginTerminalStream(ctx context.Context, conversation string, k
 	if err != nil {
 		return nil, nil, nil, terminalStatus(err)
 	}
+	if err := l.retainTerminalConnectionLocked(ctx, owner, id); err != nil {
+		attachment.Detach()
+		return nil, nil, nil, terminalStatus(err)
+	}
 	if kind == 0 {
 		return ctx, attachment, nil, nil
 	}
