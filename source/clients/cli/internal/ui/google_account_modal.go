@@ -28,7 +28,7 @@ type googleAccountModal struct {
 
 func googleAccountSection() form.Section {
 	return form.Section{Title: "Google Workspace", Fields: []form.Field{
-		form.NewReadOnly("google-tools", "Workspace tools", "disabled", "Google consent does not authorize tool actions"),
+		form.NewReadOnly("google-tools", "Workspace tools", "see Google account", "Google consent does not authorize tool actions"),
 		form.NewButton("google-account", "Google account: status / connect / reconnect / disconnect", true),
 	}}
 }
@@ -75,6 +75,7 @@ func (m Model) startGoogleAccount(action string) (tea.Model, tea.Cmd) {
 	m.googleAccountAttempt++
 	g.attempt = m.googleAccountAttempt
 	g.busy = true
+	g.status = nil // A new attempt must not present the previous attempt as current.
 	g.text = "Loading Google account…"
 	// Cancellation is owned by the modal before the asynchronous RPC starts.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -109,6 +110,7 @@ func (m Model) googleAccountResult(msg googleAccountResultMsg) (tea.Model, tea.C
 		return m, nil
 	}
 	if msg.err != nil {
+		g.status = nil
 		g.busy = false
 		g.text = "Google account request unavailable"
 		if msg.err == agentclient.ErrGoogleTopology {
@@ -120,6 +122,7 @@ func (m Model) googleAccountResult(msg googleAccountResultMsg) (tea.Model, tea.C
 		return m, nil
 	}
 	if msg.status == nil {
+		g.status = nil
 		g.busy = false
 		g.text = "Google sign-in stream closed; press s to refresh status"
 		if g.cancel != nil {
@@ -141,6 +144,25 @@ func (m Model) googleAccountResult(msg googleAccountResultMsg) (tea.Model, tea.C
 	}
 	return m, waitGoogleAccount(msg.attempt, msg.stream)
 }
+
+// Only explicit, known upstream states may describe tool readiness. Account
+// connection and OAuth consent are not evidence of readiness or permission.
+func googleUpstreamLabel(status *proto.GoogleAccountStatus) string {
+	if status != nil {
+		switch status.UpstreamState {
+		case "ready":
+			return "READY"
+		case "setup-required":
+			return "SETUP-REQUIRED"
+		case "unavailable":
+			return "UNAVAILABLE"
+		case "disabled": // Older servers explicitly reported disabled.
+			return "DISABLED"
+		}
+	}
+	return "UNAVAILABLE"
+}
+
 func (g *googleAccountModal) view() string {
-	return "Google account\n\n" + g.text + "\n\nWorkspace tools: DISABLED (even with a connected credential).\nGoogle consent and tool-action permission are separate.\n\n[c] connect  [r] reconnect  [d] disconnect  [s] status  [esc] cancel/close"
+	return "Google account\n\n" + g.text + "\n\nWorkspace tools: " + googleUpstreamLabel(g.status) + ".\nGoogle consent and tool-action permission are separate.\nTool readiness does not grant permission to act.\n\n[c] connect  [r] reconnect  [d] disconnect  [s] status  [esc] cancel/close"
 }

@@ -18,6 +18,9 @@ func TestGoogleSettingsNarrowAction(t *testing.T) {
 			}
 			foundAction := false
 			for _, field := range sections[2].Fields {
+				if field.Key() == "google-tools" && field.Display() != "see Google account" {
+					t.Fatalf("settings must refer to live account status, not assert disabled: %q", field.Display())
+				}
 				if field.Key() == "google-account" {
 					foundAction = true
 				}
