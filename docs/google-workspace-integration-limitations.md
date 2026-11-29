@@ -1,8 +1,9 @@
 # Google Workspace OAuth foundation — integration limitations
 
 Google credential coordination, account surfaces, strict resource-only factory
-and optional Lifecycle-owned private runtime/catalog have bounded offline evidence.
-They are not default-enabled Workspace tools, complete client OAuth-to-tool
+and optional Lifecycle-owned private runtime/catalog have bounded offline evidence,
+now including integrated client OAuth-to-tool acceptance with final independent
+re-review **PASS with bounded caveats** (`scratch/google-client-acceptance-rereview.md`). They are not default-enabled Workspace tools, full Phase 5
 acceptance, live Google or release readiness.
 
 ## Current bounded resource/application checkpoint (2026-11-28)
@@ -59,13 +60,42 @@ Recorded evidence (not rerun for this documentation update):
   always disabled. New requests/errors/closed streams clear stale readiness.
   Consent, credential connection, upstream readiness and tool approval are separate.
 
-**Not yet one integrated client OAuth-to-tool flow:** client/server account tests,
-OAuth state/PKCE/callback/persistence/refresh tests, owned-host tests and the seeded
-Lifecycle/catalog acceptance are separate slices. No single actual client Connect
-through browser/fake issuer callback, persisted grant, discovery/call, refresh,
-restart, reconnect and disconnect has exercised all those boundaries together.
-Nor do these tests establish real Google, broad product/tool inventory or packaged
-release startup. Earlier fresh-test-app-only composition is superseded by the
+**Bounded integrated client flow independently re-reviewed: PASS with bounded
+caveats** (`scratch/google-client-acceptance-rereview.md`); no new blocking
+harness/security defect found. This supersedes the earlier “not yet one integrated client OAuth-to-tool
+flow” statement, not the broader acceptance gates. The latest closure section in
+`scratch/google-client-acceptance.md` records actual client Connect and synthetic
+OAuth callback/exchange into an isolated coordinated store, followed only by trusted
+explicit strict runtime startup. Strict agent tool-loop denial leaves the resource
+journal empty; approval executes the single approved Tasks tool. Active admission
+refresh rotates distinct access/refresh tokens and revision; the stale generation
+rejects it without resource replay, drains, and requires explicit restart. Restart
+is ONLY in-process reconstruction over a retained memory backend/coordination root,
+not durable native/process restart. Reconnect/disconnect invalidate cached handles.
+
+Deterministic before-tools/list-response cancellation/drain, bounded ready-child
+exit/no-restart observation (then explicit restart), client-only OAuth-stream Close,
+and bounded nonblocking FIFO cleanup are covered. These do NOT prove post-list
+atomic publication exclusion, exhaustive scheduling/stress, or outstanding
+issuer-response/disconnect interleavings. The historical intermittent startup
+failure's root cause is still unknown; it is not asserted fixed. Four artifact
+byte checks and fixture guards remain, with only an exact append-only synthetic
+resource evidence path allowed. See [exact normal/race commands and recorded
+results](google-workspace-offline-verification.md#current-bounded-resourceapplication-checkpoint-2026-11-28):
+independently rerun normal PASS **12.323s**, race PASS **14.537s**; parent-reported
+offline `go vet ./internal/server` exit 0. No tests rerun here or broad-suite claim.
+Rereview qualifications: refresh cleanup is asynchronous; explicit old-owner Close
+establishes drainage before restart, not immediate post-refresh drainage. Not every
+Close has a local timeout; the five-second join reports failure and the 90-second
+test timeout is the final process bound. Ready-exit checks do not assert numeric
+exit status or long-duration no-respawn. The post-disconnect handle was already
+stale after reconnect, not an independent disconnect-only ready case. Issuer fakes
+are not complete authorization-code/PKCE validators, artifact checks/pins are not
+a provenance audit, and client-only Close proves pending login cleanup, not
+cancellation of explicit host StartPrivateTools.
+Native/bootstrap/keychain, durable process restart, packaging/platform, live,
+product approval and default-activation limits remain. This is not full Phase 5,
+real Google, broad product/tool inventory or packaged release acceptance. Earlier fresh-test-app-only composition is superseded by the
 actual factory and Lifecycle evidence above, not discarded or relabeled as broad
 acceptance. Historical unchanged-source **11 failed / 3 passed** is not a result
 for the strict patch; older **30-case + 4 preparation** results remain historical.

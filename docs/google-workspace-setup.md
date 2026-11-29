@@ -26,13 +26,35 @@ The modal whitelists upstream `ready`, `setup-required`, `unavailable` and legac
 `disabled`; unknown states fall to UNAVAILABLE. Settings directs users to the
 account modal, not an always-disabled claim. Credentials do not imply readiness.
 
-The actual Lifecycle test seeds synthetic credentials; account RPC/UI and OAuth
-callback/persistence/refresh tests are separate slices. No single actual client
-Connect -> browser/fake issuer OAuth callback -> persisted grant -> tool discovery/
-call -> refresh/restart/reconnect/disconnect path has exercised all boundaries
-together. Full upstream startup, broad tool inventory and live product readiness
-are not established. Earlier fresh-test-app-only and absent-composition claims
-are historical, superseded only for this bounded resource/application slice.
+The earlier separate-slices-only/no-integrated-client-flow claim is superseded by
+`scratch/google-client-acceptance.md` (latest closure): actual client Connect and
+synthetic OAuth callback/exchange into an isolated coordinated store, explicit
+strict runtime startup, permission-denied/allowed agent tool-loop resource journal,
+and active refresh with distinct tokens/new revision. Stale generations reject
+without replay and drain before explicit restart; reconnect/disconnect invalidate
+cached handles. Restart is ONLY in-process reconstruction over a retained memory
+backend/coordination root, not durable native/process restart. Deterministic
+before-tools/list-response cancellation/drain, bounded ready-child exit/no-restart,
+client-only OAuth-stream Close and bounded FIFO cleanup also have focused evidence.
+Final independent re-review completed **PASS with bounded caveats** in
+`scratch/google-client-acceptance-rereview.md`: independently rerun focused normal
+PASS 12.323s and race PASS 14.537s; parent-reported offline
+`go vet ./internal/server` exited 0. Exact recorded commands are in the verification
+link below; no broad-suite, full Phase 5 or release acceptance is implied.
+Refresh-triggered cleanup is asynchronous; explicit old-owner Close establishes
+drainage before restart, not immediate post-refresh drainage. Shutdown's final
+process bound is the 90-second test timeout, not a timeout on every Close.
+Ready-exit evidence does not assert numeric exit status or long-duration no-respawn;
+the post-disconnect handle was already stale after reconnect. Issuer fakes are not
+complete OAuth-input validators, artifact checks are not a provenance audit, and
+outstanding issuer-response/reconnect/disconnect publication interleavings remain
+unverified.
+Post-list atomic exclusion remains unproven, and the historical intermittent
+startup failure's root cause remains unknown, not fixed by assertion. Native
+bootstrap/browser/keychain, durable process restart, packaging/platform, full
+upstream startup, broad product/tool approval, live readiness and default activation
+remain gates. Earlier records remain historical, superseded only within this
+bounded offline slice.
 
 See [current evidence and residual limits](google-workspace-integration-limitations.md#current-bounded-resourceapplication-checkpoint-2026-11-28)
 and [recorded verification](google-workspace-offline-verification.md#current-bounded-resourceapplication-checkpoint-2026-11-28),

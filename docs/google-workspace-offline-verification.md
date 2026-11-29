@@ -1,7 +1,9 @@
 # Google Workspace offline verification — 2026-11-28
 
-Recorded offline slices now include the actual strict factory and Lifecycle/catalog
-integration, not merely a fresh test app. No tests were rerun for this docs-only
+Recorded offline evidence now includes the actual strict factory, Lifecycle/catalog
+integration and bounded client OAuth-to-tool acceptance, not merely a fresh test app.
+Final independent client-acceptance re-review completed **PASS with bounded caveats**
+(`scratch/google-client-acceptance-rereview.md`). No tests were rerun for this docs-only
 reconciliation; evidence and remaining integrated/live gates are separated below.
 
 ## Current bounded resource/application checkpoint (2026-11-28)
@@ -58,13 +60,64 @@ Recorded evidence (not rerun for this documentation update):
   always disabled. New requests/errors/closed streams clear stale readiness.
   Consent, credential connection, upstream readiness and tool approval are separate.
 
-**Not yet one integrated client OAuth-to-tool flow:** client/server account tests,
-OAuth state/PKCE/callback/persistence/refresh tests, owned-host tests and the seeded
-Lifecycle/catalog acceptance are separate slices. No single actual client Connect
-through browser/fake issuer callback, persisted grant, discovery/call, refresh,
-restart, reconnect and disconnect has exercised all those boundaries together.
-Nor do these tests establish real Google, broad product/tool inventory or packaged
-release startup. Earlier fresh-test-app-only composition is superseded by the
+**Bounded integrated client evidence independently re-reviewed: PASS with bounded
+caveats** (`scratch/google-client-acceptance-rereview.md`); no new blocking
+harness/security defect found. The earlier “not yet one integrated client OAuth-to-tool flow” claim is
+superseded by `scratch/google-client-acceptance.md` (latest gap-closure section),
+`source/server/internal/server/google_acceptance_test.go` and
+`verification/google-workspace-private/acceptance_fixture.py`. Actual loopback
+client Connect and synthetic OAuth callback/exchange replace an isolated
+coordinated-store tombstone. Connect alone does not activate tools; trusted
+explicit StartPrivateTools uses the strict factory/owned launcher and discovers
+exactly one approved Tasks tool. Strict agent tool-loop denial leaves the resource
+journal empty; approval executes the real patched tool against synthetic HTTP.
+
+Active admission refresh uses distinct access/refresh tokens and commits a new
+revision. The old bound generation rejects that revision without resource replay
+and drains; only explicit restart admits the rotated token. Restart means
+in-process lifecycle/store-wrapper reconstruction over the retained **memory**
+backend and coordination root, not durable native/process restart. Cached handles
+also fail after reconnect/disconnect. A deterministic barrier before the actual
+tools/list response proves cancellation/drain, not atomic post-list/pre-publication
+exclusion. Ready-child exit removes readiness/catalog with bounded observed
+no-restart, followed by explicit restart. A separate client-only OAuth-stream Close
+cancels browser/callback work without first closing the host owner. FIFO cleanup
+uses nonblocking polling, cancellation and bounded startup joining, with focused
+canceled/bootstrap-failed/expired-wait regression coverage. Four prepared-artifact
+byte checks and import/runtime network/write/auth-fallback guards remain active;
+only an exact append-only synthetic resource-journal path is additionally allowed.
+
+Recorded final commands (not rerun here), sequentially from `source/server`:
+
+```sh
+export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local
+export CERCANO_PRIVATE_UPSTREAM_PYTHON=/Users/bryancostanich/git_repos/cercano-ai/Cercano/.google-workspace-oauth/scratch/google-upstream-runtime/venv/bin/python
+go test ./internal/server -run '^TestGoogle(ClientAcceptance|AcceptanceFIFOCleanup|AcceptanceClientClose)$' -count=1 -timeout=90s
+go test -race ./internal/server -run '^TestGoogle(ClientAcceptance|AcceptanceFIFOCleanup|AcceptanceClientClose)$' -count=1 -timeout=90s
+```
+
+Independent rereview results: normal PASS **12.323s**; race PASS **14.537s**
+(package times), superseding the earlier recorded 12.214s/13.652s passes. The
+rereview completed PASS for bounded gap closure; race success covers exercised
+paths only. Parent also reported offline `go vet ./internal/server` exit 0
+from `source/server`; this docs-only update did not rerun it. No broad suite is claimed.
+
+Rereview qualifications: refresh-triggered cleanup is asynchronous; explicit
+`oldLifecycle.Close()` establishes owner drainage before B, not an immediate
+post-refresh registry/root-drained assertion. Not every synchronous Close has a
+local timeout; the five-second join reports failure and the 90-second Go timeout
+is the final process bound. Ready-child exit checks do not assert numeric exit
+status 94 or long-duration absence of respawn. The post-disconnect handle was
+already stale after reconnect, not an independent disconnect-only ready case.
+Issuer fakes are not complete authorization-code/PKCE input validators; artifact
+comparisons/pins are not a full dependency/provenance audit. Client-only Close
+proves pending login cleanup, not cancellation of explicit host StartPrivateTools.
+Post-list atomic exclusion and outstanding issuer-response/disconnect interleavings
+remain unproven. The historical intermittent startup failure's root cause remains
+unknown; later passes do not establish it fixed. Native/bootstrap/keychain,
+durable process restart, other platforms, packaging, live Google, product/tool
+inventory approval and default activation remain outside this bounded evidence.
+These tests do not establish full Phase 5 or packaged release startup. Earlier fresh-test-app-only composition is superseded by the
 actual factory and Lifecycle evidence above, not discarded or relabeled as broad
 acceptance. Historical unchanged-source **11 failed / 3 passed** is not a result
 for the strict patch; older **30-case + 4 preparation** results remain historical.

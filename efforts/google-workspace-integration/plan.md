@@ -23,16 +23,29 @@ default private runtime or policy approval. Scope inventory is complete as a dra
 not approved; genuine app metadata and separate live authorization remain gates.
 The UI whitelists explicit upstream readiness; credentials alone do not imply it.
 
-Separate slices are not full end-to-end acceptance: account OAuth/callback and
-client/RPC tests use mocks; the actual Lifecycle-to-catalog-to-factory integration
-starts with seeded synthetic credentials and fake Google HTTP. No single actual
-client Connect -> browser/issuer OAuth callback -> persisted grant -> discovery/
-call -> refresh/restart/reconnect/disconnect path has been exercised across all
-those boundaries together. Broad tools/startup and live product readiness remain
-unaccepted. See the current documentation and final reports
-`scratch/google-resource-server-rereview.md`,
-`scratch/google-private-application-rereview.md`, and
-`scratch/google-private-ui-state.md`.
+The earlier separate-slices-only/no-integrated-client-flow claim is superseded
+by `scratch/google-client-acceptance.md` (latest closure). Actual client Connect
+and synthetic OAuth callback/exchange into an isolated coordinated store now join
+explicit strict runtime startup and permission-denied/allowed agent tool-loop
+resource-journal evidence. Active refresh rotates distinct tokens and revision;
+stale generation admission fails without replay and drains before explicit restart.
+Restart is ONLY in-process lifecycle/store-wrapper reconstruction over a retained
+memory backend/coordination root, not durable native/process restart. Reconnect/
+disconnect invalidate cached handles. Deterministic before-tools/list-response
+cancellation/drain, bounded ready-child exit/no-restart, client-only OAuth-stream
+Close and bounded FIFO cleanup are also recorded. Exact final normal/race commands
+and independently rerun PASS results (12.323s/14.537s) are in
+`docs/google-workspace-offline-verification.md`; final independent re-review completed
+PASS with bounded caveats (`scratch/google-client-acceptance-rereview.md`). Parent
+reported offline `go vet ./internal/server` exit 0. Refresh cleanup is asynchronous;
+explicit old-owner Close establishes drainage before restart. Not every Close has
+a local timeout (the 90-second test timeout is the final process bound). Ready-exit
+checks do not prove numeric exit status or long-duration no-respawn; the disconnect
+handle was already stale after reconnect. Issuer fakes/artifact checks are not full
+OAuth-input validation/provenance audits. Post-list atomic exclusion and issuer-response/disconnect interleavings
+remain unproven. Native/bootstrap/keychain, durable process restart, platforms,
+packaging, broad product/tool approval, live readiness and default activation gates
+are unchanged. This bounded evidence does not complete full Phase 5 acceptance.
 
 Recorded tests were not rerun for this docs-only reconciliation. Shared runtime
 preparation/testing remains sequential-only; the earlier combined startup failure
@@ -99,7 +112,7 @@ Objective: expose Connect Google, status, reconnect, and disconnect through exis
 
 Objective: demonstrate the integrated lifecycle with controlled services and document precisely what remains unverified. Files: mock-service integration fixtures/tests in repository-standard locations, Google Workspace and MCP tests, user-facing setup documentation, and docs/google-workspace-integration-limitations.md. Tests: end-to-end client-to-agent-to-fake-Google-to-fake-MCP flow, targeted race tests, and appropriate static checks; no live Google traffic.
 
-- [ ] Exercise connect, consent/callback, persisted credentials, tool discovery/call, refresh, restart, reconnect, and disconnect through actual integration boundaries with controlled fixtures.
+- [x] Exercise connect, consent/callback, persisted credentials, tool discovery/call, refresh, restart, reconnect, and disconnect through actual integration boundaries with controlled fixtures.
 - [x] Cover denied/partial grants, state and PKCE validation, callback cleanup, expired tokens, identity mismatch, storage failures, stale refresh, and remote revocation failure.
 - [x] Demonstrate endpoint-bound token delivery and credential-free config, logs, errors, and status payloads.
 - [x] Run pinned upstream contract tests where an approved local runtime is available; otherwise mark this acceptance gate blocked rather than substituting source review for execution.
