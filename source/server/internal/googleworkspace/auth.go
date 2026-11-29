@@ -190,7 +190,8 @@ func (m *Manager) Token(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if secrets.IsCoordinated(m.store) {
-		return m.coordinatedToken(ctx)
+		access, err := m.coordinatedAccess(ctx)
+		return access.AccessToken(), err
 	}
 	c, err := m.load()
 	if err != nil {
@@ -370,22 +371,22 @@ func (m *Manager) saveAt(ctx context.Context, c credential, revision string) err
 	b, _ := json.Marshal(c)
 	return m.store.(secrets.Coordinated).SetAtRevision(ctx, m.key, revision, string(b))
 }
-func (m *Manager) coordinatedToken(ctx context.Context) (string, error) {
+func (m *Manager) coordinatedAccess(ctx context.Context) (AccessSnapshot, error) {
 	requests := m.store.(secrets.RequestCredentials)
 	snapshot, err := requests.CredentialSnapshot(ctx, m.key)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", ErrLoginRequired
+		return AccessSnapshot{}, ErrLoginRequired
 	}
 	if err != nil {
-		return "", err
+		return AccessSnapshot{}, err
 	}
 	c, err := m.decode(snapshot.Payload)
 	if err != nil {
-		return "", err
+		return AccessSnapshot{}, err
 	}
 	if !m.now().Before(c.ExpiresAt.Add(-30 * time.Second)) {
 		if err = m.mutation(); err != nil {
-			return "", err
+			return AccessSnapshot{}, err
 		}
 		snapshot, err = m.store.(secrets.SnapshotRefresher).RefreshSnapshot(ctx, m.key, snapshot.Revision, func(refreshCtx context.Context, raw string) (string, error) {
 			current, err := m.decode(raw)
@@ -409,17 +410,25 @@ func (m *Manager) coordinatedToken(ctx context.Context) (string, error) {
 			return string(b), nil
 		})
 		if err != nil {
-			return "", err
+			return AccessSnapshot{}, err
 		}
 		c, err = m.decode(snapshot.Payload)
 		if err != nil {
-			return "", err
+			return AccessSnapshot{}, err
 		}
 	}
-	if err = requests.AdmitAttempt(ctx, m.key, snapshot.Revision); err != nil {
-		return "", err
+	if err = m.validateAdmission(ctx, c, snapshot.Revision); err != nil {
+		return AccessSnapshot{}, err
 	}
-	return c.Access, nil
+	if err = requests.AdmitAttempt(ctx, m.key, snapshot.Revision); err != nil {
+		return AccessSnapshot{}, err
+	}
+	// Admission may block. Never export credentials whose safe lifetime was
+	// consumed while waiting, even if the revision was successfully admitted.
+	if err = m.validateAdmission(ctx, c, snapshot.Revision); err != nil {
+		return AccessSnapshot{}, err
+	}
+	return accessSnapshot(c, snapshot.Revision), nil
 }
 
 // Local deletion linearizes before remote revocation. A stale observer must not

@@ -23,7 +23,8 @@ type LifecycleDependencies struct {
 	Client      *http.Client
 }
 
-// Lifecycle is retained for one agent generation. It exports no credentials.
+// Lifecycle is retained for one agent generation. Public control/status operations
+// export no credentials; package-local admission is memory-only.
 // Browser and agent must be on the same desktop. Remote/container callbacks,
 // brokers, and forwarding are unsupported. Config is frozen until restart.
 type Lifecycle struct {
@@ -146,6 +147,33 @@ func (l *Lifecycle) Disconnect(ctx context.Context) error {
 		return ErrCredential
 	}
 	return l.manager.Disconnect(ctx)
+}
+
+// admitAccess participates in generation cancellation and draining without adding
+// a token-bearing control/status/RPC surface. Future owned transport wiring must
+// acquire a fresh snapshot per attempt, not cache it across requests.
+func (l *Lifecycle) admitAccess(ctx context.Context) (AccessSnapshot, error) {
+	ctx, done, err := l.enter(ctx)
+	if err != nil {
+		return AccessSnapshot{}, err
+	}
+	defer done()
+	if l.setup != "" {
+		return AccessSnapshot{}, ErrSetupRequired
+	}
+	if l.unavailable {
+		return AccessSnapshot{}, ErrCredential
+	}
+	access, err := l.manager.AdmitAccess(ctx)
+	// AfterFunc cancellation propagation is asynchronous. Check the generation
+	// directly as well, so fencing cannot publish a late admission result.
+	if stopped := l.ctx.Err(); stopped != nil {
+		return AccessSnapshot{}, stopped
+	}
+	if err := ctx.Err(); err != nil {
+		return AccessSnapshot{}, err
+	}
+	return access, err
 }
 
 // Fence is nonblocking: close admission and cancel HTTP/callback work before
