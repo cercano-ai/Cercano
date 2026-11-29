@@ -7,10 +7,28 @@ Implement the approved spec.md without reopening Cercano's exclusive OAuth owner
 Phase 2 is implemented and offline-tested. Phase 3 generic HTTP transport is
 implemented and reviewed, but production Google resolver/session invalidation
 binding remains blocked on the pinned upstream strict-token-only adaptation and
-runtime contract acceptance. The available Python environment lacks fastmcp,
-google.auth, googleapiclient and httpx. No dependencies were installed and no
-upstream runtime was executed. Mock client/server and HTTP tests are separate
-acceptance slices, not a complete client-to-Google-to-Workspace end-to-end claim.
+runtime contract acceptance. User-authorized project-local CPython 3.13.9 / uv
+0.9.13 now use the frozen upstream lock: seven imports and 27 upstream baseline
+tests pass, while 14 strict desired-safe contract probes yield 11 failures and 3
+passes. The earlier missing-dependency/no-execution state is superseded. Actual
+unchanged pinned upstream code executed with mocked Google boundaries, not live
+Google or integrated Cercano/upstream HTTP. Source-only readiness is established;
+packaged installation failed offline due to missing build cache. Direct-helper
+probes do not establish HTTP route reachability or general no-persistence.
+No auth adaptation or production binding has been implemented. The authoritative
+trusted grants/expiry/identity metadata source and connection-generation binding
+remain unresolved security architecture requiring review; no new protocol,
+validation channel or topology has been chosen. Bounded independent review of
+the new harness/runtime evidence completed: sequential reruns reproduced 27
+passed, 11 failed / 3 passed, guard exit 97 and passing imports, with no blocking
+harness defect for sequential use. The failures overlap, not 11 independent
+vulnerabilities; absent authoritative attestation does not prove live expired
+Google tokens are accepted. JWT delegation is not JWT acceptance, and the audit
+guard is not an OS/native sandbox. Installed dependency files/hashes were not
+independently revalidated; shared pytest basetemp requires sequential-only runs.
+See scratch/google-upstream-review.md. Completed review checkboxes below still
+refer to their earlier slices, not full integration acceptance. Mock client/server and HTTP tests remain
+separate acceptance slices, not a complete client-to-Google-to-Workspace claim.
 The candidate scope inventory remains incomplete/unapproved; live/release gates
 remain separate. Phase 4 account surfaces are implemented and independently
 source-reviewed with non-blocking caveats; fresh targeted race tests and complete
@@ -19,6 +37,14 @@ implemented slices, not the blocked complete end-to-end acceptance flow.
 See docs/google-workspace-offline-verification.md,
 docs/google-workspace-integration-limitations.md and
 docs/google-workspace-phase1-audit.md for exact evidence and remaining work.
+The durable harness at verification/google-workspace-upstream/README.md records
+pins/provisioning and reproducible repository-root commands:
+`bash verification/google-workspace-upstream/run-offline.sh imports` (exit 0),
+`tests` (exit 0; 27 passed), `contracts` (exit 1; 11 failed / 3 passed), and
+`guard-check` (expected exit 97; one import-time DNS denial). The other three
+modes report zero blocked events. Detailed ignored reports are
+scratch/google-upstream-runtime.md and scratch/google-upstream-contract.md.
+These executed failures keep acceptance blocked; task checkbox glyphs are unchanged.
 
 ## Phase 1 — Establish baseline and integration contracts
 

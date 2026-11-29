@@ -64,9 +64,12 @@ by persistence failure can require reauthentication.
 
 ## Remaining acceptance and release work
 
-1. Implement/isolate the strict upstream authentication patch and test it against
-   the pinned source and resolved dependencies: actual grants/expiry/identity,
-   no alternate credential source, no independent login/refresh/persistence.
+1. Review and resolve the authoritative trusted grants/expiry/identity metadata
+   source and connection-generation binding security architecture before adapting
+   authentication. No new attestation protocol, validation channel or topology has
+   been chosen. Then implement/isolate the strict upstream patch and test actual
+   grants/expiry/identity, alternate credential exclusion and no independent
+   login/refresh/persistence. No auth adaptation has been implemented.
 2. Wire production Google credential/session invalidation to the HTTP MCP host
    only after that contract is satisfied. The generic tested HTTP transport is
    not an enabled Workspace connection.
@@ -76,8 +79,37 @@ by persistence failure can require reauthentication.
 5. Assess sensitive/restricted scope verification and any security assessment
    against the actual deployment and data flows, including cloud inference.
 
-No dependencies were installed, Google accounts accessed, or changes pushed or
-landed during the offline work. See [limitations](google-workspace-integration-limitations.md)
-and the [pinned source audit](google-workspace-phase1-audit.md) for evidence and
-owners. Offline component/integration tests do not establish complete end-to-end
-Workspace acceptance or production readiness.
+## Local upstream verification status (2026-11-28)
+
+User-authorized project-local CPython 3.13.9 / uv 0.9.13 and frozen upstream
+`uv.lock` now support source imports and tests at pin
+`6df4ad5a9fd1209f1e946c12cdffa64226b5f694`. Earlier absent-dependency/no-runtime
+observations are superseded. Seven imports and 27 upstream baseline tests pass;
+strict desired-safe probes yield **11 failed, 3 passed**, not acceptance. This is
+source-only readiness (`--no-install-project`); offline packaged installation
+failed because build requirements were absent from cache, not a successful wheel
+install. No system-wide environment change is required or claimed.
+
+The [durable harness README](../verification/google-workspace-upstream/README.md)
+provides exact pins and provisioning. From the repository root, recorded commands
+are `bash verification/google-workspace-upstream/run-offline.sh imports` (exit 0),
+`tests` (exit 0; 27 passed), `contracts` (exit 1; 11 failed / 3 passed) and
+`guard-check` (expected exit 97; one denied DNS event). The other modes have zero
+blocked events. Actual pinned code executes against mocked Google identity,
+services and storage; direct-helper probes do not establish integrated HTTP route
+reachability, full persistence/lifecycle exclusion or live behavior. The Python
+guard is not an OS/native sandbox. Bounded independent review completed with
+sequential reruns reproducing 27 passed, 11 failed / 3 passed, guard exit 97 and
+passing imports; no blocking harness defect was found for sequential use. The
+failures overlap, not 11 independent vulnerabilities; absent authoritative
+attestation does not prove live expired Google tokens are accepted. JWT delegation
+is not JWT acceptance. Installed dependency files/hashes were not independently
+revalidated, and shared pytest basetemp requires sequential-only runs. See
+`scratch/google-upstream-review.md`. Detailed ignored reports are
+`scratch/google-upstream-runtime.md` and `scratch/google-upstream-contract.md`.
+
+No Google accounts were accessed or changes pushed or landed in this work. See
+[limitations](google-workspace-integration-limitations.md) and the
+[pinned source audit](google-workspace-phase1-audit.md) for blockers and owners.
+Offline probes do not establish complete end-to-end Workspace acceptance or
+production readiness. Keep tools disabled and production binding absent.

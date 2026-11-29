@@ -1,15 +1,15 @@
 # Google Workspace Phase 1 — source audit
 
-Date: 2026-11-28. Source review only; upstream runtime acceptance is **not run**.
+Date: 2026-11-28. Source audit with subsequent pinned-source runtime probes; strict upstream acceptance remains **blocked**. The earlier source-only/runtime-unavailable observation is superseded by the evidence below.
 Evidence: completed audit task `task_2ab34edab628ddfb26330e65d24e2dc7`, retrieved by the parent conversation. A documentation worker could not access that conversation-scoped result; this record supersedes its missing-evidence placeholder.
 
 ## Pin and prerequisites
 
 Repository: https://github.com/taylorwilsdon/google_workspace_mcp
 Pinned revision: `6df4ad5a9fd1209f1e946c12cdffa64226b5f694` (audit's public read-only `git ls-remote HEAD` result).
-Upstream declares version 2.7.1, MIT licensing, Python >=3.11, FastMCP >=4.1.2 and Google API/auth dependencies (`pyproject.toml:12–32`). Preserve upstream license/notices when distributing a patch. Dependency resolution is not pinned merely by pinning source; compatibility remains untested.
+Upstream declares version 2.7.1, MIT licensing, Python >=3.11, FastMCP >=4.1.2 and Google API/auth dependencies (`pyproject.toml:12–32`). Preserve upstream license/notices when distributing a patch. Dependency resolution is now frozen to the upstream `uv.lock` (blob `0a1a4fb412d3ec60e27fa87572afe0e299c1c8e5`), not merely the source revision.
 
-The audit reported local Python 3.14.6 and no `uv`; neither dependency readiness nor installation was established. No upstream installation/execution or Google account access occurred. `uv` is optional tooling, not an intrinsic runtime requirement.
+The audit's initial Python 3.14.6/no-`uv` observation is historical and superseded. With user-authorized project-local provisioning, CPython 3.13.9 and uv 0.9.13 now run the unchanged pin with frozen test dependencies. Seven imports and 27 upstream provider baseline tests pass. This is source-only readiness (`--no-install-project`), not installed-wheel acceptance: the offline project-install attempt failed resolving uncached `setuptools>=61.0`/`wheel` build requirements. No Google account/API access occurred. See the [durable harness and provisioning pins](../verification/google-workspace-upstream/README.md).
 
 External mode uses `MCP_ENABLE_OAUTH21=true` and `EXTERNAL_OAUTH21_PROVIDER=true` (`auth/oauth_config.py:95–113`). HTTP setup still requires configured Google client ID, while external mode avoids the ordinary client-secret requirement (`core/server.py:674–693`). Do not fabricate registration metadata.
 
@@ -42,9 +42,22 @@ Costs: maintained patch/rebases, security review on upgrades, dispatch/cache/fal
 
 Cercano must independently provide endpoint-bound runtime bearer delivery, revision-aware credential admission, identity binding, cancellation/invalidation and no automatic mutation replay. No tokens in ordinary environment values, arguments, MCP config, logs or status.
 
-## Executable acceptance — NOT RUN
+## Executable probes — strict acceptance BLOCKED
 
-Required cases: missing/partial grants; invalid/expired/revoked tokens; account/subject/session mismatch; cache expiry; reconnect/disconnect races; rejection of alternate credentials; traps proving login/refresh/store paths are not used; no credential/OAuth-state writes or token leakage; no unsafe request replay. Source review does not satisfy this gate. Runtime/dependency readiness and genuine application metadata remain prerequisites.
+The actual pinned upstream code has executed with mocked Google identity, service and storage boundaries, not integrated HTTP or live Google. The [durable harness](../verification/google-workspace-upstream/README.md) records reproducible provisioning, command modes and limits. From the repository root:
+
+```sh
+bash verification/google-workspace-upstream/run-offline.sh guard-check # exit 97; expected one import-time DNS denial
+bash verification/google-workspace-upstream/run-offline.sh imports     # exit 0; seven imports
+bash verification/google-workspace-upstream/run-offline.sh tests       # exit 0; 27 passed
+bash verification/google-workspace-upstream/run-offline.sh contracts   # exit 1; 11 failed, 3 passed
+```
+
+The 14 desired-safe contract probes have no setup errors and zero blocked events (as do imports/baseline). Failures demonstrate configured rather than actual grants, synthesized/sliding expiry, inherited JWT delegation, mocked proxy refresh-credential recovery, unvalidated raw fallback and missing-scope service fallback. Passing controls reject invalid identity and closed providers, and show non-refreshable/no-store raw conversion when proxy mappings are absent. JWT delegation is not proof of JWT acceptance; raw/session helper calls and populated-store mocks do not establish full HTTP route reachability. These results are not general no-persistence or lifecycle acceptance. The guard is a bounded Python audit hook, not an OS/native sandbox.
+
+No auth adaptation or production binding is implemented. Bounded independent review completed: sequential reruns reproduced 27 passed baseline tests, 11 failed / 3 passed contracts, guard exit 97 and seven passing imports, with no blocking harness defect for sequential use. The failures are overlapping probes, not 11 independent vulnerabilities. Absent authoritative grant/expiry attestation is not proof of acceptance of live expired Google tokens. Installed dependency files/hashes were not independently revalidated; shared pytest basetemp requires sequential-only runs. See `scratch/google-upstream-review.md` for the review and limitations. The authoritative trusted grants/expiry/subject/client metadata source and its connection-generation/replay binding remain unresolved security architecture requiring review. Fail closed: no new attestation protocol, validation channel or topology has been chosen.
+
+Still required: revoked tokens; complete account/subject/session/revision binding; reconnect/disconnect races; login/refresh/persistence exclusion over reachable routes; token leakage, shutdown and unsafe replay contracts; integrated Cercano-to-upstream HTTP acceptance and packaged-install readiness. Genuine application metadata and separate authorization remain live-test gates. Exact historical run evidence is in ignored `scratch/google-upstream-runtime.md` and `scratch/google-upstream-contract.md`; the durable harness is the reproducible record.
 
 ## Candidate feature/tool/scope inventory — UNAPPROVED
 

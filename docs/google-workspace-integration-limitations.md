@@ -68,14 +68,14 @@ sign-in; it does not silently delete local credentials or infer account identity
 | Identity, configuration and retained lifecycle | Cercano host/credential maintainer | Implemented/offline verified: fixed authenticated UserInfo, legacy reauthentication, disabled-by-default config, `OpenGoogleStore` startup composition, cancellation/fence/drain. See identity verification below. | Genuine metadata and approved scopes still required; configuration changes require restart. Native/browser acceptance remains separate. | Implemented slice; not live acceptance. |
 | Account UI/RPC surfaces | Cercano UI/RPC maintainer | Implemented and mock-tested; bounded independent source review found no blocker. Google/Settings/Account race tests and full agentclient/MCP tests pass. See [verification](google-workspace-offline-verification.md). | Loopback peers cannot prove absence of forwarding. Unary/initial-stream client errors are not universally sanitized; current UI substitutes generic copy. Future callers must preserve that boundary. Old-server interoperability was not independently exercised. | Offline account surface complete with stated review limitations; no live or Workspace-tool acceptance. |
 | Supported-scope configuration | Cercano feature owner | `Config.Scopes` is mandatory, explicit and testable; partial/empty grants and expanded required scopes fail closed. The Phase 1 read-only candidate inventory is incomplete and UNAPPROVED; the complete read/write feature/scope inventory remains unsettled. | Define a reviewed supported-feature matrix and pass its full scope union upfront. Cannot enable production login until configured. No administrator privileges are implicitly selected. | Pending configuration; ownership/upfront-consent decisions remain settled. |
-| Actual upstream strict token contract | Cercano + upstream MCP maintainer | [Phase 1 source audit](google-workspace-phase1-audit.md) pins `6df4ad5a9fd1209f1e946c12cdffa64226b5f694` (declared MIT, Python >=3.11, FastMCP >=4.1.2). Unmodified source fails the actual-grant/absolute-expiry and strict ownership contract: synthesized metadata and alternate recovery/persistence paths are not acceptable. Manager exports access tokens only; that does not enforce upstream behavior. | Implement isolated strict-mode patch and tests excluding login, refresh, ambient fallback, credential/OAuth-state persistence; validate real grants, expiry, subject/client/session binding and cache cleanup. Maintain notices, dependency pinning, rebases and repeated security review; exact cost unknown. | Blocking; audit complete as source evidence only, strict patch NOT implemented, runtime acceptance NOT run. |
-| Upstream runtime prerequisites | Cercano release/test owner | Recorded 2026-11-28 Python 3.14.6 probe: fastmcp, google.auth, googleapiclient and httpx absent. No installs or actual upstream execution. | Provision reviewed dependencies and genuine application metadata before executable strict-contract tests; mock SDK servers/source review are not runtime acceptance. | Blocked in probed environment; no compatibility acceptance. |
+| Actual upstream strict token contract | Cercano + upstream MCP maintainer | [Audit and executed probes](google-workspace-phase1-audit.md) pin `6df4ad5a9fd1209f1e946c12cdffa64226b5f694`. Actual unchanged code with mocked Google produces 11 failed / 3 passed strict probes: fabricated grants, synthesized/sliding expiry and alternate credential/scope fallbacks. Direct helpers do not establish full HTTP reachability or general persistence safety. | Resolve authoritative trusted grants/expiry/identity metadata source and connection-generation binding through security architecture review; no new protocol/channel/topology chosen. Then isolate adaptation and complete lifecycle/login/refresh/persistence tests. Maintain notices, frozen pins, rebases and review; cost unknown. | Blocking; no auth adaptation or production binding; bounded independent sequential harness review complete with no blocking harness defect; strict acceptance remains blocked. |
+| Upstream runtime prerequisites | Cercano release/test owner | User-authorized project-local CPython 3.13.9 / uv 0.9.13, frozen upstream lock: seven imports and 27 provider baseline tests pass. Source-only offline sync succeeds with `--no-install-project`; packaged-install attempt fails on uncached setuptools/wheel build requirements. Earlier absent-dependency observation is superseded. | Use [durable pinned harness](../verification/google-workspace-upstream/README.md); resolve build-cache/package readiness separately without relaxing lock. No real app metadata needed for synthetic probes; genuine metadata remains a live gate. | Source-test readiness established, not wheel/install or strict-contract acceptance. |
 | Google registration / verification | Cercano app owner | Client ID is required; no registered credentials supplied, no verification claim made. Scope sensitivity/verification depends on the final supported scope inventory. | Register Desktop app, configure consent branding/test users, assess sensitive/restricted scope verification and any required security assessment. Testing-mode refresh-token lifetime and organization policy may limit use. | Pending external setup and Google approval as applicable. |
 | Remote-host callback topology | Cercano host/UI maintainer | Listener is on the server process's `127.0.0.1`; opener is injected. No manual/OOB or remote relay fallback. | Supported topology is browser and Manager on the same desktop only. Remote/container hosts need a separately reviewed local broker/forwarding topology; do not expose callback on all interfaces. | Explicitly unsupported in this unit. |
 | Shared credential coordination | Cercano host maintainer | Google-only native-secret adapter and revision-fenced manager paths are implemented: locked bootstrap, conditional login publication, refresh snapshots, request admission, and revision-aware disconnect. Missing coordinated records retain a tombstone revision so disconnect fences pending first login. Legacy/unrecognized records are rejected, not migrated. | Production wiring must route every Google participant through this authority and exclude legacy writers. No other provider is migrated. Retained host wiring through `OpenGoogleStore` is implemented/offline verified; real native-keychain acceptance remains pending. | Implemented coordination/lifecycle slice, not full product acceptance. |
 | Private lock authority / platform support | Cercano credential maintainer | Google opts into descriptor-relative no-follow traversal, owner/ancestor/ACL checks, and root-identity validation. Lock files must be private, regular, single-link, and current-user-owned. Darwin tests cover unsafe ancestors, replacement, and ACL rejection. | Symlinked or ACL-bearing authority paths fail closed. Linux is cross-compiled, not runtime-tested. Windows and other unsupported platforms reject Google coordination until audited native equivalents exist. Local filesystem/flock semantics and trusted root/current UID are assumptions. | Explicit platform limitation; other providers' locking behavior unchanged. |
 | Refresh rotation persistence failure | Cercano credential owner | Refresh rotations are persisted before returning access tokens; a failed save returns `ErrCredential` without releasing the new access token. Google may already have invalidated the previously stored refresh token. | Repair credential storage and retry; if Google rejects the old refresh token, reauthentication is required. No atomic transaction spans Google rotation and local persistence. | Explicit recovery limitation. |
-| Runtime verification | Cercano release/test owner | Offline mock transport, memory-secret, guard, callback-handler and local-loopback tests pass. No real keychain, browser launch, Google HTTP, Workspace API, or actual Google upstream MCP runtime was exercised; local SDK fake-server HTTP was exercised. | Authorized manual desktop acceptance and platform keychain coverage remain necessary; do not interpret Go test success as full integration success. | Outstanding. |
+| Runtime verification | Cercano release/test owner | Offline mock transport, memory-secret, guard, callback-handler and local-loopback tests pass. No real keychain, browser launch, Google HTTP or Workspace API was exercised. Local SDK fake-server HTTP and actual pinned upstream Python code with mocked Google boundaries were exercised separately, not integrated Cercano/upstream HTTP. | Authorized manual desktop acceptance and platform keychain coverage remain necessary; do not interpret Go test success as full integration success. | Outstanding. |
 
 ## Current coordination and upstream gates
 
@@ -91,9 +91,11 @@ filesystem/ACL tests are not real native-keychain acceptance; Linux has compile/
 vet evidence only, and Windows coordination intentionally fails closed.
 
 The [Phase 1 audit](google-workspace-phase1-audit.md) supplies the recovered pin
-and source findings, superseding any missing-audit/pin assertion. The actual
-unmodified upstream contract fails; the strict patch is not implemented and no
-upstream runtime acceptance has run. Its read-only inventory is candidate-only,
+and source findings, superseding any missing-audit/pin assertion. Executed
+strict probes now confirm failures in unchanged upstream code (11 failed, 3 passed);
+the strict patch is not implemented and acceptance remains blocked. Authoritative
+trusted metadata and connection-generation binding remain unresolved security
+architecture requiring review; no new protocol or topology has been selected. Its read-only inventory is candidate-only,
 incomplete and UNAPPROVED, not a final read/write product scope or permission to
 sign in. Supported scopes, genuine app registration, Google consent/verification,
 production resolver/session wiring and separately authorized live acceptance all
@@ -131,10 +133,39 @@ with offline Go settings successfully. Production Google resolver/session wiring
 and real upstream remain disabled pending strict upstream contract acceptance;
 this transport slice alone does not expose Workspace tools.
 
-The available `python3` 3.14.6 environment was probed without installs on
-2026-11-28: fastmcp, google.auth, googleapiclient and httpx were all absent.
-Upstream runtime contract execution is blocked in this environment. Pinned source
-review and mock-server integration are not substitutes for that execution.
+### Superseding pinned upstream runtime evidence (2026-11-28)
+
+The initial Python 3.14.6 missing-dependency observation is historical, superseded
+by authorized project-local CPython 3.13.9 / uv 0.9.13 provisioning with the frozen
+upstream lock (blob `0a1a4fb412d3ec60e27fa87572afe0e299c1c8e5`). See the
+[durable harness](../verification/google-workspace-upstream/README.md) for exact
+artifact pins, provisioning, guard restrictions and interpretation. Recorded
+repository-root commands (not rerun for this documentation update):
+
+```sh
+bash verification/google-workspace-upstream/run-offline.sh guard-check # expected exit 97; one import-time DNS denial
+bash verification/google-workspace-upstream/run-offline.sh imports     # exit 0; seven imports
+bash verification/google-workspace-upstream/run-offline.sh tests       # exit 0; 27 passed
+bash verification/google-workspace-upstream/run-offline.sh contracts   # exit 1; 11 failed, 3 passed
+```
+
+The latter three modes report zero blocked events; contracts have no setup
+errors. This is source-only readiness, not installed-wheel acceptance: the
+offline packaged build failed because setuptools/wheel requirements were not
+cached. Actual pin execution uses mocked identity/service/storage boundaries,
+not live Google or integrated HTTP. JWT probes show delegation, not JWT acceptance;
+raw/session helper probes and populated proxy-store mocks do not prove full
+request-route reachability. Passing identity/close/raw-conversion controls do not
+prove general no-persistence, login/refresh exclusion or lifecycle safety. The
+Python audit guard is not a native-code/OS sandbox. No auth adaptation or
+production binding was made. Bounded independent review reran all modes
+sequentially with the same results (27 passed; 11 failed / 3 passed; guard 97;
+imports passed), finding no blocking harness defect for sequential use. These
+are overlapping probes, not 11 vulnerabilities; absent authoritative attestation
+is not proof that live expired Google tokens are accepted. Installed dependency
+files/hashes were not independently revalidated. Shared pytest basetemp makes
+this harness sequential-only. See `scratch/google-upstream-review.md`. Detailed ignored reports:
+`scratch/google-upstream-runtime.md` and `scratch/google-upstream-contract.md`.
 
 ## Identity and retained agent lifecycle (2026-11-28)
 
@@ -180,8 +211,9 @@ Cross-compilation is not runtime acceptance. No accounts/native keychain were us
 This coordination review preceded the identity/lifecycle and generic HTTP slices
 recorded above; its then-outstanding host/identity/transport assertions are
 superseded by those slices, not by full integration acceptance. User-surface
-acceptance, production Google resolver/session wiring and upstream runtime tests
-remain outstanding. Windows Google coordination intentionally fails closed.
+acceptance and production Google resolver/session wiring remain outstanding.
+Pinned upstream baseline/strict probes have since executed as recorded above;
+strict-contract acceptance and broader lifecycle coverage remain outstanding. Windows Google coordination intentionally fails closed.
 
 Evidence records: `scratch/google-coordination-rereview.md`,
 `scratch/google-lifecycle-implementation.md`, `scratch/google-lifecycle-review.md`,
