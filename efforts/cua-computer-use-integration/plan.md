@@ -60,7 +60,7 @@ Objective: implement replaceable desktop behavior and prove required platform/si
 
 - [~] Define backend interfaces and normalized outcomes without exposing Cua syntax or result formats to clients
 - [ ] Verify pinned platform artifacts, source correspondence/provenance, licenses/notices and optional-component exclusions
-- [ ] Implement private helper supervision, endpoint isolation, session lifecycle, version checks and failure reporting
+- [~] Implement private helper supervision, endpoint isolation, session lifecycle, version checks and failure reporting
 - [ ] Disable and verify independent telemetry and update behavior
 - [ ] Implement reviewed observation, accessibility, pixel, keyboard and explicit foreground operations
 - [ ] Preserve capture identity, coordinate frame, dimensions, scale and delivery-route evidence; reject stale/invalid targets

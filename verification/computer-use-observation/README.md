@@ -22,6 +22,52 @@ review without explicit authorization. The bounded diagnostic retries recorded i
 `trial-status.md` were separately authorized. If the operator cannot supply an already-running, appropriate private
 endpoint, **stop**. Do not start a service to make this trial work.
 
+## Proposed SDK interoperability branch — blocked, not callable
+
+Preparation on 2026-11-28 stopped at the nested-child cleanup safety gate. No
+`--sdk-transport` or `--driver` flag, worker executable mode, or SDK live branch
+has been enabled. The existing offline default and original live path are
+unchanged. The exact proposed parent invocation, **not implemented and not
+approved to run**, is:
+
+```sh
+python3 verification/computer-use-observation/trial.py --run-approved --sdk-transport --driver /ABSOLUTE/EXISTING/cua-driver --socket /ABSOLUTE/EXISTING/PRIVATE.sock
+```
+
+The inspected `mcpstdio.NewProcess` implementation starts the transport with
+`Setpgid: true`. Python's outer 35-second deadline cleans up only its recorded
+child groups; killing a Go worker's group does **not** kill that transport group.
+`NewProcess` returns an exchange with `Close`, but no public nested-process
+ownership handle for the outer supervisor. A worker context deadline or SIGTERM
+handler could call `Close` in cooperative execution, but cannot run after worker
+SIGKILL or guarantee cleanup when the worker stalls. Constructor failure can
+also return no exchange to the caller. Thus an outer timeout cannot safely
+claim nested cleanup as confirmed. Constructor fixes alone must not be assumed
+to solve supervisor ownership. No PID discovery, enumeration, broad group kill,
+or public source API change was attempted to bypass this gate.
+
+Before implementation becomes callable, review must establish safe nested-child
+cleanup ownership under worker timeout using the permitted API and bounds.
+Missing worker completion/Close confirmation must mean failure with cleanup
+unknown (or failed), never PASS. Normal completion must call and successfully
+finish transport `Close` before reporting validation success.
+
+The deferred worker design is `mcpstdio.NewProcess` ->
+`cua.ExecuteWindowObservation` -> exact synthetic marker and full in-memory PNG
+validation. It must use only the explicitly supplied absolute driver/socket,
+the Swift child's exact PID/WID, a unique session, and the existing explicit
+observation/byte/time bounds; issue exactly one `get_window_state`; and perform
+no help/status, input, enumeration, retries, session cleanup, or fallback.
+Python must whitelist the worker environment to HOME/PATH/TMPDIR only, with the
+transport inheriting only that environment. Raw responses/tree/PNG stay in
+memory; worker output and errors must be boolean/static and redacted. Offline
+fake-worker flag/diagnostic tests are required before enabling this design;
+none are claimed for an unimplemented mode.
+
+Any future live trial requires **new explicit approval**. Shared-daemon
+retention remains unverified. This preparation provides no native/production
+acceptance or live SDK interoperability evidence.
+
 ## Inspected local contract
 
 Installed `cua-driver --help` identifies version **0.59.1**. Its `mcp --help`

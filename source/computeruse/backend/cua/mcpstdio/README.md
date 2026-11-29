@@ -1,0 +1,30 @@
+# Private bounded MCP stdio exchange
+
+This adapter implements CUA's `CallTool` exchange shape using the official MCP Go SDK v1.3.1. It is not a general MCP client or a driver discovery mechanism. Only `get_window_state` is allowed. It serializes the complete SDK `CallToolResult` (including all content blocks, structured content and `isError`), not the JSON-RPC envelope. An MCP `isError` result is preserved rather than converted into a transport error.
+
+## Explicit construction and ownership
+
+`NewProcess(ctx, absoluteExecutable, absoluteSocket, limits)` is supported on Darwin only. It runs exactly `absoluteExecutable mcp --embedded --socket absoluteSocket`, with no shell, discovery, daemon start, `--direct`, retry or reconnect. Stderr goes to the null device. Other production platforms, including Windows, return the static configuration error.
+
+All limits must be positive; the session budget must be at least one frame. Initialization, each call (including waiting for another call), and close have explicit timeouts. Calls are serialized. A transport failure, budget violation or cancellation closes both pipes and terminates the owned process group. Close is idempotent and bounded; a delayed OS reaper can outlive Close's timeout. There is exactly one Wait owner. Darwin observes leader exit with kqueue before reaping, terminates the owned group while the leader PID remains reserved, then reaps; it does not signal a potentially reused PID after Wait. Leader Wait confirms only leader reaping, not descendant reaping. Descendants that deliberately escape the owned process group are outside this containment contract. Termination, exit-observation, or reaping failures are returned as the static `ErrExchange` (including on repeated Close); a nonzero leader exit status alone is not a reaping failure, and an already absent group (`ESRCH`) is not a kill failure.
+
+`New` accepts a **trusted** factory for testing/integration. The factory must promptly honor its initialization context, return exclusively owned interruptible pipes, discard stderr, and supply prompt/nonblocking Close and Terminate operations. It must not return a partial child on error or share a process. `Terminate` returns an error when group termination fails; `Wait` returns an error for reaping/observation failures (not merely a nonzero child exit status). The adapter cannot enforce these contracts against arbitrary Go callbacks. The outgoing SDK connection is published before starting the sole Wait owner and explicitly closed on every session cleanup, including failed initialization and immediate child exit. SDK Close signals its unread EOF delivery without waiting for reader completion; no extra cleanup goroutine or Wait owner is introduced.
+
+## Framing and privacy
+
+The byte gate accepts only complete newline-terminated physical lines, bounded including the newline. It validates the complete line before exposing any message. Every stdout byte spends the session budget, including initialization, unsolicited notifications and blank/whitespace lines. Read-ahead is also capped at the session budget. A complete line gets an SDK IOTransport decoder over that bounded buffer; the SDK performs all JSON-RPC/MCP parsing. A second SDK read must return EOF, rejecting multiple values on one line. Multiline JSON and unterminated final lines fail closed.
+
+During calls the physical-line limit is conservatively tightened to the minimum of FrameBytes, ResponseBytes and the caller's maxResponseBytes. Thus the caller's limit includes the incoming RPC envelope/newline and can reject a result whose serialization alone would fit. The final serialized result is independently checked against both response limits. SDK allocations are bounded by admitted frame bytes (not an exact Go heap quota); serialization may temporarily allocate more than the final-response limit before rejection. No payloads or raw errors are logged/returned; SDK logging is discarded and outward errors are static. Returned successful buffers are caller-owned. This provides no claim about daemon-side payload retention or expiry, or cryptographic erasure of SDK/Go memory.
+
+## Offline verification
+
+Dependencies use the server's SDK v1.3.1, jsonschema-go v0.4.2 and segmentio/encoding v0.5.4 conventions. The component keeps its existing x/sys v0.37.0 selection. No vendored/substitute protocol implementation is used.
+
+Focused race and vet tests use only SDK-backed test children or in-memory pipes. The Darwin process test launches this package's test executable, verifies stderr is the null device, observes owned descendant exit, and checks that a separately owned child survives. It never launches a driver, help/status command, or native endpoint. Tests cover result fidelity, allowlisting, response bounds, invalid/oversized/unterminated/multiline frames, aggregate unsolicited/whitespace budgets, blocked initialization/calls, cancellation, EOF and bounded idempotent cleanup. Windows is compile-tested only, not runtime-supported.
+
+Run with `GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOWORK=off` and the repository's ignored offline fixture `GOMODCACHE`:
+
+```
+go test -mod=readonly -race -count=3 -timeout=30s ./backend/cua/mcpstdio
+go vet -mod=readonly ./backend/cua/mcpstdio
+```
