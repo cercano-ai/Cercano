@@ -1,84 +1,66 @@
-# Google Workspace Integration
+# Google Workspace broad read/write execution plan
 
-Implement the approved spec.md without reopening Cercano's exclusive OAuth ownership or upfront supported-feature permission decisions. Continue implementation in `.google-workspace-oauth` on `feat/google-workspace-oauth-foundation`; preserve unrelated work. Do not push or land. Offline completion and live/release acceptance are distinct milestones. Do not fabricate Google registration metadata, access accounts, or install system-wide dependencies. Stop for consequential unresolved design choices rather than weaken the approved boundary.
+## Approval handoff
 
-## Phase 1 — Establish baseline and integration contracts
+This main-worktree plan repairs the approval tool's path resolution. The approved scope is spec.md alongside this file. Execute in `.google-workspace-oauth` on the existing feature branch, not main. Preserve the feature-worktree plan's historical Phases 1–5 and detailed evidence; they describe completed bounded milestones, not broad-product completion. The revised detailed phases already reside in that feature plan. Do not repeat the original foundation implementation or ask again whether broad read/write support is wanted.
 
-Objective: confirm the existing foundation and make the implementation seams and upstream contract reproducible. Files: existing googleworkspace package/tests, secrets coordination interfaces, MCP host implementation, and docs/google-workspace-integration-limitations.md. Tests: rerun targeted foundation and secrets tests offline; record exact commands and results. Read-only source inspection is not runtime verification.
+## Phase 6 — Complete coverage map
 
-- [ ] Inspect repository instructions and delegate git inspection of the existing feature worktree; record branch, full SHA, and unrelated changes.
-- [ ] Carry the approved planning-document commit into the existing feature worktree without losing its foundation commits or modifying unrelated work; do not merge or land onto main.
-- [ ] Reverify foundation tests and the absent-keychain disconnect regression using available dependencies and offline settings.
-- [ ] Trace actual agent startup/shutdown, coordinated secrets, client/server account-management interfaces, and MCP lifecycle; record exact implementation paths before editing.
-- [ ] Identify and pin the community Workspace server revision and record license and dependency/runtime requirements.
-- [ ] Audit external-token handling through authentication, tool dispatch, caches, credential stores, session binding, scope/expiry validation, refresh paths, and shutdown.
-  - [ ] Establish whether tokens or OAuth state are persisted and whether independent login/refresh can occur.
-  - [ ] Record reproducible evidence and any required upstream patches in the limitations ledger.
-  - [ ] Stop for approval if meeting the contract requires a new architectural choice; do not substitute refresh-token delivery or plaintext storage.
-- [ ] Draft the supported-feature, tool, and scope inventory for human review, including Google sensitive/restricted classifications and rationale; keep unapproved scope configuration disabled.
+- [ ] Read repository instructions and obtain delegated Git inventory of the feature worktree: full branch/SHA, dirty paths and unrelated changes.
+- [ ] Reconcile these approved planning documents with the detailed feature-worktree spec/plan without losing historical checkpoints; checkpoint only declared planning paths.
+- [ ] Enumerate pinned upstream tools with explicit dispositions. Map exact and dynamic scopes, cross-service dependencies, methods/destinations, media/export behavior and send/share/delete/overwrite semantics for Gmail, Calendar, Drive, Docs, Sheets, Tasks and Slides.
+- [ ] Inventory wider upstream services without implicitly approving administration or impersonation. Verify classifications with primary evidence or mark unknown; draft the upfront consent union without live activation.
+- [ ] Add inventory/policy drift checks and a concrete implementation checklist, obtain independent review and checkpoint.
 
-## Phase 2 — Coordinated credentials and agent lifecycle
+Primary files: docs/google-workspace-scope-inventory.md, strict policy/test inventory, pinned source inspection records. Acceptance: complete dispositions and explicit fail-closed mapping, not implied runtime support.
 
-Objective: integrate the Google manager with existing revision-fenced secrets and agent lifecycle. Files: source/server/internal/googleworkspace/auth.go, login.go, auth_test.go, relevant secrets coordination adapters/tests, and agent lifecycle files identified in Phase 1. Tests: mock-backed grant/refresh/reconnect/disconnect concurrency and policy tests, plus targeted race tests. Preserve existing secrets consumers.
+## Phase 7 — Strict tool expansion
 
-- [ ] Define the connection lifecycle against existing coordination interfaces and request-admission rules; reuse established identity and configuration conventions.
-- [ ] Support coordinated credential loading, publication, and refresh without falling back to independent CRUD managers.
-- [ ] Fence refresh results against reconnect/disconnect and concurrent credential revisions; withhold credentials when persistence or admission fails.
-- [ ] Bind the authorized Google identity to the connection and reject account mismatches.
-- [ ] Wire manager creation, cancellation, and shutdown into the agent with explicit client metadata and scope configuration.
-- [ ] Keep missing registration and unapproved scope configuration as actionable setup-required states rather than enabling login with defaults.
-- [ ] Preserve local disconnect idempotence and separate local credential removal from remote revocation outcome.
-- [ ] Add regression tests for stale publication, simultaneous refresh, reconnect/disconnect races, mutation restrictions, storage failures, and rotation followed by failed persistence.
-- [ ] Run targeted Google Workspace and secrets tests and race tests offline; independently review the credential boundary and checkpoint explicit files.
+- [ ] Reverify preparation and existing strict sample baseline.
+- [ ] Extend reusable request-bound service construction and explicit resource-only registration, excluding upstream global startup and all alternate credential/login/refresh/store paths.
+- [ ] Implement and verify Tasks and Calendar reads/writes through actual upstream tools.
+- [ ] Implement and verify Drive, Docs, Sheets and Slides reads/writes, including reviewed cross-service/media/export dependencies; explicitly document exclusions.
+- [ ] Implement and verify Gmail reads, drafts, sends and message-management actions using fake resources.
+- [ ] For each supported service test policy/schema injection, insufficient grants, identity mismatch, expiry, method/destination restrictions, 401/403, cancellation, redaction and alternate-auth exclusion.
+- [ ] Test ambiguous write failures without retry/replay, and preserve ordinary MCP permission classification.
+- [ ] Independently review and checkpoint each solved slice; resolve consequential architecture choices with the user rather than relaxing security.
 
-## Phase 3 — Authenticated HTTP MCP lifecycle
+Primary files: source/server/integrations/google_workspace adapter, workspace_app.py, patches/preparation, policy and strict tests. Delegate bounded disjoint edits; serialize shared Python runtime preparation and acceptance.
 
-Objective: add runtime short-lived-token delivery through the existing MCP host without changing subprocess behavior or tool authorization. Files: source/server/internal/mcp_host/config.go, manager.go, transport implementation/tests, and Google Workspace integration adapters. Tests: local fake HTTP MCP servers, config compatibility tests, token-isolation tests, and lifecycle integration tests.
+## Phase 8 — Broad offline application acceptance
 
-- [ ] Add non-secret transport configuration using repository compatibility conventions; keep existing command/args/env configurations working.
-- [ ] Supply credentials through a runtime resolver tied to request admission, never through persisted headers, ordinary environment configuration, command arguments, or logs.
-- [ ] Restrict credential delivery to the intended endpoint; reject unsafe redirects and enforce remote authenticated encryption.
-- [ ] Integrate connection startup, cancellation, restart, shutdown, and credential changes with the existing MCP manager.
-- [ ] Define and test authentication failure handling without automatically replaying side-effecting tool calls.
-- [ ] Connect the pinned upstream external-token mode only when its audited contract is satisfied; isolate any necessary upstream patch and document ownership and maintenance costs.
-- [ ] Test token expiry, identity/session mismatch, missing grants, revoked authorization, disconnect during requests, redaction, and absence of credential persistence.
-- [ ] Verify existing subprocess MCP integration, tool discovery, permissions, confirmations, and allowlists remain unchanged.
-- [ ] Run targeted transport and host integration tests offline; obtain independent review and checkpoint explicit files.
+- [ ] Extend actual client/lifecycle/registry/tool-loop integration with representative reads/writes across seven apps and actual strict upstream implementations.
+- [ ] Demonstrate permission denial makes no resource action and approval permits the intended action. Use synthetic sends/shares/deletes/overwrites only.
+- [ ] Verify refresh/revision fencing, reconnect/disconnect, child exit, cancellation and stale handles across the expanded catalog without mutation replay.
+- [ ] Check truthful readiness, redaction, subprocess compatibility and affected interface compatibility.
+- [ ] Run sequential strict/preparation/cold and opted-in integration checks, affected Go normal/race suites and vet; record exact commands/skips.
+- [ ] Independently review, reproduce/fix defects, checkpoint regressions, and reconcile evidence with residual scheduling/platform limitations.
 
-## Phase 4 — Connect Google user experience
+Primary files: server/google_acceptance_test.go, googleworkspace integration and MCP catalog tests, verification/google-workspace-private fixtures, CLI state tests as affected. Bounded tests do not establish universal persistence absence or exhaustive race safety.
 
-Objective: expose Connect Google, status, reconnect, and disconnect through existing client/server patterns without leaking credentials or claiming unsupported topology. Files: server account-management handlers and protocol definitions identified in Phase 1, generated bindings where required, source/clients/cli integration surfaces, and associated tests/docs. Tests: client/server integration and UI state tests using fake browser and authorization services.
+## Phase 9 — Strict runtime packaging
 
-- [ ] Add credential-free account lifecycle request/response contracts using the project's compatibility conventions.
-- [ ] Implement Connect Google, cancellation, account identity/status, reconnect, and disconnect surfaces.
-- [ ] Distinguish setup required, permission declined, insufficient grants, reauthentication required, secret storage unavailable, and upstream unavailable states.
-- [ ] Check callback topology before launching authorization; report unsupported remote/container sign-in clearly rather than opening a browser on the wrong host.
-- [ ] Preserve tool-action approval independently of Google consent.
-- [ ] Test client/server boundaries, cancellation and shutdown, partial failures, redaction, and truthful status after failed revocation or upstream connection failure.
-- [ ] Run targeted server/client integration tests and applicable UI tests; review and checkpoint explicit files.
+- [ ] Inspect repository runtime/release packaging conventions; identify a bounded artifact layout. Escalate genuinely new distribution/trust architecture decisions before implementation.
+- [ ] Build a pinned strict artifact containing reviewed adaptation, policy resources and entry point with provenance/dependency/license records.
+- [ ] Install into an isolated environment and verify execution/resource loading without source checkout or scratch paths.
+- [ ] Wire trusted packaged runtime resolution and explicit supported policy into composition while retaining default-disabled live behavior and setup-required states.
+- [ ] Exercise installed private-host startup, discovery, representative fake-resource reads/writes, cancellation, owner exit and cleanup.
+- [ ] Independently review packaging/maintenance and update setup, support inventory, limitations and provisional release-readiness docs.
+- [ ] Checkpoint reviewed deliverables; report exact branch/SHA/worktree state and remaining offline/native/live gates. Do not push or land.
 
-## Phase 5 — Offline acceptance and limitation disposition
+Primary files: integration packaging/build scripts, release bootstrap/manifest, provenance checks and verification docs/tests. Unchanged-upstream wheel evidence is separate. Native platform and durable restart gaps stay explicit.
 
-Objective: demonstrate the integrated lifecycle with controlled services and document precisely what remains unverified. Files: mock-service integration fixtures/tests in repository-standard locations, Google Workspace and MCP tests, user-facing setup documentation, and docs/google-workspace-integration-limitations.md. Tests: end-to-end client-to-agent-to-fake-Google-to-fake-MCP flow, targeted race tests, and appropriate static checks; no live Google traffic.
+## Phase 10 — Separately authorized live/release gates
 
-- [ ] Exercise connect, consent/callback, persisted credentials, tool discovery/call, refresh, restart, reconnect, and disconnect through actual integration boundaries with controlled fixtures.
-- [ ] Cover denied/partial grants, state and PKCE validation, callback cleanup, expired tokens, identity mismatch, storage failures, stale refresh, and remote revocation failure.
-- [ ] Demonstrate endpoint-bound token delivery and credential-free config, logs, errors, and status payloads.
-- [ ] Run pinned upstream contract tests where an approved local runtime is available; otherwise mark this acceptance gate blocked rather than substituting source review for execution.
-- [ ] Recheck standard subprocess MCP behavior and permission enforcement.
-- [ ] Run targeted tests, race tests, and static checks appropriate to changed packages; expand integration coverage when interfaces change.
-- [ ] Obtain independent security and correctness review; reproduce any failures before fixing them and add regression coverage.
-- [ ] Update every limitation with evidence, owner, workaround costs, disposition, and verification status.
-- [ ] Checkpoint solved units using explicit paths and report branch/full SHA, worktree state, commands/results, offline acceptance status, and remaining gates. Retain the feature worktree because landing is not authorized.
+- [ ] Approve exact supported feature and upfront scope inventory.
+- [ ] Supply genuine Cercano desktop registration and consent/test-user setup.
+- [ ] Assess complete data flow, provider/storage disclosures, Google verification, security assessment and Limited Use requirements.
+- [ ] Authorize designated live accounts/resources and representative read/write operations explicitly.
+- [ ] Verify native storage/browser/platform behavior, durable restart, expiry/revocation and disconnect.
+- [ ] Complete packaging/platform/release acceptance and obtain release approval.
 
-## Phase 6 — Authorized live acceptance and release gates
+These gates cannot be marked complete offline. Missing registration does not stop independent work in Phases 6–9. No system-wide installation, paid services, real account access, activation, push or landing is authorized by this plan.
 
-Objective: identify and, only with separate authorization and prerequisites, verify real Google behavior. Files: approved configuration inputs, supported-feature/scope documentation, acceptance records, and limitations ledger. Tests: designated Google test account, real keychain/browser acceptance on supported platforms, and representative Workspace calls. These tasks are not permission to access accounts or release.
+## Execution discipline
 
-- [ ] Obtain human approval of the complete supported-feature and upfront-scope inventory before enabling live sign-in.
-- [ ] Obtain genuine Cercano-owned desktop OAuth registration metadata and consent/test-user setup through approved configuration channels.
-- [ ] Assess Google verification, restricted-scope obligations, and any security assessment against actual deployment and data flow; document release blockers.
-- [ ] Obtain explicit authorization for the designated test account, installation/runtime prerequisites, and live test scope; remain blocked until granted.
-- [ ] Verify real browser consent, declined permissions, keychain persistence, representative supported tools, token expiry/revocation, restart, reconnect, and disconnect on supported platforms.
-- [ ] Record platform and upstream limitations and separate live-tested behavior from mock-tested behavior.
-- [ ] Produce a final readiness report; do not push, land, release, or claim production readiness without the required separate approvals.
+Use executing-plans protocol after approval. Preserve unrelated changes; checkpoint reviewed solved units. Distinguish historical evidence from new results. Shared prepared runtime tasks run sequentially. Keep the user informed at phase boundaries. Stop only for a required external permission/resource or consequential unresolved design choice, not to re-ask the settled broad read/write direction.
