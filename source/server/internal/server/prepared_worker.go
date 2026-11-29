@@ -1,7 +1,6 @@
 package server
 
 import (
-	toolssvc "cercano/source/server/internal/hostsvc/tools"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -13,9 +12,31 @@ import (
 	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/conversation"
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
+	toolssvc "cercano/source/server/internal/hostsvc/tools"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/worker"
 )
+
+// ConfigurePreparedInProcess selects embedded execution without legacy discovery.
+// Like the pinned worker path it retains the lifecycle's exact-owner dispatch
+// scope. Only an explicit saved in_process selection may enter this path.
+func (s *Server) ConfigurePreparedInProcess() error {
+	if s == nil || s.coexistence == nil || s.cfgSvc == nil || s.persistSvc == nil || s.permBroker == nil {
+		return fmt.Errorf("prepared in-process execution requires lifecycle and host services")
+	}
+	if s.cfgSvc.Get().ExecutionMode != "in_process" {
+		return fmt.Errorf("prepared in-process execution requires explicit execution_mode: in_process")
+	}
+	if s.workerRunner != nil || s.budgetReviewWorkerMode.Load() {
+		return fmt.Errorf("worker runner already configured")
+	}
+	tools, ok := s.toolSvc.(*toolssvc.Service)
+	if !ok {
+		return fmt.Errorf("prepared dispatch requires scoped tool service")
+	}
+	tools.SetDispatchScope(s.beginPreparedDispatch)
+	return s.ConfigureBudgetReviews()
+}
 
 // ConfigurePreparedWorker installs the pinned runner using only the prepared
 // host's services. Call during startup, before exposing admission. Unlike the

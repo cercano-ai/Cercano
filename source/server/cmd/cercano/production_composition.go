@@ -89,9 +89,15 @@ type productionExecutionPolicy struct {
 	legacy    bool
 	prepared  *worker.SpawnPolicy
 	installed *worker.SpawnPolicy
+	// Embedded execution still uses prepared admission, ownership and dispatch
+	// scopes; it must never select the legacy discovery-based assembly.
+	preparedInProcess bool
 }
 
 func (p productionExecutionPolicy) validate() error {
+	if p.preparedInProcess && p.prepared == nil {
+		return fmt.Errorf("prepared in-process execution requires prepared policy")
+	}
 	count := 0
 	if p.legacy {
 		count++
@@ -119,6 +125,9 @@ func (p productionExecutionPolicy) install(s *server.Server) error {
 		return err
 	}
 	if p.prepared != nil {
+		if p.preparedInProcess {
+			return s.ConfigurePreparedInProcess()
+		}
 		return s.ConfigurePreparedWorker(*p.prepared)
 	}
 	if p.installed != nil {

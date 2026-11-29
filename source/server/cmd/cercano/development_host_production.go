@@ -122,7 +122,7 @@ func newProductionDevelopmentHostWithDependencies(ctx context.Context, o develop
 	if err != nil {
 		return nil, nil, err
 	}
-	executionPolicy := productionExecutionPolicy{prepared: &policy}
+	executionPolicy := productionExecutionPolicy{prepared: &policy, preparedInProcess: cfg.ExecutionMode == "in_process"}
 
 	// Use the admitted configuration authority, never the ambient user's policy.
 	// The ordinary store coordinates fresh-read mutations and rereads at each
