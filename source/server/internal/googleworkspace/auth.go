@@ -238,6 +238,9 @@ func (m *Manager) grant(ctx context.Context, form url.Values, inherited []string
 	if m.config.ClientSecret != "" {
 		form.Set("client_secret", m.config.ClientSecret)
 	}
+	// expires_in must not be extended by token transport or identity validation.
+	// Request start is a conservative origin, before Google can issue the token.
+	started := m.now()
 	resp, err := m.post(ctx, tokenURL, form)
 	if err != nil {
 		return credential{}, err
@@ -291,7 +294,12 @@ func (m *Manager) grant(ctx context.Context, form url.Values, inherited []string
 	if err != nil {
 		return credential{}, err
 	}
-	return credential{Subject: subject, Email: email, ClientID: m.config.ClientID, Access: tr.Access, Refresh: tr.Refresh, ExpiresAt: m.now().Add(time.Duration(tr.Expires) * time.Second), Scopes: append([]string(nil), scopes...)}, nil
+	expiresAt := started.Add(time.Duration(tr.Expires) * time.Second)
+	// Apply the same safety window as Token/Status after validation has finished.
+	if !m.now().Before(expiresAt.Add(-30 * time.Second)) {
+		return credential{}, ErrOAuth
+	}
+	return credential{Subject: subject, Email: email, ClientID: m.config.ClientID, Access: tr.Access, Refresh: tr.Refresh, ExpiresAt: expiresAt, Scopes: append([]string(nil), scopes...)}, nil
 }
 
 // Disconnect always attempts local deletion even if remote revocation fails.
