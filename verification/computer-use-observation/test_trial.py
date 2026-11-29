@@ -93,6 +93,44 @@ while True: time.sleep(1)
         self.assertEqual(child.returncode, -signal.SIGKILL)
         self.assertFalse(group_exists(child.pid))
 
+    def test_signal_denied_during_exit_still_reaps_and_confirms_group(self):
+        # Deterministic version of Darwin's Go result/exit EPERM race. A denied
+        # signal is not success; the real child must exit and be reaped.
+        killpg = os.killpg
+        with process_scope() as owned:
+            child = spawn([sys.executable, '-c',
+                           'import time; print("ready",flush=True); time.sleep(.05)'], owned)
+            Budget(3).read_line(child)
+            def denied(pgid, sig):
+                if sig:
+                    raise PermissionError()
+                return killpg(pgid, sig)
+            with patch.object(trial.os, 'killpg', side_effect=denied):
+                trial.stop(child)
+        self.assertEqual(child.returncode, 0)
+        self.assertFalse(group_exists(child.pid))
+        self.assertTrue(child.stdin.closed and child.stdout.closed)
+
+    def test_persistent_signal_denial_fails_closed_and_attempts_kill(self):
+        killpg = os.killpg
+        signals = []
+        with process_scope() as owned:
+            child = spawn([sys.executable, '-c',
+                           'import time; print("ready",flush=True); time.sleep(30)'], owned)
+            Budget(3).read_line(child)
+            def denied(pgid, sig):
+                if sig:
+                    signals.append(sig)
+                    raise PermissionError()
+                return killpg(pgid, sig)
+            with patch.object(trial.os, 'killpg', side_effect=denied):
+                with self.assertRaises(Refused):
+                    trial.stop(child)
+            self.assertEqual(signals, [signal.SIGTERM, signal.SIGKILL])
+            self.assertIsNone(child.poll())
+            self.assertTrue(group_exists(child.pid))
+        self.assertFalse(group_exists(child.pid))
+
     def run_synthetic_main(self, mode):
         # Replace offline entirely: no compiler, AppKit, driver, socket or capture.
         script = r"""
