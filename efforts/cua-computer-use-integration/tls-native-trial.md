@@ -72,6 +72,12 @@ The current verifier emits that presence check on failure only after its coopera
 
 Native stderr was discarded by the hardened owner. No per-mode output or native failure stage appeared in this run, so the result does **not** establish recurrence of the earlier null dereference, successful callback rejection, or any accepted-connection progress. The managed lifetime fix is not proven to resolve the native failure. No automatic retry was performed. Further native execution or residual deletion requires separate authorization.
 
+### Separately approved residual cleanup — 2026-11-29
+
+The user approved metadata-only inspection and removal of this rerun's exact directory. Four immediate entries were identified as current-user regular, non-symlink, single-link files. The delegated cleanup removed one and conservatively stopped on a directory-check change. The parent then reopened the exact directory without following symlinks, verified UID/private mode and stable device/inode/type/mode identity against the held descriptor, and verified each remaining file's identity, link count, size and timestamps before descriptor-relative unlink. Three remaining regular files were removed; the empty directory was removed nonrecursively. Final `lstat` returned `ENOENT`.
+
+No file contents or credentials were read, and no TLS retry or native credential-store API was invoked. This confirms filesystem cleanup of the exact owned path, not secure erasure or absence of OS-internal state. The native failure remains unexplained.
+
 ## Remaining gates
 
 - Diagnose runtime receive-callback crash without automatic native retry.
