@@ -5,6 +5,10 @@ factory and optional Lifecycle-owned tool runtime exist and are tested offline f
 one Tasks list tool. No private runtime, approved policy, registration or scopes
 ship enabled by default. Connecting credentials does not enable tools.
 
+See the [provisional release-readiness report](google-workspace-release-readiness.md)
+for responsible roles, required evidence and blocked external/deployment gates.
+It is not full Phase 5, live acceptance, release approval or activation authority.
+
 ## Current bounded resource/application checkpoint (2026-11-28)
 
 The strict policy-bound `workspace_app.py` factory serves only the real patched

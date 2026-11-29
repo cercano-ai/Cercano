@@ -1,0 +1,176 @@
+# Google Workspace release readiness — PROVISIONAL
+
+2026-11-28 · Docs-only consolidation within the existing approved
+[spec](../efforts/google-workspace-integration/spec.md) and
+[plan](../efforts/google-workspace-integration/plan.md).
+
+**Blocked for live use and release. This is not the final Phase 6 report, full
+Phase 5 acceptance, a compliance/legal verdict, or an approval to activate.** No
+plan checkboxes or statuses are changed. No new tool, scope, runtime, registration,
+account access, installation or deployment is authorized. Keep default activation
+off; connecting credentials does not enable tools. Roles below designate work
+responsibility, not named assignees or evidence of approval.
+
+## 1. Evidence and what it establishes
+
+The [setup guide](google-workspace-setup.md),
+[limitations ledger](google-workspace-integration-limitations.md), and
+[offline verification record](google-workspace-offline-verification.md) distinguish
+current bounded evidence from historical checkpoints. Their current sections take
+precedence only for that bounded slice; this report does not rewrite older results.
+
+- The strict resource-only `workspace_app.py` factory and optional Go
+  Lifecycle-owned runtime/catalog have recorded offline normal/race integration
+  and independent reviews for **one** real patched `list_task_lists` tool: Tasks
+  v1, exactly `https://www.googleapis.com/auth/tasks.readonly`. No default policy
+  or runtime is supplied. Other inventory tools are future candidates, not support.
+- The resource re-review records 48 strict tests, with one permitted urllib3 local
+  IPv6 `::1:0` capability bind, not outbound traffic or a serving listener.
+- Bounded client Connect, synthetic OAuth callback/exchange, explicit runtime
+  startup, permission-denied/allowed agent tool-loop execution and refresh with
+  distinct tokens/revisions have recorded independent **PASS with bounded
+  caveats**. Restart evidence is in-process reconstruction over retained memory,
+  not durable native storage or an OS process restart.
+- The [unchanged-upstream harness](../verification/google-workspace-upstream/README.md)
+  records seven imports and 27 baseline passes, but desired-safe contracts remain
+  **11 failed / 3 passed** at pin `6df4ad5a9fd1209f1e946c12cdffa64226b5f694`.
+  These overlapping historical failures are not results for the strict patch or
+  proof of live route exploitation. The unmodified pin remains blocked.
+
+These are recorded results, not tests rerun for this report. Synthetic Google,
+memory secrets and opt-in fixtures do not establish actual deployments, real
+Google behavior, provider policy compliance, full upstream startup, or packaged
+installation. Source-import readiness is not release readiness.
+
+## 2. Known data flow versus deployment unknowns
+
+1. **Cercano-owned OAuth host:** the same-desktop browser/loopback flow uses state
+   and PKCE with explicitly configured registration and upfront approved scopes.
+   The host obtains identity via fixed authenticated Google UserInfo, manages
+   refresh, and stores grants through the existing native secrets API with
+   coordinated revision fencing. Native keychain acceptance remains untested.
+2. **Owned private child:** per-attempt short-lived access tokens and exact host
+   issuance metadata (identity, grants, conservative expiry and revision) cross
+   the owned private local HTTP channel over a host-prebound inherited Unix
+   listener. This is not a tokeninfo authority, hosted broker or signing service.
+   The child is resource-only: no refresh credentials, independent login or
+   credential persistence are permitted. Tokens must not enter ordinary configured
+   environment values, command arguments, MCP configuration, status, logs or errors.
+   The child generation is lifecycle-owned and invalidated/drained, not necessarily
+   a fresh process for every call. Neither process isolation nor short token life
+   establishes a sandbox or a data-retention guarantee.
+3. **Resource results to agent:** the single strict Tasks-list endpoint returns
+   tool content through Registry/MCP permission handling to the agent tool loop.
+   Google consent and tool-action permission remain separate. The loop has
+   model-facing tool-result history (`source/server/internal/agent/toolloop.go`,
+   `FlattenToolResults` and `toolResultBlocks`); tool content is not inherently
+   confined to the child or desktop merely because credentials are.
+4. **Potential configured inference and storage:** agent context can be sent to
+   the configured inference route. [Routing documentation](cloud-routing.md)
+   describes local/cloud destinations, redirects, backups and compaction; a route
+   name or tool name alone does not guarantee local processing. The scope
+   inventory's future candidates could expose messages, documents, cells,
+   comments, calendar/task data and identifiers. They are not currently approved
+   tools. Review derived summaries and conversation/history/log/cache/export
+   paths as well as raw content.
+
+This is repository design/source and bounded fixture evidence, **not an assertion
+that a particular Google user's content has reached a provider**, nor proof that
+all deployed storage/egress paths are enumerated. Required deployment evidence:
+versioned flow diagram; exact enabled tools/scopes; effective endpoint, model,
+profile, redirects/backups and compaction routes; storage/log/cache locations,
+access controls, retention/deletion and telemetry; redacted representative traces.
+Do not use real data to collect this evidence without separate authorization.
+
+## 3. Verification and scope classification: known versus unresolved
+
+The [UNAPPROVED inventory](google-workspace-scope-inventory.md), sections 2–8,
+records primary Google sources fetched on 2026-11-28. This report did not fetch
+or revalidate those pages. Read-only does not mean narrow, non-sensitive or exempt.
+
+| Candidate scope | Established by the inventory's primary-source record | Remaining obligation / status |
+|---|---|---|
+| `tasks.readonly` | Meaning: view tasks; tier not established | **Unknown/blocked:** verify classification and verification requirements; one strict sample is not an exemption |
+| `calendar.readonly` | Meaning: see/download accessible calendars; tier not established | **Unknown/blocked:** obtain authoritative classification; do not promote older sensitivity suggestions to fact |
+| `drive.readonly` | Restricted, broad all-accessible-file read | **Blocked:** determine applicable verification and security assessment for actual storage/transmission |
+| `documents.readonly` | Sensitive | **Blocked:** sensitive-scope verification determination; selected Docs tools also require restricted Drive read |
+| `spreadsheets.readonly` | Sensitive, spreadsheet-file rather than tab boundary | **Blocked:** verification determination; do not silently add Drive scope from upstream family defaults |
+| `gmail.readonly` | Restricted, messages/settings read | **Blocked:** restricted verification/assessment determination; label-only selection would still carry the pin's broad grant |
+| `openid`, `email` | Identity semantics established, tier unverified in this review | **Unknown/blocked:** explicit identity approval and spelling/normalization evidence; no implicit `profile` or mailbox access |
+
+The cited Drive/Gmail primary documents state that server storage **or
+transmission** of restricted-scope data requires a security assessment. Whether
+and how requirements, exceptions, deployment modes and Google review apply here
+remains unresolved; local OAuth ownership or a read-only tool is not evidence of
+an exemption. No assessment, verification approval, exemption or release
+eligibility is established. Tasks-only scope selection would still require its
+own reviewed determination, not inherit a hypothetical six-app verdict.
+
+**Responsible roles:** app-registration owner and privacy/security reviewer,
+with qualified policy/legal review where necessary. Required evidence: final
+approved scope matrix; dated authoritative classifications; actual-deployment
+verification/assessment applicability record; Google submission and disposition
+where applicable; assessment evidence or documented basis for any claimed
+exception. All remain **pending/blocked**, not implied by this report.
+
+## 4. Inference/provider and Limited Use questions — unresolved
+
+Privacy/security and inference-integration owners must produce a destination-
+specific review before any Google content is enabled for model processing:
+
+- Which provider/legal entity, model endpoint, account/product tier, region and
+  effective backup/redirect/compaction routes receive raw or derived user data?
+- What requests, tool results, outputs, identifiers, diagnostic logs, abuse logs,
+  conversation state and caches are retained, where, for how long, and by whom?
+  What deletion, access, incident and retention controls actually apply?
+- Which subprocessors or onward recipients process data, under which terms and
+  contracts? Are model hosting and inference provider distinct entities?
+- Is training, fine-tuning, evaluation or general model improvement excluded by
+  applicable terms **and** effective account settings? Is any opt-out or
+  zero-retention claim evidenced for this exact product, rather than assumed?
+- What Google API Services User Data Policy / Limited Use restrictions apply to
+  access, use, transfer, derived data and model processing? What user-facing
+  disclosures, consent and controls are required? OAuth consent does not itself
+  approve onward model transmission or training; separate tool approval also does
+  not settle those obligations.
+
+**Status: unknown and blocking for the proposed data paths.** Required evidence:
+dated provider terms and data-processing/subprocessor records, account-specific
+retention/training settings, route/configuration snapshots, reviewed user
+notices and consent UX, documented Limited Use analysis against actual flows,
+and an accountable release decision. No provider terms, no-training guarantee,
+user disclosure, or compliance determination is fabricated here. A local-only
+proposal also needs evidence covering redirects, backups, ancillary processing,
+logs/caches and local model/runtime behavior rather than a label alone.
+
+## 5. Gate and evidence register
+
+| Gate | Responsible role(s) | Concrete required evidence | Present status |
+|---|---|---|---|
+| Supported features and upfront scopes | Product/feature owner + human scope approver + security reviewer | Signed/recorded selection of individual features/tools, principal/data boundaries, exact scope union including identity; per-tool strict metadata/destination review | **Blocked:** six-app draft is complete as a draft only, not approved or a full catalog; only one bounded strict tool tested |
+| Genuine registration and consent | Cercano application-registration owner | Owned Desktop OAuth project/client metadata, branding, consent-screen configuration, designated test users, applicable publishing/organization restrictions and testing-mode lifetime review | **Blocked:** no genuine registration evidence supplied; installed-app client secret is public metadata, not a confidential user credential |
+| Google verification/assessment | App owner + privacy/security reviewer | Evidence listed in section 3, tied to actual deployment and final scopes | **Blocked/undetermined:** no verification or exemption assumed |
+| Provider/data disclosures | Privacy/security + inference owner + product disclosure owner | Section 4 evidence, reviewed notices, retention/deletion controls and effective route trace | **Blocked/unknown:** no provider retention, training, subprocessor or Limited Use conclusion |
+| Package/install/build cache | Release/package maintainer | Reproducible frozen build/install from intended release artifacts, complete cached build requirements, platform-specific artifact hashes/provenance, install/startup/upgrade/uninstall evidence | **Blocked:** `--no-install-project` source tests pass historically; offline packaged install failed on uncached setuptools/wheel requirements. No wheel/install acceptance; hashes/byte checks are not a full provenance audit |
+| Native platform and authority path | Platform/security maintainer | Real supported-platform runtime tests, audited authority/ACL handling and supported filesystem behavior without weakening checks | **Blocked:** Darwin mocks/temp paths only; home ancestor ACL rejection retained. Linux cross-compilation is not runtime acceptance; Windows/unsupported coordination fails closed |
+| Native keychain/browser and durable restart | Credential/platform maintainer + acceptance owner | Authorized native-store persistence across real agent/process restart; real browser consent; expiry/rotation, reconnect/disconnect, stale publication and recovery evidence | **Blocked:** retained-memory in-process reconstruction is not durable process restart; no real keychain/browser/account acceptance |
+| Runtime concurrency and lifecycle breadth | Host/MCP integration maintainer | Deterministic post-list publication and issuer-response/reconnect/disconnect interleavings; drain/deadline behavior, owner exit and sustained SSE/load evidence appropriate to supported product | **Partial offline only:** asynchronous refresh cleanup; not every Close locally timeout-bounded; numeric exit/long no-respawn unproven; intermittent startup failure root cause unknown |
+| Upstream maintenance and supported startup | Integration/upstream maintainer | Maintained strict patch/pins/notices, reproducible preparation, rebases and per-added-tool startup/persistence/fallback review | **Blocked for broader support:** ordinary full upstream startup excluded; unmodified upstream unsafe-contract probes still fail; shared preparation/testing sequential-only |
+| Separately authorized live acceptance | Acceptance/release owner + designated account owner | Explicit account/platform/install/live-test authorization followed by recorded real consent, declined grants, supported calls, expiry/revocation, restart and disconnect results | **Blocked:** no authorization or live evidence inferred; no paid/account activity permitted by this report |
+| Final release/default activation | Release authority + required human reviewers | Closed applicable gates, final reviewed readiness record and explicit release/activation authorization | **Blocked:** this provisional report changes no defaults, approvals, spec, plan or phase status |
+
+## 6. Retained boundaries
+
+Trust remains current UID/root, not same-UID malware protection or an OS/native
+sandbox. Python guards observe bounded known paths, not arbitrary native code;
+namespace validate/connect/unlink is not atomic. Already-admitted remote effects
+cannot be recalled, and local logout is not confirmed immediate Google revocation.
+Refresh rotation followed by persistence failure can require reauthentication.
+Same-desktop browser/agent topology only: loopback does not attest co-location or
+exclude forwarding/containers. No remote relay, service accounts, impersonation,
+domain-wide delegation or administrator approval is introduced.
+
+For full caveats and exact historical commands/results, retain the linked setup,
+limitations and offline records, including `scratch/google-client-acceptance-rereview.md`
+and `scratch/google-resource-server-rereview.md`. No tests, network requests,
+installs, code changes, commits, pushes or landing were performed for this report.

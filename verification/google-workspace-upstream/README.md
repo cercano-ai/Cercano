@@ -106,8 +106,11 @@ expiry, reject missing metadata and session-only scope fallback, exclude inherit
 JWT/proxy/refresh/raw fallbacks, and create request-scoped non-refreshable
 credentials. Full lifecycle/persistence/login/replay contracts remain separate.
 
-**Actual architecture choice in this work: fail closed / do not integrate.** No new
-trusted host attestation, channel or topology is selected or implemented. The
+**Historical unchanged-upstream checkpoint: fail closed / do not integrate the
+unmodified pin.** At this checkpoint no trusted host attestation, channel or
+topology had been selected or implemented; this is not the current architecture
+status. The subsequently selected owned-local host-metadata channel and bounded
+strict adaptation are recorded in the [current implementation checkpoint](../../docs/google-workspace-integration-limitations.md#current-bounded-resourceapplication-checkpoint-2026-11-28). The
 observed userinfo path cannot supply authoritative grant/expiry evidence. A
 separately approved design must choose authoritative Google validation over an
 explicitly allowed channel or a trusted host attestation bound to token identity,
