@@ -1,11 +1,44 @@
 #!/usr/bin/env python3
-"""Synthetic process/events only: never spawn, signal, or open real sockets."""
+"""Mock ownership checks plus synthetic Python children; no TLS or sockets."""
+import os
+import sys
 import signal
 import subprocess
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import verify_tls_app_interop as fixture
+
+
+class DiagnosticTests(unittest.TestCase):
+    @unittest.skipUnless(hasattr(fixture.select, 'kqueue'), 'Darwin ownership observer')
+    def test_synthetic_child_stderr_never_reaches_parent_logs(self):
+        # Capture only synthetic bytes; never use runtime/crash output as test data.
+        # Exceeds pipe capacity, covers invalid UTF-8/control chars and no newline.
+        child = ("import os,sys; "
+                 "os.write(2, b'synthetic-private-marker\\x1b[31m\\xff' * 16384); "
+                 "os.write(int(os.environ['TLS_FIXTURE_WITNESS_FD']), b'G'); "
+                 "os.write(1, b'synthetic child complete'); "
+                 "sys.exit(int(sys.argv[1]))")
+        for status in (0, 1):
+            with self.subTest(status=status):
+                controller = (
+                    "import sys; import verify_tls_app_interop as f; "
+                    "f.owned_run([sys.executable, '-c', sys.argv[1], sys.argv[2]], f.ENV)"
+                )
+                result = subprocess.run([sys.executable, '-B', '-c', controller, child, str(status)],
+                                        cwd=os.path.dirname(fixture.__file__),
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+                # Sandbox group-signal policy may conservatively fail cleanup even
+                # for status 0; ownership semantics are independently mocked below.
+                self.assertIn(result.returncode, (0, 1))
+                # Boolean assertions avoid echoing even synthetic payloads on failure.
+                self.assertTrue(b'synthetic-private-marker' not in result.stderr,
+                                'child diagnostic leaked')
+                self.assertTrue(len(result.stderr) < 2048, 'unbounded child diagnostic')
+                # Prove the real child ran through its stderr write, not merely
+                # that launch/import failed before diagnostic generation.
+                self.assertEqual(result.stdout, b'synthetic child complete')
 
 
 class OwnershipTests(unittest.TestCase):
@@ -35,6 +68,7 @@ class OwnershipTests(unittest.TestCase):
         def spawn(*_, **kwargs):
             events.append('spawn')
             self.assertTrue(kwargs['start_new_session'])
+            self.assertEqual(kwargs['stderr'], subprocess.DEVNULL)
             self.assertEqual(kwargs['pass_fds'], (8,))
             self.assertEqual(kwargs['env']['TLS_FIXTURE_WITNESS_FD'], '8')
             if failure == 'spawn':
