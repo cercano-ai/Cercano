@@ -80,7 +80,11 @@ def stop(proc):
         for sig in (signal.SIGTERM, signal.SIGKILL):
             try:
                 os.killpg(proc.pid, sig)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
+                # Darwin can deny a signal while a Go child is exiting, before
+                # waitpid can reap it. Neither ESRCH nor EPERM proves cleanup:
+                # still require reaping AND group disappearance below. A live
+                # denied group gets the same bounded wait/escalation and fails.
                 pass
             deadline = time.monotonic() + 0.3
             while True:

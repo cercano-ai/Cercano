@@ -1,6 +1,8 @@
 # Bounded disposable-window observation trial — review artifact only
 
-**Not run live. Not production integration or security acceptance.** Default execution
+**Live synthetic verification passed on 2026-11-28 after cleanup-race repair;
+not production integration or security acceptance.** See `trial-status.md` for
+failed attempts, synthetic root-cause evidence and remaining limits. Default execution
 compiles the Swift and Go helpers and runs synthetic offline tests only. It does
 not launch AppKit, MCP, a daemon, or a capture. No commits are made by this harness.
 
@@ -16,7 +18,8 @@ python3 verification/computer-use-observation/trial.py --run-approved --socket /
 
 There is deliberately no default socket, discovery, installation, permissions
 repair, signing step, or daemon launcher. Do not run the second command during
-review. If the operator cannot supply an already-running, appropriate private
+review without explicit authorization. The bounded diagnostic retries recorded in
+`trial-status.md` were separately authorized. If the operator cannot supply an already-running, appropriate private
 endpoint, **stop**. Do not start a service to make this trial work.
 
 ## Inspected local contract
@@ -75,6 +78,10 @@ retry, tools/list, document lookup or window enumeration is sent.
   those recorded owned process groups, including when the leader has exited;
   never to the daemon, a reported PID, or an unrelated process group. Each
   child gets at most two 0.3-second waits for reaping and group disappearance.
+  Signal `EPERM` does not abort those waits: a Darwin Go child can deny the
+  signal during exit, before it is reapable. Neither signal denial nor `ESRCH`
+  counts as success; the leader must be reaped and its group absent. Persistent
+  denial with a live group still fails after bounded TERM/KILL attempts.
   Cleanup attempts every owned group even after an error. Any cleanup failure
   prevents PASS and emits only the fixed failure metadata described below.
   SIGTERM takes the same exception/unwind cleanup path as the deadline; further
@@ -120,7 +127,8 @@ marker, missing modalities, corrupt PNG, wrapper and oversize tests; accepts
 partial observations with false completeness and both modalities; and builds
 the decoder. Synthetic Python subprocess tests cover owned descendants, an
 unrelated surviving process, TERM-to-KILL escalation, an exited child, fixed
-cleanup-failure reporting that prevents PASS, and SIGTERM/deadline cleanup.
+cleanup-failure reporting that prevents PASS, SIGTERM/deadline cleanup, transient
+signal denial during natural exit, and persistent denial that must fail closed.
 These tests never execute AppKit, a driver, MCP, or a live capture. Go uses
 `GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOWORK=off -mod=readonly`: no fetch or
 toolchain download. Build diagnostics are suppressed; failures return only the fixed enum/boolean
@@ -158,5 +166,7 @@ Before this diagnostic change, an offline injected `Refused` reproduced the
 old gap: exit 1 with only `trial_passed:false`. Fake/mocked tests now cover every
 work stage, pre-write capture attempts, cleanup-only failure versus preservation
 of the original failure, interrupted cleanup, privacy sentinels and unchanged
-success output. These tests make no live call. The parent's prior live evidence
-in `trial-status.md` is unchanged; its root cause remains unknown.
+success output. These tests make no live call. The historical attempts remain
+recorded in `trial-status.md`; subsequent authorized probing isolated the cleanup
+failure to a decoder signal/exit race and live verification passed after repair.
+The earlier boolean-only failure cannot be retrospectively assigned a cause.
