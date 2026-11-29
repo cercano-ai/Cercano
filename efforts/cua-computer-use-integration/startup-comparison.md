@@ -1,6 +1,6 @@
 # Broker startup comparison
 
-Source-only review, 2026-11-28. This records the revised recommendation, not approval of native launch, registration, installation, authentication policy, or live trials. The earlier recommendation to prefer a LaunchAgent merely for independent lifetime was withdrawn. The user preferred evaluating first-client startup as the baseline.
+Source-only review, updated 2026-11-28: the user explicitly approved detached first-client broker startup and a bounded reusable coordinator slice with an injected platform boundary. This approves the startup choice, not a native launch implementation, registration, installation, authentication policy, or live trials. The earlier recommendation to prefer a LaunchAgent merely for independent lifetime was withdrawn. The coordinator and fake-platform evidence are documented in `source/computeruse/internal/startup/README.md`; native acceptance remains outstanding.
 
 ## Separate the questions
 
@@ -44,4 +44,4 @@ Exact native endpoint/lock mechanisms, idle timings, crash/recovery storage and 
 
 ## Evidence limits
 
-The delegated review inspected source only and ran no native APIs or tests. Existing component tests and interoperability gates do not establish detached broker deployment, LaunchAgent behavior, TCC attribution, native authentication or platform acceptance. No launch implementation or registration change accompanies this document.
+The original delegated comparison inspected source only and ran no native APIs or tests. The approved follow-on adds a reusable coordinator and injected fake-platform tests, not a native launch implementation or registration change. Existing component tests and interoperability gates do not establish detached broker deployment, LaunchAgent behavior, TCC attribution, native authentication or platform acceptance.
