@@ -15,7 +15,8 @@ python3 -B source/computeruse/scripts/verify.py
 The first command uses `common.py` absolute tool pins/cache, disables Go downloads,
 performs locked NuGet restore (this project has no package dependencies), builds
 both fixtures, and runs Go identity/fake-reader tests, .NET fake callback/coverage
-tests, and Python mocked process-ownership tests. It does not execute TLS,
+tests (including bounded diagnostic draining), and Python mocked process-ownership
+and synthetic Python-child stderr tests. It does not execute TLS,
 listeners, certificate stores, desktop code, or the runtime switch. Diagnostics,
 minidumps and core dumps are disabled where supported. The second command is the
 existing offline layout/generation/build/unit/race verifier, not native interop.
@@ -81,8 +82,59 @@ Go removes its own socket on normal exit. .NET never recursively deletes the
 directory or any Keychain. Fixture-controlled diagnostics contain static stage,
 numeric mode and booleans/counts only. The first native trial demonstrated that
 an unhandled runtime exception can bypass this control and reach inherited
-stderr; bounding/sanitizing that channel remains necessary before another run.
-No credential values appeared in that trial output.
+stderr. The native owner's `Popen` now directs stderr to `DEVNULL`, following
+`verification/computer-use-observation/trial.py`'s child-boundary pattern. This
+retains zero diagnostic bytes and cannot block on a full stderr pipe; it suppresses
+both fixture stage lines and unhandled runtime output rather than trying to redact
+unknown diagnostic formats. Only parent-controlled status/recovery messages reach
+logs. No raw diagnostic file is created. The .NET reader of the nested Go child's
+stderr now drains fixed 1,024-character chunks and retains only a presence bit;
+nonempty stderr still prevents PASS. No credential values appeared in the recorded
+trial output.
+
+## Offline crash investigation and limits
+
+The recorded trial establishes a `NullReferenceException` in
+`SafeDeleteNwContext.<FillAppDataBufferAsync>g__CompletionCallback|42_0`, not the
+identity of the null object or the ownership sequence that caused it. This review
+used that existing evidence and fixture source; it did not fetch runtime source,
+rerun TLS, inspect retained artifacts or access Keychains. Earlier runtime-source
+findings in `dotnet-macos-tls-findings.md` establish the opt-in backend and managed
+validation ordering, not the receive-callback crash cause.
+
+Fixture lifetime review:
+
+- Client keys/certificates outlive all five modes and the Go-child cleanup block.
+  The validation callback's cloned leaf/public key are scoped to synchronous pin
+  calculation. There is no demonstrated early private-key disposal on the normal
+  path.
+- Each mode creates a new handler/client/gate. On normal completion the HTTP task
+  has completed (expected HTTP failure), then the server result is read, before
+  request/client/handler/gate disposal in reverse declaration order. Awaiting the
+  HTTP task does **not** prove all native receive callbacks have quiesced.
+- The Go peer deliberately closes TLS after reading exactly the HTTP/2 preface;
+  it does not implement HTTP/2 responses. Peer close, HTTP/2 read failure and
+  handler disposal can overlap native receive completion. That is a plausible
+  stressor for a backend lifetime race, not proof that the fixture or runtime is
+  responsible. The crash at the first accept does not establish whether it
+  originated in that connection or a late callback from a preceding mode.
+- On controller/assertion/timeout failure, `WaitAsync` can stop waiting without
+  completing `pending`; unwinding disposes client/handler and eventually the gate.
+  `Gate.Dispose` does not join callback users. A callback still waiting on its
+  event is a plausible *failure-path* fixture lifetime hazard. The recorded crash
+  does not show that path or connect it to the runtime null dereference. No gate,
+  TLS backend, validation, connection-close or disposal semantics were changed
+  speculatively.
+
+Regression-first verification reproduced synthetic child diagnostic leakage on
+both zero/nonzero exits, then passed with OS-boundary suppression. A fake .NET
+reader rejected the prior unbounded `ReadToEndAsync`, then passed with chunked
+reading (empty and 1 MiB synthetic inputs). The default offline verifier passed
+Go tests/build, locked .NET restore/build (zero warnings/errors), fake callback/
+diagnostic tests and nine Python tests. These results establish diagnostic
+hardening only, not a crash fix or native acceptance. Callback quiescence,
+peer-close timing and the runtime receive-context lifetime remain unproven;
+a further native run still requires renewed authorization.
 
 The owner registers Darwin kqueue exit observation while the session leader is
 still unreaped, signals its owned group before the sole wait, and never signals

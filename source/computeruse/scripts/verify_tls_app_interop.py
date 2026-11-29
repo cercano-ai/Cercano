@@ -37,7 +37,12 @@ def owned_run(command, env, observe_timeout=60):
         child_env = env.copy()
         child_env['TLS_FIXTURE_WITNESS_FD'] = str(writer)
         process = subprocess.Popen([str(x) for x in command], env=child_env,
-                                   start_new_session=True, pass_fds=(writer,))
+                                   start_new_session=True, pass_fds=(writer,),
+                                   # Runtime fatal diagnostics bypass managed catch.
+                                   # Discard at the OS boundary: zero retained bytes,
+                                   # no pipe backpressure, threads or raw log files.
+                                   # Only the owner's fixed failure text is relayed.
+                                   stderr=subprocess.DEVNULL)
         os.close(writer)
         writer = None
         os.set_blocking(reader, False)

@@ -57,8 +57,38 @@ internal static class Program
                             string observation = "bounded-read-timeout", string terminal = "eof") =>
         JsonSerializer.SerializeToElement(new { HandshakeComplete = handshake, ReadAttempted = read,
                                                Bytes = bytes, Observation = observation, Terminal = terminal });
+    // Only presence is protocol-relevant. Raw child diagnostics must never be relayed.
+    internal static async Task<bool> DrainDiagnostics(TextReader reader, CancellationToken token)
+    {
+        var buffer = new char[1024];
+        bool present = false;
+        while (await reader.ReadAsync(buffer.AsMemory(), token) != 0) present = true;
+        return present; // bounded scratch only; never accumulate diagnostic text
+    }
+
+    sealed class SyntheticDiagnostics(int remaining) : TextReader
+    {
+        public int Reads { get; private set; }
+        public override Task<string> ReadToEndAsync(CancellationToken token) =>
+            throw new InvalidOperationException("unbounded diagnostic read");
+        public override ValueTask<int> ReadAsync(Memory<char> buffer, CancellationToken token = default)
+        {
+            Require(buffer.Length <= 1024);
+            token.ThrowIfCancellationRequested();
+            Reads++;
+            int count = Math.Min(remaining, buffer.Length);
+            buffer.Span[..count].Fill('x'); // synthetic only; no captured runtime data
+            remaining -= count;
+            return ValueTask.FromResult(count);
+        }
+    }
     static async Task SelfTest()
     {
+        using var emptyDiagnostics = new SyntheticDiagnostics(0);
+        Require(!await DrainDiagnostics(emptyDiagnostics, CancellationToken.None));
+        using var largeDiagnostics = new SyntheticDiagnostics(1024 * 1024);
+        Require(await DrainDiagnostics(largeDiagnostics, CancellationToken.None));
+        Require(largeDiagnostics.Reads > 1024); // drain through EOF, do not stop/close on first bytes
         Require(Held(Fake()) && Suppressed(Fake(terminal: "eof"), true));
         Require(Suppressed(Fake(terminal: "alert"), true));
         Require(!Held(Fake(bytes: 1)) && !Suppressed(Fake(bytes: 1), true));
@@ -112,7 +142,7 @@ internal static class Program
             stage = "server-start";
             startAttempted = true;
             started = child.Start(); Require(started);
-            var errors = child.StandardError.ReadToEndAsync(token);
+            var errors = DrainDiagnostics(child.StandardError, token);
             async Task<JsonElement> Read()
             {
                 // Child protocol has a fixed tiny public-data schema; never relay diagnostics.
@@ -197,7 +227,7 @@ internal static class Program
             stage = "server-exit";
             child.StandardInput.Close();
             await child.WaitForExitAsync(token); statusKnown = true;
-            Require(child.ExitCode == 0 && (await errors).Length == 0);
+            Require(child.ExitCode == 0 && !await errors);
         }
         finally
         {

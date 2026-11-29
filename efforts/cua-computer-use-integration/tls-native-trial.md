@@ -47,10 +47,20 @@ Owned retained directory (recovery metadata only):
 
 No residual files were opened, enumerated as credentials, or deleted. Treat this directory as potentially containing disposable private-key material. Any cleanup must be scoped to this exact owned path after review; do not scan or bulk-delete user Keychains. No claim that normal disposal would have succeeded is warranted after this crash.
 
+## Explicitly authorized residual cleanup — 2026-11-29
+
+After separate user authorization, reviewed this record and the current verifier's process-cleanup barrier. Metadata-only inspection of the exact retained path above found an owned (UID 501), mode-0700 real directory containing four owned, single-link regular files, with no symlinks or subdirectories:
+
+- `.fl69E3CDA4` — 0 bytes, mode 0444.
+- `.fl7886B86A` — 0 bytes, mode 0444.
+- `4f9bf39c448d48638030b9016deaf7a0.keychain` — 24,256 bytes, mode 0644.
+- `7ccf4641846346fe9a788549636ca20f.keychain` — 24,272 bytes, mode 0644.
+
+The exact-path provenance, recorded confirmed process cleanup, and owned private-directory metadata supported removal of these disposable trial artifacts. Revalidated directory and file identities/metadata, opened the directory with `O_NOFOLLOW`, and unlinked only these four named files relative to its descriptor without opening their contents. Removed the empty directory nonrecursively with `rmdir`; subsequent `lstat` returned ENOENT, confirming the exact path absent. No credential contents, existing Keychain APIs, outside-directory enumeration, live retries, native TLS, stores, desktop operations, or unrelated cleanup were performed. This confirms filesystem removal only, not secure erasure or absence of OS-internal state.
+
 ## Remaining gates
 
 - Diagnose runtime receive-callback crash without automatic native retry.
-- Review and explicitly authorize exact-path residual cleanup as needed; retain existing evidence until then.
 - Bound/sanitize unhandled child diagnostics before another live run.
 - Accepted TLS/application-data path, reconnect freshness, unknown-client rejection and clean runtime Keychain disposal remain unverified by this invocation.
 - No production broker, signed-package identity, desktop authority, Windows or conversation-routing acceptance is established.
