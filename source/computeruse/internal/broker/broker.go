@@ -14,6 +14,7 @@ import (
 )
 
 var (
+	ErrDraining    = errors.New("broker: draining")
 	ErrDenied      = errors.New("broker: denied or detached")
 	ErrCapacity    = errors.New("broker: capacity exhausted")
 	ErrInvalid     = errors.New("broker: invalid argument")
@@ -92,14 +93,20 @@ func (Ticket) Format(s fmt.State, _ rune) { _, _ = io.WriteString(s, "broker.Tic
 type Core struct{ *state }
 
 type state struct {
-	runtime     payloads.Runtime
-	mu          sync.Mutex
-	limits      Limits
-	backend     Backend
-	payloads    *payloads.Store
-	attachments map[*Attachment]bool
-	operations  int
-	next        uint64
+	runtime           payloads.Runtime
+	mu                sync.Mutex
+	limits            Limits
+	backend           Backend
+	payloads          *payloads.Store
+	attachments       map[*Attachment]bool
+	operations        int
+	next              uint64
+	activeAttachments int
+	executions        int
+	blockers          LifecycleBlockers
+	idleSince         time.Time
+	idleEligible      bool
+	draining          bool
 }
 
 func (Core) Format(s fmt.State, _ rune) { _, _ = io.WriteString(s, "broker.Core{redacted}") }
@@ -131,6 +138,9 @@ func NewWithRuntime(l Limits, backend Backend, store *payloads.Store, runtime pa
 func (c *Core) Attach(client [32]byte, authority Authority) (*Attachment, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.draining {
+		return nil, ErrDraining
+	}
 	if client == ([32]byte{}) || authority == nil {
 		return nil, ErrInvalid
 	}
@@ -144,6 +154,8 @@ func (c *Core) Attach(client [32]byte, authority Authority) (*Attachment, error)
 	}
 	a := &Attachment{core: c, client: client, id: id, authority: authority, active: true, records: make(map[[32]byte]*record)}
 	c.attachments[a] = true
+	c.activeAttachments++
+	c.updateIdle()
 	return a, nil
 }
 func (c *Core) active(a *Attachment) bool { return a != nil && c.attachments[a] && a.active }
@@ -161,6 +173,9 @@ func key(a *Attachment, id [32]byte) payloads.Key {
 func (c *Core) Admit(a *Attachment, id [32]byte, req Request) (*Ticket, Status, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.draining {
+		return nil, 0, ErrDraining
+	}
 	if !c.active(a) {
 		return nil, 0, ErrDenied
 	}
@@ -220,6 +235,10 @@ func (c *Core) status(r *record) Status {
 // point. It is serialized with Change/Detach, NOT atomic with native execution.
 func (c *Core) Dispatch(ctx context.Context, t *Ticket) (Status, error) {
 	c.mu.Lock()
+	if c.draining {
+		c.mu.Unlock()
+		return 0, ErrDraining
+	}
 	if t == nil || !c.active(t.attachment) {
 		c.mu.Unlock()
 		return 0, ErrDenied
@@ -242,6 +261,8 @@ func (c *Core) Dispatch(ctx context.Context, t *Ticket) (Status, error) {
 		return s, ErrDenied
 	}
 	work, cancel := context.WithCancel(ctx)
+	c.executions++
+	c.updateIdle()
 	r.status = Dispatched
 	r.cancel = cancel
 	// Cancellation fences publication without asserting the backend has stopped.
@@ -257,7 +278,11 @@ func (c *Core) Dispatch(ctx context.Context, t *Ticket) (Status, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	stop()
-	defer clear(data)
+	defer func() {
+		clear(data)
+		c.executions--
+		c.updateIdle()
+	}()
 	if r.status != Dispatched {
 		return c.status(r), nil
 	}
@@ -318,7 +343,11 @@ func (c *Core) Detach(a *Attachment) error {
 	if a == nil || !c.attachments[a] {
 		return ErrDenied
 	}
-	a.active = false
+	if a.active {
+		a.active = false
+		c.activeAttachments--
+	}
+	defer c.updateIdle()
 	c.invalidate(a)
 	return nil
 }

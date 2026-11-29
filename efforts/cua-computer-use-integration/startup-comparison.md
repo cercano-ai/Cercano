@@ -6,6 +6,12 @@ Source review with bounded synthetic Darwin follow-on, updated 2026-11-28: the u
 
 Startup demand can come from the first client in either design. Direct spawn versus launchd activation determines launch ownership, not desktop authorization. In either case the broker owns attachment tracking, idle drain, operation records and private-helper supervision. Neither process detachment nor a registered job proves the intended GUI session, enrolled identity, consent, safe recovery, or helper cleanup after broker death.
 
+## Headless callers and target desktops
+
+A visible TUI or GUI client is not a prerequisite for agent orchestration or continued broker lifetime. Headless/remote-controlled agent hosts and SSH-launched callers are not excluded merely by their launch mode. Caller execution context and the target interactive desktop are separate: requests must reach the selected executor through the existing execution-location transport and attach to the intended desktop broker with authenticated identity and explicit desktop authority. Direct local consumers remain subject to the same local authorization boundary.
+
+The proposed GUI-local-only caller restriction was withdrawn after user clarification. This does not make an SSH process a GUI-session member, authorize selecting the active console implicitly, or approve a new remote listener. Absent/ambiguous desktop selection, missing grants, and unavailable OS permissions still fail closed. A caller UI need not remain open; required active-control status and stop facilities are separate responsibilities. Native desktop selection and attachment remain unimplemented/unverified.
+
 ## Evidence and trade-offs
 
 The approved spec permits first-requester launch and requires lifetime independence from that requester (`spec.md:46–56`). Existing `source/server/internal/modelhost/ensure.go:232–374` and `detach_unix.go:7–10` demonstrate direct non-context-bound launch, independent working directory/output, process release and Unix session detachment. This is an implementation precedent, not computer-use acceptance.

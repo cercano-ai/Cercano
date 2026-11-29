@@ -53,6 +53,41 @@ Pre-dispatch cancellation becomes NotDispatched. Neither permits re-execution of
 the ID. A synchronous Dispatch may still wait on a backend that ignores its
 context; Cancel and Detach do not wait for it. No backend-stopped claim is made.
 
+## Bounded idle-drain admission
+
+Trusted composition may call `SetLifecycleBlockers(LifecycleBlockers)` and
+`TryBeginIdleDrain(idleFor)`. The latter requires an explicitly positive duration;
+there is no production timeout choice, timer or automatic shutdown. Default
+helper state is unknown (`HelpersQuiescent: false`) and blocks eligibility.
+`Leases` and `OtherActivity` must be nonnegative; zero counts alone do not confirm
+helper quiescence. Unknown helpers remain blocking even after Observe returns.
+
+Composition must serialize its snapshot producers, register external activity
+**before starting it**, and unregister only after completion. All snapshots and
+admission transitions use the core lock. After the irreversible drain latch,
+Attach, Admit, Dispatch and all blocker updates return `ErrDraining`; failed
+registration must prevent external work. Lying/stale composition assertions
+provide **no shutdown guarantee**. These are trusted in-process APIs, not wire
+assertions or target authorization. Headless callers are permitted independently
+of target authorization; no UI owns broker lifetime or is required to stay open.
+
+Continuous idle eligibility requires zero active attachments, zero actual
+Observe executions, and confirmed helper quiescence with no external blockers.
+Detach counts each attachment only once; detaching one client does not detach
+another. Dispatch counts execution before releasing the lock and releases that
+count only after the actual call returns and publication/discard and clearing
+of the owned result finish. Cancellation, Unknown and Expired cannot pretend a
+blocked backend ended. Eligibility transitions use the injected Runtime; reads,
+ACK, terminal details and permanent replay/attachment tombstones do not refresh
+idle time or constitute execution. At the exact elapsed boundary, drain latches
+under the same lock as new activity. Repeated drain calls return true.
+
+Drain itself deletes no data, closes no store and implements no native teardown,
+kill, retry, helper supervisor, listener wiring or broader lifecycle policy.
+Tests use fake clocks/backends for exact boundary/reset, all external blockers,
+late results after cancellation/detach/expiry, repeated dispatch/detach, multiple
+clients, retained fences and attach-versus-drain races.
+
 ## Retention and isolation
 
 Operation IDs are fixed-size opaque values scoped to the trusted attachment.

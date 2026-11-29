@@ -44,7 +44,7 @@ Objective: establish a client-neutral broker API and explicit future executor ad
 Objective: implement one independently owned broker per user/interactive desktop session, testable without any remote executor. Files: component core, local transport, authorization, discovery, lifecycle and operation-record packages selected in Phase 1. Tests: unit/process integration with a fake desktop backend; no real desktop input. Mock executor bindings do not establish remote security.
 
 - [~] Implement protected endpoints, authenticated attachments, session identity and single-launch coordination
-- [ ] Implement lifecycle independent of the launching client and bounded idle shutdown
+- [~] Implement lifecycle independent of the launching client and bounded idle shutdown
 - [ ] Enforce local client/session ownership and explicit desktop grants distinct from workspace consent and operation approvals
 - [ ] Implement binding-validation hooks for later trusted executor/conversation authorization, rejecting unauthenticated claims
 - [ ] Implement bounded control leases across action sequences and explicit contention responses
