@@ -73,7 +73,7 @@ func DecodeWindowState(data []byte, request WindowObservationRequest, limits Res
 	if err := request.Validate(); err != nil {
 		return WindowResult{}, err
 	}
-	if limits.JSONBytes <= 0 || limits.ContentBlocks <= 0 || limits.ImageBytes <= 0 || limits.PixelWidth <= 0 || limits.PixelHeight <= 0 || limits.PixelArea <= 0 {
+	if limits.Validate() != nil {
 		return WindowResult{}, ErrResultLimits
 	}
 	if len(data) > limits.JSONBytes {
@@ -113,6 +113,12 @@ func DecodeWindowState(data []byte, request WindowObservationRequest, limits Res
 	}
 	var result WindowResult
 	var image []byte
+	keepImage := false
+	defer func() {
+		if !keepImage {
+			clear(image)
+		}
+	}()
 	for _, b := range blocks {
 		block, ok := b.(map[string]any)
 		if !ok {
@@ -217,6 +223,7 @@ func DecodeWindowState(data []byte, request WindowObservationRequest, limits Res
 	if (!request.IncludeScreenshot || o.ScreenshotAvailable) && (!request.IncludeAccessibilityTree || o.TreeAvailable) && !isTrue(o.Degraded) && !isTrue(o.Truncated) && (!request.IncludeAccessibilityTree || (o.ElementsComplete != nil && *o.ElementsComplete)) {
 		result.Kind = ResultObservation
 	}
+	keepImage = true
 	return result, nil
 }
 func isTrue(v *bool) bool { return v != nil && *v }
@@ -238,6 +245,12 @@ func decodePNG(s string, r WindowObservationRequest, l ResultLimits) ([]byte, er
 		return nil, ErrResultBound
 	}
 	out := make([]byte, n)
+	keep := false
+	defer func() {
+		if !keep {
+			clear(out)
+		}
+	}()
 	count, err := base64.StdEncoding.Strict().Decode(out, []byte(s))
 	if err != nil || count != n {
 		return nil, ErrResultImage
@@ -250,6 +263,7 @@ func decodePNG(s string, r WindowObservationRequest, l ResultLimits) ([]byte, er
 	if w <= 0 || h <= 0 || w > l.PixelWidth || h > l.PixelHeight || w > l.PixelArea/h || w > r.Limits.ImageMaxDimension || h > r.Limits.ImageMaxDimension {
 		return nil, ErrResultBound
 	}
+	keep = true
 	return out, nil
 }
 

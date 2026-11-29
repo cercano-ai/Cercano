@@ -1,5 +1,6 @@
 // Package cua contains private Cua request translation and bounded result decoding.
-// It implements no transport, execution, native calls or authorization.
+// It implements no transport, native calls or authorization. Execution uses only
+// an explicitly injected trusted Exchange.
 package cua
 
 import (
@@ -67,7 +68,7 @@ func (r WindowObservationRequest) Validate() error {
 }
 
 // toolRequest and its fixed tool name are private backend implementation details.
-// There is deliberately no raw-argument input or public execution method.
+// There is deliberately no raw-argument input or arbitrary execution method.
 type toolRequest struct {
 	name      string
 	arguments json.RawMessage
