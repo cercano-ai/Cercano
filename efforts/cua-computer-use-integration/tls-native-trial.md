@@ -58,6 +58,20 @@ After separate user authorization, reviewed this record and the current verifier
 
 The exact-path provenance, recorded confirmed process cleanup, and owned private-directory metadata supported removal of these disposable trial artifacts. Revalidated directory and file identities/metadata, opened the directory with `O_NOFOLLOW`, and unlinked only these four named files relative to its descriptor without opening their contents. Removed the empty directory nonrecursively with `rmdir`; subsequent `lstat` returned ENOENT, confirming the exact path absent. No credential contents, existing Keychain APIs, outside-directory enumeration, live retries, native TLS, stores, desktop operations, or unrelated cleanup were performed. This confirms filesystem removal only, not secure erasure or absence of OS-internal state.
 
+## Separately approved rerun after managed lifetime fixes — 2026-11-29
+
+The user explicitly approved one rerun after checkpoint `131c07bb7437`. The same command above exited **1** after **5.18 seconds**. Go fixture tests/build, locked .NET build (zero warnings/errors), managed fake checks, and nine Python tests passed before native execution.
+
+The native owner reported `entries_present=True` and retained this exact directory:
+
+```text
+/var/folders/9h/srsrfxw55fs2x54j3w7syc700000gn/T/cu-tls-8hn1gz72
+```
+
+The current verifier emits that presence check on failure only after its cooperating-process cleanup barrier is confirmed. This is process-cleanup evidence, not Keychain disposal or secure erasure. No entry names, types, or contents were inspected by the parent assistant; no residual files were deleted. Treat the directory as potentially containing disposable private-key material.
+
+Native stderr was discarded by the hardened owner. No per-mode output or native failure stage appeared in this run, so the result does **not** establish recurrence of the earlier null dereference, successful callback rejection, or any accepted-connection progress. The managed lifetime fix is not proven to resolve the native failure. No automatic retry was performed. Further native execution or residual deletion requires separate authorization.
+
 ## Remaining gates
 
 - Diagnose runtime receive-callback crash without automatic native retry.
