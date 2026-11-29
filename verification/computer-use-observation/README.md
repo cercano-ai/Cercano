@@ -68,6 +68,69 @@ Any future live trial requires **new explicit approval**. Shared-daemon
 retention remains unverified. This preparation provides no native/production
 acceptance or live SDK interoperability evidence.
 
+## Implemented cleanup-ownership slice (synthetic only)
+
+**SDK LIVE MODE REMAINS DISABLED.** The historical proposal above is superseded
+for future SDK work: use `mcpstdio.NewPipes` over parent-supplied streams, not a
+worker-owned `NewProcess`. No callable SDK worker/live path has been added.
+
+`ownership.py` is an isolated, synthetic-only Darwin parent-ownership scaffold,
+not a replacement for the original live harness's process manager. It directly
+forks both fake transport and fake worker into independently owned sessions.
+A startup gate prevents child action until the parent registers kqueue
+`NOTE_EXIT`. Observation does not reap: the parent sends its final group KILL
+while the leader PID is still reserved, then enters the sole parent's bounded
+`waitpid(WNOHANG)` reaping path.
+There is no PID enumeration or signal (including signal 0) after reap.
+A cooperating synthetic tree inherits a liveness pipe; EOF plus observed leader
+exit and successful reaping confirms that fixture's cleanup. This witness is
+**not** proof about arbitrary executables, descendants closing the witness early,
+or escaped process groups. Production ownership requires further review.
+
+Offline tests cover normal worker validation, crash, self-SIGKILL, stall,
+initialization failure, an early-exiting transport leader with a descendant,
+unrelated sentinel survival, setup failure, repeated close without late signals,
+and bounded sticky static cleanup errors. Additional virtual-PID/FD fault probes
+cover staged kqueue/pipe/fork acquisition, readiness select/read, registration,
+gate write, rollback kill/wait, observation/select/read/reap and descriptor/kqueue
+close errors. These injections do **not** fork real children or signal real IDs:
+all process and descriptor operations in fault probes are mocked. Existing real
+synthetic fixture tests remain separate; no injected failure abandons a child.
+Operational failures are normalized to static `owned_cleanup_failed`, remain
+sticky, and do not skip either resource-close attempt. As before, signal-time
+ESRCH/EPERM alone is not fatal (Darwin may return EPERM for an exited group), but
+cannot substitute for independent exit, EOF and reap confirmation. Reaping uses bounded
+nonblocking waits, including after observation failure; no signal follows a reap
+attempt. `finish` attempts the second owner in a `finally` block and requires
+validation AND both parent cleanup confirmations AND normal worker status.
+Go tests independently exercise inherited-pipe MCP exchange, bounds, invalid
+configuration retaining caller stream ownership, initialization failure,
+concurrent/repeated close, static sticky endpoint-close errors, and repeated
+failed initialization with endpoint/goroutine checks. Injected Go close errors
+still close the actual in-memory pipes, and leak probes retain independent test
+cleanup ownership. An end-to-end inherited-FD Go worker is still deferred.
+
+Verification: full component `go test -mod=readonly -race ./...` passed using the
+existing `verification/computer-use-transport/.cache` Go caches with network and
+toolchain downloads disabled. The complete offline `trial.py` passed, including
+Swift compilation only, Go decoder tests/build, and Python ownership tests.
+No real driver, native window, socket or capture was invoked.
+
+Hard limits: parent SIGKILL cannot run cleanup; kernel-stuck processes may remain
+unreaped after the bounded failure deadline. A real signal/reap/descriptor-close
+failure can leave cleanup unconfirmed; closing is best effort, not a guarantee
+that a failing OS close released its resource. A failed close becomes terminal
+and never signals or reaps again. An observation failure stays sticky but still
+allows one bounded close attempt. Constructor rollback attempts final signals,
+bounded reap, and all acquired resource closes independently, but constructor
+failure returns no retry handle and cannot guarantee cleanup if the kernel denies
+signals or reaping. The fault probes establish control flow, not OS-failure
+recovery or containment. It is the sole parent's **not reaping**, not kqueue by
+itself, that reserves a PID. kqueue observation does not contain escaped
+descendants. These limitations prohibit a general cleanup SLA or live
+SDK acceptance claim. The original live path and its historical cleanup code
+are unchanged and do not inherit this scaffold's stronger ordering guarantee.
+
 ## Inspected local contract
 
 Installed `cua-driver --help` identifies version **0.59.1**. Its `mcp --help`
