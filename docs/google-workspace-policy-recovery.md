@@ -24,5 +24,20 @@ existing private transport/credential boundary. No additional tool is enabled.
 
 Detailed scratch evidence: `scratch/google-policy-recovery-tests.md` (pre-fix
 failures) and `scratch/google-tasks-calendar-recovery-review.md` (post-fix review).
-Other service modules remain work in progress and are not covered by this
-checkpoint.
+
+## Gmail and document-service groundwork
+
+A further 20 stdlib tests cover representative Gmail read/write selection and
+Drive/Docs/Sheets/Slides selection, optional folder scope preflight, injected
+arguments, and denied media/destination branches. On the system Python 3.9,
+Gmail's strict query parser rejected an empty query. A reproduced fix explicitly
+maps an absent query to zero pairs; nonempty queries still use strict parsing.
+All 32 recovery tests pass together. Independent bounded review reran the 20
+additional tests and probed MIME mutations and document placement transitions,
+finding no blocker to an inactive groundwork checkpoint.
+
+The validators have different interfaces and are not yet interchangeable runtime
+authority. In particular, actual discovery URL/query serialization, trusted
+source-operation identity, response-dependent transitions, and one-shot execution
+must be integrated and tested. These tests do not run actual upstream tools.
+Scratch review: `scratch/google-documents-gmail-recovery-review.md`.
