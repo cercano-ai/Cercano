@@ -89,3 +89,14 @@ The earlier boolean-only failure remains retrospectively unclassified. No raw
 capture/tree/response was persisted or logged by these probes. No arbitrary
 input, installation, ACL/permission change, daemon stop/reconfiguration or cloud
 image processing was performed. No commit, push or landing was performed.
+
+### Synthetic inherited-FD integration
+
+`test_pipes.py` now exercises parent-owned OS pipes into a fixed Go worker using
+`mcpstdio.NewPipes` and one synthetic observation call. Full PNG/marker validation
+and independent peer/worker cleanup are both necessary. See README's
+“Synthetic inherited-FD SDK integration” for the exact offline commands, ten-case
+matrix, cache requirement, and limitations. The default harness includes these
+tests; the live SDK path is still disabled. This supersedes earlier statements
+that the ownership scaffold has no end-to-end Go pipe-worker integration, not
+any live-readiness or parent-death limitations.
