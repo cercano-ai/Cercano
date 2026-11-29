@@ -15,7 +15,7 @@ python3 -B source/computeruse/scripts/verify.py
 The first command uses `common.py` absolute tool pins/cache, disables Go downloads,
 performs locked NuGet restore (this project has no package dependencies), builds
 both fixtures, and runs Go identity/fake-reader tests, .NET fake callback/coverage
-tests (including bounded diagnostic draining), and Python mocked process-ownership
+tests (including bounded diagnostic draining and failure-path lifetime ownership), and Python mocked process-ownership
 and synthetic Python-child stderr tests. It does not execute TLS,
 listeners, certificate stores, desktop code, or the runtime switch. Diagnostics,
 minidumps and core dumps are disabled where supported. The second command is the
@@ -118,20 +118,68 @@ Fixture lifetime review:
   stressor for a backend lifetime race, not proof that the fixture or runtime is
   responsible. The crash at the first accept does not establish whether it
   originated in that connection or a late callback from a preceding mode.
-- On controller/assertion/timeout failure, `WaitAsync` can stop waiting without
-  completing `pending`; unwinding disposes client/handler and eventually the gate.
-  `Gate.Dispose` does not join callback users. A callback still waiting on its
-  event is a plausible *failure-path* fixture lifetime hazard. The recorded crash
-  does not show that path or connect it to the runtime null dereference. No gate,
-  TLS backend, validation, connection-close or disposal semantics were changed
-  speculatively.
+- The original controller/assertion/timeout failure path allowed `WaitAsync` to
+  stop waiting without completing `pending`, then disposed client/handler/gate.
+  An offline regression-first reproduction used the real gate plus a fake
+  request: after canceling only the wait, gate disposal occurred while both
+  callback and request were active; the callback later hit its five-second gate
+  timeout. This confirms the managed fixture ownership defect, **not** the cause
+  of the recorded runtime null dereference.
+
+### Bounded managed lifetime ownership
+
+Each mode owns a private request cancellation source and retains `pending`
+through its `finally`. Only its `CancellationOwner` may cancel that source: both
+an overall-token registration and cleanup request the same cached worker task,
+which executes synchronous `Cancel` and completes only after cancellation callback
+dispatch returns (or faults). Cleanup also asynchronously unregisters/joins the
+overall-token registration. This is explicit dispatch ownership, not an assumption
+that a second `CancelAsync` joins cancellation already initiated elsewhere.
+Cleanup closes callback admission (late callbacks return false without touching
+the disposed event or calculating a pin), releases held validation with rejection,
+and requests cancellation. A separate three-second budget, independent of the
+potentially canceled overall token, joins the request, the retained cancellation
+dispatch and overall-token registration, and all admitted validation callbacks
+before scoped request/client/handler/gate disposal. Validation ownership includes pin calculation
+and its cloned leaf/public-key scopes. `Gate.Dispose` refuses active users; closing
+and late release are idempotent. Expected request failures are observed rather
+than treated as a drain failure; successful late responses are disposed as well.
+
+If the budget expires or cancellation callbacks fail, the native fixture exits
+nonzero via `Environment.Exit`, deliberately **without managed resource unwind**.
+This avoids disposing shared identities or per-mode resources under known-active
+managed work. The unchanged outer process-group/witness owner remains responsible
+for bounded process cleanup and private-directory containment/retention. Abrupt
+exit may leave temporary identity residue; it never authorizes deletion or a PASS.
+The three-second budget and abrupt-exit fallback are fixture-only choices, not a
+production teardown policy. The fallback itself is not executed by offline tests.
+
+Deterministic regressions use independent fake pin/callback, request and deadline
+barriers, not sleep-based timing: controller assertion, canceled wait and timed-out
+wait; callback-before-request and request-before-callback completion; callback pin
+failure; late callback/release; no request; successful/canceled/faulted request;
+close releasing an already-held callback; cancellation-callback joining/failure;
+and budget exhaustion withholding fake
+handler disposal. A regression-first offline run specifically reproduced the
+linked-source defect: with externally initiated cancellation blocked in a held
+callback and an already-completed request, cleanup returned `True` while the
+external dispatch task was still incomplete. The regression now closes/drains the
+gate before cleanup and requires a deadline to return false while cancellation is
+held. After release it checks successful drain or persistent callback failure,
+and exactly one dispatch. Additional cases cover an already-canceled overall
+token and repeated cleanup joining a still-held cleanup-initiated dispatch after
+budget exhaustion. Barriers, not scheduling delays, control these checks.
+All checks run without TLS, sockets, certificates or stores.
+They prove managed admission/drain ordering only. Completion of the HTTP task and
+managed validation callbacks still does **not** prove quiescence of native receive
+callbacks; peer-close timing and runtime receive-context lifetime remain unresolved.
 
 Regression-first verification reproduced synthetic child diagnostic leakage on
 both zero/nonzero exits, then passed with OS-boundary suppression. A fake .NET
 reader rejected the prior unbounded `ReadToEndAsync`, then passed with chunked
 reading (empty and 1 MiB synthetic inputs). The default offline verifier passed
 Go tests/build, locked .NET restore/build (zero warnings/errors), fake callback/
-diagnostic tests and nine Python tests. These results establish diagnostic
+diagnostic tests and nine Python tests. Those earlier results establish diagnostic
 hardening only, not a crash fix or native acceptance. Callback quiescence,
 peer-close timing and the runtime receive-context lifetime remain unproven;
 a further native run still requires renewed authorization.
