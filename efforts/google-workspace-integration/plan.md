@@ -35,14 +35,16 @@ memory backend/coordination root, not durable native/process restart. Reconnect/
 disconnect invalidate cached handles. Deterministic before-tools/list-response
 cancellation/drain, bounded ready-child exit/no-restart, client-only OAuth-stream
 Close and bounded FIFO cleanup are also recorded. Exact final normal/race commands
-and independently rerun PASS results (12.323s/14.537s) are in
+and latest independent fresh-ready PASS results (14.145s/15.000s, superseding
+historical 12.323s/14.537s) are in
 `docs/google-workspace-offline-verification.md`; final independent re-review completed
 PASS with bounded caveats (`scratch/google-client-acceptance-rereview.md`). Parent
 reported offline `go vet ./internal/server` exit 0. Refresh cleanup is asynchronous;
 explicit old-owner Close establishes drainage before restart. Not every Close has
 a local timeout (the 90-second test timeout is the final process bound). Ready-exit
-checks do not prove numeric exit status or long-duration no-respawn; the disconnect
-handle was already stale after reconnect. Issuer fakes/artifact checks are not full
+checks do not prove numeric exit status or long-duration no-respawn; historically
+the disconnect handle was already stale after reconnect, a limitation superseded
+by the independent fresh-ready regression below. Issuer fakes/artifact checks are not full
 OAuth-input validation/provenance audits. Post-list atomic exclusion remains
 unproven, not an established security bypass; bounded issuer-response/lock,
 cancellation and post-unlock admission cases are now covered below, not exhaustive
@@ -93,12 +95,33 @@ independent Go review was a static pass only: its runtime attempt failed at the
 guessed `/opt/homebrew/bin/go` path before tests launched. Parent execution
 supplies runtime evidence; no successful reviewer runtime run is claimed.
 
-The separate ready-disconnect server test is still being worked, not complete
-in this evidence. Post-list atomic exclusion remains unproven, not an established
-security bypass. No production changes or default activation follow. **Phase 3
-broader upstream activation is blocked on the unapproved inventory, packaged
-runtime and required authorization; no support is widened.** Broader native,
-live/release and lifecycle gates remain open.
+The earlier ready-disconnect-pending checkpoint is superseded by
+`scratch/google-ready-disconnect.md` and `scratch/google-ready-disconnect-review.md`:
+independent normal **14.145s** / race **15.000s** PASS, with exact report commands
+and environment recorded in `docs/google-workspace-offline-verification.md`.
+A fresh ready generation's current handle succeeds through the strict tool loop
+and active-revision admission before actual client `DisconnectGoogle` requires
+local removal. Without owner Close, disconnected/nonready status, empty catalog
+and generation-artifact drain follow within five seconds (`transport.lock` allowed).
+The logged-out empty-payload tombstone has a changed revision; both former active
+and tombstone revisions reject admission. Retrying the formerly working handle
+errors with unchanged exact resource journal and no added issuer refresh. This is
+bounded idle-ready eventual cleanup, not in-flight cancellation, independent
+process-table proof or exhaustive publication interleavings.
+
+The parent semantically marked Phase 3 lifecycle tests done for bounded one-tool
+offline coverage. Phase 1 persistence/login/refresh contract closure is likewise
+only for the trusted one-tool factory, not full inventory/product/live acceptance.
+**Phase 3 broader upstream activation remains blocked; Phase 6 human scope approval
+and assessment remain blocked.** The concrete next prerequisite is human selection
+of supported features and exact upfront scopes, genuine registration and explicit
+install/native/live authorization. Assessment additionally needs actual deployment/
+provider dataflow evidence. Current runtime uses the existing source-only venv;
+broader packaged release is not authorized or verified. Post-list atomic
+registration exclusion remains unproven: canceled handles fail, but the generic
+visibility gap is neither a new demonstrated security bypass nor solved. No
+production/default change or wider support follows. Broader native/live/release
+and lifecycle gates remain open; no checkbox/spec changes are made here.
 
 ## Phase 1 — Establish baseline and integration contracts
 
@@ -138,8 +161,8 @@ Objective: add runtime short-lived-token delivery through the existing MCP host 
 - [x] Restrict credential delivery to the intended endpoint; reject unsafe redirects and enforce remote authenticated encryption.
 - [x] Integrate connection startup, cancellation, restart, shutdown, and credential changes with the existing MCP manager.
 - [x] Define and test authentication failure handling without automatically replaying side-effecting tool calls.
-- [~] Connect the pinned upstream external-token mode only when its audited contract is satisfied; isolate any necessary upstream patch and document ownership and maintenance costs.
-- [~] Test token expiry, identity/session mismatch, missing grants, revoked authorization, disconnect during requests, redaction, and absence of credential persistence.
+- [-] Connect the pinned upstream external-token mode only when its audited contract is satisfied; isolate any necessary upstream patch and document ownership and maintenance costs.
+- [x] Test token expiry, identity/session mismatch, missing grants, revoked authorization, disconnect during requests, redaction, and absence of credential persistence.
 - [x] Verify existing subprocess MCP integration, tool discovery, permissions, confirmations, and allowlists remain unchanged.
 - [x] Run targeted transport and host integration tests offline; obtain independent review and checkpoint explicit files.
 
@@ -173,9 +196,9 @@ Objective: demonstrate the integrated lifecycle with controlled services and doc
 
 Objective: identify and, only with separate authorization and prerequisites, verify real Google behavior. Files: approved configuration inputs, supported-feature/scope documentation, acceptance records, and limitations ledger. Tests: designated Google test account, real keychain/browser acceptance on supported platforms, and representative Workspace calls. These tasks are not permission to access accounts or release.
 
-- [ ] Obtain human approval of the complete supported-feature and upfront-scope inventory before enabling live sign-in.
+- [-] Obtain human approval of the complete supported-feature and upfront-scope inventory before enabling live sign-in.
 - [ ] Obtain genuine Cercano-owned desktop OAuth registration metadata and consent/test-user setup through approved configuration channels.
-- [ ] Assess Google verification, restricted-scope obligations, and any security assessment against actual deployment and data flow; document release blockers.
+- [-] Assess Google verification, restricted-scope obligations, and any security assessment against actual deployment and data flow; document release blockers.
 - [ ] Obtain explicit authorization for the designated test account, installation/runtime prerequisites, and live test scope; remain blocked until granted.
 - [ ] Verify real browser consent, declined permissions, keychain persistence, representative supported tools, token expiry/revocation, restart, reconnect, and disconnect on supported platforms.
 - [ ] Record platform and upstream limitations and separate live-tested behavior from mock-tested behavior.

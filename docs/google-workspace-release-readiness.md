@@ -66,11 +66,29 @@ The independent Go reviewer passed static inspection only; its runtime attempt
 failed at the guessed `/opt/homebrew/bin/go` path. Parent execution, not a
 successful reviewer runtime run, supplies the actual runtime evidence.
 
-Post-list atomic exclusion remains unproven, **not an established security
-bypass**. A separate ready-disconnect server test is being worked and is not
-claimed complete. No production changes or default activation follow. **Phase 3
-broader upstream activation remains blocked on the unapproved inventory, packaged
-runtime and required authorization; support is not widened.**
+The earlier ready-disconnect-pending checkpoint is superseded by
+`scratch/google-ready-disconnect.md` and its independent review: normal **14.145s**
+and race **15.000s** PASS, with exact commands/environment retained in the
+[offline record](google-workspace-offline-verification.md). A fresh ready current
+handle succeeds through the strict tool loop and active-revision admission before
+actual client `DisconnectGoogle` requires local removal. Without owner Close,
+status becomes disconnected/nonready, catalog empties and generation artifacts
+drain within five seconds (`transport.lock` allowed). A changed-revision logged-out
+empty-payload tombstone rejects admission, as does the former active revision;
+the retained formerly working handle fails with no resource or refresh replay.
+This proves bounded idle-ready cleanup, not in-flight cancellation or process-table
+proof. Historical 12.323s/14.537s client passes remain superseded evidence.
+
+The parent marked Phase 3 lifecycle tests done for bounded one-tool offline
+coverage only. Like Phase 1 trusted-factory test closure, this is not full
+inventory/product/live acceptance. **Phase 3 upstream activation and Phase 6 human
+scope approval/assessment remain blocked.** Next requires human supported-feature/
+exact-scope selection, genuine registration and explicit install/native/live
+authorization, plus actual deployment/provider dataflow for assessment. The current
+runtime is the existing source-only venv; broader packaged release is neither
+authorized nor verified. Post-list atomic registration exclusion remains unproven:
+canceled handles fail, but the generic visibility gap is neither a new demonstrated
+security bypass nor solved. No production changes/default activation follow.
 
 These are recorded results, not tests rerun for this report. Synthetic Google,
 memory secrets and opt-in fixtures do not establish actual deployments, real
@@ -189,7 +207,7 @@ logs/caches and local model/runtime behavior rather than a label alone.
 | Package/install/build cache | Release/package maintainer | Reproducible frozen build/install from intended release artifacts, complete cached build requirements, platform-specific artifact hashes/provenance, install/startup/upgrade/uninstall evidence | **Blocked:** `--no-install-project` source tests pass historically; offline packaged install failed on uncached setuptools/wheel requirements. No wheel/install acceptance; hashes/byte checks are not a full provenance audit |
 | Native platform and authority path | Platform/security maintainer | Real supported-platform runtime tests, audited authority/ACL handling and supported filesystem behavior without weakening checks | **Blocked:** Darwin mocks/temp paths only; home ancestor ACL rejection retained. Linux cross-compilation is not runtime acceptance; Windows/unsupported coordination fails closed |
 | Native keychain/browser and durable restart | Credential/platform maintainer + acceptance owner | Authorized native-store persistence across real agent/process restart; real browser consent; expiry/rotation, reconnect/disconnect, stale publication and recovery evidence | **Blocked:** retained-memory in-process reconstruction is not durable process restart; no real keychain/browser/account acceptance |
-| Runtime concurrency and lifecycle breadth | Host/MCP integration maintainer | Deterministic post-list publication and broader issuer-response/reconnect/disconnect interleavings; drain/deadline behavior, owner exit and sustained SSE/load evidence appropriate to supported product | **Partial offline only:** bounded issuer lock/busy, cancellation withholding, post-unlock admission and canceled-handle cases pass; post-list atomic exclusion still unproven (not an established security bypass); separate ready-disconnect server test not complete; asynchronous cleanup, Close bounds, long no-respawn and startup-root-cause limits remain |
+| Runtime concurrency and lifecycle breadth | Host/MCP integration maintainer | Deterministic post-list publication and broader issuer-response/reconnect/disconnect interleavings; drain/deadline behavior, owner exit and sustained SSE/load evidence appropriate to supported product | **Partial offline only:** bounded issuer lock/busy, cancellation withholding, post-unlock admission and canceled-handle cases pass; post-list atomic exclusion still unproven (not an established security bypass); fresh-ready client disconnect/tombstone/fencing/artifact drain independently pass; asynchronous cleanup, Close bounds, long no-respawn and startup-root-cause limits remain |
 | Upstream maintenance and supported startup | Integration/upstream maintainer | Maintained strict patch/pins/notices, reproducible preparation, rebases and per-added-tool startup/persistence/fallback review | **Blocked for broader support:** ordinary full upstream startup excluded; unmodified upstream unsafe-contract probes still fail; shared preparation/testing sequential-only |
 | Separately authorized live acceptance | Acceptance/release owner + designated account owner | Explicit account/platform/install/live-test authorization followed by recorded real consent, declined grants, supported calls, expiry/revocation, restart and disconnect results | **Blocked:** no authorization or live evidence inferred; no paid/account activity permitted by this report |
 | Final release/default activation | Release authority + required human reviewers | Closed applicable gates, final reviewed readiness record and explicit release/activation authorization | **Blocked:** this provisional report changes no defaults, approvals, spec, plan or phase status |

@@ -504,15 +504,99 @@ func TestGoogleClientAcceptance(t *testing.T) {
 	}
 
 	acceptanceTool(t, ctx, reconnectStale, true)
+	// Disconnect must invalidate a CURRENT, working ready handle, independently
+	// of the reconnect-stale handle above. The reconnect issued sentinel tokens.
+	// Lifecycle dependencies snapshot runtime arguments at construction, so use
+	// a new owner with the sentinel fixture configuration, not B's rotated one.
+	s.GoogleLifecycle().Close()
+	runtime.Args = originalArgs
+	s, c = googleAcceptanceRPCFixture(t, fakeGoogleBrowser, tokenBody, func(d *googleworkspace.LifecycleDependencies) {
+		d.OpenStore = func(context.Context, string, secrets.Options) (secrets.Store, error) { return restarted, nil }
+		d.PrivateTools = runtime
+		transport := d.Client.Transport
+		d.Client.Transport = googleTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.String() == "https://oauth2.googleapis.com/token" {
+				if err := r.ParseForm(); err != nil {
+					return nil, err
+				}
+				if r.Form.Get("grant_type") == "refresh_token" {
+					refreshes.Add(1)
+				}
+			}
+			return transport.RoundTrip(r)
+		})
+	})
+	if err := s.GoogleLifecycle().StartPrivateTools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	status, err = c.GoogleStatus(ctx)
+	if err != nil || !status.CredentialConnected || status.UpstreamState != "ready" || len(reg.All()) != 1 {
+		t.Fatalf("fresh disconnect generation not ready: %v %v", status, err)
+	}
+	disconnectHandle := agenttools.NewRegistry()
+	disconnectHandle.MustRegister(reg.All()[0])
+	acceptanceTool(t, ctx, disconnectHandle, false)
+	const disconnectJournal = "ACCESS_SENTINEL\nACCESS_ROTATED\nACCESS_SENTINEL\n"
+	assertResources(disconnectJournal)
+	disconnectRevision, err := store.CredentialRevision(ctx, "google-workspace:rpc-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AdmitAttempt(ctx, "google-workspace:rpc-test", disconnectRevision); err != nil {
+		t.Fatalf("current revision not admissible before disconnect: %v", err)
+	}
 	st, err := c.DisconnectGoogle(ctx)
 	if err != nil || !st.LocalRemoved {
 		t.Fatal(st, err)
 	}
-	if len(reg.All()) != 0 {
-		t.Fatal("disconnect retained catalog")
+	// Bound the asynchronous generation drain; do not close the owner to make
+	// disconnect appear successful, or infer post-list publication atomicity.
+	drainCtx, drainCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer drainCancel()
+	for {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		drained := true
+		for _, entry := range entries {
+			if entry.Name() != "transport.lock" {
+				drained = false
+			}
+		}
+		if drained && s.GoogleLifecycle().PrivateToolsState() != "ready" && len(reg.All()) == 0 {
+			break
+		}
+		select {
+		case <-drainCtx.Done():
+			t.Fatal("fresh disconnect generation did not drain", drainCtx.Err())
+		case <-tick.C:
+		}
 	}
+	status, err = c.GoogleStatus(ctx)
+	if err != nil || status.CredentialConnected || status.UpstreamState == "ready" || len(reg.All()) != 0 {
+		t.Fatalf("fresh disconnect status/catalog: %v %v", status, err)
+	}
+	raw, err = backend.Read("google-workspace:rpc-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Reset before decoding: omitted payload must not retain the earlier value.
+	record.Payload = ""
+	if err := json.Unmarshal([]byte(raw), &record); err != nil || record.State != "logged-out" || record.Payload != "" || record.Revision == disconnectRevision {
+		t.Fatalf("disconnect did not publish a new empty tombstone: %v", err)
+	}
+	for _, rejected := range []string{disconnectRevision, record.Revision} {
+		if err := store.AdmitAttempt(ctx, "google-workspace:rpc-test", rejected); err == nil {
+			t.Fatal("post-disconnect revision admitted")
+		}
+	}
+	acceptanceTool(t, ctx, disconnectHandle, true)
 	acceptanceTool(t, ctx, reconnectStale, true)
-	assertResources("ACCESS_SENTINEL\nACCESS_ROTATED\n")
+	assertResources(disconnectJournal)
+	if refreshes.Load() != 1 {
+		t.Fatal("disconnect replayed issuer refresh")
+	}
 	s.GoogleLifecycle().Close()
 }
 func googleAcceptanceRPCFixture(t *testing.T, browser func(context.Context, string) error, body string, options ...func(*googleworkspace.LifecycleDependencies)) (*Server, *agentclient.Client) {

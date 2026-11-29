@@ -72,11 +72,31 @@ Full-package race PASS: credentials **19.714s**, mcp_host **7.297s**; vet exit
 failed at the guessed `/opt/homebrew/bin/go` path before tests launched. Parent
 execution supplies runtime evidence, not an independently passing reviewer run.
 
-Post-list atomic publication exclusion remains **unproven**, not an established
-security bypass. The independent ready-disconnect server test is being worked
-separately and is not claimed complete here. No production semantics or defaults
-changed. Phase 3 broader upstream activation remains blocked on the unapproved
-inventory, packaged runtime and required authorization; support is not widened.
+The earlier ready-disconnect-pending checkpoint is superseded by
+`scratch/google-ready-disconnect.md` and its independent review: **PASS for
+bounded offline fresh-ready disconnect coverage**. A reconstructed owner starts a
+fresh ready generation, captures its current handle and successfully calls it
+through the strict permission/tool loop, with positive current-revision admission.
+Actual client `DisconnectGoogle` then requires `LocalRemoved`, disconnected/nonready
+status, an empty catalog and generation-artifact drain within five seconds
+(`transport.lock` alone allowed), without closing that owner to induce drain.
+The backend is a logged-out empty-payload tombstone with a changed revision; both
+the formerly active and tombstone revisions reject admission. Retrying the
+formerly working handle and reconnect-stale handle errors, with unchanged exact
+`ACCESS_SENTINEL\nACCESS_ROTATED\nACCESS_SENTINEL\n` journal and one total issuer
+refresh: no resource or refresh replay.
+
+The parent marked Phase 3 lifecycle tests done only for bounded one-tool offline
+coverage, as Phase 1 contract closure is only for the trusted one-tool factory;
+neither closes full inventory/product/live acceptance. Phase 3 upstream activation
+remains blocked. Phase 6 human scope approval and deployment-based assessment
+remain blocked. The next prerequisite is human selection of supported features
+and exact upfront scopes, genuine registration, and explicit installation/native/
+live authorization; assessment also needs actual deployment/provider data flows.
+The runtime is the existing source-only venv, not an authorized or verified broader
+packaged release. Post-list atomic registration exclusion remains **unproven**;
+canceled handles fail, but the generic transient visibility gap is neither a new
+demonstrated security bypass nor solved. No production semantics/defaults changed.
 Native/live/release and broader lifecycle gates remain open.
 
 Recorded earlier evidence (not rerun for this documentation update):
@@ -149,10 +169,15 @@ go test ./internal/server -run '^TestGoogle(ClientAcceptance|AcceptanceFIFOClean
 go test -race ./internal/server -run '^TestGoogle(ClientAcceptance|AcceptanceFIFOCleanup|AcceptanceClientClose)$' -count=1 -timeout=90s
 ```
 
-Independent rereview results: normal PASS **12.323s**; race PASS **14.537s**
-(package times), superseding the earlier recorded 12.214s/13.652s passes. The
-rereview completed PASS for bounded gap closure; race success covers exercised
-paths only. Parent also reported offline `go vet ./internal/server` exit 0
+Latest independent fresh-ready disconnect review results
+(`scratch/google-ready-disconnect-review.md`), using exactly the commands and
+environment above: normal PASS **14.145s** (command 16.393s), race PASS **15.000s**
+(command 18.357s). These supersede the historical 12.323s/14.537s re-review and
+12.214s/13.652s passes for current coverage. The implementation report records an
+initial pre-disconnect harness setup failure (15.824s), corrected by reconstructing
+the owner with sentinel arguments, then normal 13.884s/race 17.039s passes; no
+production disconnect bug was reproduced or production fix made. Race success
+covers exercised paths only. Parent also reported offline `go vet ./internal/server` exit 0
 from `source/server`; this docs-only update did not rerun it. No broad suite is claimed.
 
 Rereview qualifications: refresh-triggered cleanup is asynchronous; explicit
@@ -160,8 +185,12 @@ Rereview qualifications: refresh-triggered cleanup is asynchronous; explicit
 post-refresh registry/root-drained assertion. Not every synchronous Close has a
 local timeout; the five-second join reports failure and the 90-second Go timeout
 is the final process bound. Ready-child exit checks do not assert numeric exit
-status 94 or long-duration absence of respawn. The post-disconnect handle was
-already stale after reconnect, not an independent disconnect-only ready case.
+status 94 or long-duration absence of respawn. Historically the post-disconnect
+handle was already stale after reconnect; that coverage limitation is superseded
+by the independently working fresh-ready handle regression above. That regression
+proves eventual bounded artifact cleanup, not an independent process-table check,
+in-flight resource cancellation, physical send linearization or outstanding
+issuer-response/disconnect publication interleavings.
 Issuer fakes are not complete authorization-code/PKCE input validators; artifact
 comparisons/pins are not a full dependency/provenance audit. Client-only Close
 proves pending login cleanup, not cancellation of explicit host StartPrivateTools.

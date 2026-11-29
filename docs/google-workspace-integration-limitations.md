@@ -64,12 +64,29 @@ from `source/server`: full-package PASS **19.714s / 7.297s**. Offline
 a **static pass**, not a runtime pass: its guessed `/opt/homebrew/bin/go` path
 failed before execution. The parent run supplies the actual runtime evidence.
 
-Post-list atomic exclusion remains unproven, **not an established security
-bypass**. The separate ready-disconnect server test is still being worked and
-is not claimed done. No production changes/default activation follow. Phase 3
-broader upstream activation is explicitly blocked on the unapproved inventory,
-packaged runtime and required authorization; no support is widened. Broader
-native/platform/live/release gates remain unchanged.
+The earlier ready-disconnect-pending checkpoint is superseded by
+`scratch/google-ready-disconnect.md` and `scratch/google-ready-disconnect-review.md`:
+independent normal **14.145s** / race **15.000s** PASS. A fresh ready generation's
+current handle succeeds through the strict tool loop and admits its active
+revision before actual client `DisconnectGoogle` returns `LocalRemoved`. Without
+closing that owner, the test observes disconnected/nonready status, empty catalog
+and bounded generation-artifact drain (`transport.lock` allowed), then a changed-
+revision, logged-out empty-payload tombstone. Both active and tombstone revisions
+reject admission; the formerly working handle fails without changing the exact
+resource journal or adding issuer refresh. This is eventual idle-ready cleanup,
+not in-flight cancellation, process-table proof or exhaustive issuer interleavings.
+
+The parent marked Phase 3 lifecycle tests done only for bounded one-tool offline
+coverage. Like Phase 1's trusted-factory contract closure, this is not full
+inventory/product/live acceptance. Phase 3 broader upstream activation stays
+blocked; Phase 6 human scope approval and assessment stay blocked. Next requires
+human supported-feature/exact-scope selection, genuine registration and explicit
+install/native/live authorization, plus deployment/provider dataflow evidence for
+assessment. Current runtime uses the existing source-only venv; broader packaged
+release is not authorized or verified. Post-list atomic registration exclusion is
+still unproven: canceled handles fail, but the generic visibility gap is neither a
+new demonstrated security bypass nor solved. No production/default change follows;
+broader native/platform/live/release gates remain unchanged.
 
 Recorded earlier evidence (not rerun for this documentation update):
 
@@ -128,14 +145,17 @@ failure's root cause is still unknown; it is not asserted fixed. Four artifact
 byte checks and fixture guards remain, with only an exact append-only synthetic
 resource evidence path allowed. See [exact normal/race commands and recorded
 results](google-workspace-offline-verification.md#current-bounded-resourceapplication-checkpoint-2026-11-28):
-independently rerun normal PASS **12.323s**, race PASS **14.537s**; parent-reported
-offline `go vet ./internal/server` exit 0. No tests rerun here or broad-suite claim.
+latest independent fresh-ready review normal PASS **14.145s**, race PASS
+**15.000s**, superseding historical 12.323s/14.537s passes; parent-reported offline
+`go vet ./internal/server` exit 0. The linked record preserves the exact report
+commands/environment. No tests rerun here or broad-suite claim.
 Rereview qualifications: refresh cleanup is asynchronous; explicit old-owner Close
 establishes drainage before restart, not immediate post-refresh drainage. Not every
 Close has a local timeout; the five-second join reports failure and the 90-second
 test timeout is the final process bound. Ready-exit checks do not assert numeric
-exit status or long-duration no-respawn. The post-disconnect handle was already
-stale after reconnect, not an independent disconnect-only ready case. Issuer fakes
+exit status or long-duration no-respawn. Historically the post-disconnect handle
+was already stale after reconnect; that limitation is superseded by the fresh
+working-handle disconnect regression above, not erased from the earlier record. Issuer fakes
 are not complete authorization-code/PKCE validators, artifact checks/pins are not
 a provenance audit, and client-only Close proves pending login cleanup, not
 cancellation of explicit host StartPrivateTools.

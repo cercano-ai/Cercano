@@ -49,10 +49,31 @@ Refresh-triggered cleanup is asynchronous; explicit old-owner Close establishes
 drainage before restart, not immediate post-refresh drainage. Shutdown's final
 process bound is the 90-second test timeout, not a timeout on every Close.
 Ready-exit evidence does not assert numeric exit status or long-duration no-respawn;
-the post-disconnect handle was already stale after reconnect. Issuer fakes are not
-complete OAuth-input validators, artifact checks are not a provenance audit, and
-outstanding issuer-response/reconnect/disconnect publication interleavings remain
+historically the post-disconnect handle was already stale after reconnect. That
+limitation is superseded by `scratch/google-ready-disconnect.md` and its independent
+review: normal **14.145s**, race **15.000s** PASS (earlier 12.323s/14.537s results
+remain historical). A fresh ready current handle succeeds through the strict tool
+loop and revision admission before actual client `DisconnectGoogle` removes local
+credentials. Without owner Close, disconnected/nonready status, empty catalog and
+bounded artifact drain follow (`transport.lock` allowed). The changed-revision,
+logged-out empty-payload tombstone and former active revision both reject admission;
+the formerly working handle errors without resource or refresh replay. Exact
+commands/environment are retained in the offline verification record. This is
+idle-ready eventual cleanup, not in-flight cancellation or process-table proof.
+Issuer fakes are not complete OAuth-input validators, artifact checks are not a
+provenance audit, and exhaustive issuer-response/publication interleavings remain
 unverified.
+
+The parent marked Phase 3 lifecycle tests done only for bounded one-tool offline
+coverage, like Phase 1's trusted-factory contract closure, not full inventory,
+product or live acceptance. Phase 3 upstream activation and Phase 6 human scope
+approval/assessment remain blocked. The concrete next prerequisite is human
+supported-feature/exact-scope selection, genuine registration and explicit
+install/native/live authorization; assessment needs actual deployment/provider
+dataflow. Current runtime uses the existing source-only venv, not an authorized
+or verified broader packaged release. Canceled handles fail, but post-list atomic
+registration exclusion remains unproven; the generic visibility gap is neither a
+new demonstrated security bypass nor solved.
 Post-list atomic exclusion remains unproven, and the historical intermittent
 startup failure's root cause remains unknown, not fixed by assertion. Native
 bootstrap/browser/keychain, durable process restart, packaging/platform, full
