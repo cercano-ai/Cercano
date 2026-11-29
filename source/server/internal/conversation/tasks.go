@@ -176,23 +176,68 @@ func (s *sqliteStore) StartTask(ctx context.Context, parent, id string) error {
 
 // FinishTask writes an outcome and its pending notification atomically. The
 // first terminal outcome wins; duplicates cannot erase results or rearm wakes.
+// TaskFinishOutcome distinguishes a verified first-terminal-wins no-op from
+// an unexplained rejected transition. Proof is scoped to the fenced transaction.
+type TaskFinishOutcome struct {
+	Applied         bool
+	AlreadyTerminal bool
+}
+
+// TaskOutcomeStore is optional: legacy adapters returning false,nil provide no
+// evidence and must continue to block retirement.
+type TaskOutcomeStore interface {
+	FinishTaskWithOutcome(context.Context, TaskRecord) (TaskFinishOutcome, error)
+}
+
 func (s *sqliteStore) FinishTask(ctx context.Context, t TaskRecord) (bool, error) {
+	outcome, err := s.FinishTaskWithOutcome(ctx, t)
+	return outcome.Applied, err
+}
+
+func (s *sqliteStore) FinishTaskWithOutcome(ctx context.Context, t TaskRecord) (TaskFinishOutcome, error) {
+	empty := TaskFinishOutcome{}
 	if !t.Terminal() {
-		return false, fmt.Errorf("task outcome is not terminal")
+		return empty, fmt.Errorf("task outcome is not terminal")
 	}
 	resultJSON := string(t.ResultJSON)
 	if resultJSON == "" {
 		resultJSON = "null"
 	}
 	if !json.Valid([]byte(resultJSON)) {
-		return false, fmt.Errorf("invalid task result JSON")
+		return empty, fmt.Errorf("invalid task result JSON")
 	}
-	result, err := s.execResolvedTarget(ctx, t.ParentID, "SELECT parent_id FROM delegated_tasks WHERE id=?", t.ID, `UPDATE delegated_tasks SET status=?,child_id=?,result_json=CASE WHEN ?='stopped' AND ?=1 AND pause_json<>'' THEN result_json ELSE ? END,error=?,updated_at=?,notification_pending=1,wake_claimed=0 WHERE parent_id=? AND id=? AND (status IN ('accepted','running') OR (status='safe_paused' AND ?='stopped'))`, t.Status, t.ChildID, t.Status, len(t.ResultJSON) == 0, resultJSON, t.Error, time.Now().UnixMilli(), t.ParentID, t.ID, t.Status)
+	tx, err := s.beginOwned(ctx, nil, t.ParentID)
 	if err != nil {
-		return false, err
+		return empty, err
 	}
-	n, err := result.RowsAffected()
-	return n == 1, err
+	defer tx.Rollback()
+	var actual, status string
+	if err := tx.QueryRowContext(ctx, "SELECT parent_id,status FROM delegated_tasks WHERE id=?", t.ID).Scan(&actual, &status); err != nil {
+		return empty, err
+	}
+	if actual != t.ParentID {
+		return empty, fmt.Errorf("target conversation does not match stored owner")
+	}
+	outcome := TaskFinishOutcome{}
+	if (TaskRecord{Status: status}).Terminal() {
+		// No UPDATE, result replacement, notification rearming, or claim reset.
+		outcome.AlreadyTerminal = true
+	} else {
+		result, err := tx.ExecContext(ctx, `UPDATE delegated_tasks SET status=?,child_id=?,result_json=CASE WHEN ?='stopped' AND ?=1 AND pause_json<>'' THEN result_json ELSE ? END,error=?,updated_at=?,notification_pending=1,wake_claimed=0 WHERE parent_id=? AND id=? AND (status IN ('accepted','running') OR (status='safe_paused' AND ?='stopped'))`, t.Status, t.ChildID, t.Status, len(t.ResultJSON) == 0, resultJSON, t.Error, time.Now().UnixMilli(), t.ParentID, t.ID, t.Status)
+		if err != nil {
+			return empty, mutationError(err)
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return empty, mutationError(err)
+		}
+		outcome.Applied = n == 1
+	}
+	// Even an otherwise proven no-op must not disguise an unknown commit result.
+	if err := tx.Commit(); err != nil {
+		return empty, &MutationError{Err: err}
+	}
+	return outcome, nil
 }
 
 // ReconcileTasks is called once when the owning host starts, never on attach.

@@ -550,6 +550,12 @@ func (x *svc) PersistTurn(ctx context.Context, convID string, m llm.Message) {
 		Content:        text,
 		BlocksJSON:     string(blocksJSON),
 	}); err != nil {
+		// Only a user input refused before Append entered its transaction is
+		// benign. Do not clear independent write failures or infer safety from
+		// errors.Is(context.Canceled), wrappers, or assistant write failures.
+		if _, refused := err.(*conversation.TurnWriteRefused); refused && m.Role == llm.RoleUser {
+			return
+		}
 		ReportWriteFailure(ctx, err, broker.CauseTurnWrite)
 		fmt.Fprintf(os.Stderr, "[tool-loop] Append(%s, %s) failed: %v\n", role, convID, err)
 		return

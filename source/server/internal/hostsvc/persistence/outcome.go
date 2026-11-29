@@ -56,7 +56,7 @@ func ReportWriteFailure(ctx context.Context, err error, cause ...broker.FailureC
 	}
 	mutation := broker.MutationUnknown
 	switch err.(type) {
-	case *conversation.CompactionWriteRefused:
+	case *conversation.CompactionWriteRefused, *conversation.TurnWriteRefused:
 		mutation = broker.MutationNeverEntered
 	case *conversation.MutationError:
 		mutation = broker.MutationAttemptedUncertain

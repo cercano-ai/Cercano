@@ -671,6 +671,12 @@ func (s *sqliteStore) Append(ctx context.Context, t Turn) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// This direct preflight observation is the only cancellation proven not to
+	// have entered Append's transaction. Later SQL/commit errors stay uncertain.
+	if err := ctx.Err(); err != nil {
+		return &TurnWriteRefused{Err: err}
+	}
+
 	turnID := t.ID
 	if turnID == "" {
 		turnID = newID()

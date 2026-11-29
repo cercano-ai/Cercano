@@ -290,9 +290,16 @@ func (m *Manager) finish(ctx context.Context, t conversation.TaskRecord, e *exec
 	}
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	var applied bool
-	applied, e.persistErr = m.store.FinishTask(persistCtx, t)
+	alreadyTerminal := false
+	if store, ok := m.store.(conversation.TaskOutcomeStore); ok {
+		var outcome conversation.TaskFinishOutcome
+		outcome, e.persistErr = store.FinishTaskWithOutcome(persistCtx, t)
+		applied, alreadyTerminal = outcome.Applied, outcome.AlreadyTerminal
+	} else {
+		applied, e.persistErr = m.store.FinishTask(persistCtx, t)
+	}
 	cancel()
-	if !applied && e.persistErr == nil {
+	if !applied && !alreadyTerminal && e.persistErr == nil {
 		e.persistErr = ErrTerminalTransitionRejected
 	}
 	m.completeLocked(ctx, t, e)
