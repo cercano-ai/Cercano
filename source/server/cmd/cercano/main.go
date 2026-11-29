@@ -796,6 +796,11 @@ func startGRPCServerWithLifecycle(cfg config.Config, bindAddr string, events *cr
 	installExecution := func() error { return executionPolicy.install(srv) }
 	if generationPolicy != nil {
 		installExecution = func() error { return srv.ConfigureGenerationWorker(*generationPolicy) }
+		if cfg.ExecutionMode == "in_process" {
+			// Retain generation ownership and scoped dispatch without forcing a
+			// worker over the user's explicit embedded execution selection.
+			installExecution = srv.ConfigurePreparedInProcess
+		}
 	}
 	if err := installExecution(); err != nil {
 		return "", nil, err

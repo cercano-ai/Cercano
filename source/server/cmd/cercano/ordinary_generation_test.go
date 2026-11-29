@@ -27,6 +27,22 @@ func TestOrdinaryGenerationStartup(t *testing.T) {
 	startOrdinaryGenerationTest(t)
 }
 
+// The launcher uses the ordinary generation entrypoint, not the prepared-only
+// test constructor. Exercise saved in-process policy on that exact service graph.
+func TestOrdinaryGenerationInProcessBudgetStartup(t *testing.T) {
+	o, auth := developmentProductionFixture(t)
+	cfg, err := config.Load(o.startupAdmission.paths.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ExecutionMode = "in_process"
+	cfg.Delegation.Extensions.Enabled = true
+	if err := config.Save(cfg, o.startupAdmission.paths.config); err != nil {
+		t.Fatal(err)
+	}
+	startOrdinaryGenerationFixture(t, o, auth, nil)
+}
+
 func startOrdinaryGenerationTest(t *testing.T) *server.Server {
 	return startOrdinaryGenerationObserved(t, nil)
 }
@@ -89,7 +105,7 @@ func startOrdinaryGenerationFixture(t *testing.T, o developmentHostOptions, auth
 	deps.afterWiring = func(s *server.Server) {
 		wired = true
 		srv = s
-		if s.GenerationStore() == nil || reflect.ValueOf(s).Elem().FieldByName("workerRunner").IsNil() {
+		if s.GenerationStore() == nil || reflect.ValueOf(s).Elem().FieldByName("workerRunner").IsNil() != (cfg.ExecutionMode == "in_process") {
 			t.Fatal("ordinary generation installer absent")
 		}
 	}
