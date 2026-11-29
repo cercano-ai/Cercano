@@ -1,8 +1,10 @@
 package taskrun
 
 import (
+	"bytes"
 	"cercano/source/server/internal/conversation"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -93,6 +95,18 @@ func TestBudgetPauseDurableSingleOwner(t *testing.T) {
 	p, err := DecodeSafePause(raw)
 	if err != nil || p.Ledger.Usage != (BudgetUsage{13, 125}) {
 		t.Fatal(p, err)
+	}
+	// A delayed duplicate from the previous pause must not acquire the new
+	// checkpoint, even though the ledger retains an idempotent decision receipt.
+	if _, checkpoint, claimed, err := ClaimBudgetPause(ctx, s.(conversation.SafePauseStore), "parent", "id", request.ID); !errors.Is(err, ErrBudgetRequest) || claimed || len(checkpoint) != 0 {
+		t.Fatalf("stale approval claimed next pause: claimed=%v checkpoint=%s err=%v", claimed, checkpoint, err)
+	}
+	after, err := s.(conversation.SafePauseStore).LoadSafePause(ctx, "parent", "id")
+	if err != nil || !bytes.Equal(raw, after) {
+		t.Fatalf("stale approval changed durable pause: %s err=%v", after, err)
+	}
+	if next, _, claimed, err := ClaimBudgetPause(ctx, s.(conversation.SafePauseStore), "parent", "id", p.Ledger.Pending.ID); err != nil || !claimed || next.Ledger.Pending != nil || next.Ledger.Allowed != (BudgetAllowance{30, 300}) {
+		t.Fatalf("current approval failed: claimed=%v pause=%+v err=%v", claimed, next, err)
 	}
 	for _, bad := range []json.RawMessage{[]byte(`{`), []byte(`{"version":2}`)} {
 		if _, err = DecodeSafePause(bad); err == nil {

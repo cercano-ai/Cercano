@@ -83,7 +83,9 @@ func ClaimBudgetPause(ctx context.Context, store conversation.SafePauseStore, pa
 	if err != nil {
 		return SafePause{}, nil, false, err
 	}
-	if p.Ledger.Pending == nil {
+	// Ledger decisions retain idempotent receipts, but an old receipt must
+	// never authorize ownership of a subsequent pause's checkpoint.
+	if p.Ledger.Pending == nil || p.Ledger.Pending.ID != request {
 		return SafePause{}, nil, false, ErrBudgetRequest
 	}
 	if _, err = p.Ledger.Decide(request, true); err != nil {
