@@ -1,0 +1,58 @@
+--- a/core/server.py
++++ b/core/server.py
+@@ -656,6 +656,9 @@
+     Configures the authentication provider for HTTP transport.
+     This must be called BEFORE server.run().
+     """
++    from cercano_google_strict.upstream_strict import reject_startup
++    reject_startup()
++
+     global _auth_provider, _oauth_client_storage
+ 
+     transport_mode = get_transport_mode()
+--- a/auth/service_decorator.py
++++ b/auth/service_decorator.py
+@@ -790,6 +790,9 @@
+             # Original authentication logic is handled automatically
+     """
+ 
++    from cercano_google_strict.upstream_strict import single_service
++    return lambda func: single_service(func, service_type, scopes, version)
++
+     def decorator(func: Callable) -> Callable:
+         original_sig = inspect.signature(func)
+         params = list(original_sig.parameters.values())
+@@ -935,6 +938,8 @@
+ 
+ 
+ def require_multiple_services(service_configs: List[Dict[str, Any]]):
++    from cercano_google_strict.upstream_strict import multiple_services
++    return multiple_services(service_configs)
+     """
+     Decorator for functions that need multiple Google services.
+ 
+--- a/auth/google_auth.py
++++ b/auth/google_auth.py
+@@ -143,7 +143,8 @@
+     credentials: google.auth.credentials.Credentials,
+ ) -> google_auth_httplib2.AuthorizedHttp:
+     """Return credentialed HTTP over a pooled, timeout-bounded connection."""
+-    return google_auth_httplib2.AuthorizedHttp(credentials, http=_acquire_http())
++    from cercano_google_strict.upstream_strict import authorized_http
++    return authorized_http(credentials)
+ 
+ 
+ def build_google_service(
+--- a/core/utils.py
++++ b/core/utils.py
+@@ -1362,6 +1362,10 @@
+                     logger.warning(message)
+                     raise e
+                 except HttpError as error:
++                    if error.resp.status in (401, 403):
++                        from cercano_google_strict.upstream_strict import CREDENTIAL_UNAVAILABLE
++                        raise ToolError(CREDENTIAL_UNAVAILABLE) from None
++
+                     user_google_email = kwargs.get("user_google_email", "N/A")
+                     error_details = str(error)
+                     error_summary = (

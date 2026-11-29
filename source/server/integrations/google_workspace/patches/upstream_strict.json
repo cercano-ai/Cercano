@@ -1,0 +1,9 @@
+{
+  "sha": "6df4ad5a9fd1209f1e946c12cdffa64226b5f694",
+  "files": {
+    "core/server.py": "cd5fc0fcce6389690818cefc16bfc8bda17a459e038390bc6b5675db144f8821",
+    "auth/service_decorator.py": "92baaa3e388545a4ec92f27723e9828bff9d007348b0f6322e38aa95211a1840",
+    "auth/google_auth.py": "a1d3fa72937272280dd43f64676a1e5af36b9aa3d986aaf749ae4cde32fd659c",
+    "core/utils.py": "2aefdd8b1f77a44b13b695cfeb1ad50d1428c89cf4779c53cf3fe46999d2f21b"
+  }
+}

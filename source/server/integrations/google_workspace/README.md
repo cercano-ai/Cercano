@@ -1,10 +1,46 @@
 # Private Google request admission core (version 1)
 
 This directory implements private admission and a **trusted inherited-listener
-launcher**, not an upstream Workspace adapter. No Workspace imports, Google
-calls, login, refresh, credential storage or general TCP listener are provided.
+launcher**, plus an **unactivated experimental upstream adaptation** described
+below. The admission core and launcher perform no Workspace imports, Google
+calls, login, refresh, credential storage or general TCP listening.
 Unsigned metadata is authoritative only inside the host-owned current-UID/root
 private channel; this is not isolation against malicious same-UID code.
+
+## Experimental pinned upstream sample
+
+`patches/upstream_strict.patch`, `upstream_strict.py`, and `upstream_prepare.py`
+maintain a narrow adaptation of upstream revision
+`6df4ad5a9fd1209f1e946c12cdffa64226b5f694`. Preparation checks committed source
+provenance and exports a separate scratch copy; the canonical checkout stays
+unchanged. Only explicitly fixture-approved `gtasks.tasks_tools.list_task_lists`
+is exercised. There is no production approval default, full-server startup,
+or supported broader tool inventory. Other tools and normal HTTP startup fail
+closed. This is not release or live-Google acceptance.
+
+From repository root, using the existing isolated runtime:
+
+```sh
+scratch/google-upstream-runtime/venv/bin/python -I -B source/server/integrations/google_workspace/upstream_prepare.py
+sh source/server/integrations/google_workspace/upstream_run_offline.sh
+```
+
+**Run preparation and all tests using that scratch runtime sequentially.**
+Preparation replaces the shared derived source tree; never run it while a child
+or test is importing or executing that tree. The pytest scratch directory is
+also shared. Concurrent preparation/test operation is unsupported.
+
+The maintained suite covers source-provenance rejection (also under `python -O`),
+actual upstream decorator/service execution against fake HTTP, exact destination
+restrictions, redirect rejection, missing admission/grants/approval, no refresh
+or auth fallback, and fixed single-attempt 401/403 error handling. The opt-in Go
+`TestPrivateUpstreamIntegration` additionally composes real Manager admission,
+production owned transport, Python gate, and that actual upstream tool. Set
+`CERCANO_PRIVATE_UPSTREAM_PYTHON` to the absolute isolated Python path when running
+it from `source/server`; it requires prior preparation and does not install anything.
+The composed fixture's audit guard begins after imports; neither it nor the
+separate guarded suite is a native sandbox or whole-upstream no-write proof.
+No live accounts, native keychain acceptance, or unapproved tool scopes are implied.
 
 `private_launcher.run_private(trusted_app_factory,
 required_scopes=frozenset({...}))` is the production library bootstrap API.

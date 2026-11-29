@@ -1,0 +1,99 @@
+"""Reproduce the scratch-only adaptation with read-only git plumbing and no installation.
+Run from repository root with the existing scratch venv Python.
+"""
+from pathlib import Path
+import hashlib
+import json
+import shutil
+import subprocess
+import io
+import tarfile
+from pathlib import PurePosixPath
+
+BASE = Path('source/server/integrations/google_workspace')
+ROOT = Path('scratch/google-upstream-runtime')
+SHA = '6df4ad5a9fd1209f1e946c12cdffa64226b5f694'
+
+
+def pinned_source(original, manifest):
+    """Export only committed regular blobs, never files from the worktree.
+
+    Dirty, untracked AND ignored files reject. Archive additionally makes copy
+    provenance independent of worktree races, assume-unchanged and skip-worktree.
+    Symlinks and submodules are deliberately not supported.
+    """
+    if manifest.get('sha') != SHA:
+        raise RuntimeError('upstream manifest pin mismatch')
+    def git(*args):
+        return subprocess.run(['git', '-C', str(original), *args], check=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+    if git('rev-parse', 'HEAD').decode().strip() != SHA:
+        raise RuntimeError('upstream HEAD pin mismatch')
+    git('diff', '--quiet', 'HEAD', '--')
+    if (git('ls-files', '--others', '--exclude-standard', '-z') or
+            git('ls-files', '--others', '--ignored', '--exclude-standard', '-z')):
+        raise RuntimeError('untracked or ignored upstream files')
+    entries = git('ls-tree', '-r', '-z', SHA).split(b'\0')
+    expected = {}
+    for entry in filter(None, entries):
+        metadata, name = entry.split(b'\t', 1)
+        mode, kind, oid = metadata.split()
+        if mode not in (b'100644', b'100755') or kind != b'blob':
+            raise RuntimeError('unsupported upstream tree entry')
+        expected[name.decode()] = oid.decode()
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(git('archive', '--format=tar', SHA))) as archive:
+        for item in archive:
+            name = item.name
+            path = PurePosixPath(name)
+            if path.is_absolute() or '..' in path.parts:
+                raise RuntimeError('unsafe archive path')
+            if item.isdir():
+                continue
+            if not item.isfile() or name not in expected or name in files:
+                raise RuntimeError('unexpected archive entry')
+            data = archive.extractfile(item).read()
+            blob = b'blob ' + str(len(data)).encode() + b'\0' + data
+            if hashlib.sha1(blob).hexdigest() != expected[name]:
+                raise RuntimeError('archive blob differs from pinned tree: ' + name)
+            files[name] = data
+    if set(files) != set(expected):
+        raise RuntimeError('incomplete pinned source export')
+    for name, digest in manifest['files'].items():
+        if hashlib.sha256(files[name]).hexdigest() != digest:
+            raise RuntimeError('upstream target hash mismatch: ' + name)
+    return files
+
+
+def main():
+    manifest = json.loads((BASE / 'patches/upstream_strict.json').read_text())
+    files = pinned_source(ROOT / 'upstream', manifest)
+    target = ROOT / 'strict-copy'
+    if target.exists():
+        shutil.rmtree(target)
+    target.mkdir()
+    for name, data in files.items():
+        destination = target / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(data)
+    result = subprocess.run(['patch', '--batch', '--fuzz=0', '-p1', '-i',
+                             str((BASE / 'patches/upstream_strict.patch').resolve())],
+                            cwd=target, check=True, capture_output=True, text=True)
+    if 'offset' in result.stdout or 'fuzz' in result.stdout:
+        raise RuntimeError('non-exact patch application')
+    print(result.stdout, end='')
+    package = target / 'cercano_google_strict'
+    package.mkdir()
+    (package / '__init__.py').write_text('')
+    for name in ('private_admission.py', 'private_launcher.py', 'upstream_strict.py'):
+        shutil.copyfile(BASE / name, package / name)
+    shutil.copyfile(BASE / 'upstream_test_strict.py', target / 'upstream_test_strict.py')
+    # Reuse the existing guard verbatim; change only target and pytest selection.
+    runner = (ROOT / 'offline_runner.py').read_text()
+    runner = runner.replace('ROOT / "upstream"', 'ROOT / "strict-copy"')
+    runner = runner.replace('"tests/auth/test_external_oauth_provider.py"', '"upstream_test_strict.py"')
+    (ROOT / 'upstream_strict_runner.py').write_text(runner)
+
+
+if __name__ == '__main__':
+    main()

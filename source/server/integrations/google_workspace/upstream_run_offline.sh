@@ -1,0 +1,15 @@
+#!/bin/sh
+# Run from repository root, after upstream_prepare.py. No activation or installs.
+set -eu
+R="$PWD/scratch/google-upstream-runtime"
+# Preparation guard regressions run separately: the dispatch audit intentionally
+# forbids subprocesses. Neither test run writes a git worktree or uses a network.
+PYTHONDONTWRITEBYTECODE=1 "$R/venv/bin/python" source/server/integrations/google_workspace/upstream_test_prepare.py
+PYTHONDONTWRITEBYTECODE=1 "$R/venv/bin/python" -O source/server/integrations/google_workspace/upstream_test_prepare.py
+exec env -i HOME="$R/home" XDG_CONFIG_HOME="$R/config" XDG_CACHE_HOME="$R/cache" \
+  TMPDIR="$R/tmp" PATH="$R/venv/bin:/usr/bin:/bin" LANG=en_US.UTF-8 \
+  PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+  GOOGLE_APPLICATION_CREDENTIALS="$R/home/absent-adc.json" \
+  WORKSPACE_MCP_CREDENTIALS_DIR="$R/home/credentials" \
+  FASTMCP_HOME="$R/home/fastmcp" DO_NOT_TRACK=1 OTEL_SDK_DISABLED=true \
+  "$R/venv/bin/python" "$R/upstream_strict_runner.py" tests
