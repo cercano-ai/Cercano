@@ -14,7 +14,9 @@ maintain a narrow adaptation of upstream revision
 `6df4ad5a9fd1209f1e946c12cdffa64226b5f694`. Preparation checks committed source
 provenance and exports a separate scratch copy; the canonical checkout stays
 unchanged. Only explicitly fixture-approved `gtasks.tasks_tools.list_task_lists`
-is exercised. There is no production approval default, full-server startup,
+is exercised. The maintained resource-only `workspace_app.py` now constructs the
+actual strict app; Go Lifecycle optionally owns its private runtime/catalog.
+There is no production approval default, ordinary full-server startup,
 or supported broader tool inventory. Other tools and normal HTTP startup fail
 closed. This is not release or live-Google acceptance.
 
@@ -64,7 +66,57 @@ flows, independent listeners, subprocesses or persistent credential clients.
 The launcher disables dependency logging, proxy forwarding, websocket support
 and HTTP server/date headers. Admission failures remain generic. The separate
 verification fixture supplies actual pinned FastMCP HTTP evidence; it is
-explicitly synthetic and does not adapt upstream Workspace startup.
+explicitly synthetic. The separate upstream host fixture now invokes the actual
+resource-only factory, not ordinary upstream Workspace startup.
+
+## Current bounded factory and application evidence
+
+`workspace_app.create_private_workspace_app(policy)` validates an explicit strict
+`ApprovedToolPolicy` before dependency imports, constructs a fresh `auth=None` app
+with only real patched `list_task_lists` (Tasks v1, exactly `tasks.readonly`), and
+restores task-local policy after lifespan. Recursive route inventory is only
+`/mcp` POST/DELETE, no mounts or login/token/callback/discovery routes; inventory
+alone is not admission approval. Policy possession is trusted-library authority,
+not human production approval or a malicious-Python sandbox. No default runtime
+or approved policy is shipped.
+
+Recorded, not rerun here: final resource re-review reports **48 strict tests** and
+cold factory/lifespan success. The maintained cold probe installs guards before
+imports without MIME preinitialization or IPv6 substitution. Exactly one allowed
+urllib3 AF_INET6 bind to `::1:0` is a local ephemeral capability check, **not
+outbound traffic or a serving listener**; no forbidden events. Literal zero-bind
+claims are withdrawn. Run the maintained probe sequentially with the prepared venv:
+
+```sh
+scratch/google-upstream-runtime/venv/bin/python -B verification/google-workspace-private/cold_bootstrap_probe.py
+scratch/google-upstream-runtime/venv/bin/python -B verification/google-workspace-private/cold_bootstrap_probe.py --tests
+```
+
+Actual `TestPrivateUpstreamIntegration` now uses this unchanged factory app through
+the production inherited-listener launcher; normal/race passes cover discovery,
+fake Google success/401/no replay, missing scope, disconnect and cleanup. Actual
+`TestPrivateApplicationIntegration` also passes normally/under race with
+`CERCANO_PRIVATE_UPSTREAM_PYTHON` explicitly set, including independent final race
+re-review after the Go cancellation fix. It uses real Lifecycle, seeded coordinated
+credentials, exact catalog and ordinary Registry Execute, not a hand-built client.
+Absent-runtime, catalog-rejected, disconnect, fence, revision and close pass.
+Without opt-in these tests may SKIP. Host fixtures precondition MIME/IPv6 and
+therefore are not the cold-import evidence; the separate probe supplies that.
+
+These are separate from account OAuth/RPC/UI slices: no single actual client
+Connect/browser/fake issuer callback/persisted-grant-to-tool path, including
+refresh/restart/reconnect/disconnect, has exercised all boundaries together.
+No live Google, broad inventory or packaged release startup is accepted. Current
+UID/root remains trusted; known Python-path guards are not an OS/native sandbox.
+Home ACL rejection is not relaxed by temp-root tests; platform/native-keychain,
+packaging, genuine metadata, scope approval and live/release gates remain.
+Transient catalog publication during cancellation is possible before drain;
+the epoch/pre-install argument is inspected, not a forced scheduling regression.
+See `scratch/google-resource-server-rereview.md`,
+`scratch/google-private-application-rereview.md` and the
+[limitations ledger](../../../../docs/google-workspace-integration-limitations.md).
+Earlier 30-case/preparation and fresh-test-app reports remain historical, not
+current factory absence or broad readiness. No tests were rerun for this update.
 
 ## Python interface
 

@@ -1,5 +1,51 @@
 # Google Workspace Phase 1 — source audit
 
+Historical source audit plus superseding bounded runtime evidence. The unchanged
+upstream strict contract remains blocked; the maintained one-tool resource-only
+adaptation and Lifecycle composition now have separate offline acceptance.
+
+## Current bounded resource/application checkpoint (2026-11-28)
+
+The strict policy-bound `workspace_app.py` factory serves only the real patched
+Tasks v1 `list_task_lists`, exactly `tasks.readonly`. Actual opted-in owned-host
+and Lifecycle/catalog integration passed normally and under race with fake Google;
+final independent Go re-review passed after the cancellation fix. Lifecycle owns
+runtime/catalog cleanup and fresh revision-bound admission. No default runtime or
+policy approval exists; the complete feature/scope inventory remains unapproved.
+
+Final resource re-review records **48 strict tests** and an unsuppressed cold probe:
+exactly one permitted urllib3 IPv6 `::1:0` local capability bind, **not outbound
+traffic or a serving listener**, no forbidden events. This replaces literal
+zero-bind wording. Current UID/root trust and Python instrumentation are not an
+OS/native sandbox; home ancestor ACL rejection is preserved. Native keychain,
+platform runtime, packaging, genuine registration, scope approval and separately
+authorized live/release acceptance remain gates.
+
+The modal whitelists upstream `ready`, `setup-required`, `unavailable` and legacy
+`disabled`; unknown states fall to UNAVAILABLE. Settings directs users to the
+account modal, not an always-disabled claim. Credentials do not imply readiness.
+
+The actual Lifecycle test seeds synthetic credentials; account RPC/UI and OAuth
+callback/persistence/refresh tests are separate slices. No single actual client
+Connect -> browser/fake issuer OAuth callback -> persisted grant -> tool discovery/
+call -> refresh/restart/reconnect/disconnect path has exercised all boundaries
+together. Full upstream startup, broad tool inventory and live product readiness
+are not established. Earlier fresh-test-app-only and absent-composition claims
+are historical, superseded only for this bounded resource/application slice.
+
+See [current evidence and residual limits](google-workspace-integration-limitations.md#current-bounded-resourceapplication-checkpoint-2026-11-28)
+and [recorded verification](google-workspace-offline-verification.md#current-bounded-resourceapplication-checkpoint-2026-11-28),
+including `scratch/google-resource-server-rereview.md`,
+`scratch/google-private-application-rereview.md` and
+`scratch/google-private-ui-state.md`. No tests were rerun for this docs-only update.
+
+## Earlier slice records — historical, superseded where noted
+
+The records below retain their original evidence boundaries. Any statement that
+application/factory wiring is absent, tools are always disabled, or only a fresh
+test app was composed describes that earlier checkpoint, not current source.
+The current checkpoint above takes precedence; it does not grant live approval.
+
 Date: 2026-11-28. Source audit with subsequent pinned-source runtime probes; strict upstream acceptance remains **blocked**. The earlier source-only/runtime-unavailable observation is superseded by the evidence below.
 Evidence: completed audit task `task_2ab34edab628ddfb26330e65d24e2dc7`, retrieved by the parent conversation. A documentation worker could not access that conversation-scoped result; this record supersedes its missing-evidence placeholder.
 
@@ -67,7 +113,7 @@ until full upstream acceptance; the selected design does not enable tools.
 
 Still required: revoked tokens; complete account/subject/session/revision binding; reconnect/disconnect races; login/refresh/persistence exclusion over reachable routes; token leakage, shutdown and unsafe replay contracts; integrated Cercano-to-upstream HTTP acceptance and packaged-install readiness. Genuine application metadata and separate authorization remain live-test gates. Exact historical run evidence is in ignored `scratch/google-upstream-runtime.md` and `scratch/google-upstream-contract.md`; the durable harness is the reproducible record.
 
-## CURRENT — reviewed foundations, not upstream acceptance
+## Historical checkpoint — reviewed foundations, not upstream acceptance
 
 Private transport `859123214639` and metadata/launcher `bf28e21fd12c` are reviewed
 foundations. Actual production-host synthetic MCP integration passed normally and
@@ -100,7 +146,7 @@ and [verification record](google-workspace-offline-verification.md#superseding-r
 The unchanged-source findings above remain historical evidence, not experimental
 patch results. No tests were rerun for this docs-only reconciliation.
 
-### Final bounded verification reconciliation (2026-11-28)
+### Earlier bounded verification reconciliation (superseded checkpoint)
 
 Parent-reported full four-package race suites (`./internal/googleworkspace`,
 `./internal/hostsvc/credentials`, `./internal/mcp_host`, `./internal/filelock`)

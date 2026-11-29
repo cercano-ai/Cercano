@@ -1,6 +1,94 @@
 # Google Workspace offline verification — 2026-11-28
 
-## Scope and verdict
+Recorded offline slices now include the actual strict factory and Lifecycle/catalog
+integration, not merely a fresh test app. No tests were rerun for this docs-only
+reconciliation; evidence and remaining integrated/live gates are separated below.
+
+## Current bounded resource/application checkpoint (2026-11-28)
+
+This section supersedes earlier absence/full-startup statements below **only for
+the bounded resource-only composition**. Maintained `workspace_app.py` validates
+an explicit strict `ApprovedToolPolicy` before upstream imports, creates a fresh
+`auth=None` app with only the real patched `gtasks.tasks_tools.list_task_lists`,
+and restores task-local policy after lifespan. Its ceiling is Tasks v1 and exactly
+`https://www.googleapis.com/auth/tasks.readonly`; identity scopes in host grants
+are not broader tool approval. No default policy, runtime or product inventory
+approval is supplied. Ordinary full upstream startup remains excluded, not enabled.
+
+Go Lifecycle owns the optional private runtime generation and exact-allowlisted
+catalog through normal MCP permission/origin adaptation. Fresh admission binds
+revision/identity per attempt. Disconnect, Fence, revision change and Close remove
+catalog/readiness and invalidate cached handles. The initial-admission cancellation
+and serialized-waiter fix passed independent race re-review. The epoch/pre-install
+argument is inspected, not a deterministic scheduling regression; transient
+catalog registration during cancellation can still be observable before drain.
+Cooperative native calls and synchronous generation drain are not forcibly
+interruptible or independently deadline-selected.
+
+Recorded evidence (not rerun for this documentation update):
+
+- `scratch/google-resource-server-rereview.md`: unsuppressed cold bootstrap and
+  current-source strict regressions independently pass, **48 tests**. Guards start
+  before imports; missing policy fails before dependency/Tasks import; real factory
+  and lifespan execute. Exactly one permitted AF_INET6 (Darwin family 30) bind to
+  `::1`, port 0, is urllib3's local ephemeral capability probe, **not outbound
+  traffic, authentication or a serving listener**. No forbidden events. Literal
+  zero-bind claims are withdrawn. `scratch/google-cold-probe-promotion.md` records
+  the maintained `verification/google-workspace-private/cold_bootstrap_probe.py`.
+- `scratch/google-resource-server-host-verification.md`: actual unchanged factory
+  app through inherited fd3/4/5 production launcher/owned host, normal and race
+  PASS for `TestPrivateUpstreamIntegration` with
+  `CERCANO_PRIVATE_UPSTREAM_PYTHON` explicitly set. One-tool discovery, fake Google
+  success/401 without replay, missing scope, disconnect and cleanup pass. Its
+  MIME/IPv6 preconditioning is not cold-import evidence; the separate probe is.
+- `scratch/google-private-application-integration.md`: actual Lifecycle -> Registry
+  discovery/Execute -> strict factory -> fake Google, normal and race PASS for
+  `TestPrivateApplicationIntegration`, six subtests (absent-runtime,
+  catalog-rejected, disconnect, fence, revision, close). It seeds coordinated
+  memory-store credentials; it does not perform OAuth. A one-match fixture-only
+  assertion adapter adds mandatory openid/email to expected host grants without
+  bypassing policy, authentication or token/identity checks.
+- `scratch/google-private-application-rereview.md`: independently repeated opted-in
+  actual Lifecycle integration under race PASS, plus focused race PASS across
+  googleworkspace/mcp_host/server (`TestPrivateApplication|TestLifecycle|
+  TestPrivateCatalog|TestGoogle`). Opt-ins are required: ordinary runs may SKIP.
+- `scratch/google-private-ui-state.md`: focused CLI normal/race tests and vet PASS.
+  Modal labels whitelist `ready`, `setup-required`, `unavailable`, legacy `disabled`;
+  unknown values fail to UNAVAILABLE. Settings says `see Google account`, not
+  always disabled. New requests/errors/closed streams clear stale readiness.
+  Consent, credential connection, upstream readiness and tool approval are separate.
+
+**Not yet one integrated client OAuth-to-tool flow:** client/server account tests,
+OAuth state/PKCE/callback/persistence/refresh tests, owned-host tests and the seeded
+Lifecycle/catalog acceptance are separate slices. No single actual client Connect
+through browser/fake issuer callback, persisted grant, discovery/call, refresh,
+restart, reconnect and disconnect has exercised all those boundaries together.
+Nor do these tests establish real Google, broad product/tool inventory or packaged
+release startup. Earlier fresh-test-app-only composition is superseded by the
+actual factory and Lifecycle evidence above, not discarded or relabeled as broad
+acceptance. Historical unchanged-source **11 failed / 3 passed** is not a result
+for the strict patch; older **30-case + 4 preparation** results remain historical.
+
+Authority remains trusted current UID/root, not same-UID malware isolation or an
+OS/native-code sandbox. Cold instrumentation checks known Python paths/credential
+names, not arbitrary native behavior; it does not exercise an inherited host
+listener. Host tests use a canonical per-user temporary authority with unchanged
+validation; home ancestor ACL rejection remains unresolved for deployment, not
+relaxed. Namespace validation/connect/unlink is not atomic; already-admitted
+remote effects cannot be recalled. Native keychain/browser, Linux runtime, Windows
+(fail-closed coordination), packaging/wheel dependencies, sustained SSE/load,
+complete reconnect/owner-exit scheduling, genuine registration, scope approval,
+Google verification/security assessment and separately authorized live/release
+acceptance remain gates. No default Workspace activation is authorized.
+
+## Earlier slice records — historical, superseded where noted
+
+The records below retain their original evidence boundaries. Any statement that
+application/factory wiring is absent, tools are always disabled, or only a fresh
+test app was composed describes that earlier checkpoint, not current source.
+The current checkpoint above takes precedence; it does not grant live approval.
+
+## Earlier scope and verdict
 
 Credential coordination, identity/lifecycle, generic authenticated HTTP MCP, and
 credential-free account RPC/UI slices are implemented. This is **not a usable
@@ -165,7 +253,7 @@ Evidence: `scratch/google-token-authority-research.md`,
 commands). The Formatter correction and fresh race pass above are parent-reported
 superseding evidence, not results claimed by the earlier review.
 
-## Superseding reviewed foundation evidence — 2026-11-28
+## Earlier reviewed foundation evidence — superseded by current checkpoint
 
 Recorded reports (not rerun in this docs-only update) now establish:
 
@@ -217,7 +305,7 @@ Recorded reports (not rerun in this docs-only update) now establish:
   resource-server startup, production application composition, approved tool
   inventory or release readiness.
 
-### Final bounded verification reconciliation (2026-11-28)
+### Earlier bounded verification reconciliation (superseded checkpoint)
 
 Parent-reported full four-package race suites (`./internal/googleworkspace`,
 `./internal/hostsvc/credentials`, `./internal/mcp_host`, `./internal/filelock`)
@@ -249,7 +337,7 @@ Evidence read: `scratch/google-private-transport-{implementation,review,fixes,re
 (all report names under `scratch/`). Earlier feasibility-marker paragraphs above
 are historical, not the limit of the now implemented metadata receiver.
 
-## Remaining gates
+## Earlier remaining-gate record (read with current checkpoint)
 
 - Historical unchanged pinned-source probes still fail the strict actual-grant/
   expiry and exclusive token-ownership contract: 11 failed / 3 passed, unchanged.

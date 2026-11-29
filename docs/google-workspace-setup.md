@@ -1,12 +1,59 @@
 # Google Workspace connection: implementation and setup gates
 
+This feature is **not ready for live use or release**. A policy-bound resource-only
+factory and optional Lifecycle-owned tool runtime exist and are tested offline for
+one Tasks list tool. No private runtime, approved policy, registration or scopes
+ship enabled by default. Connecting credentials does not enable tools.
+
+## Current bounded resource/application checkpoint (2026-11-28)
+
+The strict policy-bound `workspace_app.py` factory serves only the real patched
+Tasks v1 `list_task_lists`, exactly `tasks.readonly`. Actual opted-in owned-host
+and Lifecycle/catalog integration passed normally and under race with fake Google;
+final independent Go re-review passed after the cancellation fix. Lifecycle owns
+runtime/catalog cleanup and fresh revision-bound admission. No default runtime or
+policy approval exists; the complete feature/scope inventory remains unapproved.
+
+Final resource re-review records **48 strict tests** and an unsuppressed cold probe:
+exactly one permitted urllib3 IPv6 `::1:0` local capability bind, **not outbound
+traffic or a serving listener**, no forbidden events. This replaces literal
+zero-bind wording. Current UID/root trust and Python instrumentation are not an
+OS/native sandbox; home ancestor ACL rejection is preserved. Native keychain,
+platform runtime, packaging, genuine registration, scope approval and separately
+authorized live/release acceptance remain gates.
+
+The modal whitelists upstream `ready`, `setup-required`, `unavailable` and legacy
+`disabled`; unknown states fall to UNAVAILABLE. Settings directs users to the
+account modal, not an always-disabled claim. Credentials do not imply readiness.
+
+The actual Lifecycle test seeds synthetic credentials; account RPC/UI and OAuth
+callback/persistence/refresh tests are separate slices. No single actual client
+Connect -> browser/fake issuer OAuth callback -> persisted grant -> tool discovery/
+call -> refresh/restart/reconnect/disconnect path has exercised all boundaries
+together. Full upstream startup, broad tool inventory and live product readiness
+are not established. Earlier fresh-test-app-only and absent-composition claims
+are historical, superseded only for this bounded resource/application slice.
+
+See [current evidence and residual limits](google-workspace-integration-limitations.md#current-bounded-resourceapplication-checkpoint-2026-11-28)
+and [recorded verification](google-workspace-offline-verification.md#current-bounded-resourceapplication-checkpoint-2026-11-28),
+including `scratch/google-resource-server-rereview.md`,
+`scratch/google-private-application-rereview.md` and
+`scratch/google-private-ui-state.md`. No tests were rerun for this docs-only update.
+
+## Earlier slice records — historical, superseded where noted
+
+The records below retain their original evidence boundaries. Any statement that
+application/factory wiring is absent, tools are always disabled, or only a fresh
+test app was composed describes that earlier checkpoint, not current source.
+The current checkpoint above takes precedence; it does not grant live approval.
+
 This feature is **not ready for live use or release**. Cercano's account lifecycle
 and Connect Google surfaces are implemented for offline verification. Workspace
 tools remain disabled: the pinned community server does not yet meet the required
 strict access-token-only contract, and production Google-to-MCP binding is not
 installed. Connecting account credentials is not the same as enabling tools.
 
-## Current user surface
+## User surface and setup (read with current readiness checkpoint)
 
 In CLI Settings, use **Google account** under **Google Workspace** to inspect
 status, connect/reconnect, or disconnect. Without approved application setup the
@@ -62,7 +109,7 @@ by persistence failure can require reauthentication.
   relax permissions to get past a setup error. Network filesystem lock semantics
   and arbitrary malicious same-user processes are outside the tested boundary.
 
-## Remaining acceptance and release work
+## Earlier acceptance and release checklist (superseded by current checkpoint)
 
 1. Complete strict upstream startup and composed acceptance. The selected design
    is trusted host issuance metadata over an owned private local HTTP channel with
@@ -84,7 +131,7 @@ by persistence failure can require reauthentication.
 5. Assess sensitive/restricted scope verification and any security assessment
    against the actual deployment and data flows, including cloud inference.
 
-## CURRENT — bounded private foundations (2026-11-28)
+## Historical checkpoint — bounded private foundations (2026-11-28)
 
 Reviewed foundations: private transport `859123214639`, metadata/launcher
 `bf28e21fd12c`. Actual production-host synthetic MCP integration passed normally
@@ -111,7 +158,7 @@ unaccepted. The selected local metadata design has no auth
 broker/tokeninfo authority. See the [current evidence and exclusions](google-workspace-integration-limitations.md#selected-implementation-record-and-new-bounded-evidence-2026-11-28).
 No tests were rerun for this documentation update; keep tools disabled.
 
-### Final bounded verification reconciliation (2026-11-28)
+### Earlier bounded verification reconciliation (superseded checkpoint)
 
 Parent-reported full four-package race suites (`./internal/googleworkspace`,
 `./internal/hostsvc/credentials`, `./internal/mcp_host`, `./internal/filelock`)

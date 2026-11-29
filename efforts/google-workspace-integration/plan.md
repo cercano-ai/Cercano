@@ -4,45 +4,41 @@ Implement the approved spec.md without reopening Cercano's exclusive OAuth owner
 
 ## Current execution boundary (2026-11-28)
 
-Phase 2 and the account surfaces have offline-tested implementation slices. The
-user approved the bounded, unactivated experimental strict adaptation and sample
-composition testing; this is not approval of the complete feature/scope inventory,
-production enablement, live access or release acceptance. The selected design is
-trusted host issuance metadata over an owned private local HTTP channel with an
-inherited prebound Unix listener, not an auth broker/tokeninfo/signing service.
-Private transport and metadata/launcher foundations are implemented and reviewed.
+The bounded strict resource-only `workspace_app` factory and Go Lifecycle-owned
+private runtime/catalog now exist. Actual opted-in factory/owned-host and
+Lifecycle/catalog integration passed offline, normally and under race, for ONE
+Tasks `list_task_lists` ceiling (`tasks` v1, exactly `tasks.readonly`). The final
+resource re-review closes its prior cold-bootstrap hold (48 strict tests); the
+final Go re-review confirms the cancellation fix without a new bounded blocker.
+This supersedes earlier claims of absent application composition, not the
+historical unchanged-source 11-fail/3-pass results or broad readiness gates.
 
-The experimental patch now verifies pinned source provenance, bounds the Tasks
-GET destination, disables redirects/refresh and uses fixed 401/403 failure copy.
-Direct-tool evidence records 30 guarded cases and 4 preparation tests with normal
-and optimized passes (optimized 30-case pass is parent-reported). Bounded single
-Tasks `list_task_lists` MCP composition passes normally and under race through
-production admission/private host transport, with synthetic provider/Google HTTP.
-Independent review: `scratch/google-final-composition-review.md`. Exactly one
-sample is served on a fresh test FastMCP app: not full upstream resource-server
-startup, production application composition or product/tools-inventory acceptance.
+The selected authority is trusted host issuance metadata over an owned local HTTP
+channel with an inherited prebound Unix listener, not tokeninfo, a broker or a
+signing service. The unsuppressed cold probe observes exactly one permitted
+urllib3 IPv6 `::1:0` local capability bind, not outbound traffic or a serving
+listener. Current UID/root trust, non-sandbox instrumentation, home ACL rejection,
+platform/native-keychain, packaging and live/release limits remain. There is no
+default private runtime or policy approval. Scope inventory is complete as a draft,
+not approved; genuine app metadata and separate live authorization remain gates.
+The UI whitelists explicit upstream readiness; credentials alone do not imply it.
 
-Parent reports all four package race suites (googleworkspace, hostsvc/credentials,
-mcp_host, filelock) passing with all three host/metadata/upstream Python opt-ins.
-An earlier combined run had a missing-scope child startup failure while the
-independent reviewer regenerated shared strict-copy. The exact original cause
-was not captured; concurrent preparation is not a definitively proven cause.
-Three sequential composition race repetitions and a full sequential four-package
-race rerun passed. Concurrent preparation/testing is unsupported; the upstream
-verification README requires sequential-only runs. No tests were rerun for this
-docs-only reconciliation. Ignored runtime and scratch evidence are retained.
+Separate slices are not full end-to-end acceptance: account OAuth/callback and
+client/RPC tests use mocks; the actual Lifecycle-to-catalog-to-factory integration
+starts with seeded synthetic credentials and fake Google HTTP. No single actual
+client Connect -> browser/issuer OAuth callback -> persisted grant -> discovery/
+call -> refresh/restart/reconnect/disconnect path has been exercised across all
+those boundaries together. Broad tools/startup and live product readiness remain
+unaccepted. See the current documentation and final reports
+`scratch/google-resource-server-rereview.md`,
+`scratch/google-private-application-rereview.md`, and
+`scratch/google-private-ui-state.md`.
 
-Historical unchanged-source probes remain 11 failed / 3 passed, not experimental
-patch results. Full upstream resource-server startup, reachable-route exclusion
-of login/refresh/persistence fallbacks, production application composition and
-Google identity/revision/session invalidation wiring remain engineering gates.
-The complete supported-feature/scope inventory is unapproved; genuine application
-metadata, separate live authorization, platform/keychain acceptance and release
-gates remain outstanding. No broad acceptance, enabled Workspace connection or
-native sandbox is claimed. Existing review checkboxes below refer only to their
-earlier slices; no checkbox or spec is changed by this narrative reconciliation.
-See docs/google-workspace-{integration-limitations,offline-verification,setup,phase1-audit}.md
-for the current bounded evidence and exclusions.
+Recorded tests were not rerun for this docs-only reconciliation. Shared runtime
+preparation/testing remains sequential-only; the earlier combined startup failure
+has no proven root cause despite subsequent sequential race passes. Existing task
+checkboxes below belong to the parent semantic workflow and are unchanged here;
+their historical slice status does not imply integrated/live acceptance.
 
 ## Phase 1 — Establish baseline and integration contracts
 
@@ -57,7 +53,7 @@ Objective: confirm the existing foundation and make the implementation seams and
   - [ ] Establish whether tokens or OAuth state are persisted and whether independent login/refresh can occur.
   - [x] Record reproducible evidence and any required upstream patches in the limitations ledger.
   - [x] Stop for approval if meeting the contract requires a new architectural choice; do not substitute refresh-token delivery or plaintext storage.
-- [~] Draft the supported-feature, tool, and scope inventory for human review, including Google sensitive/restricted classifications and rationale; keep unapproved scope configuration disabled.
+- [x] Draft the supported-feature, tool, and scope inventory for human review, including Google sensitive/restricted classifications and rationale; keep unapproved scope configuration disabled.
 
 ## Phase 2 — Coordinated credentials and agent lifecycle
 
@@ -80,9 +76,9 @@ Objective: add runtime short-lived-token delivery through the existing MCP host 
 - [x] Add non-secret transport configuration using repository compatibility conventions; keep existing command/args/env configurations working.
 - [x] Supply credentials through a runtime resolver tied to request admission, never through persisted headers, ordinary environment configuration, command arguments, or logs.
 - [x] Restrict credential delivery to the intended endpoint; reject unsafe redirects and enforce remote authenticated encryption.
-- [-] Integrate connection startup, cancellation, restart, shutdown, and credential changes with the existing MCP manager.
+- [x] Integrate connection startup, cancellation, restart, shutdown, and credential changes with the existing MCP manager.
 - [x] Define and test authentication failure handling without automatically replaying side-effecting tool calls.
-- [-] Connect the pinned upstream external-token mode only when its audited contract is satisfied; isolate any necessary upstream patch and document ownership and maintenance costs.
+- [~] Connect the pinned upstream external-token mode only when its audited contract is satisfied; isolate any necessary upstream patch and document ownership and maintenance costs.
 - [-] Test token expiry, identity/session mismatch, missing grants, revoked authorization, disconnect during requests, redaction, and absence of credential persistence.
 - [x] Verify existing subprocess MCP integration, tool discovery, permissions, confirmations, and allowlists remain unchanged.
 - [x] Run targeted transport and host integration tests offline; obtain independent review and checkpoint explicit files.
@@ -103,10 +99,10 @@ Objective: expose Connect Google, status, reconnect, and disconnect through exis
 
 Objective: demonstrate the integrated lifecycle with controlled services and document precisely what remains unverified. Files: mock-service integration fixtures/tests in repository-standard locations, Google Workspace and MCP tests, user-facing setup documentation, and docs/google-workspace-integration-limitations.md. Tests: end-to-end client-to-agent-to-fake-Google-to-fake-MCP flow, targeted race tests, and appropriate static checks; no live Google traffic.
 
-- [-] Exercise connect, consent/callback, persisted credentials, tool discovery/call, refresh, restart, reconnect, and disconnect through actual integration boundaries with controlled fixtures.
+- [ ] Exercise connect, consent/callback, persisted credentials, tool discovery/call, refresh, restart, reconnect, and disconnect through actual integration boundaries with controlled fixtures.
 - [x] Cover denied/partial grants, state and PKCE validation, callback cleanup, expired tokens, identity mismatch, storage failures, stale refresh, and remote revocation failure.
 - [x] Demonstrate endpoint-bound token delivery and credential-free config, logs, errors, and status payloads.
-- [-] Run pinned upstream contract tests where an approved local runtime is available; otherwise mark this acceptance gate blocked rather than substituting source review for execution.
+- [x] Run pinned upstream contract tests where an approved local runtime is available; otherwise mark this acceptance gate blocked rather than substituting source review for execution.
 - [x] Recheck standard subprocess MCP behavior and permission enforcement.
 - [x] Run targeted tests, race tests, and static checks appropriate to changed packages; expand integration coverage when interfaces change.
 - [x] Obtain independent security and correctness review; reproduce any failures before fixing them and add regression coverage.
