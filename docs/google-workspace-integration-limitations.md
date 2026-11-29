@@ -27,10 +27,55 @@ catalog registration during cancellation can still be observable before drain.
 Cooperative native calls and synchronous generation drain are not forcibly
 interruptible or independently deadline-selected.
 
-Recorded evidence (not rerun for this documentation update):
+### Completed bounded contract/concurrency evidence (2026-11-28)
+
+`scratch/google-contract-closure.md` and `scratch/google-contract-closure-review.md`
+record **53 maintained strict passes**, **4 preparation + 4 optimized preparation
+passes**, independently repeated, with zero covered audit/sentinel attempts.
+Standalone cold import/lifespan observes exactly one permitted urllib3 IPv6
+`::1:0` capability bind and no forbidden events. Cold `--tests` also passes 53,
+but disables entry profiling and does not recheck the cold forbidden list after
+pytest: no independent whole-warm-phase zero-forbidden-attempt attestation is
+claimed. Maintained-suite hook/sentinel accounting separately catches even
+swallowed covered attempts. Six real factory pipeline resource outcomes make one
+fake request each without refresh/replay; protocol/argument rejection makes none.
+The persistence/independent-login/refresh exclusion closes only the trusted
+one-tool factory contract under existing guards, not arbitrary upstream/native
+code, heap erasure or durable restart. The parent marked the Phase 1 subtask done
+for that bounded factory; no checkbox is edited by this documentation update.
+
+`scratch/google-concurrency-closure.md` and its review add actual coordinated
+store/two-Manager coverage. Outstanding issuer work holds the lock, so peer
+Disconnect returns ErrBusy. Late success after cancellation withholds the token
+and leaves payload/revision unchanged; joining releases the lock. The logout/
+reconnect barrier is after actual refresh unlock and before Manager admission:
+stale publication/admission fails, with no resurrection or reconnect overwrite.
+Reconnect is synthetic store-level publication, **not browser/Login reconnect**.
+Captured handles reject established generation or caller cancellation before
+Close, while registered, with unchanged admission/network-dispatch counters.
+Caller-only rejection now asserts a live generation both before and after; this
+is not a claim about cancellation racing an in-flight request.
+
+After adding those assertions, the parent independently ran offline
+`go test -race ./internal/hostsvc/credentials ./internal/mcp_host -count=1 -timeout=90s`
+from `source/server`: full-package PASS **19.714s / 7.297s**. Offline
+`go vet ./internal/hostsvc/credentials ./internal/mcp_host` exited **0** (both with
+`GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local`). The independent Go reviewer supplied
+a **static pass**, not a runtime pass: its guessed `/opt/homebrew/bin/go` path
+failed before execution. The parent run supplies the actual runtime evidence.
+
+Post-list atomic exclusion remains unproven, **not an established security
+bypass**. The separate ready-disconnect server test is still being worked and
+is not claimed done. No production changes/default activation follow. Phase 3
+broader upstream activation is explicitly blocked on the unapproved inventory,
+packaged runtime and required authorization; no support is widened. Broader
+native/platform/live/release gates remain unchanged.
+
+Recorded earlier evidence (not rerun for this documentation update):
 
 - `scratch/google-resource-server-rereview.md`: unsuppressed cold bootstrap and
-  current-source strict regressions independently pass, **48 tests**. Guards start
+  current-source strict regressions independently passed, **48 tests historically**
+  (superseded by the 53-pass closure above). Guards start
   before imports; missing policy fails before dependency/Tasks import; real factory
   and lifespan execute. Exactly one permitted AF_INET6 (Darwin family 30) bind to
   `::1`, port 0, is urllib3's local ephemeral capability probe, **not outbound
@@ -76,8 +121,9 @@ not durable native/process restart. Reconnect/disconnect invalidate cached handl
 Deterministic before-tools/list-response cancellation/drain, bounded ready-child
 exit/no-restart observation (then explicit restart), client-only OAuth-stream Close,
 and bounded nonblocking FIFO cleanup are covered. These do NOT prove post-list
-atomic publication exclusion, exhaustive scheduling/stress, or outstanding
-issuer-response/disconnect interleavings. The historical intermittent startup
+atomic publication exclusion (not an established security bypass) or exhaustive
+scheduling/stress. Bounded outstanding-issuer lock/cancellation and post-unlock
+admission interleavings are now covered above, not every possible interleaving. The historical intermittent startup
 failure's root cause is still unknown; it is not asserted fixed. Four artifact
 byte checks and fixture guards remain, with only an exact append-only synthetic
 resource evidence path allowed. See [exact normal/race commands and recorded

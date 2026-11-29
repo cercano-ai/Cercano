@@ -24,8 +24,20 @@ precedence only for that bounded slice; this report does not rewrite older resul
   and independent reviews for **one** real patched `list_task_lists` tool: Tasks
   v1, exactly `https://www.googleapis.com/auth/tasks.readonly`. No default policy
   or runtime is supplied. Other inventory tools are future candidates, not support.
-- The resource re-review records 48 strict tests, with one permitted urllib3 local
-  IPv6 `::1:0` capability bind, not outbound traffic or a serving listener.
+- Historical resource re-review recorded **48** strict passes; current bounded
+  contract closure and independent review (`scratch/google-contract-closure.md`
+  and `scratch/google-contract-closure-review.md`) record **53 maintained strict
+  passes**, **4 preparation + 4 optimized preparation passes**, zero covered
+  audit/sentinel attempts, and standalone cold import/lifespan with exactly one
+  permitted urllib3 IPv6 `::1:0` capability bind and no forbidden events (not
+  outbound traffic or a serving listener). Cold `--tests` passes 53 too, but
+  disables entry profiling and does not recheck its cold forbidden list after
+  pytest; no whole-warm-phase independent zero-attempt claim follows. The
+  maintained suite separately accounts for its covered hooks/sentinels.
+  Persistence/independent-login/refresh exclusion is closed only for the trusted
+  one-tool factory under existing guards, not arbitrary upstream/native code,
+  durable restart or heap erasure. The parent marked the Phase 1 subtask done for
+  this bounded factory, not broader support.
 - Bounded client Connect, synthetic OAuth callback/exchange, explicit runtime
   startup, permission-denied/allowed agent tool-loop execution and refresh with
   distinct tokens/revisions have recorded independent **PASS with bounded
@@ -36,6 +48,29 @@ precedence only for that bounded slice; this report does not rewrite older resul
   **11 failed / 3 passed** at pin `6df4ad5a9fd1209f1e946c12cdffa64226b5f694`.
   These overlapping historical failures are not results for the strict patch or
   proof of live route exploitation. The unmodified pin remains blocked.
+
+The bounded concurrency closure and independent static review
+(`scratch/google-concurrency-closure.md` and `scratch/google-concurrency-closure-review.md`)
+cover real lock/busy exclusion while the issuer response is outstanding, token
+withholding with unchanged payload/revision after cancellation, and a logout/
+reconnect barrier **after refresh unlock but before Manager admission**. Stale
+publication/admission cannot resurrect or overwrite the synthetic reconnect;
+reconnect is store-level, not browser/Login. Captured handles reject established
+generation/caller cancellation before Close with no new admission/network dispatch.
+Caller-only rejection now asserts a live generation before and after the call.
+After that addition, the parent independently ran offline from `source/server`,
+with `GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local`,
+`go test -race ./internal/hostsvc/credentials ./internal/mcp_host -count=1 -timeout=90s`:
+full-package PASS **19.714s / 7.297s**. Vet of the same packages exited **0**.
+The independent Go reviewer passed static inspection only; its runtime attempt
+failed at the guessed `/opt/homebrew/bin/go` path. Parent execution, not a
+successful reviewer runtime run, supplies the actual runtime evidence.
+
+Post-list atomic exclusion remains unproven, **not an established security
+bypass**. A separate ready-disconnect server test is being worked and is not
+claimed complete. No production changes or default activation follow. **Phase 3
+broader upstream activation remains blocked on the unapproved inventory, packaged
+runtime and required authorization; support is not widened.**
 
 These are recorded results, not tests rerun for this report. Synthetic Google,
 memory secrets and opt-in fixtures do not establish actual deployments, real
@@ -154,7 +189,7 @@ logs/caches and local model/runtime behavior rather than a label alone.
 | Package/install/build cache | Release/package maintainer | Reproducible frozen build/install from intended release artifacts, complete cached build requirements, platform-specific artifact hashes/provenance, install/startup/upgrade/uninstall evidence | **Blocked:** `--no-install-project` source tests pass historically; offline packaged install failed on uncached setuptools/wheel requirements. No wheel/install acceptance; hashes/byte checks are not a full provenance audit |
 | Native platform and authority path | Platform/security maintainer | Real supported-platform runtime tests, audited authority/ACL handling and supported filesystem behavior without weakening checks | **Blocked:** Darwin mocks/temp paths only; home ancestor ACL rejection retained. Linux cross-compilation is not runtime acceptance; Windows/unsupported coordination fails closed |
 | Native keychain/browser and durable restart | Credential/platform maintainer + acceptance owner | Authorized native-store persistence across real agent/process restart; real browser consent; expiry/rotation, reconnect/disconnect, stale publication and recovery evidence | **Blocked:** retained-memory in-process reconstruction is not durable process restart; no real keychain/browser/account acceptance |
-| Runtime concurrency and lifecycle breadth | Host/MCP integration maintainer | Deterministic post-list publication and issuer-response/reconnect/disconnect interleavings; drain/deadline behavior, owner exit and sustained SSE/load evidence appropriate to supported product | **Partial offline only:** asynchronous refresh cleanup; not every Close locally timeout-bounded; numeric exit/long no-respawn unproven; intermittent startup failure root cause unknown |
+| Runtime concurrency and lifecycle breadth | Host/MCP integration maintainer | Deterministic post-list publication and broader issuer-response/reconnect/disconnect interleavings; drain/deadline behavior, owner exit and sustained SSE/load evidence appropriate to supported product | **Partial offline only:** bounded issuer lock/busy, cancellation withholding, post-unlock admission and canceled-handle cases pass; post-list atomic exclusion still unproven (not an established security bypass); separate ready-disconnect server test not complete; asynchronous cleanup, Close bounds, long no-respawn and startup-root-cause limits remain |
 | Upstream maintenance and supported startup | Integration/upstream maintainer | Maintained strict patch/pins/notices, reproducible preparation, rebases and per-added-tool startup/persistence/fallback review | **Blocked for broader support:** ordinary full upstream startup excluded; unmodified upstream unsafe-contract probes still fail; shared preparation/testing sequential-only |
 | Separately authorized live acceptance | Acceptance/release owner + designated account owner | Explicit account/platform/install/live-test authorization followed by recorded real consent, declined grants, supported calls, expiry/revocation, restart and disconnect results | **Blocked:** no authorization or live evidence inferred; no paid/account activity permitted by this report |
 | Final release/default activation | Release authority + required human reviewers | Closed applicable gates, final reviewed readiness record and explicit release/activation authorization | **Blocked:** this provisional report changes no defaults, approvals, spec, plan or phase status |

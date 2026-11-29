@@ -8,7 +8,8 @@ The bounded strict resource-only `workspace_app` factory and Go Lifecycle-owned
 private runtime/catalog now exist. Actual opted-in factory/owned-host and
 Lifecycle/catalog integration passed offline, normally and under race, for ONE
 Tasks `list_task_lists` ceiling (`tasks` v1, exactly `tasks.readonly`). The final
-resource re-review closes its prior cold-bootstrap hold (48 strict tests); the
+resource re-review closed its prior cold-bootstrap hold (historical 48 strict tests,
+now superseded by the 53-pass bounded contract closure below); the
 final Go re-review confirms the cancellation fix without a new bounded blocker.
 This supersedes earlier claims of absent application composition, not the
 historical unchanged-source 11-fail/3-pass results or broad readiness gates.
@@ -42,8 +43,10 @@ explicit old-owner Close establishes drainage before restart. Not every Close ha
 a local timeout (the 90-second test timeout is the final process bound). Ready-exit
 checks do not prove numeric exit status or long-duration no-respawn; the disconnect
 handle was already stale after reconnect. Issuer fakes/artifact checks are not full
-OAuth-input validation/provenance audits. Post-list atomic exclusion and issuer-response/disconnect interleavings
-remain unproven. Native/bootstrap/keychain, durable process restart, platforms,
+OAuth-input validation/provenance audits. Post-list atomic exclusion remains
+unproven, not an established security bypass; bounded issuer-response/lock,
+cancellation and post-unlock admission cases are now covered below, not exhaustive
+interleavings. Native/bootstrap/keychain, durable process restart, platforms,
 packaging, broad product/tool approval, live readiness and default activation gates
 are unchanged. This bounded evidence does not complete full Phase 5 acceptance.
 
@@ -52,6 +55,50 @@ preparation/testing remains sequential-only; the earlier combined startup failur
 has no proven root cause despite subsequent sequential race passes. Existing task
 checkboxes below belong to the parent semantic workflow and are unchanged here;
 their historical slice status does not imply integrated/live acceptance.
+
+### Completed bounded contract/concurrency slices (2026-11-28)
+
+`scratch/google-contract-closure.md` and its independent review record **53
+maintained strict passes**, **4 preparation + 4 optimized preparation passes**,
+zero covered audit/sentinel attempts, and standalone cold import/lifespan with
+exactly one permitted urllib3 IPv6 `::1:0` capability bind and no forbidden events.
+Independent reruns confirm this matrix. Cold `--tests` also passes 53, but disables
+entry profiling and does not recheck its cold forbidden list after pytest: it is
+not independent whole-warm-phase zero-attempt evidence. The maintained suite
+separately accounts for covered hooks/sentinels, including caught exceptions.
+The six real factory resource outcomes make one fake request each, without
+refresh/replay; protocol/argument rejection makes none. Persistence, independent
+login and refresh exclusion closes only for this trusted one-tool factory under
+existing guards, not all upstream/native code, heap erasure or durable restart.
+The parent marked the Phase 1 subtask done for that bounded factory; no checkbox
+or spec is modified in this narrative-only update.
+
+`scratch/google-concurrency-closure.md` and its independent static review record
+real lock/busy exclusion while the issuer response is outstanding, cancellation
+withholding with unchanged payload/revision, and a logout/reconnect barrier after
+actual refresh unlock but before Manager admission. Stale publication/admission
+cannot resurrect or overwrite the synthetic store-level reconnect; this is not
+browser/Login reconnect or disconnect overtaking a held refresh lock. Captured
+handles reject established generation/caller cancellation before Close while
+registered, with no new admission/network dispatch. Caller-only cancellation now
+asserts a live generation before and after rejection; no in-flight race proof is
+claimed.
+
+After those assertions were added, the parent independently ran offline from
+`source/server` with `GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local`:
+`go test -race ./internal/hostsvc/credentials ./internal/mcp_host -count=1 -timeout=90s`
+(full-package PASS **19.714s / 7.297s**) and
+`go vet ./internal/hostsvc/credentials ./internal/mcp_host` (exit **0**). The
+independent Go review was a static pass only: its runtime attempt failed at the
+guessed `/opt/homebrew/bin/go` path before tests launched. Parent execution
+supplies runtime evidence; no successful reviewer runtime run is claimed.
+
+The separate ready-disconnect server test is still being worked, not complete
+in this evidence. Post-list atomic exclusion remains unproven, not an established
+security bypass. No production changes or default activation follow. **Phase 3
+broader upstream activation is blocked on the unapproved inventory, packaged
+runtime and required authorization; no support is widened.** Broader native,
+live/release and lifecycle gates remain open.
 
 ## Phase 1 — Establish baseline and integration contracts
 
@@ -63,7 +110,7 @@ Objective: confirm the existing foundation and make the implementation seams and
 - [x] Trace actual agent startup/shutdown, coordinated secrets, client/server account-management interfaces, and MCP lifecycle; record exact implementation paths before editing.
 - [x] Identify and pin the community Workspace server revision and record license and dependency/runtime requirements.
 - [x] Audit external-token handling through authentication, tool dispatch, caches, credential stores, session binding, scope/expiry validation, refresh paths, and shutdown.
-  - [ ] Establish whether tokens or OAuth state are persisted and whether independent login/refresh can occur.
+  - [x] Establish whether tokens or OAuth state are persisted and whether independent login/refresh can occur.
   - [x] Record reproducible evidence and any required upstream patches in the limitations ledger.
   - [x] Stop for approval if meeting the contract requires a new architectural choice; do not substitute refresh-token delivery or plaintext storage.
 - [x] Draft the supported-feature, tool, and scope inventory for human review, including Google sensitive/restricted classifications and rationale; keep unapproved scope configuration disabled.
@@ -92,7 +139,7 @@ Objective: add runtime short-lived-token delivery through the existing MCP host 
 - [x] Integrate connection startup, cancellation, restart, shutdown, and credential changes with the existing MCP manager.
 - [x] Define and test authentication failure handling without automatically replaying side-effecting tool calls.
 - [~] Connect the pinned upstream external-token mode only when its audited contract is satisfied; isolate any necessary upstream patch and document ownership and maintenance costs.
-- [-] Test token expiry, identity/session mismatch, missing grants, revoked authorization, disconnect during requests, redaction, and absence of credential persistence.
+- [~] Test token expiry, identity/session mismatch, missing grants, revoked authorization, disconnect during requests, redaction, and absence of credential persistence.
 - [x] Verify existing subprocess MCP integration, tool discovery, permissions, confirmations, and allowlists remain unchanged.
 - [x] Run targeted transport and host integration tests offline; obtain independent review and checkpoint explicit files.
 

@@ -27,10 +27,63 @@ catalog registration during cancellation can still be observable before drain.
 Cooperative native calls and synchronous generation drain are not forcibly
 interruptible or independently deadline-selected.
 
-Recorded evidence (not rerun for this documentation update):
+### Completed contract and concurrency slices (2026-11-28)
+
+`scratch/google-contract-closure.md` and its independent review record **53
+maintained strict passes**, **4 preparation + 4 optimized preparation passes**,
+and zero covered audit/sentinel attempts. Independent reruns passed the same
+matrix. Standalone cold import/lifespan passed with exactly **one permitted
+urllib3 IPv6 `::1:0` capability bind** and no forbidden events; cold `--tests`
+also passed 53 current-source tests. That warm phase disables entry profiling
+and does not recheck the cold forbidden list after pytest; it is **not** an
+independent whole-warm-phase zero-forbidden-attempt attestation. The maintained
+suite separately accounts for its covered hooks/sentinels, including caught
+exceptions. Six real factory/admission/tool pipeline outcomes (success, 401,
+403, 500, invalid JSON and transport error) each make exactly one fake resource
+request, without refresh/replay; protocol/argument rejection makes none.
+Persistence, independent-login and refresh exclusion is closed only for this
+trusted one-tool factory under the existing guards, not all upstream code, an
+OS/native sandbox, durable restart or heap erasure. The parent marked the Phase 1
+subtask done for that bounded factory; this documentation changes no checkboxes.
+
+`scratch/google-concurrency-closure.md` and its review establish bounded real
+store/Manager interleavings: the lock remains held across an outstanding issuer
+response and peer Disconnect returns ErrBusy. A late successful response after
+cancellation withholds the token and preserves payload and revision; joining
+releases the lock. A barrier after actual refresh return/unlock but before
+Manager admission allows logout and synthetic store-level reconnect; stale
+publication/admission is rejected without resurrection or overwriting reconnect.
+This is not browser reconnect or disconnect overtaking a held refresh lock.
+Captured catalog handles reject established generation or caller cancellation
+before Close, while still registered, with no new admission or network dispatch.
+Caller-only cancellation now has explicit live-generation assertions before and
+after the rejected call; it is not in-flight cancellation-race coverage.
+
+After those assertions were added, the parent independently ran, offline from
+`source/server` with `GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local`:
+
+```sh
+go test -race ./internal/hostsvc/credentials ./internal/mcp_host -count=1 -timeout=90s
+go vet ./internal/hostsvc/credentials ./internal/mcp_host
+```
+
+Full-package race PASS: credentials **19.714s**, mcp_host **7.297s**; vet exit
+**0**. The independent Go review was a **static pass**; its runtime attempt
+failed at the guessed `/opt/homebrew/bin/go` path before tests launched. Parent
+execution supplies runtime evidence, not an independently passing reviewer run.
+
+Post-list atomic publication exclusion remains **unproven**, not an established
+security bypass. The independent ready-disconnect server test is being worked
+separately and is not claimed complete here. No production semantics or defaults
+changed. Phase 3 broader upstream activation remains blocked on the unapproved
+inventory, packaged runtime and required authorization; support is not widened.
+Native/live/release and broader lifecycle gates remain open.
+
+Recorded earlier evidence (not rerun for this documentation update):
 
 - `scratch/google-resource-server-rereview.md`: unsuppressed cold bootstrap and
-  current-source strict regressions independently pass, **48 tests**. Guards start
+  current-source strict regressions independently passed, **48 tests historically**
+  (superseded by the 53-pass contract closure above). Guards start
   before imports; missing policy fails before dependency/Tasks import; real factory
   and lifespan execute. Exactly one permitted AF_INET6 (Darwin family 30) bind to
   `::1`, port 0, is urllib3's local ephemeral capability probe, **not outbound
@@ -112,8 +165,9 @@ already stale after reconnect, not an independent disconnect-only ready case.
 Issuer fakes are not complete authorization-code/PKCE input validators; artifact
 comparisons/pins are not a full dependency/provenance audit. Client-only Close
 proves pending login cleanup, not cancellation of explicit host StartPrivateTools.
-Post-list atomic exclusion and outstanding issuer-response/disconnect interleavings
-remain unproven. The historical intermittent startup failure's root cause remains
+Post-list atomic exclusion remains unproven (not an established security bypass).
+The bounded issuer-response/lock, cancellation and post-unlock admission cases
+are now covered above; exhaustive interleavings remain unproven. The historical intermittent startup failure's root cause remains
 unknown; later passes do not establish it fixed. Native/bootstrap/keychain,
 durable process restart, other platforms, packaging, live Google, product/tool
 inventory approval and default activation remain outside this bounded evidence.

@@ -3,14 +3,23 @@
 import sys
 import os
 
+guard_violations = []
+
+
+def guard_denied(reason):
+    # Remember attempts even when a dependency catches the audit exception.
+    guard_violations.append(reason)
+    raise AssertionError(reason)
+
+
 def import_guard(event, args):
     if event == 'open' and ((isinstance(args[1], str) and any(c in args[1] for c in 'wax+'))
                             or isinstance(args[2], int) and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC)):
-        raise AssertionError('strict runtime filesystem write')
+        guard_denied('strict runtime filesystem write')
     if event in {'os.mkdir', 'os.remove', 'os.rename', 'os.rmdir'}:
-        raise AssertionError('strict runtime filesystem mutation')
+        guard_denied('strict runtime filesystem mutation')
     if event.startswith(('socket.connect', 'socket.bind', 'socket.getaddrinfo', 'socket.sendto')):
-        raise AssertionError('strict runtime network')
+        guard_denied('strict runtime network')
 
 sys.addaudithook(import_guard)
 
@@ -32,6 +41,10 @@ def trap(*args, **kwargs):
 
 @pytest.fixture(autouse=True)
 def sentinels(monkeypatch):
+    attempted = []
+    def forbidden(*args, **kwargs):
+        attempted.append(True)
+        trap()
     import auth.google_auth as ga
     import auth.service_decorator as sd
     import auth.oauth21_session_store as store
@@ -51,7 +64,10 @@ def sentinels(monkeypatch):
                           (google.oauth2.credentials.Credentials, ['refresh']),
                           (google.oauth2.service_account.Credentials, ['refresh'])]:
         for name in names:
-            monkeypatch.setattr(module, name, trap)
+            monkeypatch.setattr(module, name, forbidden)
+    yield
+    assert attempted == [], 'caught forbidden auth/refresh/store fallback'
+    assert guard_violations == [], 'caught forbidden filesystem/network attempt'
 
 
 @contextmanager
@@ -260,7 +276,8 @@ def test_policy_immutable_and_ceiling():
         s.ApprovedToolPolicy('gtasks.tasks_tools.list_task_lists', 'tasks', 'v1', frozenset())
 
 
-def test_private_app_pipeline(monkeypatch):
+@pytest.mark.parametrize('resource_exit', ['success', '401', '403', '500', 'invalid-json', 'transport-error'])
+def test_private_app_pipeline(monkeypatch, resource_exit):
     import base64
     import hashlib
     import json
@@ -272,7 +289,11 @@ def test_private_app_pipeline(monkeypatch):
         retained.append((a._context.get(), s.RequestCredentials(), contextvars.copy_context()))
         calls.append(uri)
         assert headers['authorization'] == 'Bearer synthetic-test-token'
-        return httplib2.Response({'status': '200'}), b'{"items": []}'
+        if resource_exit == 'transport-error':
+            raise OSError('synthetic transport failure')
+        status = resource_exit if resource_exit in ('401', '403', '500') else '200'
+        body = b'not-json' if resource_exit == 'invalid-json' else b'{"items": []}'
+        return httplib2.Response({'status': status}), body
     monkeypatch.setattr(httplib2.Http, 'request', network)
 
     async def run():
@@ -286,33 +307,51 @@ def test_private_app_pipeline(monkeypatch):
         try:
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=private),
                                         base_url='http://private.invalid') as client:
-                async def rpc(method, params=None):
-                    body = json.dumps(dict(jsonrpc='2.0', id=1, method=method,
+                async def rpc(method, params=None, *, verb='POST', raw=None, expected_status=200):
+                    body = raw if raw is not None else json.dumps(dict(jsonrpc='2.0', id=1, method=method,
                                            params=params or {})).encode()
                     now = int(time.time())
                     record = dict(version=1, bearer_sha256=hashlib.sha256(b'synthetic-test-token').hexdigest(),
                         body_sha256=hashlib.sha256(body).hexdigest(), endpoint='http://private.invalid/mcp',
-                        method='POST', target='/mcp', session=None,
+                        method=verb, target='/mcp', session=None,
                         protocol_headers={'mcp-protocol-version': None, 'content-type': 'application/json',
                                           'accept': 'application/json, text/event-stream'},
                         nonce=__import__('secrets').token_urlsafe(24), generation='g'*22,
                         credential_revision='r'*22, connection='c'*22, client_id='trusted-client',
                         subject='subject', email='test@example.invalid', granted_scopes=[SCOPE],
                         issued_at=now, accept_until=now+20, token_expires_at=now+600)
-                    response = await client.post('/mcp', content=body, headers={
+                    response = await client.request(verb, '/mcp', content=body, headers={
                         'authorization': 'Bearer synthetic-test-token', 'content-type': 'application/json',
                         'accept': 'application/json, text/event-stream',
                         'x-cercano-private-metadata': base64.b64encode(json.dumps(record).encode()).decode()})
-                    assert response.status_code == 200, response.text
+                    assert response.status_code == expected_status, response.text
+                    assert a._context.get(None) is None and s._policy.get() is None
+                    if expected_status != 200:
+                        return response
                     text = response.text
                     return json.loads(next(line[6:] for line in text.splitlines() if line.startswith('data: '))) if text.startswith('event:') else response.json()
                 listing = await rpc('tools/list')
                 assert [t['name'] for t in listing['result']['tools']] == ['list_task_lists']
                 schema = listing['result']['tools'][0]['inputSchema']['properties']
                 assert 'user_google_email' not in schema and 'service' not in schema
+                await rpc('unused', verb='DELETE', raw=b'', expected_status=405)
+                await rpc('unused', verb='GET', raw=b'', expected_status=405)
+                await rpc('unused', raw=b'{', expected_status=400)
+                unknown = await rpc('unsupported/method')
+                assert 'error' in unknown
+                invalid = await rpc('tools/call', {'name': 'list_task_lists',
+                                                  'arguments': {'max_results': 'not-an-integer'}})
+                assert 'error' in invalid or invalid['result'].get('isError')
+                assert calls == []
                 result = await rpc('tools/call', {'name': 'list_task_lists', 'arguments': {}})
-                assert not result['result'].get('isError'), result
-                assert 'test@example.invalid' in str(result)
+                if resource_exit == 'success':
+                    assert not result['result'].get('isError'), result
+                    assert 'test@example.invalid' in str(result)
+                else:
+                    assert result['result'].get('isError'), result
+                    if resource_exit in ('401', '403'):
+                        assert 'Strict-mode credential unavailable.' in str(result)
+                assert 'synthetic-test-token' not in str(result)
                 for excluded in ('list_tasks', 'create_task', 'delete_task', 'list_drive_files', 'send_gmail_message'):
                     denied = await rpc('tools/call', {'name': excluded, 'arguments': {}})
                     assert 'error' in denied or denied['result'].get('isError')
