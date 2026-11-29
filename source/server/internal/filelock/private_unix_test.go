@@ -87,3 +87,45 @@ func TestPrivateAuthorityRejectsLockAliases(t *testing.T) {
 		})
 	}
 }
+
+func TestPrivateAuthorityValidateExistingLease(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "authority")
+	a, err := NewPrivateAuthority(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, ok, err := a.TryLock("transport.lock")
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if err = a.Validate(); err != nil {
+		t.Fatal("validation reacquired existing lease", err)
+	}
+	if err = os.Chmod(root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if a.Validate() == nil {
+		t.Fatal("unsafe authority accepted")
+	}
+	os.Chmod(root, 0700)
+	if err = os.Rename(root, root+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if a.Validate() == nil {
+		t.Fatal("missing authority accepted")
+	}
+	if _, err = os.Lstat(root); !os.IsNotExist(err) {
+		t.Fatal("validation created missing path")
+	}
+	if err = os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if a.Validate() == nil {
+		t.Fatal("replacement split existing lease")
+	}
+}

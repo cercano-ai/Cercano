@@ -15,3 +15,5 @@ func NewPrivateAuthority(string) (*PrivateAuthority, error) {
 func (*PrivateAuthority) TryLock(string) (func(), bool, error) {
 	return nil, false, errors.New("Google private lock authority unsupported on this platform")
 }
+
+func (*PrivateAuthority) Validate() error { return errors.New("private authority unsupported") }

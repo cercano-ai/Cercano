@@ -129,3 +129,24 @@ func (a *PrivateAuthority) TryLock(name string) (func(), bool, error) {
 	var once sync.Once
 	return func() { once.Do(func() { unlockFile(f); f.Close() }) }, true, nil
 }
+
+// Validate rechecks the launch-time authority without acquiring another lock or
+// creating missing paths. It may be used while an existing lease is held.
+// Like TryLock, this assumes root/current UID do not race namespace mutations;
+// it is not a descriptor-relative guarantee for subsequent pathname operations.
+func (a *PrivateAuthority) Validate() error {
+	dir, err := openPrivateRoot(a.path, false)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	info, err := dir.Stat()
+	if err != nil || !os.SameFile(a.identity, info) {
+		return errUnsafeAuthority
+	}
+	named, err := os.Lstat(a.path)
+	if err != nil || !os.SameFile(info, named) {
+		return errUnsafeAuthority
+	}
+	return nil
+}
