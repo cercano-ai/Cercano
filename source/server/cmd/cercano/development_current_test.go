@@ -59,7 +59,9 @@ func TestCurrentTargetRetiresOnlyDrainedPreviousHost(t *testing.T) {
 	}
 	stop := watchCurrentTarget(ctx, state, id, srv.RetireCoexistence)
 	defer stop()
-	b := &pb.LifecycleIdentity{Host: "B", Build: "build-B", Store: store, Contract: id.Contract, Schema: id.Schema}
+	// A distinct host supersedes A even when both run the identical build.
+	// Real retirement accounting must still protect A's attachments and work.
+	b := &pb.LifecycleIdentity{Host: "B", Build: "build-A", Store: store, Contract: id.Contract, Schema: id.Schema}
 	if err := publishCurrentTarget(state, launchSelection{Identity: b}); err != nil {
 		t.Fatal(err)
 	}
@@ -128,12 +130,16 @@ func TestCurrentTargetDoesNotRetireStartupCandidate(t *testing.T) {
 	}
 }
 
-func TestCurrentTargetSameBuildDoesNotRetireOldInstance(t *testing.T) {
+func TestCurrentTargetSameBuildRetiresDistinctOldInstance(t *testing.T) {
 	state := t.TempDir()
 	old := &pb.LifecycleIdentity{Host: "old", Build: "same-build", Store: "store", Contract: "c", Schema: 1}
 	next := &pb.LifecycleIdentity{Host: "new", Build: "same-build", Store: "store", Contract: "c", Schema: 1}
 	if err := publishCurrentTarget(state, launchSelection{Identity: next}); err != nil {
 		t.Fatal(err)
 	}
-	retireIfNotCurrent(t.Context(), state, old, "", func(context.Context) error { t.Fatal("force launch retired old same-build host"); return nil })
+	called := false
+	retireIfNotCurrent(t.Context(), state, old, "", func(context.Context) error { called = true; return nil })
+	if !called {
+		t.Fatal("distinct superseded host skipped retirement solely because its build matches")
+	}
 }
