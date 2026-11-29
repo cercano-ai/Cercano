@@ -461,6 +461,30 @@ func (a *Admission) DrainTerminal(o Owner, id string) (*Closure, error) {
 	return c, nil
 }
 
+// DrainDisconnected closes exact-owner admission only when no attachment remains.
+// Unlike DrainTerminal it never clears attachments: a concurrent attach either
+// wins and prevents draining, or loses to the closed admission fence. Callers
+// must establish actual client disconnection independently of observer streams.
+// Accepted work and unresolved persistence continue to block durable release.
+func (a *Admission) DrainDisconnected(o Owner) (*Closure, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.sessionLocked(o)
+	if s == nil {
+		return nil, ErrAdmissionStale
+	}
+	if s.closed || a.retired {
+		return nil, ErrAdmissionClosed
+	}
+	if len(s.attachments) != 0 {
+		return nil, ErrAttachmentEligibility
+	}
+	s.closed, s.draining = true, true
+	c := a.closureLocked(s, "disconnected_drain")
+	s.closure = c
+	return c, nil
+}
+
 // Drained is stable once a draining session reaches zero: admission cannot restart.
 func (c *Closure) Drained() bool {
 	c.a.mu.Lock()
