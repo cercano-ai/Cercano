@@ -29,8 +29,8 @@ Objective: establish the independent component's implementation boundaries witho
 
 Objective: establish a client-neutral broker API and explicit future executor adapter seam. Files: independent module/proto locations selected in Phase 1; shared generation entry points; Go/C# bindings and contract tests. Tests: reproducible generation, both consumer builds, serialization, negotiation, and rejection of incompatible or unauthorized requests.
 
-- [ ] Define typed readiness, permissions, desktop/session identity, observations, captures, actions and outcomes
-- [ ] Define authenticated local attachment, attributable operations, leases, cancellation, retained status and reconciliation
+- [~] Define typed readiness, permissions, desktop/session identity, observations, captures, actions and outcomes
+- [~] Define authenticated local attachment, attributable operations, leases, cancellation, retained status and reconciliation
 - [ ] Define the later executor/conversation binding interface without treating caller-provided identity labels as authority
 - [ ] Keep local direct consumers separate from conversation-driven invocation; reject unsupported invocation paths
 - [ ] Separate request acceptance, input delivery, verified effect, refusal and unknown/interrupted outcomes

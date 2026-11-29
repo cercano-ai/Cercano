@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-// Unstable development-only diagnostics. Rebuild all clients together.
+// Unstable development-only protocol. Rebuild all clients together.
 package cercano.computeruse.development;
 option go_package = "cercano/source/computeruse/gen/development;development";
 option csharp_namespace = "Cercano.ComputerUse.Development";
@@ -16,4 +16,40 @@ message IdentityRequest {}
 // No listener or implementation is provided by this scaffold.
 service DevelopmentIdentityService {
   rpc GetIdentity(IdentityRequest) returns (DevelopmentIdentity);
+}
+
+// IDs are exactly 32 bytes, not all zero, scoped by trusted attachment.
+// target is a sensitive, untrusted selector, never authorization.
+// No authority, attachment, or client labels travel on this wire: mapping must
+// come from authenticated context. No Attach/Change/Detach RPC is defined.
+message ObserveRequest {
+  bytes operation_id = 1;
+  string target = 2;
+}
+// Same exact-32, nonzero, trusted-attachment-scoped ID as ObserveRequest.
+message OperationRequest { bytes operation_id = 1; }
+enum ObservationStatus {
+  OBSERVATION_STATUS_UNSPECIFIED = 0; // Invalid as an operation status.
+  OBSERVATION_STATUS_ADMITTED = 1;
+  OBSERVATION_STATUS_DISPATCHED = 2;
+  OBSERVATION_STATUS_OBSERVED = 3; // Does not promise payload still available.
+  OBSERVATION_STATUS_UNKNOWN = 4; // Not proof of absence.
+  OBSERVATION_STATUS_NOT_DISPATCHED = 5;
+  OBSERVATION_STATUS_EXPIRED = 6;
+}
+message OperationStatus { ObservationStatus status = 1; }
+// All sensitive result metadata stays inside this opaque envelope for now.
+message ObservationPayload { bytes envelope = 1; }
+message OperationReceipt {}
+// Protocol only: no listener, handler, or authentication implementation.
+service DevelopmentObservationService {
+  // A duplicate ID in the same scope never reexecutes, even with another target.
+  rpc Observe(ObserveRequest) returns (OperationStatus);
+  rpc GetStatus(OperationRequest) returns (OperationStatus);
+  rpc Fetch(OperationRequest) returns (ObservationPayload);
+  // Releases only existing payload; neither cancellation nor a barrier to future
+  // publication. The empty receipt makes no stronger claim.
+  rpc Acknowledge(OperationRequest) returns (OperationReceipt);
+  // Advisory cancellation only.
+  rpc Cancel(OperationRequest) returns (OperationReceipt);
 }

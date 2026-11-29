@@ -1,0 +1,164 @@
+[
+  {
+    "Name": "observe",
+    "Message": "ObserveRequest",
+    "SerializedHex": "0a20000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f120d77696e646f773ae6b58be8af95",
+    "Valid": true,
+    "OperationIdHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "Target": "window:测试"
+  },
+  {
+    "Name": "operation",
+    "Message": "OperationRequest",
+    "SerializedHex": "0a20000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "Valid": true,
+    "OperationIdHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+  },
+  {
+    "Name": "ADMITTED",
+    "Message": "OperationStatus",
+    "SerializedHex": "0801",
+    "Valid": true,
+    "Status": 1
+  },
+  {
+    "Name": "DISPATCHED",
+    "Message": "OperationStatus",
+    "SerializedHex": "0802",
+    "Valid": true,
+    "Status": 2
+  },
+  {
+    "Name": "OBSERVED",
+    "Message": "OperationStatus",
+    "SerializedHex": "0803",
+    "Valid": true,
+    "Status": 3
+  },
+  {
+    "Name": "UNKNOWN",
+    "Message": "OperationStatus",
+    "SerializedHex": "0804",
+    "Valid": true,
+    "Status": 4
+  },
+  {
+    "Name": "NOT_DISPATCHED",
+    "Message": "OperationStatus",
+    "SerializedHex": "0805",
+    "Valid": true,
+    "Status": 5
+  },
+  {
+    "Name": "EXPIRED",
+    "Message": "OperationStatus",
+    "SerializedHex": "0806",
+    "Valid": true,
+    "Status": 6
+  },
+  {
+    "Name": "binary-envelope",
+    "Message": "ObservationPayload",
+    "SerializedHex": "0a0600ff800a0d7f",
+    "Valid": true,
+    "EnvelopeHex": "00ff800a0d7f"
+  },
+  {
+    "Name": "empty-envelope",
+    "Message": "ObservationPayload",
+    "SerializedHex": "",
+    "Valid": true,
+    "EnvelopeHex": ""
+  },
+  {
+    "Name": "receipt",
+    "Message": "OperationReceipt",
+    "SerializedHex": "",
+    "Valid": true
+  },
+  {
+    "Name": "ObserveRequest-missing",
+    "Message": "ObserveRequest",
+    "SerializedHex": "",
+    "Valid": false,
+    "OperationIdHex": "",
+    "Target": ""
+  },
+  {
+    "Name": "ObserveRequest-short",
+    "Message": "ObserveRequest",
+    "SerializedHex": "0a1f01010101010101010101010101010101010101010101010101010101010101",
+    "Valid": false,
+    "OperationIdHex": "01010101010101010101010101010101010101010101010101010101010101",
+    "Target": ""
+  },
+  {
+    "Name": "ObserveRequest-long",
+    "Message": "ObserveRequest",
+    "SerializedHex": "0a21010101010101010101010101010101010101010101010101010101010101010101",
+    "Valid": false,
+    "OperationIdHex": "010101010101010101010101010101010101010101010101010101010101010101",
+    "Target": ""
+  },
+  {
+    "Name": "ObserveRequest-zero",
+    "Message": "ObserveRequest",
+    "SerializedHex": "0a200000000000000000000000000000000000000000000000000000000000000000",
+    "Valid": false,
+    "OperationIdHex": "0000000000000000000000000000000000000000000000000000000000000000",
+    "Target": ""
+  },
+  {
+    "Name": "OperationRequest-missing",
+    "Message": "OperationRequest",
+    "SerializedHex": "",
+    "Valid": false,
+    "OperationIdHex": "",
+    "Target": ""
+  },
+  {
+    "Name": "OperationRequest-short",
+    "Message": "OperationRequest",
+    "SerializedHex": "0a1f01010101010101010101010101010101010101010101010101010101010101",
+    "Valid": false,
+    "OperationIdHex": "01010101010101010101010101010101010101010101010101010101010101",
+    "Target": ""
+  },
+  {
+    "Name": "OperationRequest-long",
+    "Message": "OperationRequest",
+    "SerializedHex": "0a21010101010101010101010101010101010101010101010101010101010101010101",
+    "Valid": false,
+    "OperationIdHex": "010101010101010101010101010101010101010101010101010101010101010101",
+    "Target": ""
+  },
+  {
+    "Name": "OperationRequest-zero",
+    "Message": "OperationRequest",
+    "SerializedHex": "0a200000000000000000000000000000000000000000000000000000000000000000",
+    "Valid": false,
+    "OperationIdHex": "0000000000000000000000000000000000000000000000000000000000000000",
+    "Target": ""
+  },
+  {
+    "Name": "unspecified",
+    "Message": "OperationStatus",
+    "SerializedHex": "",
+    "Valid": false,
+    "Status": 0
+  },
+  {
+    "Name": "unknown-positive",
+    "Message": "OperationStatus",
+    "SerializedHex": "0807",
+    "Valid": false,
+    "Status": 7
+  },
+  {
+    "Name": "negative",
+    "Message": "OperationStatus",
+    "SerializedHex": "08ffffffffffffffffff01",
+    "Valid": false,
+    "Status": -1
+  }
+]

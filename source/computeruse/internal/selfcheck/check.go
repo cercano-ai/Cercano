@@ -16,6 +16,9 @@ import (
 )
 
 func Run() error {
+	if err := checkObservation(); err != nil {
+		return err
+	}
 	data, err := vectors.Files.ReadFile("fingerprint-vectors.json")
 	if err != nil {
 		return err

@@ -154,5 +154,408 @@ namespace Cercano.ComputerUse.Development {
     }
 
   }
+  /// <summary>
+  /// Protocol only: no listener, handler, or authentication implementation.
+  /// </summary>
+  public static partial class DevelopmentObservationService
+  {
+    static readonly string __ServiceName = "cercano.computeruse.development.DevelopmentObservationService";
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static void __Helper_SerializeMessage(global::Google.Protobuf.IMessage message, grpc::SerializationContext context)
+    {
+      #if !GRPC_DISABLE_PROTOBUF_BUFFER_SERIALIZATION
+      if (message is global::Google.Protobuf.IBufferMessage)
+      {
+        context.SetPayloadLength(message.CalculateSize());
+        global::Google.Protobuf.MessageExtensions.WriteTo(message, context.GetBufferWriter());
+        context.Complete();
+        return;
+      }
+      #endif
+      context.Complete(global::Google.Protobuf.MessageExtensions.ToByteArray(message));
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static class __Helper_MessageCache<T>
+    {
+      public static readonly bool IsBufferMessage = global::System.Reflection.IntrospectionExtensions.GetTypeInfo(typeof(global::Google.Protobuf.IBufferMessage)).IsAssignableFrom(typeof(T));
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static T __Helper_DeserializeMessage<T>(grpc::DeserializationContext context, global::Google.Protobuf.MessageParser<T> parser) where T : global::Google.Protobuf.IMessage<T>
+    {
+      #if !GRPC_DISABLE_PROTOBUF_BUFFER_SERIALIZATION
+      if (__Helper_MessageCache<T>.IsBufferMessage)
+      {
+        return parser.ParseFrom(context.PayloadAsReadOnlySequence());
+      }
+      #endif
+      return parser.ParseFrom(context.PayloadAsNewBuffer());
+    }
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Cercano.ComputerUse.Development.ObserveRequest> __Marshaller_cercano_computeruse_development_ObserveRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Cercano.ComputerUse.Development.ObserveRequest.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Cercano.ComputerUse.Development.OperationStatus> __Marshaller_cercano_computeruse_development_OperationStatus = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Cercano.ComputerUse.Development.OperationStatus.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Cercano.ComputerUse.Development.OperationRequest> __Marshaller_cercano_computeruse_development_OperationRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Cercano.ComputerUse.Development.OperationRequest.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Cercano.ComputerUse.Development.ObservationPayload> __Marshaller_cercano_computeruse_development_ObservationPayload = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Cercano.ComputerUse.Development.ObservationPayload.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Cercano.ComputerUse.Development.OperationReceipt> __Marshaller_cercano_computeruse_development_OperationReceipt = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Cercano.ComputerUse.Development.OperationReceipt.Parser));
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Method<global::Cercano.ComputerUse.Development.ObserveRequest, global::Cercano.ComputerUse.Development.OperationStatus> __Method_Observe = new grpc::Method<global::Cercano.ComputerUse.Development.ObserveRequest, global::Cercano.ComputerUse.Development.OperationStatus>(
+        grpc::MethodType.Unary,
+        __ServiceName,
+        "Observe",
+        __Marshaller_cercano_computeruse_development_ObserveRequest,
+        __Marshaller_cercano_computeruse_development_OperationStatus);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Method<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.OperationStatus> __Method_GetStatus = new grpc::Method<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.OperationStatus>(
+        grpc::MethodType.Unary,
+        __ServiceName,
+        "GetStatus",
+        __Marshaller_cercano_computeruse_development_OperationRequest,
+        __Marshaller_cercano_computeruse_development_OperationStatus);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Method<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.ObservationPayload> __Method_Fetch = new grpc::Method<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.ObservationPayload>(
+        grpc::MethodType.Unary,
+        __ServiceName,
+        "Fetch",
+        __Marshaller_cercano_computeruse_development_OperationRequest,
+        __Marshaller_cercano_computeruse_development_ObservationPayload);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Method<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.OperationReceipt> __Method_Acknowledge = new grpc::Method<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.OperationReceipt>(
+        grpc::MethodType.Unary,
+        __ServiceName,
+        "Acknowledge",
+        __Marshaller_cercano_computeruse_development_OperationRequest,
+        __Marshaller_cercano_computeruse_development_OperationReceipt);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Method<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.OperationReceipt> __Method_Cancel = new grpc::Method<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.OperationReceipt>(
+        grpc::MethodType.Unary,
+        __ServiceName,
+        "Cancel",
+        __Marshaller_cercano_computeruse_development_OperationRequest,
+        __Marshaller_cercano_computeruse_development_OperationReceipt);
+
+    /// <summary>Service descriptor</summary>
+    public static global::Google.Protobuf.Reflection.ServiceDescriptor Descriptor
+    {
+      get { return global::Cercano.ComputerUse.Development.BrokerReflection.Descriptor.Services[1]; }
+    }
+
+    /// <summary>Base class for server-side implementations of DevelopmentObservationService</summary>
+    [grpc::BindServiceMethod(typeof(DevelopmentObservationService), "BindService")]
+    public abstract partial class DevelopmentObservationServiceBase
+    {
+      /// <summary>
+      /// A duplicate ID in the same scope never reexecutes, even with another target.
+      /// </summary>
+      /// <param name="request">The request received from the client.</param>
+      /// <param name="context">The context of the server-side call handler being invoked.</param>
+      /// <returns>The response to send back to the client (wrapped by a task).</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::System.Threading.Tasks.Task<global::Cercano.ComputerUse.Development.OperationStatus> Observe(global::Cercano.ComputerUse.Development.ObserveRequest request, grpc::ServerCallContext context)
+      {
+        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
+      }
+
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::System.Threading.Tasks.Task<global::Cercano.ComputerUse.Development.OperationStatus> GetStatus(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::ServerCallContext context)
+      {
+        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
+      }
+
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::System.Threading.Tasks.Task<global::Cercano.ComputerUse.Development.ObservationPayload> Fetch(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::ServerCallContext context)
+      {
+        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
+      }
+
+      /// <summary>
+      /// Releases only existing payload; neither cancellation nor a barrier to future
+      /// publication. The empty receipt makes no stronger claim.
+      /// </summary>
+      /// <param name="request">The request received from the client.</param>
+      /// <param name="context">The context of the server-side call handler being invoked.</param>
+      /// <returns>The response to send back to the client (wrapped by a task).</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::System.Threading.Tasks.Task<global::Cercano.ComputerUse.Development.OperationReceipt> Acknowledge(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::ServerCallContext context)
+      {
+        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
+      }
+
+      /// <summary>
+      /// Advisory cancellation only.
+      /// </summary>
+      /// <param name="request">The request received from the client.</param>
+      /// <param name="context">The context of the server-side call handler being invoked.</param>
+      /// <returns>The response to send back to the client (wrapped by a task).</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::System.Threading.Tasks.Task<global::Cercano.ComputerUse.Development.OperationReceipt> Cancel(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::ServerCallContext context)
+      {
+        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
+      }
+
+    }
+
+    /// <summary>Client for DevelopmentObservationService</summary>
+    public partial class DevelopmentObservationServiceClient : grpc::ClientBase<DevelopmentObservationServiceClient>
+    {
+      /// <summary>Creates a new client for DevelopmentObservationService</summary>
+      /// <param name="channel">The channel to use to make remote calls.</param>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public DevelopmentObservationServiceClient(grpc::ChannelBase channel) : base(channel)
+      {
+      }
+      /// <summary>Creates a new client for DevelopmentObservationService that uses a custom <c>CallInvoker</c>.</summary>
+      /// <param name="callInvoker">The callInvoker to use to make remote calls.</param>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public DevelopmentObservationServiceClient(grpc::CallInvoker callInvoker) : base(callInvoker)
+      {
+      }
+      /// <summary>Protected parameterless constructor to allow creation of test doubles.</summary>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      protected DevelopmentObservationServiceClient() : base()
+      {
+      }
+      /// <summary>Protected constructor to allow creation of configured clients.</summary>
+      /// <param name="configuration">The client configuration.</param>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      protected DevelopmentObservationServiceClient(ClientBaseConfiguration configuration) : base(configuration)
+      {
+      }
+
+      /// <summary>
+      /// A duplicate ID in the same scope never reexecutes, even with another target.
+      /// </summary>
+      /// <param name="request">The request to send to the server.</param>
+      /// <param name="headers">The initial metadata to send with the call. This parameter is optional.</param>
+      /// <param name="deadline">An optional deadline for the call. The call will be cancelled if deadline is hit.</param>
+      /// <param name="cancellationToken">An optional token for canceling the call.</param>
+      /// <returns>The response received from the server.</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Cercano.ComputerUse.Development.OperationStatus Observe(global::Cercano.ComputerUse.Development.ObserveRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return Observe(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      /// <summary>
+      /// A duplicate ID in the same scope never reexecutes, even with another target.
+      /// </summary>
+      /// <param name="request">The request to send to the server.</param>
+      /// <param name="options">The options for the call.</param>
+      /// <returns>The response received from the server.</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Cercano.ComputerUse.Development.OperationStatus Observe(global::Cercano.ComputerUse.Development.ObserveRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.BlockingUnaryCall(__Method_Observe, null, options, request);
+      }
+      /// <summary>
+      /// A duplicate ID in the same scope never reexecutes, even with another target.
+      /// </summary>
+      /// <param name="request">The request to send to the server.</param>
+      /// <param name="headers">The initial metadata to send with the call. This parameter is optional.</param>
+      /// <param name="deadline">An optional deadline for the call. The call will be cancelled if deadline is hit.</param>
+      /// <param name="cancellationToken">An optional token for canceling the call.</param>
+      /// <returns>The call object.</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Cercano.ComputerUse.Development.OperationStatus> ObserveAsync(global::Cercano.ComputerUse.Development.ObserveRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return ObserveAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      /// <summary>
+      /// A duplicate ID in the same scope never reexecutes, even with another target.
+      /// </summary>
+      /// <param name="request">The request to send to the server.</param>
+      /// <param name="options">The options for the call.</param>
+      /// <returns>The call object.</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Cercano.ComputerUse.Development.OperationStatus> ObserveAsync(global::Cercano.ComputerUse.Development.ObserveRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.AsyncUnaryCall(__Method_Observe, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Cercano.ComputerUse.Development.OperationStatus GetStatus(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return GetStatus(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Cercano.ComputerUse.Development.OperationStatus GetStatus(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.BlockingUnaryCall(__Method_GetStatus, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Cercano.ComputerUse.Development.OperationStatus> GetStatusAsync(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return GetStatusAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Cercano.ComputerUse.Development.OperationStatus> GetStatusAsync(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.AsyncUnaryCall(__Method_GetStatus, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Cercano.ComputerUse.Development.ObservationPayload Fetch(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return Fetch(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Cercano.ComputerUse.Development.ObservationPayload Fetch(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.BlockingUnaryCall(__Method_Fetch, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Cercano.ComputerUse.Development.ObservationPayload> FetchAsync(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return FetchAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Cercano.ComputerUse.Development.ObservationPayload> FetchAsync(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.AsyncUnaryCall(__Method_Fetch, null, options, request);
+      }
+      /// <summary>
+      /// Releases only existing payload; neither cancellation nor a barrier to future
+      /// publication. The empty receipt makes no stronger claim.
+      /// </summary>
+      /// <param name="request">The request to send to the server.</param>
+      /// <param name="headers">The initial metadata to send with the call. This parameter is optional.</param>
+      /// <param name="deadline">An optional deadline for the call. The call will be cancelled if deadline is hit.</param>
+      /// <param name="cancellationToken">An optional token for canceling the call.</param>
+      /// <returns>The response received from the server.</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Cercano.ComputerUse.Development.OperationReceipt Acknowledge(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return Acknowledge(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      /// <summary>
+      /// Releases only existing payload; neither cancellation nor a barrier to future
+      /// publication. The empty receipt makes no stronger claim.
+      /// </summary>
+      /// <param name="request">The request to send to the server.</param>
+      /// <param name="options">The options for the call.</param>
+      /// <returns>The response received from the server.</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Cercano.ComputerUse.Development.OperationReceipt Acknowledge(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.BlockingUnaryCall(__Method_Acknowledge, null, options, request);
+      }
+      /// <summary>
+      /// Releases only existing payload; neither cancellation nor a barrier to future
+      /// publication. The empty receipt makes no stronger claim.
+      /// </summary>
+      /// <param name="request">The request to send to the server.</param>
+      /// <param name="headers">The initial metadata to send with the call. This parameter is optional.</param>
+      /// <param name="deadline">An optional deadline for the call. The call will be cancelled if deadline is hit.</param>
+      /// <param name="cancellationToken">An optional token for canceling the call.</param>
+      /// <returns>The call object.</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Cercano.ComputerUse.Development.OperationReceipt> AcknowledgeAsync(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return AcknowledgeAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      /// <summary>
+      /// Releases only existing payload; neither cancellation nor a barrier to future
+      /// publication. The empty receipt makes no stronger claim.
+      /// </summary>
+      /// <param name="request">The request to send to the server.</param>
+      /// <param name="options">The options for the call.</param>
+      /// <returns>The call object.</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Cercano.ComputerUse.Development.OperationReceipt> AcknowledgeAsync(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.AsyncUnaryCall(__Method_Acknowledge, null, options, request);
+      }
+      /// <summary>
+      /// Advisory cancellation only.
+      /// </summary>
+      /// <param name="request">The request to send to the server.</param>
+      /// <param name="headers">The initial metadata to send with the call. This parameter is optional.</param>
+      /// <param name="deadline">An optional deadline for the call. The call will be cancelled if deadline is hit.</param>
+      /// <param name="cancellationToken">An optional token for canceling the call.</param>
+      /// <returns>The response received from the server.</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Cercano.ComputerUse.Development.OperationReceipt Cancel(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return Cancel(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      /// <summary>
+      /// Advisory cancellation only.
+      /// </summary>
+      /// <param name="request">The request to send to the server.</param>
+      /// <param name="options">The options for the call.</param>
+      /// <returns>The response received from the server.</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Cercano.ComputerUse.Development.OperationReceipt Cancel(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.BlockingUnaryCall(__Method_Cancel, null, options, request);
+      }
+      /// <summary>
+      /// Advisory cancellation only.
+      /// </summary>
+      /// <param name="request">The request to send to the server.</param>
+      /// <param name="headers">The initial metadata to send with the call. This parameter is optional.</param>
+      /// <param name="deadline">An optional deadline for the call. The call will be cancelled if deadline is hit.</param>
+      /// <param name="cancellationToken">An optional token for canceling the call.</param>
+      /// <returns>The call object.</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Cercano.ComputerUse.Development.OperationReceipt> CancelAsync(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return CancelAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      /// <summary>
+      /// Advisory cancellation only.
+      /// </summary>
+      /// <param name="request">The request to send to the server.</param>
+      /// <param name="options">The options for the call.</param>
+      /// <returns>The call object.</returns>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Cercano.ComputerUse.Development.OperationReceipt> CancelAsync(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.AsyncUnaryCall(__Method_Cancel, null, options, request);
+      }
+      /// <summary>Creates a new instance of client from given <c>ClientBaseConfiguration</c>.</summary>
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      protected override DevelopmentObservationServiceClient NewInstance(ClientBaseConfiguration configuration)
+      {
+        return new DevelopmentObservationServiceClient(configuration);
+      }
+    }
+
+    /// <summary>Creates service definition that can be registered with a server</summary>
+    /// <param name="serviceImpl">An object implementing the server-side handling logic.</param>
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    public static grpc::ServerServiceDefinition BindService(DevelopmentObservationServiceBase serviceImpl)
+    {
+      return grpc::ServerServiceDefinition.CreateBuilder()
+          .AddMethod(__Method_Observe, serviceImpl.Observe)
+          .AddMethod(__Method_GetStatus, serviceImpl.GetStatus)
+          .AddMethod(__Method_Fetch, serviceImpl.Fetch)
+          .AddMethod(__Method_Acknowledge, serviceImpl.Acknowledge)
+          .AddMethod(__Method_Cancel, serviceImpl.Cancel).Build();
+    }
+
+    /// <summary>Register service method with a service binder with or without implementation. Useful when customizing the service binding logic.
+    /// Note: this method is part of an experimental API that can change or be removed without any prior notice.</summary>
+    /// <param name="serviceBinder">Service methods will be bound by calling <c>AddMethod</c> on this object.</param>
+    /// <param name="serviceImpl">An object implementing the server-side handling logic.</param>
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    public static void BindService(grpc::ServiceBinderBase serviceBinder, DevelopmentObservationServiceBase serviceImpl)
+    {
+      serviceBinder.AddMethod(__Method_Observe, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Cercano.ComputerUse.Development.ObserveRequest, global::Cercano.ComputerUse.Development.OperationStatus>(serviceImpl.Observe));
+      serviceBinder.AddMethod(__Method_GetStatus, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.OperationStatus>(serviceImpl.GetStatus));
+      serviceBinder.AddMethod(__Method_Fetch, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.ObservationPayload>(serviceImpl.Fetch));
+      serviceBinder.AddMethod(__Method_Acknowledge, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.OperationReceipt>(serviceImpl.Acknowledge));
+      serviceBinder.AddMethod(__Method_Cancel, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.OperationReceipt>(serviceImpl.Cancel));
+    }
+
+  }
 }
 #endregion

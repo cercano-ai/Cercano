@@ -4,7 +4,7 @@
 // 	protoc        v7.34.1
 // source: cercano/computeruse/development/broker.proto
 
-// Unstable development-only diagnostics. Rebuild all clients together.
+// Unstable development-only protocol. Rebuild all clients together.
 
 package development
 
@@ -22,6 +22,67 @@ const (
 	// Verify that runtime/protoimpl is sufficiently up-to-date.
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
+
+type ObservationStatus int32
+
+const (
+	ObservationStatus_OBSERVATION_STATUS_UNSPECIFIED    ObservationStatus = 0 // Invalid as an operation status.
+	ObservationStatus_OBSERVATION_STATUS_ADMITTED       ObservationStatus = 1
+	ObservationStatus_OBSERVATION_STATUS_DISPATCHED     ObservationStatus = 2
+	ObservationStatus_OBSERVATION_STATUS_OBSERVED       ObservationStatus = 3 // Does not promise payload still available.
+	ObservationStatus_OBSERVATION_STATUS_UNKNOWN        ObservationStatus = 4 // Not proof of absence.
+	ObservationStatus_OBSERVATION_STATUS_NOT_DISPATCHED ObservationStatus = 5
+	ObservationStatus_OBSERVATION_STATUS_EXPIRED        ObservationStatus = 6
+)
+
+// Enum value maps for ObservationStatus.
+var (
+	ObservationStatus_name = map[int32]string{
+		0: "OBSERVATION_STATUS_UNSPECIFIED",
+		1: "OBSERVATION_STATUS_ADMITTED",
+		2: "OBSERVATION_STATUS_DISPATCHED",
+		3: "OBSERVATION_STATUS_OBSERVED",
+		4: "OBSERVATION_STATUS_UNKNOWN",
+		5: "OBSERVATION_STATUS_NOT_DISPATCHED",
+		6: "OBSERVATION_STATUS_EXPIRED",
+	}
+	ObservationStatus_value = map[string]int32{
+		"OBSERVATION_STATUS_UNSPECIFIED":    0,
+		"OBSERVATION_STATUS_ADMITTED":       1,
+		"OBSERVATION_STATUS_DISPATCHED":     2,
+		"OBSERVATION_STATUS_OBSERVED":       3,
+		"OBSERVATION_STATUS_UNKNOWN":        4,
+		"OBSERVATION_STATUS_NOT_DISPATCHED": 5,
+		"OBSERVATION_STATUS_EXPIRED":        6,
+	}
+)
+
+func (x ObservationStatus) Enum() *ObservationStatus {
+	p := new(ObservationStatus)
+	*p = x
+	return p
+}
+
+func (x ObservationStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ObservationStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_cercano_computeruse_development_broker_proto_enumTypes[0].Descriptor()
+}
+
+func (ObservationStatus) Type() protoreflect.EnumType {
+	return &file_cercano_computeruse_development_broker_proto_enumTypes[0]
+}
+
+func (x ObservationStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ObservationStatus.Descriptor instead.
+func (ObservationStatus) EnumDescriptor() ([]byte, []int) {
+	return file_cercano_computeruse_development_broker_proto_rawDescGZIP(), []int{0}
+}
 
 // Public build metadata only. This is NOT authentication, attachment, consent,
 // semantic compatibility, executor identity, or desktop authorization.
@@ -121,6 +182,232 @@ func (*IdentityRequest) Descriptor() ([]byte, []int) {
 	return file_cercano_computeruse_development_broker_proto_rawDescGZIP(), []int{1}
 }
 
+// IDs are exactly 32 bytes, not all zero, scoped by trusted attachment.
+// target is a sensitive, untrusted selector, never authorization.
+// No authority, attachment, or client labels travel on this wire: mapping must
+// come from authenticated context. No Attach/Change/Detach RPC is defined.
+type ObserveRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	OperationId   []byte                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	Target        string                 `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ObserveRequest) Reset() {
+	*x = ObserveRequest{}
+	mi := &file_cercano_computeruse_development_broker_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ObserveRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ObserveRequest) ProtoMessage() {}
+
+func (x *ObserveRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cercano_computeruse_development_broker_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ObserveRequest.ProtoReflect.Descriptor instead.
+func (*ObserveRequest) Descriptor() ([]byte, []int) {
+	return file_cercano_computeruse_development_broker_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ObserveRequest) GetOperationId() []byte {
+	if x != nil {
+		return x.OperationId
+	}
+	return nil
+}
+
+func (x *ObserveRequest) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+// Same exact-32, nonzero, trusted-attachment-scoped ID as ObserveRequest.
+type OperationRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	OperationId   []byte                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OperationRequest) Reset() {
+	*x = OperationRequest{}
+	mi := &file_cercano_computeruse_development_broker_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OperationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OperationRequest) ProtoMessage() {}
+
+func (x *OperationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cercano_computeruse_development_broker_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OperationRequest.ProtoReflect.Descriptor instead.
+func (*OperationRequest) Descriptor() ([]byte, []int) {
+	return file_cercano_computeruse_development_broker_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *OperationRequest) GetOperationId() []byte {
+	if x != nil {
+		return x.OperationId
+	}
+	return nil
+}
+
+type OperationStatus struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        ObservationStatus      `protobuf:"varint,1,opt,name=status,proto3,enum=cercano.computeruse.development.ObservationStatus" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OperationStatus) Reset() {
+	*x = OperationStatus{}
+	mi := &file_cercano_computeruse_development_broker_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OperationStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OperationStatus) ProtoMessage() {}
+
+func (x *OperationStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_cercano_computeruse_development_broker_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OperationStatus.ProtoReflect.Descriptor instead.
+func (*OperationStatus) Descriptor() ([]byte, []int) {
+	return file_cercano_computeruse_development_broker_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *OperationStatus) GetStatus() ObservationStatus {
+	if x != nil {
+		return x.Status
+	}
+	return ObservationStatus_OBSERVATION_STATUS_UNSPECIFIED
+}
+
+// All sensitive result metadata stays inside this opaque envelope for now.
+type ObservationPayload struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Envelope      []byte                 `protobuf:"bytes,1,opt,name=envelope,proto3" json:"envelope,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ObservationPayload) Reset() {
+	*x = ObservationPayload{}
+	mi := &file_cercano_computeruse_development_broker_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ObservationPayload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ObservationPayload) ProtoMessage() {}
+
+func (x *ObservationPayload) ProtoReflect() protoreflect.Message {
+	mi := &file_cercano_computeruse_development_broker_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ObservationPayload.ProtoReflect.Descriptor instead.
+func (*ObservationPayload) Descriptor() ([]byte, []int) {
+	return file_cercano_computeruse_development_broker_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ObservationPayload) GetEnvelope() []byte {
+	if x != nil {
+		return x.Envelope
+	}
+	return nil
+}
+
+type OperationReceipt struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OperationReceipt) Reset() {
+	*x = OperationReceipt{}
+	mi := &file_cercano_computeruse_development_broker_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OperationReceipt) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OperationReceipt) ProtoMessage() {}
+
+func (x *OperationReceipt) ProtoReflect() protoreflect.Message {
+	mi := &file_cercano_computeruse_development_broker_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OperationReceipt.ProtoReflect.Descriptor instead.
+func (*OperationReceipt) Descriptor() ([]byte, []int) {
+	return file_cercano_computeruse_development_broker_proto_rawDescGZIP(), []int{6}
+}
+
 var File_cercano_computeruse_development_broker_proto protoreflect.FileDescriptor
 
 const file_cercano_computeruse_development_broker_proto_rawDesc = "" +
@@ -130,9 +417,33 @@ const file_cercano_computeruse_development_broker_proto_rawDesc = "" +
 	"\x12fingerprint_format\x18\x01 \x01(\tR\x11fingerprintFormat\x120\n" +
 	"\x14source_bundle_sha256\x18\x02 \x01(\tR\x12sourceBundleSha256\x12%\n" +
 	"\x0ebuild_identity\x18\x03 \x01(\tR\rbuildIdentity\"\x11\n" +
-	"\x0fIdentityRequest2\x93\x01\n" +
+	"\x0fIdentityRequest\"K\n" +
+	"\x0eObserveRequest\x12!\n" +
+	"\foperation_id\x18\x01 \x01(\fR\voperationId\x12\x16\n" +
+	"\x06target\x18\x02 \x01(\tR\x06target\"5\n" +
+	"\x10OperationRequest\x12!\n" +
+	"\foperation_id\x18\x01 \x01(\fR\voperationId\"]\n" +
+	"\x0fOperationStatus\x12J\n" +
+	"\x06status\x18\x01 \x01(\x0e22.cercano.computeruse.development.ObservationStatusR\x06status\"0\n" +
+	"\x12ObservationPayload\x12\x1a\n" +
+	"\benvelope\x18\x01 \x01(\fR\benvelope\"\x12\n" +
+	"\x10OperationReceipt*\x83\x02\n" +
+	"\x11ObservationStatus\x12\"\n" +
+	"\x1eOBSERVATION_STATUS_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bOBSERVATION_STATUS_ADMITTED\x10\x01\x12!\n" +
+	"\x1dOBSERVATION_STATUS_DISPATCHED\x10\x02\x12\x1f\n" +
+	"\x1bOBSERVATION_STATUS_OBSERVED\x10\x03\x12\x1e\n" +
+	"\x1aOBSERVATION_STATUS_UNKNOWN\x10\x04\x12%\n" +
+	"!OBSERVATION_STATUS_NOT_DISPATCHED\x10\x05\x12\x1e\n" +
+	"\x1aOBSERVATION_STATUS_EXPIRED\x10\x062\x93\x01\n" +
 	"\x1aDevelopmentIdentityService\x12u\n" +
-	"\vGetIdentity\x120.cercano.computeruse.development.IdentityRequest\x1a4.cercano.computeruse.development.DevelopmentIdentityBZZ6cercano/source/computeruse/gen/development;development\xaa\x02\x1fCercano.ComputerUse.Developmentb\x06proto3"
+	"\vGetIdentity\x120.cercano.computeruse.development.IdentityRequest\x1a4.cercano.computeruse.development.DevelopmentIdentity2\xd5\x04\n" +
+	"\x1dDevelopmentObservationService\x12l\n" +
+	"\aObserve\x12/.cercano.computeruse.development.ObserveRequest\x1a0.cercano.computeruse.development.OperationStatus\x12p\n" +
+	"\tGetStatus\x121.cercano.computeruse.development.OperationRequest\x1a0.cercano.computeruse.development.OperationStatus\x12o\n" +
+	"\x05Fetch\x121.cercano.computeruse.development.OperationRequest\x1a3.cercano.computeruse.development.ObservationPayload\x12s\n" +
+	"\vAcknowledge\x121.cercano.computeruse.development.OperationRequest\x1a1.cercano.computeruse.development.OperationReceipt\x12n\n" +
+	"\x06Cancel\x121.cercano.computeruse.development.OperationRequest\x1a1.cercano.computeruse.development.OperationReceiptBZZ6cercano/source/computeruse/gen/development;development\xaa\x02\x1fCercano.ComputerUse.Developmentb\x06proto3"
 
 var (
 	file_cercano_computeruse_development_broker_proto_rawDescOnce sync.Once
@@ -146,19 +457,37 @@ func file_cercano_computeruse_development_broker_proto_rawDescGZIP() []byte {
 	return file_cercano_computeruse_development_broker_proto_rawDescData
 }
 
-var file_cercano_computeruse_development_broker_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_cercano_computeruse_development_broker_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_cercano_computeruse_development_broker_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_cercano_computeruse_development_broker_proto_goTypes = []any{
-	(*DevelopmentIdentity)(nil), // 0: cercano.computeruse.development.DevelopmentIdentity
-	(*IdentityRequest)(nil),     // 1: cercano.computeruse.development.IdentityRequest
+	(ObservationStatus)(0),      // 0: cercano.computeruse.development.ObservationStatus
+	(*DevelopmentIdentity)(nil), // 1: cercano.computeruse.development.DevelopmentIdentity
+	(*IdentityRequest)(nil),     // 2: cercano.computeruse.development.IdentityRequest
+	(*ObserveRequest)(nil),      // 3: cercano.computeruse.development.ObserveRequest
+	(*OperationRequest)(nil),    // 4: cercano.computeruse.development.OperationRequest
+	(*OperationStatus)(nil),     // 5: cercano.computeruse.development.OperationStatus
+	(*ObservationPayload)(nil),  // 6: cercano.computeruse.development.ObservationPayload
+	(*OperationReceipt)(nil),    // 7: cercano.computeruse.development.OperationReceipt
 }
 var file_cercano_computeruse_development_broker_proto_depIdxs = []int32{
-	1, // 0: cercano.computeruse.development.DevelopmentIdentityService.GetIdentity:input_type -> cercano.computeruse.development.IdentityRequest
-	0, // 1: cercano.computeruse.development.DevelopmentIdentityService.GetIdentity:output_type -> cercano.computeruse.development.DevelopmentIdentity
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	0, // 0: cercano.computeruse.development.OperationStatus.status:type_name -> cercano.computeruse.development.ObservationStatus
+	2, // 1: cercano.computeruse.development.DevelopmentIdentityService.GetIdentity:input_type -> cercano.computeruse.development.IdentityRequest
+	3, // 2: cercano.computeruse.development.DevelopmentObservationService.Observe:input_type -> cercano.computeruse.development.ObserveRequest
+	4, // 3: cercano.computeruse.development.DevelopmentObservationService.GetStatus:input_type -> cercano.computeruse.development.OperationRequest
+	4, // 4: cercano.computeruse.development.DevelopmentObservationService.Fetch:input_type -> cercano.computeruse.development.OperationRequest
+	4, // 5: cercano.computeruse.development.DevelopmentObservationService.Acknowledge:input_type -> cercano.computeruse.development.OperationRequest
+	4, // 6: cercano.computeruse.development.DevelopmentObservationService.Cancel:input_type -> cercano.computeruse.development.OperationRequest
+	1, // 7: cercano.computeruse.development.DevelopmentIdentityService.GetIdentity:output_type -> cercano.computeruse.development.DevelopmentIdentity
+	5, // 8: cercano.computeruse.development.DevelopmentObservationService.Observe:output_type -> cercano.computeruse.development.OperationStatus
+	5, // 9: cercano.computeruse.development.DevelopmentObservationService.GetStatus:output_type -> cercano.computeruse.development.OperationStatus
+	6, // 10: cercano.computeruse.development.DevelopmentObservationService.Fetch:output_type -> cercano.computeruse.development.ObservationPayload
+	7, // 11: cercano.computeruse.development.DevelopmentObservationService.Acknowledge:output_type -> cercano.computeruse.development.OperationReceipt
+	7, // 12: cercano.computeruse.development.DevelopmentObservationService.Cancel:output_type -> cercano.computeruse.development.OperationReceipt
+	7, // [7:13] is the sub-list for method output_type
+	1, // [1:7] is the sub-list for method input_type
+	1, // [1:1] is the sub-list for extension type_name
+	1, // [1:1] is the sub-list for extension extendee
+	0, // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_cercano_computeruse_development_broker_proto_init() }
@@ -171,13 +500,14 @@ func file_cercano_computeruse_development_broker_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cercano_computeruse_development_broker_proto_rawDesc), len(file_cercano_computeruse_development_broker_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   2,
+			NumEnums:      1,
+			NumMessages:   7,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_cercano_computeruse_development_broker_proto_goTypes,
 		DependencyIndexes: file_cercano_computeruse_development_broker_proto_depIdxs,
+		EnumInfos:         file_cercano_computeruse_development_broker_proto_enumTypes,
 		MessageInfos:      file_cercano_computeruse_development_broker_proto_msgTypes,
 	}.Build()
 	File_cercano_computeruse_development_broker_proto = out.File
