@@ -12,6 +12,7 @@ static void Reject(Action action)
     throw new Exception("accepted invalid/mismatched input");
 }
 var data = Path.Combine(AppContext.BaseDirectory, "testdata");
+ObservationChecks.Run(data);
 var vectors = JsonSerializer.Deserialize<FingerprintVector[]>(File.ReadAllText(Path.Combine(data, "fingerprint-vectors.json")))!;
 Require(vectors.Length == 3, "missing fingerprint vectors");
 foreach (var v in vectors)

@@ -4,7 +4,7 @@
 // - protoc             v7.34.1
 // source: cercano/computeruse/development/broker.proto
 
-// Unstable development-only diagnostics. Rebuild all clients together.
+// Unstable development-only protocol. Rebuild all clients together.
 
 package development
 
@@ -121,6 +121,273 @@ var DevelopmentIdentityService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetIdentity",
 			Handler:    _DevelopmentIdentityService_GetIdentity_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "cercano/computeruse/development/broker.proto",
+}
+
+const (
+	DevelopmentObservationService_Observe_FullMethodName     = "/cercano.computeruse.development.DevelopmentObservationService/Observe"
+	DevelopmentObservationService_GetStatus_FullMethodName   = "/cercano.computeruse.development.DevelopmentObservationService/GetStatus"
+	DevelopmentObservationService_Fetch_FullMethodName       = "/cercano.computeruse.development.DevelopmentObservationService/Fetch"
+	DevelopmentObservationService_Acknowledge_FullMethodName = "/cercano.computeruse.development.DevelopmentObservationService/Acknowledge"
+	DevelopmentObservationService_Cancel_FullMethodName      = "/cercano.computeruse.development.DevelopmentObservationService/Cancel"
+)
+
+// DevelopmentObservationServiceClient is the client API for DevelopmentObservationService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// Protocol only: no listener, handler, or authentication implementation.
+type DevelopmentObservationServiceClient interface {
+	// A duplicate ID in the same scope never reexecutes, even with another target.
+	Observe(ctx context.Context, in *ObserveRequest, opts ...grpc.CallOption) (*OperationStatus, error)
+	GetStatus(ctx context.Context, in *OperationRequest, opts ...grpc.CallOption) (*OperationStatus, error)
+	Fetch(ctx context.Context, in *OperationRequest, opts ...grpc.CallOption) (*ObservationPayload, error)
+	// Releases only existing payload; neither cancellation nor a barrier to future
+	// publication. The empty receipt makes no stronger claim.
+	Acknowledge(ctx context.Context, in *OperationRequest, opts ...grpc.CallOption) (*OperationReceipt, error)
+	// Advisory cancellation only.
+	Cancel(ctx context.Context, in *OperationRequest, opts ...grpc.CallOption) (*OperationReceipt, error)
+}
+
+type developmentObservationServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewDevelopmentObservationServiceClient(cc grpc.ClientConnInterface) DevelopmentObservationServiceClient {
+	return &developmentObservationServiceClient{cc}
+}
+
+func (c *developmentObservationServiceClient) Observe(ctx context.Context, in *ObserveRequest, opts ...grpc.CallOption) (*OperationStatus, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OperationStatus)
+	err := c.cc.Invoke(ctx, DevelopmentObservationService_Observe_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *developmentObservationServiceClient) GetStatus(ctx context.Context, in *OperationRequest, opts ...grpc.CallOption) (*OperationStatus, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OperationStatus)
+	err := c.cc.Invoke(ctx, DevelopmentObservationService_GetStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *developmentObservationServiceClient) Fetch(ctx context.Context, in *OperationRequest, opts ...grpc.CallOption) (*ObservationPayload, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ObservationPayload)
+	err := c.cc.Invoke(ctx, DevelopmentObservationService_Fetch_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *developmentObservationServiceClient) Acknowledge(ctx context.Context, in *OperationRequest, opts ...grpc.CallOption) (*OperationReceipt, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OperationReceipt)
+	err := c.cc.Invoke(ctx, DevelopmentObservationService_Acknowledge_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *developmentObservationServiceClient) Cancel(ctx context.Context, in *OperationRequest, opts ...grpc.CallOption) (*OperationReceipt, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OperationReceipt)
+	err := c.cc.Invoke(ctx, DevelopmentObservationService_Cancel_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DevelopmentObservationServiceServer is the server API for DevelopmentObservationService service.
+// All implementations must embed UnimplementedDevelopmentObservationServiceServer
+// for forward compatibility.
+//
+// Protocol only: no listener, handler, or authentication implementation.
+type DevelopmentObservationServiceServer interface {
+	// A duplicate ID in the same scope never reexecutes, even with another target.
+	Observe(context.Context, *ObserveRequest) (*OperationStatus, error)
+	GetStatus(context.Context, *OperationRequest) (*OperationStatus, error)
+	Fetch(context.Context, *OperationRequest) (*ObservationPayload, error)
+	// Releases only existing payload; neither cancellation nor a barrier to future
+	// publication. The empty receipt makes no stronger claim.
+	Acknowledge(context.Context, *OperationRequest) (*OperationReceipt, error)
+	// Advisory cancellation only.
+	Cancel(context.Context, *OperationRequest) (*OperationReceipt, error)
+	mustEmbedUnimplementedDevelopmentObservationServiceServer()
+}
+
+// UnimplementedDevelopmentObservationServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedDevelopmentObservationServiceServer struct{}
+
+func (UnimplementedDevelopmentObservationServiceServer) Observe(context.Context, *ObserveRequest) (*OperationStatus, error) {
+	return nil, status.Error(codes.Unimplemented, "method Observe not implemented")
+}
+func (UnimplementedDevelopmentObservationServiceServer) GetStatus(context.Context, *OperationRequest) (*OperationStatus, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetStatus not implemented")
+}
+func (UnimplementedDevelopmentObservationServiceServer) Fetch(context.Context, *OperationRequest) (*ObservationPayload, error) {
+	return nil, status.Error(codes.Unimplemented, "method Fetch not implemented")
+}
+func (UnimplementedDevelopmentObservationServiceServer) Acknowledge(context.Context, *OperationRequest) (*OperationReceipt, error) {
+	return nil, status.Error(codes.Unimplemented, "method Acknowledge not implemented")
+}
+func (UnimplementedDevelopmentObservationServiceServer) Cancel(context.Context, *OperationRequest) (*OperationReceipt, error) {
+	return nil, status.Error(codes.Unimplemented, "method Cancel not implemented")
+}
+func (UnimplementedDevelopmentObservationServiceServer) mustEmbedUnimplementedDevelopmentObservationServiceServer() {
+}
+func (UnimplementedDevelopmentObservationServiceServer) testEmbeddedByValue() {}
+
+// UnsafeDevelopmentObservationServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to DevelopmentObservationServiceServer will
+// result in compilation errors.
+type UnsafeDevelopmentObservationServiceServer interface {
+	mustEmbedUnimplementedDevelopmentObservationServiceServer()
+}
+
+func RegisterDevelopmentObservationServiceServer(s grpc.ServiceRegistrar, srv DevelopmentObservationServiceServer) {
+	// If the following call panics, it indicates UnimplementedDevelopmentObservationServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&DevelopmentObservationService_ServiceDesc, srv)
+}
+
+func _DevelopmentObservationService_Observe_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ObserveRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DevelopmentObservationServiceServer).Observe(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DevelopmentObservationService_Observe_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DevelopmentObservationServiceServer).Observe(ctx, req.(*ObserveRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DevelopmentObservationService_GetStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OperationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DevelopmentObservationServiceServer).GetStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DevelopmentObservationService_GetStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DevelopmentObservationServiceServer).GetStatus(ctx, req.(*OperationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DevelopmentObservationService_Fetch_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OperationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DevelopmentObservationServiceServer).Fetch(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DevelopmentObservationService_Fetch_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DevelopmentObservationServiceServer).Fetch(ctx, req.(*OperationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DevelopmentObservationService_Acknowledge_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OperationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DevelopmentObservationServiceServer).Acknowledge(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DevelopmentObservationService_Acknowledge_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DevelopmentObservationServiceServer).Acknowledge(ctx, req.(*OperationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DevelopmentObservationService_Cancel_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OperationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DevelopmentObservationServiceServer).Cancel(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DevelopmentObservationService_Cancel_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DevelopmentObservationServiceServer).Cancel(ctx, req.(*OperationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// DevelopmentObservationService_ServiceDesc is the grpc.ServiceDesc for DevelopmentObservationService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var DevelopmentObservationService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "cercano.computeruse.development.DevelopmentObservationService",
+	HandlerType: (*DevelopmentObservationServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Observe",
+			Handler:    _DevelopmentObservationService_Observe_Handler,
+		},
+		{
+			MethodName: "GetStatus",
+			Handler:    _DevelopmentObservationService_GetStatus_Handler,
+		},
+		{
+			MethodName: "Fetch",
+			Handler:    _DevelopmentObservationService_Fetch_Handler,
+		},
+		{
+			MethodName: "Acknowledge",
+			Handler:    _DevelopmentObservationService_Acknowledge_Handler,
+		},
+		{
+			MethodName: "Cancel",
+			Handler:    _DevelopmentObservationService_Cancel_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
