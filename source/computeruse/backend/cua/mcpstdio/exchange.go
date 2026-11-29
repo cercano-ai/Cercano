@@ -41,6 +41,8 @@ type Factory func(context.Context) (*Child, error)
 type Exchange struct {
 	limits        Limits
 	child         *Child
+	reader        io.ReadCloser
+	writer        io.WriteCloser
 	session       *mcp.ClientSession
 	conn          *framedConn
 	once          sync.Once
@@ -51,7 +53,7 @@ type Exchange struct {
 }
 
 func New(ctx context.Context, limits Limits, factory Factory) (*Exchange, error) {
-	if ctx == nil || factory == nil || limits.FrameBytes <= 0 || limits.SessionBytes < limits.FrameBytes || limits.ResponseBytes <= 0 || limits.InitTimeout <= 0 || limits.CallTimeout <= 0 || limits.CloseTimeout <= 0 {
+	if ctx == nil || factory == nil || !validLimits(limits) {
 		return nil, ErrConfig
 	}
 	initCtx, cancel := context.WithTimeout(ctx, limits.InitTimeout)
@@ -63,20 +65,44 @@ func New(ctx context.Context, limits Limits, factory Factory) (*Exchange, error)
 	if child == nil || child.Stdout == nil || child.Stdin == nil || child.Terminate == nil || child.Wait == nil {
 		return nil, ErrConfig
 	}
-	e := &Exchange{limits: limits, child: child, done: make(chan struct{}), stopped: make(chan struct{}), calls: make(chan struct{}, 1)}
+	return connect(initCtx, limits, child.Stdout, child.Stdin, child)
+}
 
-	out, _ := (&mcp.IOTransport{Reader: io.NopCloser(&emptyReader{}), Writer: child.Stdin}).Connect(initCtx)
-	conn := &framedConn{r: bufio.NewReaderSize(io.LimitReader(child.Stdout, int64(limits.SessionBytes)), min(limits.FrameBytes, 4096)), out: out, frame: limits.FrameBytes, remaining: limits.SessionBytes, stop: e.stop}
+func validLimits(limits Limits) bool {
+	return limits.FrameBytes > 0 && limits.SessionBytes >= limits.FrameBytes && limits.ResponseBytes > 0 && limits.InitTimeout > 0 && limits.CallTimeout > 0 && limits.CloseTimeout > 0
+}
+
+// NewPipes initializes MCP over externally supervised, inherited streams.
+// After configuration validation it takes ownership of the stream endpoints,
+// including on initialization failure. Invalid configuration leaves them alone.
+// Endpoints must support prompt Close interrupting concurrent Read/Write.
+// The caller's supervisor retains ALL process signalling and reaping duties;
+// Close success confirms only stream shutdown, never OS process cleanup.
+func NewPipes(ctx context.Context, limits Limits, reader io.ReadCloser, writer io.WriteCloser) (*Exchange, error) {
+	if ctx == nil || !validLimits(limits) || reader == nil || writer == nil {
+		return nil, ErrConfig
+	}
+	initCtx, cancel := context.WithTimeout(ctx, limits.InitTimeout)
+	defer cancel()
+	return connect(initCtx, limits, reader, writer, nil)
+}
+
+func connect(initCtx context.Context, limits Limits, reader io.ReadCloser, writer io.WriteCloser, child *Child) (*Exchange, error) {
+	e := &Exchange{limits: limits, child: child, reader: reader, writer: writer, done: make(chan struct{}), stopped: make(chan struct{}), calls: make(chan struct{}, 1)}
+	out, _ := (&mcp.IOTransport{Reader: io.NopCloser(&emptyReader{}), Writer: writer}).Connect(initCtx)
+	conn := &framedConn{r: bufio.NewReaderSize(io.LimitReader(reader, int64(limits.SessionBytes)), min(limits.FrameBytes, 4096)), out: out, frame: limits.FrameBytes, remaining: limits.SessionBytes, stop: e.stop}
 	conn.readLimit.Store(int64(limits.FrameBytes))
 	e.conn = conn
-	// Publish the outgoing connection before any cleanup owner can run.
-	go func() {
-		if child.Wait() != nil {
-			e.cleanupFailed.Store(true)
-		}
-		e.stop()
-		close(e.done)
-	}()
+	// Only process-owning exchanges have a reaper. Pipe exchanges never fake one.
+	if child != nil {
+		go func() {
+			if child.Wait() != nil {
+				e.cleanupFailed.Store(true)
+			}
+			e.stop()
+			close(e.done)
+		}()
+	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "cua-observation", Version: "1"}, &mcp.ClientOptions{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Capabilities: &mcp.ClientCapabilities{}})
 	finished := make(chan struct{})
 	var session *mcp.ClientSession
@@ -104,17 +130,26 @@ func (e *Exchange) stop() {
 		close(e.stopped)
 		// IOTransport.Close signals its otherwise unread EOF-delivery goroutine.
 		// Close pipes first to interrupt writes; SDK Close does not join readers.
-		_ = e.child.Stdin.Close()
-		_ = e.child.Stdout.Close()
-		_ = e.conn.out.Close()
-		if e.child.Terminate() != nil {
+		writeErr := e.writer.Close()
+		readErr := e.reader.Close()
+		if e.child == nil && (writeErr != nil || readErr != nil) {
 			e.cleanupFailed.Store(true)
+		}
+		_ = e.conn.out.Close()
+		if e.child != nil {
+			if e.child.Terminate() != nil {
+				e.cleanupFailed.Store(true)
+			}
+		} else {
+			close(e.done)
 		}
 	})
 }
 
 // Close is idempotent; it never waits longer than CloseTimeout. A timeout is
 // reported statically, while the sole reaper remains responsible for Wait.
+// For NewPipes it closes streams/SDK connection only, without signalling or
+// waiting for any process. It is not a process-cleanup acknowledgement.
 func (e *Exchange) Close() error {
 	e.stop()
 	timer := time.NewTimer(e.limits.CloseTimeout)

@@ -167,7 +167,7 @@ def spawn(argv, owned, env=None, cwd=None, quiet=False):
 def offline(build, diagnostics=None):
     env = dict(os.environ, GOPROXY='off', GOSUMDB='off', GOTOOLCHAIN='local', GOWORK='off')
     commands = [
-        [sys.executable, '-B', '-m', 'unittest', 'test_trial'],
+        [sys.executable, '-B', '-m', 'unittest', 'test_trial', 'test_ownership', 'test_ownership_failures'],
         ['swiftc', str(HERE / 'window.swift'), '-o', str(build / 'window')],
         ['go', 'test', '-mod=readonly', '.'],
         ['go', 'build', '-mod=readonly', '-o', str(build / 'decode'), '.'],

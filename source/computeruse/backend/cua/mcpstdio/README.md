@@ -28,3 +28,19 @@ Run with `GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOWORK=off` and the reposito
 go test -mod=readonly -race -count=3 -timeout=30s ./backend/cua/mcpstdio
 go vet -mod=readonly ./backend/cua/mcpstdio
 ```
+
+## Externally supervised inherited pipes
+
+`NewPipes(ctx, limits, reader, writer)` reuses the same SDK initialization,
+framing/session/response budgets, one-tool restriction and static errors as
+`New`. It takes stream ownership after argument validation, including on failed
+initialization. Invalid arguments leave streams with the caller. Streams must
+support prompt, concurrent-safe Close that interrupts reads/writes.
+
+Its idempotent `Close` closes only stream/SDK connection resources and reports
+stream close failures; it never signals or reaps a process. Close success is NOT
+process cleanup confirmation. No dummy Child callbacks are installed. `New` and
+`NewProcess` retain their existing group-termination and sole-reaper guarantees.
+A parent supervisor must launch and retain the transport independently of the
+worker, including during failed initialization, worker stall, crash or SIGKILL.
+The worker must not be assigned process ownership through this API.
