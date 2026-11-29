@@ -2,8 +2,10 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -92,6 +94,17 @@ func TestLaunchReceiptReusedForOtherConversation(t *testing.T) {
 	for _, action := range []string{"clear", "resume"} {
 		t.Run(action, func(t *testing.T) {
 			s, host := receiptTransitionSelection(t)
+			state := t.TempDir()
+			s.Identity.Store = filepath.Join(state, "conversations.db")
+			publication := s
+			publication.Conversation, publication.Epoch = "", ""
+			data, err := json.Marshal(publication)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(state, "current-target.json"), data, 0600); err != nil {
+				t.Fatal(err)
+			}
 			// Keep a pre-ack copy as well: transitions must safely consume old templates.
 			template := s
 			c, err := s.Dial(context.Background())

@@ -17,15 +17,17 @@ import (
 
 type destinationResumeFixture struct {
 	pb.UnimplementedAgentServer
-	mu         sync.Mutex
-	snapshot   string
-	sourceDead bool
-	rejected   int
-	identity   *pb.LifecycleIdentity
-	calls      int
-	request    *pb.LifecycleControlRequest
-	legacy     bool
-	noAdapter  bool
+	mu                 sync.Mutex
+	snapshot           string
+	sourceDead         bool
+	rejected           int
+	identity           *pb.LifecycleIdentity
+	calls              int
+	request            *pb.LifecycleControlRequest
+	legacy             bool
+	noAdapter          bool
+	originalRecovery   bool
+	credentialsEnabled bool
 }
 
 func (s *destinationResumeFixture) LifecycleResume(_ context.Context, r *pb.LifecycleControlRequest) (*pb.LifecycleControlResponse, error) {
@@ -33,6 +35,10 @@ func (s *destinationResumeFixture) LifecycleResume(_ context.Context, r *pb.Life
 	defer s.mu.Unlock()
 	s.calls++
 	s.request = r
+	if s.originalRecovery {
+		source := &pb.LifecycleIdentity{Host: "old", Build: "old", Store: s.identity.Store, Contract: s.identity.Contract, Schema: s.identity.Schema}
+		return &pb.LifecycleControlResponse{Identity: s.identity, ConfirmationRequired: true, OriginalRecovery: &pb.LifecycleOriginalRecovery{Challenge: "fresh", Selection: &pb.LifecycleRecoverySelection{Identity: s.identity, Endpoint: r.DestinationEndpoint, TokenFile: "never-read"}, Operation: &pb.LifecycleControlRequest{Target: source, Source: source, Destination: s.identity, Owner: &pb.LifecycleOwner{Conversation: r.Owner.Conversation, Host: "old", Epoch: "old-epoch"}, HandoverId: "stable", LegacyProcessIdentity: "snapshot"}}}, nil
+	}
 	if s.legacy && r.ConfirmLegacyStop && r.LegacyProcessIdentity != "fixture-process"+s.snapshot {
 		s.rejected++
 		return nil, status.Error(codes.FailedPrecondition, "source snapshot changed")
@@ -85,7 +91,7 @@ func (s *destinationResumeFixture) CheckRetainedSession(context.Context, *pb.Che
 	return &pb.CheckRetainedSessionResponse{State: pb.RetainedSessionState_RETAINED_SESSION_STATE_RETAINED}, nil
 }
 func (s *destinationResumeFixture) GetCredentialPolicy(context.Context, *pb.GetCredentialPolicyRequest) (*pb.GetCredentialPolicyResponse, error) {
-	return &pb.GetCredentialPolicyResponse{CredentialsDisabled: true}, nil
+	return &pb.GetCredentialPolicyResponse{CredentialsDisabled: !s.credentialsEnabled}, nil
 }
 func TestResumeLegacyOfferRequiresUpgrade(t *testing.T) {
 	for _, noAdapter := range []bool{false, true} {

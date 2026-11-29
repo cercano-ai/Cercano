@@ -72,8 +72,19 @@ func (m Model) beginDevHostReopen(conversation string) (Model, tea.Cmd) {
 	return m, func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		s, err := reopenDevHostFrom(ctx, selection, conversation, requester)
-		r := devHostResult{action: "reopen", err: err, fenced: true, origin: origin, originID: originID, generation: generation}
+		r := devHostResult{action: "reopen", fenced: true, origin: origin, originID: originID, generation: generation}
+		latest, err := latestResumeSelection(selection)
+		if err != nil {
+			r.err = err
+			return r
+		}
+		s, err := reopenDevHostFrom(ctx, latest, conversation, requester)
+		// Explicit latest-host resume must not offer a route that launches or
+		// rehydrates the original host. Retained-host recovery is separate.
+		if _, recovery := err.(*forcedResumeOffer); recovery {
+			err = fmt.Errorf("latest-host resume requires original-host recovery; no old host launch authorized")
+		}
+		r.err = err
 		if err == nil {
 			r.selection = &s
 			r.client, r.err = s.Dial(ctx)
