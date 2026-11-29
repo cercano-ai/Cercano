@@ -2,6 +2,21 @@
 
 Module `cercano/source/computeruse` (`go 1.26.0`), following the sibling placement in `efforts/cua-computer-use-integration/foundation.md`. The `authorization` package remains a standard-library-only **pure policy evaluator**. The module also contains a bounded memory-only `payloads` core, a transport-independent observation-only [`internal/broker`](internal/broker/README.md) orchestration core with fake-backend integration tests, an unstable shared Go/C# [observation protocol](proto/OBSERVATION.md), and an `internal/service` generated-server adapter tested against the core using fake identity resolution and backends. Reproducible generation uses protobuf/gRPC dependencies. These are not a runnable production broker or authentication implementation. No workspace or authorization-policy changes are required.
 
+## Broker idle-drain admission fence
+
+The existing [`internal/broker`](internal/broker/README.md#bounded-idle-drain-admission)
+core now exposes trusted `SetLifecycleBlockers` and `TryBeginIdleDrain` APIs.
+A caller-selected positive idle interval gates an irreversible admission latch;
+no production timeout or shutdown wiring is selected. Eligibility tracks active
+attachments and actual backend calls independently of terminal status and
+retained tombstones, plus explicit helper-quiescence confirmation (unknown by
+default), nonnegative lease counts and other external activity counts.
+Composition must register external work before starting it and serialize complete
+snapshots; stale or false assertions provide no shutdown guarantee. Headless
+callers are permitted independently of target authorization, and UI lifetime
+owns nothing here. The fence grants no target authority, deletes no data and
+performs no native teardown, kill, retry or automatic store closure.
+
 ## Approved policy
 
 The one Enable prompt covers exactly screen observation, clicking/background input, typing, and bringing windows forward. Authorization persists for that client on this computer until revoked. Clipboard and future capabilities are excluded, not implicitly included when a backend or OS gains a feature.
