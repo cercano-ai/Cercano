@@ -1,6 +1,6 @@
 # Broker startup comparison
 
-Source-only review, updated 2026-11-28: the user explicitly approved detached first-client broker startup and a bounded reusable coordinator slice with an injected platform boundary. This approves the startup choice, not a native launch implementation, registration, installation, authentication policy, or live trials. The earlier recommendation to prefer a LaunchAgent merely for independent lifetime was withdrawn. The coordinator and fake-platform evidence are documented in `source/computeruse/internal/startup/README.md`; native acceptance remains outstanding.
+Source review with bounded synthetic Darwin follow-on, updated 2026-11-28: the user explicitly approved detached first-client broker startup and a bounded reusable coordinator slice with an injected platform boundary. This approves the startup choice, not a native launch implementation, registration, installation, authentication policy, or live trials. The earlier recommendation to prefer a LaunchAgent merely for independent lifetime was withdrawn. The coordinator and fake-platform evidence are documented in `source/computeruse/internal/startup/README.md`; native acceptance remains outstanding.
 
 ## Separate the questions
 
@@ -22,7 +22,7 @@ Reuse the coordination shape: bounded launch exclusion, recheck under exclusion,
 | Shared lifecycle | Broker still owns attachment, idle, drain and helper rules | Same rules remain necessary |
 | Upgrade | Preserve active incompatible broker and exact identity/grants | Same requirement plus registered job/version coordination |
 
-`session-rendezvous-findings.md:7–36` records source-backed launchd capabilities and the flat GUI/user Mach-name lookup caveat. A login-domain job is the strongest case for launchd, but discovery does not authenticate GUI membership. Signing, Keychain and desktop-permission attribution must be verified under the shipped path for either design (`spec.md:60–66,84–90`). No new runtime tests were performed for this comparison.
+`session-rendezvous-findings.md:7–36` records source-backed launchd capabilities and the flat GUI/user Mach-name lookup caveat. A login-domain job is the strongest case for launchd, but discovery does not authenticate GUI membership. Signing, Keychain and desktop-permission attribution must be verified under the shipped path for either design (`spec.md:60–66,84–90`). The original comparison ran no runtime tests; bounded primitive evidence is recorded below.
 
 ## Recommended baseline and reversal criterion
 
@@ -40,8 +40,28 @@ The hardest objection to direct launch is that legitimate clients can inherit di
 6. Serialize attachment versus idle drain. Helper uncertainty or active work prevents a falsely clean shutdown.
 7. Remove only the exiting incarnation's publication. Never delete a successor's state or replay old-incarnation operations.
 
-Exact native endpoint/lock mechanisms, idle timings, crash/recovery storage and session admission are not selected by this outline. Synthetic tests with injected authority and fake publication/clock adapters can test concurrent startup, launcher exit, failure classification, idle/attach races, stale publication cleanup and incompatible-client refusal without granting native authority.
+The Darwin lock mechanism is now selected: an inherited kernel lifetime flock, not durable orphan records. Endpoint mechanisms, idle timings and session admission remain unselected. Synthetic tests with injected authority and fake publication/clock adapters can test concurrent startup, launcher exit, failure classification, idle/attach races, stale publication cleanup and incompatible-client refusal without granting native authority.
 
 ## Evidence limits
 
-The original delegated comparison inspected source only and ran no native APIs or tests. The approved follow-on adds a reusable coordinator and injected fake-platform tests, not a native launch implementation or registration change. Existing component tests and interoperability gates do not establish detached broker deployment, LaunchAgent behavior, TCC attribution, native authentication or platform acceptance.
+The original delegated comparison inspected source only and ran no native APIs or tests. The approved follow-ons add a reusable coordinator, injected fake-platform tests and the isolated Darwin primitive described below, not a deployed native launcher or registration change. Existing component tests and interoperability gates do not establish detached broker deployment, LaunchAgent behavior, TCC attribution, native authentication or platform acceptance.
+
+## Bounded Darwin primitive evidence (2026-11-28)
+
+`internal/startup/lifetime` now supplies an isolated, unwired descriptor owner for
+already-open trusted stable regular-file inodes. It acquires nonblocking exclusive
+flock, transfers via Go ExtraFiles without reopening, and adopts at a trusted
+bootstrap boundary without pretending reacquisition verifies inheritance. Broker
+adoption sets CLOEXEC; release closes only, never LOCK_UN. Opaque shared state
+prevents value-copy double closure or exposing borrowed file handles.
+
+Continuous reservation is required while any continuation/broker can launch,
+publish or serve. Pre-fork launcher death without a survivor may release the
+kernel reservation; spawn/endpoint errors alone are never evidence of absence.
+Ensure still attempts at most one launch, without retry. No durable orphan-record
+policy is selected. Installed SDK flock/exec documentation and headers back the
+primitive; disposable subprocess tests exercise inherited ownership, Setsid,
+last-close release, failed Start, negative inheritance and CLOEXEC at exec.
+This is synthetic native primitive evidence only, not live broker/driver,
+protected-path/session/authentication, installation or desktop acceptance.
+See the startup README for exact offline race/vet commands and evidence limits.
