@@ -56,3 +56,32 @@
                      user_google_email = kwargs.get("user_google_email", "N/A")
                      error_details = str(error)
                      error_summary = (
+--- a/auth/oauth21_session_store.py
++++ b/auth/oauth21_session_store.py
+@@ -1002,12 +1002,13 @@
+ 
+ 
+ # Global instance
+-_global_store = OAuth21SessionStore()
++_global_store = None  # Strict resource server never initializes OAuth state.
+ 
+ 
+ def get_oauth21_session_store() -> OAuth21SessionStore:
+     """Get the global OAuth 2.1 session store."""
+-    return _global_store
++    from cercano_google_strict.upstream_strict import reject_startup
++    reject_startup()
+ 
+ 
+ # =============================================================================
+--- a/gtasks/tasks_tools.py
++++ b/gtasks/tasks_tools.py
+@@ -15,7 +15,7 @@
+ from mcp.types import ToolAnnotations
+ 
+ from auth.service_decorator import require_google_service
+-from core.server import server
++from cercano_google_strict.upstream_strict import unregistered_tools as server
+ from core.utils import UserInputError, handle_http_errors
+ 
+ logger = logging.getLogger(__name__)

@@ -1,7 +1,7 @@
 """Unactivated, pinned-upstream experiment. No production tool approvals.
 
-Only the patched scratch import path calls this module. HTTP startup is fenced.
-Approval is an internal test capability, never derived from tool arguments.
+Only the patched import path calls this module. Original startup stays fenced.
+Policy is trusted host bootstrap, never derived from tool arguments.
 """
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -15,14 +15,45 @@ from . import private_admission as admission
 
 
 @dataclass(frozen=True)
-class TestApproval:
+class ApprovedToolPolicy:
+    """Trusted host bootstrap only. Construction is not production approval.
+
+    No default policy exists. The audited tuple is an implementation ceiling.
+    Never deserialize this capability from HTTP claims or environment variables.
+    """
     tool: str
     service: str
     version: str
     scopes: frozenset[str]
 
+    def __post_init__(self):
+        if (self.tool != 'gtasks.tasks_tools.list_task_lists'
+                or self.service != 'tasks' or self.version != 'v1'
+                or type(self.scopes) is not frozenset
+                or self.scopes != frozenset({'https://www.googleapis.com/auth/tasks.readonly'})):
+            raise admission.AdmissionDenied()
 
-_test_approval = ContextVar("upstream_synthetic_approval", default=None)
+
+# Internal backwards-compatible fixture alias, not an external approval interface.
+TestApproval = ApprovedToolPolicy
+_policy = ContextVar("upstream_trusted_policy", default=None)
+_test_approval = _policy  # legacy offline fixtures only
+
+
+def validate_policy(policy):
+    if type(policy) is not ApprovedToolPolicy:
+        raise admission.AdmissionDenied()
+    policy.__post_init__()
+    return policy
+
+
+class UnregisteredTools:
+    """Upstream decorator compatibility without constructing its global server."""
+    def tool(self, *args, **kwargs):
+        return lambda func: func
+
+
+unregistered_tools = UnregisteredTools()
 
 
 def reject_startup():
@@ -35,10 +66,7 @@ CREDENTIAL_UNAVAILABLE = 'Strict-mode credential unavailable.'
 
 def check_destination(method, url):
     """Only the static Tasks list discovery request, never generic Google HTTP."""
-    approved = _test_approval.get()
-    if approved != TestApproval('gtasks.tasks_tools.list_task_lists', 'tasks', 'v1',
-                               frozenset({'https://www.googleapis.com/auth/tasks.readonly'})):
-        raise admission.AdmissionDenied()
+    validate_policy(_policy.get())
     if not isinstance(url, str) or method != 'GET':
         raise admission.AdmissionDenied()
     parsed = urlsplit(url)
@@ -105,10 +133,10 @@ def single_service(func, service_type, scopes, version):
     @wraps(func)
     async def invoke(*args, **kwargs):
         current = admission.current_admission()
-        approved = _test_approval.get()
+        approved = _policy.get()
         key = func.__module__ + "." + func.__name__
         # Only this explicit sample was reviewed. This is a ceiling, NOT an
-        # approval: even it rejects unless a synthetic test capability is set.
+        # approval: even it rejects unless trusted bootstrap supplies a policy.
         if (key != "gtasks.tasks_tools.list_task_lists" or service_type != "tasks"
                 or scopes != "tasks_read" or version not in (None, "v1")):
             raise admission.AdmissionDenied()

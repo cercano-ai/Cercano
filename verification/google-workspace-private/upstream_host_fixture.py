@@ -1,24 +1,44 @@
 """Opt-in offline composition, only the pinned strict Tasks sample is exposed."""
 import os
 import sys
+import socket
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME = ROOT / 'scratch/google-upstream-runtime'
 COPY = RUNTIME / 'strict-copy'
+# Install before dependency/upstream imports: import-time persistence and real
+# network must fail too. Runtime read restrictions are separate because Python
+# and dependency initialization legitimately read their own installation data.
+def import_sentinel(event, args):
+    if event in {'socket.connect', 'socket.connect_ex', 'socket.bind', 'socket.getaddrinfo',
+                 'socket.gethostbyname', 'socket.gethostbyaddr', 'socket.sendto',
+                 'subprocess.Popen', 'os.system', 'os.exec', 'os.posix_spawn',
+                 'os.mkdir', 'os.remove', 'os.rmdir', 'os.rename', 'os.symlink',
+                 'os.link', 'os.chmod', 'os.truncate'}:
+        raise PermissionError('offline guard: ' + event)
+    # fd3 and accepted Unix peers, plus asyncio's local socketpair, are allowed;
+    # no new listener may bind and no socket may initiate a connection.
+    if event == 'socket.__new__' and args[1] not in (socket.AF_UNIX, -1):
+        raise PermissionError('offline socket guard')
+    if event == 'open' and (
+            isinstance(args[1], str) and any(c in args[1] for c in 'wax+') or
+            isinstance(args[2], int) and args[2] & (
+                os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND)):
+        raise PermissionError('offline write guard')
+
+sys.addaudithook(import_sentinel)
 sys.path.insert(0, str(COPY))
 import mimetypes
 mimetypes.knownfiles = []
 mimetypes.init(files=[])
-import socket
 socket.has_ipv6 = False
 import httplib2
-from fastmcp import FastMCP
 import uvicorn
 from importlib.metadata import version
 from cercano_google_strict import private_admission as a, upstream_strict as s
 from cercano_google_strict import private_launcher as launcher
-from gtasks.tasks_tools import list_task_lists
+from cercano_google_strict.workspace_app import create_private_workspace_app
 import auth.google_auth as ga
 import auth.service_decorator as sd
 import auth.oauth21_session_store as store
@@ -77,40 +97,33 @@ def network(self, uri, method='GET', body=None, headers=None, **kwargs):
 
 httplib2.Http.request = network
 
-def audit(event, args):
-    if event in {'socket.connect', 'socket.connect_ex', 'socket.bind', 'socket.getaddrinfo',
-                 'socket.gethostbyname', 'socket.gethostbyaddr', 'socket.sendto',
-                 'subprocess.Popen', 'os.system', 'os.exec', 'os.posix_spawn',
-                 'os.mkdir', 'os.remove', 'os.rmdir', 'os.rename', 'os.symlink',
-                 'os.link', 'os.chmod', 'os.truncate'}:
-        raise PermissionError('offline guard: ' + event)
-    if event == 'socket.__new__' and args[1] not in (socket.AF_UNIX, -1):
-        raise PermissionError('offline socket guard')
+def runtime_reads(event, args):
     if event == 'open' and isinstance(args[0], (str, bytes, os.PathLike)):
         p = Path(os.fsdecode(args[0])).resolve()
         if args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND):
             raise PermissionError('offline write guard')
         if not (p.is_relative_to(COPY) or p.is_relative_to(RUNTIME / 'venv') or
+                p.is_relative_to(Path(sys.base_prefix).resolve()) or
                 str(p) in {'/dev/null', '/etc/localtime', '/private/etc/localtime',
                            '/System/Library/CoreServices/SystemVersion.plist'}):
             raise PermissionError('offline read guard')
 
-sys.addaudithook(audit)
+sys.addaudithook(runtime_reads)
+
+# Explicit audited fixture-only capability, NOT a production approval/default.
+policy = s.ApprovedToolPolicy(
+    'gtasks.tasks_tools.list_task_lists', 'tasks', 'v1', frozenset({SCOPE}))
 
 def factory():
-    server = FastMCP('test-only-strict-upstream', mask_error_details=True)
-    server.tool(list_task_lists)
-    app = server.http_app(path='/mcp', transport='http', json_response=True,
-                          stateless_http=False, host_origin_protection=True,
-                          allowed_hosts=['private.invalid'])
-    async def approved(scope, receive, send):
-        token = s._test_approval.set(s.TestApproval(
-            'gtasks.tasks_tools.list_task_lists', 'tasks', 'v1', frozenset({SCOPE})))
-        try:
-            await app(scope, receive, send)
-        finally:
-            s._test_approval.reset(token)
-    return approved
+    app = create_private_workspace_app(policy)
+    assert 'core.server' not in sys.modules
+    assert store._global_store is None
+    # Inspect the actual factory's closed-over ASGI app, without replacing it.
+    # Fail if OAuth/login/callback/discovery or any other route is added.
+    import inspect
+    resource = inspect.getclosurevars(app).nonlocals['app']
+    assert [route.path for route in resource.routes] == ['/mcp']
+    return app
 
 # Missing scope reaches the strict decorator, not an invented credential context.
 launcher.run_private(factory, required_scopes=frozenset({'scope-a'} if missing else {SCOPE}))

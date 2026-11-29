@@ -4,6 +4,8 @@
     "core/server.py": "cd5fc0fcce6389690818cefc16bfc8bda17a459e038390bc6b5675db144f8821",
     "auth/service_decorator.py": "92baaa3e388545a4ec92f27723e9828bff9d007348b0f6322e38aa95211a1840",
     "auth/google_auth.py": "a1d3fa72937272280dd43f64676a1e5af36b9aa3d986aaf749ae4cde32fd659c",
-    "core/utils.py": "2aefdd8b1f77a44b13b695cfeb1ad50d1428c89cf4779c53cf3fe46999d2f21b"
+    "core/utils.py": "2aefdd8b1f77a44b13b695cfeb1ad50d1428c89cf4779c53cf3fe46999d2f21b",
+    "auth/oauth21_session_store.py": "d2eb32d1a2a140a2d978fcb4c1aac7b468c6f9bcfdb032ea2acc72cda491d557",
+    "gtasks/tasks_tools.py": "744de461e7559ddfdfeacae1924e93542d539e69b54b2557e5c47056a9ab59c7"
   }
 }

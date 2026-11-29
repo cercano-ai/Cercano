@@ -85,7 +85,7 @@ def main():
     package = target / 'cercano_google_strict'
     package.mkdir()
     (package / '__init__.py').write_text('')
-    for name in ('private_admission.py', 'private_launcher.py', 'upstream_strict.py'):
+    for name in ('private_admission.py', 'private_launcher.py', 'upstream_strict.py', 'workspace_app.py'):
         shutil.copyfile(BASE / name, package / name)
     shutil.copyfile(BASE / 'upstream_test_strict.py', target / 'upstream_test_strict.py')
     # Reuse the existing guard verbatim; change only target and pytest selection.

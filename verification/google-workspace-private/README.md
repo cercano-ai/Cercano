@@ -60,3 +60,33 @@ disabled before FastMCP import. `guard-study` proves AF_INET/DNS/subprocess
 attempts fail. No original upstream contract-runner guard is changed.
 
 See `scratch/google-private-launcher.md` for exact executed results and limits.
+
+## Cold Workspace bootstrap and current-source strict regressions
+
+From the repository root, using the existing prepared runtime, run sequentially
+(no preparation or installation needed for the current prepared copy):
+
+```sh
+scratch/google-upstream-runtime/venv/bin/python -B verification/google-workspace-private/cold_bootstrap_probe.py > scratch/google-cold-probe-promotion-evidence.json 2> scratch/google-cold-probe-promotion-stderr.log
+scratch/google-upstream-runtime/venv/bin/python -B verification/google-workspace-private/cold_bootstrap_probe.py --tests > scratch/google-cold-probe-promotion-tests.log 2>&1
+```
+
+Paths inside the probe resolve from its repository location, not the working
+directory. Decoy credentials are synthetic and created only under
+`scratch/google-upstream-runtime/tmp`; all evidence/logs above stay in `scratch`.
+Pre-import credential-read, write/process/network and forbidden-entry guards
+remain active for cold bootstrap and the real app lifespan. Exactly one bind is
+required and permitted: urllib3 `_has_ipv6`, AF_INET6, `::1`, port 0, once only.
+It is a local capability probe, not outbound auth or a serving listener; no MIME
+preinitialization, IPv6 substitution or dependency behavior hiding is used.
+
+`--tests` first performs the same cold checks, then disables only the entry
+profiler for intentional negative tests (the audit hook remains), and targets
+`source/server/integrations/google_workspace/upstream_test_strict.py`. It loads
+the prepared package identity/dependencies but redirects that package's search
+path to current integration source, not the prepared test copy. Pytest plugin
+autoload, cache, file logging and fd capture are disabled. This is bounded Python
+instrumentation, not an OS sandbox or proof against arbitrary native code/unknown
+credential names. It exercises no inherited host listener, live Google API, real
+credentials or production policy approval. See
+`scratch/google-cold-probe-promotion.md` for executed outputs and counts.
