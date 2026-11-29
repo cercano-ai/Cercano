@@ -54,7 +54,7 @@ func startOrdinaryGenerationObserved(t *testing.T, observe func(*server.Server, 
 	return startOrdinaryGenerationFixture(t, o, auth, observe)
 }
 
-func startOrdinaryGenerationFixture(t *testing.T, o developmentHostOptions, auth *devhostauth.Auth, observe func(*server.Server, developmentHostOptions, string, func())) *server.Server {
+func startOrdinaryGenerationFixture(t *testing.T, o developmentHostOptions, auth *devhostauth.Auth, observe func(*server.Server, developmentHostOptions, string, func()), bindingObservers ...func(*ordinaryGenerationBinding)) *server.Server {
 	t.Helper()
 	t.Setenv("HOME", o.State)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(o.State, "xdg"))
@@ -125,6 +125,9 @@ func startOrdinaryGenerationFixture(t *testing.T, o developmentHostOptions, auth
 	}
 	if address == "" || !wired || audits != 1 {
 		t.Fatalf("ordinary services missing: %s %v %d", address, wired, audits)
+	}
+	for _, observer := range bindingObservers {
+		observer(a.generation)
 	}
 	if observe != nil {
 		observe(srv, o, address, func() { cleanup.Request(); <-cleanup.done })

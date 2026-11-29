@@ -27,6 +27,7 @@ type destinationResumeFixture struct {
 	legacy             bool
 	noAdapter          bool
 	originalRecovery   bool
+	recoveryToken      string
 	credentialsEnabled bool
 }
 
@@ -37,7 +38,7 @@ func (s *destinationResumeFixture) LifecycleResume(_ context.Context, r *pb.Life
 	s.request = r
 	if s.originalRecovery {
 		source := &pb.LifecycleIdentity{Host: "old", Build: "old", Store: s.identity.Store, Contract: s.identity.Contract, Schema: s.identity.Schema}
-		return &pb.LifecycleControlResponse{Identity: s.identity, ConfirmationRequired: true, OriginalRecovery: &pb.LifecycleOriginalRecovery{Challenge: "fresh", Selection: &pb.LifecycleRecoverySelection{Identity: s.identity, Endpoint: r.DestinationEndpoint, TokenFile: "never-read"}, Operation: &pb.LifecycleControlRequest{Target: source, Source: source, Destination: s.identity, Owner: &pb.LifecycleOwner{Conversation: r.Owner.Conversation, Host: "old", Epoch: "old-epoch"}, HandoverId: "stable", LegacyProcessIdentity: "snapshot"}}}, nil
+		return &pb.LifecycleControlResponse{Identity: s.identity, ConfirmationRequired: true, OriginalRecovery: &pb.LifecycleOriginalRecovery{Challenge: "fresh", Selection: &pb.LifecycleRecoverySelection{Identity: s.identity, Endpoint: r.DestinationEndpoint, TokenFile: s.recoveryToken}, Operation: &pb.LifecycleControlRequest{Target: source, Source: source, Destination: s.identity, Owner: &pb.LifecycleOwner{Conversation: r.Owner.Conversation, Host: "old", Epoch: "old-epoch"}, HandoverId: "stable", LegacyProcessIdentity: "snapshot"}}}, nil
 	}
 	if s.legacy && r.ConfirmLegacyStop && r.LegacyProcessIdentity != "fixture-process"+s.snapshot {
 		s.rejected++
@@ -67,7 +68,7 @@ func resumeFixture(t *testing.T, legacy bool) (DevHostSelection, *destinationRes
 		t.Fatal(err)
 	}
 	id := &pb.LifecycleIdentity{Host: "B", Build: "fixture", Contract: "fixture", Schema: 2, Store: "fixture.db"}
-	f := &destinationResumeFixture{identity: id, legacy: legacy}
+	f := &destinationResumeFixture{identity: id, legacy: legacy, recoveryToken: token}
 	g := grpc.NewServer(auth.ServerOptions()...)
 	pb.RegisterAgentServer(g, f)
 	go g.Serve(lis)

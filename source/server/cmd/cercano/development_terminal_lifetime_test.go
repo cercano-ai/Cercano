@@ -11,6 +11,7 @@ import (
 	"cercano/source/server/internal/conversation"
 	"cercano/source/server/internal/server"
 	"cercano/source/server/pkg/devhostauth"
+	"cercano/source/server/pkg/proto"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	health "google.golang.org/grpc/health/grpc_health_v1"
@@ -94,4 +95,54 @@ func TestDevelopmentHostAuthenticatedTerminalLifetime(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("actual terminal connection exit did not permit retirement")
+}
+
+func TestOrdinaryGenerationTerminalLifetime(t *testing.T) {
+	o, auth := developmentProductionFixture(t)
+	var retire func(context.Context) error
+	startOrdinaryGenerationFixture(t, o, auth, func(srv *server.Server, _ developmentHostOptions, address string, cleanup func()) {
+		ctx := t.Context()
+		owner, err := srv.Retain(ctx, "ordinary-lifetime")
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := grpc.NewClient(address, append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}, auth.DialOptions()...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		streamCtx, cancel := context.WithCancel(metadata.NewOutgoingContext(ctx, metadata.Pairs("cercano-host-instance", owner.Host, "cercano-conversation-id", owner.Conversation, "cercano-ownership-epoch", owner.Epoch, "cercano-terminal-attachment", "terminal")))
+		stream, err := proto.NewAgentClient(conn).AttachConversation(streamCtx, &proto.AttachConversationRequest{ConversationId: owner.Conversation})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = stream.Header(); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		if err = retire(ctx); err == nil {
+			t.Fatal("observer return retired connected client")
+		}
+		work, err := srv.AdmitRetainedWork(owner, broker.ForegroundWork)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.Close()
+		if err = retire(ctx); err == nil {
+			t.Fatal("retired pending work")
+		}
+		work.Complete()
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			_ = retire(ctx)
+			select {
+			case <-srv.CoexistenceRetired():
+				cleanup()
+				return
+			default:
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatal("ordinary production hooks did not retire after client exit")
+	}, func(b *ordinaryGenerationBinding) { retire = b.retire })
 }

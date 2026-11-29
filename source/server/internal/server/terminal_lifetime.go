@@ -41,8 +41,15 @@ func (h *terminalLifetimeStats) HandleConn(ctx context.Context, event stats.Conn
 	if c == nil {
 		return
 	}
+	l, err := h.s.lifecycle()
+	if err != nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	c.mu.Lock()
 	c.ended = true
+	delete(l.terminalConnections, c)
 	for key, a := range c.bindings {
 		a.Detach()
 		delete(c.bindings, key)
@@ -50,9 +57,8 @@ func (h *terminalLifetimeStats) HandleConn(ctx context.Context, event stats.Conn
 	c.mu.Unlock()
 }
 
-// Caller holds lifecycle mu; connection end only takes the connection and
-// admission locks, never lifecycle mu. Reconnect enrollment and drain therefore
-// serialize on lifecycle mu and the broker's exact-owner admission fence.
+// Enrollment, ConnEnd, and the host-wide last-client decision serialize on
+// lifecycle mu. Lock order is lifecycle, connection, then broker admission.
 func (l *coexistenceLifecycle) retainTerminalConnectionLocked(ctx context.Context, owner broker.Owner, id string) error {
 	c, _ := ctx.Value(terminalLifetimeKey{}).(*terminalConnection)
 	if c == nil {
@@ -72,6 +78,10 @@ func (l *coexistenceLifecycle) retainTerminalConnectionLocked(ctx context.Contex
 		return err
 	}
 	c.bindings[key] = a
+	if l.terminalConnections == nil {
+		l.terminalConnections = make(map[*terminalConnection]bool)
+	}
+	l.terminalConnections[c] = true
 	if l.terminalLifetimes == nil {
 		l.terminalLifetimes = make(map[broker.Owner]bool)
 	}
@@ -89,6 +99,13 @@ func (s *Server) RetireSupersededCoexistence(ctx context.Context) error {
 		return err
 	}
 	l.mu.Lock()
+	// Do not drain any conversation while another authenticated host client
+	// remains. Hold mu through closing admission so a concurrent enrollment
+	// either wins this boundary or observes the closed exact-owner fence.
+	if len(l.terminalConnections) != 0 || l.admission.HasAttachments() {
+		l.mu.Unlock()
+		return broker.ErrAdmissionBusy
+	}
 	for owner := range l.terminalLifetimes {
 		if !l.ready[owner] || l.closures[owner] != nil {
 			continue

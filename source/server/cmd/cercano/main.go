@@ -534,12 +534,12 @@ func startGRPCServerWithLifecycle(cfg config.Config, bindAddr string, events *cr
 	// 64 MiB comfortably fits multiple 20 MiB images (the per-image client cap).
 	const maxGRPCMessageBytes = 64 << 20
 	gate := newProductionAdmissionGate()
+	srv := server.NewServerWithLogs(orchestrator, lazyRouter, coordinator, cloudFactory, registry, lifecycle.routingLogPath, lifecycle.failureLogPath)
 	var generationServerOptions []grpc.ServerOption
 	if admission.generation != nil {
-		generationServerOptions = admission.generation.auth.ServerOptions()
+		generationServerOptions = append(admission.generation.auth.ServerOptions(), grpc.StatsHandler(srv.TerminalLifetimeStats()))
 	}
 	s := grpc.NewServer(append(generationServerOptions, append([]grpc.ServerOption{grpc.MaxRecvMsgSize(maxGRPCMessageBytes), grpc.ChainUnaryInterceptor(gate.unary), grpc.ChainStreamInterceptor(gate.stream)}, enterpriseHost.serverOptions()...)...)...)
-	srv := server.NewServerWithLogs(orchestrator, lazyRouter, coordinator, cloudFactory, registry, lifecycle.routingLogPath, lifecycle.failureLogPath)
 	stopAdmission = func() {
 		gate.close()
 		if sweeper != nil {
@@ -568,7 +568,7 @@ func startGRPCServerWithLifecycle(cfg config.Config, bindAddr string, events *cr
 		}
 		generationStoreOwner = srv
 		admission.generation.retired = srv.CoexistenceRetired()
-		admission.generation.retire = srv.RetireCoexistence
+		admission.generation.retire = srv.RetireSupersededCoexistence
 	}
 	enterpriseHost.bindAdmission(srv)
 	srv.SetBuildVersion(version)

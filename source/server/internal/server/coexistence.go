@@ -79,7 +79,8 @@ type coexistenceLifecycle struct {
 	acquisitionStage     map[broker.Owner]string // diagnostic only; guarded by mu
 	closures             map[broker.Owner]*relinquishReservation
 	forced               map[broker.Owner]bool
-	terminalLifetimes    map[broker.Owner]bool // authenticated connection observed; guarded by mu
+	terminalConnections  map[*terminalConnection]bool // guarded by mu
+	terminalLifetimes    map[broker.Owner]bool        // authenticated connection observed; guarded by mu
 
 	// nil uses directory Sync; testable publication boundary.
 	resumeJournalSync func(*os.File) error

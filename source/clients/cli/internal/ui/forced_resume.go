@@ -6,6 +6,7 @@ import (
 )
 
 type forcedResumeOffer struct {
+	latest      bool // require latest selection again at confirmation
 	original    *proto.LifecycleOriginalRecovery
 	destination DevHostSelection
 	requester   *proto.LifecycleIdentity

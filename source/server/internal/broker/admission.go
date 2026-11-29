@@ -658,3 +658,16 @@ func (a *Admission) Retire() error {
 	}
 	return nil
 }
+
+// HasAttachments reports host-wide attachment accounting. Callers coordinating
+// a multi-owner drain must serialize enrollment across this check and closure.
+func (a *Admission) HasAttachments() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, s := range a.sessions {
+		if len(s.attachments) != 0 {
+			return true
+		}
+	}
+	return false
+}

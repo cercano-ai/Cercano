@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"cercano/source/server/pkg/agentclient"
@@ -78,7 +77,7 @@ func TestExplicitResumeLatestFailureNeverFallsBack(t *testing.T) {
 	}
 }
 
-func TestExplicitResumeRejectsRecoveryAndFreshCredentialFailure(t *testing.T) {
+func TestExplicitResumeRecoveryAndFreshCredentialFailure(t *testing.T) {
 	for _, recovery := range []bool{false, true} {
 		t.Run(fmt.Sprint(recovery), func(t *testing.T) {
 			t.Setenv("CERCANO_UI_CONFIG", filepath.Join(t.TempDir(), "ui.yaml"))
@@ -101,11 +100,39 @@ func TestExplicitResumeRejectsRecoveryAndFreshCredentialFailure(t *testing.T) {
 			if r.err == nil || r.client != nil {
 				t.Fatalf("unsafe resume accepted: %+v", r)
 			}
-			if _, offer := r.err.(*forcedResumeOffer); offer {
-				t.Fatal("old-host launch offered")
-			}
-			if recovery && !strings.Contains(r.err.Error(), "no old host launch authorized") {
-				t.Fatalf("unexpected recovery refusal: %v", r.err)
+			if recovery {
+				offer, ok := r.err.(*forcedResumeOffer)
+				if !ok {
+					t.Fatalf("valid destination recovery was refused: %v", r.err)
+				}
+				offered, _ := m.applyDevHost(r)
+				confirmed := offered.(Model)
+				if confirmed.pendingConfirm == nil {
+					t.Fatal("valid latest recovery not actionable")
+				}
+				_, staleCmd := confirmed.pendingConfirm.onYes(confirmed)
+				if staleCmd == nil {
+					t.Fatal("fresh consent not actionable")
+				}
+				// Consent queued before a newer publication must not contact the old destination.
+				newer, _ := resumeFixture(t, false)
+				newer.Identity.Store = latest.Identity.Store
+				data, _ := json.Marshal(newer)
+				if err := os.WriteFile(filepath.Join(state, "current-target.json"), data, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if staleCmd == nil {
+					t.Fatal("missing confirmation command")
+				}
+				if got := staleCmd().(devHostResult); got.err == nil {
+					t.Fatal("stale destination confirmed")
+				}
+				m.devHost.busy = false
+				offer.original.Selection.TokenFile = "mismatched"
+				refused, _ := m.offerContainedRecovery(offer)
+				if refused.(Model).pendingConfirm != nil {
+					t.Fatal("mismatched offer actionable")
+				}
 			}
 			if !recovery && !errors.Is(r.err, agentclient.ErrCredentialIsolation) {
 				t.Fatalf("missing fresh attestation: %v", r.err)

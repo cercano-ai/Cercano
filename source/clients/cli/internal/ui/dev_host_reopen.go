@@ -79,11 +79,12 @@ func (m Model) beginDevHostReopen(conversation string) (Model, tea.Cmd) {
 			return r
 		}
 		s, err := reopenDevHostFrom(ctx, latest, conversation, requester)
-		// Explicit latest-host resume must not offer a route that launches or
-		// rehydrates the original host. Retained-host recovery is separate.
-		if _, recovery := err.(*forcedResumeOffer); recovery {
-			err = fmt.Errorf("latest-host resume requires original-host recovery; no old host launch authorized")
+		// Recovery terminates the validated source, never launches it.
+		// Pin fresh confirmation to the latest selected destination.
+		if offer, ok := err.(*forcedResumeOffer); ok {
+			offer.latest = true
 		}
+
 		r.err = err
 		if err == nil {
 			r.selection = &s

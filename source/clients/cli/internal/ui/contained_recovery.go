@@ -49,6 +49,12 @@ func (m Model) offerContainedRecovery(offer *forcedResumeOffer) (tea.Model, tea.
 		}
 		m.devHost.busy = true
 		return m, func() tea.Msg {
+			if offer.latest {
+				latest, err := latestResumeSelection(offer.destination)
+				if err != nil || !proto.Equal(latest.Identity, offer.destination.Identity) || latest.Endpoint != offer.destination.Endpoint || latest.TokenFile != offer.destination.TokenFile {
+					return devHostResult{action: "reopen", fenced: true, origin: client, originID: parent, generation: gen, err: fmt.Errorf("latest destination changed; request a fresh recovery offer")}
+				}
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			result := devHostResult{action: "reopen", fenced: true, origin: client, originID: parent, generation: gen}
