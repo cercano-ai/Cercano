@@ -1,0 +1,91 @@
+# Private Google request admission core (version 1)
+
+This directory implements private admission and a **trusted inherited-listener
+launcher**, not an upstream Workspace adapter. No Workspace imports, Google
+calls, login, refresh, credential storage or general TCP listener are provided.
+Unsigned metadata is authoritative only inside the host-owned current-UID/root
+private channel; this is not isolation against malicious same-UID code.
+
+`private_launcher.run_private(trusted_app_factory,
+required_scopes=frozenset({...}))` is the production library bootstrap API.
+Required scopes must be supplied explicitly by reviewed static bootstrap code
+(the Go owner's trusted static arguments may select that code). There is no
+CLI, dynamic app-module configuration, environment-derived authority, or
+secret/metadata bootstrap in argv, environment or files. The parent supplies a
+clean environment and fd3 AF_UNIX stream listener, fd4 readiness write pipe,
+fd5 owner read pipe. The launcher validates descriptor kinds/directions, marks
+them noninheritable, wraps the factory's app before lifespan startup, uses only
+uvicorn's explicit socket path, and publishes fixed `READY\n` after startup.
+Owner EOF (or unexpected control data) terminally closes admission before
+closing acceptors and cooperative lifespan shutdown. A synchronous EOF poll
+before READY fences already-observable EOF; EOF arriving after that poll is
+asynchronous, so the Go owner's terminal cancellation/readiness fence remains
+mandatory. Parent must bound startup/shutdown, kill/reap on timeout, and own
+namespace cleanup. Already-admitted external effects cannot be undone.
+
+The factory is trusted code, not sandboxed: it must not start OAuth/provider
+flows, independent listeners, subprocesses or persistent credential clients.
+The launcher disables dependency logging, proxy forwarding, websocket support
+and HTTP server/date headers. Admission failures remain generic. The separate
+verification fixture supplies actual pinned FastMCP HTTP evidence; it is
+explicitly synthetic and does not adapt upstream Workspace startup.
+
+## Python interface
+
+* `PrivateAdmissionMiddleware(app, *, _owner)` implements ASGI HTTP request admission; lifespan passes through, websockets close with code 1008. `_owner` must be an internal `_Owner`, never supplied by requests. Middleware instances share one owner per child/event loop.
+* Internal `_Owner(required_scopes: frozenset[str], *, wall=time.time, mono=time.monotonic, replay_capacity=4096)` has no scope defaults; empty or malformed bootstrap is rejected. Clock injection and capacity override serve deterministic tests. `close()` is terminal, fences new admission and credential use, and clears replay state. The owner-EOF launcher calls it before shutdown.
+* `current_admission() -> Admission` exposes a frozen, slotted value with generation, credential revision, connection, client ID, subject, email, frozenset grants and original timestamps. No token, metadata JSON or mutable mapping is exposed.
+* Internal `_credential_token() -> str` is the only credential-access seam. It rechecks active request, live owner, conservative clock and original token expiry minus 30 seconds on **each use**. Do not cache the result, construct persistent token-bearing services, or refresh/retry credentials. This is not a general token resolver.
+* `AdmissionDenied` always has the same generic message. Invalid HTTP admission returns only `403`, `text/plain`, `private request rejected`; no diagnostic metadata or logging. Downstream application exceptions are not translated or logged by this layer.
+
+The ContextVar is reset on every exit. A shared private request lifetime guard also invalidates contexts inherited by spawned tasks when the request returns. Already admitted operations may continue past `accept_until`, but token use still checks expiry and ownership. Channel closure does not undo external effects or revoke the Google token.
+
+## Exact wire schema
+
+One `X-Cercano-Private-Metadata` header, containing **canonical padded standard base64** of UTF-8 JSON (not base64url). Base64 bytes must round-trip exactly; JSON whitespace/key ordering are unconstrained. JSON must be one object with exactly the following fields. Duplicate JSON keys at every nesting depth, extra/missing fields, NaN/Infinity, incorrect types and booleans masquerading as integers are rejected.
+
+| Field | Exact type and interpretation |
+|---|---|
+| `version` | integer `1` |
+| `bearer_sha256` | 64 lowercase hex characters; SHA-256 of exact ASCII token bytes after `Bearer ` |
+| `body_sha256` | 64 lowercase hex characters; SHA-256 of complete exact HTTP body (including empty) |
+| `endpoint` | string exactly `http://private.invalid/mcp` |
+| `method` | string exactly matching ASGI method; only `GET`, `POST`, `DELETE` |
+| `target` | ASCII escaped target, exactly `raw_path` plus `?` and nonempty raw query when present; maximum 4096 characters; raw path must be `/mcp` |
+| `session` | string (1–256 printable ASCII characters), exactly `Mcp-Session-Id`, or JSON `null` as explicit no-session/initialization marker when header absent |
+| `protocol_headers` | exact object with `mcp-protocol-version`, `content-type`, `accept`; each value is null for absent header or exact printable ASCII header value, 1–1024 characters |
+| `nonce` | fresh unpredictable attempt identifier; 22–128 characters from `[A-Za-z0-9_-]` |
+| `generation` | unpredictable child generation; same identifier grammar |
+| `credential_revision` | opaque credential revision; same identifier grammar; new revision requires a fresh child |
+| `connection` | opaque connection identifier; same identifier grammar |
+| `client_id` | host-derived OAuth client provenance, 1–512 printable ASCII characters |
+| `subject` | host-validated Google subject, 1–512 printable ASCII characters |
+| `email` | host-validated verified email, 1–512 printable ASCII characters, exactly one `@` with nonempty sides; receiver does not independently verify identity |
+| `granted_scopes` | array of 1–128 distinct nonempty printable ASCII strings, at most 2048 characters each, no spaces; must include every scope from trusted bootstrap |
+| `issued_at` | integer Unix seconds, positive and at most 253402300799 |
+| `accept_until` | same timestamp type; exclusive admission deadline |
+| `token_expires_at` | same timestamp type; original host-derived absolute token expiry |
+
+Authorization is exactly one `Authorization: Bearer <token>` with RFC6750-style ASCII token alphabet `[A-Za-z0-9._~+/-]+` followed by optional `=` padding, at most 8192 characters including prefix. Exactly one `Host: private.invalid` and ASGI scheme `http` are required. Every header name is cardinality-one, including unknown names (case-insensitive); optional headers use explicit null rather than empty strings. Header count ≤64, total header name/value bytes ≤32768, encoded metadata ≤16384 bytes. Body ≤1048576 bytes and total receive wait ≤5 seconds. These are application-layer limits, not substitutes for future HTTP parser/concurrency limits.
+
+Each successful first request binds `(generation, credential_revision, connection, client_id, subject, email)` once. Every subsequent request must equal that tuple. Grants can vary only if required bootstrap scopes remain present; configured scopes are never substituted as grants. The receiver cannot detect a dishonest trusted host or assess nonce entropy; issuance must derive all identity, grant and expiry claims from one admitted credential snapshot.
+
+Time check: `issued_at <= now < accept_until <= issued_at + 30`, and `accept_until <= token_expires_at - 30`. No future-issue tolerance. Effective time is the maximum of wall clock and startup wall time plus monotonic elapsed time. Any observed wall or monotonic rollback permanently closes the owner. Forward jumps fail conservatively. Deadlines never slide on cache/request reuse.
+
+Nonce consumption occurs synchronously before downstream dispatch, even if downstream fails or is cancelled. Replay entries remain through their exclusive admission deadline. Expired entries alone are removed; capacity exhaustion rejects without evicting unexpired entries. One event loop per owner is required; cross-thread sharing is unsupported. Metadata and Authorization headers are stripped from the downstream ASGI scope. Body is replayed unchanged once; subsequent receive calls delegate for disconnect/stream semantics.
+
+## Offline verification
+
+From repository root:
+
+```sh
+scratch/google-upstream-runtime/venv/bin/python -I -B source/server/integrations/google_workspace/test_private_admission.py -v
+```
+
+Tests use stdlib unittest and actual ASGI scope/receive/send calls, not FastMCP or Workspace imports. An audit hook installed before imports denies network connect/bind/DNS, non-Unix sockets, process launch and audited file writes; asyncio's local self-pipe remains allowed. This is an offline Python audit guard, not an OS/native-code sandbox. No inherited descriptor or actual EOF integration is claimed: owner-close tests invoke the terminal owner transition directly. See `scratch/google-private-admission-python.md` for executed results and remaining boundaries.
+
+## Actual HTTP acceptance (opt-in)
+
+See `verification/google-workspace-private/README.md` for the separate Go
+exact-descriptor-helper runner and synthetic FastMCP fixture. No global Go test
+requires Python. See `scratch/google-private-launcher.md` for executed evidence.
