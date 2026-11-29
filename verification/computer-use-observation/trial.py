@@ -23,6 +23,18 @@ CAP = 8 * 1024 * 1024
 class Refused(Exception):
     pass
 
+class Diagnostics:
+    # Values are internal fixed enums/booleans, never derived from child output.
+    def __init__(self):
+        self.stage = 'offline'
+        self.capture_attempted = False
+        self.cleanup = 'not_started'
+
+    def failure(self):
+        return dict(trial_passed=False, stage=self.stage,
+                    capture_attempted=self.capture_attempted, cleanup=self.cleanup)
+
+
 class Budget:
     def __init__(self, seconds):
         self.deadline = time.monotonic() + seconds
@@ -95,7 +107,7 @@ def stop(proc):
 
 
 @contextmanager
-def process_scope(seconds=None):
+def process_scope(seconds=None, diagnostics=None):
     owned = []
     def expired(*_):
         raise Refused()
@@ -103,23 +115,39 @@ def process_scope(seconds=None):
                 for sig in (signal.SIGTERM, signal.SIGALRM)}
     if seconds is not None:
         signal.setitimer(signal.ITIMER_REAL, seconds)
+    body_failed = False
     try:
         yield owned
+    except BaseException:
+        body_failed = True
+        raise
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         # Do not let a second termination signal interrupt bounded cleanup.
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         failed = False
+        prior_cleanup = diagnostics.cleanup if diagnostics else 'not_started'
+        if diagnostics and prior_cleanup != 'failed':
+            diagnostics.cleanup = 'unknown'
         try:
             for proc in reversed(owned):
                 try:
                     stop(proc)
                 except Exception:
                     failed = True
+        except BaseException:
+            if diagnostics and not body_failed:
+                diagnostics.stage = 'cleanup'
+            raise
         finally:
             for sig, handler in previous.items():
                 signal.signal(sig, handler)
-        if failed:
+        if diagnostics:
+            diagnostics.cleanup = ('failed' if failed or prior_cleanup == 'failed'
+                                   else 'confirmed')
+        if failed and not body_failed:
+            if diagnostics:
+                diagnostics.stage = 'cleanup'
             raise Refused()
 
 
@@ -132,7 +160,7 @@ def spawn(argv, owned, env=None, cwd=None, quiet=False):
     return p
 
 
-def offline(build):
+def offline(build, diagnostics=None):
     env = dict(os.environ, GOPROXY='off', GOSUMDB='off', GOTOOLCHAIN='local', GOWORK='off')
     commands = [
         [sys.executable, '-B', '-m', 'unittest', 'test_trial'],
@@ -142,7 +170,7 @@ def offline(build):
     ]
     for cmd in commands:
         # Compile diagnostics are suppressed too. No binary is executed except Go unit tests.
-        with process_scope() as owned:
+        with process_scope(diagnostics=diagnostics) as owned:
             p = spawn(cmd, owned, env=env, cwd=HERE, quiet=True)
             if p.wait(timeout=90) != 0:
                 raise Refused()
@@ -163,11 +191,14 @@ def validate_socket(path):
     return str(p)
 
 
-def live(build, endpoint):
+def live(build, endpoint, diagnostics=None):
+    diagnostics = diagnostics if diagnostics is not None else Diagnostics()
     budget = Budget(35)
     response = payload = None
-    with process_scope(35) as owned:
+    with process_scope(35, diagnostics) as owned:
+        diagnostics.stage = 'socket'
         endpoint = validate_socket(endpoint)
+        diagnostics.stage = 'help'
         driver = shutil.which('cua-driver')
         if not driver:
             raise Refused()
@@ -193,12 +224,14 @@ def live(build, endpoint):
             lines.extend(chunk)
             if p.returncode or not all(word in lines for word in required):
                 raise Refused()
+        diagnostics.stage = 'window'
         window = spawn([str(build / 'window')], owned)
         pid, wid = map(int, budget.read_line(window).split())
         if pid != window.pid or wid <= 0 or window.poll() is not None:
             raise Refused()
         # Whitelist environment: no credentials or Cua launch/config overrides inherited.
         env = {k: os.environ[k] for k in ('HOME', 'PATH', 'TMPDIR') if k in os.environ}
+        diagnostics.stage = 'initialize'
         mcp = spawn([driver, 'mcp', '--embedded', '--socket', endpoint], owned, env)
         seq = 0
         def rpc(method, params, notification=False):
@@ -207,6 +240,9 @@ def live(build, endpoint):
             message = dict(jsonrpc='2.0', method=method, params=params)
             if not notification:
                 message['id'] = seq
+            if method == 'tools/call':
+                # Set before the write: even a partial/failed write is an attempt.
+                diagnostics.capture_attempted = True
             mcp.stdin.write(json.dumps(message).encode() + b'\n')
             if notification:
                 return None
@@ -226,6 +262,7 @@ def live(build, endpoint):
         session = 'trial-' + uuid.uuid4().hex
         if window.poll() is not None:
             raise Refused()
+        diagnostics.stage = 'capture'
         response = rpc('tools/call', dict(name='get_window_state', arguments=dict(
             pid=pid, window_id=wid, session=session,
             include_screenshot=True, include_accessibility_tree=True,
@@ -233,6 +270,7 @@ def live(build, endpoint):
             max_elements=64, max_depth=8, timeout_ms=2000,
             display_only=False, full_output=False, verbose=False)))
         # Exactly one capture call. No retries, tools/list, end_session or fallback.
+        diagnostics.stage = 'decode'
         payload = json.dumps(response, separators=(',', ':')).encode()
         response = None
         if len(payload) > CAP:
@@ -259,18 +297,21 @@ def main():
     parser.add_argument('--socket', help='explicit existing same-user private Unix socket')
     args = parser.parse_args()
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    diagnostics = Diagnostics()
     try:
         with tempfile.TemporaryDirectory(prefix='observation-build-') as tmp:
-            offline(Path(tmp))
+            offline(Path(tmp), diagnostics)
             if args.run_approved:
+                diagnostics.stage = 'socket'
                 if not args.socket:
                     raise Refused()
-                live(Path(tmp), args.socket)
-            print(json.dumps({'offline_passed': True, 'live_passed': bool(args.run_approved)}))
+                live(Path(tmp), args.socket, diagnostics)
+            diagnostics.stage = 'cleanup'
+        print(json.dumps({'offline_passed': True, 'live_passed': bool(args.run_approved)}))
         return 0
     except BaseException:
         # No traceback or exception values: these could contain captured text.
-        print('{"trial_passed":false}')
+        print(json.dumps(diagnostics.failure(), separators=(',', ':')))
         return 1
 
 if __name__ == '__main__':
