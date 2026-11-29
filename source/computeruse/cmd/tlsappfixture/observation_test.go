@@ -85,6 +85,9 @@ func TestInjectedReadOutcomes(t *testing.T) {
 			if tc.err == io.EOF && terminal(tc.err) != "eof" {
 				t.Fatal("EOF not covered")
 			}
+			if tc.name == "callback-alert" && terminal(err) != "alert" {
+				t.Fatal("remote TLS alert not covered")
+			}
 		})
 	}
 	if terminal(fakeTimeout{}) != "timeout" || terminal(errors.New("failed")) != "read-failed" {

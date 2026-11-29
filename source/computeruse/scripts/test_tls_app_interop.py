@@ -76,8 +76,11 @@ class OwnershipTests(unittest.TestCase):
              patch.object(fixture.os, 'killpg', side_effect=kill), \
              patch.object(fixture.subprocess, 'Popen', side_effect=spawn):
             if failure:
-                with self.assertRaisesRegex(fixture.FixtureFailed, '^fixture failed; residual process status unknown$'):
+                with self.assertRaisesRegex(fixture.FixtureFailed, '^fixture failed; residual process status unknown$') as caught:
                     fixture.owned_run(['fake'], {})
+                self.assertEqual(caught.exception.cleanup_confirmed,
+                                 failure in ('child-error', 'timeout', 'wrong-pid',
+                                             'event-error', 'wrong-filter', 'not-exit'))
             else:
                 fixture.owned_run(['fake'], {})
         self.assertLessEqual(events.count('reap'), 1)
@@ -98,6 +101,60 @@ class OwnershipTests(unittest.TestCase):
                         'wrong-filter', 'not-exit']:
             with self.subTest(failure=failure):
                 self.scenario(failure)
+
+
+class TemporaryDirectoryTests(unittest.TestCase):
+    def scenario(self, present=False, failure=None, confirmed=False):
+        parent_env = {'TMPDIR': '/parent-temp', 'unchanged': 'yes'}
+        events = []
+        entries = Mock()
+        entries.__enter__ = Mock(return_value=iter([object()] if present else []))
+        entries.__exit__ = Mock(return_value=False)
+        def owned(command, env):
+            output.assert_called_once_with('native fixture owned temporary directory: /owned-private', flush=True)
+            events.append('cleanup')
+            self.assertEqual(env['TMPDIR'], '/owned-private')
+            self.assertEqual(parent_env['TMPDIR'], '/parent-temp')
+            if failure:
+                raise fixture.FixtureFailed(cleanup_confirmed=confirmed)
+        def inspect(path):
+            events.append('inspect')
+            self.assertEqual(path, '/owned-private')
+            return entries
+        with patch.object(fixture.tempfile, 'mkdtemp', return_value='/owned-private'), \
+             patch.object(fixture, 'owned_run', side_effect=owned), \
+             patch.object(fixture.os, 'scandir', side_effect=inspect) as scan, \
+             patch.object(fixture.os, 'rmdir') as remove, \
+             patch('builtins.print') as output:
+            if failure or present:
+                with self.assertRaisesRegex(SystemExit, 'no clean PASS'):
+                    fixture.native_run(['fake'], parent_env)
+                remove.assert_not_called()
+            else:
+                fixture.native_run(['fake'], parent_env)
+                remove.assert_called_once_with('/owned-private')
+            output.assert_any_call('native fixture owned temporary directory: /owned-private', flush=True)
+            if failure and not confirmed:
+                scan.assert_not_called()
+                self.assertEqual(events, ['cleanup'])
+            else:
+                self.assertEqual(events, ['cleanup', 'inspect'])
+        self.assertEqual(parent_env, {'TMPDIR': '/parent-temp', 'unchanged': 'yes'})
+
+    def test_success_empty_removed_child_tmpdir_scoped(self):
+        self.scenario()
+
+    def test_residue_retained(self):
+        self.scenario(present=True)
+
+    def test_process_uncertainty_retained_without_inspection(self):
+        self.scenario(failure=True)
+
+    def test_confirmed_process_failure_retained_even_if_empty(self):
+        self.scenario(failure=True, confirmed=True)
+
+    def test_confirmed_process_failure_reports_residue(self):
+        self.scenario(present=True, failure=True, confirmed=True)
 
 
 if __name__ == '__main__':

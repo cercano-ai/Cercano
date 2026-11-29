@@ -48,36 +48,58 @@ HTTP/2 response or RPC parser/service: **this is not an RPC test**. New handlers
 and connections refuse transparent retries; Go rejects resumption and performs
 fresh enrollment lookup. Default `DidResume` on failed handshakes proves nothing.
 
-## Native path remains blocked, not approved
+## Bounded native trial — failed on 2026-11-29
 
-Do not execute `--native-approved` during preparation. It would set
-`DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK=1` only for the newly spawned
-fixture, not the parent, runtimeconfig or global configuration. The native method
-currently refuses even with that flag; it cannot yet run this experiment.
+One authorized `--native-approved` invocation exited 1 after a .NET
+`SafeDeleteNwContext` receive-callback crash at the first accepted-connection case.
+The parent confirmed process cleanup but found remaining filesystem entries and
+retained the private run directory. No retry or residual deletion was performed.
+See `efforts/cua-computer-use-integration/tls-native-trial.md` at the worktree root
+for exact recovery metadata and limits. Native acceptance remains incomplete.
 
-Parent source inspection of the configured .NET runtime tag v10.0.12
+Permission covered a bounded synthetic trial with runtime temporary Keychains,
+subject to these protections. Preparation and the default verifier **do not run
+native TLS**. Any further native run requires renewed authorization; the
+NetworkFramework switch is set only in the child's environment, never globally.
+The fixture pins Microsoft.NETCore.App **10.0.12**, disables roll-forward, and
+checks the runtime version before key creation. Missing runtime means failure;
+this preparation installs nothing.
+
+Reviewed runtime v10.0.12
 [`AppleCertificatePal.Keys.macOS.cs`](https://github.com/dotnet/runtime/blob/v10.0.12/src/libraries/System.Security.Cryptography/src/System/Security/Cryptography/X509Certificates/AppleCertificatePal.Keys.macOS.cs)
-confirms `CopyWithPrivateKey` calls `CreateTemporaryKeychain` when the supplied
-key has no Keychain, then binds a certificate/private-key identity through native
-APIs. Calling `CreateSelfSigned` is therefore **not verified store-free**, even
-without explicitly opening an X509Store or exporting a private key in fixture
-code. The macOS native method fails before key creation, child start, socket
-creation or TLS. A store-free identity strategy is not mandatory: a normal
-disposable runtime Keychain could instead be explicitly authorized after reviewing
-creation, private-key handling, disposal and possible crash residue. Neither the
-TLS policy amendment nor the existing opt-in flag authorizes that store access.
-The refusal gate needs a reviewed change after the chosen scope is approved.
-Offline fake checks do not execute these APIs or establish native callback
-ordering, Keychain cleanup or interoperability.
+can create a temporary Keychain when binding a private-key identity.
+`Path.GetTempPath()` uses `TMPDIR`; runtime creation uses an unpredictable
+GUID `.keychain` name. Final release calls `SecKeychainDelete`, suppressing errors.
+This is **not store-free**. Kill/crash or suppressed deletion errors can leave
+private-key residue; disposal and directory removal are **not secure erasure**.
+No external stores are enumerated or modified by fixture code.
 
-For a future native implementation the parent registers Darwin kqueue exit
-observation while the session leader is still unreaped, signals its owned group
-before the sole wait, and never signals after reap. An inherited Go witness pipe
-provides nested-child evidence without process enumeration. Setup, timeout,
-interrupted wait, kill or witness failure attempts bounded cleanup and reports
-residual status unknown, never PASS. .NET cleanup does not query `child.Id` after
-Start failure, preserves the temporary directory when status is unknown, and
-uses static errors. Forced termination may leave temporary socket directories.
+Only the native branch creates an unpredictable mode-0700 owned run directory.
+Before spawn the owner prints its exact path (non-secret recovery metadata), and
+sets child `TMPDIR` to exactly that directory. The Unix socket also lives there;
+Go removes its own socket on normal exit. .NET never recursively deletes the
+directory or any Keychain. Fixture-controlled diagnostics contain static stage,
+numeric mode and booleans/counts only. The first native trial demonstrated that
+an unhandled runtime exception can bypass this control and reach inherited
+stderr; bounding/sanitizing that channel remains necessary before another run.
+No credential values appeared in that trial output.
+
+The owner registers Darwin kqueue exit observation while the session leader is
+still unreaped, signals its owned group before the sole wait, and never signals
+after reap. An inherited Go witness pipe provides nested-child evidence without
+process enumeration. Setup, timeout, interrupted wait, signal or witness failure
+cannot yield PASS. Only after confirmed cleanup may the owner inspect whether
+its owned directory has any entry; it prints presence only, not entry names or
+contents. Any residual entry fails closed and retains the directory. Even a
+confirmed process failure with an empty directory retains it. Process uncertainty
+retains the directory **without inspection**. Only successful execution plus
+confirmed cleanup plus an empty directory permits nonrecursive `rmdir` and PASS.
+A removal/inspection error also prevents PASS. No residual Keychain is deleted.
+
+An abrupt owner crash may prevent reporting/cleanup altogether. The printed
+parent path supports separately reviewed recovery; it is not evidence that
+runtime deletion succeeded, nor authorization for broader store searches.
+Offline fake checks establish none of the native lifecycle or callback behavior.
 
 No offline PASS establishes native certificate handling, possession proof,
 application-data suppression, RPC acceptance or production authorization.
