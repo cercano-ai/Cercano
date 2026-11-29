@@ -60,12 +60,13 @@ type Platform interface {
 // Exclusion is interprocess and scope-bound, not a per-client Go mutex.
 // Probe rechecks authoritative discovery while exclusion is held.
 // LaunchDetached atomically reserves an incarnation BEFORE attempting spawn.
-// Reservation survives release, cancellation AND launcher death until ownership
-// safely transfers to the broker's lifetime singleton. The broker must acquire
-// that singleton before publishing readiness and retain it until exit.
-// Ambiguous spawn/error MUST leave a reservation/uncertain state visible to other
-// clients; never restore Absent merely because spawn returned an error. Native
-// reconciliation of orphan reservations is a separate, unselected policy.
+// Reservation must be continuous while ANY launch-capable continuation or broker
+// can publish/serve, including across release, cancellation and launcher death.
+// Selected Darwin mechanism: inherited kernel lifetime flock, not durable orphan
+// records. A broker adopts ownership before publishing and retains it until exit.
+// Pre-fork launcher death with no surviving continuation may release kernel
+// ownership. Spawn/endpoint errors alone NEVER prove absence. Trusted native
+// evidence must establish no owner and no launch-capable continuation.
 // Context bounds admission/wait only: it must NEVER own the child lifetime.
 // Release drops startup exclusion only, never reservation or broker ownership.
 type Exclusion interface {
