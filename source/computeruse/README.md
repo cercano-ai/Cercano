@@ -53,9 +53,13 @@ injected, bounded tool exchange without retries. The
 [`internal/cuabridge`](internal/cuabridge/README.md) backend maps opaque target
 tokens through trusted composition and normalizes selected sensitive fields into
 an internal envelope retained by the broker. Fake-exchange tests exercise the
-service-to-broker-to-codec chain. No real transport, helper supervision, native
-observation, desktop action or authorization implementation is enabled. No Windows
-work or platform acceptance is included.
+service-to-broker-to-codec chain. The optional
+[`backend/cua/mcpstdio`](backend/cua/mcpstdio/README.md) exchange now uses the
+official MCP SDK with pre-decoding frame/session bounds and explicit subprocess
+cleanup. Its tests use fake children only; it is not wired to an authenticated
+broker or an enabled live backend. Private daemon supervision, native observation,
+desktop actions and native authorization remain unimplemented or unverified.
+Windows production support and platform acceptance are not included.
 
 The trusted backend supplies positive process/window IDs and a required nonblank
 public session label; a caller label is not authenticated identity or authority.
