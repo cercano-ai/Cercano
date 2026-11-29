@@ -218,3 +218,37 @@ Validated pins: module Go **1.26.0**, installed Go **1.26.3** (separate executab
 Observed 2026-11-27 on darwin/arm64: generation checks, Go race tests/vet, both consumer builds and shared fingerprint/serialized identity/mismatch checks **PASS**; .NET build **0 warnings, 0 errors**. A deliberate generated-binding edit was rejected and restored, followed by a clean check. See `../../efforts/cua-computer-use-integration/generation-verification.md` for exact commands/results and limitations. Earlier authorization-only coverage was 100%; it is historical package evidence, not a new whole-module coverage claim.
 
 No network listener, native stores, OS permissions, desktop actions, host/CLI tool registration or production authentication/endpoints were implemented or exercised. Native Windows was **not run**. Platform/native transport, credential protection, real attachment, atomic authorization-to-dispatch, lifecycle/retention, packaging and later executor integration remain separate gates. This bounded slice does not complete Phase 1/2 or change onboarding policy. The child generation implementation did not update plan statuses; the parent now owns plan-status updates for the completed generation task and the next transport investigation. This is not a claim that the whole checkpoint leaves the plan unchanged.
+
+## Explicit Go/.NET observation service wire fixture (Darwin only)
+
+Run `python3 source/computeruse/scripts/verify_service_interop.py` from the
+repository root. This separate opt-in gate uses `common.py` offline caches
+(default dependency cache: `verification/computer-use-transport/.cache`),
+the existing no-source NuGet configuration, locked restore, and a prebuilt
+.NET client with exact Grpc.Net.Client 2.76.0. Missing cached dependencies fail;
+nothing is downloaded. `--create-locks` is a one-time offline lock creation
+operation and refuses to overwrite an existing lock. Other platforms explicitly
+fail as unsupported. Ordinary Go tests skip the interop test unless
+`COMPUTERUSE_INTEROP_DLL` (absolute prebuilt DLL) and
+`COMPUTERUSE_INTEROP_DOTNET` (installed executable) are supplied.
+
+The Darwin test registers the actual generated observation service adapter over
+short Unix sockets in an owned mode-0700 `/tmp` directory (sockets mode 0600),
+with bounded in-memory payload storage and deterministic synthetic bytes. Each
+server has a fixed pre-established fake attachment/resolver: no request target,
+caller label, or metadata selects identity. Separate missing/denied/error
+resolver servers check status mapping and redaction. The .NET connector uses
+Unix sockets only, disables proxies, and owns each NetworkStream; its HTTP
+authority is only an HTTP/2 placeholder, never a TCP fallback. Each RPC has a
+deadline plus an overall cancellation token; Go bounds the child lifetime and
+wait, stops servers, closes listeners/storage, and removes the private directory.
+
+Coverage includes exact payload bytes, duplicate suppression with changed
+targets, ACK twice retaining status/replay fences and the client's copy, terminal
+cancel stability, DISPATCHED-before-cancel coordination with late backend bytes
+suppressed, invalid IDs across all five methods, UTF-8 byte target limits,
+unknown operations, backend error sanitization, and bounded absent-socket failure.
+Go asserts backend call counts. This verifies **wire lifecycle only**, not
+production authority, authentication, deployment, packaging, or desktop capture.
+It adds no production listener, helper/host route, persistent store, desktop
+driver, or native session.
