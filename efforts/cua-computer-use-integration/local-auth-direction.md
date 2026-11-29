@@ -1,6 +1,14 @@
 # Local authentication direction — approved scheme, proposed adapters
 
-2026-11-27. **The user approved pinned mutual TLS with native key storage (macOS Keychain / Windows Credential Manager).** This selects the credential scheme, not every earlier proposal: ECDSA P-256 and TLS 1.3 are technical recommendations pending implementation/security review. The user explicitly deferred cross-client access management (one Cercano client managing or revoking another client's permission). Lost-key recovery/reset, self-revocation and rollback policy remain unresolved; deferral does not approve their implementation. Approval does **not** authorize live store access, native trials, installation or desktop actions. This document specifies a candidate implementation, not implemented authentication or completed Phase 1 native selection. Read `onboarding.md` for the other settled decisions.
+2026-11-27. **The user approved pinned mutual TLS with native key storage (macOS Keychain / Windows Credential Manager).** This selects the credential scheme, not every earlier proposal: ECDSA P-256 remains a technical profile pending implementation/security review; the subsequent narrow TLS approval is recorded below. The user explicitly deferred cross-client access management (one Cercano client managing or revoking another client's permission). Lost-key recovery/reset, self-revocation and rollback policy remain unresolved; deferral does not approve their implementation. Approval does **not** authorize live store access, native trials, installation or desktop actions. This document specifies a candidate implementation, not implemented authentication or completed Phase 1 native selection. Read `onboarding.md` for the other settled decisions.
+
+### Approved TLS handshake policy (2026-11-28)
+
+The user explicitly approved **TLS 1.3 with fresh authentication on every
+connection and no session resumption initially**. This narrow approval selects
+neither additional certificate/lifetime policy nor key generation, renewal,
+publication, recovery/reset, native store/listener integration or desktop
+permission. No other policy approval or native execution permission is implied.
 
 ### Approved certificate renewal policy (2026-11-28)
 
@@ -41,11 +49,11 @@ Bootstrap the first broker pin only from validated owner-protected local metadat
 ## 3. Authentication, enrollment and reconnect ordering
 
 1. Validate local discovery/path protection, the connected native peer/user/caller context, and the explicitly chosen target desktop before permitting application authority. Broker also validates the accepted client and its exact target-desktop grant. Caller context need not equal target context; the supported native validation composition remains unresolved. Any unprovable target is blocked, not downgraded to UID/SID/ASID-only admission.
-2. Perform standard pinned TLS over the Unix socket/named-pipe byte stream, with HTTP/2 ALPN for gRPC. Recommend TLS 1.3 and P-256 identities; these are not additional user approvals. Define certificate profile, validity/renewal and explicit SPKI pin matching before wiring production. Do not trust arbitrary system roots or a certificate subject as local identity; pin validation must also retain certificate profile, purpose, algorithm and validity checks.
+2. Perform standard pinned TLS over the Unix socket/named-pipe byte stream, with HTTP/2 ALPN for gRPC. Require the approved TLS 1.3; reuse the existing P-256 technical certificate profile without claiming additional policy acceptance. Define certificate profile, validity/renewal and explicit SPKI pin matching before wiring production. Do not trust arbitrary system roots or a certificate subject as local identity; pin validation must also retain certificate profile, purpose, algorithm and validity checks.
 3. **Server proof precedes client proof/application enrollment material.** In TLS 1.3 the client validates server Certificate/CertificateVerify/Finished before transmitting its certificate/possession proof. No application credential or enrollment payload before the pinned server handshake succeeds. For the initial unenrolled client, use a separately restricted server-authenticated onboarding connection, submit only a public key/transaction after server proof, then require an mTLS connection with that pending key to prove possession. Unknown keys may access only that bounded pending transaction, never normal methods. The server-authenticated leg authenticates the broker only, not the unenrolled caller; its public-key submission is not enrollment approval or a desktop grant. The subsequent pending-key mTLS leg must match the exact recorded pending key/transaction and complete possession verification before any enrollment commit. Normal enrolled connections must never share a blanket unknown-certificate acceptance callback with bootstrap; routing and RPC allowlisting must remain closed even before attachment. No bearer secret or custom signing-challenge protocol is needed. The exact pending-key handoff, expiry, rate bounds and concurrency binding are still design work.
 4. For enrolled connections require client certificate possession **and** exact active registry membership/key generation/status. An otherwise valid self-signed/CA-valid certificate is insufficient. Never authorize by a claimed client ID or a global `verified` flag. Associate authenticated transport identity with each RPC; check registry/revocation again at attachment and dispatch, including long-lived streams.
 5. Bind the one displayed Enable decision to the designated authenticated transaction connection, client key/ID, installation, native session, incarnation, exact four-scope bundle and current generations. Deduplicate concurrent decisions; arbitrary IPC `approved=true` is not provenance. Keep enrollment, consent and grant commits separate. Interrupted commit stays disabled; recovery may complete only already-authorized bookkeeping for the exact transaction, with revocation winning.
-6. On **every** new underlying transport, including gRPC automatic redial, redo native checks, pinned server validation and client authentication; require a fresh attachment/compatibility exchange. Recommend initially disabling session tickets/resumption (and no early application data); do not let resumed TLS skip current registry checks. A durable channel object is not an authenticated transport. Transport loss discards attachment and leases; retained operation IDs reconcile unknown outcomes without replaying input. Fence authorization-to-dispatch against revoke/detach/session/readiness changes.
+6. On **every** new underlying transport, including gRPC automatic redial, redo native checks, pinned server validation and client authentication; require a fresh attachment/compatibility exchange. Require initially disabled session tickets/resumption (and no early application data); do not let resumed TLS skip current registry checks. A durable channel object is not an authenticated transport. Transport loss discards attachment and leases; retained operation IDs reconcile unknown outcomes without replaying input. Fence authorization-to-dispatch against revoke/detach/session/readiness changes.
 
 ### Closed bootstrap/store states
 
@@ -153,3 +161,59 @@ acceptance or Phase 1 completion; all existing broader gates remain.
 Parent note: the delegated investigation was stopped after exceeding its bounded documentation scope and returned no completed findings report. The parent read the retained document and approval updates; API citations below remain source-oriented candidate work product, not independently verified platform evidence. No Phase 1 completion is claimed. `retention-direction.md` was separately authored by the parent as an unapproved proposal.
 
 Read-only `git status --short --branch` and `git rev-parse HEAD` confirmed branch `feat/computer-use-components`, HEAD `ebc0f61811074ad0f7d9c41954c2aa227e795af1`. At this continuation's inspection, both this document and `onboarding.md` already had working-tree modifications; these were retained, not reset. An unrelated untracked `retention-direction.md` was also listed in the effort directory and was left untouched. Read `AGENTS.md`, effort spec/plan/onboarding/auth direction and inspected repository/cached source evidence. `find . -name SecItem.h -o -name wincred.h -o -name AuthSession.h -o -name AGENTS.md` found only the root `AGENTS.md`; this is not an inventory of SDKs outside the worktree. `git diff --check` passed. Only this document and `onboarding.md` are edited; no spec/plan/source/fixture edits, tests, network, installs, store access, OS changes, desktop actions, commit or push in this continuation.
+
+## Bounded stream TLS adapter (2026-11-28)
+
+`source/computeruse/localauth/handshake.go` adds client/server TLS handshakes over
+injected **already-protected** connected streams, not native dial/listen or gRPC
+credentials/service wiring. It reuses `ValidateCertificate` and its exact
+protected-SPKI/role/profile/validity checks; there is no system-root or plaintext
+fallback. TLS is fixed to 1.3, ALPN to h2, tickets disabled, client cache absent,
+and resumed states rejected. Every server handshake calls the injected current
+trusted enrollment lookup; unknown, revoked and key-mismatched clients fail.
+The lookup is not itself a registry implementation or proof of freshness.
+
+Installed Go 1.26.3 source inspected through `go doc -u -src`:
+`clientHandshakeStateTLS13.handshake` calls `readServerCertificate`, then
+`readServerFinished`, then `sendClientCertificate`. The first performs pinned
+certificate verification and CertificateVerify signature validation; the second
+validates Finished; only the third calls `getClientCertificate`. Thus the
+certificate callback follows both server identity validation and possession
+proof, not merely `VerifyConnection` (which alone runs before proof completion).
+Real net.Pipe rejection tests instrument the client certificate callback for
+wrong pin, role, expiry, malformed certificate and invalid server proof.
+This ordering must be rechecked on Go/runtime upgrades; no .NET claim is made.
+
+An explicit positive handshake timeout bounds stream I/O and context; failure
+closes the owned raw stream, success clears its handshake deadline and transfers
+ownership of the TLS connection. Trusted clock/signer/registry dependencies must
+be bounded and callbacks must honor context: Go cannot forcibly interrupt a
+blocked injected function. Errors are static/redacted. Successful client TLS
+completion is not acknowledgment that the server admitted the client.
+
+Handshake identity is **not desktop permission or dispatch authority**. Protected
+native endpoint/peer checks, enrollment-source freshness, identity/generation
+binding, fresh attachment, exact target grants and atomic revocation-to-dispatch
+fencing remain trusted composition obligations. No service resolver, native
+listener/store, bootstrap, renewal, generation, publication or desktop route was
+added. Existing certificate-profile security/integration gates remain unchanged.
+
+Verification for this slice (2026-11-28), using `scripts/common.py` offline
+cache/environment settings (`GOPROXY=off`, `GOSUMDB=off`, local toolchain):
+- `go test -race ./localauth -count=1 -timeout=60s`: PASS.
+- `go vet ./localauth`: PASS.
+- `python3 -B source/computeruse/scripts/verify.py`: PASS, including full Go
+  race/vet, repeat generation checks, locked offline .NET restore/build and
+  shared-vector checks. This is not native/platform or desktop acceptance.
+- Synthetic net.Pipe cases cover success, server pin/role/expiry/malformed/proof
+  rejection before client certificate callback, unknown/revoked/mismatched client
+  registry admission, wrong client role, local signer mismatch, cancellation and
+  timeout cleanup, ownership/deadline clearing, refusal of non-mutual TLS, static
+  errors, disabled tickets/cache and repeated fresh enrollment. Resumed-state
+  rejection is also checked directly; no issued-ticket PSK attack harness is
+  claimed because this adapter never issues tickets.
+
+Retained worktree: `wt-computer-use-components`, branch
+`feat/computer-use-components`, HEAD
+`5db9f38c3f2c9b7c4ed8499435633167a38384cd`. No commit/push/land or native
+operations were performed; spec/plan and unrelated work were not changed.
