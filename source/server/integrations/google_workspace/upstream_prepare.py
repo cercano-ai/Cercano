@@ -87,11 +87,13 @@ def main():
     (package / '__init__.py').write_text('')
     for name in ('private_admission.py', 'private_launcher.py', 'upstream_strict.py', 'workspace_app.py'):
         shutil.copyfile(BASE / name, package / name)
-    shutil.copyfile(BASE / 'upstream_test_strict.py', target / 'upstream_test_strict.py')
+    for name in ('upstream_test_strict.py', 'upstream_test_invocation_core.py'):
+        shutil.copyfile(BASE / name, target / name)
     # Reuse the existing guard verbatim; change only target and pytest selection.
     runner = (ROOT / 'offline_runner.py').read_text()
     runner = runner.replace('ROOT / "upstream"', 'ROOT / "strict-copy"')
-    runner = runner.replace('"tests/auth/test_external_oauth_provider.py"', '"upstream_test_strict.py"')
+    runner = runner.replace('"tests/auth/test_external_oauth_provider.py"',
+                            '"upstream_test_strict.py", "upstream_test_invocation_core.py"')
     (ROOT / 'upstream_strict_runner.py').write_text(runner)
 
 
