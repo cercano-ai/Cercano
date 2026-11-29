@@ -148,7 +148,7 @@ func TestTaskSubscriptionSafePausedLifecycle(t *testing.T) {
 					t.Fatalf("%s: streaming=%v done=%v error=%v", status, tab.view.streaming, tab.done, tab.errored)
 				}
 				if status == "safe_paused" {
-					if m.hasWorkingAgentTabs() || m.chatTabItems()[1].Label != tab.title+" — awaiting budget review" {
+					if m.hasWorkingAgentTabs() || m.chatTabItems()[1].Label != tab.title+" ⌛ — awaiting budget review" {
 						t.Fatal("paused tab still working or missing budget label")
 					}
 				}

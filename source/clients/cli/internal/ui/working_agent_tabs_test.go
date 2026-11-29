@@ -93,7 +93,7 @@ func TestWorkingAgentTabsStaticStates(t *testing.T) {
 				want += " ○"
 			}
 			if status == "safe_paused" {
-				want += " — awaiting budget review"
+				want += " ⌛ — awaiting budget review"
 			}
 			if status == "failed" {
 				want += " !"
@@ -119,6 +119,30 @@ func TestWorkingAgentTabsStaticStates(t *testing.T) {
 	}
 	if got := m.chatTabItems()[1].Label; got != "Tool •" {
 		t.Fatal(got)
+	}
+}
+
+func TestBudgetReviewTabHasStaticWaitingIcon(t *testing.T) {
+	m := workingTabsModel(t)
+	for _, id := range []string{"one", "two"} {
+		m.chatTabs.tabs[id].applyTaskLifecycle("task-"+id, "safe_paused")
+	}
+	const want = "Research ⌛ — awaiting budget review"
+	if got := m.chatTabItems()[1].Label; got != want {
+		t.Fatalf("budget-review label=%q want=%q", got, want)
+	}
+	before := m.renderChatTabStrip()
+	for i, frame := range workingAgentFrames {
+		m.workingAgentFrame = i
+		next, cmd := m.Update(progressAnimTickMsg(time.UnixMilli(800 + int64(i)*80)))
+		m = next.(Model)
+		if cmd != nil || m.animTickActive || m.hasWorkingAgentTabs() {
+			t.Fatal("budget review kept an active spinner")
+		}
+		strip := ansi.Strip(m.renderChatTabStrip())
+		if m.renderChatTabStrip() != before || !strings.Contains(strip, want+" ✕") || strings.ContainsRune(strip, frame) {
+			t.Fatalf("budget-review tab changed or lost waiting text/close control: %q", strip)
+		}
 	}
 }
 
