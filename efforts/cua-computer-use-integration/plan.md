@@ -58,7 +58,7 @@ Objective: implement one independently owned broker per user/interactive desktop
 
 Objective: implement replaceable desktop behavior and prove required platform/signing feasibility early. Files: backend interface, Cua adapter, supervisor, platform modules and packaging/signing definitions identified in Phase 1. Tests: fixtures and fake subprocesses first; bounded disposable trials only in authorized macOS/Windows environments.
 
-- [ ] Define backend interfaces and normalized outcomes without exposing Cua syntax or result formats to clients
+- [~] Define backend interfaces and normalized outcomes without exposing Cua syntax or result formats to clients
 - [ ] Verify pinned platform artifacts, source correspondence/provenance, licenses/notices and optional-component exclusions
 - [ ] Implement private helper supervision, endpoint isolation, session lifecycle, version checks and failure reporting
 - [ ] Disable and verify independent telemetry and update behavior

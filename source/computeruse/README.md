@@ -43,14 +43,18 @@ Focused offline verification from the repository root (macOS, installed local Go
 
 Tests cover exact expiry (including delayed callbacks), scheduled cleanup without reads, all early release paths and isolation, duplicates without overwrite/deadline refresh, explicit capacity bounds/reclamation, invalid configuration, closed behavior, stale callbacks, concurrent lifecycle races, redacted diagnostics and caller mutation. The system scheduler smoke test polls internal ownership without triggering expiry through public access. A race-test pass verifies this core's tested concurrency, not broker authorization-to-dispatch atomicity, hard-real-time cleanup or platform erasure.
 
-## Cua window-observation request construction only
+## Cua window-observation construction and injected exchange
 
-`backend/cua/` adds a standard-library-only, client-neutral typed
+`backend/cua/` provides a standard-library-only typed
 `WindowObservationRequest` and shape validation, with a **private** translation
-to the fixed `get_window_state` tool name and JSON arguments. This is a macOS
-backend construction slice, not a driver client, public protocol, or completed
-backend. It adds no execution method, transport, helper supervision, response
-parser, native observation, desktop action or authorization claim. No Windows
+to the fixed `get_window_state` tool name and JSON arguments. The bounded response
+decoder is described below. `ExecuteWindowObservation` composes these through an
+injected, bounded tool exchange without retries. The
+[`internal/cuabridge`](internal/cuabridge/README.md) backend maps opaque target
+tokens through trusted composition and normalizes selected sensitive fields into
+an internal envelope retained by the broker. Fake-exchange tests exercise the
+service-to-broker-to-codec chain. No real transport, helper supervision, native
+observation, desktop action or authorization implementation is enabled. No Windows
 work or platform acceptance is included.
 
 The trusted backend supplies positive process/window IDs and a required nonblank
