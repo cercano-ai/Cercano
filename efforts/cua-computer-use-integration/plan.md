@@ -63,7 +63,7 @@ Objective: implement replaceable desktop behavior and prove required platform/si
 - [~] Implement private helper supervision, endpoint isolation, session lifecycle, version checks and failure reporting
 - [~] Disable and verify independent telemetry and update behavior
 - [ ] Implement reviewed observation, accessibility, pixel, keyboard and explicit foreground operations
-- [ ] Preserve capture identity, coordinate frame, dimensions, scale and delivery-route evidence; reject stale/invalid targets
+- [~] Preserve capture identity, coordinate frame, dimensions, scale and delivery-route evidence; reject stale/invalid targets
 - [ ] Implement permission/readiness checks and explicit unsupported Linux behavior
 - [ ] Prove signed macOS launch-path permission attribution and Windows user/session/privilege boundaries in approved environments
 - [ ] Test helper crashes and refused/unverifiable outcomes without claiming input stopped or succeeded

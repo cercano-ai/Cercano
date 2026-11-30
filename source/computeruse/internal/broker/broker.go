@@ -51,6 +51,9 @@ type Limits struct {
 	// Both zero disables leases. Otherwise trusted composition must explicitly
 	// choose positive bounds with LeaseDuration <= LeaseMaxTenure.
 	LeaseDuration, LeaseMaxTenure time.Duration
+	// Both zero disables the private click-capture seam. Otherwise both are
+	// positive: lifetime ID fences per Core, and bytes per ID or session label.
+	ClickCaptures, ClickCaptureLabelBytes int
 }
 
 type Status uint8
@@ -112,6 +115,7 @@ type state struct {
 	activeAttachments   int
 	executions          int
 	lease               *leaseRecord
+	clickCaptures       map[[32]byte]*liveClickCapture // nil value is a permanent fence
 	blockers            LifecycleBlockers
 	idleSince           time.Time
 	idleEligible        bool
@@ -142,6 +146,9 @@ func NewWithReadiness(l Limits, backend Backend, store *payloads.Store, runtime 
 		return nil, ErrInvalid
 	}
 	if l.LeaseDuration < 0 || l.LeaseMaxTenure < 0 || (l.LeaseDuration == 0) != (l.LeaseMaxTenure == 0) || l.LeaseDuration > l.LeaseMaxTenure {
+		return nil, ErrInvalid
+	}
+	if l.ClickCaptures < 0 || l.ClickCaptureLabelBytes < 0 || (l.ClickCaptures == 0) != (l.ClickCaptureLabelBytes == 0) {
 		return nil, ErrInvalid
 	}
 	if runtime == nil {
@@ -355,6 +362,11 @@ func (c *Core) ChangeBatch(affected []*Attachment, mutate func()) error {
 	return nil
 }
 func (c *Core) invalidate(a *Attachment) {
+	for key, capture := range c.clickCaptures {
+		if capture != nil && capture.attachment == a {
+			c.retireClickCaptureLocked(key, capture)
+		}
+	}
 	if c.lease != nil && c.lease.attachment == a {
 		c.lease = nil
 		c.updateIdle()
