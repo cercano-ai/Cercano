@@ -7,14 +7,14 @@ Implement the approved spec.md. Success means routine close and reopen without f
 Objective: make the acceptance matrix and actual production wiring executable before changing behavior. Files: internal/broker/admission.go, internal/server/{foreground,retained_work,prepared_worker,prepared_scheduling,task_completion,coexistence,forced_cutover,resume,terminal_lifetime}.go; internal/conversation mutation paths; internal/taskrun/manager.go; internal/{recap,compactiongen}/owned_schedule.go; existing lifecycle/worker tests. Paths are relative to source/server unless specified. Tests: minimal false-blocker reproductions and genuine-uncertainty controls using disposable SQLite, followed by production-wired close/resume fixtures.
 
 - [x] Read repository instructions and execution/verification protocols; create the effort worktree and record starting revision and unrelated status without altering it.
-- [ ] Refresh the producer inventory against that revision; map each admitted ticket to execution, writes, callbacks, descendants, finalization, and its production constructor.
-- [ ] Enumerate durable obligations and their existing failure policy, including notification pending/claimed state and task first-terminal-result behavior.
-- [ ] Record lifecycle transition ownership, lock order, journal publication, exact epoch checks, release commit, OS unlock, cleanup, and response boundaries.
+- [x] Refresh the producer inventory against that revision; map each admitted ticket to execution, writes, callbacks, descendants, finalization, and its production constructor.
+- [x] Enumerate durable obligations and their existing failure policy, including notification pending/claimed state and task first-terminal-result behavior.
+- [x] Record lifecycle transition ownership, lock order, journal publication, exact epoch checks, release commit, OS unlock, cleanup, and response boundaries.
 - [ ] Reproduce each proposed behavioral correction with the smallest failing probe before production edits; explicitly mark audit hypotheses that do not reproduce.
-- [ ] Build a reusable real-SQLite close/resume harness with deterministic producer and cleanup barriers; assert durable state, exact epoch, tickets, and stale-writer refusal.
-- [ ] Inventory the existing wire contract for observing an already-started close. Prove whether it can distinguish pending clean drain, failed obligations, complete teardown, and legacy absence without mutating launch state.
-  - [ ] If this cannot be represented safely with existing capabilities, stop and present the required protocol design amendment; do not guess from generic busy strings or silently add an incompatible protocol/schema change.
-- [ ] Capture baseline full-suite failures separately from reproductions; retain logs without attributing failures to load or the feature without evidence.
+- [x] Build a reusable real-SQLite close/resume harness with deterministic producer and cleanup barriers; assert durable state, exact epoch, tickets, and stale-writer refusal.
+- [x] Inventory the existing wire contract for observing an already-started close. Prove whether it can distinguish pending clean drain, failed obligations, complete teardown, and legacy absence without mutating launch state.
+  - [x] If this cannot be represented safely with existing capabilities, stop and present the required protocol design amendment; do not guess from generic busy strings or silently add an incompatible protocol/schema change.
+- [x] Capture baseline full-suite failures separately from reproductions; retain logs without attributing failures to load or the feature without evidence.
 
 ## Phase 2 — Define storage evidence and shared operation accounting
 
