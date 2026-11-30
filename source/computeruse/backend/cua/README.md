@@ -114,3 +114,48 @@ is a documented projection, not an installed-driver describe result or live
 capture. Tests are offline synthetic construction checks only. Sensitive request
 values and nonnil pointers redact all fmt verbs; extracted fields and JSON remain
 sensitive and must not be logged.
+
+## Pure shared structured action-report decoder
+
+`DecodeActionReport` accepts **only the shared `ActionResult` structured JSON
+record** at the pinned commit, not a complete click result, MCP CallToolResult,
+JSON-RPC response, or generic tool error/refusal envelope. The broader producer
+chain audit was stopped incomplete: this contract does **not** establish that
+every click returns this record or that the internal `action_result` is serialized.
+Generic error envelopes are rejected, never converted into reported action success.
+
+The caller must supply positive `ActionReportLimits` for JSON bytes, container
+nesting (root is level one), every array's item count, and evidence item count.
+Input bytes are bounded before parsing; array counts are checked before parsing
+the next item, and depth before allocating a container. All keys, including keys
+in discarded diagnostic objects, must be unique. Invalid UTF-8, malformed or
+trailing JSON, unknown fields in closed source records, and unknown enums fail
+with static errors and an empty report. The observation decoder is unchanged.
+
+The normalized `ActionReport` retains only typed producer-reported effect, route,
+optional delivery mode/count and evidence-kind list. Absent/null count is nil;
+explicit zero is preserved and is valid for `partial`. Absent/null evidence is
+nil, distinct from an empty list. The source invariants require nonempty evidence
+for `confirmed`, a present uint32 delivered count for `partial`, no nonnull
+delivery/evidence for `refused`, and no nonnull error for nonrefused effects.
+Refused does not require an error. No extra physical claim is inferred from a
+route, count, or effect label, including `confirmed`.
+
+Summary, hint, evidence detail, error code/hint, next_call, fast_path and escalation
+are schema-checked then discarded. They are never executed, logged or returned.
+`next_call.arguments` and `fast_path` must be JSON objects, not SDK JSON-text
+strings; their contents are opaque and bounded by the same byte/depth/list caps.
+The decoder deliberately rejects non-object nonnull fast_path, even though the
+source's optional adapter silently drops those values: this follows its documented
+object schema. Optional fields accept absent/null; required strings/enums do not.
+All `fmt` verbs redact report values and nonnil pointers. Extracted fields are
+producer claims, not verification. No action execution, allowlist change, retry,
+escalation, target attribution, acceptance, independent effect verification, or
+live driver testing is introduced. Source-only provenance is in
+`testdata/README.md`; tests are synthetic and offline.
+
+Focused verification uses `scripts/common.py`'s configured offline cache and env:
+
+```sh
+python3 -c 'import sys; sys.path.insert(0,"scripts"); import common; common.run([common.GO,"test","-race","./backend/cua","-count=1"]); common.run([common.GO,"vet","./backend/cua"])'
+```
