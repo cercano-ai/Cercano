@@ -20,10 +20,12 @@ from . import private_admission as admission
 from . import policy_single_operation as single
 from . import policy_drive_metadata as drive
 from . import policy_sheets_add as sheets
+from . import policy_tasks_calendar as taskcal
 
 # Step provenance, confirmed wire success and pre-close revocation are opt-in
 # for these plans. The legacy and existing single-operation paths stay unchanged.
-_STEP_BOUND = (drive.Selected, sheets.Selected)
+def _step_bound(frame):
+    return type(frame.selected) in (drive.Selected, sheets.Selected) or frame.spec.tool == taskcal.GET_TASK
 
 # Explicit reviewed ceiling: descriptors are mechanics, never automatic authority.
 _SINGLE_NAMES = (
@@ -96,6 +98,7 @@ _RUNTIME = {
     'gtasks.tasks_tools.manage_task_list': ('tasks', 'v1', 'tasks', 'tasks', 'create', 'tasks.tasklists.insert'),
     'gcalendar.calendar_tools.list_calendars': ('calendar', 'v3', 'calendar_read', 'calendar.readonly', 'list', 'calendar.calendarList.list'),
     'gcalendar.calendar_tools.manage_calendar': ('calendar', 'v3', 'calendar', 'calendar', 'create', 'calendar.calendars.insert'),
+    taskcal.GET_TASK: ('tasks', 'v1', 'tasks_read', 'tasks.readonly', 'get', 'tasks.tasks.get'),
 }
 
 
@@ -158,7 +161,7 @@ def check_destination(method, url):
         # Gate credentials on the immutable selection, not on a body dictionary
         # handed to discovery during request construction.
         body = (validators.expected(frame.selected, step.operation).get('body')
-                if type(frame.selected) in _STEP_BOUND else step.budget.body)
+                if _step_bound(frame) and frame.spec.tool != taskcal.GET_TASK else step.budget.body)
         _checked(validators.validate_http, frame.selected, step.operation, method, url, body)
         return
     if not isinstance(url, str) or method != 'GET':
@@ -253,11 +256,23 @@ def authorized_http(credentials):
     # Never use upstream pooling; disable Google auth's 401 refresh/retry explicitly.
     if type(validate_policy(_policy.get())) in (TasksCreatePolicy, ToolSetPolicy):
         frame = _write_frame()
+        get_task = frame.spec.tool == taskcal.GET_TASK
+
         class SingleAttemptHttp(httplib2.Http):
             def request(self, uri, method='GET', body=None, headers=None,
                         redirections=5, connection_type=None):
                 step = _http_step(frame)
-                if type(frame.selected) in _STEP_BOUND:
+                if get_task:
+                    # Discovery adds Content-Length: 0 even to a bodyless GET.
+                    if body is not None or any(
+                            k.lower() in ('host', 'x-http-method-override', 'transfer-encoding', 'range')
+                            or (k.lower() == 'content-length' and v != '0')
+                            for k, v in (headers or {}).items()):
+                        raise admission.AdmissionDenied()
+                    headers = {k: v for k, v in (headers or {}).items()
+                               if k.lower() not in ('accept-encoding', 'content-length')}
+                    headers['accept-encoding'] = 'identity'
+                elif _step_bound(frame):
                     # A JSON `null` body is not a bodyless Drive GET. Neither
                     # finite plan needs an HTTP method override.
                     if ((step.operation == drive.OPERATIONS[0] and body is not None)
@@ -287,7 +302,7 @@ def authorized_http(credentials):
                 step = _http_step(frame)
                 with step.budget.lock:
                     _check_step(frame, step)
-                    if (step.budget.wire_sent or (type(frame.selected) in _STEP_BOUND
+                    if (step.budget.wire_sent or (_step_bound(frame)
                             and _wire_step.get() is not step)):
                         raise admission.AdmissionDenied()
                     step.budget.wire_sent = True
@@ -297,8 +312,24 @@ def authorized_http(credentials):
                 _check_step(frame, step)
                 conn.request(method, request_uri, body, headers)
                 response = conn.getresponse()
+                if get_task:
+                    # Do not hand encoded data to httplib2's decompressor or
+                    # error responses to discovery. Read one sentinel byte,
+                    # rejecting oversize content rather than rendering a prefix.
+                    metadata = httplib2.Response(response)
+                    encoding = metadata.get('content-encoding', 'identity')
+                    if (encoding.lower().strip() != 'identity' or metadata.status != 200
+                            or 'content-range' in metadata):
+                        raise admission.AdmissionDenied()
+                    content = response.read(taskcal.GET_TASK_RAW_LIMIT + 1)
+                    length = metadata.get('content-length')
+                    if (len(content) > taskcal.GET_TASK_RAW_LIMIT
+                            or (length is not None and length.strip() != str(len(content)))):
+                        raise admission.AdmissionDenied()
+                    step.budget.success_status = True
+                    return metadata, content
                 content = (response.read(8 * 1024 * 1024 + 1)
-                           if type(frame.selected) in (single.Selected, *_STEP_BOUND)
+                           if type(frame.selected) is single.Selected or _step_bound(frame)
                            else response.read())
                 if len(content) > 8 * 1024 * 1024:
                     raise admission.AdmissionDenied()
@@ -469,7 +500,7 @@ def _http_step(frame):
     step = frame.step
     # A matching URL alone is not authority: require execution of this exact
     # pinned step, not a stale handle or a direct HTTP call.
-    if type(frame.selected) in _STEP_BOUND and _execute_step.get() is not step:
+    if _step_bound(frame) and _execute_step.get() is not step:
         raise admission.AdmissionDenied()
     return step
 
@@ -524,7 +555,7 @@ class _CreateService:
                     if step.budget.operation_used:
                         raise admission.AdmissionDenied()
                     step.budget.operation_used = True
-                    if type(frame.selected) not in _STEP_BOUND:
+                    if not _step_bound(frame):
                         step.budget.body = kwargs.get('body')
                 request = getattr(current, method)(**kwargs)
                 class ExecuteOnly:
@@ -539,7 +570,7 @@ class _CreateService:
                             if step.budget.executed:
                                 raise admission.AdmissionDenied()
                             step.budget.executed = True
-                        if type(frame.selected) not in _STEP_BOUND:
+                        if not _step_bound(frame):
                             return request.execute(num_retries=0)
                         current = _execute_step.set(step)
                         try:
@@ -596,13 +627,25 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
             try:
                 result = await func(**services, **{spec.identity: request.admission.email},
                                     **bound.arguments)
-                if type(selected) in _STEP_BOUND and frame.index != len(frame.plan):
+                if _step_bound(frame) and frame.index != len(frame.plan):
                     raise admission.AdmissionDenied()
+                if spec.tool == taskcal.GET_TASK:
+                    try:
+                        if (type(result) is not str or len(result) > taskcal.GET_TASK_RENDERED_LIMIT
+                                or len(result.encode('utf-8')) > taskcal.GET_TASK_RENDERED_LIMIT):
+                            raise admission.AdmissionDenied()
+                    except UnicodeEncodeError:
+                        raise admission.AdmissionDenied() from None
                 return result
+            except Exception:
+                # Never surface an upstream response or parser error as tool output.
+                if spec.tool == taskcal.GET_TASK:
+                    raise admission.AdmissionDenied() from None
+                raise
             finally:
                 # Cancellation can leave a discovery worker running in a copied
                 # context. Revoke the step-bound plan before closing the service.
-                if type(selected) in _STEP_BOUND:
+                if _step_bound(frame):
                     frame.progress.active = False
     finally:
         frame.progress.active = False
@@ -689,6 +732,8 @@ def single_service(func, service_type, scopes, version):
         async def dispatch(*args, **kwargs):
             policy = validate_policy(_policy.get())
             if type(policy) is not ToolSetPolicy:
+                if tool_name == taskcal.GET_TASK:
+                    raise admission.AdmissionDenied()
                 return await legacy(*args, **kwargs)
             if (tool_name not in policy.tools or service_type != entry[0]
                     or scopes != entry[2] or version not in (None, entry[1])):

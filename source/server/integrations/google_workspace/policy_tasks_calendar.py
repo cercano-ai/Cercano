@@ -13,6 +13,20 @@ import re
 
 
 CALENDAR_CREATE_BODY_LIMIT = 16384
+GET_TASK = 'gtasks.tasks_tools.get_task'
+GET_TASK_SCOPE = 'https://www.googleapis.com/auth/tasks.readonly'
+GET_TASK_RAW_LIMIT = 128 * 1024
+GET_TASK_RENDERED_LIMIT = 64 * 1024
+_GET_TASK_ID = r'[A-Za-z0-9_-]{1,256}'
+
+
+def get_task_schema():
+    return {
+        'type': 'object', 'additionalProperties': False,
+        'properties': {key: {'type': 'string', 'pattern': '^' + _GET_TASK_ID + r'(?![\s\S])'}
+                       for key in ('task_list_id', 'task_id')},
+        'required': ['task_list_id', 'task_id'],
+    }
 
 
 class Rejected(ValueError):
@@ -139,7 +153,7 @@ TOOLS = MappingProxyType({
     'gtasks.tasks_tools.get_task_list': Tool('tasks', 'v1', ('tasks.tasklists.get',), '{}', ('task_list_id',)),
     'gtasks.tasks_tools.manage_task_list': Tool('tasks', 'v1', ('tasks.tasklists.insert', 'tasks.tasklists.update', 'tasks.tasklists.delete', 'tasks.tasks.clear'), '{"task_list_id": null, "title": null}', ('action',)),
     'gtasks.tasks_tools.list_tasks': Tool('tasks', 'v1', ('tasks.tasks.list',), '{"completed_max": null, "completed_min": null, "due_max": null, "due_min": null, "max_results": 20, "page_token": null, "show_assigned": false, "show_completed": true, "show_deleted": false, "show_hidden": false, "updated_min": null}', ('task_list_id',)),
-    'gtasks.tasks_tools.get_task': Tool('tasks', 'v1', ('tasks.tasks.get',), '{}', ('task_list_id', 'task_id')),
+    GET_TASK: Tool('tasks', 'v1', ('tasks.tasks.get',), '{}', ('task_list_id', 'task_id')),
     'gtasks.tasks_tools.manage_task': Tool('tasks', 'v1', ('tasks.tasks.get', 'tasks.tasks.insert', 'tasks.tasks.update', 'tasks.tasks.delete', 'tasks.tasks.move'), '{"destination_task_list": null, "due": null, "notes": null, "parent": null, "previous": null, "status": null, "task_id": null, "title": null}', ('action', 'task_list_id')),
     'gcalendar.calendar_tools.list_calendars': Tool('calendar', 'v3', ('calendar.calendarList.list',), '{"max_results": null, "page_token": null}', ()),
     'gcalendar.calendar_tools.get_events': Tool('calendar', 'v3', ('calendar.events.get', 'calendar.events.list'), '{"calendar_id": "primary", "detailed": false, "event_id": null, "include_attachments": false, "max_results": 25, "page_token": null, "query": null, "single_events": true, "time_max": null, "time_min": null}', ()),
@@ -248,6 +262,10 @@ def preflight(tool, arguments):
     """
     require(type(tool) is str and tool in TOOLS, 'unsupported tool')
     require(type(arguments) is dict, 'arguments must be a dictionary')
+    if tool == GET_TASK:
+        require(set(arguments) == {'task_list_id', 'task_id'}, 'exact task IDs required')
+        require(all(type(v) is str and len(v) <= 256 and re.fullmatch(_GET_TASK_ID, v)
+                    for v in arguments.values()), 'unsafe task ID')
     require(len(frozen_json(arguments)) <= 131072, "argument size limit")
     meta = TOOLS[tool]
     a = json.loads(meta.defaults_json)
@@ -302,7 +320,7 @@ def preflight(tool, arguments):
     action = a.get('action')
     if action is not None and meta.service == 'calendar':
         action = action.lower().strip()  # source does this; original args retained
-    branch = action or ('get' if a.get('event_id') else 'list')
+    branch = action or ('get' if tool == GET_TASK or a.get('event_id') else 'list')
     ops = ()
     if name in ('list_task_lists', 'get_task_list', 'list_tasks', 'get_task', 'list_calendars'):
         ops = meta.operations
@@ -377,7 +395,9 @@ def preflight(tool, arguments):
             ops = ('calendar.events.get',) + ops
     check_consumed(name, action, a, arguments)
     require(bool(ops), 'unimplemented branch')
-    selected = Selected(tool, branch, frozen_json(a), ops, tuple(OPERATIONS[o].api_scope_alternatives for o in ops))
+    scopes = ((GET_TASK_SCOPE,),) if tool == GET_TASK else tuple(
+        OPERATIONS[o].api_scope_alternatives for o in ops)
+    selected = Selected(tool, branch, frozen_json(a), ops, scopes)
     if name in ('list_task_lists', 'list_calendars'):
         # Discovery uses form encoding; budget the actual encoded URL, not
         # token code points. Keep the existing transport ceiling unchanged.
@@ -637,6 +657,9 @@ def validate_http(selected, operation, method, url, body=None, index=0, **contex
     require(frozen_json(body) == frozen_json(expected_body), 'body mismatch')
     query = {k: ('true' if v is True else 'false' if v is False else str(v)) for k, v in params.items() if v is not None}
     query['alt'] = 'json'
+    if selected.tool == GET_TASK:
+        require(type(url) is str and url == meta.origin + path + '?alt=json',
+                'exact task discovery URL required')
     text(url, 32768, False)
     require(not any(ord(c) <= 32 or ord(c) == 127 for c in url), 'unsafe URL character')
     try:

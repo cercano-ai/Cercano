@@ -87,13 +87,13 @@ def main():
     (package / '__init__.py').write_text('')
     for name in ('private_admission.py', 'private_launcher.py', 'upstream_strict.py', 'workspace_app.py', 'policy_tasks_calendar.py', 'policy_documents.py', 'policy_gmail.py', 'policy_single_operation.py', 'policy_drive_metadata.py', 'policy_sheets_add.py'):
         shutil.copyfile(BASE / name, package / name)
-    for name in ('upstream_test_strict.py', 'upstream_test_invocation_core.py', 'upstream_test_tasks_create.py', 'upstream_test_tasks_create_mcp.py', 'upstream_test_toolset.py', 'upstream_test_seven_app.py', 'upstream_test_drive_metadata.py', 'upstream_test_sheets_add.py'):
+    for name in ('upstream_test_strict.py', 'upstream_test_invocation_core.py', 'upstream_test_tasks_create.py', 'upstream_test_tasks_create_mcp.py', 'upstream_test_toolset.py', 'upstream_test_seven_app.py', 'upstream_test_drive_metadata.py', 'upstream_test_sheets_add.py', 'upstream_test_get_task.py'):
         shutil.copyfile(BASE / name, target / name)
     # Reuse the existing guard verbatim; change only target and pytest selection.
     runner = (ROOT / 'offline_runner.py').read_text()
     runner = runner.replace('ROOT / "upstream"', 'ROOT / "strict-copy"')
     runner = runner.replace('"tests/auth/test_external_oauth_provider.py"',
-                            '"upstream_test_strict.py", "upstream_test_invocation_core.py", "upstream_test_tasks_create.py", "upstream_test_tasks_create_mcp.py", "upstream_test_toolset.py", "upstream_test_seven_app.py", "upstream_test_drive_metadata.py", "upstream_test_sheets_add.py"')
+                            '"upstream_test_strict.py", "upstream_test_invocation_core.py", "upstream_test_tasks_create.py", "upstream_test_tasks_create_mcp.py", "upstream_test_toolset.py", "upstream_test_seven_app.py", "upstream_test_drive_metadata.py", "upstream_test_sheets_add.py", "upstream_test_get_task.py"')
     (ROOT / 'upstream_strict_runner.py').write_text(runner)
 
 

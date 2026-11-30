@@ -1,5 +1,5 @@
 """Callable trusted resource-server bootstrap; no CLI, loader, or default policy."""
-from .policy_tasks_calendar import CALENDAR_CREATE_BODY_LIMIT
+from .policy_tasks_calendar import CALENDAR_CREATE_BODY_LIMIT, GET_TASK, get_task_schema
 from .upstream_strict import (
     ApprovedToolPolicy, TasksCreatePolicy, ToolSetPolicy, _policy, validate_policy,
 )
@@ -92,6 +92,8 @@ def create_private_workspace_app(policy):
                 }, 'required':['action','summary'],
             }
         name = selected_tool.__module__ + '.' + selected_tool.__name__
+        if name == GET_TASK:
+            tool.parameters = get_task_schema()
         from .upstream_strict import _SINGLE
         if name in _SINGLE:
             from .policy_single_operation import public_schema
