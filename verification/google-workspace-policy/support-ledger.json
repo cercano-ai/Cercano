@@ -1,0 +1,1573 @@
+{
+  "schema_version": 1,
+  "runtime_commit": "ae015c14197702e6c3553ce3c93eb4e475245558",
+  "upstream_pin": "6df4ad5a9fd1209f1e946c12cdffa64226b5f694",
+  "status": "Phase 6 engineering ceiling only; inactive, no live approval or consent; not production support",
+  "counts": {
+    "inventory": 118,
+    "target_seven_app": 84,
+    "implemented": 15,
+    "deferred_seven_app": 69,
+    "deferred_wider_service": 33,
+    "excluded": 1
+  },
+  "source_sha256": {
+    "verification/google-workspace-inventory/inventory.json": "ff2261cdb426db29b3c48103d12311e01452e5fd77b041be81089224eaa2ba8f",
+    "verification/google-workspace-policy/candidate-policy.json": "38862c5d4518b7c0954ab90733cbbc9627ebf8dd3c52b1503476890ee061c2d2",
+    "verification/google-workspace-policy/operations.json": "1862427a488175823e6a3b7fb93860ecc2b28f29a27137b797f12b697bcde72e",
+    "verification/google-workspace-policy/request_variants.json": "795a6ba2c535f62caf18045f14f74072587e9c93f862659cc93db0ee4d167ea3",
+    "source/server/integrations/google_workspace/upstream_strict.py": "11fdbaf886e89e08a017e5d99412fb5771987904158aa26aaa3aa451cbbfb039",
+    "source/server/integrations/google_workspace/policy_single_operation.py": "60068fe9b64effcad559c2be61bcdcda8eedc44038fa3754fcc2eda835e38abe",
+    "source/server/integrations/google_workspace/policy_tasks_calendar.py": "3fdb104c2447a2bd84d4f51341b7bece5a326f4f6b245dcdc5df1bc90b83aa4d",
+    "source/server/integrations/google_workspace/policy_documents.py": "b0b122fbc216d8f563e5fd29061f6a1699d1c1d991b8b103893d9c0a3c31b678",
+    "source/server/integrations/google_workspace/policy_gmail.py": "d6ec42bc5657048cfc7f3567b959ae7c2cae72dde75a3099ec0bc8bab1f2ac2f",
+    "source/server/integrations/google_workspace/workspace_app.py": "aa46d6114a2618be66fa937f97293a0ef35fba3471c615d9219d5bef352c0506",
+    "source/server/integrations/google_workspace/upstream_test_toolset.py": "dfde04330a09f03b922b2efcaf543527877e70991500682ee8e6eb0de29720c3",
+    "source/server/integrations/google_workspace/upstream_test_seven_app.py": "b869dfa62cdbf3d11c181bf5cc678a461d5bf1b423aafa50c1e12f8185aa557d",
+    "source/server/integrations/google_workspace/test_policy_single_operation.py": "8c519ad7e8fe38557938757c77b10d6f378428280e1b1c31d71bea04862cb11b"
+  },
+  "tools": [
+    {
+      "tool_id": "core.server.start_google_auth",
+      "target_seven_app": false,
+      "disposition": "excluded-auth-admin-impersonation",
+      "reason": "Excluded: upstream OAuth/login, administrator, impersonation and domain-wide delegation paths are not an end-user resource capability.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "core/server.py:1125",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gappsscript.apps_script_tools.generate_trigger_code",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: script content, execution, deployment, versions and trigger/code generation have no selected strict descriptors; execution and dynamic scopes/effects need independent review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gappsscript/apps_script_tools.py:1590",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gappsscript.apps_script_tools.get_script_activity",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: script content, execution, deployment, versions and trigger/code generation have no selected strict descriptors; execution and dynamic scopes/effects need independent review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gappsscript/apps_script_tools.py:1310",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gappsscript.apps_script_tools.get_script_project",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: script content, execution, deployment, versions and trigger/code generation have no selected strict descriptors; execution and dynamic scopes/effects need independent review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gappsscript/apps_script_tools.py:230",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gappsscript.apps_script_tools.get_script_version",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: script content, execution, deployment, versions and trigger/code generation have no selected strict descriptors; execution and dynamic scopes/effects need independent review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gappsscript/apps_script_tools.py:1201",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gappsscript.apps_script_tools.list_script_deployments",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: script content, execution, deployment, versions and trigger/code generation have no selected strict descriptors; execution and dynamic scopes/effects need independent review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gappsscript/apps_script_tools.py:822",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gappsscript.apps_script_tools.manage_deployment",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: script content, execution, deployment, versions and trigger/code generation have no selected strict descriptors; execution and dynamic scopes/effects need independent review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gappsscript/apps_script_tools.py:704",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gappsscript.apps_script_tools.manage_script_content",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: script content, execution, deployment, versions and trigger/code generation have no selected strict descriptors; execution and dynamic scopes/effects need independent review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gappsscript/apps_script_tools.py:372",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gappsscript.apps_script_tools.manage_script_project",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: script content, execution, deployment, versions and trigger/code generation have no selected strict descriptors; execution and dynamic scopes/effects need independent review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gappsscript/apps_script_tools.py:1008",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gappsscript.apps_script_tools.manage_script_trigger",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: script content, execution, deployment, versions and trigger/code generation have no selected strict descriptors; execution and dynamic scopes/effects need independent review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gappsscript/apps_script_tools.py:1834",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gappsscript.apps_script_tools.manage_script_version",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: script content, execution, deployment, versions and trigger/code generation have no selected strict descriptors; execution and dynamic scopes/effects need independent review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gappsscript/apps_script_tools.py:1089",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gappsscript.apps_script_tools.run_script_function",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: script content, execution, deployment, versions and trigger/code generation have no selected strict descriptors; execution and dynamic scopes/effects need independent review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gappsscript/apps_script_tools.py:604",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gcalendar.calendar_tools.get_events",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: event, attendee, recurrence, focus/out-of-office and freebusy branches have no selected strict runtime tuple; candidate validators/catalog do not activate them.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcalendar/calendar_tools.py:128",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gcalendar.calendar_tools.list_calendars",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcalendar/calendar_tools.py:62",
+      "service": "calendar",
+      "version": "v3",
+      "branch": "list",
+      "operation": "calendar.calendarList.list",
+      "scopes": [
+        "https://www.googleapis.com/auth/calendar.readonly"
+      ],
+      "case": {
+        "arguments": {},
+        "method": "GET",
+        "path": "/calendar/v3/users/me/calendarList",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_toolset.py:test_actual"
+      },
+      "known_unsupported_branches": "One calendar-list page; no events, freebusy or ACL operations.",
+      "unit_runtime_evidence": "test_policy_tasks_calendar.py + upstream_test_toolset.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    },
+    {
+      "tool_id": "gcalendar.calendar_tools.manage_calendar",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcalendar/calendar_tools.py:2174",
+      "service": "calendar",
+      "version": "v3",
+      "branch": "create",
+      "operation": "calendar.calendars.insert",
+      "scopes": [
+        "https://www.googleapis.com/auth/calendar"
+      ],
+      "case": {
+        "arguments": {
+          "action": "create",
+          "summary": "Offline list"
+        },
+        "method": "POST",
+        "path": "/calendar/v3/calendars",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_toolset.py:test_actual"
+      },
+      "known_unsupported_branches": "Create calendar with reviewed summary/description/timezone; share/list_sharing/update_sharing/unshare rejected.",
+      "unit_runtime_evidence": "test_policy_tasks_calendar.py + upstream_test_toolset.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    },
+    {
+      "tool_id": "gcalendar.calendar_tools.manage_event",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: event, attendee, recurrence, focus/out-of-office and freebusy branches have no selected strict runtime tuple; candidate validators/catalog do not activate them.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcalendar/calendar_tools.py:919",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gcalendar.calendar_tools.manage_focus_time",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: event, attendee, recurrence, focus/out-of-office and freebusy branches have no selected strict runtime tuple; candidate validators/catalog do not activate them.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcalendar/calendar_tools.py:1931",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gcalendar.calendar_tools.manage_out_of_office",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: event, attendee, recurrence, focus/out-of-office and freebusy branches have no selected strict runtime tuple; candidate validators/catalog do not activate them.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcalendar/calendar_tools.py:1479",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gcalendar.calendar_tools.query_freebusy",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: event, attendee, recurrence, focus/out-of-office and freebusy branches have no selected strict runtime tuple; candidate validators/catalog do not activate them.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcalendar/calendar_tools.py:2058",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gchat.chat_tools.create_reaction",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: spaces/messages/reactions/attachment download lack selected strict descriptors and service-specific transport/media review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gchat/chat_tools.py:616",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gchat.chat_tools.download_chat_attachment",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: spaces/messages/reactions/attachment download lack selected strict descriptors and service-specific transport/media review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gchat/chat_tools.py:661",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gchat.chat_tools.get_messages",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: spaces/messages/reactions/attachment download lack selected strict descriptors and service-specific transport/media review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gchat/chat_tools.py:150",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gchat.chat_tools.list_spaces",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: spaces/messages/reactions/attachment download lack selected strict descriptors and service-specific transport/media review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gchat/chat_tools.py:68",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gchat.chat_tools.search_messages",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: spaces/messages/reactions/attachment download lack selected strict descriptors and service-specific transport/media review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gchat/chat_tools.py:399",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gchat.chat_tools.send_message",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: spaces/messages/reactions/attachment download lack selected strict descriptors and service-specific transport/media review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gchat/chat_tools.py:289",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gcontacts.contacts_tools.get_contact",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: People/contact/group/batch read/write lacks selected strict descriptors and operation/body/effect review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcontacts/contacts_tools.py:619",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gcontacts.contacts_tools.get_contact_group",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: People/contact/group/batch read/write lacks selected strict descriptors and operation/body/effect review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcontacts/contacts_tools.py:1131",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gcontacts.contacts_tools.list_contact_groups",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: People/contact/group/batch read/write lacks selected strict descriptors and operation/body/effect review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcontacts/contacts_tools.py:1060",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gcontacts.contacts_tools.list_contacts",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: People/contact/group/batch read/write lacks selected strict descriptors and operation/body/effect review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcontacts/contacts_tools.py:574",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gcontacts.contacts_tools.manage_contact",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: People/contact/group/batch read/write lacks selected strict descriptors and operation/body/effect review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcontacts/contacts_tools.py:736",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gcontacts.contacts_tools.manage_contact_group",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: People/contact/group/batch read/write lacks selected strict descriptors and operation/body/effect review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcontacts/contacts_tools.py:1512",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gcontacts.contacts_tools.manage_contacts_batch",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: People/contact/group/batch read/write lacks selected strict descriptors and operation/body/effect review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcontacts/contacts_tools.py:1205",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gcontacts.contacts_tools.search_contacts",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: People/contact/group/batch read/write lacks selected strict descriptors and operation/body/effect review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gcontacts/contacts_tools.py:664",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.batch_update_doc",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:1417",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.create_doc",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:572",
+      "service": "docs",
+      "version": "v1",
+      "branch": "empty-root",
+      "operation": "docs.documents.create",
+      "scopes": [
+        "https://www.googleapis.com/auth/documents"
+      ],
+      "case": {
+        "arguments": {
+          "title": "Offline"
+        },
+        "method": "POST",
+        "path": "/v1/documents",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_seven_app.py:test_actual"
+      },
+      "known_unsupported_branches": "Empty content and folder_id=root only; nonempty content and folder moves rejected.",
+      "unit_runtime_evidence": "test_policy_single_operation.py + upstream_test_seven_app.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.create_table_with_data",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:2149",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.debug_table_structure",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:2267",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.export_doc_to_pdf",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:2376",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.find_and_replace_doc",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:1065",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.get_doc_as_markdown",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:2834",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.get_doc_content",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:266",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.insert_doc_elements",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:1149",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.insert_doc_image",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:1248",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.inspect_doc_structure",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:1763",
+      "service": "docs",
+      "version": "v1",
+      "branch": "structure",
+      "operation": "docs.documents.get",
+      "scopes": [
+        "https://www.googleapis.com/auth/documents.readonly"
+      ],
+      "case": {
+        "arguments": {
+          "document_id": "offline-id"
+        },
+        "method": "GET",
+        "path": "/v1/documents/offline-id",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_seven_app.py:test_actual"
+      },
+      "known_unsupported_branches": "Document structure only; no Drive content conversion, comments, Markdown, edits or export.",
+      "unit_runtime_evidence": "test_policy_single_operation.py + upstream_test_seven_app.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.list_docs_in_folder",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:510",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.list_document_comments",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "core/comments.py:119",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.manage_doc_tab",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:3077",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.manage_document_comment",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "core/comments.py:133",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.modify_doc_text",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:736",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.search_docs",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:184",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.update_doc_headers_footers",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:1339",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdocs.docs_tools.update_paragraph_style",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdocs/docs_tools.py:2541",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.check_drive_file_public_access",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:1853",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.copy_drive_file",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:2853",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.create_drive_file",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:1035",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.create_drive_folder",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:997",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.get_drive_file_content",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:460",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.get_drive_file_download_url",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:597",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.get_drive_file_permissions",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:1699",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.get_drive_shareable_link",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:2410",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.import_to_google_doc",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:1448",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.import_to_google_sheets",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:1615",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.import_to_google_slides",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:1535",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.list_drive_items",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:846",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.manage_drive_access",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:2478",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.search_drive_files",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:173",
+      "service": "drive",
+      "version": "v3",
+      "branch": "plain-query",
+      "operation": "drive.files.list",
+      "scopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "case": {
+        "arguments": {
+          "query": "offline"
+        },
+        "method": "GET",
+        "path": "/drive/v3/files",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_seven_app.py:test_actual"
+      },
+      "known_unsupported_branches": "Plain query [A-Za-z0-9 _-], 1\u2013256 chars; one page, no drive_id/corpora/file_type/order_by/trashed branch or content/media.",
+      "unit_runtime_evidence": "test_policy_single_operation.py + upstream_test_seven_app.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.set_drive_file_permissions",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:2937",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gdrive.drive_tools.update_drive_file",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gdrive/drive_tools.py:1976",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gforms.forms_tools.batch_update_form",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: forms/responses/publish/batch read/write lacks selected strict descriptors and operation/effect review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gforms/forms_tools.py:539",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gforms.forms_tools.create_form",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: forms/responses/publish/batch read/write lacks selected strict descriptors and operation/effect review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gforms/forms_tools.py:133",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gforms.forms_tools.get_form",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: forms/responses/publish/batch read/write lacks selected strict descriptors and operation/effect review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gforms/forms_tools.py:214",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gforms.forms_tools.get_form_response",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: forms/responses/publish/batch read/write lacks selected strict descriptors and operation/effect review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gforms/forms_tools.py:341",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gforms.forms_tools.list_form_responses",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: forms/responses/publish/batch read/write lacks selected strict descriptors and operation/effect review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gforms/forms_tools.py:410",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gforms.forms_tools.set_publish_settings",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: forms/responses/publish/batch read/write lacks selected strict descriptors and operation/effect review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gforms/forms_tools.py:286",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gmail.gmail_tools.batch_modify_gmail_message_labels",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: batch label mutation has distinct target/body/effect and retry risks; not authorized by label creation.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gmail/gmail_tools.py:4752",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gmail.gmail_tools.draft_gmail_message",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: drafts are not messages.send; draft/create and MIME, reply/forward/signature/attachment helper variants require their own exact policy and literal grants. gmail.compose metadata is not authority.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gmail/gmail_tools.py:3290",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gmail.gmail_tools.get_gmail_attachment_content",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: message/thread reads, labels/settings mutation and helper paths have no selected strict runtime tuple; separate exact operation, output, scope and replay review required.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gmail/gmail_tools.py:2324",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gmail.gmail_tools.get_gmail_message_content",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: message/thread reads, labels/settings mutation and helper paths have no selected strict runtime tuple; separate exact operation, output, scope and replay review required.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gmail/gmail_tools.py:1850",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gmail.gmail_tools.get_gmail_messages_content_batch",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: message batch fetch expands multiple operations and response/output handling; no batch operation budget or selected strict tuple.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gmail/gmail_tools.py:2095",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gmail.gmail_tools.get_gmail_thread_content",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: message/thread reads, labels/settings mutation and helper paths have no selected strict runtime tuple; separate exact operation, output, scope and replay review required.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gmail/gmail_tools.py:3861",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gmail.gmail_tools.get_gmail_threads_content_batch",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: thread batch fetch expands multiple operations and response/output handling; no batch operation budget or selected strict tuple.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gmail/gmail_tools.py:3973",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gmail.gmail_tools.list_gmail_filters",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: filter/settings read has no selected operation or reviewed strict tuple; Gmail search does not cover settings.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gmail/gmail_tools.py:4348",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gmail.gmail_tools.list_gmail_labels",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: message/thread reads, labels/settings mutation and helper paths have no selected strict runtime tuple; separate exact operation, output, scope and replay review required.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gmail/gmail_tools.py:4133",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gmail.gmail_tools.manage_gmail_filter",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: filter create/delete and forwarding/settings effects need separate scope, destination and action review; no strict descriptor.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gmail/gmail_tools.py:4434",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gmail.gmail_tools.manage_gmail_label",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gmail/gmail_tools.py:4227",
+      "service": "gmail",
+      "version": "v1",
+      "branch": "create",
+      "operation": "gmail.users.labels.create",
+      "scopes": [
+        "https://www.googleapis.com/auth/gmail.labels"
+      ],
+      "case": {
+        "arguments": {
+          "action": "create",
+          "name": "Offline"
+        },
+        "method": "POST",
+        "path": "/gmail/v1/users/me/labels",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_seven_app.py:test_actual"
+      },
+      "known_unsupported_branches": "action=create and name only with allowed visibility fields; no label update/delete/color or message mutation.",
+      "unit_runtime_evidence": "test_policy_single_operation.py + upstream_test_seven_app.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    },
+    {
+      "tool_id": "gmail.gmail_tools.modify_gmail_message_labels",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: message/thread reads, labels/settings mutation and helper paths have no selected strict runtime tuple; separate exact operation, output, scope and replay review required.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gmail/gmail_tools.py:4584",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gmail.gmail_tools.search_gmail_messages",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gmail/gmail_tools.py:1748",
+      "service": "gmail",
+      "version": "v1",
+      "branch": "search",
+      "operation": "gmail.users.messages.list",
+      "scopes": [
+        "https://www.googleapis.com/auth/gmail.readonly"
+      ],
+      "case": {
+        "arguments": {
+          "query": "offline"
+        },
+        "method": "GET",
+        "path": "/gmail/v1/users/me/messages",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_seven_app.py:test_actual"
+      },
+      "known_unsupported_branches": "One messages.list page, include_headers=false; header fetch is a second-operation branch and rejected.",
+      "unit_runtime_evidence": "test_policy_single_operation.py + upstream_test_seven_app.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    },
+    {
+      "tool_id": "gmail.gmail_tools.send_gmail_message",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gmail/gmail_tools.py:2622",
+      "service": "gmail",
+      "version": "v1",
+      "branch": "fresh-plain",
+      "operation": "gmail.users.messages.send",
+      "scopes": [
+        "https://www.googleapis.com/auth/gmail.readonly",
+        "https://www.googleapis.com/auth/gmail.send"
+      ],
+      "case": {
+        "arguments": {
+          "to": "recipient@example.invalid",
+          "subject": "Offline",
+          "body": "Offline body",
+          "include_signature": false
+        },
+        "method": "POST",
+        "path": "/gmail/v1/users/me/messages/send",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_seven_app.py:test_actual"
+      },
+      "known_unsupported_branches": "Fresh plain ASCII body <=8000, explicit include_signature=false; no reply/thread/references/forward/attachments/signature/quote/reply_all/HTML/custom From name. Semantic MIME/recipient/identity checks still apply; cc/bcc/from_email are not free-form authority.",
+      "unit_runtime_evidence": "test_policy_single_operation.py + upstream_test_seven_app.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    },
+    {
+      "tool_id": "gsearch.search_tools.get_search_engine_info",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: Custom Search configuration/credential and destination contract is not in the selected seven-app runtime.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsearch/search_tools.py:190",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsearch.search_tools.search_custom",
+      "target_seven_app": false,
+      "disposition": "deferred-wider-service",
+      "reason": "Deferred wider service: Custom Search configuration/credential and destination contract is not in the selected seven-app runtime.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsearch/search_tools.py:32",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.append_table_rows",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: values, edits, tables, comments, batch and Drive discovery paths exceed metadata GET/root creation; helper and response-dependent operations need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsheets/sheets_tools.py:1855",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.create_sheet",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: values, edits, tables, comments, batch and Drive discovery paths exceed metadata GET/root creation; helper and response-dependent operations need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsheets/sheets_tools.py:1629",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.create_spreadsheet",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsheets/sheets_tools.py:1556",
+      "service": "sheets",
+      "version": "v4",
+      "branch": "root",
+      "operation": "sheets.spreadsheets.create",
+      "scopes": [
+        "https://www.googleapis.com/auth/spreadsheets"
+      ],
+      "case": {
+        "arguments": {
+          "title": "Offline"
+        },
+        "method": "POST",
+        "path": "/v4/spreadsheets",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_seven_app.py:test_actual"
+      },
+      "known_unsupported_branches": "Root only, optional unique sheet names; no folder move or subsequent values/edit calls.",
+      "unit_runtime_evidence": "test_policy_single_operation.py + upstream_test_seven_app.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.format_sheet_range",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: values, edits, tables, comments, batch and Drive discovery paths exceed metadata GET/root creation; helper and response-dependent operations need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsheets/sheets_tools.py:1029",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.get_spreadsheet_info",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsheets/sheets_tools.py:155",
+      "service": "sheets",
+      "version": "v4",
+      "branch": "info",
+      "operation": "sheets.spreadsheets.get",
+      "scopes": [
+        "https://www.googleapis.com/auth/spreadsheets.readonly"
+      ],
+      "case": {
+        "arguments": {
+          "spreadsheet_id": "offline-id"
+        },
+        "method": "GET",
+        "path": "/v4/spreadsheets/offline-id",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_seven_app.py:test_actual"
+      },
+      "known_unsupported_branches": "Spreadsheet metadata only; no cell values or error enrichment.",
+      "unit_runtime_evidence": "test_policy_single_operation.py + upstream_test_seven_app.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.list_sheet_tables",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: values, edits, tables, comments, batch and Drive discovery paths exceed metadata GET/root creation; helper and response-dependent operations need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsheets/sheets_tools.py:1771",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.list_spreadsheet_comments",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: values, edits, tables, comments, batch and Drive discovery paths exceed metadata GET/root creation; helper and response-dependent operations need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "core/comments.py:160",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.list_spreadsheets",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: values, edits, tables, comments, batch and Drive discovery paths exceed metadata GET/root creation; helper and response-dependent operations need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsheets/sheets_tools.py:78",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.manage_conditional_formatting",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: values, edits, tables, comments, batch and Drive discovery paths exceed metadata GET/root creation; helper and response-dependent operations need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsheets/sheets_tools.py:1150",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.manage_named_range",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: values, edits, tables, comments, batch and Drive discovery paths exceed metadata GET/root creation; helper and response-dependent operations need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsheets/sheets_tools.py:3227",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.manage_sheet_tab",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: values, edits, tables, comments, batch and Drive discovery paths exceed metadata GET/root creation; helper and response-dependent operations need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsheets/sheets_tools.py:2563",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.manage_spreadsheet_comment",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: values, edits, tables, comments, batch and Drive discovery paths exceed metadata GET/root creation; helper and response-dependent operations need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "core/comments.py:184",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.modify_sheet_values",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: values, edits, tables, comments, batch and Drive discovery paths exceed metadata GET/root creation; helper and response-dependent operations need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsheets/sheets_tools.py:393",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.move_sheet_rows",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: values, edits, tables, comments, batch and Drive discovery paths exceed metadata GET/root creation; helper and response-dependent operations need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsheets/sheets_tools.py:2833",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.read_sheet_values",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred entirely, even with metadata flags false: error-valued cells invoke _fetch_detailed_sheet_errors -> spreadsheets.get(includeGridData=True), a second response-dependent operation. Denying/swallowing enrichment changes upstream semantics; requires multi-operation review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsheets/sheets_tools.py:241",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gsheets.sheets_tools.resize_sheet_dimensions",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: values, edits, tables, comments, batch and Drive discovery paths exceed metadata GET/root creation; helper and response-dependent operations need review.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gsheets/sheets_tools.py:2709",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gslides.slides_tools.batch_update_presentation",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: batch edits, comments, rendering/media and page helpers exceed deck GET or create; separate operation/transport and helper review required.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gslides/slides_tools.py:174",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gslides.slides_tools.create_presentation",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gslides/slides_tools.py:46",
+      "service": "slides",
+      "version": "v1",
+      "branch": "create",
+      "operation": "slides.presentations.create",
+      "scopes": [
+        "https://www.googleapis.com/auth/presentations"
+      ],
+      "case": {
+        "arguments": {
+          "title": "Offline"
+        },
+        "method": "POST",
+        "path": "/v1/presentations",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_seven_app.py:test_actual"
+      },
+      "known_unsupported_branches": "One presentation create; no batch edits or rendering.",
+      "unit_runtime_evidence": "test_policy_single_operation.py + upstream_test_seven_app.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    },
+    {
+      "tool_id": "gslides.slides_tools.get_presentation",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gslides/slides_tools.py:91",
+      "service": "slides",
+      "version": "v1",
+      "branch": "deck",
+      "operation": "slides.presentations.get",
+      "scopes": [
+        "https://www.googleapis.com/auth/presentations.readonly"
+      ],
+      "case": {
+        "arguments": {
+          "presentation_id": "offline-id"
+        },
+        "method": "GET",
+        "path": "/v1/presentations/offline-id",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_seven_app.py:test_actual"
+      },
+      "known_unsupported_branches": "action=deck, raw=false, no page_id/targets/after; no page/raw/render branches.",
+      "unit_runtime_evidence": "test_policy_single_operation.py + upstream_test_seven_app.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    },
+    {
+      "tool_id": "gslides.slides_tools.list_presentation_comments",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: batch edits, comments, rendering/media and page helpers exceed deck GET or create; separate operation/transport and helper review required.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "core/comments.py:221",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gslides.slides_tools.manage_presentation_comment",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: batch edits, comments, rendering/media and page helpers exceed deck GET or create; separate operation/transport and helper review required.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "core/comments.py:235",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gslides.slides_tools.render_page_to_image",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: batch edits, comments, rendering/media and page helpers exceed deck GET or create; separate operation/transport and helper review required.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gslides/slides_tools.py:291",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gtasks.tasks_tools.get_task",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: individual task listing/get/mutation and pagination/update helper paths are outside the three selected task-list container tuples.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gtasks/tasks_tools.py:596",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gtasks.tasks_tools.get_task_list",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gtasks/tasks_tools.py:154",
+      "service": "tasks",
+      "version": "v1",
+      "branch": "list",
+      "operation": "tasks.tasklists.get",
+      "scopes": [
+        "https://www.googleapis.com/auth/tasks.readonly"
+      ],
+      "case": {
+        "arguments": {
+          "task_list_id": "offline-id"
+        },
+        "method": "GET",
+        "path": "/tasks/v1/users/@me/lists/offline-id",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_toolset.py:test_actual"
+      },
+      "known_unsupported_branches": "One task-list container by task_list_id, not an individual task.",
+      "unit_runtime_evidence": "test_policy_tasks_calendar.py + upstream_test_toolset.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    },
+    {
+      "tool_id": "gtasks.tasks_tools.list_task_lists",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gtasks/tasks_tools.py:98",
+      "service": "tasks",
+      "version": "v1",
+      "branch": "list",
+      "operation": "tasks.tasklists.list",
+      "scopes": [
+        "https://www.googleapis.com/auth/tasks.readonly"
+      ],
+      "case": {
+        "arguments": {},
+        "method": "GET",
+        "path": "/tasks/v1/users/@me/lists",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_toolset.py:test_actual"
+      },
+      "known_unsupported_branches": "One task-list page with bounded max_results/page_token; no automatic pagination or individual tasks.",
+      "unit_runtime_evidence": "test_policy_tasks_calendar.py + upstream_test_toolset.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    },
+    {
+      "tool_id": "gtasks.tasks_tools.list_tasks",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: individual task listing/get/mutation and pagination/update helper paths are outside the three selected task-list container tuples.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gtasks/tasks_tools.py:356",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gtasks.tasks_tools.manage_task",
+      "target_seven_app": true,
+      "disposition": "deferred-seven-app",
+      "reason": "Deferred: individual task listing/get/mutation and pagination/update helper paths are outside the three selected task-list container tuples.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gtasks/tasks_tools.py:833",
+      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
+      "host_package_evidence": "pending/not selected"
+    },
+    {
+      "tool_id": "gtasks.tasks_tools.manage_task_list",
+      "target_seven_app": true,
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
+      "candidate_metadata_is_authority": false,
+      "live_approved": false,
+      "inventory_source": "gtasks/tasks_tools.py:281",
+      "service": "tasks",
+      "version": "v1",
+      "branch": "create",
+      "operation": "tasks.tasklists.insert",
+      "scopes": [
+        "https://www.googleapis.com/auth/tasks"
+      ],
+      "case": {
+        "arguments": {
+          "action": "create",
+          "title": "Offline list"
+        },
+        "method": "POST",
+        "path": "/tasks/v1/users/@me/lists",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_toolset.py:test_actual"
+      },
+      "known_unsupported_branches": "Create task-list container with title only; update/delete/clear_completed rejected.",
+      "unit_runtime_evidence": "test_policy_tasks_calendar.py + upstream_test_toolset.py:test_actual",
+      "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
+    }
+  ],
+  "host_review_commit": "d19011d92c40033d817a950fc65eb9a6e91adef7"
+}
