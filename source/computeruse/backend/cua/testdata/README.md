@@ -47,3 +47,37 @@ not by invoking the installed driver:
 Only exact pinned public source and needed references were fetched. No native
 calls, desktop observations/actions, stores, retained directories or dependency
 downloads were used to produce these fixtures. No fetch is required by tests.
+
+## Shared ActionResult contract (source-only, not a click response fixture)
+
+The action-report decoder and synthetic inline tests use only this fetched source:
+https://raw.githubusercontent.com/trycua/cua/80687f6acf4be10997f1d80cd7db1cb974775d9d/libs/cua-driver/rust/crates/cua-driver-contract/src/outputs.rs
+
+Source attribution: SPDX-License-Identifier: MIT; Copyright (c) 2026 Cua AI, Inc.
+Bounded provenance excerpts/locations from that exact pinned file:
+
+- Lines 584–717 define ActionEffect, ActionRoute, ActionDeliveryMode,
+  ActionDelivery, ActionEvidenceKind, ActionEvidence, ActionError,
+  ActionEscalationTarget/Reason, ActionEscalation, and ActionResult.
+  Closed records use `#[serde(deny_unknown_fields)]`.
+  `pub delivered_count: Option<u32>` preserves zero; evidence kinds are
+  `ValueReadback` and `WindowChange` with snake_case serialization.
+  Diagnostic string fields are optional except `ActionError.code`.
+- Lines 719–730 define the closed ActionNextCall with `pub tool: String`
+  and `pub arguments: String` using `#[serde(with = "json_object_text")]`.
+  The adapter immediately below requires a JSON object on the wire, while SDK
+  records carry JSON text. ActionResult.fast_path likewise has a documented
+  object schema; its optional adapter maps other JSON values to None. The local
+  decoder intentionally requires object/null rather than silently dropping a
+  non-object value.
+- Lines 808–838 implement `validate_invariants`: confirmed requires a nonempty
+  evidence list; partial requires delivered_count; refused forbids any Some
+  delivery/evidence (including empty evidence); nonrefused forbids Some error.
+  These invariants do not require positive counts or error presence on refusal.
+
+This is a structured-record contract only. No complete producer-chain conclusion
+was reached; no assertion is made that every click emits this structured shape,
+or that an internal action_result field is serialized. Generic MCP/tool failure
+shapes are not this contract and must not become action success. No source fetch
+is needed by tests, and no additional producer-chain research, native calls,
+stores, desktop actions or live response capture was performed for this decoder.

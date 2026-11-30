@@ -75,6 +75,49 @@ provider is injected, memory-only and nonblocking under the core mutex; this doe
 not implement native readiness detection. Shared authority invalidation and
 fresh validation after recovery remain composition responsibilities.
 
+## Source-grounded click construction and explicit subprocess environment
+
+Checkpoint `286248d0d534` adds a pure private window-pixel single-left-click
+request builder. It requires explicit target, capture, delivery and image bounds;
+coordinates are validated without scale/frame conversion. Pinned Cua 0.59.1
+schema/source excerpts support the closed request subset. Independent review and
+focused offline race tests/vet passed. Parent comparison against the pinned
+public source found only excerpt-range/blank-line discrepancies, which were
+corrected. No action execution entry point or MCP tool allowlist expansion was
+added. Valid construction is not target validity, capture freshness or authority.
+
+Checkpoint `b122a6700567` requires an explicit copied `LaunchConfig` for the
+owned MCP subprocess. Nil environments are rejected; an explicitly empty
+environment stays empty. Synthetic child tests verify fixed arguments, exact
+environment delivery, exclusion of parent sentinels, validation before spawn
+and mutation isolation. Existing signal-before-reap ownership is unchanged.
+Independent review found no blocking findings and ran focused race tests/vet;
+Linux/Windows compilation checks are not native-platform acceptance.
+
+The parent ran `python3 -B source/computeruse/scripts/verify.py` after both
+changes: generation checks, Go race tests/vet and shared Go/.NET checks passed;
+the .NET build had zero warnings/errors. No production environment allowlist or
+verified telemetry/update suppression is selected by this API. No driver,
+native TLS retry, desktop action or retained-trial-directory access occurred.
+
+## Conservative structured action reports
+
+`cua.DecodeActionReport` decodes only the pinned shared ActionResult structured
+record, not a complete click response or MCP envelope. It retains typed reported
+effect/route, optional delivery/count and evidence kinds, while discarding raw
+summaries, details, hints, error strings and suggested calls. Explicit positive
+byte, nesting and list bounds apply; malformed/duplicate/unknown fields and
+source-invariant violations fail with static errors. Reported confirmation is
+not independent effect verification, target attribution or authorization.
+
+Independent review compared the exact pinned public contract and found no
+blocking findings. Focused offline backend race tests and vet passed. The
+broader producer-chain investigation was stopped without a completed report;
+no conclusion about every click response or internal action_result serialization
+is claimed. No action dispatch, retry/escalation or MCP allowlist expansion was
+added. The stricter documented object/null fast_path handling does not silently
+ignore malformed non-object values.
+
 ## Outstanding boundaries
 
 - Protected native endpoints, peer provenance and explicitly selected desktop
