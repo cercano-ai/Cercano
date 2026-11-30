@@ -12,7 +12,16 @@ recovery/reset, lease or input operation here. Phase 3 remains in progress.
 Trusted composition constructs the payload store with explicit byte/entry limits
 and retention (at most 60 seconds), constructs Core with explicit attachment and
 operation capacities and terminal-detail retention (at most 24 hours), and calls
-Attach only after authenticating the peer. Attachment pointers are runtime-only
+`Attach(client, authority, peerDevelopmentIdentity)` only after authenticating the
+peer, with metadata bound to that connection by trusted composition. Construction
+computes and caches the expected embedded source fingerprint via `identity.Expected`;
+Attach uses `identity.Validate` and returns static `ErrIncompatible` for missing,
+unknown-format or mismatched metadata before allocating an attachment, consuming
+capacity, or updating idle state. Build labels are ignored. Peer metadata is not
+retained and is neither authority nor an observation request field. Existing
+compatible clients and their stored status/payload are untouched by rejection.
+This is development stale-source enforcement, not semantic compatibility or
+authentication. Attachment pointers are runtime-only
 capabilities, not credentials; transport code must map authenticated connections
 to them, never deserialize them or expose Attach/Change to request handlers.
 The trusted client key groups payload quotas. No identity labels, Validated flag
@@ -65,7 +74,8 @@ helper quiescence. Unknown helpers remain blocking even after Observe returns.
 Composition must serialize its snapshot producers, register external activity
 **before starting it**, and unregister only after completion. All snapshots and
 admission transitions use the core lock. After the irreversible drain latch,
-Attach, Admit, Dispatch and all blocker updates return `ErrDraining`; failed
+compatible Attach, Admit, Dispatch and all blocker updates return `ErrDraining`
+(incompatible Attach still returns `ErrIncompatible` before lifecycle checks); failed
 registration must prevent external work. Lying/stale composition assertions
 provide **no shutdown guarantee**. These are trusted in-process APIs, not wire
 assertions or target authorization. Headless callers are permitted independently

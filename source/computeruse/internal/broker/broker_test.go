@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"cercano/source/computeruse/authorization"
+	pb "cercano/source/computeruse/gen/development"
+	"cercano/source/computeruse/identity"
 	"cercano/source/computeruse/payloads"
 )
 
@@ -45,7 +47,7 @@ func setup(t *testing.T, f backendFunc, count int, ttl time.Duration) (*Core, *A
 		t.Fatal(e)
 	}
 	a := trusted()
-	h, e := c.Attach(id(1), a)
+	h, e := c.Attach(id(1), a, development(t))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -135,7 +137,7 @@ func TestDetachBeforeAndDuringDispatchTwoClients(t *testing.T) {
 		}
 		return []byte("private"), nil
 	}, 10, time.Second)
-	b, _ := c.Attach(id(2), trusted())
+	b, _ := c.Attach(id(2), trusted(), development(t))
 	pending := admit(t, c, a, 1)
 	running := admit(t, c, a, 2)
 	done := make(chan Status, 1)
@@ -255,7 +257,7 @@ func TestContextCancellationAndAuthorityDuringDispatch(t *testing.T) {
 
 func TestStoredPayloadDetachACKIsolationAndPermanentCapacity(t *testing.T) {
 	c, a, _ := setup(t, func(context.Context, Request) ([]byte, error) { return []byte("private metadata"), nil }, 2, 20*time.Millisecond)
-	b, _ := c.Attach(id(2), trusted())
+	b, _ := c.Attach(id(2), trusted(), development(t))
 	c.Dispatch(context.Background(), admit(t, c, a, 1))
 	c.Dispatch(context.Background(), admit(t, c, b, 1))
 	if e := c.ACK(a, id(1)); e != nil {
@@ -275,4 +277,14 @@ func TestStoredPayloadDetachACKIsolationAndPermanentCapacity(t *testing.T) {
 	if ticket, s, e := c.Admit(a, id(1), Request{}); ticket != nil || s != Expired || e != nil {
 		t.Fatal(s, e)
 	}
+}
+
+// development is test-only connection metadata, not authentication.
+func development(t *testing.T) *pb.DevelopmentIdentity {
+	t.Helper()
+	peer, err := identity.Expected()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return peer
 }

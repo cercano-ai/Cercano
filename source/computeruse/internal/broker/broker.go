@@ -10,15 +10,18 @@ import (
 	"time"
 
 	"cercano/source/computeruse/authorization"
+	pb "cercano/source/computeruse/gen/development"
+	"cercano/source/computeruse/identity"
 	"cercano/source/computeruse/payloads"
 )
 
 var (
-	ErrDraining    = errors.New("broker: draining")
-	ErrDenied      = errors.New("broker: denied or detached")
-	ErrCapacity    = errors.New("broker: capacity exhausted")
-	ErrInvalid     = errors.New("broker: invalid argument")
-	ErrUnavailable = errors.New("broker: unavailable")
+	ErrIncompatible = errors.New("broker: incompatible development contract")
+	ErrDraining     = errors.New("broker: draining")
+	ErrDenied       = errors.New("broker: denied or detached")
+	ErrCapacity     = errors.New("broker: capacity exhausted")
+	ErrInvalid      = errors.New("broker: invalid argument")
+	ErrUnavailable  = errors.New("broker: unavailable")
 )
 
 // Request contains no caller identity or authorization assertions. Target is
@@ -93,20 +96,21 @@ func (Ticket) Format(s fmt.State, _ rune) { _, _ = io.WriteString(s, "broker.Tic
 type Core struct{ *state }
 
 type state struct {
-	runtime           payloads.Runtime
-	mu                sync.Mutex
-	limits            Limits
-	backend           Backend
-	payloads          *payloads.Store
-	attachments       map[*Attachment]bool
-	operations        int
-	next              uint64
-	activeAttachments int
-	executions        int
-	blockers          LifecycleBlockers
-	idleSince         time.Time
-	idleEligible      bool
-	draining          bool
+	expectedFingerprint string
+	runtime             payloads.Runtime
+	mu                  sync.Mutex
+	limits              Limits
+	backend             Backend
+	payloads            *payloads.Store
+	attachments         map[*Attachment]bool
+	operations          int
+	next                uint64
+	activeAttachments   int
+	executions          int
+	blockers            LifecycleBlockers
+	idleSince           time.Time
+	idleEligible        bool
+	draining            bool
 }
 
 func (Core) Format(s fmt.State, _ rune) { _, _ = io.WriteString(s, "broker.Core{redacted}") }
@@ -130,12 +134,22 @@ func NewWithRuntime(l Limits, backend Backend, store *payloads.Store, runtime pa
 	if runtime == nil {
 		runtime = systemRuntime{}
 	}
-	return &Core{&state{runtime: runtime, limits: l, backend: backend, payloads: store, attachments: make(map[*Attachment]bool)}}, nil
+	expected, err := identity.Expected()
+	if err != nil {
+		return nil, ErrIncompatible
+	}
+	return &Core{&state{expectedFingerprint: expected.GetSourceBundleSha256(), runtime: runtime, limits: l, backend: backend, payloads: store, attachments: make(map[*Attachment]bool)}}, nil
 }
 
 // Attach is a trusted composition API. Client is an opaque quota key, not a
-// claimed identity. Authentication and mapping belong to the caller.
-func (c *Core) Attach(client [32]byte, authority Authority) (*Attachment, error) {
+// claimed identity. Authentication and mapping belong to the caller. Peer metadata
+// must be bound to that authenticated connection by trusted composition, not
+// sourced from authority snapshots or observation request labels. It grants no
+// authority; build labels are diagnostic only. No peer metadata is retained.
+func (c *Core) Attach(client [32]byte, authority Authority, peer *pb.DevelopmentIdentity) (*Attachment, error) {
+	if identity.Validate(peer, c.expectedFingerprint) != nil {
+		return nil, ErrIncompatible
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.draining {
