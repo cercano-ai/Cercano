@@ -276,6 +276,11 @@ func (s *sqliteStore) ClaimTaskWake(ctx context.Context, parent, id string) (boo
 	return n == 1, err
 }
 func (s *sqliteStore) HandleTaskNotification(ctx context.Context, parent, id string) error {
+	// This check is before any transaction or mutation. Never infer this proof
+	// from beginOwned, statement, or commit errors after entry.
+	if err := ctx.Err(); err != nil {
+		return &NotificationWriteRefused{Err: err}
+	}
 	_, err := s.execResolvedTarget(ctx, parent, "SELECT parent_id FROM delegated_tasks WHERE id=?", id, `UPDATE delegated_tasks SET notification_pending=0 WHERE parent_id=? AND id=?`, parent, id)
 	return err
 }

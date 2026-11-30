@@ -1,0 +1,4 @@
+ok  	cercano/source/server/internal/conversation	7.329s
+ok  	cercano/source/server/internal/broker	2.123s
+ok  	cercano/source/server/internal/hostsvc/persistence	3.190s
+ok  	cercano/source/server/internal/server	53.848s

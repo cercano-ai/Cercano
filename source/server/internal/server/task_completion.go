@@ -220,11 +220,10 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	}
 	for _, notice := range notices {
 		if err := store.HandleTaskNotification(ctx, parent, notice.TaskID); err != nil {
-			persistsvc.ReportWriteFailure(ctx, err, broker.CauseNotificationWrite)
-			if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
-				w.fail(broker.CauseNotificationWrite)
+			if _, refused := err.(*conversation.NotificationWriteRefused); refused {
+				continue // Durable evidence remains for a later human-driven boundary.
 			}
-			log.Printf("task completion handling %s: %v", notice.TaskID, err)
+			reportNotificationAckFailure(ctx, notice.TaskID, err)
 		}
 	}
 	if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil && w.failed.Load() {
@@ -308,11 +307,10 @@ func (s *Server) handleCompletionBatch(ctx context.Context, parent string, batch
 	}
 	for _, notice := range batch {
 		if err := store.HandleTaskNotification(ctx, parent, notice.TaskID); err != nil {
-			persistsvc.ReportWriteFailure(ctx, err, broker.CauseNotificationWrite)
-			if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
-				w.fail(broker.CauseNotificationWrite)
+			if _, refused := err.(*conversation.NotificationWriteRefused); refused {
+				continue // Durable evidence remains for a later human-driven boundary.
 			}
-			log.Printf("task completion handling %s: %v", notice.TaskID, err)
+			reportNotificationAckFailure(ctx, notice.TaskID, err)
 		}
 	}
 }
@@ -549,4 +547,33 @@ func (s *Server) ConfigureBudgetReviews() error {
 		return nil
 	}
 	return s.EnableBudgetReviews()
+}
+
+// Attach safe acknowledgement provenance before generic reporting can record an
+// unknown first cause. Never put error text or task content in diagnostics.
+func reportNotificationAckFailure(ctx context.Context, taskID string, err error) {
+	d := broker.FailureDiagnostic{Phase: broker.PhaseNotificationAck, Category: broker.CauseNotificationWrite, Mutation: broker.MutationUnknown}
+	// Task IDs are generated as task_ followed by 32 hexadecimal characters.
+	if len(taskID) == 37 && taskID[:5] == "task_" {
+		valid := true
+		for _, c := range taskID[5:] {
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+				valid = false
+			}
+		}
+		if valid {
+			d.AuxiliaryOperationID = taskID[5:]
+		}
+	}
+	if _, ok := err.(*conversation.MutationError); ok {
+		d.Mutation = broker.MutationAttemptedUncertain
+	}
+	if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
+		w.ticket.RecordFailure(d)
+	}
+	broker.ReportFailure(ctx, d)
+	persistsvc.ReportWriteFailure(ctx, err, broker.CauseNotificationWrite)
+	if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
+		w.fail(broker.CauseNotificationWrite)
+	}
 }

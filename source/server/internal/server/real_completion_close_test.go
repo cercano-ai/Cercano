@@ -58,9 +58,9 @@ func (p *realCompletionCloseProvider) StreamChat(ctx context.Context, req llm.Ch
 // Regression from the historic characterization: joined inference failure is not a failed write.
 // No test code advances or fails tickets; the barrier is inside inference.
 func TestRealCompletionOrdinaryClose(t *testing.T) {
-	for _, outcome := range []string{"success", "error", "canceled", "write-failure", "canceled-write-failure", "ack-write-failure", "output-write-failure", "ensure-write-failure"} {
+	for _, outcome := range []string{"success", "error", "canceled", "write-failure", "canceled-write-failure", "ack-write-failure", "ack-pre-canceled", "ack-unknown-canceled", "ack-lost-response", "ack-joined", "ack-duplicate", "output-write-failure", "ensure-write-failure"} {
 		t.Run(outcome, func(t *testing.T) {
-			uncertain := outcome == "ensure-write-failure" || outcome == "write-failure" || outcome == "canceled-write-failure" || outcome == "ack-write-failure" || outcome == "output-write-failure"
+			uncertain := outcome == "ack-unknown-canceled" || outcome == "ack-lost-response" || outcome == "ack-joined" || outcome == "ensure-write-failure" || outcome == "write-failure" || outcome == "canceled-write-failure" || outcome == "ack-write-failure" || outcome == "output-write-failure"
 			s, owned, owner, tasks := preparedWakeFixtureWithConfig(t, config.Config{OpenRuntime: "synthetic", CloudModel: "fixture"})
 			// Remove the helper's unrelated pending notification using the durable API.
 			if err := tasks.HandleTaskNotification(owned, owner.Conversation, "one"); err != nil {
@@ -95,6 +95,9 @@ func TestRealCompletionOrdinaryClose(t *testing.T) {
 				t.Fatal(err)
 			}
 			s.taskManager = m
+			if strings.HasPrefix(outcome, "ack-") && outcome != "ack-write-failure" {
+				s.persistSvc = ackFailureService{Service: s.persistSvc, store: preCanceledAckStore{outcome: outcome, Store: s.persistSvc.Store(), TaskStore: tasks, DispatchEventStore: s.persistSvc.Store().(conversation.DispatchEventStore)}}
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			released := false
@@ -162,7 +165,7 @@ func TestRealCompletionOrdinaryClose(t *testing.T) {
 				t.Fatalf("closure: %+v", after)
 			}
 			latest := s.latestCompletionTurn(owner.Conversation)
-			if outcome == "success" || outcome == "write-failure" || outcome == "ack-write-failure" {
+			if outcome == "success" || outcome == "write-failure" || outcome == "ack-write-failure" || strings.HasPrefix(outcome, "ack-") {
 				if latest.Content != "followup persisted" {
 					t.Fatalf("missing output: %+v", latest)
 				}
@@ -181,7 +184,11 @@ func TestRealCompletionOrdinaryClose(t *testing.T) {
 			if !uncertain && wf != nil {
 				t.Fatalf("unexpected SQL/write failure: %v", wf)
 			}
-			if outcome == "success" {
+			if outcome == "ack-lost-response" {
+				if len(pending) != 0 || after.UnresolvedWork != 1 {
+					t.Fatalf("lost acknowledgement not retained: %+v %+v", pending, after)
+				}
+			} else if outcome == "success" || outcome == "ack-duplicate" {
 				if len(pending) != 0 || after.UnresolvedWork != 0 {
 					t.Fatalf("success retained: %+v %+v", pending, after)
 				}
@@ -192,6 +199,15 @@ func TestRealCompletionOrdinaryClose(t *testing.T) {
 				}
 				if len(pending) != 1 || !pending[0].WakeClaimed || after.UnresolvedWork != wantUnresolved || after.Work[broker.PersistenceWork] != wantUnresolved {
 					t.Fatalf("pending state or uncertainty accounting: %+v %+v", pending, after)
+				}
+			}
+			if uncertain && strings.HasPrefix(outcome, "ack-") {
+				if len(after.Tickets) != 1 {
+					t.Fatalf("tickets: %+v", after)
+				}
+				ticket := after.Tickets[0]
+				if len(before.Tickets) != 1 || ticket.ID != before.Tickets[0].ID || ticket.OriginalOwner != owner || ticket.FirstFailure.Phase != broker.PhaseNotificationAck || ticket.FirstFailure.AuxiliaryOperationID != strings.TrimPrefix(task.ID, "task_") {
+					t.Fatalf("ack attribution: %+v", ticket)
 				}
 			}
 			_, sourceEndpoint := serveCutoverFixture(t, s)
@@ -245,7 +261,7 @@ func TestRealCompletionOrdinaryClose(t *testing.T) {
 					t.Fatalf("resume ran inference: %d", nextProvider.calls)
 				}
 				currentTasks := b.persistSvc.Store().(conversation.TaskStore)
-				if outcome != "success" {
+				if outcome != "success" && outcome != "ack-duplicate" {
 					pending, err := currentTasks.PendingTasks(ctx, owner.Conversation)
 					if err != nil || len(pending) != 1 || !pending[0].WakeClaimed {
 						t.Fatalf("resume changed pending state: %+v %v", pending, err)
@@ -291,5 +307,42 @@ func TestRealCompletionOrdinaryClose(t *testing.T) {
 				t.Fatal("unexpected resume")
 			}
 		})
+	}
+}
+
+// Cancellation is introduced at the storage boundary after production completion
+// output, not as a substitute for the completion callback or ticket accounting.
+type preCanceledAckStore struct {
+	outcome string
+	conversation.DispatchEventStore
+	conversation.Store
+	conversation.TaskStore
+}
+
+func (s preCanceledAckStore) HandleTaskNotification(ctx context.Context, parent, id string) error {
+	switch s.outcome {
+	case "ack-unknown-canceled":
+		return context.Canceled
+	case "ack-lost-response":
+		if err := s.TaskStore.HandleTaskNotification(ctx, parent, id); err != nil {
+			return err
+		}
+		return &conversation.MutationError{Err: context.Canceled}
+	case "ack-duplicate":
+		if err := s.TaskStore.HandleTaskNotification(ctx, parent, id); err != nil {
+			return err
+		}
+		return s.TaskStore.HandleTaskNotification(ctx, parent, id)
+	default:
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		err := s.TaskStore.HandleTaskNotification(canceled, parent, id)
+		if _, ok := err.(*conversation.NotificationWriteRefused); !ok {
+			return fmt.Errorf("expected storage refusal: %w", err)
+		}
+		if s.outcome == "ack-joined" {
+			return errors.Join(err, errors.New("independent failure"))
+		}
+		return err
 	}
 }

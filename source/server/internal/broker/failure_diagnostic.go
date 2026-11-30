@@ -18,6 +18,7 @@ type FailureDiagnostic struct {
 type FailurePhase string
 
 const (
+	PhaseNotificationAck     FailurePhase = "notification_ack"
 	PhaseUnknown             FailurePhase = "unknown"
 	PhaseRegistration        FailurePhase = "registration"
 	PhaseReadTurns           FailurePhase = "read_turns"
@@ -40,7 +41,7 @@ const (
 
 func safeDiagnostic(d FailureDiagnostic) FailureDiagnostic {
 	switch d.Phase {
-	case PhaseRegistration, PhaseReadTurns, PhaseReadState, PhaseInference, PhaseAdvance, PhaseSave, PhaseElision, PhasePersistenceCallback:
+	case PhaseNotificationAck, PhaseRegistration, PhaseReadTurns, PhaseReadState, PhaseInference, PhaseAdvance, PhaseSave, PhaseElision, PhasePersistenceCallback:
 	default:
 		d.Phase = PhaseUnknown
 	}
