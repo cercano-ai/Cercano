@@ -163,3 +163,38 @@ external direct fixture files and local Darwin tools; moving the evidence
 alone is not a portable install. Provider-side effects, genuine credentials,
 native portability, broader lifecycle/grant/branch coverage, production/default
 activation, release approval and Phase 9/10 completion remain outside this result.
+
+## installed18 reviewed offline fixture
+
+Independent review `task_79197e6271d5eb7fdeec5c9046bbf60b` verified the relocated
+`source296248ffe9cf` fixture against manifest SHA-256
+`4adf3e83359d9ac97135f04c33423a8ef97054d948eda1882f03644bd62d2912`.
+[`eighteen_bundle.py`](eighteen_bundle.py) selects the fixed source snapshot;
+[`eighteen_host.py`](eighteen_host.py) extends hash-guarded installed17 templates
+in scratch. Assembly's discovery-only pass is not an installed execution pass.
+
+Only the retained sequential installed normal and race passes are credited
+(`scratch/i18-final.dSm1jZoq/normal.log` and `race.log`, respectively). Each ran
+socket preflight, then shell, then direct. Times below are Go package times.
+
+| Retained run | Shell | Direct |
+| --- | --- | --- |
+| Normal | PASS (6.489 s) | PASS (6.697 s) |
+| Race | PASS (9.712 s) | PASS (7.577 s) |
+
+An earlier launch failed the exact descriptor gate: observed 0–6, expected
+0–5. Later retained runs matched the unchanged gate; the cause of the extra
+descriptor is unknown. This does not turn the historical failure into a pass.
+
+- **Shell:** exact 18-tool catalog; no tool dispatch.
+- **Direct:** synthetic final HTTPS observed one `addSheet` with the verbatim
+  title `  Résumé 📊  ` (including two spaces at each end). A separate ambiguous
+  response-loss case recorded one attempt with no replay.
+- **Both modes:** omitting `https://www.googleapis.com/auth/spreadsheets`
+  prevented MCP initialization; no per-call missing-grant behavior was tested.
+
+The reviewer freshly passed 9 policy, 2 serializer and 44 MCP tests. The fresh
+installed Go attempt could not run offline because the isolated module cache
+lacked required modules (`GOPROXY=off`). It is not an independent installed
+normal or race pass. No live Google access, `installed19` result, support-count
+change, default activation, or release approval is claimed.

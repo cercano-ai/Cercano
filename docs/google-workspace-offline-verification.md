@@ -12,15 +12,19 @@ for the independent static source review and the parent’s separate `-race` run
 The [Sheets add-only checkpoint](#sheets-add-only-checkpoint) adds explicitly selected
 `gsheets.sheets_tools.create_sheet` (source `296248ffe9cf`, synthetic host
 `692a71c430cd`): exactly `spreadsheet_id` and `sheet_name`, one `addSheet` request,
-and no clear, copy, duplicate or values support. The offline ceiling is
+and no clear, copy, duplicate or values support. At that source checkpoint, the
+offline ceiling was
 **18 constrained offline / 66 deferred target app / 33 deferred wider service /
 1 excluded auth** IDs. The separate reviewed `installed16` fixture (`866be5dfcde8`)
 includes neither Drive metadata nor Sheets add. The [reviewed `installed17` fixture](#installed17-drive-package-checkpoint)
 at `02bdd4a82755` adds Drive metadata only: shell verifies the exact 17-tool
 catalog and cleanup without dispatch; direct exercises Drive GET/PATCH through
 synthetic final HTTPS. Without `drive.file`, initialization fails in both modes
-before tools are available, not as a per-tool denial. Neither installed fixture
-includes Sheets add. No live HTTPS, release approval or default
+before tools are available, not as a per-tool denial. The separate [reviewed
+`installed18` fixture](#installed18-sheets-package-checkpoint) adds Sheets tab
+creation to the package evidence only; it does not change the [strict source
+ceiling](google-workspace-strict-support.md#authority-and-accounting). No live
+HTTPS, release approval or default
 activation is established; `original5` remains the package harness default.
 
 ## Historical evidence checkpoints (2026-11-30)
@@ -223,11 +227,32 @@ activation is established.
   denial, one send on approval, no replay after an ambiguous send and no sends
   after disconnect. Earlier host test inventories did not grow.
 - **Package boundary:** reviewed `installed16` contains neither Drive metadata
-  nor Sheets add. Reviewed `installed17` adds Drive metadata only; neither the
-  Sheets source nor its host test extends the package result.
+  nor Sheets add. Reviewed `installed17` adds Drive metadata only. The Sheets
+  package result comes from the separate `installed18` fixture below, not from
+  the source or focused host tests.
 
 These are attributed results, not reruns in this reconciliation. No clear, copy,
 duplicate, values, live, release or default activation is established.
+
+### Installed18 Sheets package checkpoint
+
+Independent review `task_79197e6271d5eb7fdeec5c9046bbf60b` verified the relocated
+fixture against manifest SHA-256
+`4adf3e83359d9ac97135f04c33423a8ef97054d948eda1882f03644bd62d2912`. The
+[package evidence note](../verification/google-workspace-package/private-host-acceptance.md#installed18-reviewed-offline-fixture)
+records only the retained sequential installed normal and race passes. Shell
+verified the exact 18-name catalog without dispatch. Direct synthetic final
+HTTPS exercised one `addSheet` per accepted invocation, preserving Unicode and
+surrounding whitespace; ambiguous response loss did not trigger replay. Missing
+`https://www.googleapis.com/auth/spreadsheets` prevented MCP initialization in
+both modes; this is not per-call missing-grant evidence.
+
+The reviewer freshly passed 9 policy, 2 serializer and 44 MCP tests. A fresh
+installed Go pass was unavailable offline: the isolated module cache lacked
+required modules. An earlier launch failed with descriptors 0–6 rather than
+the exact 0–5 required; later gates matched without weakening the check. The
+cause is unknown. No live or `installed19` evidence, default activation, or
+support-count change is claimed.
 
 ## Docs host and oracle checkpoints
 
