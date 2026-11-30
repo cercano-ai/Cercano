@@ -38,6 +38,28 @@ func TestSteeringBlockEmptyProtocols(t *testing.T) {
 	}
 }
 
+// The always-on rules must make ASD-STE100 Simplified Technical English the
+// default writing style, say when that default yields, and keep it away from
+// text that must stay literal.
+func TestSteeringBlockDefaultsToSimplifiedTechnicalEnglish(t *testing.T) {
+	out := SteeringBlock(nil)
+	for _, want := range []string{
+		"ASD-STE100 Simplified Technical English",
+		"unless the user or the project instructions ask for a different style",
+		"one word for one meaning",
+		"active voice",
+		"one idea in each sentence",
+		"25 words or fewer",
+		"a reader who has not followed the work",
+		"spell out acronyms the first time",
+		"not to code, commands, file contents, or quoted text",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("steering block missing %q", want)
+		}
+	}
+}
+
 func TestSteeringBlockContainsCheckpointNudge(t *testing.T) {
 	out := SteeringBlock(nil)
 	if !strings.Contains(out, "checkpoint") {

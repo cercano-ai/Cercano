@@ -11,6 +11,12 @@ func TestSystemPromptIncludesSteering(t *testing.T) {
 	if !strings.Contains(out, "plain English") {
 		t.Fatal("system prompt missing the plain-English steering rule")
 	}
+	if !strings.Contains(out, "ASD-STE100 Simplified Technical English") {
+		t.Fatal("system prompt missing the Simplified Technical English default")
+	}
+	if !strings.Contains(out, "unless the user or the project instructions ask for a different style") {
+		t.Fatal("system prompt must say when the Simplified Technical English default yields")
+	}
 	if !strings.Contains(out, "get_protocol") {
 		t.Fatal("system prompt missing the protocol-trigger steering")
 	}
