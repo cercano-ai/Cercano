@@ -46,7 +46,13 @@ _ADAPTERS5 = ('private_admission.py', 'private_launcher.py', 'upstream_strict.py
 ORIGINAL5 = Snapshot('original5', 'fdc9083533946ce82553721c136cee8c26736fea', POLICY, _ADAPTERS5)
 SOURCE16 = Snapshot('source5b50eaccb8c2', '5b50eaccb8c2fa16ef03988cd2e07899d258f9e6',
                     POLICY16, _ADAPTERS5 + ('policy_single_operation.py',))
-SNAPSHOTS = (ORIGINAL5, SOURCE16)
+# Extend the exact sixteen-tool fixture, not a catalog read from current source.
+POLICY17 = POLICY16.removesuffix('))\n').replace('sixteen-tuple', 'seventeen-tuple') + (
+    "    'gdrive.drive_tools.update_drive_file',\n))\n"
+)
+SOURCE17 = Snapshot('sourcee811fce9c1e4', 'e811fce9c1e414858c6961558cede5c6ce738b72',
+                    POLICY17, SOURCE16.adapters + ('policy_drive_metadata.py',))
+SNAPSHOTS = (ORIGINAL5, SOURCE16, SOURCE17)
 
 def select(name='original5'):
     matches = [s for s in SNAPSHOTS if type(name) is str and s.name == name]

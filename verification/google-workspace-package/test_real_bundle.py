@@ -28,7 +28,7 @@ class RealBundleTests(unittest.TestCase):
         self.assertIs(snapshots.select(), snapshots.ORIGINAL5)
         self.assertEqual(snapshots.select('source5b50eaccb8c2').commit,
                          '5b50eaccb8c2fa16ef03988cd2e07899d258f9e6')
-        for name in ('source', '5b50eaccb8c2', 'HEAD', '', None):
+        for name in ('source', '5b50eaccb8c2', 'e811fce9c1e4', 'HEAD', '', None):
             with self.assertRaises(ValueError):
                 snapshots.select(name)
         with patch.object(snapshots, 'SNAPSHOTS', (snapshots.ORIGINAL5,) * 2):
@@ -36,6 +36,22 @@ class RealBundleTests(unittest.TestCase):
                 snapshots.select()
         with self.assertRaises(FrozenInstanceError):
             snapshots.SOURCE16.commit = 'HEAD'
+
+    def test_drive_snapshot_adds_only_the_test_tool_and_adapter(self):
+        with patch.object(Path, 'read_text', side_effect=AssertionError('mutable read')), \
+             patch.object(Path, 'read_bytes', side_effect=AssertionError('mutable read')):
+            selected = snapshots.select('sourcee811fce9c1e4')
+        self.assertIs(selected, snapshots.SOURCE17)
+        self.assertEqual(selected.commit, 'e811fce9c1e414858c6961558cede5c6ce738b72')
+        tree = ast.parse(selected.policy)
+        self.assertIn('NOT a default/product/release policy', ast.get_docstring(tree))
+        tools = ast.literal_eval(tree.body[-1].value.args[0])
+        old_tools = ast.literal_eval(ast.parse(snapshots.POLICY16).body[-1].value.args[0])
+        self.assertEqual(tools, old_tools + ('gdrive.drive_tools.update_drive_file',))
+        self.assertEqual(len(set(tools)), 17)
+        self.assertEqual(selected.adapters, snapshots.SOURCE16.adapters + ('policy_drive_metadata.py',))
+        with self.assertRaises(FrozenInstanceError):
+            selected.policy = snapshots.POLICY16
 
     def test_cli_rejects_unreviewed_or_ambiguous_before_output(self):
         with patch.object(real_bundle.tempfile, 'mkdtemp', side_effect=AssertionError('output allocated')):
