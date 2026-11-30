@@ -248,3 +248,12 @@ imports, actual rename-based relocation, and unchanged runtime inventories passe
 This does **not** establish native-wheel/dependency loading, application or bundle
 acceptance, general hostile-code isolation, or distribution readiness. Root
 project 2.7.1 versus editable lock 2.4.2 remains deliberately unresolved.
+
+## Maintained opt-in private-host acceptance
+
+See [private-host-acceptance.md](private-host-acceptance.md) for the corrected
+trusted-fixture descriptor gate, explicit anchored evidence invocation, exact
+dependencies, historical failed revocation predicate, and shell versus synthetic
+direct-mode limits. This does not activate a product or supersede provenance and
+release gates. Actual promotion runs are recorded in
+`scratch/google-package-private-host-promotion.md`.

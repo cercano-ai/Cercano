@@ -17,6 +17,7 @@ import mimetypes
 assert not mimetypes.inited and mimetypes._db is None
 # Existing denied fixture proves clearing knownfiles, not absence, prevents reads.
 mime_fixture = sys.argv[2]
+expected_tools = tuple(json.loads(sys.argv[3]))
 assert pathlib.Path(mime_fixture).is_file()
 mimetypes.knownfiles.append(mime_fixture)
 mime_paths = set(mimetypes.knownfiles)
@@ -39,7 +40,7 @@ try:
     result['policy_sha256'] = hashlib.sha256(pathlib.Path(spec.origin).read_bytes()).hexdigest()
     from cercano_bundle_policy import POLICY
     from cercano_google_strict.upstream_strict import validate_policy
-    assert validate_policy(POLICY) is POLICY and len(POLICY.tools) == 5
+    assert validate_policy(POLICY) is POLICY and POLICY.tools == expected_tools
     result['stages']['static_policy_validation'] = 'PASS'
     from cercano_google_strict import workspace_app
     result['stages']['bootstrap_module_import'] = 'PASS'

@@ -1,6 +1,7 @@
 """Exact snapshot assembly and bounded local discovery; no install or activation.
 Run from repository root with a trusted host Python, -I -B (not -O).
 """
+import ast
 import hashlib
 import io
 import json
@@ -21,16 +22,7 @@ CHECKPOINT = 'fdc908353394'
 BASE = 'source/server/integrations/google_workspace/'
 UPSTREAM_REPO = Path('scratch/google-upstream-runtime/upstream').resolve()
 ACCEPTED = Path('scratch/google-package-real-input-static-20261129-reviewed/inspection.json')
-POLICY = '''"""Fixture-only five-tuple capability; NOT a default/product/release policy."""
-from cercano_google_strict.upstream_strict import ToolSetPolicy
-POLICY = ToolSetPolicy((
-    'gtasks.tasks_tools.list_task_lists',
-    'gtasks.tasks_tools.get_task_list',
-    'gtasks.tasks_tools.manage_task_list',
-    'gcalendar.calendar_tools.list_calendars',
-    'gcalendar.calendar_tools.manage_calendar',
-))
-'''
+from reviewed_snapshots import POLICY, select
 
 def git(*args, cwd=None):
     return subprocess.run(['/usr/bin/git', *args], cwd=cwd, check=True, capture_output=True).stdout
@@ -63,18 +55,31 @@ def profile(root):
     sb += '(allow process-exec (literal '+json.dumps(str(root/'runtime/bin/python3.13'))+'))\n'
     return sb
 
-def main():
+def main(argv=None):
+    import argparse
+    parser = argparse.ArgumentParser(description="Test-only immutable snapshot assembly; no activation", allow_abbrev=False)
+    parser.add_argument("--snapshot", action="append")
+    args = parser.parse_args(argv)
+    if args.snapshot is not None and len(args.snapshot) != 1:
+        parser.error('exactly one reviewed snapshot may be selected')
+    snapshot = select(args.snapshot[0] if args.snapshot else 'original5')
     if not __debug__:
         raise RuntimeError('non-optimized host required')
-    work = Path(tempfile.mkdtemp(prefix='google-package-real-bundle-', dir='scratch')).resolve()
+    work = Path(tempfile.mkdtemp(prefix='google-package-real-bundle-'+snapshot.name+'-', dir='scratch')).resolve()
     evidence = {'work': str(work), 'commands': [], 'runs': [], 'controls': []}
     def save():
         (work/'evidence.json').write_text(json.dumps(evidence, indent=2)+'\n')
     def blob(name):
-        return git('show', CHECKPOINT+':'+BASE+name)
-    evidence['checkpoint'] = git('rev-parse', CHECKPOINT+'^{commit}').decode().strip()
+        data = git('show', snapshot.commit+':'+BASE+name)
+        oid = git('rev-parse', snapshot.commit+':'+BASE+name).decode().strip()
+        assert hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest() == oid
+        evidence.setdefault('source_blobs', {})[name] = {'git_blob': oid, 'sha256': bundle.digest(data)}
+        return data
+    evidence['checkpoint'] = git('rev-parse', snapshot.commit+'^{commit}').decode().strip()
+    assert evidence['checkpoint'] == snapshot.commit
+    evidence['snapshot'] = snapshot.name
     evidence['tool_hashes'] = {p.name: bundle.digest(p.read_bytes()) for p in
-        [Path(__file__), Path(bundle.__file__), Path(reviewed.__file__), Path(__file__).with_name('real_bundle_smoke.py')]}
+        [Path(__file__), Path(bundle.__file__), Path(reviewed.__file__), Path(__file__).with_name('real_bundle_smoke.py'), Path(__file__).with_name('reviewed_snapshots.py')]}
     inspection = json.loads(ACCEPTED.read_text())
     assert inspection == json.loads((reviewed.SOURCE/'inspection.json').read_text())
     assert inspection['manifest_sha256'] == 'f2d2c41ecb32c57bbd4da0598e0e51df10a77fddddea0639902519db61cc3b3f'
@@ -120,16 +125,15 @@ def main():
     evidence['patched_files'] = {n: bundle.digest((source/n).read_bytes()) for n in patch_manifest['files']}
     # Entire production adapter module set at the accepted checkpoint; no tests,
     # prepare runners or mutable broad modules selected from the working tree.
-    adapters = ['private_admission.py', 'private_launcher.py', 'upstream_strict.py',
-                'workspace_app.py', 'policy_tasks_calendar.py', 'policy_documents.py', 'policy_gmail.py']
+    adapters = snapshot.adapters
     evidence['adapters'] = {}
     write(source/'cercano_google_strict/__init__.py', b'')
     for name in adapters:
         data = blob(name)
         write(source/'cercano_google_strict'/name, data)
         evidence['adapters'][name] = bundle.digest(data)
-    write(source/'cercano_bundle_policy.py', POLICY.encode())
-    evidence['policy'] = {'status': 'fixture-only, not activation/release approved', 'sha256': bundle.digest(POLICY.encode()), 'text': POLICY}
+    write(source/'cercano_bundle_policy.py', snapshot.policy.encode())
+    evidence['policy'] = {'status': 'fixture-only, not activation/release approved', 'sha256': bundle.digest(snapshot.policy.encode()), 'text': snapshot.policy}
     evidence['root_versions'] = {'project': '2.7.1', 'editable_lock': '2.4.2', 'claim': 'strict source export plus separately validated lock-derived closure; NOT frozen project install'}
     artifacts = {}
     for role in ('runtime', 'dependencies', 'source'):
@@ -141,7 +145,7 @@ def main():
         licenses = [n for n in inv if 'license' in n.lower() or 'licence' in n.lower()]
         assert licenses
         artifacts[role] = {'path': role+'.tar', 'sha256': bundle.digest((work/(role+'.tar')).read_bytes()),
-            'files': {n:r['sha256'] for n,r in inv.items()}, 'version': {'runtime':'3.13.9','dependencies':'89 exact lock-derived wheels','source':'upstream 2.7.1 + fdc908353394 strict export; lock root remains 2.4.2'}[role],
+            'files': {n:r['sha256'] for n,r in inv.items()}, 'version': {'runtime':'3.13.9','dependencies':'89 exact lock-derived wheels','source':'upstream 2.7.1 + '+snapshot.commit[:12]+' strict export; lock root remains 2.4.2'}[role],
             'licenses': licenses, 'provenance': {'inspection_sha256': bundle.digest(ACCEPTED.read_bytes()), 'manifest_sha256': inspection['manifest_sha256'], 'checkpoint': evidence['checkpoint'], 'derivation': 'evidence.json', 'scope': 'experiment only; no distribution license approval'}}
         evidence[role+'_tar_inventory'] = inv
     distributions = []
@@ -210,7 +214,7 @@ else:
 '''
     invoke('cold MIME negative regression', [str(relocated/'runtime/bin/python3.13'),'-I','-S','-B','-c',negative,str(denied[0])], 'controls')
     payload = Path(__file__).with_name('real_bundle_smoke.py').read_text()
-    rec = invoke('relocated pinned interpreter and bounded bundle discovery', [str(relocated/'runtime/bin/python3.13'),'-I','-S','-B','-c',payload,str(relocated),str(denied[0])], 'runs')
+    rec = invoke('relocated pinned interpreter and bounded bundle discovery', [str(relocated/'runtime/bin/python3.13'),'-I','-S','-B','-c',payload,str(relocated),str(denied[0]),json.dumps(ast.literal_eval(ast.parse(snapshot.policy).body[-1].value.args[0]))], 'runs')
     evidence['discovery'] = json.loads(rec['stdout'])
     bundle.verify(relocated, anchor)
     after = bundle.scan(relocated)
