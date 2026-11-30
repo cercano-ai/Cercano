@@ -29,4 +29,4 @@ else:
     ENV['COMPUTERUSE_INTEROP_DLL'] = str(project.parent / 'bin/Release/net10.0/ServiceInterop.dll')
     ENV['COMPUTERUSE_INTEROP_DOTNET'] = DOTNET
     bounded([GO, 'test', '-mod=readonly', './internal/service', '-race', '-count=1',
-             '-run', '^TestDotNetObservationUnixInterop$', '-v', '-timeout=60s'])
+             '-run', '^TestDotNet(ObservationUnixInterop|TwoClientUnixIsolationAndFirstExit)$', '-v', '-timeout=60s'])

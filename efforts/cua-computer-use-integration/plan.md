@@ -77,7 +77,7 @@ Objective: make both client technologies use the shared component independently 
 - [ ] Expose visible active-control status and stop requests for direct local use
 - [ ] Provide a bounded explicit-local consumer/test surface; do not register a temporary model-driven host-local fallback
 - [~] Implement the minimal .NET consumer against the same generated contract without duplicating policy or Cua logic
-- [ ] Verify CLI/.NET coexistence, contention, isolated grants/results and first-client exit
+- [~] Verify CLI/.NET coexistence, contention, isolated grants/results and first-client exit
 - [ ] Verify local screenshot bytes and capture metadata with payload bounds and sensitive-log protections
 - [ ] Test denied/revoked local grants, client loss, cancellation, retained outcomes and duplicate suppression
 - [ ] Document that local transport success is not remote executor, conversation or vision-routing acceptance

@@ -142,6 +142,56 @@ formatting bypasses are not protected. Focused race tests/vet and the parent's
 full offline verifier passed after the fix; .NET built with zero warnings/errors.
 No native trial, driver invocation or retained-directory access occurred.
 
+## Request identifier integrity and background text construction
+
+Checkpoint `1d2a0d33e054` rejects invalid UTF-8 observation/click session labels
+and click capture identifiers before JSON encoding. The reproduced defect let
+encoding replace malformed bytes, silently changing identifiers. Regression
+coverage preserves valid Unicode, whitespace and escaping exactly, and verifies
+invalid observation sessions never reach the exchange. Independent scoped review
+and offline backend race tests/vet passed.
+
+Checkpoint `b07f458d2994` adds a private, pure window-background `type_text`
+request builder with seven closed wire fields, explicit positive target/session
+shape, caller-selected text-byte cap and delay bounds. Empty text is permitted
+by the inspected upstream string parser; valid text, including newline/Tab and
+Unicode, is preserved without normalization. This does not assert that the driver
+will preserve text unchanged: upstream sanitization and real Return/Tab synthesis
+are documented in the backend README. It adds no execution API or transport
+allowlist entry, foreground escalation, clipboard behavior or permission policy.
+
+Independent review verified all ten new source-excerpt ranges against pinned
+commit `80687f6acf4be10997f1d80cd7db1cb974775d9d`, found no actionable findings,
+and ran `go test -race ./backend/cua -count=1` and `go vet ./backend/cua` with
+`scripts/common.py`'s offline cache/environment. These are request-construction
+checks, not native focus, target validity, delivery or desktop acceptance.
+
+## Concurrent Go/.NET consumers and first-client exit
+
+The opt-in Unix service fixture now also runs
+`TestDotNetTwoClientUnixIsolationAndFirstExit`: a generated Go client and a
+separate .NET process use distinct fixed attachment resolvers against one core.
+Both same-ID observations must enter before backend release; distinct payloads,
+per-client ACK/replay behavior and backend counts verify isolation. The .NET
+client disposes its channel and exits before the test explicitly detaches its
+attachment. The Go client's blocked operation then completes and fresh work
+succeeds. Explicit fake helper quiescence and an injected clock demonstrate both
+surviving-client drain rejection and final idle eligibility.
+
+Review found stdout EOF followed by synchronous Wait could block before deferred
+cleanup. A bounded synthetic child reproduced this before the fix. The fixture
+now observes Darwin NOTE_EXIT before its sole reap, with bounded observation and
+cleanup attempts and no post-reap signaling. Unobservable/kernel-stuck children
+remain possible and are reported as uncertain, not guaranteed cleaned up.
+
+`python3 -B source/computeruse/scripts/verify_service_interop.py` passed both
+race-enabled wire tests; .NET built with zero warnings/errors. Focused synthetic
+exit tests passed five race-enabled repetitions; independent focused re-review
+found no findings. The parent also ran the full offline component verifier
+successfully. These results do not establish actual CLI integration, native TLS,
+production disconnect policy, enrollment/grant stores, or desktop access. The
+Phase 5 coexistence task remains partial rather than accepted.
+
 ## Outstanding boundaries
 
 - Protected native endpoints, peer provenance and explicitly selected desktop

@@ -5,6 +5,7 @@ using Grpc.Net.Client;
 using Cercano.ComputerUse.Development;
 
 if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException("Darwin-only fixture");
+if (args.Length == 2 && args[0] == "coexistence") { await Coexistence.Run(args[1]); return; }
 if (args.Length != 5) throw new ArgumentException("five private Unix socket paths required");
 using var overall = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 CallOptions Options() => new(deadline: DateTime.UtcNow.AddSeconds(3), cancellationToken: overall.Token);
