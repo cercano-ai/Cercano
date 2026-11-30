@@ -4,22 +4,23 @@ import (
 	"context"
 	"errors"
 	"os/exec"
-	"path/filepath"
 	"sync"
 	"syscall"
 )
 
 // NewProcess starts only the explicitly configured executable and socket.
 // It performs no discovery, daemon start, reconnect, or direct-mode fallback.
-func NewProcess(ctx context.Context, executable, socket string, limits Limits) (*Exchange, error) {
-	if !filepath.IsAbs(executable) || !filepath.IsAbs(socket) {
-		return nil, ErrConfig
-	}
-	return New(ctx, limits, func(ctx context.Context) (*Child, error) {
+func NewProcess(ctx context.Context, config LaunchConfig, limits Limits) (*Exchange, error) {
+	return newProcess(ctx, config, limits, processFactory)
+}
+
+func processFactory(config LaunchConfig) Factory {
+	return func(ctx context.Context) (*Child, error) {
 		if ctx.Err() != nil {
 			return nil, ErrExchange
 		}
-		cmd := exec.Command(executable, "mcp", "--embedded", "--socket", socket)
+		cmd := exec.Command(config.Executable, "mcp", "--embedded", "--socket", config.Socket)
+		cmd.Env = config.Environment
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		// nil directs stderr to os.DevNull without a copying goroutine.
 		cmd.Stderr = nil
@@ -90,5 +91,5 @@ func NewProcess(ctx context.Context, executable, socket string, limits Limits) (
 			return errors.Join(observeErr, reap())
 		}
 		return &Child{Stdin: in, Stdout: out, Wait: wait, Terminate: terminate}, nil
-	})
+	}
 }
