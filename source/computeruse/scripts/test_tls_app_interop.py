@@ -11,20 +11,129 @@ import verify_tls_app_interop as fixture
 
 
 class DiagnosticTests(unittest.TestCase):
+    def test_allowlist_partial_malformed_and_oversized(self):
+        record = bytes((8, 2, 1))
+        expected = 'last=held-observation mode=1 event=progress'
+        self.assertEqual(fixture.diagnostic_summary(record), 'diagnostic=valid ' + expected)
+        self.assertEqual(fixture.diagnostic_summary(bytes((11, 4, 2))),
+                         'diagnostic=valid last=mode-drain-failed mode=3 event=failure')
+        self.assertEqual(fixture.diagnostic_summary(b''), 'diagnostic=missing last=unknown')
+        for invalid in (b'x', bytes((0, 0, 1)), bytes((255, 0, 1)),
+                        bytes((1, 5, 1)), bytes((1, 0, 0)), b'synthetic-private-marker'):
+            summary = fixture.diagnostic_summary(record + invalid)
+            self.assertEqual(summary, 'diagnostic=malformed ' + expected)
+        self.assertEqual(fixture.diagnostic_summary(record * 129), 'diagnostic=oversized ' + expected)
+        with patch.object(fixture.os, 'read', return_value=record * 128 + b'x') as read:
+            self.assertEqual(fixture.read_diagnostic(7), 'diagnostic=oversized ' + expected)
+            read.assert_called_once_with(7, 385)
+        with patch.object(fixture.os, 'read', side_effect=BlockingIOError()):
+            self.assertEqual(fixture.read_diagnostic(7), 'diagnostic=missing last=unknown')
+        with patch.object(fixture.os, 'read', side_effect=OSError('synthetic-private-marker')):
+            self.assertEqual(fixture.read_diagnostic(7), 'diagnostic=io-error last=unknown')
+
+    def test_partial_read_preserves_stage_on_io_error(self):
+        with patch.object(fixture.os, 'read', side_effect=[bytes((8, 2, 1)), OSError('synthetic-private-marker')]):
+            self.assertEqual(fixture.read_diagnostic(7),
+                             'diagnostic=io-error last=held-observation mode=1 event=progress')
+
+    def test_managed_self_test_emits_wire_record_without_native_calls(self):
+        assembly = fixture.ROOT / 'dotnet/TlsAppInterop/bin/Release/net10.0/TlsAppInterop.dll'
+        if not assembly.is_file():
+            self.skipTest('build fixture first; offline verifier does this')
+        reader, writer = os.pipe()
+        try:
+            env = fixture.ENV.copy()
+            env.update({'TLS_FIXTURE_DIAGNOSTIC_FD': str(writer),
+                        'DOTNET_EnableDiagnostics': '0', 'DOTNET_DbgEnableMiniDump': '0',
+                        'COMPlus_DbgEnableMiniDump': '0'})
+            subprocess.run([fixture.DOTNET, str(assembly), '--self-test'], env=env,
+                           pass_fds=(writer,), stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, check=True, timeout=15)
+            os.close(writer)
+            writer = None
+            os.set_blocking(reader, False)
+            self.assertEqual(fixture.read_diagnostic(reader),
+                             'diagnostic=valid last=arguments mode=-1 event=progress')
+        finally:
+            os.close(reader)
+            if writer is not None:
+                os.close(writer)
+
+    def test_managed_argument_failure_reports_only_fixed_failure_record(self):
+        assembly = fixture.ROOT / 'dotnet/TlsAppInterop/bin/Release/net10.0/TlsAppInterop.dll'
+        if not assembly.is_file():
+            self.skipTest('build fixture first; offline verifier does this')
+        reader, writer = os.pipe()
+        try:
+            env = fixture.ENV.copy()
+            env.update({'TLS_FIXTURE_DIAGNOSTIC_FD': str(writer),
+                        'DOTNET_EnableDiagnostics': '0', 'DOTNET_DbgEnableMiniDump': '0',
+                        'COMPlus_DbgEnableMiniDump': '0'})
+            # Invalid arguments fail before Native: no TLS, identity or store calls.
+            result = subprocess.run([fixture.DOTNET, str(assembly), 'synthetic-private-marker'],
+                                    env=env, pass_fds=(writer,), stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, timeout=15)
+            self.assertEqual(result.returncode, 1)
+            self.assertTrue(result.stdout == b'' and result.stderr == b'',
+                            'argument failure must not relay child text')
+            os.close(writer)
+            writer = None
+            os.set_blocking(reader, False)
+            self.assertEqual(fixture.read_diagnostic(reader),
+                             'diagnostic=valid last=arguments mode=-1 event=failure')
+        finally:
+            os.close(reader)
+            if writer is not None:
+                os.close(writer)
+
+    @unittest.skipUnless(hasattr(fixture.select, 'kqueue'), 'Darwin ownership observer')
+    def test_oversized_writer_cannot_block_owner_cleanup(self):
+        # Exceed pipe capacity: producer may block, but the owner must still kill,
+        # reap and read only its fixed budget, without accepting diagnostic as G.
+        child = ("import os; os.write(int(os.environ['TLS_FIXTURE_DIAGNOSTIC_FD']), "
+                 "bytes((8,2,1)) * 1048576)")
+        with self.assertRaises(fixture.FixtureFailed) as caught:
+            fixture.owned_run([sys.executable, '-B', '-c', child], fixture.ENV,
+                              observe_timeout=0.2)
+        self.assertFalse(caught.exception.cleanup_confirmed)
+        self.assertEqual(caught.exception.diagnostic,
+                         'diagnostic=oversized last=held-observation mode=1 event=progress')
+
+    @unittest.skipUnless(hasattr(fixture.select, 'kqueue'), 'Darwin ownership observer')
+    def test_abrupt_exit_retains_last_stage_without_witness_substitution(self):
+        for witness in (False, True):
+            for payload, expected in ((bytes((8, 2, 1)), 'valid'),
+                                      (bytes((8, 2, 1)) + b'x', 'malformed'),
+                                      (bytes((8, 2, 1)) * 129, 'oversized')):
+                with self.subTest(witness=witness, diagnostic=expected):
+                    child = ("import os; "
+                             "os.write(int(os.environ['TLS_FIXTURE_DIAGNOSTIC_FD']), " + repr(payload) + "); "
+                             + ("os.write(int(os.environ['TLS_FIXTURE_WITNESS_FD']), b'G'); " if witness else '')
+                             + "os.kill(os.getpid(), 9)")  # SIGKILL: no unwind or core dump
+                    # A Python subprocess has no native TLS/store/session/desktop calls.
+                    with self.assertRaises(fixture.FixtureFailed) as caught:
+                        fixture.owned_run([sys.executable, '-B', '-c', child], fixture.ENV)
+                    self.assertEqual(caught.exception.diagnostic,
+                                     'diagnostic=' + expected + ' last=held-observation mode=1 event=progress')
+                    if not witness:
+                        self.assertFalse(caught.exception.cleanup_confirmed)
+
     @unittest.skipUnless(hasattr(fixture.select, 'kqueue'), 'Darwin ownership observer')
     def test_synthetic_child_stderr_never_reaches_parent_logs(self):
         # Capture only synthetic bytes; never use runtime/crash output as test data.
         # Exceeds pipe capacity, covers invalid UTF-8/control chars and no newline.
         child = ("import os,sys; "
                  "os.write(2, b'synthetic-private-marker\\x1b[31m\\xff' * 16384); "
+                 "os.write(1, b'synthetic-private-marker\\xff' * 16384); "
                  "os.write(int(os.environ['TLS_FIXTURE_WITNESS_FD']), b'G'); "
-                 "os.write(1, b'synthetic child complete'); "
+                 "os.write(int(os.environ['TLS_FIXTURE_DIAGNOSTIC_FD']), bytes((8,2,1))); "
                  "sys.exit(int(sys.argv[1]))")
         for status in (0, 1):
             with self.subTest(status=status):
                 controller = (
                     "import sys; import verify_tls_app_interop as f; "
-                    "f.owned_run([sys.executable, '-c', sys.argv[1], sys.argv[2]], f.ENV)"
+                    "\ntry: print(f.owned_run([sys.executable, '-c', sys.argv[1], sys.argv[2]], f.ENV))"
+                    "\nexcept f.FixtureFailed as e: print(e.diagnostic)"
                 )
                 result = subprocess.run([sys.executable, '-B', '-c', controller, child, str(status)],
                                         cwd=os.path.dirname(fixture.__file__),
@@ -38,7 +147,7 @@ class DiagnosticTests(unittest.TestCase):
                 self.assertTrue(len(result.stderr) < 2048, 'unbounded child diagnostic')
                 # Prove the real child ran through its stderr write, not merely
                 # that launch/import failed before diagnostic generation.
-                self.assertEqual(result.stdout, b'synthetic child complete')
+                self.assertIn(b'diagnostic=valid last=held-observation mode=1 event=progress', result.stdout)
 
 
 class OwnershipTests(unittest.TestCase):
@@ -54,7 +163,7 @@ class OwnershipTests(unittest.TestCase):
             process.wait(timeout=3)
         self.assertEqual(events, ['reap', 'signal', 'reap'])
 
-    def scenario(self, failure=None):
+    def scenario(self, failure=None, diagnostic='diagnostic=missing last=unknown'):
         events = []
         process = Mock(pid=123)
         def wait(**_):
@@ -69,7 +178,9 @@ class OwnershipTests(unittest.TestCase):
             events.append('spawn')
             self.assertTrue(kwargs['start_new_session'])
             self.assertEqual(kwargs['stderr'], subprocess.DEVNULL)
-            self.assertEqual(kwargs['pass_fds'], (8,))
+            self.assertEqual(kwargs['pass_fds'], (8, 10))
+            self.assertEqual(kwargs['stdout'], subprocess.DEVNULL)
+            self.assertEqual(kwargs['env']['TLS_FIXTURE_DIAGNOSTIC_FD'], '10')
             self.assertEqual(kwargs['env']['TLS_FIXTURE_WITNESS_FD'], '8')
             if failure == 'spawn':
                 raise OSError('sensitive diagnostic')
@@ -103,9 +214,10 @@ class OwnershipTests(unittest.TestCase):
         with patch.object(fixture.select, 'kqueue', queue), \
              patch.object(fixture.select, 'kevent', lambda *a, **k: object()), \
              patch.object(fixture.select, 'select', return_value=([7], [], [])), \
-             patch.object(fixture.os, 'pipe', return_value=(7, 8)), \
+             patch.object(fixture.os, 'pipe', side_effect=[(7, 8), (9, 10)]), \
              patch.object(fixture.os, 'close'), \
              patch.object(fixture.os, 'set_blocking'), \
+             patch.object(fixture, 'read_diagnostic', return_value=diagnostic), \
              patch.object(fixture.os, 'read', side_effect=[b'' if failure == 'missing-go' else b'G', b'']), \
              patch.object(fixture.os, 'killpg', side_effect=kill), \
              patch.object(fixture.subprocess, 'Popen', side_effect=spawn):
@@ -127,6 +239,15 @@ class OwnershipTests(unittest.TestCase):
 
     def test_owned_exit_then_signal_before_sole_reap(self):
         self.scenario()
+
+    def test_diagnostic_status_never_changes_pass_or_cleanup_predicates(self):
+        for diagnostic in ('diagnostic=valid last=complete mode=-1 event=progress',
+                           'diagnostic=malformed last=unknown',
+                           'diagnostic=oversized last=unknown',
+                           'diagnostic=io-error last=unknown'):
+            for failure in (None, 'child-error', 'missing-go'):
+                with self.subTest(diagnostic=diagnostic, failure=failure):
+                    self.scenario(failure, diagnostic)
 
     def test_failures_never_pass(self):
         for failure in ['kqueue', 'spawn', 'register', 'observe-interrupted',

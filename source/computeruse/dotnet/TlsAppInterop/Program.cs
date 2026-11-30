@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Win32.SafeHandles;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -10,14 +11,42 @@ using System.Text.Json;
 internal static class Program
 {
     internal static void Require(bool value) { if (!value) throw new InvalidOperationException("TLS fixture assertion failed"); }
-    static string stage = "arguments";
+    // Wire v1 matches Python STAGES. Fixed IDs only, <=384 bytes per process.
+    // Separate from stderr (discarded) and the inherited cleanup witness.
+    static readonly object diagnosticSync = new();
+    static FileStream? diagnostic;
+    static int diagnosticRecords;
+    static byte stage = 1;
     static int currentMode = -1;
-    static void Diagnostic(bool failed, int connections = 0) =>
-        Console.Error.WriteLine($"TLS fixture stage={stage} mode={currentMode} failed={failed} connections={connections}");
+    static void OpenDiagnostic()
+    {
+        try
+        {
+            if (int.TryParse(Environment.GetEnvironmentVariable("TLS_FIXTURE_DIAGNOSTIC_FD"), out int fd) && fd >= 3)
+                diagnostic = new FileStream(new SafeFileHandle((IntPtr)fd, ownsHandle: false), FileAccess.Write, 1, false);
+        }
+        catch { diagnostic = null; } // advisory setup must not change fixture assertions
+    }
+    static void Diagnostic(bool failed)
+    {
+        lock (diagnosticSync)
+        {
+            if (diagnostic == null || diagnosticRecords >= 128) return;
+            diagnosticRecords++;
+            try
+            {
+                diagnostic.Write(new byte[] { stage, checked((byte)(currentMode + 1)), failed ? (byte)2 : (byte)1 });
+                diagnostic.Flush(); // publish before native work; survives no-unwind/abrupt exit
+            }
+            catch { diagnostic = null; } // advisory only; never raw exceptions
+        }
+    }
+    static void Progress(byte value) { stage = value; Diagnostic(false); }
     static async Task Main(string[] args)
     {
         try
         {
+            OpenDiagnostic(); Progress(1);
             if (args.SequenceEqual(new[] { "--self-test" })) { await SelfTest(); Console.WriteLine("TLS gate fake checks PASS (no sockets/TLS)"); return; }
             Require(args.Length == 2 && args[0] == "--native-approved" && OperatingSystem.IsMacOS());
             Require(Environment.GetEnvironmentVariable("DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK") == "1");
@@ -366,13 +395,13 @@ internal static class Program
     static async Task Native(string executable)
     {
         if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException("macOS fixture only");
-        stage = "runtime-and-temp";
+        Progress(2);
         Require(Environment.Version == new Version(10, 0, 12));
         var directory = Environment.GetEnvironmentVariable("TMPDIR");
         Require(!string.IsNullOrEmpty(directory) && Path.IsPathFullyQualified(directory));
         Require(Path.TrimEndingDirectorySeparator(Path.GetTempPath()) == directory);
         Require(File.GetUnixFileMode(directory!) == (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute));
-        stage = "identity";
+        Progress(3);
         using var overall = new CancellationTokenSource(TimeSpan.FromSeconds(50));
         var token = overall.Token;
         // Independent process-local signers. Only public SPKI crosses the child pipes.
@@ -385,7 +414,7 @@ internal static class Program
         bool startAttempted = false, started = false, statusKnown = false, cleanupOK = true;
         try
         {
-            stage = "server-start";
+            Progress(4);
             startAttempted = true;
             started = child.Start(); Require(started);
             var errors = DrainDiagnostics(child.StandardError, token);
@@ -403,14 +432,14 @@ internal static class Program
                 using var doc = JsonDocument.Parse(new string(buffer, 0, length)); return doc.RootElement.Clone();
             }
             async Task Send(string value) { await child.StandardInput.WriteLineAsync(value.AsMemory(), token); await child.StandardInput.FlushAsync(token); }
-            stage = "server-ready";
+            Progress(5);
             var ready = await Read();
             var pin = Convert.FromBase64String(ready.GetProperty("Pin").GetString()!); Require(pin.Length == 91);
             await Send(Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()));
             // Reject, throw, accept twice (fresh connection), unknown client.
             foreach (int mode in new[] { 0, 2, 1, 1, 3 })
             {
-                currentMode = mode; stage = "mode-start"; Diagnostic(false);
+                currentMode = mode; Progress(6);
                 await Send("start");
                 using var gate = new Gate();
                 using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
@@ -444,25 +473,25 @@ internal static class Program
                 Task<HttpResponseMessage>? pending = null;
                 try
                 {
-                    stage = "handshake-callback";
+                    Progress(7);
                     pending = http.SendAsync(request, cancellation.Token);
                     if (mode != 3)
                     {
                         await gate.Entered.WaitAsync(TimeSpan.FromSeconds(8), token);
                         Require(!pending.IsCompleted);
                     }
-                    stage = "held-observation";
+                    Progress(8);
                     await Send("probe"); var observation = await Read();
                     // Unknown-client is admission refusal only, never suppression coverage.
                     if (mode != 3) Require(Held(observation));
                     if (mode != 3) gate.Release(mode);
-                    stage = "released-observation";
+                    Progress(9);
                     await Send("finish"); // allow the server's post-release read before waiting for HTTP failure
                     // Server intentionally stops at the HTTP/2 preface; no HTTP/RPC service or retry acceptance.
                     try { using var response = await pending.WaitAsync(TimeSpan.FromSeconds(10), token); Require(false); }
                     catch (HttpRequestException) { }
                     Require(connections == 1);
-                    stage = "result"; Diagnostic(false, connections);
+                    Progress(10);
                     var result = await Read();
                     Require(!result.GetProperty("DidResume").GetBoolean());
                     var bytes = result.GetProperty("Bytes").GetInt64();
@@ -473,6 +502,7 @@ internal static class Program
                         && !result.GetProperty("HandshakeComplete").GetBoolean()
                         && !result.GetProperty("ReadAttempted").GetBoolean()
                         && result.GetProperty("Observation").GetString() == "handshake-failed");
+                    Progress(13);
                 }
                 finally
                 {
@@ -480,14 +510,14 @@ internal static class Program
                     // Never unwind request/handler/gate/identities under active managed work.
                     if (!await Quiesce(gate, cancellation, pending, Task.Delay(TimeSpan.FromSeconds(3))))
                     {
-                        stage = "mode-drain-failed";
+                        Progress(11); Diagnostic(true);
                         Environment.Exit(1); // no managed unwind; outer group/witness owner cleans up
                         throw new InvalidOperationException("fixture drain failed");
                     }
                     if (pending?.IsCompletedSuccessfully == true) pending.Result.Dispose();
                 }
             }
-            stage = "server-exit";
+            Progress(12);
             child.StandardInput.Close();
             await child.WaitForExitAsync(token); statusKnown = true;
             Require(child.ExitCode == 0 && !await errors);
@@ -513,5 +543,6 @@ internal static class Program
             if (!cleanupOK) Environment.ExitCode = 1;
         }
         Require(cleanupOK);
+        Progress(14);
     }
 }
