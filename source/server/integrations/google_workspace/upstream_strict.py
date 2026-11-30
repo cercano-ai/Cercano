@@ -2,6 +2,8 @@
 
 Only the patched import path calls this module. Original startup stays fenced.
 Policy is trusted host bootstrap, never derived from tool arguments.
+Callable metadata is not a provenance check: builder/discovery/module integrity
+and in-process Python are trusted. This wrapper is not a monkeypatch sandbox.
 """
 from contextlib import ExitStack
 from contextvars import ContextVar
@@ -9,6 +11,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import wraps
 import inspect
+import json
+import threading
 from urllib.parse import urlsplit, parse_qsl
 
 from google.auth.credentials import Credentials
@@ -35,6 +39,22 @@ class ApprovedToolPolicy:
             raise admission.AdmissionDenied()
 
 
+@dataclass(frozen=True)
+class TasksCreatePolicy:
+    """Explicit trusted-bootstrap capability for ONE write branch; never default."""
+    tool: str = 'gtasks.tasks_tools.manage_task_list'
+    service: str = 'tasks'
+    version: str = 'v1'
+    scopes: frozenset[str] = frozenset({'https://www.googleapis.com/auth/tasks'})
+
+    def __post_init__(self):
+        if (self.tool != 'gtasks.tasks_tools.manage_task_list'
+                or self.service != 'tasks' or self.version != 'v1'
+                or type(self.scopes) is not frozenset
+                or self.scopes != frozenset({'https://www.googleapis.com/auth/tasks'})):
+            raise admission.AdmissionDenied()
+
+
 # Internal backwards-compatible fixture alias, not an external approval interface.
 TestApproval = ApprovedToolPolicy
 _policy = ContextVar("upstream_trusted_policy", default=None)
@@ -42,7 +62,7 @@ _test_approval = _policy  # legacy offline fixtures only
 
 
 def validate_policy(policy):
-    if type(policy) is not ApprovedToolPolicy:
+    if type(policy) not in (ApprovedToolPolicy, TasksCreatePolicy):
         raise admission.AdmissionDenied()
     policy.__post_init__()
     return policy
@@ -67,7 +87,13 @@ CREDENTIAL_UNAVAILABLE = 'Strict-mode credential unavailable.'
 
 def check_destination(method, url):
     """Only the static Tasks list discovery request, never generic Google HTTP."""
-    validate_policy(_policy.get())
+    policy = validate_policy(_policy.get())
+    if type(policy) is TasksCreatePolicy:
+        frame = _write_frame()
+        from .policy_tasks_calendar import validate_http
+        _checked(validate_http, frame.selected, 'tasks.tasklists.insert', method,
+                 url, {'title': json.loads(frame.selected.arguments_json)['title']})
+        return
     if not isinstance(url, str) or method != 'GET':
         raise admission.AdmissionDenied()
     parsed = urlsplit(url)
@@ -119,13 +145,83 @@ class RequestCredentials(Credentials):
         headers["authorization"] = "Bearer " + admission._credential_token()
 
 
+# A 1024-code-point title needs at most 12288 bytes of JSON Unicode escapes,
+# plus the small discovery object envelope. Bound input before decoding/parsing.
+_MAX_CREATE_BODY_BYTES = 16384
+
+
+def _decode_create_body(body):
+    def unique_members(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError('duplicate JSON member')
+            result[key] = value
+        return result
+
+    try:
+        if type(body) not in (str, bytes) or len(body) > _MAX_CREATE_BODY_BYTES:
+            raise ValueError('invalid body type or size')
+        if type(body) is bytes:
+            text = body.decode('utf-8', errors='strict')
+        else:
+            if len(body.encode('utf-8', errors='strict')) > _MAX_CREATE_BODY_BYTES:
+                raise ValueError('oversize UTF-8 body')
+            text = body
+        # utf-8, not utf-8-sig: no BOM stripping or UTF-16/32 auto-detection.
+        if text.startswith('\ufeff'):
+            raise ValueError('JSON BOM')
+        return json.loads(text, object_pairs_hook=unique_members)
+    except (TypeError, ValueError, UnicodeError, RecursionError):
+        raise admission.AdmissionDenied() from None
+
+
 def authorized_http(credentials):
     import httplib2
     from google_auth_httplib2 import AuthorizedHttp
     if type(credentials) is not RequestCredentials:
         raise admission.AdmissionDenied()
     # Never use upstream pooling; disable Google auth's 401 refresh/retry explicitly.
-    http = httplib2.Http(timeout=60)
+    if type(validate_policy(_policy.get())) is TasksCreatePolicy:
+        frame = _write_frame()
+        class SingleAttemptHttp(httplib2.Http):
+            def request(self, uri, method='GET', body=None, headers=None,
+                        redirections=5, connection_type=None):
+                _write_frame(frame)
+                from .policy_tasks_calendar import validate_http
+                decoded = _decode_create_body(body)
+                _checked(validate_http, frame.selected, 'tasks.tasklists.insert',
+                         method, uri, decoded)
+                # Atomic across to_thread copies; consume even on ambiguous failure.
+                with frame.lock:
+                    if frame.sent:
+                        raise admission.AdmissionDenied()
+                    frame.sent = True
+                return super().request(uri, method, body, headers, redirections,
+                                       connection_type)
+
+            def _conn_request(self, conn, request_uri, method, body, headers):
+                # httplib2's built-in stale-connection/socket retries replay writes.
+                # One send only, including BadStatusLine/ResponseNotReady outcomes.
+                _write_frame(frame)
+                with frame.lock:
+                    if frame.wire_sent:
+                        raise admission.AdmissionDenied()
+                    frame.wire_sent = True
+                if conn.sock is None:
+                    conn.connect()
+                # DNS/TCP/TLS may block across expiry or request cancellation.
+                # Revalidate the original bound frame/credential at dispatch;
+                # failure leaves both budgets consumed and never retries.
+                _write_frame(frame)
+                conn.request(method, request_uri, body, headers)
+                response = conn.getresponse()
+                content = response.read()
+                response = httplib2.Response(response)
+                return response, httplib2._decompressContent(response, content, self.limit_kwargs)
+        http = SingleAttemptHttp(timeout=60)
+    else:
+        http = httplib2.Http(timeout=60)
     http.follow_redirects = False
     return AuthorizedHttp(credentials, http=http, refresh_status_codes=(),
                           max_refresh_attempts=0)
@@ -152,6 +248,11 @@ class _Invocation:
     request: object
     spec: _InvocationSpec
     active: bool = True
+    selected: object = None
+    lock: object = None
+    operation_used: bool = False
+    sent: bool = False
+    wire_sent: bool = False
 
 
 _invocation = ContextVar("strict_invocation", default=None)
@@ -190,7 +291,59 @@ def _public_signature(func, spec):
                                          if p.name not in hidden])
 
 
-async def _invoke(func, spec, args, kwargs):
+def _checked(function, *args, **kwargs):
+    from .policy_tasks_calendar import Rejected
+    try:
+        return function(*args, **kwargs)
+    except Rejected:
+        raise admission.AdmissionDenied() from None
+
+
+def _write_frame(expected=None):
+    frame = _invocation.get()
+    if (frame is None or frame.selected is None or not frame.active
+            or (expected is not None and frame is not expected)
+            or admission._current() is not frame.request
+            or type(validate_policy(_policy.get())) is not TasksCreatePolicy):
+        raise admission.AdmissionDenied()
+    admission._credential_token()
+    return frame
+
+
+class _CreateService:
+    """Narrow facade over the actual discovery Resource, not a replacement API."""
+    def __init__(self, service, frame):
+        self.__service, self.__frame = service, frame
+
+    def close(self):
+        self.__service.close()
+
+    def tasklists(self):
+        _write_frame(self.__frame)
+        return self
+
+    def insert(self, **kwargs):
+        frame = _write_frame(self.__frame)
+        from .policy_tasks_calendar import validate_call
+        _checked(validate_call, frame.selected, 'tasks.tasklists.insert', kwargs,
+                 service='tasks', version='v1')
+        with frame.lock:
+            if frame.operation_used:
+                raise admission.AdmissionDenied()
+            frame.operation_used = True
+        request = self.__service.tasklists().insert(**kwargs)
+
+        class ExecuteOnly:
+            def execute(self, *args, **kwargs):
+                _write_frame(frame)
+                if args or kwargs:
+                    raise admission.AdmissionDenied()
+                # Never expose http/client/retry overrides, media or batch APIs.
+                return request.execute(num_retries=0)
+        return ExecuteOnly()
+
+
+async def _invoke(func, spec, args, kwargs, *, selected=None):
     """Private mechanics only; public wrappers must establish exact policy first.
 
     No dependency edges are authorized yet. A future edge resolver must preflight
@@ -203,7 +356,7 @@ async def _invoke(func, spec, args, kwargs):
            for binding in spec.bindings):
         raise admission.AdmissionDenied()
     admission._credential_token()
-    frame = _Invocation(request, spec)
+    frame = _Invocation(request, spec, selected=selected, lock=threading.Lock())
     token = _invocation.set(frame)
     try:
         from auth.google_auth import build_google_service
@@ -216,7 +369,8 @@ async def _invoke(func, spec, args, kwargs):
                 service = build_google_service(binding.service, binding.version,
                                                RequestCredentials())
                 cleanup.callback(service.close)
-                services[binding.parameter] = service
+                services[binding.parameter] = (
+                    _CreateService(service, frame) if selected is not None else service)
             if admission._current() is not request:
                 raise admission.AdmissionDenied()
             admission._credential_token()
@@ -228,9 +382,12 @@ async def _invoke(func, spec, args, kwargs):
 
 
 def single_service(func, service_type, scopes, version):
-    spec = _InvocationSpec(func.__module__ + "." + func.__name__, (
+    tool_name = func.__module__ + "." + func.__name__
+    write = tool_name == 'gtasks.tasks_tools.manage_task_list'
+    spec = _InvocationSpec(tool_name, (
         _ServiceBinding("service", service_type, version or "v1",
-                        frozenset({"https://www.googleapis.com/auth/tasks.readonly"})),))
+                        frozenset({"https://www.googleapis.com/auth/tasks" if write else
+                                   "https://www.googleapis.com/auth/tasks.readonly"})),))
     public = _public_signature(func, spec)
 
     @wraps(func)
@@ -238,8 +395,21 @@ def single_service(func, service_type, scopes, version):
         approved = validate_policy(_policy.get())
         # Normalization is mechanics, never new public authority.
         if (spec.tool != approved.tool or service_type != approved.service
-                or scopes != "tasks_read" or version not in (None, "v1")):
+                or scopes != ("tasks" if write else "tasks_read")
+                or version not in (None, "v1")):
             raise admission.AdmissionDenied()
+        if write:
+            if type(approved) is not TasksCreatePolicy:
+                raise admission.AdmissionDenied()
+            arguments = dict(public.bind(*args, **kwargs).arguments)
+            if arguments.get('action') != 'create':
+                raise admission.AdmissionDenied()
+            from .policy_tasks_calendar import preflight
+            selected = _checked(preflight, spec.tool, arguments)
+            if not selected.scopes_satisfied(admission._current().admission.granted_scopes,
+                                             approved.scopes):
+                raise admission.AdmissionDenied()
+            return await _invoke(func, spec, args, kwargs, selected=selected)
         return await _invoke(func, spec, args, kwargs)
 
     invoke.__signature__ = public

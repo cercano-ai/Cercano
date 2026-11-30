@@ -1,0 +1,51 @@
+# Bounded offline Tasks create adapter
+
+2026-11-29. This checkpoint adds a separate explicit `TasksCreatePolicy` for the
+`manage_task_list(action="create", title=...)` branch. It does not register a new
+MCP tool or activate a runtime. The original read-only sample remains supported.
+
+The maintained guarded tests execute the pinned upstream function, service
+builder and Google discovery request construction. Only network behavior is
+synthetic. The observed request is POST
+`https://tasks.googleapis.com/tasks/v1/users/@me/lists?alt=json` with a JSON title.
+The adapter requires actual Tasks grants and trusted policy before service
+construction, hides identity/service arguments, validates the modeled operation
+and outgoing request, and consumes one-shot operation/transport/wire budgets.
+Write transport bypasses httplib2's automatic connection retry loop; auth refresh
+retry and redirects remain disabled. Ambiguous writes are never replayed.
+
+## Review and verification
+
+Initial independent review reproduced dispatch after expiry/invalidation during
+connection setup, and acceptance of duplicate JSON keys or UTF-16 bodies. Added
+regressions failed before correction. The write path now rechecks bound request
+and credential liveness after connect, immediately before dispatch, and requires
+bounded duplicate-free UTF-8 JSON without BOMs. This does not claim atomic expiry
+checking throughout a network send.
+
+Final independent sequential rereview reported:
+
+- `sh source/server/integrations/google_workspace/upstream_run_offline.sh`:
+  115 prepared tests passed; preparation guards 5 normal and 5 optimized passed;
+  zero offline-audit blocked events.
+- Inert policy/admission unittest suite: 45 passed.
+- Both reproduced findings closed without weakening grants or adding retries.
+
+These are direct upstream-tool/discovery tests, not an MCP create flow, real
+Google writes, broad seven-app support, native storage or packaged acceptance.
+The audit guard is not an operating-system sandbox.
+
+## Trust and maintenance limits
+
+Trusted in-process Python, the builder and pinned dependency integrity remain
+assumptions. Decorator module/name checks do not authenticate callable provenance,
+and arbitrary monkeypatching of raw requests or HTTP objects is not prevented.
+The normal pinned implementation does not expose these capabilities to tool
+arguments. The write transport depends on pinned httplib2 internals and needs
+reverification on upgrades. The factory still registers only `list_task_lists`;
+passing a create policy does not by itself yield a usable create catalog.
+
+Detailed evidence: `scratch/google-tasks-create-integration.md` (initial 96-test
+result), `scratch/google-tasks-create-review.md`,
+`scratch/google-tasks-create-fixes.md`, and
+`scratch/google-tasks-create-rereview.md` (superseding 115-test result).
