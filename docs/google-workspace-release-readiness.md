@@ -1,5 +1,114 @@
 # Google Workspace release readiness — PROVISIONAL
 
+## Reconciled evidence ceiling (2026-11-29)
+
+**15-tool HOST baseline: `d19011d92c40`; subsequent reviewed SOURCE-runtime
+snapshot: Docs16 at `5b50eaccb8c2`.** These are distinct evidence boundaries,
+not broad read/write support or 16-tool host/package acceptance. The
+[strict support table](../docs/google-workspace-strict-support.md) and
+[support ledger](../verification/google-workspace-policy/support-ledger.json)
+at `a0a6aff3c999` describe the earlier 15-tuple source snapshot: runtime checkpoint
+`ae015c141977` added ten selected tuples to the five historical Tasks/Calendar
+tuples. At that snapshot, 15 of 84 target-app IDs had constrained implementation
+and 69 were deferred; 33 wider-service IDs were deferred and one auth ID excluded.
+Those counts are not the subsequent Docs16 source inventory. An implemented ID
+does not imply all branches. Drive writes and Sheets values (`read_sheet_values`,
+including response-dependent error enrichment) remain outside these snapshots.
+
+The [reviewed host checkpoint](../scratch/google-seven-app-host-review.md)
+`d19011d92c40` covers all 15 tuples through real client/Lifecycle/private transport
+with synthetic issuer/browser/credentials and final HTTPS: denial causes no
+resource action, approved dispatch journals one action, ambiguous failures do not
+replay, and disconnect drains/fences retained handles. Thus older statements that
+five-tool host composition is untested are **historical**, superseded by this named 15-tool
+host baseline. This is not production catalog, OS-keychain, package or live acceptance.
+Expanded reconnect/new-generation and wider lifecycle cases remain missing.
+MIME enforcement exists, but the host fixture reuses the production MIME validator;
+it is not an independent oracle for every MIME/header constraint.
+
+**Historical pre-timezone-fix failure:** [runtime completion](../scratch/google-seven-app-runtime-completion.md)
+recorded 403 runtime passes under a scratch timezone-contained launcher. The
+[preparation correction](../scratch/google-seven-app-preparation-fix.md)
+recorded 63 unit passes but the then-maintained launcher exited **97** despite
+403 runtime passes, with six blocked timezone-file accesses. This failed run is
+retained as historical evidence, not the maintained launcher's later result.
+The [timezone launcher fix](../scratch/google-timezone-launcher-fix.md)
+subsequently records actual maintained-shell 403-pass/0-guard runs, including
+clean and poisoned inherited timezone regression cases.
+
+**Subsequent SOURCE-runtime review — Docs16 at `5b50eaccb8c2`:** the
+[Docs replacement review](../scratch/google-docs-replace-review.md)
+found no blocking defect in the bounded offline callable/discovery transport slice.
+It records actual maintained-shell **455 runtime passes / 0 guard events**,
+**5 normal + 5 optimized preparation regressions**, **63 stdlib passes**, and
+**38 additional review probes / 0 guard events**. Guard totals apply to the
+guarded runtime/probe runners, not a universal stdlib audit. The sixteenth tuple
+is constrained Docs EDIT replacement through one `replaceAllText` action, not
+arbitrary batch updates. This source review does not establish new-tuple Go-host
+composition or 16-tool package acceptance. These are attributed named-snapshot
+reports, not reruns for this documentation pass.
+
+**Package evidence stays five-tool, not 15-source-tuple acceptance.** The
+[real-bundle review](../scratch/google-package-real-bundle-review.md) records
+`PASS_DISCOVERY_ONLY` for the pinned `fdc908353394` five-tool snapshot on Darwin
+arm64 / CPython 3.13.9. This supersedes older absolute claims of no strict source
+export/assembly/discovery evidence, but not full installed/application acceptance.
+The [final builder review](../scratch/google-packaged-runtime-final-review.md)
+records **PASS for static builder verification** at `368cf2da9e04`: the actual
+retained **8,258-member assembly plus manifest** passes the unchanged production
+builder in fresh canonical fixtures. This supersedes the
+[builder rereview](../scratch/google-packaged-runtime-builder-rereview.md)
+distribution-metadata admission blocker, not its retained historical failure.
+Static admission is not production wiring, startup, provenance authentication or
+lifetime/atomic launch protection.
+
+The [corrected host review](../scratch/google-package-private-host-corrected-review.md)
+records **PASS for bounded trusted-fixture acceptance** using the corrected
+scratch host and **8,259 regular bundle files**, not the maintained harness or
+production integration. Shell mode covers relocated launch, READY, initialization,
+five-tool catalog and disconnect/cleanup; direct mode additionally exercises the
+synthetic resource sequence through real `Http.request` and dispatch, substituting
+the final HTTPS connection class. No real DNS/TCP/TLS is tested. Trusted-parent
+capability selection and the pre-target descriptor gate are not inherited-capability
+revocation or hostile-parent isolation; original inherited-listener failures remain
+valid for their original predicate. The wrong-listener control proves missing-path
+fail-closed rejection, not substitution between two valid listeners. Close/cleanup
+does not prove graceful-EOF-only shutdown; kill/reap can also satisfy the result.
+
+**Maintained-harness promotion review remains pending.** The
+[packaged composition review](../scratch/google-packaged-composition-review.md)
+records a production registry-ownership defect under repair; focused test passes
+do not discharge that finding. Composition repair acceptance remains pending at
+this evidence cut. New-tuple Go-host review and full **16-tool package acceptance
+remain pending**; the reviewed host baseline is 15, while reviewed SOURCE-runtime
+is Docs16. The corrected five-tool scratch-host PASS and static builder PASS do
+not establish maintained promotion, full Phase 9 completion, product/default
+activation or release approval.
+
+All selections require explicit policy and exact literal grants against actual
+and host-approved scopes; full grants do not substitute for readonly spellings.
+Gmail fresh send requires both `gmail.readonly` and `gmail.send` under
+`https://www.googleapis.com/auth/`. No automatic refresh/redirect/retry/replay is
+authorized; tested one-send failures do not prove cross-invocation deduplication,
+atomic expiry/send or resolution of ambiguous remote outcomes. Trusted application
+code/current UID/root remain authority boundaries: point-in-time path/ACL checks
+are not atomic launch binding, lifetime protection or a hostile-code sandbox.
+
+Project **2.7.1 / editable lock 2.4.2** remains unresolved, not a frozen root install.
+`fastmcp-slim` and `py-key-value-aio` lack embedded license files; metadata fallback
+is a license gap, not redistribution approval. Native/platform, genuine registration,
+upfront human scope approval, Google assessment, live acceptance and release gates
+remain open; default live activation stays disabled. Other-platform compile/source
+checks are not native execution. No runtime/test execution, installs, live access,
+plan/spec edits or commit were performed for this reconciliation.
+
+[Exact Phase 6–9 status recommendations](../scratch/google-plan-status-reconciliation.md)
+are advisory only. **The older checkpoints below retain their historical evidence
+and limits; where they say fixes are underway, five is the current source ceiling,
+or no strict assembly/host evidence exists, read them as dated historical claims,
+not a contradiction of the bounded updates above.** No broad phase completion follows.
+
+
 2026-11-29 · Docs-only consolidation within the existing approved
 [spec](../efforts/google-workspace-integration/spec.md) and
 [plan](../efforts/google-workspace-integration/plan.md).
@@ -11,7 +120,7 @@ account access, installation or deployment is authorized. Keep default activatio
 off; connecting credentials does not enable tools. Roles below designate work
 responsibility, not named assignees or evidence of approval.
 
-## Current bounded checkpoint (2026-11-29)
+## Historical five-tuple bounded checkpoint (2026-11-29)
 
 The historical one-tool implementation ceiling below is superseded by
 `fdc908353394`: explicit trusted `ToolSetPolicy` selects only five exact

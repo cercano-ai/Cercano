@@ -2,7 +2,15 @@
 
 Implement the approved spec.md without reopening Cercano's exclusive OAuth ownership or upfront supported-feature permission decisions. Continue implementation in `.google-workspace-oauth` on `feat/google-workspace-oauth-foundation`; preserve unrelated work. Do not push or land. Offline completion and live/release acceptance are distinct milestones. Do not fabricate Google registration metadata, access accounts, or install system-wide dependencies. Stop for consequential unresolved design choices rather than weaken the approved boundary.
 
-## Current execution boundary (2026-11-28)
+## Approved broad-product execution boundary (2026-11-29)
+
+The revised spec is approved. Broad end-user read/write direction is settled; do not ask the user to select that direction again. Phases 1–5 below retain historical bounded sample milestones, not completion of the broad product. The older Phase 3 blocked upstream item is superseded for implementation sequencing by Phases 6–9: extend the reviewed strict resource-only adaptation, not unchanged upstream external-token startup. Live scope approval does not block mock-backed implementation. The representative inventory must become a complete disposition map; new tools remain unsupported until their strict paths and tests pass.
+
+Execute Phases 6–9 autonomously in the existing feature worktree, checkpointing reviewed slices. Do not enable real account access, invent registration, install system-wide dependencies, push, land, or release. Stop for a consequential new design choice or required external permission. Reverify affected tests rather than recycling historical results. Shared prepared Python runtime operations must remain sequential. The unchanged upstream wheel has bounded packaging evidence; strict-adapter packaging is still pending.
+
+## Historical bounded execution boundary (2026-11-28)
+
+The narrative below is retained historical evidence. Its statements requiring a fresh human choice of broad features, calling the inventory complete, or describing all packaging as absent are superseded by the approved scope and new phases. References to Phase 6 live gates below refer to what is now Phase 10.
 
 The bounded strict resource-only `workspace_app` factory and Go Lifecycle-owned
 private runtime/catalog now exist. Actual opted-in factory/owned-host and
@@ -192,7 +200,56 @@ Objective: demonstrate the integrated lifecycle with controlled services and doc
 - [x] Update every limitation with evidence, owner, workaround costs, disposition, and verification status.
 - [x] Checkpoint solved units using explicit paths and report branch/full SHA, worktree state, commands/results, offline acceptance status, and remaining gates. Retain the feature worktree because landing is not authorized.
 
-## Phase 6 — Authorized live acceptance and release gates
+## Phase 6 — Complete broad read/write coverage map
+
+Objective: turn the representative inventory into an executable implementation specification for Gmail, Calendar, Drive, Docs, Sheets, Tasks, and Slides, with explicit dispositions for the wider upstream suite. Files: docs/google-workspace-scope-inventory.md, pinned upstream inspection records, strict policy and test inventory under source/server/integrations/google_workspace. Tests: static inventory/decorator/schema consistency and missing/unknown-policy rejection. This is engineering work, not live consent approval.
+
+- [x] Read repository instructions and delegate feature-worktree Git inspection; record full SHA, branch, and unrelated changes before execution.
+- [x] Enumerate pinned upstream tools and record implemented, candidate, deferred, or unsupported disposition; separate end-user operations from excluded administration/impersonation.
+- [~] Map exact scopes, dynamic scope requirements, cross-service dependencies, methods, destinations, upload/download behavior, and send/share/delete/overwrite semantics for the seven target apps.
+- [x] Verify scope classifications from primary sources where available; leave unknown classifications explicit and draft the concrete upfront consent union without enabling it.
+- [~] Define per-service acceptance cases and a complete explicit policy ceiling; reject absent metadata rather than inherit upstream permissive defaults.
+- [ ] Independently review mapping and drift checks; checkpoint the mapping and implementation checklist without claiming new runtime support.
+
+## Phase 7 — Expand strict resource-only tool support
+
+Objective: implement broad read/write functionality through actual pinned upstream tools while preserving the existing trust model. Files: strict adapter, workspace_app.py, upstream patches/preparation, policy definitions, resource fixtures and strict tests. Tests: per-tool schema/policy/grant checks and representative actual upstream reads/writes for each service. Delegate bounded per-service changes with disjoint ownership; serialize shared runtime preparation and acceptance.
+
+- [x] Reverify the existing strict sample baseline and preparation checks before extending it.
+- [~] Extend reusable request-bound service construction, explicit policy and tool registration without admitting login, refresh, storage, default-auth, impersonation, or global upstream startup.
+- [~] Implement and test Tasks and Calendar end-user reads and writes.
+- [~] Implement and test Drive, Docs, Sheets, and Slides reads and writes, including cross-service and media/export dependencies where supported; document unsupported operations precisely.
+- [~] Implement and test Gmail reads, drafts, send, and message-management actions with fake resources only.
+- [ ] Validate destination/method boundaries, schema injection rejection, missing grants, identity mismatch, expiry, 401/403, cancellation, redaction, and alternate-auth/store exclusion for each supported service.
+- [ ] Test side-effecting failures and ambiguous completion without refresh-triggered or transport-triggered automatic replay; preserve ordinary MCP permission prompts and allowlists.
+- [ ] Resolve any newly discovered architectural fork with human approval rather than relaxing endpoint or credential restrictions.
+- [ ] Independently review and checkpoint each service slice; update support evidence only after its tests pass.
+
+## Phase 8 — Broad offline application acceptance
+
+Objective: join the expanded tools to real client, lifecycle, registry and agent permission boundaries. Files: source/server/internal/server/google_acceptance_test.go, googleworkspace integration tests, MCP catalog tests, verification/google-workspace-private fixtures, and CLI state tests when affected. Tests: controlled issuer/resources, representative reads and writes per service, lifecycle and negative cases.
+
+- [~] Extend actual strict-factory integration to representative supported reads and writes across all seven target apps, without replacing the upstream tool implementation.
+- [x] Demonstrate permission denial produces no resource action and approval permits the intended single action; test sends/shares/deletes/overwrites only against synthetic resources.
+- [ ] Exercise grant insufficiency, refresh/revision changes, reconnect/disconnect, child exit, startup cancellation and stale handles across the expanded catalog with no mutation replay.
+- [ ] Recheck secret redaction, truthful account/tool readiness, subprocess MCP compatibility, and interface compatibility at affected boundaries.
+- [ ] Run maintained strict/preparation/cold tests and opted-in integration sequentially, plus affected Go normal/race suites and vet; record exact commands and skips.
+- [ ] Independently review security and correctness, reproduce defects before fixes, and checkpoint regressions.
+- [ ] Reconcile evidence and residual scheduling/platform limitations without presenting bounded tests as universal persistence or race proofs.
+
+## Phase 9 — Package and verify the strict runtime
+
+Objective: deliver an isolated installable strict runtime and trusted startup path rather than relying on scratch source trees. Files: integration packaging/build scripts, release runtime manifest/bootstrap, preparation/provenance checks, and packaging verification docs/tests. Tests: clean isolated install, installed entry point/resources, explicit policy, private descriptors, startup/shutdown, and representative actual strict tool dispatch with fake resources. Reuse repository packaging conventions; escalate new trust/distribution architecture choices before implementation.
+
+- [x] Inspect existing release/runtime packaging conventions and identify the bounded strict-adapter artifact layout and dependency provenance requirements.
+- [~] Build and validate a pinned strict runtime artifact containing reviewed patches, adapter, policy resources, and entry point; keep unchanged-upstream wheel evidence separate.
+- [ ] Install into an isolated environment and verify startup and resource loading without source-checkout or scratch-path dependence.
+- [~] Wire trusted packaged runtime resolution and explicit supported policy into application composition while preserving setup-required/default-disabled live behavior.
+- [~] Exercise installed private-host startup, discovery, representative reads/writes, cancellation, owner exit, and cleanup with synthetic credentials/resources only.
+- [ ] Review artifact provenance, dependency/license/maintenance records, and platform behavior; report unavailable native/runtime checks as gaps, not cross-compile successes.
+- [ ] Update setup, support inventory, limitations and release-readiness records; checkpoint reviewed offline deliverables and report remaining Phase 10 gates.
+
+## Phase 10 — Authorized live acceptance and release gates
 
 Objective: identify and, only with separate authorization and prerequisites, verify real Google behavior. Files: approved configuration inputs, supported-feature/scope documentation, acceptance records, and limitations ledger. Tests: designated Google test account, real keychain/browser acceptance on supported platforms, and representative Workspace calls. These tasks are not permission to access accounts or release.
 
