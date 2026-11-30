@@ -39,15 +39,16 @@ static class ObservationChecks
             Require(expected.ToByteArray().SequenceEqual(wire), v.Name + ": canonical encoding");
         }
         var service = DevelopmentObservationService.Descriptor;
-        Require(service.FullName == "cercano.computeruse.development.DevelopmentObservationService" && service.Methods.Count == 5, "service descriptor");
-        string[] names = ["Observe", "GetStatus", "Fetch", "Acknowledge", "Cancel"];
-        string[] inputs = ["ObserveRequest", "OperationRequest", "OperationRequest", "OperationRequest", "OperationRequest"];
-        string[] outputs = ["OperationStatus", "OperationStatus", "ObservationPayload", "OperationReceipt", "OperationReceipt"];
+        Require(service.FullName == "cercano.computeruse.development.DevelopmentObservationService" && service.Methods.Count == 6, "service descriptor");
+        string[] names = ["Observe", "GetStatus", "Fetch", "Acknowledge", "Cancel", "GetReadiness"];
+        string[] inputs = ["ObserveRequest", "OperationRequest", "OperationRequest", "OperationRequest", "OperationRequest", "ReadinessRequest"];
+        string[] outputs = ["OperationStatus", "OperationStatus", "ObservationPayload", "OperationReceipt", "OperationReceipt", "ObservationReadiness"];
         for (int i = 0; i < names.Length; i++)
         {
             var m = service.Methods[i];
             Require(m.Name == names[i] && m.InputType.Name == inputs[i] && m.OutputType.Name == outputs[i] && !m.IsClientStreaming && !m.IsServerStreaming, "method descriptor " + names[i]);
         }
+        ReadinessChecks.Run(data);
         Console.WriteLine(".NET observation vectors/semantics/descriptors PASS (no network)");
     }
     sealed record Vector(string Name, string Message, string SerializedHex, bool Valid,

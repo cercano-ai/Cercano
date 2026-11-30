@@ -41,7 +41,25 @@ message OperationStatus { ObservationStatus status = 1; }
 // All sensitive result metadata stays inside this opaque envelope for now.
 message ObservationPayload { bytes envelope = 1; }
 message OperationReceipt {}
-// Protocol only: no listener, handler, or authentication implementation.
+// Observation-only adapter exists; listener and authentication are supplied by
+// trusted composition. Readiness is never permission, a lease, or a reservation.
+enum ObservationSupport {
+  OBSERVATION_SUPPORT_UNSPECIFIED = 0;
+  OBSERVATION_SUPPORT_SUPPORTED = 1;
+  OBSERVATION_SUPPORT_UNSUPPORTED = 2;
+}
+enum ObservationAvailability {
+  OBSERVATION_AVAILABILITY_UNSPECIFIED = 0;
+  OBSERVATION_AVAILABILITY_AVAILABLE = 1;
+  OBSERVATION_AVAILABILITY_UNAVAILABLE = 2;
+}
+message ReadinessRequest {}
+// Only exact SUPPORTED + AVAILABLE is affirmative readiness, not authority.
+// Unknown/default enums and UNSUPPORTED + AVAILABLE are nonaffirmative.
+message ObservationReadiness {
+  ObservationSupport support = 1;
+  ObservationAvailability availability = 2;
+}
 service DevelopmentObservationService {
   // A duplicate ID in the same scope never reexecutes, even with another target.
   rpc Observe(ObserveRequest) returns (OperationStatus);
@@ -52,4 +70,5 @@ service DevelopmentObservationService {
   rpc Acknowledge(OperationRequest) returns (OperationReceipt);
   // Advisory cancellation only.
   rpc Cancel(OperationRequest) returns (OperationReceipt);
+  rpc GetReadiness(ReadinessRequest) returns (ObservationReadiness);
 }

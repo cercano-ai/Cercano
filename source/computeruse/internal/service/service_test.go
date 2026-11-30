@@ -53,12 +53,16 @@ func resolve(c context.Context) (*broker.Attachment, error) {
 func id(n byte) []byte { b := make([]byte, 32); b[0] = n; return b }
 func setup(t *testing.T, f backendFunc, capacity int, ttl time.Duration) (pb.DevelopmentObservationServiceServer, *broker.Core, *broker.Attachment) {
 	t.Helper()
+	return setupReadiness(t, f, capacity, ttl, nil)
+}
+func setupReadiness(t *testing.T, f backendFunc, capacity int, ttl time.Duration, source broker.ReadinessSource) (pb.DevelopmentObservationServiceServer, *broker.Core, *broker.Attachment) {
+	t.Helper()
 	store, e := payloads.New(payloads.Limits{MaxPayloadBytes: 1024, MaxClientBytes: 2048, MaxTotalBytes: 4096, MaxClientEntries: 10, MaxTotalEntries: 20}, ttl, nil)
 	if e != nil {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	c, e := broker.New(broker.Limits{Attachments: 8, Operations: capacity, OperationsPerAttachment: capacity, DetailRetention: time.Minute}, f, store)
+	c, e := broker.NewWithReadiness(broker.Limits{Attachments: 8, Operations: capacity, OperationsPerAttachment: capacity, DetailRetention: time.Minute}, f, store, nil, source)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -79,7 +83,7 @@ func check(t *testing.T, e error, want codes.Code) {
 		t.Fatalf("code %v, want %v: %v", status.Code(e), want, e)
 	}
 }
-func calls(s pb.DevelopmentObservationServiceServer, c context.Context, b []byte) []error {
+func operationCalls(s pb.DevelopmentObservationServiceServer, c context.Context, b []byte) []error {
 	_, a := s.Observe(c, &pb.ObserveRequest{OperationId: b})
 	_, d := s.GetStatus(c, &pb.OperationRequest{OperationId: b})
 	_, e := s.Fetch(c, &pb.OperationRequest{OperationId: b})
@@ -87,6 +91,12 @@ func calls(s pb.DevelopmentObservationServiceServer, c context.Context, b []byte
 	_, g := s.Cancel(c, &pb.OperationRequest{OperationId: b})
 	return []error{a, d, e, f, g}
 }
+func calls(s pb.DevelopmentObservationServiceServer, c context.Context, b []byte) []error {
+	errs := operationCalls(s, c, b)
+	_, err := s.GetReadiness(c, nil)
+	return append(errs, err)
+}
+
 func TestBoundary(t *testing.T) {
 	var count atomic.Int32
 	s, c, a := setup(t, func(context.Context, broker.Request) ([]byte, error) { count.Add(1); return []byte("payload"), nil }, 20, time.Minute)
@@ -94,7 +104,7 @@ func TestBoundary(t *testing.T) {
 		check(t, e, codes.Unauthenticated)
 	}
 	for _, b := range [][]byte{nil, {}, make([]byte, 31), make([]byte, 33), make([]byte, 32)} {
-		for _, e := range calls(s, ctx(a), b) {
+		for _, e := range operationCalls(s, ctx(a), b) {
 			check(t, e, codes.InvalidArgument)
 		}
 	}
@@ -272,12 +282,12 @@ func TestDeniedAndRedacted(t *testing.T) {
 	for _, tc := range []struct {
 		err  error
 		code codes.Code
-	}{{ErrUnauthenticated, codes.Unauthenticated}, {ErrDenied, codes.PermissionDenied}, {errors.New("RESOLVER SECRET"), codes.Internal}, {status.Error(codes.InvalidArgument, "RESOLVER SECRET"), codes.Internal}} {
+	}{{ErrUnauthenticated, codes.Unauthenticated}, {ErrDenied, codes.PermissionDenied}, {broker.ErrDenied, codes.PermissionDenied}, {broker.ErrIncompatible, codes.FailedPrecondition}, {errors.New("RESOLVER SECRET"), codes.Internal}, {status.Error(codes.InvalidArgument, "RESOLVER SECRET"), codes.Internal}} {
 		srv, e := New(c, func(context.Context) (*broker.Attachment, error) { return a, tc.err }, Config{16})
 		if e != nil {
 			t.Fatal(e)
 		}
-		for _, e := range calls(srv, ctx(a), id(2)) {
+		for _, e := range calls(srv, ctx(a), nil) {
 			check(t, e, tc.code)
 			if strings.Contains(e.Error(), "SECRET") {
 				t.Fatal("leaked error")

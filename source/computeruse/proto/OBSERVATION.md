@@ -3,7 +3,7 @@
 This is a changeable, unstable development slice, not a stable compatibility
 contract. Rebuild consumers together. The single import-free
 `cercano/computeruse/development/broker.proto` retains the identity service and
-adds unary Observe, GetStatus, Fetch, Acknowledge, and Cancel methods. Generated
+adds unary Observe, GetStatus, Fetch, Acknowledge, Cancel, and GetReadiness methods. Generated
 Go and C# bindings and local selfchecks define the shared wire surface.
 `internal/service` now implements the Go handler adapter with direct-invocation
 fake-backend tests. There is no listener, authentication implementation, native
@@ -69,3 +69,50 @@ Generation also refreshes `testdata/identity.json` from the source fingerprint;
 do not hand-edit its digest or wire bytes. Verification checks generated drift,
 Go tests/race/vet and the executable selfcheck, and the offline .NET consumer.
 No compatibility machinery or additional approval gate is introduced.
+
+## Informational readiness
+
+`GetReadiness(ReadinessRequest)` appends an authenticated unary query with an
+empty request and separate support/availability enums. Only exact `SUPPORTED`
+plus `AVAILABLE` is affirmative readiness. It is **never** permission, operation
+approval, a lease, a reservation, or a promise that a later Observe will succeed.
+No target, client, session, operation, authorization assertion, or diagnostic is
+accepted or returned. There are no attachment/create/grant wire semantics.
+
+The handler resolves trusted identity first (the same error precedence as every
+other RPC). Core checks exact active attachment membership and reads the optional
+injected source under its mutex. Missing sources and source errors yield both
+fields UNSPECIFIED; errors are discarded. Out-of-range enums and the contradictory
+UNSUPPORTED+AVAILABLE pair normalize to both UNSPECIFIED. Partial/default values
+remain nonaffirmative. Consumers must compare both exact affirmative values,
+never infer readiness from nonzero or unknown future enum values.
+
+`broker.NewWithReadiness` is trusted composition only. Its source must be bounded,
+nonblocking, memory-only, and nonreentrant. It does not probe the OS or helper,
+call Authority.Snapshot with a fabricated target, approve operations, dispatch,
+consume operation capacity, or mutate payload/lifecycle state. All source changes
+that affect authority must use existing ChangeBatch fencing for **all** affected
+attachments (Change only for one). Readiness recovery never revives old tickets,
+authority generations, or payloads: enforcing that rule remains a composition
+obligation, not a guarantee supplied by this informational query or ChangeBatch
+alone. Real readiness producers/platform probing
+remain out of scope; the default source is absent/unknown.
+
+Independent `readiness-vectors.json` canonical and semantic cases are checked by
+both Go and C# consumers; the 22 observation vectors remain unchanged. The offline
+Go/.NET Unix fixture also calls GetReadiness with fake trusted state; this is not
+native readiness or desktop acceptance.
+
+## Stable release gate
+
+The development source fingerprint detects stale source definitions; it does not
+establish semantic compatibility, authentication, authority, or generated-code
+freshness (the generation check is separate). Rebuild broker and consumers
+together during this unstable phase. Package versions are independent of the
+protocol and must not be treated as a negotiated compatibility range.
+
+Before independently released client versions coexist, establish a stable
+protocol version 1, explicit supported compatibility ranges, and negotiation
+and refusal tests. A matching fingerprint is not a substitute for that gate.
+An incompatible client must not kill, replace or reset another client's broker.
+This document defines the gate; stable version 1 has not been declared.

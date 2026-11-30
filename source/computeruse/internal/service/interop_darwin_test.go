@@ -44,7 +44,7 @@ func TestDotNetObservationUnixInterop(t *testing.T) {
 	})
 	var normal, waiting, failed atomic.Int32
 	late := make(chan struct{})
-	_, core, attachment := setup(t, func(ctx context.Context, r broker.Request) ([]byte, error) {
+	_, core, attachment := setupReadiness(t, func(ctx context.Context, r broker.Request) ([]byte, error) {
 		switch r.Target {
 		case "wait":
 			waiting.Add(1)
@@ -58,7 +58,7 @@ func TestDotNetObservationUnixInterop(t *testing.T) {
 			normal.Add(1)
 			return []byte{0, 1, 2, 127, 128, 255}, nil
 		}
-	}, 32, time.Minute)
+	}, 32, time.Minute, readinessFunc(func() (pb.ObservationSupport, pb.ObservationAvailability, error) { return 1, 1, nil }))
 	paths := []string{}
 	for i, resolver := range []AttachmentResolver{
 		func(context.Context) (*broker.Attachment, error) { return attachment, nil },

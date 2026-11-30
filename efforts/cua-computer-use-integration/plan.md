@@ -34,10 +34,10 @@ Objective: establish a client-neutral broker API and explicit future executor ad
 - [ ] Define the later executor/conversation binding interface without treating caller-provided identity labels as authority
 - [ ] Keep local direct consumers separate from conversation-driven invocation; reject unsupported invocation paths
 - [ ] Separate request acceptance, input delivery, verified effect, refusal and unknown/interrupted outcomes
-- [ ] Generate Go and C# bindings reproducibly and compile both consumers
+- [x] Generate Go and C# bindings reproducibly and compile both consumers
 - [ ] Implement unstable development mode, deterministic contract fingerprint, build identity and capability handshake
 - [~] Reject incompatible attachments without killing or replacing another client's active broker
-- [ ] Document fingerprint limitations and the stable-version-1 gate before independent client releases
+- [x] Document fingerprint limitations and the stable-version-1 gate before independent client releases
 
 ## Phase 3 — Broker lifecycle, local authorization and coordination
 

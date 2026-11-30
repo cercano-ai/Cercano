@@ -3,5 +3,5 @@ package vectors
 
 import "embed"
 
-//go:embed fingerprint-vectors.json identity.json observation-vectors.json
+//go:embed fingerprint-vectors.json identity.json observation-vectors.json readiness-vectors.json
 var Files embed.FS

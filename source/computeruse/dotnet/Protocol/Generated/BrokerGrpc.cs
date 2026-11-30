@@ -154,9 +154,6 @@ namespace Cercano.ComputerUse.Development {
     }
 
   }
-  /// <summary>
-  /// Protocol only: no listener, handler, or authentication implementation.
-  /// </summary>
   public static partial class DevelopmentObservationService
   {
     static readonly string __ServiceName = "cercano.computeruse.development.DevelopmentObservationService";
@@ -204,6 +201,10 @@ namespace Cercano.ComputerUse.Development {
     static readonly grpc::Marshaller<global::Cercano.ComputerUse.Development.ObservationPayload> __Marshaller_cercano_computeruse_development_ObservationPayload = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Cercano.ComputerUse.Development.ObservationPayload.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Cercano.ComputerUse.Development.OperationReceipt> __Marshaller_cercano_computeruse_development_OperationReceipt = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Cercano.ComputerUse.Development.OperationReceipt.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Cercano.ComputerUse.Development.ReadinessRequest> __Marshaller_cercano_computeruse_development_ReadinessRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Cercano.ComputerUse.Development.ReadinessRequest.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Cercano.ComputerUse.Development.ObservationReadiness> __Marshaller_cercano_computeruse_development_ObservationReadiness = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Cercano.ComputerUse.Development.ObservationReadiness.Parser));
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Method<global::Cercano.ComputerUse.Development.ObserveRequest, global::Cercano.ComputerUse.Development.OperationStatus> __Method_Observe = new grpc::Method<global::Cercano.ComputerUse.Development.ObserveRequest, global::Cercano.ComputerUse.Development.OperationStatus>(
@@ -244,6 +245,14 @@ namespace Cercano.ComputerUse.Development {
         "Cancel",
         __Marshaller_cercano_computeruse_development_OperationRequest,
         __Marshaller_cercano_computeruse_development_OperationReceipt);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Method<global::Cercano.ComputerUse.Development.ReadinessRequest, global::Cercano.ComputerUse.Development.ObservationReadiness> __Method_GetReadiness = new grpc::Method<global::Cercano.ComputerUse.Development.ReadinessRequest, global::Cercano.ComputerUse.Development.ObservationReadiness>(
+        grpc::MethodType.Unary,
+        __ServiceName,
+        "GetReadiness",
+        __Marshaller_cercano_computeruse_development_ReadinessRequest,
+        __Marshaller_cercano_computeruse_development_ObservationReadiness);
 
     /// <summary>Service descriptor</summary>
     public static global::Google.Protobuf.Reflection.ServiceDescriptor Descriptor
@@ -300,6 +309,12 @@ namespace Cercano.ComputerUse.Development {
       /// <returns>The response to send back to the client (wrapped by a task).</returns>
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::System.Threading.Tasks.Task<global::Cercano.ComputerUse.Development.OperationReceipt> Cancel(global::Cercano.ComputerUse.Development.OperationRequest request, grpc::ServerCallContext context)
+      {
+        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
+      }
+
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::System.Threading.Tasks.Task<global::Cercano.ComputerUse.Development.ObservationReadiness> GetReadiness(global::Cercano.ComputerUse.Development.ReadinessRequest request, grpc::ServerCallContext context)
       {
         throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
       }
@@ -521,6 +536,26 @@ namespace Cercano.ComputerUse.Development {
       {
         return CallInvoker.AsyncUnaryCall(__Method_Cancel, null, options, request);
       }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Cercano.ComputerUse.Development.ObservationReadiness GetReadiness(global::Cercano.ComputerUse.Development.ReadinessRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return GetReadiness(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Cercano.ComputerUse.Development.ObservationReadiness GetReadiness(global::Cercano.ComputerUse.Development.ReadinessRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.BlockingUnaryCall(__Method_GetReadiness, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Cercano.ComputerUse.Development.ObservationReadiness> GetReadinessAsync(global::Cercano.ComputerUse.Development.ReadinessRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return GetReadinessAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Cercano.ComputerUse.Development.ObservationReadiness> GetReadinessAsync(global::Cercano.ComputerUse.Development.ReadinessRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.AsyncUnaryCall(__Method_GetReadiness, null, options, request);
+      }
       /// <summary>Creates a new instance of client from given <c>ClientBaseConfiguration</c>.</summary>
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       protected override DevelopmentObservationServiceClient NewInstance(ClientBaseConfiguration configuration)
@@ -539,7 +574,8 @@ namespace Cercano.ComputerUse.Development {
           .AddMethod(__Method_GetStatus, serviceImpl.GetStatus)
           .AddMethod(__Method_Fetch, serviceImpl.Fetch)
           .AddMethod(__Method_Acknowledge, serviceImpl.Acknowledge)
-          .AddMethod(__Method_Cancel, serviceImpl.Cancel).Build();
+          .AddMethod(__Method_Cancel, serviceImpl.Cancel)
+          .AddMethod(__Method_GetReadiness, serviceImpl.GetReadiness).Build();
     }
 
     /// <summary>Register service method with a service binder with or without implementation. Useful when customizing the service binding logic.
@@ -554,6 +590,7 @@ namespace Cercano.ComputerUse.Development {
       serviceBinder.AddMethod(__Method_Fetch, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.ObservationPayload>(serviceImpl.Fetch));
       serviceBinder.AddMethod(__Method_Acknowledge, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.OperationReceipt>(serviceImpl.Acknowledge));
       serviceBinder.AddMethod(__Method_Cancel, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Cercano.ComputerUse.Development.OperationRequest, global::Cercano.ComputerUse.Development.OperationReceipt>(serviceImpl.Cancel));
+      serviceBinder.AddMethod(__Method_GetReadiness, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Cercano.ComputerUse.Development.ReadinessRequest, global::Cercano.ComputerUse.Development.ObservationReadiness>(serviceImpl.GetReadiness));
     }
 
   }

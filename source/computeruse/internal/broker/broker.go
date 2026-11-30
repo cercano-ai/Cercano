@@ -103,6 +103,7 @@ type state struct {
 	runtime             payloads.Runtime
 	mu                  sync.Mutex
 	limits              Limits
+	readiness           ReadinessSource
 	backend             Backend
 	payloads            *payloads.Store
 	attachments         map[*Attachment]bool
@@ -132,6 +133,11 @@ func (systemRuntime) AfterFunc(d time.Duration, f func()) payloads.Timer { retur
 // NewWithRuntime accepts an optional trusted clock/scheduler with the same contract
 // as payloads.Runtime; its methods must not reenter Core. Nil uses Go time.
 func NewWithRuntime(l Limits, backend Backend, store *payloads.Store, runtime payloads.Runtime) (*Core, error) {
+	return NewWithReadiness(l, backend, store, runtime, nil)
+}
+
+// NewWithReadiness injects an optional trusted, memory-only readiness source.
+func NewWithReadiness(l Limits, backend Backend, store *payloads.Store, runtime payloads.Runtime, source ReadinessSource) (*Core, error) {
 	if l.Attachments <= 0 || l.Operations <= 0 || l.OperationsPerAttachment <= 0 || l.DetailRetention <= 0 || l.DetailRetention > 24*time.Hour || backend == nil || store == nil {
 		return nil, ErrInvalid
 	}
@@ -145,7 +151,7 @@ func NewWithRuntime(l Limits, backend Backend, store *payloads.Store, runtime pa
 	if err != nil {
 		return nil, ErrIncompatible
 	}
-	return &Core{&state{expectedFingerprint: expected.GetSourceBundleSha256(), runtime: runtime, limits: l, backend: backend, payloads: store, attachments: make(map[*Attachment]bool)}}, nil
+	return &Core{&state{expectedFingerprint: expected.GetSourceBundleSha256(), runtime: runtime, readiness: source, limits: l, backend: backend, payloads: store, attachments: make(map[*Attachment]bool)}}, nil
 }
 
 // Attach is a trusted composition API. Client is an opaque quota key, not a
