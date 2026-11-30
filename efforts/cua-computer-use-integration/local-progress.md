@@ -210,12 +210,20 @@ outcome or cancellation cannot reopen the ID. Expiry and authority invalidation
 retire live details without reopening the ID, even on another attachment.
 No caller is wired into observation or action dispatch.
 
-The Observe-only broker lacks trusted click composition: authenticated capture
-publication and a deadline source, current target/actionability validation, and
-full click scope/operation approval (including any foreground decision). No
-rules for these gates were invented. `retention-direction.md` records the
-required future joint admission with lease, operation replay/outcome capacity
-and actual in-flight accounting. No native call or allowlist change was made.
+The private seam caps click eligibility at 20 seconds from the start of the
+fresh screenshot request, sampled by the trusted producer on the broker runtime
+clock. Completion, publication and approval do not reset the age. Zero or future
+starts and publications at or past the effective deadline are rejected. The
+producer's independently established deadline still wins if earlier; admission
+rejects at equality even when cleanup is delayed.
+
+The Observe-only broker still lacks trusted click composition: authenticated
+capture publication with a same-clock request start and independent deadline,
+current target/actionability validation, and full click scope/operation approval
+(including any foreground decision). Neutral observation candidates are not
+registered. `retention-direction.md` records the required future joint admission
+with lease, operation replay/outcome capacity and actual in-flight accounting.
+No native call or allowlist change was made.
 
 Focused race tests and vet passed via `source/computeruse/scripts/common.py` for
 `./internal/broker ./capture ./authorization ./backend/cua`. The synthetic tests

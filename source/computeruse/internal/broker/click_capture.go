@@ -12,6 +12,8 @@ import (
 	"cercano/source/computeruse/payloads"
 )
 
+const maxClickCaptureAge = 20 * time.Second
+
 // clickCapture identifies a screenshot in a trusted publication. Matching it
 // binds an attempt to the same captured session, window and image dimensions;
 // it is not proof that the session or target is current or actionable.
@@ -46,9 +48,11 @@ func (m clickCapture) valid(maxBytes int) bool {
 // registerClickCaptureLocked is only for the trusted producer of a current
 // screenshot, never for click requests or replayed results. The caller must
 // hold mu and serialize publication with authority changes. It supplies the
-// unique ID as originally published (not a caller-selected alias) and an
-// independently established deadline; this seam chooses no capture age.
-func (c *Core) registerClickCaptureLocked(a *Attachment, m clickCapture, deadline time.Time) error {
+// unique ID as originally published (not a caller-selected alias), the start
+// sampled from c.runtime.Now() when the fresh screenshot request began (not at
+// completion, publication or approval), and an independently established
+// deadline. The earlier of that deadline and start + maxClickCaptureAge wins.
+func (c *Core) registerClickCaptureLocked(a *Attachment, m clickCapture, startedAt, deadline time.Time) error {
 	if c.draining {
 		return ErrDraining
 	}
@@ -58,7 +62,14 @@ func (c *Core) registerClickCaptureLocked(a *Attachment, m clickCapture, deadlin
 	if c.limits.ClickCaptures == 0 {
 		return ErrUnavailable
 	}
-	if !m.valid(c.limits.ClickCaptureLabelBytes) || deadline.IsZero() || !c.runtime.Now().Before(deadline) {
+	now := c.runtime.Now()
+	if !m.valid(c.limits.ClickCaptureLabelBytes) || startedAt.IsZero() || startedAt.After(now) || deadline.IsZero() {
+		return ErrInvalid
+	}
+	if ageLimit := startedAt.Add(maxClickCaptureAge); ageLimit.Before(deadline) {
+		deadline = ageLimit
+	}
+	if !now.Before(deadline) {
 		return ErrInvalid
 	}
 	key := sha256.Sum256([]byte(m.id))
