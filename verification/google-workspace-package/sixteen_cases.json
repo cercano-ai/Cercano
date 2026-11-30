@@ -1,0 +1,325 @@
+[
+  {
+    "tool": "gtasks.tasks_tools.list_task_lists",
+    "args": {},
+    "method": "GET",
+    "origin": "https://tasks.googleapis.com",
+    "path": "/tasks/v1/users/@me/lists",
+    "scopes": [
+      "https://www.googleapis.com/auth/tasks.readonly"
+    ],
+    "query": {
+      "maxResults": "1000",
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gtasks.tasks_tools.get_task_list",
+    "args": {
+      "task_list_id": "offline-id"
+    },
+    "method": "GET",
+    "origin": "https://tasks.googleapis.com",
+    "path": "/tasks/v1/users/@me/lists/offline-id",
+    "scopes": [
+      "https://www.googleapis.com/auth/tasks.readonly"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gtasks.tasks_tools.manage_task_list",
+    "args": {
+      "action": "create",
+      "title": "Offline list"
+    },
+    "method": "POST",
+    "origin": "https://tasks.googleapis.com",
+    "path": "/tasks/v1/users/@me/lists",
+    "scopes": [
+      "https://www.googleapis.com/auth/tasks"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": {
+      "title": "Offline list"
+    }
+  },
+  {
+    "tool": "gcalendar.calendar_tools.list_calendars",
+    "args": {},
+    "method": "GET",
+    "origin": "https://www.googleapis.com",
+    "path": "/calendar/v3/users/me/calendarList",
+    "scopes": [
+      "https://www.googleapis.com/auth/calendar.readonly"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gcalendar.calendar_tools.manage_calendar",
+    "args": {
+      "action": "create",
+      "summary": "Offline list"
+    },
+    "method": "POST",
+    "origin": "https://www.googleapis.com",
+    "path": "/calendar/v3/calendars",
+    "scopes": [
+      "https://www.googleapis.com/auth/calendar"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": {
+      "summary": "Offline list"
+    }
+  },
+  {
+    "tool": "gdrive.drive_tools.search_drive_files",
+    "args": {
+      "query": "offline"
+    },
+    "method": "GET",
+    "origin": "https://www.googleapis.com",
+    "path": "/drive/v3/files",
+    "scopes": [
+      "https://www.googleapis.com/auth/drive.readonly"
+    ],
+    "query": {
+      "q": "(fullText contains 'offline') and trashed=false",
+      "pageSize": "10",
+      "fields": "nextPageToken, incompleteSearch, files(id, name, mimeType, webViewLink, iconLink, modifiedTime, createdTime, size, driveId, lastModifyingUser(displayName, emailAddress), permissions(id, type, role))",
+      "supportsAllDrives": "true",
+      "includeItemsFromAllDrives": "true",
+      "corpora": "allDrives",
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gdocs.docs_tools.inspect_doc_structure",
+    "args": {
+      "document_id": "offline-id"
+    },
+    "method": "GET",
+    "origin": "https://docs.googleapis.com",
+    "path": "/v1/documents/offline-id",
+    "scopes": [
+      "https://www.googleapis.com/auth/documents.readonly"
+    ],
+    "query": {
+      "includeTabsContent": "true",
+      "fields": "title,tabs(tabProperties,childTabs,documentTab(documentStyle,namedRanges,headers,footers,body(content(startIndex,endIndex,paragraph(elements(startIndex,endIndex,textRun/content),paragraphStyle,bullet,positionedObjectIds,suggestedPositionedObjectIds),table(tableRows/tableCells(startIndex,endIndex,content),tableStyle),sectionBreak/sectionStyle,tableOfContents))))",
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gdocs.docs_tools.create_doc",
+    "args": {
+      "title": "Offline"
+    },
+    "method": "POST",
+    "origin": "https://docs.googleapis.com",
+    "path": "/v1/documents",
+    "scopes": [
+      "https://www.googleapis.com/auth/documents"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": {
+      "title": "Offline"
+    }
+  },
+  {
+    "tool": "gdocs.docs_tools.find_and_replace_doc",
+    "args": {
+      "document_id": "offline-id",
+      "find_text": "{{OFFLINE}}",
+      "replace_text": "Synthetic replacement",
+      "match_case": true,
+      "write_mode": "EDIT"
+    },
+    "method": "POST",
+    "origin": "https://docs.googleapis.com",
+    "path": "/v1/documents/offline-id:batchUpdate",
+    "scopes": [
+      "https://www.googleapis.com/auth/documents"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": {
+      "requests": [
+        {
+          "replaceAllText": {
+            "containsText": {
+              "text": "{{OFFLINE}}",
+              "matchCase": true
+            },
+            "replaceText": "Synthetic replacement"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "tool": "gsheets.sheets_tools.get_spreadsheet_info",
+    "args": {
+      "spreadsheet_id": "offline-id"
+    },
+    "method": "GET",
+    "origin": "https://sheets.googleapis.com",
+    "path": "/v4/spreadsheets/offline-id",
+    "scopes": [
+      "https://www.googleapis.com/auth/spreadsheets.readonly"
+    ],
+    "query": {
+      "fields": "spreadsheetId,properties(title,locale),sheets(properties(title,sheetId,gridProperties(rowCount,columnCount)),conditionalFormats)",
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gsheets.sheets_tools.create_spreadsheet",
+    "args": {
+      "title": "Offline"
+    },
+    "method": "POST",
+    "origin": "https://sheets.googleapis.com",
+    "path": "/v4/spreadsheets",
+    "scopes": [
+      "https://www.googleapis.com/auth/spreadsheets"
+    ],
+    "query": {
+      "fields": "spreadsheetId,spreadsheetUrl,properties(title,locale)",
+      "alt": "json"
+    },
+    "body": {
+      "properties": {
+        "title": "Offline"
+      }
+    }
+  },
+  {
+    "tool": "gslides.slides_tools.get_presentation",
+    "args": {
+      "presentation_id": "offline-id"
+    },
+    "method": "GET",
+    "origin": "https://slides.googleapis.com",
+    "path": "/v1/presentations/offline-id",
+    "scopes": [
+      "https://www.googleapis.com/auth/presentations.readonly"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gslides.slides_tools.create_presentation",
+    "args": {
+      "title": "Offline"
+    },
+    "method": "POST",
+    "origin": "https://slides.googleapis.com",
+    "path": "/v1/presentations",
+    "scopes": [
+      "https://www.googleapis.com/auth/presentations"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": {
+      "title": "Offline"
+    }
+  },
+  {
+    "tool": "gmail.gmail_tools.search_gmail_messages",
+    "args": {
+      "query": "offline"
+    },
+    "method": "GET",
+    "origin": "https://gmail.googleapis.com",
+    "path": "/gmail/v1/users/me/messages",
+    "scopes": [
+      "https://www.googleapis.com/auth/gmail.readonly"
+    ],
+    "query": {
+      "q": "offline",
+      "maxResults": "10",
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gmail.gmail_tools.manage_gmail_label",
+    "args": {
+      "action": "create",
+      "name": "Offline"
+    },
+    "method": "POST",
+    "origin": "https://gmail.googleapis.com",
+    "path": "/gmail/v1/users/me/labels",
+    "scopes": [
+      "https://www.googleapis.com/auth/gmail.labels"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": {
+      "name": "Offline",
+      "labelListVisibility": "labelShow",
+      "messageListVisibility": "show"
+    }
+  },
+  {
+    "tool": "gmail.gmail_tools.send_gmail_message",
+    "args": {
+      "to": "recipient@example.invalid",
+      "subject": "Offline",
+      "body": "Offline body",
+      "include_signature": false
+    },
+    "method": "POST",
+    "origin": "https://gmail.googleapis.com",
+    "path": "/gmail/v1/users/me/messages/send",
+    "scopes": [
+      "https://www.googleapis.com/auth/gmail.readonly",
+      "https://www.googleapis.com/auth/gmail.send"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "mime_crlf_lines": [
+      "MIME-Version: 1.0",
+      "Subject: Offline",
+      "From: test@example.test",
+      "To: recipient@example.invalid",
+      "Content-Type: multipart/alternative; boundary=\"{boundary}\"",
+      "",
+      "--{boundary}",
+      "Content-Type: text/plain; charset=\"UTF-8\"",
+      "Content-Transfer-Encoding: quoted-printable",
+      "",
+      "Offline body",
+      "--{boundary}",
+      "Content-Type: text/html; charset=\"UTF-8\"",
+      "Content-Transfer-Encoding: quoted-printable",
+      "",
+      "<div dir=3D\"ltr\"><div>Offline body</div></div>",
+      "--{boundary}--",
+      ""
+    ]
+  }
+]
