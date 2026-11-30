@@ -13,11 +13,12 @@ RUNTIME = ROOT / 'scratch/google-upstream-runtime'
 COPY = RUNTIME / 'strict-copy'
 # Explicit test-only append journal; never a credential persistence fallback.
 EVENTS = sys.argv[sys.argv.index('--events') + 1] if '--events' in sys.argv else None
+ATTEMPTS = sys.argv[sys.argv.index('--attempts') + 1] if '--attempts' in sys.argv else None
 # Install before dependency/upstream imports: import-time persistence and real
 # network must fail too. Runtime read restrictions are separate because Python
 # and dependency initialization legitimately read their own installation data.
 def import_sentinel(event, args):
-    if event == 'open' and args[0] == EVENTS and args[2] == (os.O_WRONLY | os.O_APPEND | os.O_CLOEXEC):
+    if event == 'open' and args[0] in (EVENTS, ATTEMPTS) and args[2] == (os.O_WRONLY | os.O_APPEND | os.O_CLOEXEC):
         return
     if event in {'socket.connect', 'socket.connect_ex', 'socket.bind', 'socket.getaddrinfo',
                  'socket.gethostbyname', 'socket.gethostbyaddr', 'socket.sendto',
@@ -418,8 +419,23 @@ CASES = json.loads(r'''
 ]
 ''' )
 
+# Keep the original fifteen tuples exact despite the new runtime capability.
+assert len(CASES) == 15
+assert {c['tool'] for c in CASES} == (set(s._RUNTIME) | set(s._SINGLE)) - {'gdocs.docs_tools.find_and_replace_doc'}
+if '--docs-replace' in sys.argv:
+    CASES = [{
+        'tool': 'gdocs.docs_tools.find_and_replace_doc',
+        'args': {'document_id': 'offline-id', 'find_text': '{{OFFLINE}}',
+                 'replace_text': 'Synthetic replacement', 'match_case': True, 'write_mode': 'EDIT'},
+        'method': 'POST', 'origin': 'https://docs.googleapis.com',
+        'path': '/v1/documents/offline-id:batchUpdate',
+        'scopes': ['https://www.googleapis.com/auth/documents'],
+        'query': {'alt': 'json'},
+        'body': {'requests': [{'replaceAllText': {
+            'containsText': {'text': '{{OFFLINE}}', 'matchCase': True},
+            'replaceText': 'Synthetic replacement'}}]},
+    }]
 TOOLS = tuple(case['tool'] for case in CASES)
-assert len(TOOLS) == 15 and set(TOOLS) == set(s._RUNTIME) | set(s._SINGLE)
 assert 'gsheets.sheets_tools.read_sheet_values' not in TOOLS
 # Fixture-only explicit capability. This is NOT catalog/default approval.
 policy = s.ToolSetPolicy(TOOLS)
@@ -430,6 +446,14 @@ from urllib.parse import parse_qsl
 from email import policy as email_policy
 from email.parser import BytesParser
 import base64
+
+def append_event(path, record):
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CLOEXEC)
+    try:
+        data = (json.dumps(record, sort_keys=True) + '\n').encode()
+        assert os.write(fd, data) == len(data)
+    finally:
+        os.close(fd)
 
 def network(host, method, uri, body, headers):
     current = a.current_admission()
@@ -466,18 +490,16 @@ def network(host, method, uri, body, headers):
     calls.add(case['tool'])
     # No bearer/token/admission fields are ever journaled.
     record = {key:case[key] for key in ('tool','method','origin','path','query','body')}
-    fd = os.open(EVENTS, os.O_WRONLY | os.O_APPEND | os.O_CLOEXEC)
-    try:
-        data = (json.dumps(record, sort_keys=True) + '\n').encode()
-        assert os.write(fd, data) == len(data)
-    finally:
-        os.close(fd)
+    append_event(EVENTS, record)
 
 PAYLOAD = {'id':'offline-id', 'title':'Offline', 'summary':'Offline list',
            'documentId':'offline-id', 'spreadsheetId':'offline-id', 'presentationId':'offline-id',
            'name':'Offline', 'properties':{'title':'Offline'}, 'body':{'content':[]},
            'sheets':[], 'slides':[], 'files':[], 'messages':[], 'items':[],
            'spreadsheetUrl':'https://sheets.google.com/offline-id'}
+if '--docs-replace' in sys.argv:
+    PAYLOAD = {'documentId': 'offline-id', 'replies': [{'replaceAllText': {'occurrencesChanged': 1}}]}
+
 class SyntheticResponse(http.client.HTTPResponse):
     status, reason = 200, 'synthetic'
     def __init__(self):
@@ -492,6 +514,11 @@ class SyntheticConnection:
     def set_debuglevel(self, level): pass
     def connect(self): self.sock = object()
     def request(self, method, uri, body, headers):
+        # Count entry BEFORE validation/replay rejection. Fixed metadata only:
+        # no headers, URI, body, identity, tokens, or exception text. This is an
+        # attempted send, NOT a validated action or a successful response.
+        if ATTEMPTS is not None:
+            append_event(ATTEMPTS, {'event': 'resource_attempt'})
         network(self.host, method, uri, body, headers)
     def getresponse(self):
         if '--ambiguous' in sys.argv:
@@ -503,7 +530,7 @@ class SyntheticConnection:
 httplib2.SCHEME_TO_CONNECTION['https'] = SyntheticConnection
 
 def runtime_reads(event, args):
-    if event == 'open' and args[0] == EVENTS and args[2] == (os.O_WRONLY | os.O_APPEND | os.O_CLOEXEC):
+    if event == 'open' and args[0] in (EVENTS, ATTEMPTS) and args[2] == (os.O_WRONLY | os.O_APPEND | os.O_CLOEXEC):
         return
     if event == 'open' and isinstance(args[0], (str, bytes, os.PathLike)):
         p = Path(os.fsdecode(args[0])).resolve()

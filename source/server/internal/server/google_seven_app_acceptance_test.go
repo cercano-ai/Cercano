@@ -354,6 +354,26 @@ func (p *sevenAppProvider) StreamChat(_ context.Context, req llm.ChatRequest) (l
 // Opt-in only. The parent owns sequential Python runtime scheduling; ordinary
 // Go compilation/testing MUST NOT start the prepared Python runtime.
 func TestGoogleSevenAppHostAcceptance(t *testing.T) {
+	runGoogleSelectedHostAcceptance(t, sevenAppCasesJSON, 15, "")
+}
+
+// Separate capability: never expands the prior fifteen-tool evidence matrix.
+func TestGoogleDocsReplaceHostAcceptance(t *testing.T) {
+	runGoogleSelectedHostAcceptance(t, docsReplaceCaseJSON, 1, "--docs-replace")
+}
+
+const docsReplaceCaseJSON = `[{
+  "tool": "gdocs.docs_tools.find_and_replace_doc",
+  "args": {"document_id":"offline-id", "find_text":"{{OFFLINE}}", "replace_text":"Synthetic replacement", "match_case":true, "write_mode":"EDIT"},
+  "method":"POST", "origin":"https://docs.googleapis.com",
+  "path":"/v1/documents/offline-id:batchUpdate",
+  "scopes":["https://www.googleapis.com/auth/documents"],
+  "query":{"alt":"json"},
+  "body":{"requests":[{"replaceAllText":{"containsText":{"text":"{{OFFLINE}}","matchCase":true},"replaceText":"Synthetic replacement"}}]}
+}]`
+
+func runGoogleSelectedHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtureFlag string) {
+	t.Helper()
 	python := os.Getenv("CERCANO_PRIVATE_UPSTREAM_PYTHON")
 	if python == "" {
 		t.Skip("requires prepared offline venv; runtime scheduling is parent-owned")
@@ -381,10 +401,10 @@ func TestGoogleSevenAppHostAcceptance(t *testing.T) {
 	// The Python pre-import guard additionally compares EVERY manifest tool/helper
 	// byte against the pinned source plus exact patch, without regenerating files.
 	var cases []sevenAppCase
-	if err := json.Unmarshal([]byte(sevenAppCasesJSON), &cases); err != nil {
+	if err := json.Unmarshal([]byte(casesJSON), &cases); err != nil {
 		t.Fatal(err)
 	}
-	if len(cases) != 15 {
+	if len(cases) != ceiling {
 		t.Fatal("fixture tuple ceiling changed")
 	}
 	t.Log("Drive coverage is read-only; no Drive write is admitted or tested. Sheets values are excluded. Fixture ToolSetPolicy is not catalog approval.")
@@ -444,8 +464,15 @@ func TestGoogleSevenAppHostAcceptance(t *testing.T) {
 			if err := os.WriteFile(evidence, nil, 0600); err != nil {
 				t.Fatal(err)
 			}
+			attempts := filepath.Join(t.TempDir(), "resource-attempts")
+			if err := os.WriteFile(attempts, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
 			reg := agenttools.NewRegistry()
-			args := []string{"-I", "-B", filepath.Join(repo, "verification/google-workspace-private/seven_app_acceptance_fixture.py"), "--events", evidence}
+			args := []string{"-I", "-B", filepath.Join(repo, "verification/google-workspace-private/seven_app_acceptance_fixture.py"), "--events", evidence, "--attempts", attempts}
+			if fixtureFlag != "" {
+				args = append(args, fixtureFlag)
+			}
 			if ambiguous {
 				args = append(args, "--ambiguous")
 			}
@@ -530,6 +557,26 @@ func TestGoogleSevenAppHostAcceptance(t *testing.T) {
 			expected := []map[string]any{}
 			assertJournal := func() {
 				t.Helper()
+				// Separate attempt evidence counts even rejected duplicate sends.
+				// One per approval (including ambiguous loss); denial/disconnect
+				// must add zero. Existing validated-action tuples stay unchanged.
+				attemptData, err := os.ReadFile(attempts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				attemptLines := bytes.Split(bytes.TrimSpace(attemptData), []byte("\n"))
+				if len(attemptData) == 0 {
+					attemptLines = nil
+				}
+				if len(attemptLines) != len(expected) {
+					t.Fatalf("resource attempts: got %d want %d", len(attemptLines), len(expected))
+				}
+				for _, line := range attemptLines {
+					var got map[string]any
+					if json.Unmarshal(line, &got) != nil || !reflect.DeepEqual(got, map[string]any{"event": "resource_attempt"}) {
+						t.Fatal("unsafe or unexpected attempt event")
+					}
+				}
 				data, err := os.ReadFile(evidence)
 				if err != nil {
 					t.Fatal(err)
