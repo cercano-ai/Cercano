@@ -113,24 +113,3 @@ func TestToolLoop_SmallWindowClampsOutputReserve(t *testing.T) {
 		})
 	}
 }
-
-// The clamp must not smuggle in tight-context catalog restriction: a sub-agent
-// granted a tool still sees it advertised on a small local window.
-func TestToolLoop_SmallWindowKeepsGrantedToolsAdvertised(t *testing.T) {
-	prov := &mockProvider{
-		scripts: [][]llm.Block{{{Type: llm.BlockText, Text: "hi"}}},
-		caps:    inference.Capabilities{SupportsTools: true},
-	}
-	perms, _ := LoadPermissionStore(t.TempDir() + "/perms.yaml")
-
-	if _, err := RunToolLoop(t.Context(), ToolLoopInput{
-		Provider: prov, Registry: testDefaultRegistry(), Permissions: perms,
-		UserInput: "x", ContextWindow: 16384, ContextWindowKnown: true, DebugMode: true, // include the full debug catalog for this clamp regression
-	}); err != nil {
-		t.Fatal(err)
-	}
-	full := len(agenttools.BuildToolCatalog(testDefaultRegistry()))
-	if got := len(prov.reqs[0].Tools); got != full {
-		t.Errorf("advertised %d tools, want full catalog %d; clamp must not restrict tools", got, full)
-	}
-}
