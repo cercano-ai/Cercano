@@ -99,3 +99,14 @@ func TestAssembleHardLimitUsesConcreteTargetWindow(t *testing.T) {
 		t.Fatalf("expected at least one old message to be dropped")
 	}
 }
+
+func TestRefreshedDefaultProviderWindowOverride(t *testing.T) {
+	for _, model := range []string{"claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-2", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra"} {
+		for _, known := range []bool{true, false} {
+			got, gotKnown := WindowForTarget(Target{Model: model, ContextWindow: 65_536, ContextWindowKnown: known})
+			if got != 65_536 || gotKnown != known {
+				t.Errorf("%s explicit override: %d/%v, want 65536/%v", model, got, gotKnown, known)
+			}
+		}
+	}
+}

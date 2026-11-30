@@ -62,6 +62,11 @@ func KnownModelMax(model string) (int, bool) {
 	// do not inherit this capacity and retain the unknown 128K default.
 	case m == "gpt-6-astra" || m == "gpt-6.1-sol":
 		return 1_050_000, true
+	// Official Claude model overview, checked 2026-11-30: 1M context.
+	// Exact entries only; do not upgrade unverified aliases or older models.
+	// https://platform.claude.com/docs/en/about-claude/models/overview
+	case m == "claude-haiku-5-5" || m == "claude-opus-5-5" || m == "claude-fable-5-2":
+		return 1_000_000, true
 	case strings.Contains(m, "qwen3-coder-next"):
 		return 262_144, true // qwen3-coder-next:latest publishes 256K
 	case strings.Contains(m, "qwen3-coder"):
@@ -69,10 +74,9 @@ func KnownModelMax(model string) (int, bool) {
 	case strings.Contains(m, "qwen"):
 		return 131_072, true
 	case strings.Contains(m, "claude"):
-		// All current Claude models (Opus/Sonnet/Haiku 4.x, Fable/Mythos 5)
-		// publish a 200K conventional window. A generic match beats a name
-		// list here: an unlisted new Claude model falling through to the
-		// 128K default silently shrinks the meter denominator.
+		// Legacy Claude family policy. This is not verified capacity for
+		// every future Claude ID; verified exceptions belong above. Retain
+		// the existing 200K behavior for names outside this narrow refresh.
 		return 200_000, true
 	case strings.Contains(m, "gemini-1.5-pro"):
 		return 2_000_000, true

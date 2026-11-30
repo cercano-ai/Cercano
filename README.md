@@ -43,6 +43,7 @@ Public versions as of 2026-11-27:
 - **[Agent architecture](docs/agent/README.md)** - Understand the shared agent, configuration, permissions, and client/server responsibilities.
 - **[CLI development](docs/features/cli/README.md)** - Find the current terminal interface, implementation status, and outstanding work.
 - **[Contributor instructions](AGENTS.md)** - Follow repository-specific guidance when working on Cercano.
+- **[Updating model defaults](docs/agent/model-default-updates.md)** - Coordinate IDs, capacity/output budgets, metadata, overrides, and verification.
 
 Build and test both Go modules from the repository root using the
 [developer guide](docs/agent/self-dev.md#layout--build). Prefer its Makefile
