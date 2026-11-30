@@ -78,6 +78,23 @@ The user approved metadata-only inspection and removal of this rerun's exact dir
 
 No file contents or credentials were read, and no TLS retry or native credential-store API was invoked. This confirms filesystem cleanup of the exact owned path, not secure erasure or absence of OS-internal state. The native failure remains unexplained.
 
+## Approved close-barrier trial — 2026-11-29
+
+After explicit user approval, the parent ran exactly once:
+
+```text
+python3 -B source/computeruse/scripts/verify_tls_app_interop.py --native-approved --accepted-close-barrier
+```
+
+The command exited 1 after 9.769 seconds. Offline Go checks/build, locked .NET restore/build (zero warnings/errors), managed fake checks, and 16 Python tests passed. Native output was:
+
+```text
+diagnostic=valid last=complete mode=3 event=progress
+process cleanup uncertain; directory retained without inspection
+```
+
+The exact retained directory is `/var/folders/9h/srsrfxw55fs2x54j3w7syc700000gn/T/cu-tls-2nxzohfi`. It was not inspected or deleted. Treat it as potentially containing disposable private-key material. The last published transition is useful progress evidence, not an overall PASS, proof of native callback quiescence, or proof that the earlier crash is fixed. The owner did not confirm cleanup, so neither process cleanup nor temporary Keychain disposal is established by this result. No automatic retry occurred. Further native runs, process intervention, or residual inspection/removal require separately bounded authorization. Offline investigation of the cleanup-reporting path is separate from this native evidence.
+
 ## Remaining gates
 
 - Diagnose runtime receive-callback crash without automatic native retry.
