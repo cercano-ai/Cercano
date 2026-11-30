@@ -112,7 +112,7 @@
                      # Re-raise authentication errors without wrapping
                      raise
                  except Exception as e:
-+                    if tool_name == "update_drive_file":
++                    if tool_name in ("update_drive_file", "create_sheet"):
 +                        from cercano_google_strict.private_admission import AdmissionDenied
 +
 +                        if isinstance(e, AdmissionDenied):

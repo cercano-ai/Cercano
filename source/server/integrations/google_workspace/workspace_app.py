@@ -110,6 +110,11 @@ def create_private_workspace_app(policy):
             tool.description = ('Rename or change description of the supplied Drive file or shortcut. '
                 'Metadata only; at least one non-null name or description is required. '
                 'Empty strings are preserved. Performs GET then PATCH without following shortcuts.')
+        from . import policy_sheets_add as sheets
+        if name == sheets.TOOL:
+            tool.parameters = sheets.public_schema()
+            tool.description = ('Add one new sheet with an explicit title to the supplied '
+                'spreadsheet. Copying, duplication and insertion at a chosen index are unavailable.')
         server.add_tool(tool)
     app = server.http_app(path="/mcp", stateless_http=True)
 

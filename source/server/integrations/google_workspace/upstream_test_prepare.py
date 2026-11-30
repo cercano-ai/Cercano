@@ -33,7 +33,7 @@ class PreparationTests(unittest.TestCase):
         suites = ('upstream_test_strict.py', 'upstream_test_invocation_core.py',
                   'upstream_test_tasks_create.py', 'upstream_test_tasks_create_mcp.py',
                   'upstream_test_toolset.py', 'upstream_test_seven_app.py',
-                  'upstream_test_drive_metadata.py')
+                  'upstream_test_drive_metadata.py', 'upstream_test_sheets_add.py')
         runner = (p.ROOT / 'offline_runner.py').read_text()
         expected = runner.replace('ROOT / "upstream"', 'ROOT / "strict-copy"').replace(
             '"tests/auth/test_external_oauth_provider.py"',
@@ -54,6 +54,8 @@ class PreparationTests(unittest.TestCase):
                              (p.BASE / 'policy_tasks_calendar.py').read_bytes())
             self.assertEqual((root / 'strict-copy/cercano_google_strict/policy_single_operation.py').read_bytes(),
                              (p.BASE / 'policy_single_operation.py').read_bytes())
+            self.assertEqual((root / 'strict-copy/cercano_google_strict/policy_sheets_add.py').read_bytes(),
+                             (p.BASE / 'policy_sheets_add.py').read_bytes())
             self.assertEqual((root / 'upstream_strict_runner.py').read_text(), expected)
 
     def test_manifest_guard(self):

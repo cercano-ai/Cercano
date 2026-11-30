@@ -19,6 +19,11 @@ from google.auth.credentials import Credentials
 from . import private_admission as admission
 from . import policy_single_operation as single
 from . import policy_drive_metadata as drive
+from . import policy_sheets_add as sheets
+
+# Step provenance, confirmed wire success and pre-close revocation are opt-in
+# for these plans. The legacy and existing single-operation paths stay unchanged.
+_STEP_BOUND = (drive.Selected, sheets.Selected)
 
 # Explicit reviewed ceiling: descriptors are mechanics, never automatic authority.
 _SINGLE_NAMES = (
@@ -39,6 +44,8 @@ _SINGLE = {name: single.DESCRIPTORS[name] for name in _SINGLE_NAMES}
 def _validators(selected):
     if type(selected) is drive.Selected:
         return drive
+    if type(selected) is sheets.Selected:
+        return sheets
     if type(selected) is single.Selected:
         return single
     from . import policy_tasks_calendar
@@ -99,14 +106,15 @@ class ToolSetPolicy:
 
     def __post_init__(self):
         if (type(self.tools) is not tuple or not self.tools
-                or any(type(t) is not str or t not in (*_RUNTIME, *_SINGLE, drive.TOOL) for t in self.tools)
+                or any(type(t) is not str or t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL) for t in self.tools)
                 or len(set(self.tools)) != len(self.tools)):
             raise admission.AdmissionDenied()
 
     @property
     def scopes(self):
         return frozenset(scope for t in self.tools for scope in (
-            drive.SCOPES if t == drive.TOOL else _SINGLE[t].scopes if t in _SINGLE else
+            drive.SCOPES if t == drive.TOOL else sheets.SCOPES if t == sheets.TOOL else
+            _SINGLE[t].scopes if t in _SINGLE else
             ('https://www.googleapis.com/auth/' + _RUNTIME[t][3],)))
 
 
@@ -146,12 +154,12 @@ def check_destination(method, url):
     if type(policy) in (TasksCreatePolicy, ToolSetPolicy):
         frame = _write_frame()
         step = _http_step(frame)
-        validate_http = _validators(frame.selected).validate_http
-        # Drive credentials must be gated on the original immutable selection,
-        # not a body dictionary handed to discovery during request construction.
-        body = (drive.expected(frame.selected, step.operation).get('body')
-                if type(frame.selected) is drive.Selected else step.budget.body)
-        _checked(validate_http, frame.selected, step.operation, method, url, body)
+        validators = _validators(frame.selected)
+        # Gate credentials on the immutable selection, not on a body dictionary
+        # handed to discovery during request construction.
+        body = (validators.expected(frame.selected, step.operation).get('body')
+                if type(frame.selected) in _STEP_BOUND else step.budget.body)
+        _checked(validators.validate_http, frame.selected, step.operation, method, url, body)
         return
     if not isinstance(url, str) or method != 'GET':
         raise admission.AdmissionDenied()
@@ -249,9 +257,9 @@ def authorized_http(credentials):
             def request(self, uri, method='GET', body=None, headers=None,
                         redirections=5, connection_type=None):
                 step = _http_step(frame)
-                if type(frame.selected) is drive.Selected:
-                    # A JSON `null` body decodes to None but is not a bodyless GET.
-                    # Neither discovery step needs an HTTP method override.
+                if type(frame.selected) in _STEP_BOUND:
+                    # A JSON `null` body is not a bodyless Drive GET. Neither
+                    # finite plan needs an HTTP method override.
                     if ((step.operation == drive.OPERATIONS[0] and body is not None)
                             or any(k.lower() == 'x-http-method-override' for k in (headers or {}))):
                         raise admission.AdmissionDenied()
@@ -279,7 +287,7 @@ def authorized_http(credentials):
                 step = _http_step(frame)
                 with step.budget.lock:
                     _check_step(frame, step)
-                    if (step.budget.wire_sent or (type(frame.selected) is drive.Selected
+                    if (step.budget.wire_sent or (type(frame.selected) in _STEP_BOUND
                             and _wire_step.get() is not step)):
                         raise admission.AdmissionDenied()
                     step.budget.wire_sent = True
@@ -290,7 +298,7 @@ def authorized_http(credentials):
                 conn.request(method, request_uri, body, headers)
                 response = conn.getresponse()
                 content = (response.read(8 * 1024 * 1024 + 1)
-                           if type(frame.selected) in (single.Selected, drive.Selected)
+                           if type(frame.selected) in (single.Selected, *_STEP_BOUND)
                            else response.read())
                 if len(content) > 8 * 1024 * 1024:
                     raise admission.AdmissionDenied()
@@ -417,6 +425,15 @@ def _public_signature(func, spec):
     if any(p.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
            for p in signature.parameters.values()):
         raise admission.AdmissionDenied()
+    if spec.tool == sheets.TOOL:
+        # The upstream title is optional only in the broader tool. Make it
+        # required here; even explicit null for any excluded field is rejected.
+        allowed = ('spreadsheet_id', 'sheet_name')
+        if any(name not in signature.parameters or signature.parameters[name].kind
+               is not inspect.Parameter.POSITIONAL_OR_KEYWORD for name in allowed):
+            raise admission.AdmissionDenied()
+        return signature.replace(parameters=[signature.parameters[name].replace(
+            default=inspect.Parameter.empty, annotation=str) for name in allowed])
     return signature.replace(parameters=[p for p in signature.parameters.values()
                                          if p.name not in hidden and (spec.tool != drive.TOOL
                                          or p.name in ('file_id', 'name', 'description'))])
@@ -450,10 +467,9 @@ def _check_step(frame, step):
 def _http_step(frame):
     _write_frame(frame)
     step = frame.step
-    # Drive's transport is shared by the two discovery operations, but each
-    # request must originate from execution of its own pinned step, not from a
-    # stale read handle or a direct HTTP call that happens to match the patch.
-    if type(frame.selected) is drive.Selected and _execute_step.get() is not step:
+    # A matching URL alone is not authority: require execution of this exact
+    # pinned step, not a stale handle or a direct HTTP call.
+    if type(frame.selected) in _STEP_BOUND and _execute_step.get() is not step:
         raise admission.AdmissionDenied()
     return step
 
@@ -508,7 +524,7 @@ class _CreateService:
                     if step.budget.operation_used:
                         raise admission.AdmissionDenied()
                     step.budget.operation_used = True
-                    if type(frame.selected) is not drive.Selected:
+                    if type(frame.selected) not in _STEP_BOUND:
                         step.budget.body = kwargs.get('body')
                 request = getattr(current, method)(**kwargs)
                 class ExecuteOnly:
@@ -523,14 +539,15 @@ class _CreateService:
                             if step.budget.executed:
                                 raise admission.AdmissionDenied()
                             step.budget.executed = True
-                        if type(frame.selected) is not drive.Selected:
+                        if type(frame.selected) not in _STEP_BOUND:
                             return request.execute(num_retries=0)
                         current = _execute_step.set(step)
                         try:
                             result = request.execute(num_retries=0)
                         finally:
                             _execute_step.reset(current)
-                        _checked(drive.validate_response, step.operation, result)
+                        if type(frame.selected) is drive.Selected:
+                            _checked(drive.validate_response, step.operation, result)
                         with step.budget.lock:
                             check()
                             if not (step.budget.sent and step.budget.wire_sent
@@ -579,13 +596,13 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
             try:
                 result = await func(**services, **{spec.identity: request.admission.email},
                                     **bound.arguments)
-                if type(selected) is drive.Selected and frame.index != len(frame.plan):
+                if type(selected) in _STEP_BOUND and frame.index != len(frame.plan):
                     raise admission.AdmissionDenied()
                 return result
             finally:
                 # Cancellation can leave a discovery worker running in a copied
-                # context. Revoke its Drive plan before closing the service.
-                if type(selected) is drive.Selected:
+                # context. Revoke the step-bound plan before closing the service.
+                if type(selected) in _STEP_BOUND:
                     frame.progress.active = False
     finally:
         frame.progress.active = False
@@ -609,6 +626,26 @@ def single_service(func, service_type, scopes, version):
             except TypeError:
                 raise admission.AdmissionDenied() from None
             selected = _checked(drive.preflight, arguments,
+                admission._current().admission.granted_scopes, policy.scopes)
+            return await _invoke(func, spec, args, kwargs, selected=selected)
+        dispatch.__signature__ = public
+        return dispatch
+    if tool_name == sheets.TOOL:
+        spec = _InvocationSpec(tool_name, (_ServiceBinding(
+            'service', sheets.SERVICE, sheets.VERSION, sheets.SCOPES),))
+        public = _public_signature(func, spec)
+        @wraps(func)
+        async def dispatch(*args, **kwargs):
+            policy = validate_policy(_policy.get())
+            if (type(policy) is not ToolSetPolicy or tool_name not in policy.tools
+                    or service_type != sheets.SERVICE or type(scopes) is not str
+                    or scopes != sheets.DECORATOR_SCOPE or version not in (None, sheets.VERSION)):
+                raise admission.AdmissionDenied()
+            try:
+                arguments = dict(public.bind(*args, **kwargs).arguments)
+            except TypeError:
+                raise admission.AdmissionDenied() from None
+            selected = _checked(sheets.preflight, arguments,
                 admission._current().admission.granted_scopes, policy.scopes)
             return await _invoke(func, spec, args, kwargs, selected=selected)
         dispatch.__signature__ = public
