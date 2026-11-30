@@ -20,7 +20,7 @@ func (gitWorktreeCap) Surfaces() capabilities.Surface {
 	return capabilities.SurfaceAgent | capabilities.SurfaceMCP
 }
 func (gitWorktreeCap) Description() string {
-	return "Create a linked git worktree on a new branch. Committed approved planning docs are inherited; this does not bind execution or change cwd. Before plan progress updates, explicitly pass this workspace as plan_set_status execution_workspace; commit plan progress with implementation here. Args: {path: string, branch: string, trunk?: string, cwd?: string}."
+	return "Create a linked git worktree on a new branch. Args: {path: string, branch: string, trunk?: string, cwd?: string}."
 }
 func (gitWorktreeCap) Schema() capabilities.Schema {
 	return capabilities.Schema(`{

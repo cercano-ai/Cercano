@@ -77,13 +77,6 @@ func (p *streamAutonomyLedger) call(ctx context.Context, op string, run *convers
 		}
 		runJSON = b
 	}
-	return p.callRaw(ctx, op, runJSON, convID)
-}
-
-func (p *streamAutonomyLedger) callRaw(ctx context.Context, op string, runJSON []byte, convID string) (*proto.AutonomyLedgerResponse, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	id := p.next.Add(1)
 	ch := make(chan *proto.AutonomyLedgerResponse, 1)
 	p.mu.Lock()
@@ -167,27 +160,4 @@ func decodeLedgerRun(resp *proto.AutonomyLedgerResponse, fallback conversation.A
 		return conversation.AutonomyRun{}, fmt.Errorf("decode autonomy ledger run: %w", err)
 	}
 	return out, nil
-}
-
-// Plan ownership shares the existing host-owned ledger transport, not SQLite.
-func (p *streamAutonomyLedger) GetPlanOwnership(ctx context.Context, id, plan string) (conversation.PlanOwnership, error) {
-	raw, _ := json.Marshal(plan)
-	resp, err := p.callRaw(ctx, "plan_get", raw, id)
-	if err != nil {
-		return conversation.PlanOwnership{}, err
-	}
-	if !resp.GetFound() {
-		return conversation.PlanOwnership{}, sql.ErrNoRows
-	}
-	var out conversation.PlanOwnership
-	err = json.Unmarshal(resp.GetRunJson(), &out)
-	return out, err
-}
-func (p *streamAutonomyLedger) PutPlanOwnership(ctx context.Context, plan conversation.PlanOwnership) error {
-	raw, err := json.Marshal(plan)
-	if err != nil {
-		return err
-	}
-	_, err = p.callRaw(ctx, "plan_put", raw, plan.ConversationID)
-	return err
 }

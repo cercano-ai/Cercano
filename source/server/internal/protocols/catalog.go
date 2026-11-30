@@ -646,20 +646,9 @@ than treating ordinary implementation choices as new approval checkpoints.
 1. **Open the approved files.** Read ` + "`efforts/<slug>/spec.md`" + ` and
    ` + "`efforts/<slug>/plan.md`" + `. The spec is the fixed point; the plan is the
    executable queue.
-2. **Bind execution before mutation.** After selecting or creating the implementation
-   workspace, pass its path as ` + "`execution_workspace`" + ` to ` + "`plan_set_status`" + ` with the effort's
-   relative ` + "`plan_path`" + `. This explicitly persists ownership across resume and dispatch;
-   later relative updates route there even if the parent remains in the approval checkout.
-   For current-branch/non-Git execution, explicitly select the current workspace.
-   New worktrees inherit committed docs. For pre-existing divergent docs, read and
-   reconcile both copies; never overwrite or guess. Supply the reconciled plan SHA256
-   and reconciliation note only after reconciliation. Fix wrong absolute paths to the
-   bound execution plan without a new human approval gate. Use that workspace for
-   implementation and commit plan progress with implementation. Do not globally change
-   cwd or assume raw Edit/shell operations are redirected.
-3. **Work in document order.** Start with the first pending checkbox in the
+2. **Work in document order.** Start with the first pending checkbox in the
    first incomplete phase. Do not skip ahead unless the plan itself says to.
-4. **Mark status semantically.** Before starting a task, call
+3. **Mark status semantically.** Before starting a task, call
    ` + "`plan_set_status`" + ` with ` + "`status: \"in_progress\"`" + `. When done, call it with
    ` + "`status: \"done\"`" + `. If blocked, call it with ` + "`status: \"blocked\"`" + `. Target the
    task by human-readable Markdown structure: ` + "`phase_title`" + ` plus ` + "`task_title`" + `,
@@ -667,10 +656,10 @@ than treating ordinary implementation choices as new approval checkpoints.
    ` + "`plan.md`" + `. Internal task IDs are an implementation detail, not part of the
    human-owned artifact. Do not raw-edit status glyphs unless the semantic tool
    is unavailable and you explicitly say so.
-5. **Verify at the right tier.** Run the smallest tests that cover the task just
+4. **Verify at the right tier.** Run the smallest tests that cover the task just
    completed. Do not run broad suites for local internal changes; do not skip
    integration tests when an interface changed.
-6. **Commit solved units.** When a coherent unit is complete and verified,
+5. **Commit solved units.** When a coherent unit is complete and verified,
    checkpoint it with a clear commit message. Never push unless asked.
 
 ## Surprise Classification

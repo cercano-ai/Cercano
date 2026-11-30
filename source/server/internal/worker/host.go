@@ -376,35 +376,6 @@ func HostAutonomyLedger(store conversation.Store) AutonomyLedgerFunc {
 			return "", false, errors.New("autonomy ledger is not available")
 		}
 		switch op {
-		case "plan_get", "plan_put":
-			plans, ok := store.(conversation.PlanOwnershipStore)
-			if !ok {
-				return "", false, errors.New("plan ownership store is not available")
-			}
-			if op == "plan_put" {
-				var p conversation.PlanOwnership
-				if err := json.Unmarshal([]byte(runJSON), &p); err != nil {
-					return "", false, err
-				}
-				if p.ConversationID != convID {
-					return "", false, errors.New("plan ownership conversation mismatch")
-				}
-				err := plans.PutPlanOwnership(ctx, p)
-				return runJSON, err == nil, err
-			}
-			var key string
-			if err := json.Unmarshal([]byte(runJSON), &key); err != nil {
-				return "", false, err
-			}
-			p, err := plans.GetPlanOwnership(ctx, convID, key)
-			if errors.Is(err, sql.ErrNoRows) {
-				return "", false, nil
-			}
-			if err != nil {
-				return "", false, err
-			}
-			raw, err := json.Marshal(p)
-			return string(raw), err == nil, err
 		case autonomyOpCreate:
 			var r conversation.AutonomyRun
 			if err := json.Unmarshal([]byte(runJSON), &r); err != nil {

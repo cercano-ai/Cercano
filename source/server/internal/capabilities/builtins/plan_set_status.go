@@ -33,7 +33,7 @@ func (planSetStatusCap) Tier() capabilities.Tier { return capabilities.TierW }
 func (planSetStatusCap) Surfaces() capabilities.Surface { return capabilities.SurfaceAgent }
 
 func (planSetStatusCap) Description() string {
-	return "Update one task's status in an approved plan.md using the semantic task store, not raw text edits. Use this while executing a plan to mark tasks in_progress before starting, done when complete, or blocked when execution cannot proceed. Target tasks using human-readable Markdown structure: phase_title plus task_title, or phase_title plus task_path for nested tasks. Do not add machine IDs to plan.md. Bind execution_workspace explicitly before first mutation; relative plan_path then routes to the persisted execution plan even from the approval checkout. Commit plan progress with implementation in that workspace. An absolute approval-copy path after binding is rejected; correct the path without asking for another approval."
+	return "Update one task's status in an approved plan.md using the semantic task store, not raw text edits. Use this while executing a plan to mark tasks in_progress before starting, done when complete, or blocked when execution cannot proceed. Target tasks using human-readable Markdown structure: phase_title plus task_title, or phase_title plus task_path for nested tasks. Do not add machine IDs to plan.md."
 }
 
 func (planSetStatusCap) Schema() capabilities.Schema {
@@ -41,9 +41,6 @@ func (planSetStatusCap) Schema() capabilities.Schema {
 		"type": "object",
 		"required": ["plan_path", "status"],
 		"properties": {
-            "execution_workspace": {"type":"string", "description":"Explicitly bind this effort to the selected workspace before first mutation. Current branch/non-Git: pass current workspace. Persisted across resume and inherited by delegated tasks; never auto-selects a worktree."},
-            "reconciled_plan_hash": {"type":"string", "description":"SHA256 of a divergent selected plan after explicit reconciliation; never copies or overwrites it."},
-            "reconciliation_note": {"type":"string", "description":"Describe how a divergent execution plan was reconciled with the approved plan."},
 			"plan_path": {"type": "string", "description": "Path to the plan.md file, usually efforts/<slug>/plan.md."},
 			"phase_title": {"type": "string", "description": "Optional exact phase heading from the Markdown. Strongly recommended to disambiguate human-readable task titles."},
 			"task_title": {"type": "string", "description": "Exact task title from the Markdown. Use with phase_title when possible. Required when task_path and task_id are omitted."},
@@ -55,15 +52,12 @@ func (planSetStatusCap) Schema() capabilities.Schema {
 }
 
 type planSetStatusArgs struct {
-	PlanPath           string   `json:"plan_path"`
-	ExecutionWorkspace string   `json:"execution_workspace"`
-	ReconciledPlanHash string   `json:"reconciled_plan_hash"`
-	ReconciliationNote string   `json:"reconciliation_note"`
-	PhaseTitle         string   `json:"phase_title"`
-	TaskTitle          string   `json:"task_title"`
-	TaskPath           []string `json:"task_path"`
-	TaskID             string   `json:"task_id"`
-	Status             string   `json:"status"`
+	PlanPath   string   `json:"plan_path"`
+	PhaseTitle string   `json:"phase_title"`
+	TaskTitle  string   `json:"task_title"`
+	TaskPath   []string `json:"task_path"`
+	TaskID     string   `json:"task_id"`
+	Status     string   `json:"status"`
 }
 
 func (planSetStatusCap) Execute(ctx context.Context, call *capabilities.Call) (*capabilities.Result, error) {
@@ -80,10 +74,7 @@ func (planSetStatusCap) Execute(ctx context.Context, call *capabilities.Call) (*
 		return nil, fmt.Errorf("plan_set_status: invalid status %q", a.Status)
 	}
 
-	resolved, err := resolveExecutionPlan(ctx, call, a)
-	if err != nil {
-		return nil, err
-	}
+	resolved := resolvePath(call.WorkDir, planPath)
 	store, err := taskmodel.OpenPlan(resolved, planSetStatusChangeSink(call))
 	if err != nil {
 		return nil, err
@@ -101,7 +92,7 @@ func (planSetStatusCap) Execute(ctx context.Context, call *capabilities.Call) (*
 	if err := store.SetStatus(taskID, status); err != nil {
 		return nil, err
 	}
-	return &capabilities.Result{Type: capabilities.ResultText, Text: fmt.Sprintf("Updated %q: %s → %s (%s)", before.Title, before.Status, status, resolved)}, nil
+	return &capabilities.Result{Type: capabilities.ResultText, Text: fmt.Sprintf("Updated %q: %s → %s (%s)", before.Title, before.Status, status, planPath)}, nil
 }
 
 type planTaskSelector struct {
