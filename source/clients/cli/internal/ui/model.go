@@ -44,11 +44,12 @@ const (
 
 // Entry is one item in the scrollback. Stored raw; re-wrapped on every render.
 type Entry struct {
-	TaskActivity bool // routine host task polling progress
-	Bookkeeping  bool // host-authored metadata; retained for debug, not ordinary prose
-	Role         Role
-	Content      string // grows live for streaming assistant turns
-	Streaming    bool   // true while tokens are flowing in
+	TaskActivity   bool   // routine host task polling progress
+	Bookkeeping    bool   // host-authored metadata; retained for debug, not ordinary prose
+	inputRequestID string // attachment notice, not a durable transcript event
+	Role           Role
+	Content        string // grows live for streaming assistant turns
+	Streaming      bool   // true while tokens are flowing in
 
 	// SubAgentStart, when non-nil, renders the synthetic launch metadata for a
 	// delegated child tab as a measured card. Role/Content are ignored; the card
@@ -150,6 +151,9 @@ type Model struct {
 	taskProgressSequences      map[string]int64
 	backgroundTurns            map[string]*observedMainTurn
 	backgroundPrompts          map[string]bool
+	openInputRequests          map[string]bool
+	inputRequestSnapshot       bool
+	inputRequestPulseTime      time.Time
 	// turnGen identifies the live turn. Bumped on every submit AND every
 	// cancel; stream events carry the gen they were born under, and events
 	// whose gen doesn't match are ghosts of a dead turn — drained, never
@@ -1070,7 +1074,7 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 			if cmd := next.ensureTaskSubscription(); cmd != nil {
 				nextCmd = tea.Batch(nextCmd, cmd)
 			}
-			if next.hasWorkingAgentTabs() {
+			if next.hasWorkingAgentTabs() || next.pulseMainTab() {
 				nextCmd = tea.Batch(nextCmd, next.ensureAnimTick())
 			}
 			if cmd := next.conversationSearchCmd(); cmd != nil {
@@ -3044,7 +3048,8 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 		}
 		contentRepaint := false
 		animRepaint := false
-		keep := m.hasWorkingAgentTabs()
+		m.inputRequestPulseTime = frameTime
+		keep := m.hasWorkingAgentTabs() || m.pulseMainTab()
 		// Flush coalesced stream events: token deltas and progress notes set
 		// chatDirty instead of rebuilding per event, so this frame carries
 		// their repaint. Keep ticking while the stream is alive — the next
@@ -4351,7 +4356,8 @@ func (m Model) applyProgressiveResumeEvent(msg resumeViewportStreamMsg) (Model, 
 	case agentclient.ResumeViewportEventTail:
 		m.restoreDevMode(msg.event.DevWorkDir)
 		m.resumeTurns = append([]agentclient.PersistedTurn(nil), msg.event.Turns...)
-		m.mainChat().BeginProgressiveLoad(resumeEntries(msg.event.Turns, msg.frozenThrough), msg.event.StartIndex > 0)
+		tail := append(resumeEntries(msg.event.Turns, msg.frozenThrough), m.openInputRequestNotices()...)
+		m.mainChat().BeginProgressiveLoad(tail, msg.event.StartIndex > 0)
 		// Attachment admission races history hydration. Replacing the transcript
 		// must not hide an already-active takeover (or permission) confirmation.
 		if m.pendingConfirm != nil {

@@ -10,9 +10,10 @@ import (
 
 // tabStripItem is one visible cell in a reusable single-row tab strip.
 type tabStripItem struct {
-	ID       string
-	Label    string
-	Closable bool // render a clickable [x] affix (ephemeral sub-agent tabs)
+	ID            string
+	Label         string
+	Closable      bool            // render a clickable [x] affix (ephemeral sub-agent tabs)
+	InactiveStyle *lipgloss.Style // paint only; never changes cell geometry
 }
 
 // tabStripCloseGlyph is the clickable close affix rendered inside a closable
@@ -75,6 +76,8 @@ func renderTabStrip(width int, items []tabStripItem, active string, focused bool
 			// Active tab always carries a filled background so the selection reads
 			// even when the strip isn't focused.
 			b.WriteString(s.Accent.Reverse(true).Render(cell))
+		case item.InactiveStyle != nil:
+			b.WriteString(item.InactiveStyle.Render(cell))
 		default:
 			b.WriteString(s.Muted.Render(cell))
 		}

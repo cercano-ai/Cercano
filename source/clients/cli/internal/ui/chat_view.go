@@ -1431,7 +1431,11 @@ func (c *chatView) renderEntry(e *Entry, idx int) string {
 		return indentBlock(pad, rendered)
 
 	case RoleSystem:
-		styled := c.styles.Muted.Render(e.Content)
+		style := c.styles.Muted
+		if e.inputRequestID != "" {
+			style = c.styles.AgentProse
+		}
+		styled := style.Render(e.Content)
 		wrapped := lipgloss.NewStyle().Width(textW).Render(styled)
 		return indentBlock(pad, wrapped)
 

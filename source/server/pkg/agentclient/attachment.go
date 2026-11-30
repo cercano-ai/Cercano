@@ -44,6 +44,8 @@ type ConversationUpdate struct {
 	Response *proto.StreamProcessResponse
 	Message  *StreamMsg
 	Err      error
+	// InputRequests is ordered attachment state, independent of the turn cursor.
+	InputRequests *proto.InputRequestState
 }
 
 // AttachConversation observes without owning or canceling execution. It resumes
@@ -62,7 +64,7 @@ func (c *Client) attachConversation(ctx context.Context, parent string, firstMet
 		case <-ctx.Done():
 		}
 	}()
-	request := &proto.AttachConversationRequest{ConversationId: parent}
+	request := &proto.AttachConversationRequest{ConversationId: parent, ObserveInputRequests: true}
 	c.connMu.Lock()
 	agent := c.agent
 	failedConn := c.conn
@@ -163,6 +165,12 @@ func (c *Client) attachConversation(ctx context.Context, parent string, firstMet
 				}
 				send(ConversationUpdate{Err: err})
 				return
+			}
+			if state := response.GetInputRequests(); state != nil {
+				if state.GetConversationId() == parent && !send(ConversationUpdate{Response: response, InputRequests: state}) {
+					return
+				}
+				continue // Never classify attachment state as live or replayed turn output.
 			}
 			c.observeTurn(parent, response)
 			if response.EventSequence > 0 && response.TurnEpoch == request.AfterTurnEpoch && response.TurnGeneration == request.AfterTurnGeneration && response.EventSequence <= request.AfterEventSequence {

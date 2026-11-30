@@ -81,6 +81,8 @@ func (m *Model) applyConversationAttachment(msg conversationAttachmentMsg) tea.C
 		return tea.Batch(msg.next, subscribeTasksCmd(m.taskSubscriptionContext, m.agent, msg.parent, msg.generation))
 	}
 	if msg.update.Err != nil {
+		m.openInputRequests = nil
+		m.inputRequestSnapshot = false
 		if target := agentclient.TakeoverTarget(msg.update.Err); target != "" {
 			client, parent, generation := m.agent, m.convID, m.taskSubscriptionGeneration
 			decline := func(m Model) (Model, tea.Cmd) {
@@ -112,6 +114,10 @@ func (m *Model) applyConversationAttachment(msg conversationAttachmentMsg) tea.C
 		}
 		m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: "Main chat updates disconnected: " + msg.update.Err.Error()})
 		return nil
+	}
+	if state := msg.update.InputRequests; state != nil {
+		m.applyInputRequests(state)
+		return msg.next
 	}
 	response := msg.update.Response
 	if response == nil {

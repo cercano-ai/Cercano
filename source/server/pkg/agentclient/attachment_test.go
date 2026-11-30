@@ -143,3 +143,97 @@ func (s backpressuredAttachmentServer) GetCredentialPolicy(context.Context, *pro
 func (s reconnectAttachmentServer) GetCredentialPolicy(context.Context, *proto.GetCredentialPolicyRequest) (*proto.GetCredentialPolicyResponse, error) {
 	return &proto.GetCredentialPolicyResponse{CredentialsDisabled: true}, nil
 }
+
+type inputRequestAttachmentServer struct{ reconnectAttachmentServer }
+
+func (s *inputRequestAttachmentServer) AttachConversation(req *proto.AttachConversationRequest, stream proto.Agent_AttachConversationServer) error {
+	call := s.calls.Add(1)
+	s.requests <- req
+	state := func(parent string, snapshot bool, opened, closed string) error {
+		input := &proto.InputRequestState{ConversationId: parent, Snapshot: snapshot, ClosedId: closed}
+		if opened != "" {
+			input.Opened = []*proto.InputRequest{{Id: opened, Source: "release tests", Question: "Which release?"}}
+		}
+		// Typed state is independent of the turn cursor, even if the envelope
+		// carries a version that would be in the replay window for turn output.
+		return stream.Send(&proto.StreamProcessResponse{TurnEpoch: "host", TurnGeneration: 7, EventSequence: 11, Payload: &proto.StreamProcessResponse_InputRequests{InputRequests: input}})
+	}
+	if err := state("foreign", true, "not ours", ""); err != nil {
+		return err
+	}
+	if call == 1 {
+		if err := state("owner", true, "initial", ""); err != nil {
+			return err
+		}
+		if err := stream.Send(&proto.StreamProcessResponse{TurnEpoch: "host", TurnGeneration: 7, EventSequence: 11, Payload: &proto.StreamProcessResponse_PermissionRequired{PermissionRequired: &proto.PermissionRequired{ToolUseId: "approval", ToolName: "Edit", Tier: "W"}}}); err != nil {
+			return err
+		}
+		return status.Error(codes.Unavailable, "reconnect probe")
+	}
+	if err := state("owner", true, "replacement", ""); err != nil {
+		return err
+	}
+	if err := state("owner", false, "", "replacement"); err != nil {
+		return err
+	}
+	<-stream.Context().Done()
+	return stream.Context().Err()
+}
+
+func TestConversationAttachmentInputRequestsAcrossReconnect(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &inputRequestAttachmentServer{}
+	service.requests = make(chan *proto.AttachConversationRequest, 2)
+	server := grpc.NewServer()
+	proto.RegisterAgentServer(server, service)
+	go server.Serve(listener)
+	defer server.Stop()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client, err := DialExisting(ctx, listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	updates, err := client.AttachConversation(ctx, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := func() ConversationUpdate {
+		t.Helper()
+		select {
+		case update, ok := <-updates:
+			if !ok || update.Err != nil {
+				t.Fatalf("attachment stopped: %v", update.Err)
+			}
+			return update
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+			return ConversationUpdate{}
+		}
+	}
+	checkState := func(snapshot bool, opened, closed string) {
+		t.Helper()
+		update := next()
+		state := update.InputRequests
+		if update.Message != nil || update.Local || state.GetConversationId() != "owner" || state.GetSnapshot() != snapshot || state.GetClosedId() != closed {
+			t.Fatalf("not a standalone scoped input update: %+v", update)
+		}
+		if got := state.GetOpened(); opened == "" && len(got) != 0 || opened != "" && (len(got) != 1 || got[0].GetId() != opened || got[0].GetSource() != "release tests" || got[0].GetQuestion() != "Which release?") {
+			t.Fatalf("opened = %v; want %q", got, opened)
+		}
+	}
+	checkState(true, "initial", "")
+	if approval := next(); approval.InputRequests != nil || approval.Message == nil || approval.Message.Type != TypePermissionRequired || approval.Message.ToolUseID != "approval" {
+		t.Fatalf("permission must still use the approval path: %+v", approval)
+	}
+	checkState(true, "replacement", "")
+	checkState(false, "", "replacement")
+	first, resumed := <-service.requests, <-service.requests
+	if !first.GetObserveInputRequests() || !resumed.GetObserveInputRequests() || resumed.GetAfterTurnEpoch() != "host" || resumed.GetAfterTurnGeneration() != 7 || resumed.GetAfterEventSequence() != 11 {
+		t.Fatalf("incorrect opt-in or turn cursor: first=%v resumed=%v", first, resumed)
+	}
+}

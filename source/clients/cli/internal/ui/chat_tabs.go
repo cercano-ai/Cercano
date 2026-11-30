@@ -192,7 +192,11 @@ func (m *Model) chatTabItems() []tabStripItem {
 				label += " •"
 			}
 		}
-		items = append(items, tabStripItem{ID: id, Label: label, Closable: id != mainChatTabID})
+		item := tabStripItem{ID: id, Label: label, Closable: id != mainChatTabID}
+		if id == mainChatTabID && m.pulseMainTab() {
+			item.InactiveStyle = m.inputRequestTabStyle()
+		}
+		items = append(items, item)
 	}
 	return items
 }
