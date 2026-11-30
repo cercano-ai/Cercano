@@ -206,16 +206,21 @@ func WithSuiteReportOwner(ctx context.Context, owner *Ownership) context.Context
 }
 
 func (s *sqliteStore) FinishTaskWithOutcome(ctx context.Context, t TaskRecord) (TaskFinishOutcome, error) {
+	outcome, r := s.FinishTaskResult(ctx, t)
+	return outcome, r.Err
+}
+
+func (s *sqliteStore) FinishTaskResult(ctx context.Context, t TaskRecord) (TaskFinishOutcome, StorageResult) {
 	empty := TaskFinishOutcome{}
 	if !t.Terminal() {
-		return empty, fmt.Errorf("task outcome is not terminal")
+		return empty, notEntered(fmt.Errorf("task outcome is not terminal"))
 	}
 	resultJSON := string(t.ResultJSON)
 	if resultJSON == "" {
 		resultJSON = "null"
 	}
 	if !json.Valid([]byte(resultJSON)) {
-		return empty, fmt.Errorf("invalid task result JSON")
+		return empty, notEntered(fmt.Errorf("invalid task result JSON"))
 	}
 	suiteFailure := strings.HasPrefix(t.ID, "suite_") && t.Status == "failed"
 	if root, ok := ctx.Value(suiteReportOwnerKey{}).(*Ownership); suiteFailure && ok && root.conversation != t.ParentID {
@@ -224,15 +229,15 @@ func (s *sqliteStore) FinishTaskWithOutcome(ctx context.Context, t TaskRecord) (
 	}
 	tx, err := s.beginOwned(ctx, nil, t.ParentID)
 	if err != nil {
-		return empty, err
+		return empty, notEntered(err)
 	}
 	defer tx.Rollback()
 	var actual, status string
 	if err := tx.QueryRowContext(ctx, "SELECT parent_id,status FROM delegated_tasks WHERE id=?", t.ID).Scan(&actual, &status); err != nil {
-		return empty, err
+		return empty, notEntered(err)
 	}
 	if actual != t.ParentID {
-		return empty, fmt.Errorf("target conversation does not match stored owner")
+		return empty, notEntered(fmt.Errorf("target conversation does not match stored owner"))
 	}
 	outcome := TaskFinishOutcome{}
 	if (TaskRecord{Status: status}).Terminal() {
@@ -241,11 +246,11 @@ func (s *sqliteStore) FinishTaskWithOutcome(ctx context.Context, t TaskRecord) (
 	} else {
 		result, err := tx.ExecContext(ctx, `UPDATE delegated_tasks SET status=?,child_id=?,result_json=CASE WHEN ?='stopped' AND ?=1 AND pause_json<>'' THEN result_json ELSE ? END,error=?,updated_at=?,notification_pending=?,wake_claimed=0 WHERE parent_id=? AND id=? AND (status IN ('accepted','running') OR (status='safe_paused' AND ?='stopped'))`, t.Status, t.ChildID, t.Status, len(t.ResultJSON) == 0, resultJSON, t.Error, time.Now().UnixMilli(), !strings.HasPrefix(t.ID, "suite_"), t.ParentID, t.ID, t.Status)
 		if err != nil {
-			return empty, mutationError(err)
+			return empty, abortMutation(ctx, tx, mutationError(err))
 		}
 		n, err := result.RowsAffected()
 		if err != nil {
-			return empty, mutationError(err)
+			return empty, abortMutation(ctx, tx, mutationError(err))
 		}
 		outcome.Applied = n == 1
 		// The deterministic verifier reports directly; do not schedule a model follow-up.
@@ -267,10 +272,18 @@ func (s *sqliteStore) FinishTaskWithOutcome(ctx context.Context, t TaskRecord) (
 		}
 	}
 	// Even an otherwise proven no-op must not disguise an unknown commit result.
-	if err := tx.Commit(); err != nil {
-		return empty, &MutationError{Err: err}
+	proof := OutcomeUnknown
+	if outcome.Applied {
+		proof = OutcomeCommitted
+	} else if outcome.AlreadyTerminal {
+		proof = OutcomeNoOp
 	}
-	return outcome, nil
+	r := commitMutation(ctx, tx, proof)
+	if r.Err != nil {
+		r.Err = &MutationError{Err: r.Err}
+		return empty, r
+	}
+	return outcome, r
 }
 
 // ReconcileTasks is called once when the owning host starts, never on attach.
@@ -309,13 +322,17 @@ func (s *sqliteStore) ClaimTaskWake(ctx context.Context, parent, id string) (boo
 	return n == 1, err
 }
 func (s *sqliteStore) HandleTaskNotification(ctx context.Context, parent, id string) error {
+	return s.HandleTaskNotificationResult(ctx, parent, id).Err
+}
+
+func (s *sqliteStore) HandleTaskNotificationResult(ctx context.Context, parent, id string) StorageResult {
 	// This check is before any transaction or mutation. Never infer this proof
 	// from beginOwned, statement, or commit errors after entry.
 	if err := ctx.Err(); err != nil {
-		return &NotificationWriteRefused{Err: err}
+		return notEntered(&NotificationWriteRefused{Err: err})
 	}
-	_, err := s.execResolvedTarget(ctx, parent, "SELECT parent_id FROM delegated_tasks WHERE id=?", id, `UPDATE delegated_tasks SET notification_pending=0 WHERE parent_id=? AND id=?`, parent, id)
-	return err
+	_, r := s.execMutation(ctx, true, parent, "SELECT parent_id FROM delegated_tasks WHERE id=?", id, `UPDATE delegated_tasks SET notification_pending=0 WHERE parent_id=? AND id=?`, parent, id)
+	return r
 }
 
 // ListSafePausedTasks enumerates only committed safe points. An empty parent is

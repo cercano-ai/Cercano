@@ -28,23 +28,8 @@ var ownedTables = map[string]string{
 }
 
 func (s *sqliteStore) execOwned(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	if s.coexistencePath == "" {
-		res, err := s.db.ExecContext(ctx, query, args...)
-		return res, mutationError(err)
-	}
-	tx, err := s.beginOwned(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, query, args...)
-	if err != nil {
-		return nil, mutationError(err)
-	}
-	if err = tx.Commit(); err != nil {
-		return nil, &MutationError{Err: err}
-	}
-	return res, nil
+	res, r := s.execMutation(ctx, false, "", "", "", query, args...)
+	return res, r.Err
 }
 
 func (s *sqliteStore) beginOwned(ctx context.Context, opts *sql.TxOptions, targets ...string) (*sql.Tx, error) {
@@ -189,34 +174,50 @@ func (s *sqliteStore) execTarget(ctx context.Context, target, query string, args
 // Missing task/run IDs return sql.ErrNoRows, never successful no-ops. A supplied
 // parent must match the stored parent, even when the DML predicate matches zero.
 func (s *sqliteStore) execResolvedTarget(ctx context.Context, target, lookup, id, query string, args ...any) (sql.Result, error) {
+	res, r := s.execMutation(ctx, true, target, lookup, id, query, args...)
+	return res, r.Err
+}
+
+func (s *sqliteStore) execTargetResult(ctx context.Context, target, query string, args ...any) (sql.Result, StorageResult) {
+	return s.execMutation(ctx, true, target, "", "", query, args...)
+}
+
+func (s *sqliteStore) execMutation(ctx context.Context, targeted bool, target, lookup, id, query string, args ...any) (sql.Result, StorageResult) {
 	if s.coexistencePath == "" {
 		res, err := s.db.ExecContext(ctx, query, args...)
-		return res, mutationError(err)
+		if err != nil {
+			return res, NewStorageResult(OutcomeUnknown, mutationError(err))
+		}
+		return res, NewStorageResult(appliedRows(res), nil)
 	}
 	tx, err := s.beginOwned(ctx, nil)
 	if err != nil {
-		return nil, err
+		return nil, notEntered(err)
 	}
 	defer tx.Rollback()
 	if lookup != "" {
 		var actual string
 		if err := tx.QueryRowContext(ctx, lookup, id).Scan(&actual); err != nil {
-			return nil, err
+			return nil, notEntered(err)
 		}
 		if target != "" && target != actual {
-			return nil, fmt.Errorf("target conversation does not match stored owner")
+			return nil, notEntered(fmt.Errorf("target conversation does not match stored owner"))
 		}
 		target = actual
 	}
-	if err := authorizeTarget(ctx, tx, target); err != nil {
-		return nil, err
+	if targeted {
+		if err := authorizeTarget(ctx, tx, target); err != nil {
+			return nil, notEntered(err)
+		}
 	}
 	res, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
-		return nil, mutationError(err)
+		return nil, abortMutation(ctx, tx, mutationError(err))
 	}
-	if err := tx.Commit(); err != nil {
-		return nil, &MutationError{Err: err}
+	r := commitMutation(ctx, tx, appliedRows(res))
+	if r.Err != nil {
+		r.Err = &MutationError{Err: r.Err}
+		return nil, r
 	}
-	return res, nil
+	return res, r
 }

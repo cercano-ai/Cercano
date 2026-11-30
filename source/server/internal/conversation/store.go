@@ -665,8 +665,12 @@ func (s *sqliteStore) Precursor(ctx context.Context, id string) (string, error) 
 }
 
 func (s *sqliteStore) Append(ctx context.Context, t Turn) error {
+	return s.AppendResult(ctx, t).Err
+}
+
+func (s *sqliteStore) AppendResult(ctx context.Context, t Turn) StorageResult {
 	if t.ConversationID == "" {
-		return errors.New("conversation id required")
+		return notEntered(errors.New("conversation id required"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -674,7 +678,7 @@ func (s *sqliteStore) Append(ctx context.Context, t Turn) error {
 	// This direct preflight observation is the only cancellation proven not to
 	// have entered Append's transaction. Later SQL/commit errors stay uncertain.
 	if err := ctx.Err(); err != nil {
-		return &TurnWriteRefused{Err: err}
+		return notEntered(&TurnWriteRefused{Err: err})
 	}
 
 	turnID := t.ID
@@ -688,16 +692,17 @@ func (s *sqliteStore) Append(ctx context.Context, t Turn) error {
 
 	tx, err := s.beginOwned(ctx, nil, t.ConversationID)
 	if err != nil {
-		return err
+		return notEntered(err)
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx, `
+	insert, err := tx.ExecContext(ctx, `
 		INSERT INTO turns (id, conversation_id, role, content, content_json, tokens_in, tokens_out, latency_ms, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		turnID, t.ConversationID, t.Role, t.Content, t.BlocksJSON, t.TokensIn, t.TokensOut, t.LatencyMs, createdAt,
-	); err != nil {
-		return fmt.Errorf("insert turn: %w", err)
+	)
+	if err != nil {
+		return abortMutation(ctx, tx, fmt.Errorf("insert turn: %w", err))
 	}
 
 	// Update conversation last_turn_at; derive title from the first user turn
@@ -706,7 +711,7 @@ func (s *sqliteStore) Append(ctx context.Context, t Turn) error {
 		UPDATE conversations SET last_turn_at = ? WHERE id = ?`,
 		createdAt, t.ConversationID,
 	); err != nil {
-		return fmt.Errorf("update conv last_turn_at: %w", err)
+		return abortMutation(ctx, tx, fmt.Errorf("update conv last_turn_at: %w", err))
 	}
 	// Auto-derive a title from the first user turn only if no title exists
 	// yet, and never overwrite an existing title here. The auto-derived title
@@ -721,12 +726,12 @@ func (s *sqliteStore) Append(ctx context.Context, t Turn) error {
 				WHERE id = ? AND (title IS NULL OR title = '')`,
 				title, t.ConversationID,
 			); err != nil {
-				return fmt.Errorf("update title: %w", err)
+				return abortMutation(ctx, tx, fmt.Errorf("update title: %w", err))
 			}
 		}
 	}
 
-	return tx.Commit()
+	return commitMutation(ctx, tx, appliedRows(insert))
 }
 
 func (s *sqliteStore) List(ctx context.Context, projectDir string, limit int) ([]Info, error) {
