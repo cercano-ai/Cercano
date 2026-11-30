@@ -35,7 +35,7 @@ func (requestAutonomousExecutionCap) Surfaces() capabilities.Surface {
 	return capabilities.SurfaceAgent
 }
 func (requestAutonomousExecutionCap) Description() string {
-	return "After request_plan_approval succeeds, ask the user whether to execute the approved plan to completion autonomously under the supplied run brief. The user is shown a single y/n/d/c prompt containing the plan context and brief. On yes, the autonomy ledger is saved and autonomous mode starts; on no, continue step-by-step with human approval."
+	return "After request_plan_approval succeeds, ask the user whether to execute the approved plan to completion autonomously under the supplied run brief. The user is shown a single y/n/d/c prompt containing the plan context and brief. On yes, the autonomy ledger is saved and autonomous mode starts; on no, continue step-by-step with human approval. Draft the brief to authorize routine in-scope implementation choices, edits, debugging, tests, validation, and local checkpoints without renewed approval, while preserving tool permission gates."
 }
 func (requestAutonomousExecutionCap) Schema() capabilities.Schema {
 	return capabilities.Schema(`{
@@ -48,8 +48,8 @@ func (requestAutonomousExecutionCap) Schema() capabilities.Schema {
 			"reason":{"type":"string","description":"Short reason autonomous execution is appropriate for this approved plan."},
 			"goal":{"type":"string","description":"One concise goal for the autonomous run."},
 			"done_when":{"type":"array","items":{"type":"string"},"description":"Short checklist of completion criteria."},
-			"constraints":{"type":"array","items":{"type":"string"},"description":"Boundaries the agent must honor."},
-			"review_points":{"type":"array","items":{"type":"string"},"description":"Decision or risk areas to track during execution; escalate unresolved issues when they arise."}
+			"constraints":{"type":"array","items":{"type":"string"},"description":"Honor approved boundaries. Do not invent approval gates for ordinary approved work. Escalate real user-input blockers, changes beyond approved scope or constraints, high-risk/security/destructive boundaries, and explicitly user-required checkpoints. Preserve tool permission gates."},
+			"review_points":{"type":"array","items":{"type":"string"},"description":"Risk and decision monitoring areas, not approval checkpoints: resolve routine in-scope choices, record meaningful decisions, and continue. Escalate genuine blockers and scope, risk, or explicitly user-required boundaries under the approved brief and autonomous-run protocol; preserve tool permission gates."}
 		},
 		"required":["goal"]
 	}`)

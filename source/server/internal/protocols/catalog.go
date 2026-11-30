@@ -5,7 +5,7 @@ var builtinProtocols = []Protocol{
 		Name:        "design-decisions",
 		Description: "Stop and weigh real options before coding a structural decision.",
 		Domain:      DomainCore,
-		Trigger:     "Facing a real decision with multiple genuinely viable approaches → stop. The first line of the decision presentation must be Decision: <question>? Compare only viable options in a Markdown pipe table (decision axes as rows, actual option titles across the header row); never pad with hacks or strawmen to reach an option count. With only one viable approach, explain it without a matrix. Get human approval for a real choice before writing code.",
+		Trigger:     "Facing a real decision with multiple genuinely viable approaches → stop. The first line of the decision presentation must be Decision: <question>? Compare only viable options in a Markdown pipe table (decision axes as rows, actual option titles across the header row); never pad with hacks or strawmen to reach an option count. With only one viable approach, explain it without a matrix. Get human approval for a real choice before writing code. In an approved autonomous run, follow autonomous-run for in-scope choices: compare internally, capture meaningful decisions, and continue unless its escalation rules apply.",
 		Body: `# Design Decision Protocol
 
 ## When This Applies
@@ -15,6 +15,11 @@ Any time there are multiple viable implementation approaches — data modeling, 
 ## The Rule
 
 **STOP. Do not write code when a real choice needs approval.** The first line of the decision presentation must be Decision: <question>? State the question before any option list, comparison, or recommendation; do not make the reader infer it from candidate answers.
+
+In an approved autonomous run, follow the ` + "`autonomous-run`" + ` exception for in-scope
+choices: apply this comparison discipline internally, capture meaningful decisions,
+and continue without renewed approval. Its escalation rules and tool permission
+gates still apply. Outside that exception, obtain human approval as below.
 
 ## Steps
 
@@ -494,6 +499,14 @@ Work to the active autonomous run brief:
 - **Constraints**: boundaries that must not be crossed.
 - **Review points**: areas where decision capture is especially important.
 
+The run brief should authorize routine in-scope implementation choices, edits,
+debugging, tests, validation, and local checkpoints without renewed approval.
+Review points are monitoring areas, not approval checkpoints: resolve routine
+choices, capture meaningful decisions, and continue. Do not invent approval gates
+for ordinary approved work. Escalate real user-input blockers, changes beyond
+approved scope or constraints, high-risk/security/destructive boundaries, and
+explicitly user-required checkpoints. Preserve tool permission gates.
+
 If a user instruction changes the goal, done criteria, constraints, or review
 points, treat it as a brief revision. Do not silently reinterpret the run.
 
@@ -557,8 +570,9 @@ stop just because you reached a clean checkpoint. Progress beacons are required
 for liveness, but they are not a substitute for continuing work: do not end your
 turn with a progress report unless the approved brief is complete, you are
 blocked, the user explicitly asked for a pause/status-only update, or a high-risk
-stop condition is met. Stop and ask only when the decision crosses a high-risk
-boundary:
+stop condition is met. Honor explicitly user-required checkpoints and escalate
+real user-input blockers or changes beyond approved scope or constraints. Also
+stop and ask when the decision crosses a high-risk boundary:
 
 - it is effectively irreversible;
 - if wrong, it would invalidate most downstream work or require a major rewrite;
@@ -615,6 +629,17 @@ yes, that approval starts autonomous mode for the approved plan. If the user say
 no, continue step-by-step under this protocol. Do not call ` + "`suggest_autonomous`" + `
 after ` + "`request_autonomous_execution`" + ` in approved-plan flows; ` + "`suggest_autonomous`" + ` is reserved
 for direct autonomous requests that do not originate from an approved plan.
+
+The run brief should authorize routine in-scope implementation choices, edits,
+debugging, tests, validation, and local checkpoints without renewed approval.
+Review points are monitoring areas, not approval checkpoints: resolve routine
+choices, capture meaningful decisions, and continue. Do not invent approval gates
+for ordinary approved work. Escalate real user-input blockers, changes beyond
+approved scope or constraints, high-risk/security/destructive boundaries, and
+explicitly user-required checkpoints. Preserve tool permission gates.
+
+On autonomous approval, follow ` + "`autonomous-run`" + ` for in-scope decisions rather
+than treating ordinary implementation choices as new approval checkpoints.
 
 ## Core Loop
 
@@ -766,6 +791,14 @@ starts autonomous mode for the approved plan. If the user says no, proceed
 step-by-step under the executing-plans protocol. Do not call ` + "`suggest_autonomous`" + `
 after ` + "`request_autonomous_execution`" + ` for approved-plan execution; ` + "`suggest_autonomous`" + ` is only
 for direct autonomous requests.
+
+The run brief should authorize routine in-scope implementation choices, edits,
+debugging, tests, validation, and local checkpoints without renewed approval.
+Review points are monitoring areas, not approval checkpoints: resolve routine
+choices, capture meaningful decisions, and continue. Do not invent approval gates
+for ordinary approved work. Escalate real user-input blockers, changes beyond
+approved scope or constraints, high-risk/security/destructive boundaries, and
+explicitly user-required checkpoints. Preserve tool permission gates.
 
 ## Decisions During Generation (mandatory)
 

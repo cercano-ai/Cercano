@@ -126,3 +126,34 @@ func TestRequestAutonomousExecution_RequiresGoal(t *testing.T) {
 		t.Fatalf("expected goal required error, got %v", err)
 	}
 }
+
+// Brief guidance is part of the model-facing contract, before the entry gate.
+func TestAutonomousEntryBriefGuidance(t *testing.T) {
+	for _, c := range []capabilities.Capability{RequestAutonomousExecution(), SuggestAutonomous()} {
+		t.Run(c.Name(), func(t *testing.T) {
+			for _, want := range []string{"routine in-scope implementation choices", "edits", "debugging", "tests", "validation", "local checkpoints", "without renewed approval", "tool permission gates"} {
+				if !strings.Contains(c.Description(), want) {
+					t.Errorf("description missing %q", want)
+				}
+			}
+			var schema struct {
+				Properties map[string]struct {
+					Description string `json:"description"`
+				} `json:"properties"`
+			}
+			if err := json.Unmarshal([]byte(c.Schema()), &schema); err != nil {
+				t.Fatal(err)
+			}
+			for field, wants := range map[string][]string{
+				"constraints":   {"Do not invent approval gates", "user-input blockers", "approved scope or constraints", "high-risk", "security", "destructive", "user-required checkpoints", "tool permission gates"},
+				"review_points": {"monitoring areas, not approval checkpoints", "resolve routine in-scope choices", "continue"},
+			} {
+				for _, want := range wants {
+					if !strings.Contains(schema.Properties[field].Description, want) {
+						t.Errorf("%s guidance missing %q", field, want)
+					}
+				}
+			}
+		})
+	}
+}

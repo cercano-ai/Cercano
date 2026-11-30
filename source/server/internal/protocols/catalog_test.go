@@ -517,3 +517,25 @@ func TestWorktreeFirstPostLandCleanupContract(t *testing.T) {
 		t.Fatal("delegated land must report cleanup outcome")
 	}
 }
+
+func TestAutonomousBriefGuidance(t *testing.T) {
+	for _, name := range []string{"planning-mode", "executing-plans", "autonomous-run"} {
+		t.Run(name, func(t *testing.T) {
+			p, ok := Get(name)
+			if !ok {
+				t.Fatal("protocol missing")
+			}
+			for _, want := range []string{"routine in-scope implementation choices", "edits", "debugging", "tests", "validation", "local checkpoints", "without renewed approval", "monitoring areas, not approval checkpoints", "Do not invent approval gates", "user-input blockers", "approved scope or constraints", "high-risk", "security", "destructive", "user-required checkpoints", "tool permission gates"} {
+				if !strings.Contains(p.Body, want) {
+					t.Errorf("brief guidance missing %q", want)
+				}
+			}
+		})
+	}
+	p, _ := Get("design-decisions")
+	for _, text := range []string{p.Trigger, p.Body} {
+		if !strings.Contains(text, "autonomous-run") || !strings.Contains(text, "in-scope") {
+			t.Error("design decision guidance must defer in-scope autonomous choices to autonomous-run")
+		}
+	}
+}

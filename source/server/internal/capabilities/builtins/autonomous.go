@@ -34,7 +34,7 @@ func (suggestAutonomousCap) Name() string                   { return "suggest_au
 func (suggestAutonomousCap) Tier() capabilities.Tier        { return capabilities.TierX }
 func (suggestAutonomousCap) Surfaces() capabilities.Surface { return capabilities.SurfaceAgent }
 func (suggestAutonomousCap) Description() string {
-	return "Propose starting autonomous mode with a lightweight run brief. Draft concise goal, done_when, constraints, and review_points fields first; the user is shown a y/n/d/c prompt and autonomous mode starts only if approved. Use this for hands-off execution after a direct user request or after an accepted plan."
+	return "Propose starting autonomous mode with a lightweight run brief. Draft concise goal, done_when, constraints, and review_points fields first; the user is shown a y/n/d/c prompt and autonomous mode starts only if approved. Use this for hands-off execution after a direct user request or after an accepted plan. Draft the brief to authorize routine in-scope implementation choices, edits, debugging, tests, validation, and local checkpoints without renewed approval, while preserving tool permission gates."
 }
 func (suggestAutonomousCap) Schema() capabilities.Schema {
 	return capabilities.Schema(`{
@@ -43,8 +43,8 @@ func (suggestAutonomousCap) Schema() capabilities.Schema {
 			"reason":{"type":"string","description":"Short reason autonomous mode is appropriate."},
 			"goal":{"type":"string","description":"One concise goal for the autonomous run."},
 			"done_when":{"type":"array","items":{"type":"string"},"description":"Short checklist of completion criteria."},
-			"constraints":{"type":"array","items":{"type":"string"},"description":"Boundaries the agent must honor."},
-			"review_points":{"type":"array","items":{"type":"string"},"description":"Decision or risk areas to track during execution; escalate unresolved issues when they arise."},
+			"constraints":{"type":"array","items":{"type":"string"},"description":"Honor approved boundaries. Do not invent approval gates for ordinary approved work. Escalate real user-input blockers, changes beyond approved scope or constraints, high-risk/security/destructive boundaries, and explicitly user-required checkpoints. Preserve tool permission gates."},
+			"review_points":{"type":"array","items":{"type":"string"},"description":"Risk and decision monitoring areas, not approval checkpoints: resolve routine in-scope choices, record meaningful decisions, and continue. Escalate genuine blockers and scope, risk, or explicitly user-required boundaries under the approved brief and autonomous-run protocol; preserve tool permission gates."},
 			"source_plan_path":{"type":"string","description":"Optional plan.md path when deriving from planning mode."},
 			"source_spec_path":{"type":"string","description":"Optional spec.md path when deriving from planning mode."}
 		},
