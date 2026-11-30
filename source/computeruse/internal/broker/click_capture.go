@@ -103,8 +103,9 @@ func (c *Core) retireClickCaptureLocked(key [32]byte, live *liveClickCapture) {
 // not permission to dispatch. A future click admission must hold mu, complete
 // authorization/lease/target checks and replay/capacity checks first, and commit
 // the operation's dispatch transition and in-flight accounting in the SAME
-// critical section without a subsequent fallible step. No such path exists yet.
-func (c *Core) consumeClickCaptureLocked(ctx context.Context, a *Attachment, m clickCapture) error {
+// critical section without a subsequent fallible step. now is the common
+// admission-time sample, taken under mu after reading trusted snapshots.
+func (c *Core) consumeClickCaptureLocked(ctx context.Context, a *Attachment, m clickCapture, now time.Time) error {
 	if c.draining {
 		return ErrDraining
 	}
@@ -117,7 +118,7 @@ func (c *Core) consumeClickCaptureLocked(ctx context.Context, a *Attachment, m c
 		return ErrDenied
 	}
 	// Enforce expiry even when the cleanup timer is delayed.
-	if !c.runtime.Now().Before(live.deadline) {
+	if !now.Before(live.deadline) {
 		c.retireClickCaptureLocked(key, live)
 		return ErrDenied
 	}

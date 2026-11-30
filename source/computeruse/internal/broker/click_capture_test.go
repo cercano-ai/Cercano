@@ -46,7 +46,7 @@ func registerClick(c *Core, a *Attachment, m clickCapture, deadline time.Time) e
 func consumeClick(c *Core, ctx context.Context, a *Attachment, m clickCapture) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.consumeClickCaptureLocked(ctx, a, m)
+	return c.consumeClickCaptureLocked(ctx, a, m, c.runtime.Now())
 }
 
 func TestClickCaptureConcurrentAttemptsAndReplay(t *testing.T) {

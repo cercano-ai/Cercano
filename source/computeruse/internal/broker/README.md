@@ -200,3 +200,7 @@ Review regressions also cover shared-authority stored and in-flight invalidation
 all-or-nothing invalid batches, foreign-core capabilities, exact-deadline expiry
 with callbacks withheld, active cleanup/stale callbacks, pointer/value redaction,
 and publication-capacity failure with buffer clearing and a permanent fence.
+
+### Foreground click approval (synthetic admission only)
+
+One per-operation decision may authorize both effects: “Bring this window forward and click this target once.” Foreground admission requires both the click and bring-forward grants, plus approval for that exact attachment, operation, window, capture, image point, and foreground delivery. Background approval never escalates. Admission checks the lease, current target evidence, and capture deadline before consuming the capture. Trusted composition must supply those facts; the tests do not authenticate a prompt or establish live target validity. No user interface or native click route is enabled.
