@@ -21,13 +21,13 @@ Objective: make the acceptance matrix and actual production wiring executable be
 Objective: establish one completion contract without creating another ownership authority. Files: internal/broker admission/outcome code, internal/hostsvc/persistence/outcome.go and adapters, internal/conversation outcome types and ownership_fence.go; focused new contract tests beside those packages. Tests: multiple obligations, concurrent registration/finalization, stale epochs, independently uncertain writes, rollback/commit evidence, and legacy adapters.
 
 - [x] Define typed storage evidence for non-entry, acknowledged commit, authoritative no-op, proven rollback, and unknown outcome; preserve ordinary error identity separately.
-- [ ] Define which required obligations may be safely abandoned versus remain pending after a known rollback or refusal; preserve existing business semantics.
-- [ ] Implement the shared operation scope with immutable admitted identity, registered work/descendants, persistence obligations, lifetime state, and once-only finalization integrated with broker tickets.
-- [ ] Enforce monotonic uncertainty and preserve multiple independent unresolved obligations; a later success or cancellation must not clear an earlier unknown write.
-- [ ] Close registration atomically with finalization; prevent late callbacks, duplicate completion, or replacement epochs from resurrecting or completing the wrong work.
-- [ ] Provide conservative adapters for unconverted producers and legacy stores. Keep existing proven-refusal behavior until equivalent evidence is established.
-- [ ] Bound diagnostic snapshots and reclaim settled bookkeeping without truncating authoritative unresolved accounting.
-- [ ] Test contention and lock ordering under race detection, including registration versus finalize and callback completion versus terminal close.
+- [x] Define which required obligations may be safely abandoned versus remain pending after a known rollback or refusal; preserve existing business semantics.
+- [x] Implement the shared operation scope with immutable admitted identity, registered work/descendants, persistence obligations, lifetime state, and once-only finalization integrated with broker tickets.
+- [x] Enforce monotonic uncertainty and preserve multiple independent unresolved obligations; a later success or cancellation must not clear an earlier unknown write.
+- [x] Close registration atomically with finalization; prevent late callbacks, duplicate completion, or replacement epochs from resurrecting or completing the wrong work.
+- [x] Provide conservative adapters for unconverted producers and legacy stores. Keep existing proven-refusal behavior until equivalent evidence is established.
+- [x] Bound diagnostic snapshots and reclaim settled bookkeeping without truncating authoritative unresolved accounting.
+- [x] Test contention and lock ordering under race detection, including registration versus finalize and callback completion versus terminal close.
 - [ ] Independently review the contract and concurrency invariants before converting all producers; resolve findings within the approved design.
 
 ## Phase 3 — Establish evidence at the actual storage boundaries

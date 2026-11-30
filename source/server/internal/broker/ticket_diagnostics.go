@@ -24,8 +24,17 @@ type TicketDiagnostic struct {
 	InitialKind           WorkKind
 	CurrentKind           WorkKind
 	Unresolved            bool
+	Scope                 ScopeDiagnostic
 	FirstUnresolvedReason FailureCause // bounded originating branch category, not a durable outcome
 	FirstUnresolvedSource string       // first reporting source callsite
+}
+
+// ScopeDiagnostic is a constant-size summary, not a settlement record.
+// JoinFailures is a subset of OutstandingJoins.
+type ScopeDiagnostic struct {
+	Sealed                                                 bool
+	OutstandingJoins, JoinFailures                         int
+	UnreportedWrites, RequiredWritesPending, UnknownWrites int
 }
 
 type ClosureDiagnostic struct {
@@ -74,7 +83,14 @@ func (t *WorkTicket) SetDiagnosticOperation(id string) {
 }
 func (t *WorkTicket) diagnosticLocked() TicketDiagnostic {
 	d := t.diagnostic
-	d.CurrentKind, d.Unresolved = t.kind, t.unresolved
+	d.CurrentKind, d.Unresolved = t.kind, t.uncertainLocked()
+	if s := t.scope; s != nil {
+		d.Scope = ScopeDiagnostic{
+			Sealed: s.sealed, OutstandingJoins: len(s.joins), JoinFailures: s.failedJoins,
+			UnreportedWrites:      len(s.writes) - s.pending - s.unknown,
+			RequiredWritesPending: s.pending, UnknownWrites: s.unknown,
+		}
+	}
 	return d
 }
 func (t *WorkTicket) Diagnostic() TicketDiagnostic {

@@ -40,7 +40,7 @@ func (c *Closure) Pending() (work, unresolved int, err error) {
 	}
 	for t := range c.s.work {
 		work++
-		if t.unresolved {
+		if t.uncertainLocked() {
 			unresolved++
 		}
 	}

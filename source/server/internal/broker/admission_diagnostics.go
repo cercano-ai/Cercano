@@ -37,7 +37,7 @@ func (a *Admission) Snapshot(o Owner) AdmissionSnapshot {
 	for t := range a.hostWork {
 		out.HostWork[t.kind]++
 		out.HostTickets = appendDiagnosticBounded(out.HostTickets, t)
-		if t.unresolved {
+		if t.uncertainLocked() {
 			out.UnresolvedHostWork++
 		}
 	}
@@ -55,7 +55,7 @@ func (a *Admission) Snapshot(o Owner) AdmissionSnapshot {
 		for t := range s.work {
 			out.Work[t.kind]++
 			out.Tickets = appendDiagnosticBounded(out.Tickets, t)
-			if t.unresolved {
+			if t.uncertainLocked() {
 				out.UnresolvedWork++
 			}
 		}

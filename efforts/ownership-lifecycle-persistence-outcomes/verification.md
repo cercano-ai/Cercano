@@ -18,3 +18,30 @@ Execution resumed on the user's instruction following presentation of the amendm
 - Compared `dd2d129a` with `d99c1120a7a56ae998bf554289e8004221ebb536`: only the effort plan and verification notes differ. Checked the producer inventory against the tracked source, including the 13 direct non-test broker admission calls. The inventory records source coverage and explicitly lists unproven delegates and mutation paths.
 - From `source/server`, `CERCANO_DISABLE_CREDENTIALS=1 GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off go test ./internal/server -run '^(TestPhase1|TestCompactionTerminalDrainResume|TestOrdinaryRegenerationScheduleFailure)' -count=1 -v` exited 0. All four Phase 1 test groups and both existing controls ran. These probes assert baseline behavior, not fixes. The separate archived full-suite results and local log locations are in [lifecycle-baseline.md](lifecycle-baseline.md); the archive suites were not rerun for this checkpoint.
 - Leave the all-corrections reproduction task open. The [`CompactNow` probe](phase1-probes.md) reaches the generator, not a synchronous server request. Encoding and scheduling are callback-level reproductions; post-append evidence proves the turn committed, not that downstream work is safe to abandon. The lost-acknowledgement control is not crash-recovery evidence.
+
+## Phase 2 operation scope, write policy and legacy adapters (on top of 16f9bfaf1f9e)
+
+Provenance: delegated task `task_a880b570657160b92220308acd88eb0d` wrote this work and then failed on a provider routing error (`temperature is deprecated for this model`) before it recorded evidence. Its plan marks were claims. The parent session read every changed and new file and reran the checks below. Go `go1.26.3 darwin/arm64`, cwd `source/server`, `CERCANO_DISABLE_CREDENTIALS=1`.
+
+Contents:
+- `internal/broker/operation_scope.go`: opt-in `OperationScope` per ticket, with registered joins (callback, descendant, accounting, cleanup) and registered write attempts. All state is under the admission leaf lock. No new lock, no callback under the lock.
+- `internal/conversation/write_disposition.go`: `WritePolicy` selected at registration decides whether a proven refusal or rollback leaves the write pending or abandoned. Unknown evidence is always uncertain.
+- `internal/hostsvc/persistence/legacy_result.go`: adapters that accept only an exact, boundary-matched refusal type as non-entry proof. Wrapped, joined, nil and generic errors give `OutcomeUnknown`.
+- No production producer calls the scope or the adapters yet (source search for `OperationScope()`, `RegisterWrite`, `RegisterJoin`, `LegacyWriteResult`, `TaskFinishResult(` outside tests found none). Production behavior is unchanged except the two items below.
+- Behavior change for existing callers: `WorkTicket.Complete` now returns `ErrAdmissionStale` for a ticket whose session was already relinquished or replaced (`liveLocked`), in addition to an already-completed ticket.
+
+Parent review findings, both reproduced with a failing test before the fix:
+1. A scoped unknown write recorded a history event but did not call the uncertainty observer, so `lifecycle.ticket_uncertainty` would not be logged for converted producers. It also left `FirstFailure` empty. Red: `TestOperationScopeUnknownWriteNotifiesObserver` failed with `observer did not receive the first scoped unknown write`. Fix: `WriteAttempt.Record` delivers the first event to the observer after the lock is released, as `PersistenceFailed` does, and fills `FirstFailure`.
+2. `PersistenceFailed` returned `ErrAdmissionStale` on a scoped ticket. Production callers ignore that return value (for example `retained_work.go`), so a legacy failure report on a scoped ticket would be dropped and the scope could complete the ticket. Red: `TestOperationScopeLegacyLatchFailsClosed` failed with `unknown or stale ownership or ticket`. Fix: the legacy report is recorded and `finishLocked` does not complete while it is set. `ResolvePersistence` still refuses a scoped ticket, so this state is a permanent blocker until a producer is converted correctly.
+
+Commands and results:
+- `go test -race ./internal/broker -run 'TestOperationScope' -count=50 -timeout=200s`: exit 0. Covers registration versus finalize (join and write), callback completion versus terminal close, a stale handle against a replacement epoch, and bounded diagnostics.
+- `go test -race ./internal/broker ./internal/conversation ./internal/hostsvc/persistence -count=1 -timeout=240s`: exit 0.
+- `go test ./internal/server ./internal/taskrun ./internal/compactiongen ./internal/recap ./internal/worker -count=1 -timeout=400s`: exit 1. `server`, `taskrun`, `compactiongen` and `recap` passed. `internal/worker` failed in one test, `TestSubscriptionVisionSurvivesWorkerSnapshot` (`subscription_vision_test.go:36`, got model `gpt-6.2-astra`, wanted `gpt-6-astra`). Log: `/tmp/olo-phase2-dependents.log`.
+- The same test failed 3 of 3 runs in a `git archive` of committed `16f9bfaf1f9e` that has none of this work, so this work did not introduce it. Its cause was not investigated. `lifecycle-baseline.md` already lists `internal/worker` among the baseline failing packages.
+- `go build -o /tmp/olo-phase2-cercano ./cmd/cercano`, `go vet ./internal/broker`, `gofmt -l` on the three packages, `git diff --check`: all clean.
+
+Limits and items carried forward:
+- A failed join (for example failed cleanup) blocks its ticket but is not counted as `unresolved` by `Closure.Pending`. Forced relinquish would wait for its timeout instead of refusing at once, unlike the legacy cleanup path. Decide this when cleanup producers are converted (Phase 5) and when close observation reads scope state (Phase 6).
+- The race tests start two goroutines from one channel. They exercise both orders over 50 repetitions but do not force each interleaving.
+- Full server and CLI suites were not run for this checkpoint. The review of this contract by a second reviewer is still open.

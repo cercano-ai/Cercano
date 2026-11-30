@@ -249,6 +249,7 @@ type WorkTicket struct {
 	unresolved bool
 	done       bool
 	diagnostic TicketDiagnostic
+	scope      *OperationScope // opt-in; all scope state is guarded by a.mu
 }
 
 func (a *Admission) AdmitWork(o Owner, k WorkKind) (*WorkTicket, error) {
@@ -299,7 +300,7 @@ func (t *WorkTicket) Advance(k WorkKind) error {
 	if t.done || !validWork(k) {
 		return ErrAdmissionStale
 	}
-	if t.unresolved {
+	if t.uncertainLocked() {
 		return ErrAdmissionBusy
 	}
 	t.kind = k
@@ -317,6 +318,8 @@ func (t *WorkTicket) PersistenceFailed(cause ...FailureCause) error {
 			observer(*event)
 		}
 	}()
+	// A scoped ticket should report through its scope, but a legacy report on
+	// it is still recorded: dropping it would let the scope complete the ticket.
 	if t.done || t.kind != PersistenceWork {
 		return ErrAdmissionStale
 	}
@@ -349,7 +352,7 @@ func (t *WorkTicket) ResolvePersistence() error {
 			observer(*event)
 		}
 	}()
-	if t.done || t.kind != PersistenceWork {
+	if t.done || t.scope != nil || t.kind != PersistenceWork {
 		return ErrAdmissionStale
 	}
 	if t.unresolved {
@@ -358,29 +361,49 @@ func (t *WorkTicket) ResolvePersistence() error {
 	}
 	return nil
 }
+func (t *WorkTicket) liveLocked() bool {
+	if t.done {
+		return false
+	}
+	if t.s == nil {
+		return t.a.hostWork[t]
+	}
+	return t.a.sessionLocked(t.s.owner) == t.s && t.s.work[t]
+}
+
+func (a *Admission) unlockAndNotify(notify *func()) {
+	a.mu.Unlock()
+	if *notify != nil {
+		go (*notify)()
+	}
+}
+
 func (t *WorkTicket) Complete() error {
 	t.a.mu.Lock()
 	var notify func()
-	defer func() {
-		t.a.mu.Unlock()
-		if notify != nil {
-			go notify()
-		}
-	}()
-	if t.done {
+	defer t.a.unlockAndNotify(&notify)
+	if !t.liveLocked() {
 		return ErrAdmissionStale
 	}
-	if t.unresolved {
+	if t.unresolved || t.scope != nil {
 		return ErrAdmissionBusy
 	}
+	notify = t.completeLocked()
+	return nil
+}
+
+// completeLocked removes an exact live ticket whose obligations have settled.
+// The caller dispatches any drain notification after dropping a.mu.
+func (t *WorkTicket) completeLocked() func() {
 	t.done = true
 	if t.s == nil {
 		delete(t.a.hostWork, t)
 	} else {
 		delete(t.s.work, t)
 		if len(t.s.work) == 0 && t.s.closure != nil {
-			notify = t.s.closure.onDrained
+			notify := t.s.closure.onDrained
 			t.s.closure.onDrained = nil
+			return notify
 		}
 	}
 	return nil
