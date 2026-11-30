@@ -91,6 +91,11 @@ def create_private_workspace_app(policy):
                                  'description':'Valid installed IANA ZoneInfo key; checked before execution.'},
                 }, 'required':['action','summary'],
             }
+        name = selected_tool.__module__ + '.' + selected_tool.__name__
+        from .upstream_strict import _SINGLE
+        if name in _SINGLE:
+            from .policy_single_operation import public_schema
+            tool.parameters = public_schema(name)
         server.add_tool(tool)
     app = server.http_app(path="/mcp", stateless_http=True)
 

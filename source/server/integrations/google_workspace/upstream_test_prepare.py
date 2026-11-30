@@ -30,10 +30,13 @@ class PreparationTests(unittest.TestCase):
             self.assertFalse((target / 'injected.py').exists())
 
     def test_prepares_suites_preserving_runner_guard(self):
+        suites = ('upstream_test_strict.py', 'upstream_test_invocation_core.py',
+                  'upstream_test_tasks_create.py', 'upstream_test_tasks_create_mcp.py',
+                  'upstream_test_toolset.py', 'upstream_test_seven_app.py')
         runner = (p.ROOT / 'offline_runner.py').read_text()
         expected = runner.replace('ROOT / "upstream"', 'ROOT / "strict-copy"').replace(
             '"tests/auth/test_external_oauth_provider.py"',
-            '"upstream_test_strict.py", "upstream_test_invocation_core.py", "upstream_test_tasks_create.py", "upstream_test_tasks_create_mcp.py", "upstream_test_toolset.py"')
+            ', '.join(f'"{name}"' for name in suites))
         self.assertNotEqual(expected, runner)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -43,11 +46,13 @@ class PreparationTests(unittest.TestCase):
                     patch.object(p, 'pinned_source', return_value={}), \
                     patch.object(p.subprocess, 'run', return_value=result):
                 p.main()
-            for name in ('upstream_test_strict.py', 'upstream_test_invocation_core.py', 'upstream_test_tasks_create.py', 'upstream_test_tasks_create_mcp.py', 'upstream_test_toolset.py'):
+            for name in suites:
                 self.assertEqual((root / 'strict-copy' / name).read_bytes(),
                                  (p.BASE / name).read_bytes())
             self.assertEqual((root / 'strict-copy/cercano_google_strict/policy_tasks_calendar.py').read_bytes(),
                              (p.BASE / 'policy_tasks_calendar.py').read_bytes())
+            self.assertEqual((root / 'strict-copy/cercano_google_strict/policy_single_operation.py').read_bytes(),
+                             (p.BASE / 'policy_single_operation.py').read_bytes())
             self.assertEqual((root / 'upstream_strict_runner.py').read_text(), expected)
 
     def test_manifest_guard(self):

@@ -7,6 +7,12 @@
     "core/utils.py": "2aefdd8b1f77a44b13b695cfeb1ad50d1428c89cf4779c53cf3fe46999d2f21b",
     "auth/oauth21_session_store.py": "d2eb32d1a2a140a2d978fcb4c1aac7b468c6f9bcfdb032ea2acc72cda491d557",
     "gtasks/tasks_tools.py": "744de461e7559ddfdfeacae1924e93542d539e69b54b2557e5c47056a9ab59c7",
-    "gcalendar/calendar_tools.py": "8f5519e23c7b6a9e4c68323f1eadd648251ff8bdc964c0f7d585343b7cb72928"
+    "gcalendar/calendar_tools.py": "8f5519e23c7b6a9e4c68323f1eadd648251ff8bdc964c0f7d585343b7cb72928",
+    "gdrive/drive_tools.py": "9f0fdc367bbadc4da1773807d9a80f471675ae3f684f6b164bf83485578a356f",
+    "gdocs/docs_tools.py": "91ceb270c4f8600780fd8c24919c99d06fa3252e857bb898c8d46cf378545ba7",
+    "gsheets/sheets_tools.py": "ae0f4e6d1f49d446a89e53453c64c1981da30920b8eaf3f4c30e45c01e3a9ea4",
+    "gslides/slides_tools.py": "3900dabdf206244ce0090387b9a896c39ed8a73d70912ef6bf3b9374908c5620",
+    "gmail/gmail_tools.py": "b9d3def30c3b6b77f161378851887739578c9bd70a71b690f1e24dc8b4856ba2",
+    "core/comments.py": "49589a33c495456188e5d97217bedbd255fd5ac890b062b7af5a14ac16b11472"
   }
 }

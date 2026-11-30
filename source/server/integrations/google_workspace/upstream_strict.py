@@ -17,6 +17,28 @@ from urllib.parse import urlsplit, parse_qsl
 
 from google.auth.credentials import Credentials
 from . import private_admission as admission
+from . import policy_single_operation as single
+
+# Explicit reviewed ceiling: descriptors are mechanics, never automatic authority.
+_SINGLE_NAMES = (
+    "gdrive.drive_tools.search_drive_files",
+    "gdocs.docs_tools.inspect_doc_structure",
+    "gdocs.docs_tools.create_doc",
+    "gsheets.sheets_tools.get_spreadsheet_info",
+    "gsheets.sheets_tools.create_spreadsheet",
+    "gslides.slides_tools.get_presentation",
+    "gslides.slides_tools.create_presentation",
+    "gmail.gmail_tools.search_gmail_messages",
+    "gmail.gmail_tools.manage_gmail_label",
+    "gmail.gmail_tools.send_gmail_message",
+)
+_SINGLE = {name: single.DESCRIPTORS[name] for name in _SINGLE_NAMES}
+
+def _validators(selected):
+    if type(selected) is single.Selected:
+        return single
+    from . import policy_tasks_calendar
+    return policy_tasks_calendar
 
 
 @dataclass(frozen=True)
@@ -73,14 +95,15 @@ class ToolSetPolicy:
 
     def __post_init__(self):
         if (type(self.tools) is not tuple or not self.tools
-                or any(type(t) is not str or t not in _RUNTIME for t in self.tools)
+                or any(type(t) is not str or t not in (*_RUNTIME, *_SINGLE) for t in self.tools)
                 or len(set(self.tools)) != len(self.tools)):
             raise admission.AdmissionDenied()
 
     @property
     def scopes(self):
-        return frozenset('https://www.googleapis.com/auth/' + _RUNTIME[t][3]
-                         for t in self.tools)
+        return frozenset(scope for t in self.tools for scope in (
+            _SINGLE[t].scopes if t in _SINGLE else
+            ('https://www.googleapis.com/auth/' + _RUNTIME[t][3],)))
 
 
 # Internal backwards-compatible fixture alias, not an external approval interface.
@@ -118,7 +141,7 @@ def check_destination(method, url):
     policy = validate_policy(_policy.get())
     if type(policy) in (TasksCreatePolicy, ToolSetPolicy):
         frame = _write_frame()
-        from .policy_tasks_calendar import validate_http
+        validate_http = _validators(frame.selected).validate_http
         _checked(validate_http, frame.selected, frame.operation, method,
                  url, frame.body)
         return
@@ -180,7 +203,7 @@ from .policy_tasks_calendar import CALENDAR_CREATE_BODY_LIMIT
 _MAX_CREATE_BODY_BYTES = CALENDAR_CREATE_BODY_LIMIT
 
 
-def _decode_create_body(body):
+def _decode_create_body(body, limit=_MAX_CREATE_BODY_BYTES):
     def unique_members(pairs):
         result = {}
         for key, value in pairs:
@@ -190,12 +213,12 @@ def _decode_create_body(body):
         return result
 
     try:
-        if type(body) not in (str, bytes) or len(body) > _MAX_CREATE_BODY_BYTES:
+        if type(body) not in (str, bytes) or len(body) > limit:
             raise ValueError('invalid body type or size')
         if type(body) is bytes:
             text = body.decode('utf-8', errors='strict')
         else:
-            if len(body.encode('utf-8', errors='strict')) > _MAX_CREATE_BODY_BYTES:
+            if len(body.encode('utf-8', errors='strict')) > limit:
                 raise ValueError('oversize UTF-8 body')
             text = body
         # utf-8, not utf-8-sig: no BOM stripping or UTF-16/32 auto-detection.
@@ -218,8 +241,8 @@ def authorized_http(credentials):
             def request(self, uri, method='GET', body=None, headers=None,
                         redirections=5, connection_type=None):
                 _write_frame(frame)
-                from .policy_tasks_calendar import validate_http
-                decoded = _decode_create_body(body) if body is not None else None
+                validate_http = _validators(frame.selected).validate_http
+                decoded = _decode_create_body(body, single.JSON_LIMIT if type(frame.selected) is single.Selected else _MAX_CREATE_BODY_BYTES) if body is not None else None
                 _checked(validate_http, frame.selected, frame.operation,
                          method, uri, decoded)
                 # Atomic across to_thread copies; consume even on ambiguous failure.
@@ -246,7 +269,10 @@ def authorized_http(credentials):
                 _write_frame(frame)
                 conn.request(method, request_uri, body, headers)
                 response = conn.getresponse()
-                content = response.read()
+                content = (response.read(8 * 1024 * 1024 + 1)
+                           if type(frame.selected) is single.Selected else response.read())
+                if len(content) > 8 * 1024 * 1024:
+                    raise admission.AdmissionDenied()
                 response = httplib2.Response(response)
                 return response, httplib2._decompressContent(response, content, self.limit_kwargs)
         http = SingleAttemptHttp(timeout=60)
@@ -285,6 +311,7 @@ class _Invocation:
     operation_used: bool = False
     sent: bool = False
     wire_sent: bool = False
+    executed: bool = False
 
 
 _invocation = ContextVar("strict_invocation", default=None)
@@ -327,7 +354,7 @@ def _checked(function, *args, **kwargs):
     from .policy_tasks_calendar import Rejected
     try:
         return function(*args, **kwargs)
-    except Rejected:
+    except (Rejected, single.Rejected):
         raise admission.AdmissionDenied() from None
 
 
@@ -352,40 +379,57 @@ class _CreateService:
 
     def __getattr__(self, name):
         frame = _write_frame(self.__frame)
-        service, resource, method = frame.operation.split('.')
+        parts = frame.operation.split('.')
+        service, path, method = parts[0], parts[1:-1], parts[-1]
         if name == 'insert' and type(_policy.get()) is TasksCreatePolicy:
             return self.tasklists().insert
-        if name != resource:
+        if name != path[0]:
             raise AttributeError(name)
-        def collection():
-            _write_frame(frame)
-            discovery = self.__service
-            class OperationOnly:
-                def __getattr__(self, name):
-                    if name != method:
+        discovery = self.__service
+
+        class FiniteCollection:
+            def __init__(self, current, remaining):
+                self.current, self.remaining = current, remaining
+
+            def __getattr__(self, name):
+                _write_frame(frame)
+                if self.remaining:
+                    if name != self.remaining[0]:
                         raise admission.AdmissionDenied()
-                    def call(**kwargs):
+                    def collection(*args, **kwargs):
                         _write_frame(frame)
-                        from .policy_tasks_calendar import validate_call
-                        _checked(validate_call, frame.selected,
-                            frame.operation, kwargs, service=service,
-                            version=frame.spec.bindings[0].version)
-                        frame.body = kwargs.get('body')
-                        with frame.lock:
-                            if frame.operation_used:
+                        if args or kwargs:
+                            raise admission.AdmissionDenied()
+                        return FiniteCollection(getattr(self.current, name)(), self.remaining[1:])
+                    return collection
+                if name != method:
+                    raise admission.AdmissionDenied()
+                def call(**kwargs):
+                    _write_frame(frame)
+                    _checked(_validators(frame.selected).validate_call, frame.selected,
+                        frame.operation, kwargs, service=service,
+                        version=frame.spec.bindings[0].version)
+                    frame.body = kwargs.get('body')
+                    with frame.lock:
+                        if frame.operation_used:
+                            raise admission.AdmissionDenied()
+                        frame.operation_used = True
+                    request = getattr(self.current, method)(**kwargs)
+                    class ExecuteOnly:
+                        def execute(self, *args, **kwargs):
+                            _write_frame(frame)
+                            if args or (kwargs and not (set(kwargs) == {'num_retries'}
+                                    and type(kwargs['num_retries']) is int
+                                    and kwargs['num_retries'] == 0)):
                                 raise admission.AdmissionDenied()
-                            frame.operation_used = True
-                        request = getattr(getattr(discovery, resource)(), method)(**kwargs)
-                        class ExecuteOnly:
-                            def execute(self, *args, **kwargs):
-                                _write_frame(frame)
-                                if args or kwargs:
+                            with frame.lock:
+                                if frame.executed:
                                     raise admission.AdmissionDenied()
-                                return request.execute(num_retries=0)
-                        return ExecuteOnly()
-                    return call
-            return OperationOnly()
-        return collection
+                                frame.executed = True
+                            return request.execute(num_retries=0)
+                    return ExecuteOnly()
+                return call
+        return getattr(FiniteCollection(discovery, path), name)
 
 
 async def _invoke(func, spec, args, kwargs, *, selected=None):
@@ -430,6 +474,36 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
 
 def single_service(func, service_type, scopes, version):
     tool_name = func.__module__ + "." + func.__name__
+    if tool_name in _SINGLE:
+        d = _SINGLE[tool_name]
+        spec = _InvocationSpec(tool_name, (_ServiceBinding('service', d.service,
+            d.version, frozenset(d.scopes)),))
+        public = _public_signature(func, spec)
+        @wraps(func)
+        async def dispatch(*args, **kwargs):
+            policy = validate_policy(_policy.get())
+            declaration = (list(d.decorator_scopes) if len(d.decorator_scopes) > 1
+                           else d.decorator_scopes[0])
+            if (type(policy) is not ToolSetPolicy or tool_name not in policy.tools
+                    or service_type != d.service or scopes != declaration
+                    or type(scopes) is not type(declaration)
+                    or version not in (None, d.version)):
+                raise admission.AdmissionDenied()
+            try:
+                arguments = dict(public.bind(*args, **kwargs).arguments)
+            except TypeError:
+                raise admission.AdmissionDenied() from None
+            trusted = admission._current().admission
+            selected = _checked(single.preflight, tool_name, arguments,
+                identity=trusted.email, granted=trusted.granted_scopes,
+                configured_approved=policy.scopes)
+            if (selected.branch != d.branch or selected.operations != (d.operation,)
+                    or len(selected.bindings) != 1
+                    or selected.bindings[0] != single.Binding('service', d.service, d.version, d.scopes)):
+                raise admission.AdmissionDenied()
+            return await _invoke(func, spec, args, kwargs, selected=selected)
+        dispatch.__signature__ = public
+        return dispatch
     if tool_name in _RUNTIME:
         entry = _RUNTIME[tool_name]
         spec = _InvocationSpec(tool_name, (_ServiceBinding('service', entry[0],

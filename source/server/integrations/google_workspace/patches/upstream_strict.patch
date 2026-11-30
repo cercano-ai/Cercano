@@ -107,3 +107,69 @@
              base_delay = 1
  
              for attempt in range(max_retries):
+--- a/gdrive/drive_tools.py
++++ b/gdrive/drive_tools.py
+@@ -61,7 +61,7 @@
+     handle_http_errors,
+     validate_file_path,
+ )
+-from core.server import server
++from cercano_google_strict.upstream_strict import unregistered_tools as server
+ from core.telemetry import record_degraded_failure
+ from core.config import get_transport_mode
+ from gdrive.drive_helpers import (
+--- a/gdocs/docs_tools.py
++++ b/gdocs/docs_tools.py
+@@ -33,7 +33,7 @@
+     handle_http_errors,
+     UserInputError,
+ )
+-from core.server import server
++from cercano_google_strict.upstream_strict import unregistered_tools as server
+ from core.comments import create_comment_tools
+ 
+ # Import helper functions for document operations
+--- a/gsheets/sheets_tools.py
++++ b/gsheets/sheets_tools.py
+@@ -15,7 +15,7 @@
+ from mcp.types import ToolAnnotations
+ 
+ from auth.service_decorator import require_google_service
+-from core.server import server
++from cercano_google_strict.upstream_strict import unregistered_tools as server
+ from core.utils import (
+     handle_http_errors,
+     hide_local_file_args,
+--- a/gslides/slides_tools.py
++++ b/gslides/slides_tools.py
+@@ -13,7 +13,7 @@
+ from mcp.types import ImageContent, TextContent, ToolAnnotations
+ 
+ from auth.service_decorator import require_google_service
+-from core.server import server
++from cercano_google_strict.upstream_strict import unregistered_tools as server
+ from core.utils import (
+     StringList,
+     check_path_segment,
+--- a/gmail/gmail_tools.py
++++ b/gmail/gmail_tools.py
+@@ -53,7 +53,7 @@
+     JsonDict,
+     DictList,
+ )
+-from core.server import server
++from cercano_google_strict.upstream_strict import unregistered_tools as server
+ from core.telemetry import record_degraded_failure
+ from auth.scopes import (
+     GMAIL_SEND_SCOPE,
+--- a/core/comments.py
++++ b/core/comments.py
+@@ -13,7 +13,7 @@
+ from mcp.types import ToolAnnotations
+ 
+ from auth.service_decorator import require_google_service, require_multiple_services
+-from core.server import server
++from cercano_google_strict.upstream_strict import unregistered_tools as server
+ from core.utils import UserInputError, handle_http_errors
+ 
+ logger = logging.getLogger(__name__)
