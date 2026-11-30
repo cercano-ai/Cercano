@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"cercano/source/server/internal/conversation"
+	"cercano/source/server/internal/taskrun"
 	"cercano/source/server/pkg/proto"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -60,6 +61,13 @@ func (s *Server) SubscribeTasks(req *proto.SubscribeTasksRequest, stream proto.A
 			}
 			for _, task := range tasks {
 				snapshot := &proto.TaskLifecycleSnapshot{TaskId: task.ID, ChildId: task.ChildID, ParentId: task.ParentID, Status: task.Status, Task: task.Task, Error: task.Error}
+				if task.Status == "failed" && len(task.PauseJSON) != 0 {
+					// Denial leaves a durable receipt in the claimed safe pause.
+					// Approval, undecided review and generic failure are not denials.
+					pause, err := taskrun.DecodeSafePause(task.PauseJSON)
+					snapshot.BudgetDenied = err == nil && pause.Ledger.Terminal == "declined" &&
+						pause.Ledger.LastDecision != nil && !pause.Ledger.LastDecision.Approved
+				}
 				data, err := protobuf.Marshal(snapshot)
 				if err != nil {
 					return err

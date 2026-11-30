@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 )
 
@@ -9,8 +10,15 @@ import (
 // Both queries require the parent; child IDs supplied by clients never authorize
 // access to another conversation's dispatch evidence.
 type TaskSubscriptionStore interface {
-	TaskSnapshotPage(context.Context, string, string) ([]TaskRecord, error)
+	TaskSnapshotPage(context.Context, string, string) ([]TaskObservation, error)
 	TaskProgressPage(context.Context, string, string, int64) ([]DispatchEvent, error)
+}
+
+// TaskObservation includes the persisted budget decision evidence for failed
+// tasks. The pause envelope stays server-side and is not sent to clients.
+type TaskObservation struct {
+	TaskRecord
+	PauseJSON json.RawMessage
 }
 
 const TaskSubscriptionPageSize = 128
@@ -23,19 +31,26 @@ const taskObservationTree = `WITH RECURSIVE tree AS (
  SELECT t.id,t.parent_id,t.status,t.task,t.child_id,t.error,p.path || '/' || t.id FROM delegated_tasks t JOIN tree p ON t.parent_id=p.child_id
 )`
 
-func (s *sqliteStore) TaskSnapshotPage(ctx context.Context, parent, after string) ([]TaskRecord, error) {
-	rows, err := s.db.QueryContext(ctx, taskObservationTree+` SELECT id,parent_id,status,task,child_id,error FROM tree t WHERE path>COALESCE((SELECT path FROM tree WHERE id=?),'') AND NOT EXISTS(SELECT 1 FROM conversations c WHERE c.id=t.child_id AND c.dismissed=1) ORDER BY path LIMIT ?`, parent, after, TaskSubscriptionPageSize)
+func (s *sqliteStore) TaskSnapshotPage(ctx context.Context, parent, after string) ([]TaskObservation, error) {
+	rows, err := s.db.QueryContext(ctx, taskObservationTree+`
+ SELECT id,parent_id,status,task,child_id,error,
+ CASE WHEN status='failed' THEN (SELECT d.pause_json FROM delegated_tasks d WHERE d.id=t.id) ELSE '' END
+ FROM tree t WHERE path>COALESCE((SELECT path FROM tree WHERE id=?),'')
+ AND NOT EXISTS(SELECT 1 FROM conversations c WHERE c.id=t.child_id AND c.dismissed=1)
+ ORDER BY path LIMIT ?`, parent, after, TaskSubscriptionPageSize)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make([]TaskRecord, 0)
+	out := make([]TaskObservation, 0)
 	for rows.Next() {
-		var task TaskRecord
-		err := rows.Scan(&task.ID, &task.ParentID, &task.Status, &task.Task, &task.ChildID, &task.Error)
+		var task TaskObservation
+		var pause string
+		err := rows.Scan(&task.ID, &task.ParentID, &task.Status, &task.Task, &task.ChildID, &task.Error, &pause)
 		if err != nil {
 			return nil, err
 		}
+		task.PauseJSON = json.RawMessage(pause)
 		out = append(out, task)
 	}
 	return out, rows.Err()

@@ -20381,7 +20381,9 @@ type TaskLifecycleSnapshot struct {
 	Task    string                 `protobuf:"bytes,4,opt,name=task,proto3" json:"task,omitempty"`
 	Error   string                 `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
 	// Immediate parent, not the root observing chat.
-	ParentId      string `protobuf:"bytes,6,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
+	ParentId string `protobuf:"bytes,6,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
+	// Failed after the immediate parent explicitly declined a budget request.
+	BudgetDenied  bool `protobuf:"varint,7,opt,name=budget_denied,json=budgetDenied,proto3" json:"budget_denied,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -20456,6 +20458,13 @@ func (x *TaskLifecycleSnapshot) GetParentId() string {
 		return x.ParentId
 	}
 	return ""
+}
+
+func (x *TaskLifecycleSnapshot) GetBudgetDenied() bool {
+	if x != nil {
+		return x.BudgetDenied
+	}
+	return false
 }
 
 type TaskProgressRecord struct {
@@ -23528,14 +23537,15 @@ const file_agent_proto_rawDesc = "" +
 	"\bsequence\x18\x02 \x01(\x03R\bsequence\"i\n" +
 	"\x15SubscribeTasksRequest\x12\x1b\n" +
 	"\tparent_id\x18\x01 \x01(\tR\bparentId\x123\n" +
-	"\acursors\x18\x02 \x03(\v2\x19.agent.TaskProgressCursorR\acursors\"\xaa\x01\n" +
+	"\acursors\x18\x02 \x03(\v2\x19.agent.TaskProgressCursorR\acursors\"\xcf\x01\n" +
 	"\x15TaskLifecycleSnapshot\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
 	"\bchild_id\x18\x02 \x01(\tR\achildId\x12\x16\n" +
 	"\x06status\x18\x03 \x01(\tR\x06status\x12\x12\n" +
 	"\x04task\x18\x04 \x01(\tR\x04task\x12\x14\n" +
 	"\x05error\x18\x05 \x01(\tR\x05error\x12\x1b\n" +
-	"\tparent_id\x18\x06 \x01(\tR\bparentId\"\xb9\x01\n" +
+	"\tparent_id\x18\x06 \x01(\tR\bparentId\x12#\n" +
+	"\rbudget_denied\x18\a \x01(\bR\fbudgetDenied\"\xb9\x01\n" +
 	"\x12TaskProgressRecord\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
 	"\bchild_id\x18\x02 \x01(\tR\achildId\x12\x1a\n" +

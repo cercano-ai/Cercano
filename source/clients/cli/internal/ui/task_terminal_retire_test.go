@@ -85,3 +85,49 @@ func TestRestoredCompletedTaskTabNotRetired(t *testing.T) {
 		t.Fatal("restored tab should still reflect terminal status")
 	}
 }
+
+func TestTaskBudgetDenialClosesLiveTab(t *testing.T) {
+	for _, tc := range []struct {
+		name                         string
+		denied, restored, wantClosed bool
+	}{
+		{name: "denial", denied: true, wantClosed: true},
+		{name: "unrelated_failure_with_same_error"},
+		{name: "restored_denial", denied: true, restored: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := New(nil, false)
+			m = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+			m.convID = "owner"
+			m.ensureTaskSubscription()
+			deliver := func(event *proto.TaskSubscriptionEvent) {
+				m = send(t, m, taskSubscriptionMsg{parent: m.convID, generation: m.taskSubscriptionGeneration,
+					update: agentclient.TaskUpdate{Event: event}})
+			}
+			deliver(taskSnapshot("task", "child", "safe_paused"))
+			tab := m.chatTabs.tabs["child"]
+			if tab == nil || tab.done || tab.errored || tab.taskStatus != "safe_paused" {
+				t.Fatalf("paused child must remain visible: %+v", tab)
+			}
+			tab.restored = tc.restored
+			m.switchChatTab("child")
+			failed := taskSnapshot("task", "child", "failed")
+			failed.GetTask().Error = "budget extension declined; partial work retained"
+			failed.GetTask().BudgetDenied = tc.denied
+			deliver(failed)
+			if !tc.wantClosed {
+				if tab := m.chatTabs.tabs["child"]; tab == nil || !tab.done || !tab.errored {
+					t.Fatalf("failed child must remain visible for review: %+v", tab)
+				}
+				return
+			}
+			if m.chatTabs.tabs["child"] != nil || len(m.chatTabs.order) != 1 || m.chatTabs.active != mainChatTabID {
+				t.Fatal("explicitly denied live child did not close and return focus to main")
+			}
+			deliver(failed)
+			if m.chatTabs.tabs["child"] != nil {
+				t.Fatal("late snapshot resurrected dismissed child")
+			}
+		})
+	}
+}

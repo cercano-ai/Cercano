@@ -108,13 +108,12 @@ func (m *Model) applyTaskSubscription(msg taskSubscriptionMsg) tea.Cmd {
 		}
 		tab.view.SetStreaming(!tab.done && tab.taskStatus != "safe_paused")
 		tab.view.rebuild()
-		// Regression probe task_terminal_retire_test.go: an independent task that
-		// completes while no parent turn is running must retire its own tab now,
-		// matching dispatch children that retire on their own "done" event,
-		// instead of lingering until the next cleanupFinishedSubAgentTabs sweep.
-		// retireFinishedSubAgentTab spares restored and user-dismissed tabs, and
-		// failed/stopped/interrupted tabs stay for post-mortem review.
-		if task.Status == "completed" && previous != "completed" {
+		// Ordinary failures remain visible for review. An explicitly denied
+		// live child closes through the normal acknowledged dismissal path,
+		// fencing in-flight events without deleting task or transcript history.
+		if task.Status == "failed" && task.BudgetDenied && !tab.restored {
+			m.closeSubAgentTab(task.ChildId)
+		} else if task.Status == "completed" && previous != "completed" {
 			m.retireFinishedSubAgentTab(task.ChildId)
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -306,5 +307,95 @@ func TestTaskSubscriptionAfterStoreReopenReportsInterruptedWithoutReplay(t *test
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
+	}
+}
+
+func TestTaskSubscriptionExplicitBudgetDenial(t *testing.T) {
+	for _, deny := range []bool{true, false} {
+		name := "approved_then_failed"
+		if deny {
+			name = "denied"
+		}
+		t.Run(name, func(t *testing.T) {
+			s, store := newServerWithStore(t)
+			const owner = "owner"
+			workdir := t.TempDir()
+			if err := store.EnsureConversation(t.Context(), owner, workdir, "fixture"); err != nil {
+				t.Fatal(err)
+			}
+			ts := store.(conversation.TaskStore)
+			const diagnostic = "budget extension declined; partial work retained"
+			resumed := make(chan struct{}, 1)
+			m, err := taskrun.New(ts, func(ctx context.Context, spec dispatch.Spec) (dispatch.Result, error) {
+				partial := dispatch.Result{Text: "partial evidence"}
+				_, err := spec.BudgetPause(ctx, dispatch.BudgetPause{Checkpoint: []byte("fixture"), Iterations: 1, OriginalIterations: 1, Partial: partial})
+				if err != nil {
+					return partial, err
+				}
+				resumed <- struct{}{}
+				// Same diagnostic as denial: text must not drive the UI decision.
+				return partial, errors.New(diagnostic)
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = m.Close(context.Background()) })
+			if err := m.EnableBudgetExtensions(func(context.Context, string) bool { return true }); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			accepted, err := m.Launch(ctx, dispatch.Spec{ConversationID: owner, WorkDir: workdir, Task: "bounded", Mode: dispatch.Agentic})
+			if err != nil {
+				t.Fatal(err)
+			}
+			updates, err := taskObserverClient(t, s).SubscribeTasks(ctx, owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			await := func(status string) *proto.TaskLifecycleSnapshot {
+				t.Helper()
+				for {
+					select {
+					case update, ok := <-updates:
+						if !ok || update.Err != nil {
+							t.Fatalf("stream ended waiting for %s: %v", status, update.Err)
+						}
+						if task := update.Event.GetTask(); task != nil && task.TaskId == accepted.ID && task.Status == status {
+							return task
+						}
+					case <-ctx.Done():
+						t.Fatalf("waiting for %s: %v", status, ctx.Err())
+					}
+				}
+			}
+			paused := await("safe_paused")
+			raw, err := store.(conversation.SafePauseStore).LoadSafePause(ctx, owner, accepted.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pause, err := taskrun.DecodeSafePause(raw)
+			if err != nil || pause.Ledger.Pending == nil {
+				t.Fatalf("missing durable pending request: %v", err)
+			}
+			reviewer, err := m.BindBudgetReviewer(owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := reviewer.Decide(ctx, accepted.ID, pause.Ledger.Pending.ID, !deny); err != nil {
+				t.Fatal(err)
+			}
+			failed := await("failed")
+			retained, err := ts.GetTask(ctx, owner, accepted.ID)
+			if err != nil || !strings.Contains(string(retained.ResultJSON), "partial evidence") {
+				t.Fatalf("partial evidence lost: %+v %v", retained, err)
+			}
+			if failed.Error != diagnostic || (len(resumed) == 0) != deny {
+				t.Fatalf("invalid fixture: failed=%v resumed=%d", failed, len(resumed))
+			}
+			if paused.GetBudgetDenied() || failed.GetBudgetDenied() != deny {
+				t.Fatalf("expected budget_denied=%v only on terminal snapshot; paused=%v failed=%v", deny, paused, failed)
+			}
+		})
 	}
 }

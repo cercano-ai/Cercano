@@ -2718,6 +2718,8 @@ message TaskLifecycleSnapshot {
  string error = 5;
  // Immediate parent, not the root observing chat.
  string parent_id = 6;
+ // Failed after the immediate parent explicitly declined a budget request.
+ bool budget_denied = 7;
 }
 message TaskProgressRecord {
  string task_id = 1;
