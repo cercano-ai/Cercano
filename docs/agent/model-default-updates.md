@@ -19,6 +19,17 @@ recommendations are not live account inventory or proof of serving capacity.
    `tier_recommendations.yaml` (wizard suggestions), and their tests. Search the
    repository for both old and new IDs to catch setup, routing and UI fixtures.
    Fallback suggestions must not be presented as fetched account inventory.
+   When provider defaults or model choices change, regenerate the catalog used by
+   the enterprise editors. From `source/server`, run:
+
+   ```sh
+   go run ./cmd/export-enterprise-catalog
+   go test ./internal/catalogexport -count=1
+   ```
+
+   Review `source/enterpriseapi/catalog/catalog.json` and commit the generated
+   changes with the model update. Do not edit the snapshot by hand.
+
 4. **Check vision and temperature independently.** Review
    `source/server/internal/modelevidence/shipped.go` and metadata tests. Image input,
    tools, reasoning and output modalities do not establish a context capacity.

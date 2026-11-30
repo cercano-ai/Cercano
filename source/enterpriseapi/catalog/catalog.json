@@ -11,23 +11,23 @@
       "status": "verified",
       "models": [
         {
-          "id": "claude-haiku-4-5",
-          "label": "claude-haiku-4-5",
+          "id": "claude-haiku-5-5",
+          "label": "Claude Haiku 5.5 (fastest)",
           "qualities": [
             "economy"
           ]
         },
         {
-          "id": "claude-opus-5",
-          "label": "Claude Opus 5 (latest)",
+          "id": "claude-opus-5-5",
+          "label": "Claude Opus 5.5 (latest)",
           "qualities": [
             "standard",
             "premium"
           ]
         },
         {
-          "id": "claude-fable-5",
-          "label": "Claude Fable 5 (most capable)",
+          "id": "claude-fable-5-2",
+          "label": "Claude Fable 5.2 (most capable)",
           "qualities": [
             "premium"
           ]
@@ -43,10 +43,6 @@
         {
           "id": "claude-sonnet-4-5",
           "label": "Claude Sonnet 4.5"
-        },
-        {
-          "id": "claude-haiku-4-5-20251001",
-          "label": "Claude Haiku 4.5 (fastest)"
         }
       ]
     },
@@ -60,23 +56,23 @@
       "status": "verified",
       "models": [
         {
-          "id": "claude-haiku-4-5",
-          "label": "claude-haiku-4-5",
+          "id": "claude-haiku-5-5",
+          "label": "Claude Haiku 5.5 (fastest)",
           "qualities": [
             "economy"
           ]
         },
         {
-          "id": "claude-opus-5",
-          "label": "Claude Opus 5 (latest)",
+          "id": "claude-opus-5-5",
+          "label": "Claude Opus 5.5 (latest)",
           "qualities": [
             "standard",
             "premium"
           ]
         },
         {
-          "id": "claude-fable-5",
-          "label": "Claude Fable 5 (most capable)",
+          "id": "claude-fable-5-2",
+          "label": "Claude Fable 5.2 (most capable)",
           "qualities": [
             "premium"
           ]
@@ -92,10 +88,6 @@
         {
           "id": "claude-sonnet-4-5",
           "label": "Claude Sonnet 4.5"
-        },
-        {
-          "id": "claude-haiku-4-5-20251001",
-          "label": "Claude Haiku 4.5 (fastest)"
         }
       ]
     },
@@ -109,22 +101,22 @@
       "status": "untested",
       "models": [
         {
-          "id": "gpt-6-luna",
-          "label": "gpt-6-luna",
+          "id": "gpt-6.1-terra",
+          "label": "gpt-6.1-terra",
           "qualities": [
             "economy"
           ]
         },
         {
-          "id": "gpt-6.1-sol",
-          "label": "gpt-6.1-sol",
+          "id": "gpt-6.2-sol",
+          "label": "gpt-6.2-sol",
           "qualities": [
             "standard"
           ]
         },
         {
-          "id": "gpt-6-astra",
-          "label": "gpt-6-astra",
+          "id": "gpt-6.2-astra",
+          "label": "gpt-6.2-astra",
           "qualities": [
             "premium"
           ]
