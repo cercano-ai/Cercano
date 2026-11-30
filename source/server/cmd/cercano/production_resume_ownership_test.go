@@ -89,24 +89,6 @@ func TestProductionResumeOwnershipAfterClose(t *testing.T) {
 						if err != nil || replacement == nil {
 							t.Fatalf("takeover acknowledgment: %v", err)
 						}
-						closeStreams := func() {
-							client.Close()
-							other.Close()
-							for _, stream := range []<-chan agentclient.ConversationUpdate{updates, replacement} {
-								for stream != nil {
-									select {
-									case _, open := <-stream:
-										if !open {
-											stream = nil
-										}
-									case <-ctx.Done():
-										t.Error("attachment stream did not close: ", ctx.Err())
-										return
-									}
-								}
-							}
-						}
-						defer closeStreams()
 						retained, err = conversation.ReadOwnership(ctx, s.GenerationStore(), "resume-probe")
 						if err != nil || !reflect.DeepEqual(retained, before) {
 							t.Fatalf("takeover mutated durable owner or epoch: %+v %v", retained, err)
@@ -121,7 +103,20 @@ func TestProductionResumeOwnershipAfterClose(t *testing.T) {
 						if err := other.ReleaseSession(ctx, o.Identity); err != nil {
 							t.Fatalf("replacement release after takeover acknowledgment: %v", err)
 						}
-						closeStreams()
+						client.Close()
+						other.Close()
+						for _, stream := range []<-chan agentclient.ConversationUpdate{updates, replacement} {
+							for stream != nil {
+								select {
+								case _, open := <-stream:
+									if !open {
+										stream = nil
+									}
+								case <-ctx.Done():
+									t.Fatal("attachment stream did not close: ", ctx.Err())
+								}
+							}
+						}
 					} else if err := client.ReleaseSession(ctx, o.Identity); err != nil {
 						t.Fatalf("immediate intentional close after AttachConversation: %v", err)
 					}
@@ -136,18 +131,21 @@ func TestProductionResumeOwnershipAfterClose(t *testing.T) {
 					t.Fatalf("after close: %+v %v", after, err)
 				}
 				t.Logf("before=%+v after=%+v", before, after)
-				stop() // only this disposable production host; no process-wide signal
-				next, err := server.NewCoexistenceServer(ctx, server.CoexistenceOptions{StorePath: o.Identity.Store, Host: "next-fixture-host", Build: o.Identity.Build, Contract: conversation.DevelopmentCoexistenceDeclaration(), Reload: func(context.Context, conversation.Store, *conversation.Ownership) error { return nil }, CloseParticipation: func(context.Context) error { return nil }})
+				cancel() // The original session is over; its deadline does not bound the next host.
+				stop()   // only this disposable production host; no process-wide signal
+				nextCtx, cancelNext := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancelNext()
+				next, err := server.NewCoexistenceServer(nextCtx, server.CoexistenceOptions{StorePath: o.Identity.Store, Host: "next-fixture-host", Build: o.Identity.Build, Contract: conversation.DevelopmentCoexistenceDeclaration(), Reload: func(context.Context, conversation.Store, *conversation.Ownership) error { return nil }, CloseParticipation: func(context.Context) error { return nil }})
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer next.GenerationStore().Close()
-				owner, err := next.Retain(ctx, "resume-probe")
+				owner, err := next.Retain(nextCtx, "resume-probe")
 				if release {
 					if err != nil || owner.Epoch == epoch {
 						t.Fatalf("released reacquisition: %+v %v", owner, err)
 					}
-					if err := next.ReleaseRetained(ctx, owner, nil); err != nil {
+					if err := next.ReleaseRetained(nextCtx, owner, nil); err != nil {
 						t.Fatal(err)
 					}
 				} else if err == nil {
