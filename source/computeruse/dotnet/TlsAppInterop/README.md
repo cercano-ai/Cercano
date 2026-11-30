@@ -317,3 +317,20 @@ or evidence of a crash cause. The underlying native failure remains unexplained.
 
 No offline PASS establishes native certificate handling, possession proof,
 application-data suppression, RPC acceptance or production authorization.
+
+### Parent cleanup diagnostics (offline reporting only)
+
+Failures now include a fixed-field `parent` summary alongside the bounded managed
+progress diagnostic. It reports the first failing phase, exit-event classification,
+group-signal outcome, wait outcome, witness classification, and resource-close
+outcome for ownership resources. Advisory diagnostic-pipe close errors remain
+ignored as before and are not covered by that field. Values are allowlisted; exception text, identifiers and witness bytes are
+never rendered. Nonzero exit and invalid/missing exit events still fail the trial,
+but alone do not revoke an otherwise confirmed cleanup barrier. Signal, wait,
+witness or cleanup uncertainty still prevents directory inspection.
+
+A managed `complete` marker never overrides these independent requirements.
+Synthetic tests cover complete markers paired with parent failures, missing or
+duplicate witness markers, missing EOF, read/select failures and close failures.
+This reporting cannot reconstruct the earlier native failure or prove a native
+crash fix. No native rerun or retained-directory inspection accompanies this change.
