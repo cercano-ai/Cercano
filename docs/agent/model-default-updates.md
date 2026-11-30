@@ -26,9 +26,10 @@ recommendations are not live account inventory or proof of serving capacity.
    the exact ID, not family resemblance, a pricing table, or a model-generated
    answer. Record total context, maximum output, units and any beta headers,
    tier/endpoint restrictions. Update narrow entries in
-   `source/server/internal/contextmeter/tokenizer.go` only with evidence. Do not
-   copy the legacy GPT capacity to successors without verification; preserve
-   conservative unknown-ID behavior when evidence is unavailable.
+   `source/server/internal/contextmeter/tokenizer.go` with evidence or an explicitly
+   user-approved provisional exception, labeled with its provenance and pending
+   verification. Do not infer successor capacities by family resemblance; preserve
+   conservative unknown-ID behavior outside exact approved entries.
 6. **Check effective budget, not just the lookup.** Follow `ModelWindowFor` through
    `internal/modelwindow`, `internal/requestassembly`, and
    `internal/agent/budget.go`. Provider/concrete target windows take precedence;
@@ -36,7 +37,8 @@ recommendations are not live account inventory or proof of serving capacity.
    window is not all available input: request accounting includes system, tools,
    messages and output reserve within a safety fraction (default 90%). With the
    normal 8,192 output reserve, a 128,000 fallback leaves 107,008 tokens before
-   system/tools, not the 936,808 available for the legacy 1,050,000 window.
+   system/tools, versus 936,808 for a 1,050,000 window (including the provisional
+   Sol/Astra entries below).
    Provider max-output limits and configured output reserve are separate; do not
    silently raise output requests to the provider maximum during a default refresh.
 7. **Review provider compatibility.** Check Responses vs Chat Completions,
@@ -72,29 +74,41 @@ The pre-change lookup returned 200,000 with `Known=true` for all three; a failin
 lookup regression reproduced that mismatch. Older/unlisted Claude names retain
 the existing generic 200,000 policy (not fresh verification of every Claude ID).
 
-The refreshed GPT IDs `gpt-6.1-terra`, `gpt-6.2-sol`, and `gpt-6.2-astra` still
-return **128,000 with `Known=false`**. This is a conservative fallback, **not a
-verified provider capacity**. Fetches of their official model pages under both
+The user explicitly approved **provisional 1,050,000-token windows** for the exact
+IDs `gpt-6.2-sol` and `gpt-6.2-astra` on 2026-11-30, inherited from the existing
+user-supplied `gpt-6.1-sol` and `gpt-6-astra` entries. **These numbers are NOT
+provider verified.** `Known=true` means an explicit local capacity policy entry,
+not independent confirmation of provider capacity. At 90% safety with an 8,192
+output reserve, these entries allow **936,808 input tokens before system/tools**.
+No output limit/reserve was changed. Exact matches include shared normalization;
+unlisted suffixes do not inherit this capacity. `gpt-6.1-terra` remains at the
+conservative **128,000 / Known=false** fallback (107,008 before system/tools).
+Concrete provider/target window overrides still take precedence.
+
+Authoritative capacity research is **pending after agent restart**; no research
+or restart was performed for this provisional update. Earlier research recorded
+HTTP 403 from official model pages under both
 `https://platform.openai.com/docs/models/<id>` and
-`https://developers.openai.com/api/docs/models/<id>` returned HTTP 403 on
-2026-11-30. The [OpenAI release notes](https://help.openai.com/en/articles/9624314-model-release-notes)
-confirm the exact IDs, Terra's API/subscription rollout (October 26) and Sol/Astra's
-API image input and Responses/Chat Completions support (November 17), but do not
-state context/output limits. The Codex models page also returned HTTP 403.
-Do not transfer the legacy 1,050,000 figure from `gpt-6-astra`/`gpt-6.1-sol`:
-existing tests label that figure user-supplied, not independently verified.
-The GPT capacity fix remains blocked pending accessible authoritative limits;
-regressions pin the current fallback and its 107,008-token input budget rather
-than inventing a larger capacity. No authenticated inventory or live inference
+`https://developers.openai.com/api/docs/models/<id>` on 2026-11-30. The
+[OpenAI release notes](https://help.openai.com/en/articles/9624314-model-release-notes)
+confirmed the exact IDs and rollout/API features but did not state context/output
+limits; the Codex models page also returned HTTP 403. This earlier evidence does
+not verify the inherited capacity. No authenticated inventory or live inference
 verification was performed; provider/account/subscription limits remain a gap.
 
 ### Validation for this change
 
-The contextmeter, modelwindow, requestassembly, config and modelevidence package
-suites pass, as does `go test ./internal/agent -run TestRefreshedDefaultInputBudgets
--count=1 -v`. The full agent package suite is not green:
-`TestToolLoop_SmallWindowKeepsGrantedToolsAdvertised` fails with 14,821 request
-tokens versus a 14,745 safe budget (16,384 context, 4,096 output reserve).
-The same focused test fails with the HEAD/baseline tokenizer restored temporarily,
-so it is not caused by the exact capacity entries; no unrelated tool-budget policy
-was changed to make the suite pass.
+Before implementation, the amended `TestRefreshed` lookup and agent-budget
+regressions failed: Sol/Astra returned 128,000 / unknown and 107,008 available
+input instead of the approved 1,050,000 / known and 936,808. After implementation,
+the full contextmeter, modelwindow and requestassembly suites pass, including
+provider-window override checks. Targeted agent budget tests also pass
+(`TestRefreshed`, `TestEstimateRequestBudget`, `TestTrimMessagesToBudget`).
+
+Earlier validation of the Claude refresh recorded passing config and
+modelevidence suites, but a full agent-suite failure in
+`TestToolLoop_SmallWindowKeepsGrantedToolsAdvertised`: 14,821 request tokens
+versus a 14,745 safe budget (16,384 context, 4,096 output reserve). That earlier
+check also failed with its baseline tokenizer restored. The full agent suite
+was not rerun for this bounded provisional update; no unrelated tool-budget
+policy was changed.

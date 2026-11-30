@@ -10,10 +10,17 @@ func TestRefreshedClaudeWindows(t *testing.T) {
 	}
 }
 
-// Until official capacities can be verified, refreshed GPT names must not
-// inherit the legacy, user-supplied Astra/Sol capacity by family resemblance.
-func TestRefreshedGPTWindowsUnverified(t *testing.T) {
-	for _, model := range []string{"gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra"} {
+// User-approved provisional inheritance is exact-ID policy, not provider verification.
+func TestRefreshedGPTWindowsProvisional(t *testing.T) {
+	for _, model := range []string{"gpt-6.2-sol", "gpt-6.2-astra", " GPT-6.2-SOL ", "llama_server:online:gpt-6.2-astra"} {
+		if got := ModelWindowFor(model); got != (ModelWindow{Tokens: 1_050_000, Known: true}) {
+			t.Errorf("ModelWindowFor(%q) = %+v, want {1050000 true}", model, got)
+		}
+	}
+}
+
+func TestRefreshedGPTWindowsUnknown(t *testing.T) {
+	for _, model := range []string{"gpt-6.1-terra", "gpt-6.2-sol-preview", "gpt-6.2-astra-unverified"} {
 		if got := ModelWindowFor(model); got != (ModelWindow{Tokens: 128_000, Known: false}) {
 			t.Errorf("ModelWindowFor(%q) = %+v, want {128000 false}", model, got)
 		}

@@ -56,11 +56,12 @@ func ModelMax(model string) int { return ModelWindowFor(model).Tokens }
 func KnownModelMax(model string) (int, bool) {
 	m := normalizeModelName(model)
 	switch {
-	// Exact model entries. Capacity is user-supplied, not independently
-	// verified against official provider documentation; GPT-6.1 Sol has
-	// the same window as Astra. Keep equality matches so other GPT models
-	// do not inherit this capacity and retain the unknown 128K default.
-	case m == "gpt-6-astra" || m == "gpt-6.1-sol":
+	// Exact model entries. Capacity is user-supplied, NOT provider verified.
+	// On 2026-11-30 the user approved provisional inheritance for GPT-6.2
+	// Sol/Astra from the prior gpt-6.1-sol/gpt-6-astra IDs; authoritative
+	// capacity research is pending after agent restart. Keep equality matches
+	// so Terra and unlisted GPT IDs retain the unknown 128K default.
+	case m == "gpt-6-astra" || m == "gpt-6.1-sol" || m == "gpt-6.2-sol" || m == "gpt-6.2-astra":
 		return 1_050_000, true
 	// Official Claude model overview, checked 2026-11-30: 1M context.
 	// Exact entries only; do not upgrade unverified aliases or older models.
