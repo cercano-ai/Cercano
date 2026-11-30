@@ -13,6 +13,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -88,33 +89,44 @@ func TestSpawnWorkerStartupFailureReapsExactChild(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			var ctx context.Context
+			var cancel context.CancelFunc
+			if mode == "cancel" {
+				ctx, cancel = context.WithCancel(context.Background())
+			} else {
+				ctx, cancel = context.WithTimeout(context.Background(), 2*time.Second)
+			}
 			defer cancel()
 			done := make(chan error, 1)
 			go func() { _, err := spawnWorkerWithPolicy(ctx, "startup-failure", 1, SpawnPolicy{dir: dir}); done <- err }()
 			var pid int
-			deadline := time.Now().Add(time.Second)
-			for time.Now().Before(deadline) {
+			// Wait for the child, not a guessed startup time. spawnWorkerWithPolicy
+			// has its own bounded socket wait and reports startup failures on done.
+			tick := time.NewTicker(5 * time.Millisecond)
+			defer tick.Stop()
+			for {
 				b, _ := os.ReadFile(marker)
 				pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
 				if pid > 0 {
 					break
 				}
-				time.Sleep(time.Millisecond)
-			}
-			if pid <= 0 {
-				cancel()
-				t.Fatalf("temporary child did not start: %v", <-done)
+				select {
+				case err := <-done:
+					t.Fatalf("worker startup ended before child PID was observed: %v", err)
+				case <-tick.C:
+				}
 			}
 			if mode == "cancel" {
 				cancel()
 			}
 			if err := <-done; err == nil {
 				t.Fatal("startup unexpectedly succeeded")
+			} else if mode == "cancel" && !errors.Is(err, context.Canceled) {
+				t.Fatalf("startup error = %v, want context.Canceled", err)
 			}
 			// Signal zero succeeds for a zombie; ESRCH therefore proves the child
 			// has disappeared, rather than merely having received SIGKILL.
-			deadline = time.Now().Add(time.Second)
+			deadline := time.Now().Add(time.Second)
 			for time.Now().Before(deadline) {
 				if syscall.Kill(pid, 0) == syscall.ESRCH {
 					return
