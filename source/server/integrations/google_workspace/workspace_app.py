@@ -96,6 +96,13 @@ def create_private_workspace_app(policy):
         if name in _SINGLE:
             from .policy_single_operation import public_schema
             tool.parameters = public_schema(name)
+            if name == 'gdocs.docs_tools.find_and_replace_doc':
+                tool.description = (
+                    'Replace all occurrences of literal find_text in one Google Doc. '
+                    'Requires explicit write_mode EDIT; suggestions and tab_id are unavailable. '
+                    'match_case defaults to false. find_text must be nonempty; replacement may be empty. '
+                    'Each text is limited to 32768 UTF-8 bytes, with strict Unicode and control checks. '
+                    'The complete JSON request must fit 262144 bytes; only one replaceAllText action is allowed.')
         server.add_tool(tool)
     app = server.http_app(path="/mcp", stateless_http=True)
 

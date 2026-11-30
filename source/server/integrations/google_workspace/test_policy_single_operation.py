@@ -31,6 +31,7 @@ CASES = {
  'gdrive.drive_tools.search_drive_files': {'query':'quarterly report'},
  'gdocs.docs_tools.inspect_doc_structure': {'document_id':'doc_1'},
  'gdocs.docs_tools.create_doc': {'title':'Empty'},
+ 'gdocs.docs_tools.find_and_replace_doc': {'document_id':'doc_1','find_text':'old','replace_text':'new','write_mode':'EDIT'},
  'gsheets.sheets_tools.get_spreadsheet_info': {'spreadsheet_id':'sheet_1'},
  'gsheets.sheets_tools.create_spreadsheet': {'title':'Grid','sheet_names':['One','Two']},
  'gslides.slides_tools.get_presentation': {'presentation_id':'deck_1'},
@@ -265,7 +266,7 @@ class SingleOperationTests(unittest.TestCase):
                 p.validate_http(s, s.operations[0], c.method, url+'?'+('x'*1000000), body)
 
     def test_all_declarations_and_exact_requests(self):
-        self.assertEqual(len(p.DESCRIPTORS),10)
+        self.assertEqual(len(p.DESCRIPTORS),11)
         for tool in CASES:
             with self.subTest(tool=tool):
                 s = select(tool)

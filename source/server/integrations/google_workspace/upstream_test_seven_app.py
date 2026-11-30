@@ -3,6 +3,7 @@ import asyncio
 from contextlib import contextmanager
 import http.client
 import json
+import ssl
 from importlib import import_module
 from urllib.parse import urlsplit, parse_qsl
 
@@ -16,6 +17,7 @@ CASES = [
  ('gdrive.drive_tools.search_drive_files', {'query':'offline'}, 'GET', '/drive/v3/files'),
  ('gdocs.docs_tools.inspect_doc_structure', {'document_id':'offline-id'}, 'GET', '/v1/documents/offline-id'),
  ('gdocs.docs_tools.create_doc', {'title':'Offline'}, 'POST', '/v1/documents'),
+ ('gdocs.docs_tools.find_and_replace_doc', {'document_id':'offline-id','find_text':'{{TITLE}}','replace_text':'Exact replacement','write_mode':'EDIT'}, 'POST', '/v1/documents/offline-id:batchUpdate'),
  ('gsheets.sheets_tools.get_spreadsheet_info', {'spreadsheet_id':'offline-id'}, 'GET', '/v4/spreadsheets/offline-id'),
  ('gsheets.sheets_tools.create_spreadsheet', {'title':'Offline'}, 'POST', '/v4/spreadsheets'),
  ('gslides.slides_tools.get_presentation', {'presentation_id':'offline-id'}, 'GET', '/v1/presentations/offline-id'),
@@ -154,9 +156,12 @@ def test_unsupported_branch_zero_build(tool, change, monkeypatch):
     assert builds == []
 
 
-def test_exact_ten_tuple_ceiling():
-    assert len(TOOLS) == len(s._SINGLE_NAMES) == 10
+def test_exact_eleven_tuple_ceiling():
+    assert len(TOOLS) == len(s._SINGLE_NAMES) == 11
     assert set(TOOLS) == set(s._SINGLE_NAMES) == set(s.single.DESCRIPTORS)
+    full_catalog = set(s._RUNTIME) | set(s._SINGLE_NAMES)
+    assert len(full_catalog) == 16
+    assert len(full_catalog - {'gdocs.docs_tools.find_and_replace_doc'}) == 15
     removed = 'gsheets.sheets_tools.read_sheet_values'
     with pytest.raises(a.AdmissionDenied):
         s.ToolSetPolicy((removed,))
@@ -164,7 +169,7 @@ def test_exact_ten_tuple_ceiling():
         s.single.public_schema(removed)
 
 @pytest.mark.parametrize('tool,args,method,path',CASES)
-@pytest.mark.parametrize('status',[401,403,http.client.BadStatusLine('drop')])
+@pytest.mark.parametrize('status',[401,403,http.client.BadStatusLine('drop'),ssl.SSLError('synthetic TLS failure')])
 def test_no_replay(tool,args,method,path,status,wire):
     wire[1][0] = status
     with selected(tool), pytest.raises(Exception): call(tool,args)
@@ -224,3 +229,93 @@ def test_factory_exact_inventory(monkeypatch):
     create_private_workspace_app(s.ToolSetPolicy(TOOLS))
     assert set(inventories[-1]) == {t.rsplit('.',1)[1] for t in TOOLS}
     assert sys.modules.get('core.server') is before  # historical test intentionally imports it
+
+REPLACE = 'gdocs.docs_tools.find_and_replace_doc'
+REPLACE_ARGS = dict(document_id='offline-id', find_text='{{TITLE}}',
+                    replace_text='Exact é replacement', write_mode='EDIT', match_case=True)
+
+@pytest.mark.parametrize('change', [
+    {'document_id':'../other'}, {'find_text':''}, {'replace_text':None},
+    {'match_case':1}, {'match_case':'false'}, {'write_mode':'SUGGEST'},
+    {'write_mode':'edit'}, {'tab_id':None}, {'tab_id':'tab-1'},
+    {'requests':[]}, {'find_text':'\ud800'}, {'replace_text':'é'*16385},
+    {'replace_text':'\x00'}, {'write_mode':None},
+])
+def test_replace_invalid_prebuild(change, monkeypatch, wire):
+    import auth.google_auth as ga
+    builds = []
+    def forbidden(*args, **kwargs):
+        builds.append(True)
+        trap()
+    monkeypatch.setattr(ga, 'build_google_service', forbidden)
+    with selected(REPLACE), pytest.raises(Exception):
+        call(REPLACE, {**REPLACE_ARGS, **change})
+    assert not builds and not wire[0]
+
+
+def test_replace_requires_explicit_mode(wire):
+    args = dict(REPLACE_ARGS)
+    del args['write_mode']
+    with selected(REPLACE), pytest.raises(Exception): call(REPLACE, args)
+    assert not wire[0]
+
+
+@pytest.mark.parametrize('replacement', ['', 'Exact é replacement'])
+def test_replace_exact_body(replacement, wire):
+    with selected(REPLACE): call(REPLACE, {**REPLACE_ARGS, 'replace_text':replacement})
+    assert json.loads(wire[0][0][2]) == {'requests':[{'replaceAllText':{
+        'containsText':{'text':'{{TITLE}}','matchCase':True}, 'replaceText':replacement}}]}
+
+
+@pytest.mark.parametrize('mutation', ['extra-action','wrong-id','wrong-service','invalid-utf8','oversize'])
+def test_replace_final_request_denied(mutation, wire, monkeypatch):
+    import googleapiclient.http as gh
+    original = gh.HttpRequest.execute
+    def execute(request, *args, **kwargs):
+        if mutation == 'extra-action':
+            body = json.loads(request.body)
+            body['requests'].append({'deleteContentRange':{'range':{'startIndex':1,'endIndex':2}}})
+            request.body = json.dumps(body)
+        elif mutation == 'wrong-id': request.uri = request.uri.replace('offline-id', 'other-id')
+        elif mutation == 'wrong-service': request.uri = request.uri.replace('docs.googleapis.com','drive.googleapis.com')
+        elif mutation == 'invalid-utf8': request.body = b'\xff'
+        else: request.body = ' ' * 262145
+        return original(request, *args, **kwargs)
+    monkeypatch.setattr(gh.HttpRequest, 'execute', execute)
+    with selected(REPLACE), pytest.raises(Exception): call(REPLACE, REPLACE_ARGS)
+    assert not wire[0]
+
+
+def test_replace_factory_mcp(wire):
+    from upstream_test_tasks_create_mcp import session, rejected
+    async def run():
+        async with session(s.ToolSetPolicy((REPLACE,))) as (rpc, _, __):
+            listing = (await rpc('tools/list'))['result']['tools']
+            assert [t['name'] for t in listing] == ['find_and_replace_doc']
+            assert listing[0]['inputSchema'] == s.single.public_schema(REPLACE)
+            assert 'suggestions and tab_id are unavailable' in listing[0]['description']
+            for change in ({'tab_id':None}, {'write_mode':'SUGGEST'}, {'match_case':1}, {'requests':[]}):
+                rejected(await rpc('tools/call', {'name':'find_and_replace_doc',
+                    'arguments':{**REPLACE_ARGS, **change}}))
+            assert not wire[0]
+            result = await rpc('tools/call', {'name':'find_and_replace_doc','arguments':REPLACE_ARGS})
+            assert not result['result'].get('isError'), result
+    asyncio.run(run())
+    assert len(wire[0]) == 1 and wire[2]
+    assert json.loads(wire[0][0][2]) == {'requests':[{'replaceAllText':{
+        'containsText':{'text':'{{TITLE}}','matchCase':True}, 'replaceText':'Exact é replacement'}}]}
+
+
+def test_replace_credentials_do_not_escape(wire, monkeypatch):
+    captured = []
+    original = s.RequestCredentials.__init__
+    def init(self):
+        original(self)
+        captured.append(self)
+    monkeypatch.setattr(s.RequestCredentials, '__init__', init)
+    with selected(REPLACE): call(REPLACE, REPLACE_ARGS)
+    assert captured and wire[2]
+    for credential in captured:
+        with pytest.raises(a.AdmissionDenied): credential.apply({})
+        assert credential.token is None
+    assert s._invocation.get() is None

@@ -97,6 +97,11 @@ _entries = [
     'preview_chars':nullable({'type':'integer','minimum':0,'maximum':32768})}, ('document_id',), 'gdocs/docs_tools.py:1761-1770,1852'),
  descriptor('gdocs.docs_tools.create_doc', 'docs', 'v1', ('docs_write',), ('documents',), 'empty-root', 'docs.documents.create', {
     'title':string(), 'content':const(''), 'folder_id':ROOT}, ('title',), 'gdocs/docs_tools.py:571-578,608-616'),
+ descriptor('gdocs.docs_tools.find_and_replace_doc', 'docs', 'v1', ('docs_write',), ('documents',), 'replace-edit', 'docs.documents.batchUpdate', {
+    'document_id':ID, 'find_text':string(),
+    'replace_text':{'type':'string','maxLength':32768}, 'match_case':BOOL,
+    'write_mode':const('EDIT')}, ('document_id','find_text','replace_text','write_mode'),
+    'gdocs/docs_tools.py:1063-1134;gdocs/docs_helpers.py:139-147,1051-1079'),
  descriptor('gsheets.sheets_tools.get_spreadsheet_info', 'sheets', 'v4', ('sheets_read',), ('spreadsheets.readonly',), 'info', 'sheets.spreadsheets.get', {
     'spreadsheet_id':ID}, ('spreadsheet_id',), 'gsheets/sheets_tools.py:154-158,174'),
  descriptor('gsheets.sheets_tools.create_spreadsheet', 'sheets', 'v4', ('sheets_write',), ('spreadsheets',), 'root', 'sheets.spreadsheets.create', {
@@ -204,6 +209,15 @@ def preflight(tool, arguments, *, identity, granted, configured_approved):
     documents.canonical(arguments)
     d = DESCRIPTORS[tool]
     _schema_check(arguments, json.loads(d.schema_json))
+    if d.branch == 'replace-edit':
+        # Reject non-UTF8 scalar strings before service construction, not at send.
+        for key in ('find_text', 'replace_text'):
+            try:
+                size = len(arguments[key].encode('utf-8', errors='strict'))
+            except UnicodeError:
+                raise Rejected('invalid UTF-8 text') from None
+            need(size <= 32768, 'UTF-8 text budget')
+
     try:
         gmail.mailbox(identity)
         if d.service == 'gmail':

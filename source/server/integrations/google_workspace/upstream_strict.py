@@ -24,6 +24,7 @@ _SINGLE_NAMES = (
     "gdrive.drive_tools.search_drive_files",
     "gdocs.docs_tools.inspect_doc_structure",
     "gdocs.docs_tools.create_doc",
+    "gdocs.docs_tools.find_and_replace_doc",
     "gsheets.sheets_tools.get_spreadsheet_info",
     "gsheets.sheets_tools.create_spreadsheet",
     "gslides.slides_tools.get_presentation",
