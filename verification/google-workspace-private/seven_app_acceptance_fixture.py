@@ -423,7 +423,9 @@ CASES = json.loads(r'''
 
 # Keep the original fifteen tuples exact despite the new runtime capability.
 assert len(CASES) == 15
-assert {c['tool'] for c in CASES} == (set(s._RUNTIME) | set(s._SINGLE)) - {'gdocs.docs_tools.find_and_replace_doc'}
+assert {c['tool'] for c in CASES} == (set(s._RUNTIME) | set(s._SINGLE)) - {
+    'gdocs.docs_tools.find_and_replace_doc', 'gtasks.tasks_tools.get_task',
+}
 if '--docs-replace' in sys.argv:
     CASES = [{
         'tool': 'gdocs.docs_tools.find_and_replace_doc',
@@ -442,8 +444,18 @@ DRIVE_MODE = next((mode for mode in ('drive-success', 'drive-get-failure', 'driv
 DRIVE_TOOL = 'gdrive.drive_tools.update_drive_file'
 DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
 SHEETS_ADD = '--sheets-add' in sys.argv
-if DRIVE_MODE or SHEETS_ADD:
+GET_TASK = '--get-task' in sys.argv
+if DRIVE_MODE or SHEETS_ADD or GET_TASK:
     assert EVENTS is not None and ATTEMPTS is not None and EVENTS != ATTEMPTS
+if GET_TASK:
+    assert not DRIVE_MODE and not SHEETS_ADD and '--docs-replace' not in sys.argv
+    CASES = [{
+        'tool': 'gtasks.tasks_tools.get_task',
+        'method': 'GET', 'origin': 'https://tasks.googleapis.com',
+        'path': '/tasks/v1/lists/offline-list_1/tasks/offline-task_2',
+        'scopes': ['https://www.googleapis.com/auth/tasks.readonly'],
+        'query': {'alt': 'json'}, 'body': None,
+    }]
 if SHEETS_ADD:
     assert not DRIVE_MODE and '--docs-replace' not in sys.argv
     # Independent wire oracle: neither preflight nor policy-derived kwargs/body.
@@ -490,6 +502,8 @@ def network(host, method, uri, body, headers):
     assert len(pairs) == len(case['query']) and dict(pairs) == case['query']
     assert not target.fragment
     s.check_destination(method, 'https://' + host + uri)
+    if case['tool'] == 'gtasks.tasks_tools.get_task':
+        assert body is None  # A JSON null payload is not a bodyless GET.
     decoded = json.loads(body) if body is not None else None
     if case['tool'].endswith('.send_gmail_message'):
         assert set(decoded) == {'raw'}
@@ -524,6 +538,10 @@ if '--docs-replace' in sys.argv:
 if SHEETS_ADD:
     PAYLOAD = {'spreadsheetId': 'offline-sheet', 'replies': [
         {'addSheet': {'properties': {'sheetId': 12345, 'title': ' Offline café '}}}]}
+if GET_TASK:
+    PAYLOAD = {'id': 'offline-task_2', 'title': 'Synthetic task', 'notes': 'Offline task notes',
+               'selfLink': 'https://tasks.googleapis.com/tasks/v1/lists/other-list/tasks/other-task',
+               'webViewLink': 'https://never-follow.invalid/view'}
 
 class SyntheticResponse(http.client.HTTPResponse):
     status, reason = 200, 'synthetic'

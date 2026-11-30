@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -380,7 +381,9 @@ type googleHostMode struct {
 	name, flag      string
 	wantError       bool
 	wantSuccessText string
-	journal         func(sevenAppCase) (attempts, actions []map[string]any)
+	// Substitute the configured OAuth scopes and synthetic grant, not tool requirements.
+	insufficientScopes []string
+	journal            func(sevenAppCase) (attempts, actions []map[string]any)
 }
 
 func runGoogleSelectedHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtureFlag string) {
@@ -476,9 +479,13 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 			}
 		}
 	}
-	tokenBytes, _ := json.Marshal(map[string]any{"access_token": "ACCESS_SENTINEL", "refresh_token": "REFRESH_SENTINEL", "token_type": "Bearer", "expires_in": 3600, "scope": strings.Join(scopes, " ")})
 	for _, mode := range modes {
 		t.Run(mode.name, func(t *testing.T) {
+			oauthScopes := scopes
+			if mode.insufficientScopes != nil {
+				oauthScopes = mode.insufficientScopes
+			}
+			tokenBytes, _ := json.Marshal(map[string]any{"access_token": "ACCESS_SENTINEL", "refresh_token": "REFRESH_SENTINEL", "token_type": "Bearer", "expires_in": 3600, "scope": strings.Join(oauthScopes, " ")})
 			base, err := filepath.EvalSymlinks(os.TempDir())
 			if err != nil {
 				t.Fatal(err)
@@ -525,7 +532,7 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 				args = append(args, mode.flag)
 			}
 			runtime := &googleworkspace.PrivateToolRuntime{Root: root, Executable: python, Args: args, Registry: reg, ToolScopes: toolScopes}
-			s, c := googleAcceptanceScopedRPCFixture(t, fakeGoogleBrowser, string(tokenBytes), scopes, func(d *googleworkspace.LifecycleDependencies) {
+			s, c := googleAcceptanceScopedRPCFixture(t, fakeGoogleBrowser, string(tokenBytes), oauthScopes, func(d *googleworkspace.LifecycleDependencies) {
 				d.OpenStore = func(context.Context, string, secrets.Options) (secrets.Store, error) { return store, nil }
 				d.PrivateTools = runtime
 			})
@@ -545,7 +552,16 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 			if !connected || len(reg.All()) != 0 || s.GoogleLifecycle().PrivateToolsState() == "ready" {
 				t.Fatal("OAuth must not activate private tools")
 			}
-			if err := s.GoogleLifecycle().StartPrivateTools(ctx); err != nil {
+			err = s.GoogleLifecycle().StartPrivateTools(ctx)
+			if mode.insufficientScopes != nil {
+				if !errors.Is(err, googleworkspace.ErrScopes) || len(reg.All()) != 0 || s.GoogleLifecycle().PrivateToolsState() == "ready" {
+					t.Fatalf("missing literal grant did not block private tools: %v", err)
+				}
+				assertGoogleResourceJournal(t, attempts, "attempts", nil)
+				assertGoogleResourceJournal(t, evidence, "validated actions", nil)
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 			if len(reg.All()) != len(cases) {
@@ -624,7 +640,7 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 					t.Fatalf("result mismatch for %s", tc.Tool)
 				}
 				if mode.wantSuccessText != "" && !strings.Contains(p.successContent, mode.wantSuccessText) {
-					t.Fatalf("expected creation result for %s", tc.Tool)
+					t.Fatalf("missing expected result text for %s", tc.Tool)
 				}
 				attempted, validated := mode.journal(tc)
 				expectedAttempts = append(expectedAttempts, attempted...)
