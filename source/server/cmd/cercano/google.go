@@ -13,7 +13,13 @@ import (
 // The composition root alone supplies the native coordinated Google opener.
 // Disabled/incomplete config does not invoke it, launch browsers, or use HTTP.
 func composeProductionGoogle(s *server.Server) error {
-	return s.InitializeGoogle(context.Background(), s.ConfigSnapshot(), googleworkspace.LifecycleDependencies{
+	return composeProductionGoogleWithSpec(context.Background(), s, nil)
+}
+
+// Explicit trusted startup input only. Ordinary production deliberately passes nil.
+// No release installer authority or default scope policy is selected here.
+func composeProductionGoogleWithSpec(ctx context.Context, s *server.Server, spec *googleworkspace.PackagedPrivateToolRuntimeSpec) error {
+	return s.InitializePackagedGoogle(ctx, s.ConfigSnapshot(), googleworkspace.LifecycleDependencies{
 		OpenStore: credentials.OpenGoogleStore,
 		OpenBrowser: func(ctx context.Context, target string) error {
 			switch runtime.GOOS {
@@ -25,5 +31,5 @@ func composeProductionGoogle(s *server.Server) error {
 				return exec.CommandContext(ctx, "xdg-open", target).Run()
 			}
 		},
-	})
+	}, spec)
 }

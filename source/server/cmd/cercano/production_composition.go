@@ -2,6 +2,7 @@ package main
 
 import (
 	"cercano/source/server/internal/agenttools"
+	"cercano/source/server/internal/googleworkspace"
 	mcphost "cercano/source/server/internal/mcp_host"
 	"context"
 	"fmt"
@@ -142,14 +143,17 @@ func bindProductionAgent(s *server.Server, a *agent.Agent, loader *projectctx.Lo
 // registration keeps its historical ordering. Prepared scheduling is installed
 // separately through the exact-owner factory. Accounting sinks are invocation-local inputs.
 func composeProductionServices(s *server.Server, a *agent.Agent, loader *projectctx.Loader, accounting toolstack.EngineDeps, policy productionExecutionPolicy) error {
+	return composeProductionServicesWithGoogle(context.Background(), s, a, loader, accounting, policy, nil)
+}
+
+// composeProductionServicesWithGoogle accepts only caller-retained installation
+// authority at startup. No ordinary entrypoint selects a packaged runtime.
+func composeProductionServicesWithGoogle(ctx context.Context, s *server.Server, a *agent.Agent, loader *projectctx.Loader, accounting toolstack.EngineDeps, policy productionExecutionPolicy, spec *googleworkspace.PackagedPrivateToolRuntimeSpec) error {
 	if err := policy.validate(); err != nil {
 		return err
 	}
 	if s == nil || a == nil || loader == nil {
 		return fmt.Errorf("production service dependencies required")
-	}
-	if err := composeProductionGoogle(s); err != nil {
-		return err
 	}
 	deps := toolstack.EngineDeps{
 		// Resolve providers and models live, never from a captured startup config.
@@ -162,10 +166,17 @@ func composeProductionServices(s *server.Server, a *agent.Agent, loader *project
 	dispatch := toolstack.NewEngine(deps)
 	a.SetDispatchEngine(dispatch)
 	s.SetDispatchEngine(dispatch)
+	// Capability installation replaces the tool-service registry. Google must
+	// retain that final permission-gated dispatch registry, never its predecessor.
+	// This graph wiring does not launch producers or open the Google store.
+	s.InstallCapabilities()
+	if err := composeProductionGoogleWithSpec(ctx, s, spec); err != nil {
+		return err
+	}
+	// Keep producer startup after Google verification/initialization.
 	if policy.prepared == nil {
 		s.InitWatchdog()
 	}
-	s.InstallCapabilities()
 	return nil
 }
 

@@ -155,6 +155,9 @@ func TestProductionCompositionSharedServiceRegistrationParity(t *testing.T) {
 	if a.PersistentStore() != store {
 		t.Fatal("composition replaced caller store")
 	}
+	if got := ordinary.GoogleLifecycle().PrivateToolsState(); got != "setup-required" {
+		t.Fatalf("ordinary production activated packaged runtime: %s", got)
+	}
 	o, _ := developmentProductionFixture(t)
 	spawn, err := worker.NewSpawnPolicy(worker.SpawnOptions{GenerationDir: o.Generation, ManifestPath: filepath.Join(o.Generation, "manifest.json"), HostInstance: o.Host, ResourceRoot: o.RuntimeRoot})
 	if err != nil {
