@@ -58,6 +58,7 @@ type result struct {
 	HandshakeComplete bool
 	ReadAttempted     bool
 	Observation       string
+	PeerOpen          bool
 	Terminal          string
 }
 
@@ -119,6 +120,33 @@ func awaitObservation(ch <-chan result, timeout time.Duration) result {
 	}
 }
 
+// A separate clock forces peer cleanup even when the controller's drain stalls.
+// Only the literal release command succeeds; timeout/EOF/invalid control fail.
+func closeBarrier(c io.Closer, abort io.Closer, commands <-chan string, deadline <-chan time.Time) (err error) {
+	defer func() {
+		if err != nil {
+			// Failure cleanup must not wait for a TLS close-notify write.
+			abort.Close()
+		} else {
+			err = c.Close()
+		}
+	}()
+	select {
+	case command, ok := <-commands:
+		if !ok || command != "release-close" {
+			return fmt.Errorf("close command")
+		}
+		select {
+		case <-deadline:
+			return fmt.Errorf("close timeout")
+		default:
+		}
+		return nil
+	case <-deadline:
+		return fmt.Errorf("close timeout")
+	}
+}
+
 func main() {
 	if run() != nil {
 		fmt.Fprintln(os.Stderr, "TLS fixture failed")
@@ -172,13 +200,16 @@ func run() error {
 		return e
 	}
 	for attempt := 0; attempt < 5; attempt++ {
-		if !scan.Scan() || scan.Text() != "start" {
+		if !scan.Scan() || (scan.Text() != "start" && scan.Text() != "start-close-barrier") {
 			return fmt.Errorf("command")
 		}
+		barrier := scan.Text() == "start-close-barrier"
 		var calls atomic.Int32
 		observed := make(chan result, 1)
 		proceed := make(chan struct{})
 		done := make(chan result, 1)
+		ready := make(chan result, 1)
+		commands := make(chan string, 1)
 		go func() {
 			r := result{Observation: "handshake-failed"}
 			reported := false
@@ -227,6 +258,15 @@ func run() error {
 				r.Terminal = terminal(err)
 			}
 			r.Preface = total == 24 && string(b) == "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+			if barrier && r.Preface {
+				r.Enrollments = calls.Load()
+				r.PeerOpen = true
+				ready <- r
+				if closeBarrier(conn, raw, commands, time.After(6*time.Second)) != nil {
+					r.Terminal = "close-barrier-failed"
+				}
+				r.PeerOpen = false
+			}
 		}()
 		if !scan.Scan() || scan.Text() != "probe" {
 			return fmt.Errorf("command")
@@ -240,8 +280,28 @@ func run() error {
 			return fmt.Errorf("command")
 		}
 		close(proceed)
+		if barrier {
+			select {
+			case r := <-ready:
+				if e = out.Encode(r); e != nil {
+					return e
+				}
+				if !scan.Scan() {
+					close(commands)
+				} else {
+					commands <- scan.Text()
+				}
+			case <-done:
+				return fmt.Errorf("preface barrier not reached")
+			case <-time.After(10 * time.Second):
+				return fmt.Errorf("preface timeout")
+			}
+		}
 		select {
 		case r := <-done:
+			if barrier && r.Terminal == "close-barrier-failed" {
+				return fmt.Errorf("close barrier")
+			}
 			if e = out.Encode(r); e != nil {
 				return e
 			}

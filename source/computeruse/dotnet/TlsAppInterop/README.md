@@ -49,6 +49,49 @@ HTTP/2 response or RPC parser/service: **this is not an RPC test**. New handlers
 and connections refuse transparent retries; Go rejects resumption and performs
 fresh enrollment lookup. Default `DidResume` on failed handshakes proves nothing.
 
+## Optional accepted-peer close barrier (offline fixture experiment)
+
+Immediate TLS close after the 24-byte preface remains the default. An explicit
+`--accepted-close-barrier` option on the Python verifier requires the separate
+`--native-approved` gate; it does not authorize a new trial. No native run was
+performed for this slice. Receive/dispose overlap remains a hypothesis, **not a
+proven cause** of the recorded crash, and managed drain does not join unexposed
+native receive callbacks.
+
+Only the two accepted modes use this protocol; rejection, throw, unknown-client,
+fresh connections, and the one-connect/no-retry rule remain unchanged:
+
+1. `start-close-barrier`, `probe`, and `finish` preserve the existing held-read
+   and callback-release gates.
+2. Go reports the full preface result with `PeerOpen=true` before initiating
+   close. This is a server-ownership snapshot, not a claim that the remote side
+   cannot close or that native callbacks have stopped.
+3. The controller closes callback admission and requests cancellation/drain of
+   the retained HTTP task and owned synchronous cancellation dispatch. It must
+   finish within an independent three-second cleanup budget. Unexpected HTTP
+   success is still failure; intentional cancellation is not suppression evidence.
+4. Only successful drain permits literal `release-close`. Go closes TLS and
+   acknowledges `PeerOpen=false`; a failed close, invalid command, EOF, timeout,
+   missing preface, or missing acknowledgement cannot pass.
+
+**Consequential fixture-only choice:** if drain blocks, the controller fails via
+its existing no-unwind process exit, rather than releasing the peer to help the
+request finish and retrying drain. Independently, Go allows six seconds after the
+preface snapshot for release, then closes the raw connection (avoiding a TLS
+close-notify write on failure) and records failure. This timeout is not a
+successful release even if a late command arrives. The existing 60-second Go
+lifetime and outer group/witness cleanup remain fallbacks if control input stalls.
+Successful release uses normal TLS close; no new production close policy exists.
+
+Offline evidence: a `net.Pipe` preface reader demonstrated an open peer before
+release, EOF after release, and forced close/failure for invalid control, control
+EOF and an independently triggered timeout. Managed fake-controller tests cover cancel
+requested while the request remains active, release only after drain, no release
+on deadline, and no acceptance of unexpected HTTP success. Existing suppression,
+callback/cancellation ownership, diagnostic privacy and process-owner tests still
+run unchanged. These tests exercise no TLS or stores and do not establish native
+acceptance, native callback quiescence, or a crash fix.
+
 ## Bounded native trial — failed on 2026-11-29
 
 One authorized `--native-approved` invocation exited 1 after a .NET
