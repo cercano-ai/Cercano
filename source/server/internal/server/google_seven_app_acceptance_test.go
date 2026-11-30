@@ -385,7 +385,11 @@ type googleHostMode struct {
 	wantSuccessText string
 	// Substitute the configured OAuth scopes and synthetic grant, not tool requirements.
 	insufficientScopes []string
-	journal            func(sevenAppCase) (attempts, actions []map[string]any)
+	// Keep the configured (operator-approved) scopes and tool requirements, but
+	// have the synthetic issuer grant only these. Distinct from insufficientScopes:
+	// this fails at consent publication, before any credential exists.
+	withheldGrant []string
+	journal       func(sevenAppCase) (attempts, actions []map[string]any)
 }
 
 func runGoogleSelectedHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtureFlag string) {
@@ -451,7 +455,7 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 	}
 	prepared := filepath.Join(repo, "scratch/google-upstream-runtime")
 	python := os.Getenv("CERCANO_PRIVATE_UPSTREAM_PYTHON")
-	strictFiles := []string{"private_admission.py", "private_launcher.py", "upstream_strict.py", "workspace_app.py", "policy_tasks_calendar.py", "policy_documents.py", "policy_gmail.py", "policy_single_operation.py", "policy_drive_metadata.py", "policy_sheets_add.py"}
+	strictFiles := []string{"private_admission.py", "private_launcher.py", "upstream_strict.py", "workspace_app.py", "policy_tasks_calendar.py", "policy_documents.py", "policy_gmail.py", "policy_single_operation.py", "policy_drive_metadata.py", "policy_sheets_add.py", "policy_gmail_draft.py"}
 	if fixtureFlag == "--gmail-draft" {
 		prepared = os.Getenv("CERCANO_GMAIL_DRAFT_PREPARED")
 		if prepared == "" {
@@ -480,7 +484,6 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 		if info := requireOwnedDraftEntry(t, resolved); !info.Mode().IsRegular() || info.Mode().Perm()&0100 == 0 {
 			t.Fatal("prepared interpreter must be an executable regular file")
 		}
-		strictFiles = append(strictFiles, "policy_gmail_draft.py")
 	}
 	if python == "" {
 		t.Skip("requires prepared offline venv; runtime scheduling is parent-owned")
@@ -532,7 +535,14 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 			if mode.insufficientScopes != nil {
 				oauthScopes = mode.insufficientScopes
 			}
-			tokenBytes, _ := json.Marshal(map[string]any{"access_token": "ACCESS_SENTINEL", "refresh_token": "REFRESH_SENTINEL", "token_type": "Bearer", "expires_in": 3600, "scope": strings.Join(oauthScopes, " ")})
+			grantedScopes := oauthScopes
+			if mode.withheldGrant != nil {
+				if mode.insufficientScopes != nil {
+					t.Fatal("withheldGrant and insufficientScopes are separate negatives")
+				}
+				grantedScopes = mode.withheldGrant
+			}
+			tokenBytes, _ := json.Marshal(map[string]any{"access_token": "ACCESS_SENTINEL", "refresh_token": "REFRESH_SENTINEL", "token_type": "Bearer", "expires_in": 3600, "scope": strings.Join(grantedScopes, " ")})
 			base, err := filepath.EvalSymlinks(os.TempDir())
 			if err != nil {
 				t.Fatal(err)
@@ -568,7 +578,8 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 					t.Fatalf("unsafe private test root (set TMPDIR to a short ACL-free local directory): %v", err)
 				}
 			}
-			backend := &acceptanceBackend{records: map[string]string{"google-workspace:rpc-test": `{"version":1,"revision":"` + strings.Repeat("0", 64) + `","state":"logged-out"}`}}
+			initialRecord := `{"version":1,"revision":"` + strings.Repeat("0", 64) + `","state":"logged-out"}`
+			backend := &acceptanceBackend{records: map[string]string{"google-workspace:rpc-test": initialRecord}}
 			store, err := credentials.NewCoordinatedStore(backend, t.TempDir())
 			if err != nil {
 				t.Fatal(err)
@@ -604,11 +615,45 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 				t.Fatal(err)
 			}
 			connected := false
+			finalState := ""
 			for event := range ch {
 				if event.Err != nil {
 					t.Fatal("fixture OAuth failed")
 				}
 				connected = event.Status != nil && event.Status.State == "connected"
+				finalState = event.Status.GetState()
+			}
+			if mode.withheldGrant != nil {
+				// The operator approved the scope and the tool requires it, but the
+				// issuer did not grant it: nothing may be published or started.
+				if connected || finalState != "insufficient-grant" {
+					t.Fatalf("withheld issuer grant must end sign-in as insufficient-grant, got %q", finalState)
+				}
+				record, readErr := backend.Read("google-workspace:rpc-test")
+				if readErr != nil || record != initialRecord || strings.Contains(record, "SENTINEL") {
+					t.Fatal("withheld issuer grant must not publish a credential record")
+				}
+				status, statusErr := c.GoogleStatus(ctx)
+				if statusErr != nil || status.GetCredentialConnected() || status.GetState() == "connected" || status.GetUpstreamState() == "ready" {
+					t.Fatal("withheld issuer grant must leave the account disconnected and tools not ready")
+				}
+				if startErr := s.GoogleLifecycle().StartPrivateTools(ctx); startErr == nil {
+					t.Fatal("private tools must not start without a published credential")
+				}
+				entries, readErr := os.ReadDir(root)
+				if readErr != nil || len(entries) != 0 {
+					t.Fatal("withheld issuer grant must not start private transport")
+				}
+				if len(reg.All()) != 0 || s.GoogleLifecycle().PrivateToolsState() == "ready" {
+					t.Fatal("withheld issuer grant must not register tools")
+				}
+				record, readErr = backend.Read("google-workspace:rpc-test")
+				if readErr != nil || record != initialRecord {
+					t.Fatal("failed startup must not publish a credential record")
+				}
+				assertGoogleResourceJournal(t, attempts, "attempts", nil)
+				assertGoogleResourceJournal(t, evidence, "validated actions", nil)
+				return
 			}
 			if !connected || len(reg.All()) != 0 || s.GoogleLifecycle().PrivateToolsState() == "ready" {
 				t.Fatal("OAuth must not activate private tools")

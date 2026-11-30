@@ -19,6 +19,8 @@ const gmailDraftCaseJSON = `[{
 func TestGoogleGmailDraftHostAcceptance(t *testing.T) {
 	runGoogleHostAcceptance(t, gmailDraftCaseJSON, 1, "--gmail-draft", []googleHostMode{
 		{name: "missing-literal-compose", insufficientScopes: []string{"openid", "email", "https://mail.google.com/"}},
+		// Operator policy and the tool still require gmail.compose; only the issuer omits it.
+		{name: "approved-but-issuer-withholds-compose", withheldGrant: []string{"openid", "email"}},
 		{name: "permission-and-disconnect", wantSuccessText: "Draft created! Draft ID: offline-draft", journal: singleActionJournal},
 		{name: "ambiguous-post-dispatch", flag: "--ambiguous", wantError: true, journal: singleActionJournal},
 	})

@@ -98,9 +98,11 @@ def apply_expected_patch(patch_name):
             continue
         i += 1
 
+# Mirror upstream_prepare.py exactly: it applies both patches to every prepared
+# copy, so a copy without the draft patch is stale for every fixture mode.
+# Applying the patch does not select the draft tool; selection stays explicit.
 apply_expected_patch('upstream_strict.patch')
-if GMAIL_DRAFT:
-    apply_expected_patch('gmail_draft.patch')
+apply_expected_patch('gmail_draft.patch')
 for name, data in expected.items():
     if GMAIL_DRAFT:
         assert (COPY / name).resolve(strict=True).is_relative_to(COPY)
@@ -108,9 +110,8 @@ for name, data in expected.items():
 strict_files = ('private_admission.py', 'private_launcher.py', 'upstream_strict.py',
              'workspace_app.py', 'policy_tasks_calendar.py', 'policy_documents.py',
              'policy_gmail.py', 'policy_single_operation.py', 'policy_drive_metadata.py',
-             'policy_sheets_add.py')
+             'policy_sheets_add.py', 'policy_gmail_draft.py')
 if GMAIL_DRAFT:
-    strict_files += ('policy_gmail_draft.py',)
     for name in (*strict_files, '__init__.py'):
         assert (COPY / 'cercano_google_strict' / name).resolve(strict=True).is_relative_to(COPY)
 for name in strict_files:
