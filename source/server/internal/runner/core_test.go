@@ -756,6 +756,29 @@ func TestBuildSystemPrompt_SignalsActiveProfile(t *testing.T) {
 	}
 }
 
+// The main chat turn builds its system prompt here. Every profile must carry
+// the Simplified Technical English default and the clause that lets the user
+// or the project instructions override it.
+func TestBuildSystemPrompt_DefaultsToSimplifiedTechnicalEnglish(t *testing.T) {
+	d := Deps{}
+	for name, profile := range map[string]agent.Profile{
+		"normal":     {},
+		"plan":       agent.PlanProfile(),
+		"autonomous": agent.AutonomousProfile(),
+	} {
+		prompt := BuildSystemPrompt(d, "", profile)
+		for _, want := range []string{
+			"ASD-STE100 Simplified Technical English",
+			"unless the user or the project instructions ask for a different style",
+			"not to code, commands, file contents, or quoted text",
+		} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("%s prompt missing %q", name, want)
+			}
+		}
+	}
+}
+
 func TestCore_ToolLoopFailureLogsContextAndRequestBudgets(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "failures.jsonl")
 	w, err := failurelog.NewWriter(logPath)
