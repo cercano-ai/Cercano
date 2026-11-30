@@ -449,13 +449,19 @@ func TestDesignDecisionsQuestionFirstWithoutOptionQuota(t *testing.T) {
 			"first line", "Decision: <question>?", "1–3 short context sentences, then the table",
 			"do not repeat the question or add a separate options list",
 			"what happens now, the problem, and its practical effect on the reader when known",
-			"do not invent context", "familiar, concrete words, active voice, and one idea per sentence", "explain essential terms",
+			"do not invent context",
 			"Write the question and the context in ASD-STE100 Simplified Technical English",
 			"for a reader who has not followed the work",
-			"do not use shorthand, internal labels, or unexplained identifiers",
 		} {
 			if !strings.Contains(strings.ToLower(text), strings.ToLower(want)) {
 				t.Errorf("%s missing presentation rule %q", label, want)
+			}
+		}
+		// Writing style belongs to the global steering rule. The decision rule
+		// must not carry its own copy.
+		for _, unwanted := range []string{"familiar, concrete words", "do not use shorthand, internal labels"} {
+			if strings.Contains(text, unwanted) {
+				t.Errorf("%s duplicates the global writing-style rule %q", label, unwanted)
 			}
 		}
 	}
