@@ -5,6 +5,10 @@ with the existing broker and generated-interface `internal/service` adapter.
 No production composition or transport is provided. Tests invoke the generated
 server interface directly with real broker/payload store and a fake exchange.
 
+The bridge also implements the optional `broker.ObservationBackend`. The broker
+selects that method instead of `Backend.Observe` when available; existing
+byte-only backends need no changes and dispatch still makes one backend call.
+
 ## Trust and limits
 
 - `TargetResolver` maps an opaque target token to a fully explicit validated
@@ -50,23 +54,48 @@ copy after storing. Fetch returns separate bytes whose retention belongs to the
 caller. This is best-effort disposal, **not secure erasure**: immutable strings,
 JSON internals, allocator copies and caller/transport copies are not zeroized.
 
+## Typed screenshot candidate (neutral evidence only)
+
+The bridge projects an optional broker-owned candidate directly from the
+successfully decoded observation and exact resolved request, never from the
+normalized JSON. It contains the decoded capture ID, resolved request session
+label and process/window selectors, and decoded image width/height. Projection
+requires the screenshot modality and the decoder's `ScreenshotAvailable` check;
+partial accessibility data does not disqualify an otherwise valid screenshot.
+A tree alone, missing or structurally unavailable screenshot, refused/invalid
+response, oversized envelope, or detected cancellation produces no candidate.
+
+The two labels are sensitive, copied verbatim, nonblank valid UTF-8, and bounded
+independently to 1,024 bytes each. Selectors and dimensions must be positive;
+image dimensions also remain subject to the decoder limits. Projection bounds
+omit the candidate rather than change the observation outcome or envelope. The
+candidate carries no pixels, coordinate frame, producer scale, deadline or
+permission. Its formatting and the typed result's formatting are redacted.
+
+The broker discards the candidate on every path; it does not retain it in
+operations, publish it to the click registry, or establish an age/freshness
+policy. Only the existing envelope follows the existing late-result fences and
+payload ownership rules. Production composition to establish current target,
+actionability, and authorization is not provided.
+
 ## Offline verification
 
 From repository root, reuse existing fixture module cache and local Go tooling:
 
 ```sh
-python3 - <<'PY'
+python3 -B - <<'PY'
 import sys
 sys.path.insert(0, 'source/computeruse/scripts')
 import common
 packages = ['./backend/cua', './internal/cuabridge', './internal/broker', './internal/service']
-common.run([common.GO, 'test', '-race', '-count=1', *packages])
-common.run([common.GO, 'vet', *packages])
+common.run([common.GO, 'test', '-mod=readonly', '-buildvcs=false', '-race', '-count=1', '-skip', '^Test(DotNet|Coexistence)', *packages])
+common.run([common.GO, 'vet', '-mod=readonly', '-buildvcs=false', *packages])
 PY
 ```
 
 `common` sets GOPROXY/GOSUMDB off, GOTOOLCHAIN local and the existing fixture
-module cache. Tests cover exact allowlisted arguments, invalid bounds/config,
+module cache. This focused run skips the .NET interop and coexistence process
+fixtures. Tests cover exact allowlisted arguments, invalid bounds/config,
 target mismatch, response/image/envelope oversize, partial/available/refused
 results, cancellation, redaction, raw-buffer disposal, and no retries. Direct
 service integration covers one exchange, Fetch, ACK, duplicate suppression and

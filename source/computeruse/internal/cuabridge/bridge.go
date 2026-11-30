@@ -36,7 +36,7 @@ type Bridge struct {
 	config   Config
 }
 
-var _ broker.Backend = (*Bridge)(nil)
+var _ broker.ObservationBackend = (*Bridge)(nil)
 
 func (*Bridge) Format(s fmt.State, _ rune) { _, _ = io.WriteString(s, "cuabridge.Bridge[REDACTED]") }
 
@@ -81,19 +81,24 @@ func (observation) Format(s fmt.State, _ rune) {
 }
 
 func (b *Bridge) Observe(ctx context.Context, request broker.Request) ([]byte, error) {
+	result, err := b.ObserveResult(ctx, request)
+	return result.Envelope, err
+}
+
+func (b *Bridge) ObserveResult(ctx context.Context, request broker.Request) (broker.ObservationResult, error) {
 	if b == nil || ctx == nil || ctx.Err() != nil {
-		return nil, ErrObservation
+		return broker.ObservationResult{}, ErrObservation
 	}
 	r, err := b.resolve(ctx, request.Target)
 	if err != nil || ctx.Err() != nil {
-		return nil, ErrObservation
+		return broker.ObservationResult{}, ErrObservation
 	}
 	result, err := cua.ExecuteWindowObservation(ctx, b.exchange, r, b.config.ResultLimits)
 	if result.Observation != nil {
 		defer clear(result.Observation.PNG)
 	}
 	if err != nil || result.Kind == cua.ResultRefused || ctx.Err() != nil {
-		return nil, ErrObservation
+		return broker.ObservationResult{}, ErrObservation
 	}
 	e := envelope{Version: "cercano.internal.window-observation.v1", Availability: "partial", CoordinateSemantics: "unknown", Actionability: "not_established", Freshness: "not_established", Authorization: "not_established"}
 	if result.Kind == cua.ResultObservation {
@@ -108,9 +113,20 @@ func (b *Bridge) Observe(ctx context.Context, request broker.Request) ([]byte, e
 	// Input limits bound allocation (including JSON escaping/base64 expansion).
 	// The independent envelope cap is checked before transferring ownership.
 	data, err := json.Marshal(e)
-	if err != nil || len(data) > b.config.MaxEnvelopeBytes || ctx.Err() != nil {
+	if err != nil || len(data) > b.config.MaxEnvelopeBytes {
 		clear(data)
-		return nil, ErrObservation
+		return broker.ObservationResult{}, ErrObservation
 	}
-	return data, nil
+	var candidate *broker.ScreenshotCandidate
+	// The decoder checks response target equality and screenshot structure. An
+	// incomplete AX tree does not negate that screenshot evidence. Use the
+	// resolved request's selectors/session, not the opaque token or envelope.
+	if o := result.Observation; r.IncludeScreenshot && o != nil && o.ScreenshotAvailable {
+		candidate = broker.NewScreenshotCandidate(o.CaptureID, r.SessionLabel, r.Target.ProcessID, r.Target.WindowID, o.Width, o.Height)
+	}
+	if ctx.Err() != nil {
+		clear(data)
+		return broker.ObservationResult{}, ErrObservation
+	}
+	return broker.ObservationResult{Envelope: data, Screenshot: candidate}, nil
 }

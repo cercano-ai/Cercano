@@ -38,7 +38,7 @@ type Authority interface {
 }
 
 // Backend owns transient buffers until Observe returns; it must not retain them.
-// The returned byte envelope includes ALL sensitive results (image, metadata,
+// The returned envelope is the only retained payload (image, metadata,
 // accessibility tree). Errors are discarded, never recorded or returned raw.
 // A successful return describes an observation, not a verified native effect.
 type Backend interface {
@@ -308,7 +308,7 @@ func (c *Core) Dispatch(ctx context.Context, t *Ticket) (Status, error) {
 		}
 	})
 	c.mu.Unlock()
-	data, err := c.backend.Observe(work, t.request)
+	data, err := observeEnvelope(work, c.backend, t.request)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	stop()
