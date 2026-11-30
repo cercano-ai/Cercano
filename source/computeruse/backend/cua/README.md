@@ -159,3 +159,54 @@ Focused verification uses `scripts/common.py`'s configured offline cache and env
 ```sh
 python3 -c 'import sys; sys.path.insert(0,"scripts"); import common; common.run([common.GO,"test","-race","./backend/cua","-count=1"]); common.run([common.GO,"vet","./backend/cua"])'
 ```
+
+
+## Private window-background text construction (source-only)
+
+`type_text.go` adds one pure private `windowBackgroundTextRequest` builder,
+`buildWindowBackgroundTextRequest(request, maxTextBytes)`. It emits exactly
+`type_text` with positive PID/window selectors, an explicit nonblank valid UTF-8
+session, valid UTF-8 text, delay 0..200 inclusive, and fixed `scope:"window"` /
+`delivery_mode:"background"`. The caller must choose a positive UTF-8 input-byte
+cap for each construction; there is no production default. JSON escaping does
+not count toward this input cap. Empty text is accepted because the exact
+window parser uses `require_str`, whose implementation only requires a JSON
+string, and the ToolDef has no minimum length. All valid text bytes (including
+whitespace, newlines, controls and literal U+FFFD) and session bytes are preserved
+on JSON round-trip. Invalid UTF-8 is rejected before Go can marshal it lossily.
+
+This is **request construction only**, not a target identity, focus, permission,
+or delivery guarantee. No ExecuteWindowText API, dispatch or transport allowlist
+expansion is included. There are no coordinates, element tokens, clipboard,
+foreground/desktop choices or arbitrary flags. Static errors include no inputs.
+The request formatter redacts ordinary formatting of values and nonnil pointers;
+this is not a claim about all fmt verbs (`%p` bypasses Format). Direct fields and
+wire JSON remain sensitive and must not be logged.
+
+Evidence is source-only at commit
+`80687f6acf4be10997f1d80cd7db1cb974775d9d`, not live driver metadata:
+
+- `testdata/type_text.source-excerpts.md` retains bounded attributed verbatim
+  excerpts with exact pinned URLs and original ranges: macOS type_text ToolDef
+  68–96, window parser 193–205 / 215–216, default-delay constant, and core
+  `require_str` 462–467. The existing `click.source-excerpts.md` session-schema
+  helper (tool_schema.rs 31–37) supplies the reused `type:string` session shape.
+- `testdata/type_text.schema-subset.json` projects only the seven consumed
+  properties, omitting descriptions and unused x/y/element_token. It retains
+  their exact types, enums, delay bounds, scope default, required text and
+  additionalProperties:false. Delay's default 0 and delivery's background default
+  are source behavior/documentation, not invented JSON-schema default keywords.
+  Tests check the closed wire fields and fixture consistency offline.
+
+The deliberately scoped fallback-source audit is only keyboard.rs
+`type_text_while` 232–278 / control-key and `key_events` 102–136 /
+`post_keyboard_event` 802–810, through input/skylight.rs `post_to_pid` 658–701.
+That chain uses CGEvent Unicode payloads and real Return/Tab key events for
+newline/CR/tab, posts to a PID via SLEventPostToPid and falls back only to
+CGEvent::post_to_pid. No clipboard, AppleEvents or activation appears in that
+bounded chain. This is **not** a full-handler or driver-wide behavior audit and
+is not evidence of operational safety. The retained parser excerpt itself shows
+upstream trailing agent-protocol-tag sanitization; preserving construction bytes
+does not promise those bytes will be delivered unchanged. No native call,
+installed-driver invocation, store, desktop action, retained-directory access,
+dependency install or signing was used for this addition.
