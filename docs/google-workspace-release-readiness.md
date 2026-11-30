@@ -1,6 +1,6 @@
 # Google Workspace release readiness — PROVISIONAL
 
-2026-11-28 · Docs-only consolidation within the existing approved
+2026-11-29 · Docs-only consolidation within the existing approved
 [spec](../efforts/google-workspace-integration/spec.md) and
 [plan](../efforts/google-workspace-integration/plan.md).
 
@@ -11,20 +11,89 @@ account access, installation or deployment is authorized. Keep default activatio
 off; connecting credentials does not enable tools. Roles below designate work
 responsibility, not named assignees or evidence of approval.
 
+## Current bounded checkpoint (2026-11-29)
+
+The historical one-tool implementation ceiling below is superseded by
+`fdc908353394`: explicit trusted `ToolSetPolicy` selects only five exact
+Tasks/Calendar tuples: `list_task_lists` → tasks.tasklists.list,
+`get_task_list` → tasks.tasklists.get, `manage_task_list(action="create")` →
+tasks.tasklists.insert (Tasks v1); `list_calendars` → calendar.calendarList.list,
+`manage_calendar(action="create")` → calendar.calendars.insert (Calendar v3).
+See the [exact callable/alias/grant/branch table and evidence](google-workspace-offline-verification.md#current-checkpoint--five-exact-tuples-and-bounded-package-evidence-2026-11-29).
+Literal `https://www.googleapis.com/auth/` grants are independently required:
+`tasks.readonly` for Tasks list/get, `tasks` for Tasks create,
+`calendar.readonly` for Calendar list, `calendar` for Calendar create. Full grants
+are not substitutes for readonly spellings. Neither identity grants nor candidate
+catalog metadata confer tool authority; no default policy or activation is supplied.
+
+Independent five-tuple rereview records **219 runtime / 18 reviewer / 45 tracked
+historical policy tests passing**, zero blocked events in runtime/reviewer runs.
+Calendar structural schema plus aggregate preflight enforces **16384-byte**
+discovery JSON and installed ZoneInfo; list-token values survive exact discovery
+form encoding under the unchanged **32768-character** URL limit. One-operation
+facades, separate entry/send budgets, no redirects/refresh/retry, post-connect
+liveness and cleanup invalidation remain. Covered failures do not replay; atomic
+expiry/send, cross-invocation replay prevention and ambiguous post-send outcomes
+are not resolved. Full five-tool production host/admission/resource composition
+is **untested**; prior one-tool Go/client evidence is not promoted to that claim.
+
+`5dba109cfed7` plus independent inspector rereview records **38/38 host tests**
+and exact **89-wheel** static archive/RECORD/metadata closure PASS (**148 active /
+451 inactive** declarations), not dependency execution. Separate independent
+interpreter review passes bounded controls, Python **3.13.9 arm64 regular GIL**,
+selected native stdlib smoke loads, actual rename relocation and **1382-file**
+runtime hash/mode equality. It supersedes the old interpreter-profile blocker,
+not dependency execution (reviewed separately below), application or full bundle
+acceptance. Literal-root
+read allowance is not recursive; exact denied-read/write/IPv4/IPv6 controls,
+scrubbed environment and trusted non-optimized harness remain prerequisites.
+These bounded system controls are not a hostile-code sandbox; current UID/root
+and trusted application code remain authority boundaries.
+
+Root version mismatch **project 2.7.1 / editable lock 2.4.2** remains explicit,
+not frozen-lock consistency. `fastmcp-slim` and `py-key-value-aio` lack embedded
+license files despite Apache-2.0 metadata; full notices/native licensing and
+distribution review remain open.
+
+The independent [dependency-runtime review](../scratch/google-package-dependency-runtime-review.md)
+records **PASS** for checkpoint `f654989f87fe`: **89 distributions / 148 active
+requirements**, selected native dependency smoke and actual directory-rename
+relocation, with owned runtime (**1382 files**) and dependency (**6475 files**)
+inventories unchanged in file sets, sizes, hashes and modes. All **three focused
+tests** pass; the optimized host entrypoint fails closed before scratch creation
+or target execution. Controls repeat before targets and after relocation; targets
+use `-I -S -B` and a scrubbed environment. This supersedes the earlier RUNNING
+dependency-task claim only for this bounded host checkpoint. It is not exhaustive
+native-image validation, a hostile-code sandbox, or Workspace application/bundle
+acceptance.
+
+The static service descriptor has an independent [static review](../scratch/google-single-operation-review.md)
+that found operation-closure and MIME-validation gaps despite **8 passing tests**.
+Fixes are underway; no fix result or integration acceptance is established here.
+The extension remains inactive/unaccepted, and broad runtime work remains unaccepted.
+Neither expands the reviewed five-tuple ceiling or establishes broad seven-app
+support. Application behavior, strict source/export identity, full real bundle
+assembly/verification and **full Phase 9** remain unaccepted; production
+composition, genuine registration, human scopes, Google verification/assessment,
+live acceptance and release/default activation remain gated. No tests, shared
+runtime, network, installs or commits were used for this docs-only reconciliation.
+
 ## 1. Evidence and what it establishes
 
 The [setup guide](google-workspace-setup.md),
 [limitations ledger](google-workspace-integration-limitations.md), and
 [offline verification record](google-workspace-offline-verification.md) distinguish
 current bounded evidence from historical checkpoints. Their current sections take
-precedence only for that bounded slice; this report does not rewrite older results.
+precedence only for that bounded slice; the older evidence below retains its
+original one-tool composition boundary, not the current implementation ceiling.
 
 - The strict resource-only `workspace_app.py` factory and optional Go
   Lifecycle-owned runtime/catalog have recorded offline normal/race integration
   and independent reviews for **one** real patched `list_task_lists` tool: Tasks
   v1, exactly `https://www.googleapis.com/auth/tasks.readonly`. No default policy
-  or runtime is supplied. Other inventory tools are future candidates, not support.
-- Historical resource re-review recorded **48** strict passes; current bounded
+  or runtime is supplied. This is historical host-composition evidence; the five-tuple ceiling above
+  supersedes it only for the reviewed strict runtime, not full host composition.
+- Historical resource re-review recorded **48** strict passes; historical bounded
   contract closure and independent review (`scratch/google-contract-closure.md`
   and `scratch/google-contract-closure-review.md`) record **53 maintained strict
   passes**, **4 preparation + 4 optimized preparation passes**, zero covered
@@ -208,12 +277,12 @@ logs/caches and local model/runtime behavior rather than a label alone.
 
 | Gate | Responsible role(s) | Concrete required evidence | Present status |
 |---|---|---|---|
-| Supported features and upfront scopes | Product/feature owner + human scope approver + security reviewer | Signed/recorded selection of individual features/tools, principal/data boundaries, exact scope union including identity; per-tool strict metadata/destination review | **Blocked:** six-app draft is complete as a draft only, not approved or a full catalog; only one bounded strict tool tested |
+| Supported features and upfront scopes | Product/feature owner + human scope approver + security reviewer | Signed/recorded selection of individual features/tools, principal/data boundaries, exact scope union including identity; per-tool strict metadata/destination review | **Blocked:** six-app draft is complete as a draft only, not approved or a full catalog; five exact Tasks/Calendar tuples runtime-reviewed; full five-tool production composition untested |
 | Genuine registration and consent | Cercano application-registration owner | Owned Desktop OAuth project/client metadata, branding, consent-screen configuration, designated test users, applicable publishing/organization restrictions and testing-mode lifetime review | **Blocked:** no genuine registration evidence supplied; installed-app client secret is public metadata, not a confidential user credential |
 | Google verification/assessment | App owner + privacy/security reviewer | Evidence listed in section 3, tied to actual deployment and final scopes | **Blocked/undetermined:** no verification or exemption assumed |
 | Provider/data disclosures | Privacy/security + inference owner + product disclosure owner | Section 4 evidence, reviewed notices, retention/deletion controls and effective route trace | **Blocked/unknown:** no provider retention, training, subprocessor or Limited Use conclusion |
-| Package/install/build cache | Release/package maintainer | Reproducible frozen build/install from intended release artifacts, complete cached build requirements, platform-specific artifact hashes/provenance, install/startup/upgrade/uninstall evidence | **Partial, release blocked:** [authorized option-2 packaging](../verification/google-workspace-upstream/packaging.md) supersedes the historical uncached setuptools/wheel failure only for unchanged upstream 2.7.1 built/offline-installed and statically verified on Darwin arm64 with existing dependencies; independent review: 101 wheel RECORD rows, offline pip check 110 compatible. Strict adapter not packaged or installed-wheel-runtime exercised; no cross-platform, deterministic-rebuild or full provenance acceptance |
-| Native platform and authority path | Platform/security maintainer | Real supported-platform runtime tests, audited authority/ACL handling and supported filesystem behavior without weakening checks | **Blocked:** Darwin mocks/temp paths only; home ancestor ACL rejection retained. Linux cross-compilation is not runtime acceptance; Windows/unsupported coordination fails closed |
+| Package/install/build cache | Release/package maintainer | Reproducible frozen build/install from intended release artifacts, complete cached build requirements, platform-specific artifact hashes/provenance, install/startup/upgrade/uninstall evidence | **Partial, release blocked:** [authorized option-2 packaging](../verification/google-workspace-upstream/packaging.md) supersedes the historical uncached setuptools/wheel failure only for unchanged upstream 2.7.1 built/offline-installed and statically verified on Darwin arm64 with existing dependencies; independent review: 101 wheel RECORD rows, offline pip check 110 compatible. 38 host tests / exact 89-wheel static audit and bounded interpreter relocation pass separately; strict adapter not packaged or installed-wheel-runtime exercised; root 2.7.1/2.4.2 mismatch and license-file gaps remain; bounded dependency-runtime verification independently passed at `f654989f87fe` (89 distributions, selected native smoke and relocation), not application/full-bundle acceptance; no cross-platform, deterministic-rebuild or release approval |
+| Native platform and authority path | Platform/security maintainer | Real supported-platform runtime tests, audited authority/ACL handling and supported filesystem behavior without weakening checks | **Blocked for product support:** bounded Darwin arm64 interpreter/dependency isolation, relocation and selected native smoke loads pass, not application or general platform acceptance; home ancestor ACL rejection retained. Linux cross-compilation is not runtime acceptance; Windows/unsupported coordination fails closed |
 | Native keychain/browser and durable restart | Credential/platform maintainer + acceptance owner | Authorized native-store persistence across real agent/process restart; real browser consent; expiry/rotation, reconnect/disconnect, stale publication and recovery evidence | **Blocked:** retained-memory in-process reconstruction is not durable process restart; no real keychain/browser/account acceptance |
 | Runtime concurrency and lifecycle breadth | Host/MCP integration maintainer | Deterministic post-list publication and broader issuer-response/reconnect/disconnect interleavings; drain/deadline behavior, owner exit and sustained SSE/load evidence appropriate to supported product | **Partial offline only:** bounded issuer lock/busy, cancellation withholding, post-unlock admission and canceled-handle cases pass; post-list atomic exclusion still unproven (not an established security bypass); fresh-ready client disconnect/tombstone/fencing/artifact drain independently pass; asynchronous cleanup, Close bounds, long no-respawn and startup-root-cause limits remain |
 | Upstream maintenance and supported startup | Integration/upstream maintainer | Maintained strict patch/pins/notices, reproducible preparation, rebases and per-added-tool startup/persistence/fallback review | **Blocked for broader support:** ordinary full upstream startup excluded; unmodified upstream unsafe-contract probes still fail; shared preparation/testing sequential-only |

@@ -7,14 +7,81 @@ calls, login, refresh, credential storage or general TCP listening.
 Unsigned metadata is authoritative only inside the host-owned current-UID/root
 private channel; this is not isolation against malicious same-UID code.
 
+## Current bounded checkpoint (2026-11-29)
+
+The historical one-tool implementation ceiling below is superseded by
+`fdc908353394`: explicit trusted `ToolSetPolicy` selects only five exact
+Tasks/Calendar tuples: `list_task_lists` → tasks.tasklists.list,
+`get_task_list` → tasks.tasklists.get, `manage_task_list(action="create")` →
+tasks.tasklists.insert (Tasks v1); `list_calendars` → calendar.calendarList.list,
+`manage_calendar(action="create")` → calendar.calendars.insert (Calendar v3).
+See the [exact callable/alias/grant/branch table and evidence](../../../../docs/google-workspace-offline-verification.md#current-checkpoint--five-exact-tuples-and-bounded-package-evidence-2026-11-29).
+Literal `https://www.googleapis.com/auth/` grants are independently required:
+`tasks.readonly` for Tasks list/get, `tasks` for Tasks create,
+`calendar.readonly` for Calendar list, `calendar` for Calendar create. Full grants
+are not substitutes for readonly spellings. Neither identity grants nor candidate
+catalog metadata confer tool authority; no default policy or activation is supplied.
+
+Independent five-tuple rereview records **219 runtime / 18 reviewer / 45 tracked
+historical policy tests passing**, zero blocked events in runtime/reviewer runs.
+Calendar structural schema plus aggregate preflight enforces **16384-byte**
+discovery JSON and installed ZoneInfo; list-token values survive exact discovery
+form encoding under the unchanged **32768-character** URL limit. One-operation
+facades, separate entry/send budgets, no redirects/refresh/retry, post-connect
+liveness and cleanup invalidation remain. Covered failures do not replay; atomic
+expiry/send, cross-invocation replay prevention and ambiguous post-send outcomes
+are not resolved. Full five-tool production host/admission/resource composition
+is **untested**; prior one-tool Go/client evidence is not promoted to that claim.
+
+`5dba109cfed7` plus independent inspector rereview records **38/38 host tests**
+and exact **89-wheel** static archive/RECORD/metadata closure PASS (**148 active /
+451 inactive** declarations), not dependency execution. Separate independent
+interpreter review passes bounded controls, Python **3.13.9 arm64 regular GIL**,
+selected native stdlib smoke loads, actual rename relocation and **1382-file**
+runtime hash/mode equality. It supersedes the old interpreter-profile blocker,
+not dependency execution (reviewed separately below), application or full bundle
+acceptance. Literal-root
+read allowance is not recursive; exact denied-read/write/IPv4/IPv6 controls,
+scrubbed environment and trusted non-optimized harness remain prerequisites.
+These bounded system controls are not a hostile-code sandbox; current UID/root
+and trusted application code remain authority boundaries.
+
+Root version mismatch **project 2.7.1 / editable lock 2.4.2** remains explicit,
+not frozen-lock consistency. `fastmcp-slim` and `py-key-value-aio` lack embedded
+license files despite Apache-2.0 metadata; full notices/native licensing and
+distribution review remain open.
+
+The independent [dependency-runtime review](../../../../scratch/google-package-dependency-runtime-review.md)
+records **PASS** for checkpoint `f654989f87fe`: **89 distributions / 148 active
+requirements**, selected native dependency smoke and actual directory-rename
+relocation, with owned runtime (**1382 files**) and dependency (**6475 files**)
+inventories unchanged in file sets, sizes, hashes and modes. All **three focused
+tests** pass; the optimized host entrypoint fails closed before scratch creation
+or target execution. Controls repeat before targets and after relocation; targets
+use `-I -S -B` and a scrubbed environment. This supersedes the earlier RUNNING
+dependency-task claim only for this bounded host checkpoint. It is not exhaustive
+native-image validation, a hostile-code sandbox, or Workspace application/bundle
+acceptance.
+
+The static service descriptor has an independent [static review](../../../../scratch/google-single-operation-review.md)
+that found operation-closure and MIME-validation gaps despite **8 passing tests**.
+Fixes are underway; no fix result or integration acceptance is established here.
+The extension remains inactive/unaccepted, and broad runtime work remains unaccepted.
+Neither expands the reviewed five-tuple ceiling or establishes broad seven-app
+support. Application behavior, strict source/export identity, full real bundle
+assembly/verification and **full Phase 9** remain unaccepted; production
+composition, genuine registration, human scopes, Google verification/assessment,
+live acceptance and release/default activation remain gated. No tests, shared
+runtime, network, installs or commits were used for this docs-only reconciliation.
+
 ## Experimental pinned upstream sample
 
 `patches/upstream_strict.patch`, `upstream_strict.py`, and `upstream_prepare.py`
 maintain a narrow adaptation of upstream revision
 `6df4ad5a9fd1209f1e946c12cdffa64226b5f694`. Preparation checks committed source
 provenance and exports a separate scratch copy; the canonical checkout stays
-unchanged. Only explicitly fixture-approved `gtasks.tasks_tools.list_task_lists`
-is exercised. The maintained resource-only `workspace_app.py` now constructs the
+unchanged. Explicit trusted policy selects the bounded five-tuple runtime
+described below; historical host fixtures exercise `list_task_lists` only. The maintained resource-only `workspace_app.py` now constructs the
 actual strict app; Go Lifecycle optionally owns its private runtime/catalog.
 There is no production approval default, ordinary full-server startup,
 or supported broader tool inventory. Other tools and normal HTTP startup fail
@@ -69,7 +136,7 @@ verification fixture supplies actual pinned FastMCP HTTP evidence; it is
 explicitly synthetic. The separate upstream host fixture now invokes the actual
 resource-only factory, not ordinary upstream Workspace startup.
 
-## Current bounded factory and application evidence
+## Historical one-tool factory and application evidence
 
 `workspace_app.create_private_workspace_app(policy)` validates an explicit strict
 `ApprovedToolPolicy` before dependency imports, constructs a fresh `auth=None` app
@@ -80,7 +147,8 @@ alone is not admission approval. Policy possession is trusted-library authority,
 not human production approval or a malicious-Python sandbox. No default runtime
 or approved policy is shipped.
 
-Recorded, not rerun here: final resource re-review reports **48 strict tests** and
+Recorded, not rerun here: final resource re-review reports **48 strict tests historically** (later one-tool closure: 53;
+current five-tuple maintained suite: 219) and
 cold factory/lifespan success. The maintained cold probe installs guards before
 imports without MIME preinitialization or IPv6 substitution. Exactly one allowed
 urllib3 AF_INET6 bind to `::1:0` is a local ephemeral capability check, **not
@@ -103,9 +171,12 @@ Absent-runtime, catalog-rejected, disconnect, fence, revision and close pass.
 Without opt-in these tests may SKIP. Host fixtures precondition MIME/IPv6 and
 therefore are not the cold-import evidence; the separate probe supplies that.
 
-These are separate from account OAuth/RPC/UI slices: no single actual client
-Connect/browser/fake issuer callback/persisted-grant-to-tool path, including
-refresh/restart/reconnect/disconnect, has exercised all boundaries together.
+The earlier absence of an integrated client flow is superseded by
+`scratch/google-client-acceptance-rereview.md`: bounded one-tool client Connect,
+synthetic OAuth callback/exchange, explicit startup, permission loop, revision
+rotation/restart/reconnect/disconnect pass with caveats. Restart is in-process
+reconstruction over retained memory, not durable/native process restart; this
+does not establish production composition of the full five-tool selection.
 No live Google, broad inventory or packaged release startup is accepted. Current
 UID/root remains trusted; known Python-path guards are not an OS/native sandbox.
 Home ACL rejection is not relaxed by temp-root tests; platform/native-keychain,

@@ -1,10 +1,122 @@
-# Google Workspace offline verification — 2026-11-28
+# Google Workspace offline verification — 2026-11-29
 
-Recorded offline evidence now includes the actual strict factory, Lifecycle/catalog
-integration and bounded client OAuth-to-tool acceptance, not merely a fresh test app.
-Final independent client-acceptance re-review completed **PASS with bounded caveats**
-(`scratch/google-client-acceptance-rereview.md`). No tests were rerun for this docs-only
-reconciliation; evidence and remaining integrated/live gates are separated below.
+## Current checkpoint — five exact tuples and bounded package evidence (2026-11-29)
+
+This section takes precedence over the historical one-tool ceiling below.
+Checkpoint `fdc908353394` extends trusted `ToolSetPolicy` selection to the following
+finite tuples; it does not activate them by default or approve a product inventory.
+The factory validates explicit policy before dependency imports, constructs a fresh
+`auth=None` app from the selected real patched callables, and resets task-local
+policy on exit. Historical `ApprovedToolPolicy` and `TasksCreatePolicy` remain
+separate capabilities, not implicit additions to the selection.
+
+| Callable | Service/version | Decorator alias | Literal scope suffix | Branch | Discovery operation |
+|---|---|---|---|---|---|
+| `gtasks.tasks_tools.list_task_lists` | tasks/v1 | tasks_read | tasks.readonly | list | tasks.tasklists.list |
+| `gtasks.tasks_tools.get_task_list` | tasks/v1 | tasks_read | tasks.readonly | list | tasks.tasklists.get |
+| `gtasks.tasks_tools.manage_task_list` | tasks/v1 | tasks | tasks | create | tasks.tasklists.insert |
+| `gcalendar.calendar_tools.list_calendars` | calendar/v3 | calendar_read | calendar.readonly | list | calendar.calendarList.list |
+| `gcalendar.calendar_tools.manage_calendar` | calendar/v3 | calendar | calendar | create | calendar.calendars.insert |
+
+Scope suffixes above have the exact prefix `https://www.googleapis.com/auth/`.
+Policy membership, service/alias/version, branch and operation are independently
+bound. Literal grants are checked before service construction: full Tasks/Calendar
+grants do not substitute for the readonly spellings, nor do identity scopes approve
+tools. HTTP metadata cannot manufacture trusted policy authority.
+
+Independent [five-tuple rereview](../scratch/google-toolset-rereview.md) closes the
+Calendar aggregate/schema and exact page-token encoding blockers: **219 maintained
+runtime tests**, **18 reviewer probes**, **45 tracked historical policy tests** pass;
+maintained preparation guards pass under normal/optimized Python, and maintained
+runtime/reviewer runs record **zero blocked events**. These are recorded results,
+not reruns for this documentation update. Broad evolving-worktree discovery was
+**52 tests / 2 errors** in the separate untracked single-operation module; this is
+not a claim that the whole dirty worktree is green.
+
+Calendar create uses structural schema plus semantic preflight, not a promise
+that every structurally valid document executes. Complete discovery ASCII-JSON
+bodies at **16384 bytes** send once and **16385 bytes** reject before builder/send,
+including mixed escapes/Unicode and installed ZoneInfo UTC/America/Los_Angeles.
+Supplied fields are not dropped; deployment tzdata availability remains a gate.
+List tokens round-trip exact decoded values through real discovery form encoding;
+duplicate/injected credential or quota pairs reject, with the unchanged **32768**
+URL limit budgeted before service construction. Independent HTTP-entry/wire-send
+budgets, one-operation discovery facade, `num_retries=0`, no redirects/refresh,
+post-connect liveness and cleanup invalidation remain. Covered 401/403/302 and SSL
+failures do not replay. This is not atomic expiry/send, cross-invocation replay
+protection, recall of remote effects, or certainty after an ambiguous post-send failure.
+
+### Package static and interpreter evidence — separate from tool composition
+
+Checkpoint `5dba109cfed7` and the independent
+[inspector rereview](../scratch/google-package-inspector-rereview.md) record
+**38/38 host tests** and exact pinned-input
+`PASS_STATIC_ARCHIVE_RECORD_METADATA_CLOSURE_ONLY`: **89 wheels**, **148 active /
+451 inactive** metadata declarations; runtime **1861 members / 479 exclusions /
+8 materialized aliases**, yielding **1382 files / 40647024 bytes**; dependencies
+**6475 files / 176049284 bytes**. Manifest SHA-256 is
+`f2d2c41ecb32c57bbd4da0598e0e51df10a77fddddea0639902519db61cc3b3f`;
+all **91 original-input entries** (manifest, wheels, interpreter archive) retain
+sizes/hashes. Unsupported metadata revisions/duplicate Requires-Python reject;
+excluded aliases never materialize or alter retained targets. Static rereview
+used no export, target execution, installer, resolver or network. This is not
+exhaustive metadata-schema, concurrent-output hardening or authenticity acceptance.
+
+The independent [runtime-isolation review](../scratch/google-package-runtime-isolation-review.md)
+separately records `PASS_SYSTEM_CONTROLS_VERSION_STDLIB_RELOCATION_UNCHANGED_RUNTIME`
+in `scratch/google-package-runtime-isolation-fix-rl62jgjl/evidence.json`. It
+supersedes the earlier restrictive-profile abort **only for this interpreter
+check**: Python **3.13.9 arm64, regular GIL**, selected native stdlib smoke imports,
+actual directory-rename relocation and **1382-file** source/copy hash-mode equality.
+No dependency/application imports or wheel native loads were exercised. Exact
+positive system controls and existing-file read/write plus IPv4/IPv6 loopback
+connect/send EPERM denials precede target execution and repeat after relocation.
+The profile permits literal `/`, not recursive root reads; target uses `-I -S -B`,
+a four-key scrubbed environment and an owned fresh runtime/home. The non-optimized
+trusted host harness and exact reviewed policy remain prerequisites. Allow-default
+metadata/IPC, trusted OS trees and stdout/stderr remain: not a hostile-code sandbox
+or exhaustive native image/provenance/minimum-OS acceptance.
+
+Root metadata remains **project 2.7.1 / editable lock 2.4.2**; matching audited root
+requirements do not establish frozen-lock consistency. License candidates are not
+legal clearance: `fastmcp-slim` and `py-key-value-aio` lack embedded license files
+(despite Apache-2.0 metadata); complete notices, native licensing and redistribution
+review remain open. See [root audit](../scratch/google-package-root-consistency.md)
+and [input/license evidence](../scratch/google-package-real-input-validation.md).
+
+The independent [dependency-runtime review](../scratch/google-package-dependency-runtime-review.md)
+records **PASS** for checkpoint `f654989f87fe`: **89 distributions / 148 active
+requirements**, selected native dependency smoke and actual directory-rename
+relocation, with owned runtime (**1382 files**) and dependency (**6475 files**)
+inventories unchanged in file sets, sizes, hashes and modes. All **three focused
+tests** pass; the optimized host entrypoint fails closed before scratch creation
+or target execution. Controls repeat before targets and after relocation; targets
+use `-I -S -B` and a scrubbed environment. This supersedes the earlier RUNNING
+dependency-task claim only for this bounded host checkpoint. It is not exhaustive
+native-image validation, a hostile-code sandbox, or Workspace application/bundle
+acceptance.
+
+The static service descriptor has an independent [static review](../scratch/google-single-operation-review.md)
+that found operation-closure and MIME-validation gaps despite **8 passing tests**.
+Fixes are underway; no fix result or integration acceptance is established here.
+The extension remains inactive/unaccepted, and broad runtime work remains unaccepted.
+Neither expands the reviewed five-tuple ceiling or establishes broad seven-app
+support. Application behavior, strict source/export identity, full real bundle
+assembly/verification and **full Phase 9** remain unaccepted; production
+composition, genuine registration, human scopes, Google verification/assessment,
+live acceptance and release/default activation remain gated. Release licensing remains a gate. Five-tool factory HTTP/discovery probes are not the full
+production host/admission/resource composition with all five tools: that composition
+is untested. Earlier one-tool Go/client normal/race evidence remains valid only for
+its original fixture. No broad seven-app support, ordinary full upstream startup,
+full bundle, live Google, human scope approval, verification/assessment, release or
+default activation follows. Current UID/root and trusted Python remain authority
+boundaries; the interpreter controls do not sandbox the application.
+
+## Historical bounded application evidence
+
+The following 2026-11-28 evidence is retained for its original one-tool host/client
+composition, not the current implementation ceiling. No tests, shared runtime,
+network, installs or commits were used for this docs-only reconciliation.
 
 ## Current bounded resource/application checkpoint (2026-11-28)
 
