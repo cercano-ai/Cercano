@@ -173,6 +173,45 @@ possession, session identity, enrollment or desktop authority. In-memory generat
 real x509 tests exercise both roles, pin/key/algorithm/purpose/CA/usage/signature
 rejection, exact validity/lead boundaries, malformed/trailing DER and diagnostics.
 
+### Narrow server transport-to-attachment bridge
+
+`service.NewLocalAuthResolver` requires a bounded, concurrency-safe
+`CurrentBindingLookup`. Each RPC extracts only an actual `localauth.TransportIdentity`
+from gRPC peer context, specifically successful **server-side** authentication of
+a client. Zero, nil, wrong-type and client-side evidence fail closed; an
+`AuthType()` string, metadata, authority or certificate label conveys no trust.
+Trusted in-process composition must preserve the authentic peer context.
+
+Successful credential handshakes mint private nonzero per-transport markers.
+`TransportBinding` is an opaque comparable handle: copying preserves it, a fresh
+connection with the same SPKI gets a different handle, and formatting is redacted.
+`PeerSPKI` returns an independent copy. The binding proves handshake instance,
+not current liveness or desktop authority. TLS wire behavior and the existing
+no-resumption rule are unchanged.
+
+The lookup receives the authenticated key and exact transport binding on **every
+RPC**, with no bridge cache or automatic attachment creation. It is trusted
+authority and must map only an already-admitted compatible broker attachment
+with current enrollment/grants and an explicitly selected validated desktop.
+Key-only cross-connection caching, per-RPC attachment allocation and implicit
+revival of old bindings on reconnect are prohibited. Missing mappings fail
+closed; unauthenticated, denied and incompatible classifications survive while
+arbitrary callback errors become static redacted failures.
+
+Composition must fence revocation, explicit detach, session/readiness and other
+authority changes against dispatch and retained access, including **all**
+attachments affected by shared authority through `Core.ChangeBatch`. That method
+invalidates work but does not deactivate attachments: readiness recovery still
+requires fresh validation and must not automatically revive old authority or
+leases. Transport loss invalidates its connection mapping; it is not explicit
+detach, cancellation, proof of stopped work, or an instruction to erase retained
+results. Preserve bounded reconciliation and approved retention. Per-RPC lookup
+alone is not the dispatch fence. This bridge implements no enrollment, grant
+ledger, native/session checks, desktop selection policy, wire attachment API or
+runtime wiring.
+Tests use genuine synthetic TLS credential handshakes over `net.Pipe` with fake
+native preflight, not evidence of native protection or production acceptance.
+
 Focused offline verification (passed on this bounded core):
 
 ```sh

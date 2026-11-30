@@ -45,7 +45,7 @@ Objective: implement one independently owned broker per user/interactive desktop
 
 - [~] Implement protected endpoints, authenticated attachments, session identity and single-launch coordination
 - [~] Implement lifecycle independent of the launching client and bounded idle shutdown
-- [ ] Enforce local client/session ownership and explicit desktop grants distinct from workspace consent and operation approvals
+- [~] Enforce local client/session ownership and explicit desktop grants distinct from workspace consent and operation approvals
 - [ ] Implement binding-validation hooks for later trusted executor/conversation authorization, rejecting unauthenticated claims
 - [~] Implement bounded control leases across action sequences and explicit contention responses
 - [ ] Isolate observations, screenshots and results across authorized local clients and operation scopes
