@@ -72,3 +72,25 @@ upstream and discovery code with synthetic network responses. It does not prove
 a real listener/Go permission-loop create flow, real in-flight create MCP
 cancellation, live Google, native storage, or packaged acceptance. The custom
 FunctionTool adapter depends on the pinned FastMCP behavior.
+
+## Owned-host permission acceptance
+
+A subsequent independently reviewed offline test now exercises actual client
+ConnectGoogle/DisconnectGoogle, Lifecycle, coordinated storage, owned private
+HTTP, admission, strict factory, pinned upstream/discovery, and agent permission
+execution. Only the OAuth issuer, memory credential backend, model provider,
+and final resource HTTPS connection/response are synthetic.
+
+Permission denial produces zero resource sends. Approval produces exactly one
+Tasks insert POST with the expected title. A simulated BadStatusLine after send
+produces an ambiguous error without replay. Disconnect drains the catalog and
+artifacts; the previously current handle then fails without another resource
+send. Original list acceptance remains intact.
+
+Independent sequential checks passed: combined focused normal tests (17.680s),
+combined focused race tests (19.715s, no race diagnostics), and create-only tests
+(4.847s). Commands and source citations: scratch/google-tasks-create-host-review.md.
+This supersedes the preceding absence of a real listener/Go permission-loop
+create test, not the live/native/packaged acceptance limitations. Active-dispatch
+cancellation, all ambiguous failure types, manual retry, TLS interoperability,
+and durable native storage remain outside this bounded checkpoint.

@@ -601,8 +601,13 @@ func TestGoogleClientAcceptance(t *testing.T) {
 }
 func googleAcceptanceRPCFixture(t *testing.T, browser func(context.Context, string) error, body string, options ...func(*googleworkspace.LifecycleDependencies)) (*Server, *agentclient.Client) {
 	t.Helper()
+	return googleAcceptanceScopedRPCFixture(t, browser, body, []string{"openid", "email", "https://www.googleapis.com/auth/tasks.readonly"}, options...)
+}
+
+func googleAcceptanceScopedRPCFixture(t *testing.T, browser func(context.Context, string) error, body string, scopes []string, options ...func(*googleworkspace.LifecycleDependencies)) (*Server, *agentclient.Client) {
+	t.Helper()
 	s := &Server{}
-	cfg := config.Config{GoogleWorkspace: config.GoogleWorkspaceConfig{Enabled: true, Connection: "rpc-test", ClientID: "offline-test.apps.googleusercontent.com", ClientSecret: "fake-public-metadata", ScopesApproved: true, Scopes: []string{"openid", "email", "https://www.googleapis.com/auth/tasks.readonly"}, Topology: "same-desktop"}}
+	cfg := config.Config{GoogleWorkspace: config.GoogleWorkspaceConfig{Enabled: true, Connection: "rpc-test", ClientID: "offline-test.apps.googleusercontent.com", ClientSecret: "fake-public-metadata", ScopesApproved: true, Scopes: scopes, Topology: "same-desktop"}}
 	deps := googleworkspace.LifecycleDependencies{OpenStore: func(context.Context, string, secrets.Options) (secrets.Store, error) {
 		return &rpcGoogleStore{Store: secrets.NewMemory(), revision: "r"}, nil
 	}, OpenBrowser: browser, Client: &http.Client{Transport: googleTransport(func(r *http.Request) (*http.Response, error) {

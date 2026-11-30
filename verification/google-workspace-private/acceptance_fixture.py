@@ -4,6 +4,7 @@ import sys
 import socket
 import asyncio
 import json
+import http.client
 from urllib.parse import urlsplit
 from pathlib import Path
 
@@ -81,7 +82,8 @@ for module, names in [(ga, ['start_auth_flow', 'get_credential_store',
         assert hasattr(module, name)
         setattr(module, name, trap)
 
-SCOPE = 'https://www.googleapis.com/auth/tasks.readonly'
+CREATE = '--tasks-create' in sys.argv
+SCOPE = 'https://www.googleapis.com/auth/tasks' if CREATE else 'https://www.googleapis.com/auth/tasks.readonly'
 missing = sys.argv[1:] == ['missing']
 # Read-only rendezvous capability supplied solely by this offline test.
 barrier = Path(sys.argv[sys.argv.index('list-barrier') + 1]).resolve() if 'list-barrier' in sys.argv else None
@@ -101,6 +103,19 @@ def network(self, uri, method='GET', body=None, headers=None, **kwargs):
     assert headers['authorization'] == ('Bearer ACCESS_ROTATED' if 'rotated' in sys.argv else 'Bearer ACCESS_SENTINEL')
     s.check_destination(method, uri)
     target = urlsplit(uri)
+    if CREATE:
+        assert method == 'POST'
+        assert uri == 'https://tasks.googleapis.com/tasks/v1/users/@me/lists?alt=json'
+        assert body == '{"title": "Offline list"}'
+        calls += 1
+        if EVENTS:
+            fd = os.open(EVENTS, os.O_WRONLY | os.O_APPEND | os.O_CLOEXEC)
+            try:
+                os.write(fd, (method + ' ' + uri + '\n' + body + '\n').encode())
+            finally:
+                os.close(fd)
+        assert calls == 1, 'create resource request replayed'
+        return httplib2.Response({'status': '200'}), b'{"id":"offline-created-id","title":"Offline list"}'
     assert method == 'GET'
     assert (target.scheme, target.netloc, target.path) == (
         'https', 'tasks.googleapis.com', '/tasks/v1/users/@me/lists')
@@ -114,7 +129,38 @@ def network(self, uri, method='GET', body=None, headers=None, **kwargs):
     assert calls == 1, 'resource request replayed'
     return httplib2.Response({'status': '200'}), ('{"items":[{"id":"synthetic","title":"offline-call-%d"}]}' % calls).encode()
 
-httplib2.Http.request = network
+if CREATE:
+    # Keep SingleAttemptHttp.request AND _conn_request intact. Only substitute
+    # the socket/resource edge, so its real wire replay budget is exercised.
+    class SyntheticResponse(http.client.HTTPResponse):
+        status = 200
+        reason = 'synthetic'
+        def __init__(self):
+            self.fp = None
+            self.version = 11
+        def getheaders(self):
+            return [('content-type', 'application/json')]
+        def read(self):
+            return b'{"id":"offline-created-id","title":"Offline list"}'
+    class SyntheticConnection:
+        def __init__(self, host, *args, **kwargs):
+            assert host == 'tasks.googleapis.com'
+            self.sock = None
+        def set_debuglevel(self, level):
+            pass
+        def connect(self):
+            self.sock = object()
+        def request(self, method, uri, body, headers):
+            network(self, 'https://tasks.googleapis.com' + uri, method, body, headers)
+        def getresponse(self):
+            if '--ambiguous' in sys.argv:
+                raise http.client.BadStatusLine('synthetic post-dispatch drop')
+            return SyntheticResponse()
+        def close(self):
+            self.sock = None
+    httplib2.SCHEME_TO_CONNECTION['https'] = SyntheticConnection
+else:
+    httplib2.Http.request = network
 
 def runtime_reads(event, args):
     if event == 'open' and args[0] == EVENTS and args[2] == (os.O_WRONLY | os.O_APPEND | os.O_CLOEXEC):
@@ -134,7 +180,7 @@ sys.addaudithook(runtime_reads)
 
 # Explicit audited fixture-only capability, NOT a production approval/default.
 policy = s.ApprovedToolPolicy(
-    'gtasks.tasks_tools.list_task_lists', 'tasks', 'v1', frozenset({SCOPE}))
+    'gtasks.tasks_tools.list_task_lists', 'tasks', 'v1', frozenset({SCOPE})) if not CREATE else s.TasksCreatePolicy()
 
 def factory():
     if exit_gate is not None:
