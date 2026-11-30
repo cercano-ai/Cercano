@@ -324,6 +324,7 @@ type sevenAppProvider struct {
 	name            string
 	input           json.RawMessage
 	observedSuccess bool
+	successContent  string
 	reflectedSecret bool
 }
 
@@ -336,7 +337,10 @@ func (p *sevenAppProvider) StreamChat(_ context.Context, req llm.ChatRequest) (l
 		for _, block := range message.Blocks {
 			if block.Type == llm.BlockToolResult && block.ToolUseRef == "seven-app-call" {
 				p.observedError = p.observedError || block.IsError
-				p.observedSuccess = p.observedSuccess || (!block.IsError && strings.TrimSpace(block.Content) != "")
+				if !block.IsError && strings.TrimSpace(block.Content) != "" {
+					p.observedSuccess = true
+					p.successContent = block.Content
+				}
 			}
 		}
 	}
@@ -373,9 +377,10 @@ const docsReplaceCaseJSON = `[{
 }]`
 
 type googleHostMode struct {
-	name, flag string
-	wantError  bool
-	journal    func(sevenAppCase) (attempts, actions []map[string]any)
+	name, flag      string
+	wantError       bool
+	wantSuccessText string
+	journal         func(sevenAppCase) (attempts, actions []map[string]any)
 }
 
 func runGoogleSelectedHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtureFlag string) {
@@ -436,7 +441,7 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"private_admission.py", "private_launcher.py", "upstream_strict.py", "workspace_app.py", "policy_tasks_calendar.py", "policy_documents.py", "policy_gmail.py", "policy_single_operation.py", "policy_drive_metadata.py"} {
+	for _, name := range []string{"private_admission.py", "private_launcher.py", "upstream_strict.py", "workspace_app.py", "policy_tasks_calendar.py", "policy_documents.py", "policy_gmail.py", "policy_single_operation.py", "policy_drive_metadata.py", "policy_sheets_add.py"} {
 		prepared, e := os.ReadFile(filepath.Join(repo, "scratch/google-upstream-runtime/strict-copy/cercano_google_strict", name))
 		if e != nil {
 			t.Fatal(e)
@@ -617,6 +622,9 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 				p := run(reg, tc, true)
 				if p.observedError != mode.wantError || p.observedSuccess == mode.wantError {
 					t.Fatalf("result mismatch for %s", tc.Tool)
+				}
+				if mode.wantSuccessText != "" && !strings.Contains(p.successContent, mode.wantSuccessText) {
+					t.Fatalf("expected creation result for %s", tc.Tool)
 				}
 				attempted, validated := mode.journal(tc)
 				expectedAttempts = append(expectedAttempts, attempted...)

@@ -80,8 +80,10 @@ for name, data in expected.items():
     assert (COPY / name).read_bytes() == data.encode(), 'stale patched tool/helper bytes'
 for name in ('private_admission.py', 'private_launcher.py', 'upstream_strict.py',
              'workspace_app.py', 'policy_tasks_calendar.py', 'policy_documents.py',
-             'policy_gmail.py', 'policy_single_operation.py', 'policy_drive_metadata.py'):
+             'policy_gmail.py', 'policy_single_operation.py', 'policy_drive_metadata.py',
+             'policy_sheets_add.py'):
     assert (COPY / 'cercano_google_strict' / name).read_bytes() == (ROOT / 'source/server/integrations/google_workspace' / name).read_bytes(), 'stale strict package'
+assert (COPY / 'cercano_google_strict' / '__init__.py').read_bytes() == b'', 'stale package initializer'
 sys.path.insert(0, str(COPY))
 # The private launcher deliberately strips ambient environment and -I ignores
 # PYTHONTZPATH. Pin timezone reads inside the prepared venv before dependencies.
@@ -439,8 +441,20 @@ DRIVE_MODE = next((mode for mode in ('drive-success', 'drive-get-failure', 'driv
                    if '--' + mode in sys.argv), None)
 DRIVE_TOOL = 'gdrive.drive_tools.update_drive_file'
 DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
-if DRIVE_MODE:
+SHEETS_ADD = '--sheets-add' in sys.argv
+if DRIVE_MODE or SHEETS_ADD:
     assert EVENTS is not None and ATTEMPTS is not None and EVENTS != ATTEMPTS
+if SHEETS_ADD:
+    assert not DRIVE_MODE and '--docs-replace' not in sys.argv
+    # Independent wire oracle: neither preflight nor policy-derived kwargs/body.
+    CASES = [{
+        'tool': 'gsheets.sheets_tools.create_sheet',
+        'method': 'POST', 'origin': 'https://sheets.googleapis.com',
+        'path': '/v4/spreadsheets/offline-sheet:batchUpdate',
+        'scopes': ['https://www.googleapis.com/auth/spreadsheets'],
+        'query': {'alt': 'json'},
+        'body': {'requests': [{'addSheet': {'properties': {'title': ' Offline café '}}}]},
+    }]
 TOOLS = (DRIVE_TOOL,) if DRIVE_MODE else tuple(case['tool'] for case in CASES)
 assert 'gsheets.sheets_tools.read_sheet_values' not in TOOLS
 # Fixture-only explicit capability. This is NOT catalog/default approval.
@@ -496,8 +510,9 @@ def network(host, method, uri, body, headers):
     assert case['tool'] not in calls, 'resource action replayed'
     calls.add(case['tool'])
     # No bearer/token/admission fields are ever journaled.
-    record = {key:case[key] for key in ('tool','method','origin','path','query','body')}
-    append_event(EVENTS, record)
+    append_event(EVENTS, {'tool': case['tool'], 'method': method,
+                          'origin': target.scheme + '://' + target.netloc,
+                          'path': target.path, 'query': dict(pairs), 'body': decoded})
 
 PAYLOAD = {'id':'offline-id', 'title':'Offline', 'summary':'Offline list',
            'documentId':'offline-id', 'spreadsheetId':'offline-id', 'presentationId':'offline-id',
@@ -506,6 +521,9 @@ PAYLOAD = {'id':'offline-id', 'title':'Offline', 'summary':'Offline list',
            'spreadsheetUrl':'https://sheets.google.com/offline-id'}
 if '--docs-replace' in sys.argv:
     PAYLOAD = {'documentId': 'offline-id', 'replies': [{'replaceAllText': {'occurrencesChanged': 1}}]}
+if SHEETS_ADD:
+    PAYLOAD = {'spreadsheetId': 'offline-sheet', 'replies': [
+        {'addSheet': {'properties': {'sheetId': 12345, 'title': ' Offline café '}}}]}
 
 class SyntheticResponse(http.client.HTTPResponse):
     status, reason = 200, 'synthetic'
@@ -516,7 +534,7 @@ class SyntheticResponse(http.client.HTTPResponse):
     def read(self, amount=None): return json.dumps(PAYLOAD).encode()
 class SyntheticConnection:
     def __init__(self, host, *args, **kwargs):
-        assert host in {urlsplit(c['origin']).netloc for c in CASES}
+        # Validate the host in network(), after request() counts the attempt.
         self.host, self.sock = host, None
     def set_debuglevel(self, level): pass
     def connect(self): self.sock = object()
