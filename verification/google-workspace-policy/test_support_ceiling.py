@@ -54,11 +54,11 @@ SHEETS_SOURCE_COMMIT = '296248ffe9cfa1f474800f81d8d122d58b30e05f'
 SHEETS_HOST_COMMIT = '692a71c430cdcb620a572637ef3cd24f8e867176'
 SHEETS_HOST_TEST = DRIVE_HOST_TEST.with_name('google_sheets_add_acceptance_test.go')
 SHEETS_EVIDENCE = ('focused offline host normal/race passed at ' + SHEETS_HOST_COMMIT
-                   + '; not in installed16 or installed17; live disabled')
+                   + '; separate installed18 package evidence; live disabled')
 SHEETS_RUNTIME_LABEL = 'SA; RA:test_mcp_exact_selection_schema_and_wire'
 SHEETS_UNSUPPORTED = ('Add one tab only; exactly spreadsheet_id and sheet_name, no extra keys even if null. '
                       'No clear, copy, duplicate, values, insert index, preceding read or arbitrary batch actions.')
-SHEETS_HOST_LABEL = 'Focused offline host normal/race passed at `692a71c430cd`; neither installed fixture includes Sheets add'
+SHEETS_HOST_LABEL = 'Focused offline host normal/race passed at `692a71c430cd`; separate reviewed `installed18` evidence retains sequential normal/race passes (not a fresh installed rerun)'
 SHEETS_SOURCE_PATHS = {str(p) for p in (
     SHEETS_POLICY, SHEETS_RUNTIME, BASE / 'test_policy_sheets_add.py',
     BASE / 'test_sheets_add_discovery_serialization.py', BASE / 'patches/upstream_strict.patch',
@@ -79,7 +79,7 @@ TASK_HOST_COMMIT = '6a0685be7b726115b89b7c38586b7f04627f3080'
 TASK_HOST_REPORT = 'verification/google-workspace-private/get-task-host-acceptance.md'
 TASK_RUNTIME_LABEL = 'TG:test_decorated_discovery_exact_get'
 TASK_HOST_LABEL = ('Independent read-only host review PASS; fresh parent race PASS (3.844s); '
-                   'neither skipped; no package/live evidence')
+                   'neither skipped; separate reviewed `installed19` evidence (retained normal/race passes); no live evidence')
 TASK_UNSUPPORTED = ('Exactly task_list_id and task_id (each 1–256 ASCII alphanumeric/_/-); '
                     'no extra keys or write-scope substitution. One bodyless GET; raw response at most '
                     '128 KiB, rendered UTF-8 at most 64 KiB. No link following, pagination, writes, redirects or retries.')
@@ -92,7 +92,57 @@ TASK_HOST_PATHS = SHEETS_HOST_PATHS - {str(SHEETS_HOST_TEST)} | {
 }
 
 
+DRAFT_POLICY = BASE / 'policy_gmail_draft.py'
+DRAFT_RUNTIME = BASE / 'upstream_test_gmail_draft.py'
+DRAFT = 'gmail.gmail_tools.draft_gmail_message'
+DRAFT_SOURCE = 'c52dea4a5b3f6c08fc69d1e64e529fe574b66078'
+DRAFT_HOST = 'edd0fae37b9c5e90b823956112cf606e443bab73'
+DRAFT_FOLLOWUP = '67afae0990cd49e854fcb46d5ed471bd8931701a'
+DRAFT_RUNTIME_LABEL = 'GD:test_mcp_schema_real_discovery_kwargs_and_wire'
+DRAFT_HOST_LABEL = ('Focused synthetic host at `edd0fae37b9c`; withheld issuer grant at `67afae0990cd`; '
+                    'no installed or live evidence')
+DRAFT_UNSUPPORTED = ('Exactly subject, body and explicit include_signature=false. No recipients, signatures, '
+                     'reply/forward/threading, attachments or send; no replay on ambiguous loss.')
+DRAFT_SOURCE_PATHS = {str(p) for p in (
+    DRAFT_POLICY, DRAFT_RUNTIME, BASE / 'patches/gmail_draft.patch', BASE / 'upstream_prepare.py',
+    BASE / 'upstream_strict.py', BASE / 'upstream_test_prepare.py', BASE / 'upstream_test_seven_app.py',
+    BASE / 'workspace_app.py',
+)}
+DRAFT_HOST_TEST = DRIVE_HOST_TEST.with_name('google_gmail_draft_acceptance_test.go')
+DRAFT_HOST_PATHS = SHEETS_HOST_PATHS - {str(SHEETS_HOST_TEST)} | {str(DRAFT_HOST_TEST)}
+DRAFT_CHECKPOINT = dict(
+    source_commit=DRAFT_SOURCE, host_commit=DRAFT_HOST, withheld_issuer_grant_commit=DRAFT_FOLLOWUP,
+    host_test=dict(path=str(DRAFT_HOST_TEST), entry_point='TestGoogleGmailDraftHostAcceptance',
+                   cases=['missing-literal-compose', 'approved-but-issuer-withholds-compose',
+                          'permission-and-disconnect', 'ambiguous-post-dispatch']),
+    transport='synthetic OAuth and final HTTPS', installed_fixture=False, live_https=False,
+)
+INSTALLED18 = 'a603bb175ebbb48638cfb693566756751e42a8dd'
+INSTALLED19 = 'd5cf235104a2afe426fd0bd545c74adcd157995b'
+INSTALLED18_PATHS = {str(PACKAGE / name) for name in (
+    'eighteen_bundle.py', 'eighteen_host.py', 'private-host-acceptance.md',
+)}
+INSTALLED19_PATHS = {str(PACKAGE / name) for name in ('nineteen_bundle.py', 'nineteen_host.py')}
+
+
+def installed_fixture(count, commit, source, manifest, tool, attempts, grant):
+    return dict(
+        status='reviewed offline fixture', commit=commit, source_commit=source,
+        snapshot='source' + source[:12], manifest_sha256=manifest, added_tool=tool,
+        assembly='PASS_DISCOVERY_ONLY', retained_execution=dict(normal='pass', race='pass'),
+        evidence_review='not a fresh installed execution',
+        shell=dict(exact_catalog_count=count, tool_dispatch=False),
+        direct=dict(transport='synthetic final HTTPS', tool=tool, attempts_by_case=attempts),
+        missing_grant=dict(scope=PREFIX + grant, modes=['shell', 'direct'],
+                           initialization='rejected', per_tool_denial=False),
+        includes_gmail_draft=False, live_https=False,
+    )
+
+
 def host_evidence(row):
+    if row['tool_id'] == DRAFT:
+        return ('focused synthetic host at ' + DRAFT_HOST + '; withheld issuer grant at '
+                + DRAFT_FOLLOWUP + '; no installed or live evidence')
     if row['tool_id'] == TASK:
         return TASK_HOST_LABEL[0].lower() + TASK_HOST_LABEL[1:]
     if row['tool_id'] == SHEETS:
@@ -105,6 +155,8 @@ def host_evidence(row):
 
 
 def document_host_evidence(row):
+    if row['tool_id'] == DRAFT:
+        return DRAFT_HOST_LABEL
     if row['tool_id'] == TASK:
         return TASK_HOST_LABEL
     if row['tool_id'] == SHEETS:
@@ -115,9 +167,9 @@ def document_host_evidence(row):
             else 'Reviewed offline host; package/live pending')
 
 
-COUNTS = dict(inventory=118, target_seven_app=84, implemented=19,
-              deferred_seven_app=65, deferred_wider_service=33, excluded=1)
-PARTITION = {'implemented-offline-only': 19, 'deferred-seven-app': 65,
+COUNTS = dict(inventory=118, target_seven_app=84, implemented=20,
+              deferred_seven_app=64, deferred_wider_service=33, excluded=1)
+PARTITION = {'implemented-offline-only': 20, 'deferred-seven-app': 64,
              'deferred-wider-service': 33, 'excluded-auth-admin-impersonation': 1}
 
 
@@ -165,6 +217,14 @@ def ceiling():
                   branch='BRANCH', operation='OPERATION')
     result.append(dict({key: ast.literal_eval(assignment(SHEETS_POLICY, name))
                         for key, name in fields.items()}, scopes=sorted(ast.literal_eval(scopes.args[0]))))
+    tree = ast.parse((ROOT / DRAFT_POLICY).read_text())
+    service, version = ast.literal_eval(next(n.value for n in tree.body if isinstance(n, ast.Assign)
+                                             and ast.unparse(n.targets[0]) == '(SERVICE, VERSION)'))
+    assert ast.unparse(assignment(DRAFT_POLICY, 'SCOPES')) == 'frozenset({DECORATOR_SCOPE})'
+    result.append(dict(tool_id=ast.literal_eval(assignment(DRAFT_POLICY, 'TOOL')),
+                       service=service, version=version, branch='recipient-free-create',
+                       operation=ast.literal_eval(assignment(DRAFT_POLICY, 'OPERATION')),
+                       scopes=[ast.literal_eval(assignment(DRAFT_POLICY, 'DECORATOR_SCOPE'))]))
     return result
 
 
@@ -210,6 +270,23 @@ def cases():
     result[TASK] = dict(arguments=args, method=ast.literal_eval(method), path=url.path,
                         origin=f'{url.scheme}://{url.netloc}', query=dict(parse_qsl(url.query)),
                         body=ast.literal_eval(body), evidence=str(TASK_RUNTIME) + ':' + TASK_RUNTIME_LABEL.split(':')[1])
+    call = assignment(DRAFT_RUNTIME, 'ARGS')
+    assert isinstance(call, ast.Call) and ast.unparse(call.func) == 'dict' and not call.args
+    args = {kw.arg: ast.literal_eval(kw.value) for kw in call.keywords}
+    assert tuple(args) == ast.literal_eval(assignment(DRAFT_POLICY, 'PARAMETERS'))
+    url = urlsplit(ast.literal_eval(assignment(DRAFT_RUNTIME, 'URL')))
+    assert url.geturl() == ast.literal_eval(assignment(DRAFT_POLICY, 'URL'))
+    assert ast.literal_eval(assignment(DRAFT_RUNTIME, 'SCOPE')) == ast.literal_eval(
+        assignment(DRAFT_POLICY, 'DECORATOR_SCOPE'))
+    fixture = ast.parse((ROOT / DRAFT_RUNTIME).read_text())
+    wire_check = next(n for n in fixture.body if isinstance(n, ast.FunctionDef) and n.name == 'check_wire')
+    method, url_ref = next(n.test.comparators[0].elts for n in wire_check.body
+                           if isinstance(n, ast.Assert) and isinstance(n.test, ast.Compare)
+                           and ast.unparse(n.test.left) == '(method, url)')
+    assert ast.unparse(url_ref) == 'URL'
+    result[DRAFT] = dict(arguments=args, method=ast.literal_eval(method), path=url.path,
+                         origin=f'{url.scheme}://{url.netloc}', query=dict(parse_qsl(url.query)),
+                         evidence=str(DRAFT_RUNTIME) + ':' + DRAFT_RUNTIME_LABEL.split(':')[1])
     return result
 
 
@@ -239,7 +316,7 @@ class SupportCeiling(unittest.TestCase):
                     and node.name == '__post_init__')
         selections = [ast.unparse(node) for node in ast.walk(init)
                       if isinstance(node, ast.Compare)]
-        self.assertIn('t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL)', selections)
+        self.assertIn('t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL, draft.TOOL)', selections)
 
     def test_complete_inventory_dispositions(self):
         self.check_dispositions(self.ledger)
@@ -276,6 +353,7 @@ class SupportCeiling(unittest.TestCase):
             parent_race_execution=dict(executor='parent', mode='-race', result='pass',
                                        elapsed_seconds=3.844, skipped=False),
         ))
+        self.assertEqual(ledger['gmail_draft_checkpoint'], DRAFT_CHECKPOINT)
         self.assertEqual(ledger['package_evidence'], dict(
             default_fixture='original5',
             installed16=dict(status='reviewed offline fixture', commit='866be5dfcde81bc751043919ee9a3bbb1e32d1bb',
@@ -293,7 +371,14 @@ class SupportCeiling(unittest.TestCase):
                                    initialization='rejected', per_tool_denial=False),
                 live_https=False,
             ),
-            installed18=dict(status='pending independent review'),
+            installed18=installed_fixture(
+                18, INSTALLED18, SHEETS_SOURCE_COMMIT,
+                '4adf3e83359d9ac97135f04c33423a8ef97054d948eda1882f03644bd62d2912',
+                SHEETS, [['add', 'barrier'], ['add-reset', 'barrier']], 'spreadsheets'),
+            installed19=installed_fixture(
+                19, INSTALLED19, TASK_SOURCE_COMMIT,
+                '37de1a9fb18bdd320f1b7e22c7749848fd19c39770cbf4b03b2ae4357a3e11a0',
+                TASK, [['get-task', 'barrier'], ['get-task-reset', 'barrier']], 'tasks.readonly'),
         ))
         self.assertEqual(ledger['counts'], COUNTS)
         inv = json.loads((ROOT / 'verification/google-workspace-inventory/inventory.json').read_text())
@@ -320,6 +405,9 @@ class SupportCeiling(unittest.TestCase):
                 elif row['tool_id'] == TASK:
                     self.assertEqual(row['unit_runtime_evidence'], TASK_POLICY.name + ' + ' + runtime)
                     self.assertEqual(row['known_unsupported_branches'], TASK_UNSUPPORTED)
+                elif row['tool_id'] == DRAFT:
+                    self.assertEqual(row['unit_runtime_evidence'], DRAFT_POLICY.name + ' + ' + runtime)
+                    self.assertEqual(row['known_unsupported_branches'], DRAFT_UNSUPPORTED)
                 else:
                     unit = ('test_policy_tasks_calendar.py' if 'toolset' in runtime
                             else 'test_policy_single_operation.py')
@@ -346,10 +434,16 @@ class SupportCeiling(unittest.TestCase):
             (INSTALLED17_COMMIT, self.ledger['installed17_sha256']),
             (TASK_SOURCE_COMMIT, self.ledger['get_task_source_sha256']),
             (TASK_HOST_COMMIT, self.ledger['get_task_host_sha256']),
+            (INSTALLED18, self.ledger['installed18_sha256']),
+            (DRAFT_SOURCE, self.ledger['gmail_draft_source_sha256']),
+            (INSTALLED19, self.ledger['installed19_sha256']),
+            (DRAFT_HOST, self.ledger['gmail_draft_host_sha256']),
+            (DRAFT_FOLLOWUP, self.ledger['gmail_draft_host_followup_sha256']),
         )
         expected_path_sets = (
             DRIVE_CHECKPOINT_SOURCES, SHEETS_SOURCE_PATHS, SHEETS_HOST_PATHS, INSTALLED17_PATHS,
-            TASK_SOURCE_PATHS, TASK_HOST_PATHS,
+            TASK_SOURCE_PATHS, TASK_HOST_PATHS, INSTALLED18_PATHS, DRAFT_SOURCE_PATHS,
+            INSTALLED19_PATHS, DRAFT_HOST_PATHS, DRAFT_HOST_PATHS,
         )
         self.assertEqual(len(checkpoints) - 1, len(expected_path_sets))
         for (_, hashes), expected_paths in zip(checkpoints[1:], expected_path_sets):
@@ -368,6 +462,9 @@ class SupportCeiling(unittest.TestCase):
         self.check_document((ROOT / 'docs/google-workspace-strict-support.md').read_text())
 
     def check_document(self, doc):
+        self.assertIn('**20 selected tool IDs**', doc)
+        self.assertIn('84 target seven-app IDs = 20 constrained offline IDs + 64 deferred IDs; '
+                      'remaining 34 = 33 wider-service deferrals + 1 excluded auth ID.', doc)
         tables = {}
         for line in doc.splitlines():
             if not line.startswith('| `'):
@@ -394,12 +491,13 @@ class SupportCeiling(unittest.TestCase):
             self.assertEqual(implementation[4], (DRIVE_RUNTIME_LABEL if drive else
                                                  SHEETS_RUNTIME_LABEL if row['tool_id'] == SHEETS else
                                                  TASK_RUNTIME_LABEL if row['tool_id'] == TASK else
+                                                 DRAFT_RUNTIME_LABEL if row['tool_id'] == DRAFT else
                                                  'TC; RT5:test_actual' if 'toolset' in row['case']['evidence']
                                                  else 'SP; RT10:test_actual'))
             self.assertEqual(implementation[5], document_host_evidence(row))
             self.assertEqual(json.loads(positive[0].strip('`')), row['case']['arguments'])
             requests = row['case']['requests'] if drive else [row['case']]
-            if row['tool_id'] in (SHEETS, TASK):
+            if row['tool_id'] in (SHEETS, TASK, DRAFT):
                 case = row['case']
                 self.assertEqual(case['query'], {'alt': 'json'})
                 self.assertEqual(positive[1], f"`{case['method']} {case['path']}?alt=json`")
@@ -478,10 +576,16 @@ class SupportCeiling(unittest.TestCase):
             data = deepcopy(self.ledger)
             data['package_evidence'][fixture] = {'status': 'reviewed offline fixture'}
             fixtures.append(data)
+            data = deepcopy(self.ledger)
+            data['package_evidence'][fixture]['includes_gmail_draft'] = True
+            fixtures.append(data)
+        data = deepcopy(self.ledger)
+        data['gmail_draft_checkpoint']['withheld_issuer_grant_commit'] = DRAFT_HOST
+        fixtures.append(data)
         # A later tuple must not inherit the historical 15-tuple host label.
         for tool, label in ((SHEETS, HOST_EVIDENCE), (SHEETS, DRIVE_EVIDENCE),
                             (DRIVE, HOST_EVIDENCE), (DRIVE, DOCS_EVIDENCE),
-                            (REPLACEMENT, HOST_EVIDENCE), (TASK, HOST_EVIDENCE),
+                            (REPLACEMENT, HOST_EVIDENCE), (TASK, HOST_EVIDENCE), (DRAFT, HOST_EVIDENCE),
                             ('gdocs.docs_tools.create_doc', DOCS_EVIDENCE)):
             data = deepcopy(self.ledger)
             next(r for r in data['tools'] if r['tool_id'] == tool)['host_package_evidence'] = label
@@ -515,6 +619,9 @@ class SupportCeiling(unittest.TestCase):
                          ('SP; RT10:test_actual', 'SP; RT5:test_actual'),
                          (SHEETS_HOST_LABEL, 'Reviewed installed17'),
                          (TASK_HOST_LABEL, 'Independently reviewed host'),
+                         (DRAFT_HOST_LABEL, 'Reviewed installed19'),
+                         (DRAFT_UNSUPPORTED, 'Drafts may include recipients.'),
+                         ('20 constrained offline IDs + 64 deferred IDs', '19 constrained offline IDs + 65 deferred IDs'),
                          ('No link following, pagination, writes,', 'Link following supported; no pagination, writes,'),
                          ('No clear, copy, duplicate, values,', 'Duplicate supported; no values,'),
                          ('Explicit EDIT only;', 'SUGGEST supported;')):

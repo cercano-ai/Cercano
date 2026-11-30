@@ -6,8 +6,8 @@
   "counts": {
     "inventory": 118,
     "target_seven_app": 84,
-    "implemented": 19,
-    "deferred_seven_app": 65,
+    "implemented": 20,
+    "deferred_seven_app": 64,
     "deferred_wider_service": 33,
     "excluded": 1
   },
@@ -982,13 +982,35 @@
     {
       "tool_id": "gmail.gmail_tools.draft_gmail_message",
       "target_seven_app": true,
-      "disposition": "deferred-seven-app",
-      "reason": "Deferred: drafts are not messages.send; draft/create and MIME, reply/forward/signature/attachment helper variants require their own exact policy and literal grants. gmail.compose metadata is not authority.",
+      "disposition": "implemented-offline-only",
+      "reason": "Explicit recipient-free draft creation only, with literal approved and granted gmail.compose; no send or other draft operations.",
       "candidate_metadata_is_authority": false,
       "live_approved": false,
       "inventory_source": "gmail/gmail_tools.py:3290",
-      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
-      "host_package_evidence": "pending/not selected"
+      "unit_runtime_evidence": "policy_gmail_draft.py + upstream_test_gmail_draft.py:test_mcp_schema_real_discovery_kwargs_and_wire",
+      "host_package_evidence": "focused synthetic host at edd0fae37b9c5e90b823956112cf606e443bab73; withheld issuer grant at 67afae0990cd49e854fcb46d5ed471bd8931701a; no installed or live evidence",
+      "service": "gmail",
+      "version": "v1",
+      "branch": "recipient-free-create",
+      "operation": "gmail.users.drafts.create",
+      "scopes": [
+        "https://www.googleapis.com/auth/gmail.compose"
+      ],
+      "case": {
+        "arguments": {
+          "subject": "Résumé 📎",
+          "body": "Hello <world> & café\nAnother line",
+          "include_signature": false
+        },
+        "method": "POST",
+        "path": "/gmail/v1/users/me/drafts",
+        "origin": "https://gmail.googleapis.com",
+        "query": {
+          "alt": "json"
+        },
+        "evidence": "source/server/integrations/google_workspace/upstream_test_gmail_draft.py:test_mcp_schema_real_discovery_kwargs_and_wire"
+      },
+      "known_unsupported_branches": "Exactly subject, body and explicit include_signature=false. No recipients, signatures, reply/forward/threading, attachments or send; no replay on ambiguous loss."
     },
     {
       "tool_id": "gmail.gmail_tools.get_gmail_attachment_content",
@@ -1217,7 +1239,7 @@
       "live_approved": false,
       "inventory_source": "gsheets/sheets_tools.py:1629",
       "unit_runtime_evidence": "test_policy_sheets_add.py + test_sheets_add_discovery_serialization.py + upstream_test_sheets_add.py:test_mcp_exact_selection_schema_and_wire",
-      "host_package_evidence": "focused offline host normal/race passed at 692a71c430cdcb620a572637ef3cd24f8e867176; not in installed16 or installed17; live disabled",
+      "host_package_evidence": "focused offline host normal/race passed at 692a71c430cdcb620a572637ef3cd24f8e867176; separate installed18 package evidence; live disabled",
       "service": "sheets",
       "version": "v4",
       "branch": "add-only",
@@ -1566,7 +1588,7 @@
       },
       "known_unsupported_branches": "Exactly task_list_id and task_id (each 1–256 ASCII alphanumeric/_/-); no extra keys or write-scope substitution. One bodyless GET; raw response at most 128 KiB, rendered UTF-8 at most 64 KiB. No link following, pagination, writes, redirects or retries.",
       "unit_runtime_evidence": "policy_tasks_calendar.py + upstream_test_get_task.py:test_decorated_discovery_exact_get",
-      "host_package_evidence": "independent read-only host review PASS; fresh parent race PASS (3.844s); neither skipped; no package/live evidence"
+      "host_package_evidence": "independent read-only host review PASS; fresh parent race PASS (3.844s); neither skipped; separate reviewed `installed19` evidence (retained normal/race passes); no live evidence"
     },
     {
       "tool_id": "gtasks.tasks_tools.get_task_list",
@@ -1850,7 +1872,90 @@
       "live_https": false
     },
     "installed18": {
-      "status": "pending independent review"
+      "status": "reviewed offline fixture",
+      "commit": "a603bb175ebbb48638cfb693566756751e42a8dd",
+      "source_commit": "296248ffe9cfa1f474800f81d8d122d58b30e05f",
+      "snapshot": "source296248ffe9cf",
+      "manifest_sha256": "4adf3e83359d9ac97135f04c33423a8ef97054d948eda1882f03644bd62d2912",
+      "added_tool": "gsheets.sheets_tools.create_sheet",
+      "assembly": "PASS_DISCOVERY_ONLY",
+      "retained_execution": {
+        "normal": "pass",
+        "race": "pass"
+      },
+      "evidence_review": "not a fresh installed execution",
+      "shell": {
+        "exact_catalog_count": 18,
+        "tool_dispatch": false
+      },
+      "direct": {
+        "transport": "synthetic final HTTPS",
+        "tool": "gsheets.sheets_tools.create_sheet",
+        "attempts_by_case": [
+          [
+            "add",
+            "barrier"
+          ],
+          [
+            "add-reset",
+            "barrier"
+          ]
+        ]
+      },
+      "missing_grant": {
+        "scope": "https://www.googleapis.com/auth/spreadsheets",
+        "modes": [
+          "shell",
+          "direct"
+        ],
+        "initialization": "rejected",
+        "per_tool_denial": false
+      },
+      "includes_gmail_draft": false,
+      "live_https": false
+    },
+    "installed19": {
+      "status": "reviewed offline fixture",
+      "commit": "d5cf235104a2afe426fd0bd545c74adcd157995b",
+      "source_commit": "39f4d918e1c1676b823f6198b7e62373a8e95829",
+      "snapshot": "source39f4d918e1c1",
+      "manifest_sha256": "37de1a9fb18bdd320f1b7e22c7749848fd19c39770cbf4b03b2ae4357a3e11a0",
+      "added_tool": "gtasks.tasks_tools.get_task",
+      "assembly": "PASS_DISCOVERY_ONLY",
+      "retained_execution": {
+        "normal": "pass",
+        "race": "pass"
+      },
+      "evidence_review": "not a fresh installed execution",
+      "shell": {
+        "exact_catalog_count": 19,
+        "tool_dispatch": false
+      },
+      "direct": {
+        "transport": "synthetic final HTTPS",
+        "tool": "gtasks.tasks_tools.get_task",
+        "attempts_by_case": [
+          [
+            "get-task",
+            "barrier"
+          ],
+          [
+            "get-task-reset",
+            "barrier"
+          ]
+        ]
+      },
+      "missing_grant": {
+        "scope": "https://www.googleapis.com/auth/tasks.readonly",
+        "modes": [
+          "shell",
+          "direct"
+        ],
+        "initialization": "rejected",
+        "per_tool_denial": false
+      },
+      "includes_gmail_draft": false,
+      "live_https": false
     }
   },
   "installed17_sha256": {
@@ -1860,5 +1965,52 @@
     "verification/google-workspace-package/seventeen_host_overlay_test.go": "19643d2164a42df0853bc9bc083911edfdef161418593afe95352d0565b61e98",
     "verification/google-workspace-package/seventeen_host_payload.py": "bbb4f8a58d0f8d03bd85e15645c3db5283fa228458914ee36bedc2ac1da9e66b",
     "verification/google-workspace-package/test_real_bundle.py": "21e06c022ede7a4649e270319f41b718cc00106b3b4594d0ab051f698201e976"
+  },
+  "gmail_draft_checkpoint": {
+    "source_commit": "c52dea4a5b3f6c08fc69d1e64e529fe574b66078",
+    "host_commit": "edd0fae37b9c5e90b823956112cf606e443bab73",
+    "withheld_issuer_grant_commit": "67afae0990cd49e854fcb46d5ed471bd8931701a",
+    "host_test": {
+      "path": "source/server/internal/server/google_gmail_draft_acceptance_test.go",
+      "entry_point": "TestGoogleGmailDraftHostAcceptance",
+      "cases": [
+        "missing-literal-compose",
+        "approved-but-issuer-withholds-compose",
+        "permission-and-disconnect",
+        "ambiguous-post-dispatch"
+      ]
+    },
+    "transport": "synthetic OAuth and final HTTPS",
+    "installed_fixture": false,
+    "live_https": false
+  },
+  "installed18_sha256": {
+    "verification/google-workspace-package/eighteen_bundle.py": "362e4066abf52a77dfc78011b0ae5654da4ff913bb87bccb411cf14d9b8507ce",
+    "verification/google-workspace-package/eighteen_host.py": "d99a30891de9a30a7619d1be5835bca1ef4380a3d35fc208cbeefddd3f4d5994",
+    "verification/google-workspace-package/private-host-acceptance.md": "913db17737053b7483a0b35f09dc055cd3343f5288018b2efa049c34b808b1ba"
+  },
+  "installed19_sha256": {
+    "verification/google-workspace-package/nineteen_bundle.py": "0daf055b17be654890079f94ba734ac5e738f1463d8fc4ef17ef1eaaaaec3402",
+    "verification/google-workspace-package/nineteen_host.py": "27b6bb790ec788b1fceed87d807ed948a654e21e0a765243c0e3ca05c5c5ecd4"
+  },
+  "gmail_draft_source_sha256": {
+    "source/server/integrations/google_workspace/patches/gmail_draft.patch": "b3a7d2214f3b68a5c0167274bc66d9bfe3c2d8c8418834f664bd3c4d6d254536",
+    "source/server/integrations/google_workspace/policy_gmail_draft.py": "ed2334dbea1d85072bf2c858b893eb1d94880c84cfa4b79491bb78b4863bf3ac",
+    "source/server/integrations/google_workspace/upstream_prepare.py": "b34081ae68fe1d81c6141b228c55f510f3f4b965cfc2b4028b59466781c84bd7",
+    "source/server/integrations/google_workspace/upstream_strict.py": "abc92660374225cf2e8b8b5b73bb0aa5b6a5f4093ea69ce784964b63cd523660",
+    "source/server/integrations/google_workspace/upstream_test_gmail_draft.py": "db0dae0087ecc0b5135cffdbf6e166e969337fd64e787e1ac1f09873a1d7c294",
+    "source/server/integrations/google_workspace/upstream_test_prepare.py": "786e303b68e3ad481022c6ee1c41a159add3e065a5ab98e21962df5ed5d3a55d",
+    "source/server/integrations/google_workspace/upstream_test_seven_app.py": "c6339c43794fba1f64fc8b8a3b07ffab1a3622234989f770f2eff881f2b95a57",
+    "source/server/integrations/google_workspace/workspace_app.py": "9d1a4550dee33b6064aafd7d7ac890c4c580d2f232cd2f4f37f1ee1605c9adb5"
+  },
+  "gmail_draft_host_sha256": {
+    "source/server/internal/server/google_gmail_draft_acceptance_test.go": "c3b47ed593f2c43efa7a3b7e4cad656e08bce0029be243870399599e865d6cc9",
+    "source/server/internal/server/google_seven_app_acceptance_test.go": "ec0a7b90746360baa4676efd8dfdad7c06100a810b72ed410f7e961dfcdb9faa",
+    "verification/google-workspace-private/seven_app_acceptance_fixture.py": "fe9567110a40cae781c37247cad621fa974418b99c5e0ff9e4fc665cfe3641f0"
+  },
+  "gmail_draft_host_followup_sha256": {
+    "source/server/internal/server/google_gmail_draft_acceptance_test.go": "5721707cd6840e59c3e9e11ac7ec98cbe0b6eeab54355a2d538b060895d54c09",
+    "source/server/internal/server/google_seven_app_acceptance_test.go": "74ec1b27faa33e24bd1e111c798461c485c3dc1bab1641da269d0c935d33e5d3",
+    "verification/google-workspace-private/seven_app_acceptance_fixture.py": "b30e579a527fd414e514ed03470af408813d983758c0e466b1e3b97dfa48ee5a"
   }
 }
