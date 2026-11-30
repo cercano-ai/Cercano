@@ -79,18 +79,62 @@ Only the native branch creates an unpredictable mode-0700 owned run directory.
 Before spawn the owner prints its exact path (non-secret recovery metadata), and
 sets child `TMPDIR` to exactly that directory. The Unix socket also lives there;
 Go removes its own socket on normal exit. .NET never recursively deletes the
-directory or any Keychain. Fixture-controlled diagnostics contain static stage,
-numeric mode and booleans/counts only. The first native trial demonstrated that
-an unhandled runtime exception can bypass this control and reach inherited
-stderr. The native owner's `Popen` now directs stderr to `DEVNULL`, following
+directory or any Keychain. The first native trial demonstrated that an unhandled
+runtime exception can bypass managed catch and reach inherited stderr. The native
+owner's `Popen` directs stdout and stderr to `DEVNULL`, following
 `verification/computer-use-observation/trial.py`'s child-boundary pattern. This
-retains zero diagnostic bytes and cannot block on a full stderr pipe; it suppresses
-both fixture stage lines and unhandled runtime output rather than trying to redact
-unknown diagnostic formats. Only parent-controlled status/recovery messages reach
-logs. No raw diagnostic file is created. The .NET reader of the nested Go child's
+retains zero raw text bytes and cannot block on a full stderr pipe; it suppresses
+unhandled runtime output rather than trying to redact unknown formats. Only
+parent-controlled status/recovery messages and validated fixed-vocabulary stage
+summaries reach logs. No raw diagnostic file is created. The .NET reader of the nested Go child's
 stderr now drains fixed 1,024-character chunks and retains only a presence bit;
 nonempty stderr still prevents PASS. No credential values appeared in the recorded
 trial output.
+
+## Bounded stage channel (offline-verified; not a native crash fix)
+
+The owner passes a separate `TLS_FIXTURE_DIAGNOSTIC_FD`, never the cleanup
+witness FD. Managed progress publishes three-byte records: allowlisted stage ID
+(1–14), mode encoded as mode+1 (0–4), and event (1=progress, 2=caught failure).
+The producer flushes before the next operation and caps emission at 128 records
+(384 bytes, below the pipe's atomic-write minimum); no variable-length fields
+exist. Advisory setup/write failures are suppressed without exception text.
+The owner reads nonblocking after final group signalling/wait, retaining at most
+385 bytes, validates every field and reports only fixed vocabulary, for example:
+
+```
+diagnostic=valid last=held-observation mode=1 event=progress
+```
+
+Missing, malformed, oversized, and I/O-error channels get fixed statuses. The
+last fully validated prefix record can still be reported with an invalid status;
+unrecognized bytes are never decoded or printed. No diagnostic EOF is required.
+A fatal crash cannot emit its own failure event: `last` means only the last
+reported transition, not the crash cause or completion of that operation. Hard
+budgets can truncate later progress. Both ends' stage IDs must stay synchronized.
+Raw exceptions, credentials, certificates, payloads, and arbitrary child text
+never enter diagnostic output.
+
+Diagnostics are printed on owner failure only. They cannot confirm process
+cleanup, authorize directory inspection/removal, or change any PASS predicate.
+A `complete` record does not establish PASS; missing/malformed diagnostics do not
+override independent exit, witness, process-group, or residue checks.
+
+Before further edits, an offline probe of the HEAD implementation sent a
+stage-like stderr message and the `G` cleanup witness, then exited 7. It produced
+only `fixture failed; residual process status unknown`, with neither a stage nor
+a diagnostic attribute. This reproduces information loss, not a native fault or
+the reason cleanup was unconfirmed. Alternatives considered were parsing stderr
+(rejected: arbitrary runtime text) and extending the witness (rejected: mixed
+cleanup/diagnostic contracts). The separate bounded channel preserves both
+privacy and evidence boundaries.
+
+Synthetic regressions cover SIGKILL after published progress, absent versus
+present cleanup witness, malformed/oversized/missing records, partial I/O failure,
+read budgets, stdout/stderr suppression, and diagnostic independence from PASS.
+The offline managed `--self-test` also verifies actual wire emission without
+sockets, TLS, or certificate stores. None of this establishes native acceptance
+or resolves the previously observed receive-callback crash.
 
 ## Offline crash investigation and limits
 
@@ -200,6 +244,33 @@ An abrupt owner crash may prevent reporting/cleanup altogether. The printed
 parent path supports separately reviewed recovery; it is not evidence that
 runtime deletion succeeded, nor authorization for broader store searches.
 Offline fake checks establish none of the native lifecycle or callback behavior.
+
+## Offline diagnostic validation — 2026-11-29
+
+Reproduced the loss against the HEAD verifier loaded in memory (without reverting
+worktree changes): a synthetic Python child wrote stage-like stderr, wrote `G`
+to the witness pipe and exited 7. The owner reported only `fixture failed;
+residual process status unknown`, `cleanup_confirmed=False`, and no diagnostic
+attribute. This does not establish why cleanup was unconfirmed.
+
+Retained the separate bounded diagnostic channel rather than parsing arbitrary
+stderr or overloading the cleanup witness. Additional offline regressions verify
+that invalid managed arguments emit only the fixed `arguments` failure record
+(before any native work), and that a synthetic diagnostic writer exceeding pipe
+capacity cannot block owner cleanup or substitute for the cleanup witness.
+
+Validation command from the repository root:
+
+```sh
+python3 -B source/computeruse/scripts/verify_tls_app_interop.py
+```
+
+Exit 0: Go fixture tests/build passed, locked .NET restore/build completed with
+zero warnings/errors, managed fake checks passed, and all 16 Python tests passed.
+Synthetic cases include SIGKILL, malformed/oversized records, bounded reads,
+I/O errors, stderr suppression and independent cleanup/PASS predicates. Native
+TLS was not executed. Last-reported progress is not proof that a stage completed
+or evidence of a crash cause. The underlying native failure remains unexplained.
 
 No offline PASS establishes native certificate handling, possession proof,
 application-data suppression, RPC acceptance or production authorization.

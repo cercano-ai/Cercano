@@ -11,9 +11,55 @@ import tempfile
 from common import ROOT, CACHE, GO, DOTNET, ENV, validate
 
 
+# Wire v1: three bytes (stage ID, mode+1, event ID). Never decode child text.
+STAGES = ('arguments', 'runtime-and-temp', 'identity', 'server-start',
+          'server-ready', 'mode-start', 'handshake-callback', 'held-observation',
+          'released-observation', 'result', 'mode-drain-failed', 'server-exit',
+          'mode-verified', 'complete')
+DIAGNOSTIC_LIMIT = 384  # 128 records; below POSIX minimum pipe capacity (512)
+
+
+def diagnostic_summary(data):
+    status = 'oversized' if len(data) > DIAGNOSTIC_LIMIT else 'valid'
+    last = None
+    bounded = data[:DIAGNOSTIC_LIMIT]
+    for offset in range(0, len(bounded), 3):
+        record = bounded[offset:offset + 3]
+        if (len(record) != 3 or not 1 <= record[0] <= len(STAGES)
+                or record[1] > 4 or record[2] not in (1, 2)):
+            if status != 'oversized':
+                status = 'malformed'
+            break
+        last = (STAGES[record[0] - 1], record[1] - 1,
+                'progress' if record[2] == 1 else 'failure')
+    if not data:
+        status = 'missing'
+    detail = 'last=unknown' if last is None else f'last={last[0]} mode={last[1]} event={last[2]}'
+    return f'diagnostic={status} {detail}'
+
+
+def read_diagnostic(reader):
+    data = b''
+    try:
+        while len(data) <= DIAGNOSTIC_LIMIT:
+            try:
+                part = os.read(reader, DIAGNOSTIC_LIMIT + 1 - len(data))
+            except BlockingIOError:
+                break
+            if not part:
+                break
+            data += part
+        return diagnostic_summary(data)
+    except OSError:
+        # Keep any valid prefix even if a later read fails; never exception text.
+        detail = diagnostic_summary(data).split(' ', 1)[1]
+        return 'diagnostic=io-error ' + detail
+
+
 class FixtureFailed(Exception):
-    def __init__(self, cleanup_confirmed=False):
+    def __init__(self, cleanup_confirmed=False, diagnostic="diagnostic=missing last=unknown"):
         self.cleanup_confirmed = cleanup_confirmed
+        self.diagnostic = diagnostic
         super().__init__('fixture failed; residual process status unknown')
 
 
@@ -27,6 +73,8 @@ def owned_run(command, env, observe_timeout=60):
     process = None
     kq = None
     reader = writer = None
+    diagnostic_reader = diagnostic_writer = None
+    diagnostic = "diagnostic=missing last=unknown"
     clean = False
     status = None
     valid = False
@@ -34,17 +82,24 @@ def owned_run(command, env, observe_timeout=60):
     try:
         kq = select.kqueue()  # setup failure before spawn owns no process
         reader, writer = os.pipe()
+        diagnostic_reader, diagnostic_writer = os.pipe()
+        os.set_blocking(diagnostic_reader, False)
         child_env = env.copy()
         child_env['TLS_FIXTURE_WITNESS_FD'] = str(writer)
+        child_env['TLS_FIXTURE_DIAGNOSTIC_FD'] = str(diagnostic_writer)
         process = subprocess.Popen([str(x) for x in command], env=child_env,
-                                   start_new_session=True, pass_fds=(writer,),
+                                   start_new_session=True, pass_fds=(writer, diagnostic_writer),
+                                   stdout=subprocess.DEVNULL,
                                    # Runtime fatal diagnostics bypass managed catch.
                                    # Discard at the OS boundary: zero retained bytes,
                                    # no pipe backpressure, threads or raw log files.
-                                   # Only the owner's fixed failure text is relayed.
+                                   # Only fixed owner text and allowlisted records
+                                   # from the separate advisory pipe are reported.
                                    stderr=subprocess.DEVNULL)
         os.close(writer)
         writer = None
+        os.close(diagnostic_writer)
+        diagnostic_writer = None
         os.set_blocking(reader, False)
         kq.control([select.kevent(process.pid, filter=select.KQ_FILTER_PROC,
                     flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
@@ -90,6 +145,19 @@ def owned_run(command, env, observe_timeout=60):
                 clean = eof and witness == b'G'
             except BaseException:
                 failed = True
+        # Independent bounded advisory channel, never cleanup evidence. Read only
+        # after final signaling/wait; a missing EOF does not change witness rules.
+        if diagnostic_writer is not None:
+            try:
+                os.close(diagnostic_writer)
+            except OSError:
+                pass
+        if diagnostic_reader is not None:
+            diagnostic = read_diagnostic(diagnostic_reader)
+            try:
+                os.close(diagnostic_reader)
+            except OSError:
+                pass
         if reader is not None:
             try:
                 os.close(reader)
@@ -101,7 +169,8 @@ def owned_run(command, env, observe_timeout=60):
             except OSError:
                 failed = True
     if failed or not valid or not clean or status != 0:
-        raise FixtureFailed(cleanup_confirmed=clean and not failed) from None
+        raise FixtureFailed(cleanup_confirmed=clean and not failed, diagnostic=diagnostic) from None
+    return diagnostic  # advisory only; never part of the PASS predicate
 
 
 def native_run(command, env):
@@ -114,6 +183,7 @@ def native_run(command, env):
     try:
         owned_run(command, child_env)
     except FixtureFailed as failure:
+        print(failure.diagnostic, flush=True)
         if failure.cleanup_confirmed:
             report_presence(directory)
         else:
