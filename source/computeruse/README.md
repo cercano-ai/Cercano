@@ -282,7 +282,7 @@ the existing no-source NuGet configuration, locked restore, and a prebuilt
 .NET client with exact Grpc.Net.Client 2.76.0. Missing cached dependencies fail;
 nothing is downloaded. `--create-locks` is a one-time offline lock creation
 operation and refuses to overwrite an existing lock. Other platforms explicitly
-fail as unsupported. Ordinary Go tests skip the interop test unless
+fail as unsupported. Ordinary Go tests skip the interop tests unless
 `COMPUTERUSE_INTEROP_DLL` (absolute prebuilt DLL) and
 `COMPUTERUSE_INTEROP_DOTNET` (installed executable) are supplied.
 
@@ -307,6 +307,57 @@ Go asserts backend call counts. This verifies **wire lifecycle only**, not
 production authority, authentication, deployment, packaging, or desktop capture.
 It adds no production listener, helper/host route, persistent store, desktop
 driver, or native session.
+
+### Two-client coexistence / first-exit fixture (2026-11-29)
+
+The same command now runs both `TestDotNetObservationUnixInterop` and
+`TestDotNetTwoClientUnixIsolationAndFirstExit` with `-race`. The latter uses one
+shared core and two distinct admitted attachments with current `identity.Expected`
+metadata, two private fixed-success-resolver Unix listeners, an actual generated
+Go client B in the parent, and an exec'd generated .NET client A. The dedicated
+.NET mode is `dotnet ServiceInterop.dll coexistence <private-A-socket>`; it is a
+test fixture, **not** a product CLI or a new service authority mechanism. The
+original five-socket lifecycle mode is unchanged.
+
+Channel barriers hold both same-ID/distinct-target observations until both
+backends enter. Exact distinguishable bytes and changed-target replays verify
+isolation and no redispatch. A ACKs twice and verifies missing payload with an
+unchanged replay fence, while B retains its exact bytes and fence. With B's second
+execution held, stdin/stdout control markers command A to finish, dispose its
+channel, and exit. Stdout EOF is only protocol evidence: an actual synthetic
+child closed stdout yet kept the old `Wait` blocked for 101.099666 ms until its
+controlled stdin release (reproduced before the fix). A deferred kill cannot run
+while that synchronous wait is blocked. The coexistence fixture now separately
+observes direct-child `EVFILT_PROC/NOTE_EXIT` through Darwin kqueue with a bounded
+wait, makes its final signal **before** the sole synchronous reap, and uses only
+owned file stdio (no exec copy-goroutine waits). Cleanup sends at most one final
+kill, waits up to three seconds for exit observation, and reports explicit
+uncertain cleanup rather than calling `Wait` without exit evidence. A kernel-stuck
+or unobservable child may remain unreaped; bounded cleanup is not a claim of
+kernel-level termination guarantees. There is no concurrent Wait, post-reap OS
+signal, process-group ownership, sleep synchronization, or process enumeration.
+The test explicitly calls `core.Detach(A)` **after** successful child exit: this
+does not implement an automatic disconnect/detach policy. With fake helper
+blockers explicitly quiescent, B must remain DISPATCHED with idle drain false,
+then finish exactly and Observe/Fetch a fresh operation successfully. All B IDs
+are ACKed twice and replayed without redispatch or payload resurrection. After
+all calls join, B alone still prevents drain; explicit detach starts a new idle
+interval, and an injected clock proves eligibility at its exact one-second
+boundary without sleeps. Cancellation releases backend barriers on failure and
+owned Go requests are joined; listeners, child pipes and the private directory
+are closed/removed.
+
+`TestCoexistenceEOFExitObservation` uses only the test executable as a direct
+child: stdout EOF while alive must time out exit observation without reaping;
+controlled exit and timeout/kill cleanup must both reap. The focused synthetic
+race check passed five repetitions, and the offline interop gate passed again
+with zero .NET warnings/errors after this fix.
+
+This proves bounded fake composition and generated-client coexistence only.
+There is no product CLI lifetime owner, native broker/helper lifetime, authenticated
+transport-loss reconciliation, native TLS/driver/desktop/credential-store trial,
+or production shutdown/default policy here. No trial directory is retained.
+The cached offline gate passed with both tests and .NET 0 warnings/errors.
 
 ### Development admission verification (2026-11-29)
 
