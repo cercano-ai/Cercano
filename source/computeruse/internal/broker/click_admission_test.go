@@ -299,6 +299,64 @@ func TestSyntheticClickConcurrentReuseAndAmbiguousCompletion(t *testing.T) {
 	}
 }
 
+func TestSyntheticClickContextCancellationAlone(t *testing.T) {
+	f := newClickFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	finish, _, err := f.admitSyntheticClick(ctx, f.lease, f.intent)
+	if err != nil || finish == nil {
+		t.Fatal("admission failed", err)
+	}
+	defer finish()
+	cancel() // No Core.Cancel: the context callback alone must terminalize the record.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		s, err := f.Status(f.owner, f.intent.operation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s == Unknown {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("context cancellation did not terminalize record", s)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if f.executions != 1 {
+		t.Fatal("cancellation claimed execution stopped")
+	}
+}
+
+func TestSyntheticClickAuthorityChangeOrder(t *testing.T) {
+	for _, before := range []bool{true, false} {
+		f := newClickFixture(t)
+		change := func() {
+			if err := f.Change(f.owner, func() { f.source.snapshot.foregroundApproval = clickIntent{} }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if before {
+			change()
+		}
+		finish, _, err := f.admitSyntheticClick(context.Background(), f.lease, f.intent)
+		if before {
+			if finish != nil || err != ErrDenied || f.executions != 0 || f.operations != 0 {
+				t.Fatal("invalidated approval admitted")
+			}
+			continue
+		}
+		if err != nil || finish == nil {
+			t.Fatal("expected admission", err)
+		}
+		change()
+		if s, _ := f.Status(f.owner, f.intent.operation); s != Unknown || f.executions != 1 {
+			t.Fatal("invalidation lost actual execution", s)
+		}
+		finish()
+	}
+}
+
 func TestSyntheticClickChangeRaceAndCapacity(t *testing.T) {
 	for range 20 {
 		f := newClickFixture(t)
