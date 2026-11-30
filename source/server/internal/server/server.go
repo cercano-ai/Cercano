@@ -3915,18 +3915,12 @@ func gitInfo(dir string) (bool, string) {
 // AttachConversation implements proto.AgentServer: a second surface subscribes
 // (read-only) to a conversation's turn events without starting a new turn.
 //
-// Behaviour:
-//   - Attach returns a defensive-copy replay buffer (events already published
-//     in the current or most-recent turn) plus a live channel.
-//   - The replay is sent first, in order, via sendRunnerEvent.
-//   - Then live events are forwarded until (a) the broker closes ch (the turn
-//     ended / superseded and its generation retired), or (b) the client
-//     disconnects (stream.Context().Done()).
-//   - Lossy attach: if this observer drains slowly, events are dropped rather
-//     than stalling the turn's publisher. A passive observer must not block
-//     the initiator.
-//   - Live pending approvals are replayed independently of historical events.
-//     Attach never grants approval or starts a turn; Allow/Deny remain explicit.
+// Turn events are sent in replay order using the caller's cursor, including
+// events published after attach. An opted-in observer first receives a scoped
+// input-request snapshot, then live changes independent of the turn cursor.
+// A slow input-request observer must reconnect for a fresh snapshot rather
+// than silently miss a change. Live pending approvals are sent independently
+// of historical events; Attach never grants approval or starts a turn.
 func (s *Server) AttachConversation(req *proto.AttachConversationRequest, stream proto.Agent_AttachConversationServer) error {
 	_, attachment, _, err := s.BeginTerminalStream(stream.Context(), req.GetConversationId(), 0)
 	if err != nil {
@@ -3950,14 +3944,29 @@ func (s *Server) AttachConversation(req *proto.AttachConversationRequest, stream
 
 	changes, detach := s.turnBroker.Observe(convID)
 	defer detach()
+	promptChanges, detachPrompts := s.pendingPrompts.subscribe(convID)
+	defer detachPrompts()
 	var requests <-chan *proto.InputRequestState
+	sendRequestState := func(state *proto.InputRequestState) error {
+		return stream.Send(&proto.StreamProcessResponse{Payload: &proto.StreamProcessResponse_InputRequests{InputRequests: state}})
+	}
 	if req.GetObserveInputRequests() {
 		var stop func()
 		requests, stop = s.inputRequests.subscribe(convID)
 		defer stop()
+		// subscribe queues the snapshot under the same lock as registration.
+		// Send it before turn replay, even when the caller resumes at a cursor.
+		select {
+		case <-revoked:
+			return grpcstatus.Error(codes.PermissionDenied, "client attachment replaced in another terminal")
+		case <-stream.Context().Done():
+			return stream.Context().Err()
+		default:
+		}
+		if err := sendRequestState(<-requests); err != nil {
+			return err
+		}
 	}
-	promptChanges, detachPrompts := s.pendingPrompts.subscribe(convID)
-	defer detachPrompts()
 	epoch, gen, seq := req.GetAfterTurnEpoch(), req.GetAfterTurnGeneration(), req.GetAfterEventSequence()
 	for {
 		for {
@@ -3982,7 +3991,7 @@ func (s *Server) AttachConversation(req *proto.AttachConversationRequest, stream
 			if !ok {
 				return grpcstatus.Error(codes.Unavailable, "input request observer fell behind")
 			}
-			if err := stream.Send(&proto.StreamProcessResponse{Payload: &proto.StreamProcessResponse_InputRequests{InputRequests: state}}); err != nil {
+			if err := sendRequestState(state); err != nil {
 				return err
 			}
 		case <-promptChanges:

@@ -7,7 +7,7 @@ Implement the behavior in spec.md. Keep the main chat as the only interaction su
 Objective: give attached clients the same authoritative view of actionable requests, including after reconnect. Files: an agent-memory-only request registry, source/proto/agent.proto, generated bindings, and related server handlers. Tests: fresh-process empty state, replay boundaries, scope isolation, and duplicate updates.
 
 - [~] Define a request ID, owning main conversation, source task or prompt, visible question, and lifecycle state. Keep prose requests only in agent memory and associate each with one visible main-chat entry; make retries idempotent.
-- [~] Expose a scoped snapshot of open requests followed by ordered changes without a snapshot-to-subscription gap. Regenerate bindings with the project workflow. Reject stale or foreign updates; test reconnect during a state change and concurrent clients.
+- [x] Expose a scoped snapshot of open requests followed by ordered changes without a snapshot-to-subscription gap. Regenerate bindings with the project workflow. Reject stale or foreign updates; test reconnect during a state change and concurrent clients.
 
 ## Connect the sources of input requests
 
