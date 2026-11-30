@@ -128,18 +128,17 @@ var DevelopmentIdentityService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	DevelopmentObservationService_Observe_FullMethodName     = "/cercano.computeruse.development.DevelopmentObservationService/Observe"
-	DevelopmentObservationService_GetStatus_FullMethodName   = "/cercano.computeruse.development.DevelopmentObservationService/GetStatus"
-	DevelopmentObservationService_Fetch_FullMethodName       = "/cercano.computeruse.development.DevelopmentObservationService/Fetch"
-	DevelopmentObservationService_Acknowledge_FullMethodName = "/cercano.computeruse.development.DevelopmentObservationService/Acknowledge"
-	DevelopmentObservationService_Cancel_FullMethodName      = "/cercano.computeruse.development.DevelopmentObservationService/Cancel"
+	DevelopmentObservationService_Observe_FullMethodName      = "/cercano.computeruse.development.DevelopmentObservationService/Observe"
+	DevelopmentObservationService_GetStatus_FullMethodName    = "/cercano.computeruse.development.DevelopmentObservationService/GetStatus"
+	DevelopmentObservationService_Fetch_FullMethodName        = "/cercano.computeruse.development.DevelopmentObservationService/Fetch"
+	DevelopmentObservationService_Acknowledge_FullMethodName  = "/cercano.computeruse.development.DevelopmentObservationService/Acknowledge"
+	DevelopmentObservationService_Cancel_FullMethodName       = "/cercano.computeruse.development.DevelopmentObservationService/Cancel"
+	DevelopmentObservationService_GetReadiness_FullMethodName = "/cercano.computeruse.development.DevelopmentObservationService/GetReadiness"
 )
 
 // DevelopmentObservationServiceClient is the client API for DevelopmentObservationService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-//
-// Protocol only: no listener, handler, or authentication implementation.
 type DevelopmentObservationServiceClient interface {
 	// A duplicate ID in the same scope never reexecutes, even with another target.
 	Observe(ctx context.Context, in *ObserveRequest, opts ...grpc.CallOption) (*OperationStatus, error)
@@ -150,6 +149,7 @@ type DevelopmentObservationServiceClient interface {
 	Acknowledge(ctx context.Context, in *OperationRequest, opts ...grpc.CallOption) (*OperationReceipt, error)
 	// Advisory cancellation only.
 	Cancel(ctx context.Context, in *OperationRequest, opts ...grpc.CallOption) (*OperationReceipt, error)
+	GetReadiness(ctx context.Context, in *ReadinessRequest, opts ...grpc.CallOption) (*ObservationReadiness, error)
 }
 
 type developmentObservationServiceClient struct {
@@ -210,11 +210,19 @@ func (c *developmentObservationServiceClient) Cancel(ctx context.Context, in *Op
 	return out, nil
 }
 
+func (c *developmentObservationServiceClient) GetReadiness(ctx context.Context, in *ReadinessRequest, opts ...grpc.CallOption) (*ObservationReadiness, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ObservationReadiness)
+	err := c.cc.Invoke(ctx, DevelopmentObservationService_GetReadiness_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DevelopmentObservationServiceServer is the server API for DevelopmentObservationService service.
 // All implementations must embed UnimplementedDevelopmentObservationServiceServer
 // for forward compatibility.
-//
-// Protocol only: no listener, handler, or authentication implementation.
 type DevelopmentObservationServiceServer interface {
 	// A duplicate ID in the same scope never reexecutes, even with another target.
 	Observe(context.Context, *ObserveRequest) (*OperationStatus, error)
@@ -225,6 +233,7 @@ type DevelopmentObservationServiceServer interface {
 	Acknowledge(context.Context, *OperationRequest) (*OperationReceipt, error)
 	// Advisory cancellation only.
 	Cancel(context.Context, *OperationRequest) (*OperationReceipt, error)
+	GetReadiness(context.Context, *ReadinessRequest) (*ObservationReadiness, error)
 	mustEmbedUnimplementedDevelopmentObservationServiceServer()
 }
 
@@ -249,6 +258,9 @@ func (UnimplementedDevelopmentObservationServiceServer) Acknowledge(context.Cont
 }
 func (UnimplementedDevelopmentObservationServiceServer) Cancel(context.Context, *OperationRequest) (*OperationReceipt, error) {
 	return nil, status.Error(codes.Unimplemented, "method Cancel not implemented")
+}
+func (UnimplementedDevelopmentObservationServiceServer) GetReadiness(context.Context, *ReadinessRequest) (*ObservationReadiness, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetReadiness not implemented")
 }
 func (UnimplementedDevelopmentObservationServiceServer) mustEmbedUnimplementedDevelopmentObservationServiceServer() {
 }
@@ -362,6 +374,24 @@ func _DevelopmentObservationService_Cancel_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DevelopmentObservationService_GetReadiness_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReadinessRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DevelopmentObservationServiceServer).GetReadiness(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DevelopmentObservationService_GetReadiness_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DevelopmentObservationServiceServer).GetReadiness(ctx, req.(*ReadinessRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DevelopmentObservationService_ServiceDesc is the grpc.ServiceDesc for DevelopmentObservationService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -388,6 +418,10 @@ var DevelopmentObservationService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Cancel",
 			Handler:    _DevelopmentObservationService_Cancel_Handler,
+		},
+		{
+			MethodName: "GetReadiness",
+			Handler:    _DevelopmentObservationService_GetReadiness_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

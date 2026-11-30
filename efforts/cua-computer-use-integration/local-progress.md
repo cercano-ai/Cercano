@@ -59,14 +59,30 @@ Connection loss removes the mapping, not retained operation results by default.
 readiness recovery and complete shared-authority invalidation remain composition
 obligations. Native preflight and binding lookup remain injected trust boundaries.
 
+## Typed observation readiness
+
+The development observation service now includes `GetReadiness` with an empty
+request and separate support/availability enums. It requires the existing
+resolver and exact active core attachment. Missing/erroring providers and
+invalid or contradictory snapshots yield unknown. An affirmative response is
+not authorization, a lease, a reservation or a promise of subsequent success.
+The query allocates no operation and changes no payload or lifecycle state.
+
+Generated Go/C# bindings, identity fingerprint and independent shared readiness
+vectors were updated. Independent review found no blockers and ran full offline
+`verify.py` and fake-authority `verify_service_interop.py`, both passing. The
+provider is injected, memory-only and nonblocking under the core mutex; this does
+not implement native readiness detection. Shared authority invalidation and
+fresh validation after recovery remain composition responsibilities.
+
 ## Outstanding boundaries
 
 - Protected native endpoints, peer provenance and explicitly selected desktop
   validation, readiness/invalidation and actual shipped permission attribution.
 - Authoritative enrollment/grant loading and durable revocation, transaction and
   recovery behavior; no implicit reset, regrant or rollback repair.
-- Authenticated attachment composition and language-neutral readiness/capability
-  discovery; a transport key is not desktop or conversation authority.
+- Production authenticated attachment composition and native readiness providers;
+  a transport key or informational readiness is not desktop/conversation authority.
 - Actual action dispatch, target/capture validation, operation approvals and
   truthful delivery/effect/unknown outcomes.
 - Private helper provenance, notices, configuration, lifecycle and packaged

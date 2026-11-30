@@ -1,5 +1,6 @@
 // Package service adapts the unstable development observation API to broker.
-// It provides no listener, registration, transport, or authentication implementation.
+// It provides no listener, registration or transport implementation. The optional
+// localauth bridge consumes server handshake evidence; authorization is injected.
 package service
 
 import (
@@ -43,7 +44,7 @@ type Server struct {
 
 var _ pb.DevelopmentObservationServiceServer = (*Server)(nil)
 
-// New requires a core constructed by broker.New (or NewWithRuntime).
+// New requires a core constructed by broker.New, NewWithRuntime or NewWithReadiness.
 func New(core *broker.Core, resolve AttachmentResolver, cfg Config) (*Server, error) {
 	if core == nil || resolve == nil || cfg.MaxTargetBytes <= 0 {
 		return nil, ErrConfig
@@ -200,4 +201,17 @@ func (s *Server) Cancel(ctx context.Context, req *pb.OperationRequest) (*pb.Oper
 		return nil, coreError(err)
 	}
 	return &pb.OperationReceipt{}, nil
+}
+
+// GetReadiness authenticates before reading informational, non-authorizing state.
+func (s *Server) GetReadiness(ctx context.Context, _ *pb.ReadinessRequest) (*pb.ObservationReadiness, error) {
+	a, err := s.identity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	readiness, err := s.core.GetReadiness(a)
+	if err != nil {
+		return nil, coreError(err)
+	}
+	return readiness, nil
 }

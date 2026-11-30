@@ -36,6 +36,8 @@ Task<OperationStatus> Status(ByteString id) => client.GetStatusAsync(Req(id), Op
 Task<ObservationPayload> Fetch(ByteString id) => client.FetchAsync(Req(id), Options()).ResponseAsync;
 Task<OperationReceipt> Ack(ByteString id) => client.AcknowledgeAsync(Req(id), Options()).ResponseAsync;
 Task<OperationReceipt> Cancel(ByteString id) => client.CancelAsync(Req(id), Options()).ResponseAsync;
+var readiness = await client.GetReadinessAsync(new ReadinessRequest(), Options());
+Require(readiness.Support == ObservationSupport.Supported && readiness.Availability == ObservationAvailability.Available, "typed readiness");
 foreach (var invalid in new[] { ByteString.Empty, ByteString.CopyFrom(new byte[31]), ByteString.CopyFrom(new byte[33]), ByteString.CopyFrom(new byte[32]) }) {
     foreach (var action in new Func<Task>[] { () => Observe(invalid), () => Status(invalid), () => Fetch(invalid), () => Ack(invalid), () => Cancel(invalid) })
         await Error(action, StatusCode.InvalidArgument);
@@ -82,6 +84,7 @@ for (int i = 1; i <= 3; i++) {
         () => denied.GetStatusAsync(Req(Id(1)), Options()).ResponseAsync,
         () => denied.FetchAsync(Req(Id(1)), Options()).ResponseAsync,
         () => denied.AcknowledgeAsync(Req(Id(1)), Options()).ResponseAsync,
+        () => denied.GetReadinessAsync(new ReadinessRequest(), Options()).ResponseAsync,
         () => denied.CancelAsync(Req(Id(1)), Options()).ResponseAsync }) await Error(action, code, detail);
 }
 using var absentChannel = Channel(args[4]);

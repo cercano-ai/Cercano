@@ -87,11 +87,11 @@ func checkObservation() error {
 		}
 	}
 	svc := pb.File_cercano_computeruse_development_broker_proto.Services().ByName("DevelopmentObservationService")
-	names := []string{"Observe", "GetStatus", "Fetch", "Acknowledge", "Cancel"}
-	inputs := []string{"ObserveRequest", "OperationRequest", "OperationRequest", "OperationRequest", "OperationRequest"}
-	outputs := []string{"OperationStatus", "OperationStatus", "ObservationPayload", "OperationReceipt", "OperationReceipt"}
+	names := []string{"Observe", "GetStatus", "Fetch", "Acknowledge", "Cancel", "GetReadiness"}
+	inputs := []string{"ObserveRequest", "OperationRequest", "OperationRequest", "OperationRequest", "OperationRequest", "ReadinessRequest"}
+	outputs := []string{"OperationStatus", "OperationStatus", "ObservationPayload", "OperationReceipt", "OperationReceipt", "ObservationReadiness"}
 	grpc := pb.DevelopmentObservationService_ServiceDesc
-	if svc == nil || svc.Methods().Len() != 5 || grpc.ServiceName != "cercano.computeruse.development.DevelopmentObservationService" || len(grpc.Methods) != 5 || len(grpc.Streams) != 0 {
+	if svc == nil || svc.Methods().Len() != 6 || grpc.ServiceName != "cercano.computeruse.development.DevelopmentObservationService" || len(grpc.Methods) != 6 || len(grpc.Streams) != 0 {
 		return fmt.Errorf("observation service descriptor mismatch")
 	}
 	for i, name := range names {
@@ -100,5 +100,5 @@ func checkObservation() error {
 			return fmt.Errorf("descriptor mismatch: %s", name)
 		}
 	}
-	return nil
+	return checkReadiness()
 }

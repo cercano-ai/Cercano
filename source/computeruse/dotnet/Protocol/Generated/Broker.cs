@@ -33,42 +33,58 @@ namespace Cercano.ComputerUse.Development {
             "b25SZXF1ZXN0EhQKDG9wZXJhdGlvbl9pZBgBIAEoDCJVCg9PcGVyYXRpb25T",
             "dGF0dXMSQgoGc3RhdHVzGAEgASgOMjIuY2VyY2Fuby5jb21wdXRlcnVzZS5k",
             "ZXZlbG9wbWVudC5PYnNlcnZhdGlvblN0YXR1cyImChJPYnNlcnZhdGlvblBh",
-            "eWxvYWQSEAoIZW52ZWxvcGUYASABKAwiEgoQT3BlcmF0aW9uUmVjZWlwdCqD",
-            "AgoRT2JzZXJ2YXRpb25TdGF0dXMSIgoeT0JTRVJWQVRJT05fU1RBVFVTX1VO",
-            "U1BFQ0lGSUVEEAASHwobT0JTRVJWQVRJT05fU1RBVFVTX0FETUlUVEVEEAES",
-            "IQodT0JTRVJWQVRJT05fU1RBVFVTX0RJU1BBVENIRUQQAhIfChtPQlNFUlZB",
-            "VElPTl9TVEFUVVNfT0JTRVJWRUQQAxIeChpPQlNFUlZBVElPTl9TVEFUVVNf",
-            "VU5LTk9XThAEEiUKIU9CU0VSVkFUSU9OX1NUQVRVU19OT1RfRElTUEFUQ0hF",
-            "RBAFEh4KGk9CU0VSVkFUSU9OX1NUQVRVU19FWFBJUkVEEAYykwEKGkRldmVs",
-            "b3BtZW50SWRlbnRpdHlTZXJ2aWNlEnUKC0dldElkZW50aXR5EjAuY2VyY2Fu",
-            "by5jb21wdXRlcnVzZS5kZXZlbG9wbWVudC5JZGVudGl0eVJlcXVlc3QaNC5j",
-            "ZXJjYW5vLmNvbXB1dGVydXNlLmRldmVsb3BtZW50LkRldmVsb3BtZW50SWRl",
-            "bnRpdHky1QQKHURldmVsb3BtZW50T2JzZXJ2YXRpb25TZXJ2aWNlEmwKB09i",
-            "c2VydmUSLy5jZXJjYW5vLmNvbXB1dGVydXNlLmRldmVsb3BtZW50Lk9ic2Vy",
-            "dmVSZXF1ZXN0GjAuY2VyY2Fuby5jb21wdXRlcnVzZS5kZXZlbG9wbWVudC5P",
-            "cGVyYXRpb25TdGF0dXMScAoJR2V0U3RhdHVzEjEuY2VyY2Fuby5jb21wdXRl",
-            "cnVzZS5kZXZlbG9wbWVudC5PcGVyYXRpb25SZXF1ZXN0GjAuY2VyY2Fuby5j",
-            "b21wdXRlcnVzZS5kZXZlbG9wbWVudC5PcGVyYXRpb25TdGF0dXMSbwoFRmV0",
-            "Y2gSMS5jZXJjYW5vLmNvbXB1dGVydXNlLmRldmVsb3BtZW50Lk9wZXJhdGlv",
-            "blJlcXVlc3QaMy5jZXJjYW5vLmNvbXB1dGVydXNlLmRldmVsb3BtZW50Lk9i",
-            "c2VydmF0aW9uUGF5bG9hZBJzCgtBY2tub3dsZWRnZRIxLmNlcmNhbm8uY29t",
-            "cHV0ZXJ1c2UuZGV2ZWxvcG1lbnQuT3BlcmF0aW9uUmVxdWVzdBoxLmNlcmNh",
-            "bm8uY29tcHV0ZXJ1c2UuZGV2ZWxvcG1lbnQuT3BlcmF0aW9uUmVjZWlwdBJu",
-            "CgZDYW5jZWwSMS5jZXJjYW5vLmNvbXB1dGVydXNlLmRldmVsb3BtZW50Lk9w",
-            "ZXJhdGlvblJlcXVlc3QaMS5jZXJjYW5vLmNvbXB1dGVydXNlLmRldmVsb3Bt",
-            "ZW50Lk9wZXJhdGlvblJlY2VpcHRCWlo2Y2VyY2Fuby9zb3VyY2UvY29tcHV0",
-            "ZXJ1c2UvZ2VuL2RldmVsb3BtZW50O2RldmVsb3BtZW50qgIfQ2VyY2Fuby5D",
-            "b21wdXRlclVzZS5EZXZlbG9wbWVudGIGcHJvdG8z"));
+            "eWxvYWQSEAoIZW52ZWxvcGUYASABKAwiEgoQT3BlcmF0aW9uUmVjZWlwdCIS",
+            "ChBSZWFkaW5lc3NSZXF1ZXN0IqwBChRPYnNlcnZhdGlvblJlYWRpbmVzcxJE",
+            "CgdzdXBwb3J0GAEgASgOMjMuY2VyY2Fuby5jb21wdXRlcnVzZS5kZXZlbG9w",
+            "bWVudC5PYnNlcnZhdGlvblN1cHBvcnQSTgoMYXZhaWxhYmlsaXR5GAIgASgO",
+            "MjguY2VyY2Fuby5jb21wdXRlcnVzZS5kZXZlbG9wbWVudC5PYnNlcnZhdGlv",
+            "bkF2YWlsYWJpbGl0eSqDAgoRT2JzZXJ2YXRpb25TdGF0dXMSIgoeT0JTRVJW",
+            "QVRJT05fU1RBVFVTX1VOU1BFQ0lGSUVEEAASHwobT0JTRVJWQVRJT05fU1RB",
+            "VFVTX0FETUlUVEVEEAESIQodT0JTRVJWQVRJT05fU1RBVFVTX0RJU1BBVENI",
+            "RUQQAhIfChtPQlNFUlZBVElPTl9TVEFUVVNfT0JTRVJWRUQQAxIeChpPQlNF",
+            "UlZBVElPTl9TVEFUVVNfVU5LTk9XThAEEiUKIU9CU0VSVkFUSU9OX1NUQVRV",
+            "U19OT1RfRElTUEFUQ0hFRBAFEh4KGk9CU0VSVkFUSU9OX1NUQVRVU19FWFBJ",
+            "UkVEEAYqgQEKEk9ic2VydmF0aW9uU3VwcG9ydBIjCh9PQlNFUlZBVElPTl9T",
+            "VVBQT1JUX1VOU1BFQ0lGSUVEEAASIQodT0JTRVJWQVRJT05fU1VQUE9SVF9T",
+            "VVBQT1JURUQQARIjCh9PQlNFUlZBVElPTl9TVVBQT1JUX1VOU1VQUE9SVEVE",
+            "EAIqlQEKF09ic2VydmF0aW9uQXZhaWxhYmlsaXR5EigKJE9CU0VSVkFUSU9O",
+            "X0FWQUlMQUJJTElUWV9VTlNQRUNJRklFRBAAEiYKIk9CU0VSVkFUSU9OX0FW",
+            "QUlMQUJJTElUWV9BVkFJTEFCTEUQARIoCiRPQlNFUlZBVElPTl9BVkFJTEFC",
+            "SUxJVFlfVU5BVkFJTEFCTEUQAjKTAQoaRGV2ZWxvcG1lbnRJZGVudGl0eVNl",
+            "cnZpY2USdQoLR2V0SWRlbnRpdHkSMC5jZXJjYW5vLmNvbXB1dGVydXNlLmRl",
+            "dmVsb3BtZW50LklkZW50aXR5UmVxdWVzdBo0LmNlcmNhbm8uY29tcHV0ZXJ1",
+            "c2UuZGV2ZWxvcG1lbnQuRGV2ZWxvcG1lbnRJZGVudGl0eTLPBQodRGV2ZWxv",
+            "cG1lbnRPYnNlcnZhdGlvblNlcnZpY2USbAoHT2JzZXJ2ZRIvLmNlcmNhbm8u",
+            "Y29tcHV0ZXJ1c2UuZGV2ZWxvcG1lbnQuT2JzZXJ2ZVJlcXVlc3QaMC5jZXJj",
+            "YW5vLmNvbXB1dGVydXNlLmRldmVsb3BtZW50Lk9wZXJhdGlvblN0YXR1cxJw",
+            "CglHZXRTdGF0dXMSMS5jZXJjYW5vLmNvbXB1dGVydXNlLmRldmVsb3BtZW50",
+            "Lk9wZXJhdGlvblJlcXVlc3QaMC5jZXJjYW5vLmNvbXB1dGVydXNlLmRldmVs",
+            "b3BtZW50Lk9wZXJhdGlvblN0YXR1cxJvCgVGZXRjaBIxLmNlcmNhbm8uY29t",
+            "cHV0ZXJ1c2UuZGV2ZWxvcG1lbnQuT3BlcmF0aW9uUmVxdWVzdBozLmNlcmNh",
+            "bm8uY29tcHV0ZXJ1c2UuZGV2ZWxvcG1lbnQuT2JzZXJ2YXRpb25QYXlsb2Fk",
+            "EnMKC0Fja25vd2xlZGdlEjEuY2VyY2Fuby5jb21wdXRlcnVzZS5kZXZlbG9w",
+            "bWVudC5PcGVyYXRpb25SZXF1ZXN0GjEuY2VyY2Fuby5jb21wdXRlcnVzZS5k",
+            "ZXZlbG9wbWVudC5PcGVyYXRpb25SZWNlaXB0Em4KBkNhbmNlbBIxLmNlcmNh",
+            "bm8uY29tcHV0ZXJ1c2UuZGV2ZWxvcG1lbnQuT3BlcmF0aW9uUmVxdWVzdBox",
+            "LmNlcmNhbm8uY29tcHV0ZXJ1c2UuZGV2ZWxvcG1lbnQuT3BlcmF0aW9uUmVj",
+            "ZWlwdBJ4CgxHZXRSZWFkaW5lc3MSMS5jZXJjYW5vLmNvbXB1dGVydXNlLmRl",
+            "dmVsb3BtZW50LlJlYWRpbmVzc1JlcXVlc3QaNS5jZXJjYW5vLmNvbXB1dGVy",
+            "dXNlLmRldmVsb3BtZW50Lk9ic2VydmF0aW9uUmVhZGluZXNzQlpaNmNlcmNh",
+            "bm8vc291cmNlL2NvbXB1dGVydXNlL2dlbi9kZXZlbG9wbWVudDtkZXZlbG9w",
+            "bWVudKoCH0NlcmNhbm8uQ29tcHV0ZXJVc2UuRGV2ZWxvcG1lbnRiBnByb3Rv",
+            "Mw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
-          new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Cercano.ComputerUse.Development.ObservationStatus), }, null, new pbr::GeneratedClrTypeInfo[] {
+          new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Cercano.ComputerUse.Development.ObservationStatus), typeof(global::Cercano.ComputerUse.Development.ObservationSupport), typeof(global::Cercano.ComputerUse.Development.ObservationAvailability), }, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Cercano.ComputerUse.Development.DevelopmentIdentity), global::Cercano.ComputerUse.Development.DevelopmentIdentity.Parser, new[]{ "FingerprintFormat", "SourceBundleSha256", "BuildIdentity" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Cercano.ComputerUse.Development.IdentityRequest), global::Cercano.ComputerUse.Development.IdentityRequest.Parser, null, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Cercano.ComputerUse.Development.ObserveRequest), global::Cercano.ComputerUse.Development.ObserveRequest.Parser, new[]{ "OperationId", "Target" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Cercano.ComputerUse.Development.OperationRequest), global::Cercano.ComputerUse.Development.OperationRequest.Parser, new[]{ "OperationId" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Cercano.ComputerUse.Development.OperationStatus), global::Cercano.ComputerUse.Development.OperationStatus.Parser, new[]{ "Status" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Cercano.ComputerUse.Development.ObservationPayload), global::Cercano.ComputerUse.Development.ObservationPayload.Parser, new[]{ "Envelope" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Cercano.ComputerUse.Development.OperationReceipt), global::Cercano.ComputerUse.Development.OperationReceipt.Parser, null, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Cercano.ComputerUse.Development.OperationReceipt), global::Cercano.ComputerUse.Development.OperationReceipt.Parser, null, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Cercano.ComputerUse.Development.ReadinessRequest), global::Cercano.ComputerUse.Development.ReadinessRequest.Parser, null, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Cercano.ComputerUse.Development.ObservationReadiness), global::Cercano.ComputerUse.Development.ObservationReadiness.Parser, new[]{ "Support", "Availability" }, null, null, null, null)
           }));
     }
     #endregion
@@ -92,6 +108,22 @@ namespace Cercano.ComputerUse.Development {
     [pbr::OriginalName("OBSERVATION_STATUS_UNKNOWN")] Unknown = 4,
     [pbr::OriginalName("OBSERVATION_STATUS_NOT_DISPATCHED")] NotDispatched = 5,
     [pbr::OriginalName("OBSERVATION_STATUS_EXPIRED")] Expired = 6,
+  }
+
+  /// <summary>
+  /// Observation-only adapter exists; listener and authentication are supplied by
+  /// trusted composition. Readiness is never permission, a lease, or a reservation.
+  /// </summary>
+  public enum ObservationSupport {
+    [pbr::OriginalName("OBSERVATION_SUPPORT_UNSPECIFIED")] Unspecified = 0,
+    [pbr::OriginalName("OBSERVATION_SUPPORT_SUPPORTED")] Supported = 1,
+    [pbr::OriginalName("OBSERVATION_SUPPORT_UNSUPPORTED")] Unsupported = 2,
+  }
+
+  public enum ObservationAvailability {
+    [pbr::OriginalName("OBSERVATION_AVAILABILITY_UNSPECIFIED")] Unspecified = 0,
+    [pbr::OriginalName("OBSERVATION_AVAILABILITY_AVAILABLE")] Available = 1,
+    [pbr::OriginalName("OBSERVATION_AVAILABILITY_UNAVAILABLE")] Unavailable = 2,
   }
 
   #endregion
@@ -1529,6 +1561,406 @@ namespace Cercano.ComputerUse.Development {
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
+        }
+      }
+    }
+    #endif
+
+  }
+
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class ReadinessRequest : pb::IMessage<ReadinessRequest>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<ReadinessRequest> _parser = new pb::MessageParser<ReadinessRequest>(() => new ReadinessRequest());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<ReadinessRequest> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Cercano.ComputerUse.Development.BrokerReflection.Descriptor.MessageTypes[7]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ReadinessRequest() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ReadinessRequest(ReadinessRequest other) : this() {
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ReadinessRequest Clone() {
+      return new ReadinessRequest(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as ReadinessRequest);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(ReadinessRequest other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(ReadinessRequest other) {
+      if (other == null) {
+        return;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
+  /// Only exact SUPPORTED + AVAILABLE is affirmative readiness, not authority.
+  /// Unknown/default enums and UNSUPPORTED + AVAILABLE are nonaffirmative.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class ObservationReadiness : pb::IMessage<ObservationReadiness>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<ObservationReadiness> _parser = new pb::MessageParser<ObservationReadiness>(() => new ObservationReadiness());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<ObservationReadiness> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Cercano.ComputerUse.Development.BrokerReflection.Descriptor.MessageTypes[8]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ObservationReadiness() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ObservationReadiness(ObservationReadiness other) : this() {
+      support_ = other.support_;
+      availability_ = other.availability_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ObservationReadiness Clone() {
+      return new ObservationReadiness(this);
+    }
+
+    /// <summary>Field number for the "support" field.</summary>
+    public const int SupportFieldNumber = 1;
+    private global::Cercano.ComputerUse.Development.ObservationSupport support_ = global::Cercano.ComputerUse.Development.ObservationSupport.Unspecified;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Cercano.ComputerUse.Development.ObservationSupport Support {
+      get { return support_; }
+      set {
+        support_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "availability" field.</summary>
+    public const int AvailabilityFieldNumber = 2;
+    private global::Cercano.ComputerUse.Development.ObservationAvailability availability_ = global::Cercano.ComputerUse.Development.ObservationAvailability.Unspecified;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Cercano.ComputerUse.Development.ObservationAvailability Availability {
+      get { return availability_; }
+      set {
+        availability_ = value;
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as ObservationReadiness);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(ObservationReadiness other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (Support != other.Support) return false;
+      if (Availability != other.Availability) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (Support != global::Cercano.ComputerUse.Development.ObservationSupport.Unspecified) hash ^= Support.GetHashCode();
+      if (Availability != global::Cercano.ComputerUse.Development.ObservationAvailability.Unspecified) hash ^= Availability.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (Support != global::Cercano.ComputerUse.Development.ObservationSupport.Unspecified) {
+        output.WriteRawTag(8);
+        output.WriteEnum((int) Support);
+      }
+      if (Availability != global::Cercano.ComputerUse.Development.ObservationAvailability.Unspecified) {
+        output.WriteRawTag(16);
+        output.WriteEnum((int) Availability);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (Support != global::Cercano.ComputerUse.Development.ObservationSupport.Unspecified) {
+        output.WriteRawTag(8);
+        output.WriteEnum((int) Support);
+      }
+      if (Availability != global::Cercano.ComputerUse.Development.ObservationAvailability.Unspecified) {
+        output.WriteRawTag(16);
+        output.WriteEnum((int) Availability);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (Support != global::Cercano.ComputerUse.Development.ObservationSupport.Unspecified) {
+        size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Support);
+      }
+      if (Availability != global::Cercano.ComputerUse.Development.ObservationAvailability.Unspecified) {
+        size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Availability);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(ObservationReadiness other) {
+      if (other == null) {
+        return;
+      }
+      if (other.Support != global::Cercano.ComputerUse.Development.ObservationSupport.Unspecified) {
+        Support = other.Support;
+      }
+      if (other.Availability != global::Cercano.ComputerUse.Development.ObservationAvailability.Unspecified) {
+        Availability = other.Availability;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 8: {
+            Support = (global::Cercano.ComputerUse.Development.ObservationSupport) input.ReadEnum();
+            break;
+          }
+          case 16: {
+            Availability = (global::Cercano.ComputerUse.Development.ObservationAvailability) input.ReadEnum();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 8: {
+            Support = (global::Cercano.ComputerUse.Development.ObservationSupport) input.ReadEnum();
+            break;
+          }
+          case 16: {
+            Availability = (global::Cercano.ComputerUse.Development.ObservationAvailability) input.ReadEnum();
+            break;
+          }
         }
       }
     }
