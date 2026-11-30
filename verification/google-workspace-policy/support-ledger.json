@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
-  "runtime_commit": "ae015c14197702e6c3553ce3c93eb4e475245558",
+  "runtime_commit": "5b50eaccb8c2fa16ef03988cd2e07899d258f9e6",
   "upstream_pin": "6df4ad5a9fd1209f1e946c12cdffa64226b5f694",
   "status": "Phase 6 engineering ceiling only; inactive, no live approval or consent; not production support",
   "counts": {
     "inventory": 118,
     "target_seven_app": 84,
-    "implemented": 15,
-    "deferred_seven_app": 69,
+    "implemented": 16,
+    "deferred_seven_app": 68,
     "deferred_wider_service": 33,
     "excluded": 1
   },
@@ -16,15 +16,15 @@
     "verification/google-workspace-policy/candidate-policy.json": "38862c5d4518b7c0954ab90733cbbc9627ebf8dd3c52b1503476890ee061c2d2",
     "verification/google-workspace-policy/operations.json": "1862427a488175823e6a3b7fb93860ecc2b28f29a27137b797f12b697bcde72e",
     "verification/google-workspace-policy/request_variants.json": "795a6ba2c535f62caf18045f14f74072587e9c93f862659cc93db0ee4d167ea3",
-    "source/server/integrations/google_workspace/upstream_strict.py": "11fdbaf886e89e08a017e5d99412fb5771987904158aa26aaa3aa451cbbfb039",
-    "source/server/integrations/google_workspace/policy_single_operation.py": "60068fe9b64effcad559c2be61bcdcda8eedc44038fa3754fcc2eda835e38abe",
+    "source/server/integrations/google_workspace/upstream_strict.py": "c79ce9aa7e1fa74b4002f3d8c4fec8995d49e72d8cd0f08efa596ca6eabe710e",
+    "source/server/integrations/google_workspace/policy_single_operation.py": "da9bcd170c7ab9dd8c721eb8941fac79a44b4148a570a2b8cbda9b928dd1bbc4",
     "source/server/integrations/google_workspace/policy_tasks_calendar.py": "3fdb104c2447a2bd84d4f51341b7bece5a326f4f6b245dcdc5df1bc90b83aa4d",
     "source/server/integrations/google_workspace/policy_documents.py": "b0b122fbc216d8f563e5fd29061f6a1699d1c1d991b8b103893d9c0a3c31b678",
     "source/server/integrations/google_workspace/policy_gmail.py": "d6ec42bc5657048cfc7f3567b959ae7c2cae72dde75a3099ec0bc8bab1f2ac2f",
-    "source/server/integrations/google_workspace/workspace_app.py": "aa46d6114a2618be66fa937f97293a0ef35fba3471c615d9219d5bef352c0506",
+    "source/server/integrations/google_workspace/workspace_app.py": "2829ab943c524b372b894f50af020ae744503d1ce2bce93ccc744dc31a48b457",
     "source/server/integrations/google_workspace/upstream_test_toolset.py": "dfde04330a09f03b922b2efcaf543527877e70991500682ee8e6eb0de29720c3",
-    "source/server/integrations/google_workspace/upstream_test_seven_app.py": "b869dfa62cdbf3d11c181bf5cc678a461d5bf1b423aafa50c1e12f8185aa557d",
-    "source/server/integrations/google_workspace/test_policy_single_operation.py": "8c519ad7e8fe38557938757c77b10d6f378428280e1b1c31d71bea04862cb11b"
+    "source/server/integrations/google_workspace/upstream_test_seven_app.py": "734d0ae18fcc86c94064054f0c29176f09deecb357e39936ed29ee2471c20dab",
+    "source/server/integrations/google_workspace/test_policy_single_operation.py": "07b84abd98a76677c76ed71602dd6f6dee04ba229e415936e4815e164087c862"
   },
   "tools": [
     {
@@ -495,13 +495,32 @@
     {
       "tool_id": "gdocs.docs_tools.find_and_replace_doc",
       "target_seven_app": true,
-      "disposition": "deferred-seven-app",
-      "reason": "Deferred: content, export, comments, images, edits and batch/helper paths exceed the selected structure GET or empty root creation; multi-operation/cross-service effects need review.",
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained EDIT-only replacement tuple; all other branches remain rejected.",
       "candidate_metadata_is_authority": false,
       "live_approved": false,
       "inventory_source": "gdocs/docs_tools.py:1065",
-      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
-      "host_package_evidence": "pending/not selected"
+      "unit_runtime_evidence": "test_policy_single_operation.py + upstream_test_seven_app.py:test_actual",
+      "host_package_evidence": "source runtime independently reviewed at 5b50eaccb8c2fa16ef03988cd2e07899d258f9e6; host/package/live pending",
+      "service": "docs",
+      "version": "v1",
+      "branch": "replace-edit",
+      "operation": "docs.documents.batchUpdate",
+      "scopes": [
+        "https://www.googleapis.com/auth/documents"
+      ],
+      "case": {
+        "arguments": {
+          "document_id": "offline-id",
+          "find_text": "{{TITLE}}",
+          "replace_text": "Exact replacement",
+          "write_mode": "EDIT"
+        },
+        "method": "POST",
+        "path": "/v1/documents/offline-id:batchUpdate",
+        "evidence": "source/server/integrations/google_workspace/upstream_test_seven_app.py:test_actual"
+      },
+      "known_unsupported_branches": "Explicit EDIT only; no tab_id key (including null), SUGGEST, revision precondition, unique-match guarantee or rollback. One replaceAllText replaces all matching occurrences; no read or other batch actions. document_id: 1\u2013256 ASCII alphanumeric/_/-; find_text nonempty, replace_text may be empty; each text <=32768 characters and strict UTF-8 bytes, valid scalars and reviewed controls only. match_case is boolean (default false); no coercion, extra keys or injected identity/service."
     },
     {
       "tool_id": "gdocs.docs_tools.get_doc_as_markdown",

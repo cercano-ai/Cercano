@@ -12,13 +12,28 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 BASE = Path('source/server/integrations/google_workspace')
 PREFIX = 'https://www.googleapis.com/auth/'
-RUNTIME_COMMIT = 'ae015c14197702e6c3553ce3c93eb4e475245558'
+RUNTIME_COMMIT = '5b50eaccb8c2fa16ef03988cd2e07899d258f9e6'
 UPSTREAM_PIN = '6df4ad5a9fd1209f1e946c12cdffa64226b5f694'
 HOST_COMMIT = 'd19011d92c40033d817a950fc65eb9a6e91adef7'
 HOST_EVIDENCE = 'bounded offline host independently reviewed at ' + HOST_COMMIT + '; package/live pending'
-COUNTS = dict(inventory=118, target_seven_app=84, implemented=15,
-              deferred_seven_app=69, deferred_wider_service=33, excluded=1)
-PARTITION = {'implemented-offline-only': 15, 'deferred-seven-app': 69,
+REPLACEMENT = 'gdocs.docs_tools.find_and_replace_doc'
+DOCS_EVIDENCE = 'source runtime independently reviewed at ' + RUNTIME_COMMIT + '; host/package/live pending'
+
+
+def host_evidence(row):
+    if row['tool_id'] == REPLACEMENT:
+        return DOCS_EVIDENCE
+    return HOST_EVIDENCE if row['disposition'] == 'implemented-offline-only' else 'pending/not selected'
+
+
+def document_host_evidence(row):
+    return ('Source runtime reviewed; host/package/live pending' if row['tool_id'] == REPLACEMENT
+            else 'Reviewed offline host; package/live pending')
+
+
+COUNTS = dict(inventory=118, target_seven_app=84, implemented=16,
+              deferred_seven_app=68, deferred_wider_service=33, excluded=1)
+PARTITION = {'implemented-offline-only': 16, 'deferred-seven-app': 68,
              'deferred-wider-service': 33, 'excluded-auth-admin-impersonation': 1}
 
 
@@ -70,12 +85,12 @@ class SupportCeiling(unittest.TestCase):
         fields = ('tool_id', 'service', 'version', 'branch', 'operation', 'scopes')
         actual = [{k: r[k] for k in fields} for r in rows]
         self.assertEqual(sorted(actual, key=lambda r:r['tool_id']), sorted(ceiling(), key=lambda r:r['tool_id']))
-        self.assertEqual(len(rows), 15)
+        self.assertEqual(len(rows), 16)
         expected_cases = cases()
         self.assertEqual({r['tool_id'] for r in rows}, set(expected_cases))
         for row in rows:
             self.assertEqual(row['case'], expected_cases[row['tool_id']])
-            self.assertEqual(row['host_package_evidence'], HOST_EVIDENCE)
+            self.assertEqual(row['host_package_evidence'], host_evidence(row))
 
     def test_complete_inventory_dispositions(self):
         self.check_dispositions(self.ledger)
@@ -110,8 +125,7 @@ class SupportCeiling(unittest.TestCase):
                           ('implemented-offline-only', 'deferred-seven-app'))
             if row['disposition'] == 'excluded-auth-admin-impersonation':
                 self.assertEqual(row['tool_id'], 'core.server.start_google_auth')
-            self.assertEqual(row['host_package_evidence'], HOST_EVIDENCE if
-                             row['disposition'] == 'implemented-offline-only' else 'pending/not selected')
+            self.assertEqual(row['host_package_evidence'], host_evidence(row))
             self.assertTrue(row['reason'])
             self.assertFalse(row['live_approved'])
             self.assertFalse(row['candidate_metadata_is_authority'])
@@ -147,7 +161,9 @@ class SupportCeiling(unittest.TestCase):
             self.assertEqual(implementation[:4], [row['service'] + '/' + row['version'],
                              row['branch'], '`' + row['operation'] + '`',
                              ' AND '.join('`' + s + '`' for s in row['scopes'])])
-            self.assertEqual(implementation[5], 'Reviewed offline host; package/live pending')
+            self.assertEqual(implementation[4], ('TC; RT5:test_actual' if 'toolset' in row['case']['evidence']
+                                                 else 'SP; RT10:test_actual'))
+            self.assertEqual(implementation[5], document_host_evidence(row))
             self.assertEqual(json.loads(positive[0].strip('`')), row['case']['arguments'])
             self.assertEqual(positive[1], '`' + row['case']['method'] + ' ' + row['case']['path'] + '`')
             self.assertEqual(positive[2], row['known_unsupported_branches'])
@@ -174,6 +190,12 @@ class SupportCeiling(unittest.TestCase):
             data = deepcopy(self.ledger)
             data['tools'][0][field] = 'approved'
             fixtures.append(data)
+        # A new source-only tuple must not inherit the historical 15-tuple host label.
+        for tool, label in ((REPLACEMENT, HOST_EVIDENCE),
+                            ('gdocs.docs_tools.create_doc', DOCS_EVIDENCE)):
+            data = deepcopy(self.ledger)
+            next(r for r in data['tools'] if r['tool_id'] == tool)['host_package_evidence'] = label
+            fixtures.append(data)
         for i, data in enumerate(fixtures):
             with self.subTest(fixture=i), self.assertRaises(AssertionError):
                 self.check_dispositions(data)
@@ -196,7 +218,10 @@ class SupportCeiling(unittest.TestCase):
                 self.check_document('\n'.join(mutated))
         for old, new in (('| Deferred |', '| Excluded |'),
                          ('Deferred: event, attendee', 'Supported: event, attendee'),
-                         ('no events, freebusy or ACL operations.', 'events supported.')):
+                         ('no events, freebusy or ACL operations.', 'events supported.'),
+                         ('Source runtime reviewed; host/package/live pending', 'Reviewed offline host; package/live pending'),
+                         ('SP; RT10:test_actual', 'SP; RT5:test_actual'),
+                         ('Explicit EDIT only;', 'SUGGEST supported;')):
             self.assertIn(old, doc)
             with self.subTest(text=old), self.assertRaises(AssertionError):
                 self.check_document(doc.replace(old, new, 1))
