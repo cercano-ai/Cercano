@@ -1,0 +1,620 @@
+//go:build darwin || linux
+
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"cercano/source/server/internal/agent"
+	"cercano/source/server/internal/agenttools"
+	"cercano/source/server/internal/googleworkspace"
+	"cercano/source/server/internal/hostsvc/credentials"
+	"cercano/source/server/internal/llm"
+	"cercano/source/server/internal/secrets"
+)
+
+// Explicit fixture capability, NOT automatic catalog approval. Drive is read-only;
+// no Drive write or Sheets values operation is admitted here.
+const sevenAppCasesJSON = `[
+  {
+    "tool": "gtasks.tasks_tools.list_task_lists",
+    "args": {},
+    "method": "GET",
+    "origin": "https://tasks.googleapis.com",
+    "path": "/tasks/v1/users/@me/lists",
+    "scopes": [
+      "https://www.googleapis.com/auth/tasks.readonly"
+    ],
+    "query": {
+      "maxResults": "1000",
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gtasks.tasks_tools.get_task_list",
+    "args": {
+      "task_list_id": "offline-id"
+    },
+    "method": "GET",
+    "origin": "https://tasks.googleapis.com",
+    "path": "/tasks/v1/users/@me/lists/offline-id",
+    "scopes": [
+      "https://www.googleapis.com/auth/tasks.readonly"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gtasks.tasks_tools.manage_task_list",
+    "args": {
+      "action": "create",
+      "title": "Offline list"
+    },
+    "method": "POST",
+    "origin": "https://tasks.googleapis.com",
+    "path": "/tasks/v1/users/@me/lists",
+    "scopes": [
+      "https://www.googleapis.com/auth/tasks"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": {
+      "title": "Offline list"
+    }
+  },
+  {
+    "tool": "gcalendar.calendar_tools.list_calendars",
+    "args": {},
+    "method": "GET",
+    "origin": "https://www.googleapis.com",
+    "path": "/calendar/v3/users/me/calendarList",
+    "scopes": [
+      "https://www.googleapis.com/auth/calendar.readonly"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gcalendar.calendar_tools.manage_calendar",
+    "args": {
+      "action": "create",
+      "summary": "Offline list"
+    },
+    "method": "POST",
+    "origin": "https://www.googleapis.com",
+    "path": "/calendar/v3/calendars",
+    "scopes": [
+      "https://www.googleapis.com/auth/calendar"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": {
+      "summary": "Offline list"
+    }
+  },
+  {
+    "tool": "gdrive.drive_tools.search_drive_files",
+    "args": {
+      "query": "offline"
+    },
+    "method": "GET",
+    "origin": "https://www.googleapis.com",
+    "path": "/drive/v3/files",
+    "scopes": [
+      "https://www.googleapis.com/auth/drive.readonly"
+    ],
+    "query": {
+      "q": "(fullText contains 'offline') and trashed=false",
+      "pageSize": "10",
+      "fields": "nextPageToken, incompleteSearch, files(id, name, mimeType, webViewLink, iconLink, modifiedTime, createdTime, size, driveId, lastModifyingUser(displayName, emailAddress), permissions(id, type, role))",
+      "supportsAllDrives": "true",
+      "includeItemsFromAllDrives": "true",
+      "corpora": "allDrives",
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gdocs.docs_tools.inspect_doc_structure",
+    "args": {
+      "document_id": "offline-id"
+    },
+    "method": "GET",
+    "origin": "https://docs.googleapis.com",
+    "path": "/v1/documents/offline-id",
+    "scopes": [
+      "https://www.googleapis.com/auth/documents.readonly"
+    ],
+    "query": {
+      "includeTabsContent": "true",
+      "fields": "title,tabs(tabProperties,childTabs,documentTab(documentStyle,namedRanges,headers,footers,body(content(startIndex,endIndex,paragraph(elements(startIndex,endIndex,textRun/content),paragraphStyle,bullet,positionedObjectIds,suggestedPositionedObjectIds),table(tableRows/tableCells(startIndex,endIndex,content),tableStyle),sectionBreak/sectionStyle,tableOfContents))))",
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gdocs.docs_tools.create_doc",
+    "args": {
+      "title": "Offline"
+    },
+    "method": "POST",
+    "origin": "https://docs.googleapis.com",
+    "path": "/v1/documents",
+    "scopes": [
+      "https://www.googleapis.com/auth/documents"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": {
+      "title": "Offline"
+    }
+  },
+  {
+    "tool": "gsheets.sheets_tools.get_spreadsheet_info",
+    "args": {
+      "spreadsheet_id": "offline-id"
+    },
+    "method": "GET",
+    "origin": "https://sheets.googleapis.com",
+    "path": "/v4/spreadsheets/offline-id",
+    "scopes": [
+      "https://www.googleapis.com/auth/spreadsheets.readonly"
+    ],
+    "query": {
+      "fields": "spreadsheetId,properties(title,locale),sheets(properties(title,sheetId,gridProperties(rowCount,columnCount)),conditionalFormats)",
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gsheets.sheets_tools.create_spreadsheet",
+    "args": {
+      "title": "Offline"
+    },
+    "method": "POST",
+    "origin": "https://sheets.googleapis.com",
+    "path": "/v4/spreadsheets",
+    "scopes": [
+      "https://www.googleapis.com/auth/spreadsheets"
+    ],
+    "query": {
+      "fields": "spreadsheetId,spreadsheetUrl,properties(title,locale)",
+      "alt": "json"
+    },
+    "body": {
+      "properties": {
+        "title": "Offline"
+      }
+    }
+  },
+  {
+    "tool": "gslides.slides_tools.get_presentation",
+    "args": {
+      "presentation_id": "offline-id"
+    },
+    "method": "GET",
+    "origin": "https://slides.googleapis.com",
+    "path": "/v1/presentations/offline-id",
+    "scopes": [
+      "https://www.googleapis.com/auth/presentations.readonly"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gslides.slides_tools.create_presentation",
+    "args": {
+      "title": "Offline"
+    },
+    "method": "POST",
+    "origin": "https://slides.googleapis.com",
+    "path": "/v1/presentations",
+    "scopes": [
+      "https://www.googleapis.com/auth/presentations"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": {
+      "title": "Offline"
+    }
+  },
+  {
+    "tool": "gmail.gmail_tools.search_gmail_messages",
+    "args": {
+      "query": "offline"
+    },
+    "method": "GET",
+    "origin": "https://gmail.googleapis.com",
+    "path": "/gmail/v1/users/me/messages",
+    "scopes": [
+      "https://www.googleapis.com/auth/gmail.readonly"
+    ],
+    "query": {
+      "q": "offline",
+      "maxResults": "10",
+      "alt": "json"
+    },
+    "body": null
+  },
+  {
+    "tool": "gmail.gmail_tools.manage_gmail_label",
+    "args": {
+      "action": "create",
+      "name": "Offline"
+    },
+    "method": "POST",
+    "origin": "https://gmail.googleapis.com",
+    "path": "/gmail/v1/users/me/labels",
+    "scopes": [
+      "https://www.googleapis.com/auth/gmail.labels"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": {
+      "name": "Offline",
+      "labelListVisibility": "labelShow",
+      "messageListVisibility": "show"
+    }
+  },
+  {
+    "tool": "gmail.gmail_tools.send_gmail_message",
+    "args": {
+      "to": "recipient@example.invalid",
+      "subject": "Offline",
+      "body": "Offline body",
+      "include_signature": false
+    },
+    "method": "POST",
+    "origin": "https://gmail.googleapis.com",
+    "path": "/gmail/v1/users/me/messages/send",
+    "scopes": [
+      "https://www.googleapis.com/auth/gmail.readonly",
+      "https://www.googleapis.com/auth/gmail.send"
+    ],
+    "query": {
+      "alt": "json"
+    },
+    "body": {
+      "from": "fake@example.test",
+      "to": "recipient@example.invalid",
+      "subject": "Offline",
+      "text": "Offline body"
+    }
+  }
+]`
+
+type sevenAppCase struct {
+	Tool   string            `json:"tool"`
+	Args   map[string]any    `json:"args"`
+	Scopes []string          `json:"scopes"`
+	Method string            `json:"method"`
+	Origin string            `json:"origin"`
+	Path   string            `json:"path"`
+	Query  map[string]string `json:"query"`
+	Body   any               `json:"body"`
+}
+
+func (c sevenAppCase) name() string {
+	parts := strings.Split(c.Tool, ".")
+	return "mcp__google-private__" + parts[len(parts)-1]
+}
+
+type sevenAppProvider struct {
+	acceptanceProvider
+	name            string
+	input           json.RawMessage
+	observedSuccess bool
+	reflectedSecret bool
+}
+
+func (p *sevenAppProvider) StreamChat(_ context.Context, req llm.ChatRequest) (llm.StreamReader, error) {
+	raw, _ := json.Marshal(req)
+	for _, secret := range []string{"ACCESS_SENTINEL", "REFRESH_SENTINEL", "fake-public-metadata"} {
+		p.reflectedSecret = p.reflectedSecret || bytes.Contains(raw, []byte(secret))
+	}
+	for _, message := range req.Messages {
+		for _, block := range message.Blocks {
+			if block.Type == llm.BlockToolResult && block.ToolUseRef == "seven-app-call" {
+				p.observedError = p.observedError || block.IsError
+				p.observedSuccess = p.observedSuccess || (!block.IsError && strings.TrimSpace(block.Content) != "")
+			}
+		}
+	}
+	p.calls++
+	events := []llm.StreamEvent{{Type: llm.EventMessageStart}}
+	if p.calls == 1 {
+		events = append(events, llm.StreamEvent{Type: llm.EventToolUseStart, ToolUseID: "seven-app-call", ToolName: p.name}, llm.StreamEvent{Type: llm.EventToolUseInputDelta, TextDelta: string(p.input)}, llm.StreamEvent{Type: llm.EventToolUseStop})
+	} else {
+		events = append(events, llm.StreamEvent{Type: llm.EventTextDelta, TextDelta: "done"})
+	}
+	events = append(events, llm.StreamEvent{Type: llm.EventMessageStop, StopReason: "end_turn"})
+	return &acceptanceStream{events: events}, nil
+}
+
+// Opt-in only. The parent owns sequential Python runtime scheduling; ordinary
+// Go compilation/testing MUST NOT start the prepared Python runtime.
+func TestGoogleSevenAppHostAcceptance(t *testing.T) {
+	python := os.Getenv("CERCANO_PRIVATE_UPSTREAM_PYTHON")
+	if python == "" {
+		t.Skip("requires prepared offline venv; runtime scheduling is parent-owned")
+	}
+	if !filepath.IsAbs(python) {
+		t.Fatal("absolute venv required")
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(filepath.Dir(python)), "pyvenv.cfg")); err != nil {
+		t.Fatal("prepared venv required")
+	}
+	repo, err := filepath.Abs("../../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"private_admission.py", "private_launcher.py", "upstream_strict.py", "workspace_app.py", "policy_tasks_calendar.py", "policy_documents.py", "policy_gmail.py", "policy_single_operation.py"} {
+		prepared, e := os.ReadFile(filepath.Join(repo, "scratch/google-upstream-runtime/strict-copy/cercano_google_strict", name))
+		if e != nil {
+			t.Fatal(e)
+		}
+		current, e := os.ReadFile(filepath.Join(repo, "source/server/integrations/google_workspace", name))
+		if e != nil || !bytes.Equal(prepared, current) {
+			t.Fatalf("stale strict package: %s", name)
+		}
+	}
+	// The Python pre-import guard additionally compares EVERY manifest tool/helper
+	// byte against the pinned source plus exact patch, without regenerating files.
+	var cases []sevenAppCase
+	if err := json.Unmarshal([]byte(sevenAppCasesJSON), &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != 15 {
+		t.Fatal("fixture tuple ceiling changed")
+	}
+	t.Log("Drive coverage is read-only; no Drive write is admitted or tested. Sheets values are excluded. Fixture ToolSetPolicy is not catalog approval.")
+	scopes := []string{"openid", "email"}
+	seen := map[string]bool{"openid": true, "email": true}
+	toolScopes := map[string][]string{}
+	for _, tc := range cases {
+		name := strings.TrimPrefix(tc.name(), "mcp__google-private__")
+		if _, exists := toolScopes[name]; exists {
+			t.Fatal("duplicate fixture tool")
+		}
+		toolScopes[name] = tc.Scopes
+		for _, scope := range tc.Scopes {
+			if !seen[scope] {
+				scopes = append(scopes, scope)
+				seen[scope] = true
+			}
+		}
+	}
+	tokenBytes, _ := json.Marshal(map[string]any{"access_token": "ACCESS_SENTINEL", "refresh_token": "REFRESH_SENTINEL", "token_type": "Bearer", "expires_in": 3600, "scope": strings.Join(scopes, " ")})
+	for _, ambiguous := range []bool{false, true} {
+		mode := "success"
+		if ambiguous {
+			mode = "ambiguous-post-send"
+		}
+		t.Run(mode, func(t *testing.T) {
+			base, err := filepath.EvalSymlinks(os.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			root, err := os.MkdirTemp(base, "gseven-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				entries, err := os.ReadDir(root)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				for _, entry := range entries {
+					if entry.Name() != "transport.lock" {
+						t.Errorf("undrained generation: %s", entry.Name())
+					}
+				}
+				_ = os.Remove(filepath.Join(root, "transport.lock"))
+				if err := os.Remove(root); err != nil {
+					t.Error(err)
+				}
+			})
+			backend := &acceptanceBackend{records: map[string]string{"google-workspace:rpc-test": `{"version":1,"revision":"` + strings.Repeat("0", 64) + `","state":"logged-out"}`}}
+			store, err := credentials.NewCoordinatedStore(backend, t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			evidence := filepath.Join(t.TempDir(), "resource-events")
+			if err := os.WriteFile(evidence, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			reg := agenttools.NewRegistry()
+			args := []string{"-I", "-B", filepath.Join(repo, "verification/google-workspace-private/seven_app_acceptance_fixture.py"), "--events", evidence}
+			if ambiguous {
+				args = append(args, "--ambiguous")
+			}
+			runtime := &googleworkspace.PrivateToolRuntime{Root: root, Executable: python, Args: args, Registry: reg, ToolScopes: toolScopes}
+			s, c := googleAcceptanceScopedRPCFixture(t, fakeGoogleBrowser, string(tokenBytes), scopes, func(d *googleworkspace.LifecycleDependencies) {
+				d.OpenStore = func(context.Context, string, secrets.Options) (secrets.Store, error) { return store, nil }
+				d.PrivateTools = runtime
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+			defer cancel()
+			ch, err := c.ConnectGoogle(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			connected := false
+			for event := range ch {
+				if event.Err != nil {
+					t.Fatal("fixture OAuth failed")
+				}
+				connected = event.Status != nil && event.Status.State == "connected"
+			}
+			if !connected || len(reg.All()) != 0 || s.GoogleLifecycle().PrivateToolsState() == "ready" {
+				t.Fatal("OAuth must not activate private tools")
+			}
+			if err := s.GoogleLifecycle().StartPrivateTools(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if len(reg.All()) != len(cases) {
+				t.Fatal("unexpected exact fixture inventory")
+			}
+			inventory := map[string]bool{}
+			retained := agenttools.NewRegistry()
+			for _, tool := range reg.All() {
+				inventory[tool.Name()] = true
+				retained.MustRegister(tool)
+				var schema struct {
+					Properties map[string]json.RawMessage `json:"properties"`
+					Additional bool                       `json:"additionalProperties"`
+				}
+				if json.Unmarshal(tool.Schema(), &schema) != nil || schema.Additional || schema.Properties["user_google_email"] != nil {
+					t.Fatal("unexpected private discovery schema")
+				}
+			}
+			for _, tc := range cases {
+				if !inventory[tc.name()] {
+					t.Fatal("missing fixture tool")
+				}
+			}
+			run := func(registry *agenttools.Registry, tc sevenAppCase, allow bool) *sevenAppProvider {
+				t.Helper()
+				input, _ := json.Marshal(tc.Args)
+				p := &sevenAppProvider{name: tc.name(), input: input}
+				prompts := 0
+				result, err := agent.RunToolLoop(ctx, agent.ToolLoopInput{Provider: p, Registry: registry, Permissions: agent.NewStaticPermissionStore(agent.ModeStrict), UserInput: "one synthetic Google operation", PermissionRequester: func(_ context.Context, _ string, tool string, args json.RawMessage, _ llm.Permission, _ bool) (bool, error) {
+					prompts++
+					var got map[string]any
+					if tool != tc.name() || json.Unmarshal(args, &got) != nil || !reflect.DeepEqual(got, tc.Args) {
+						t.Error("permission prompt must bind exact tool and JSON")
+					}
+					return allow, nil
+				}})
+				wantCalls := 2
+				if !allow {
+					// Denial stops the turn; it is not sent to another model call.
+					wantCalls = 1
+					for _, message := range result.History {
+						for _, block := range message.Blocks {
+							if block.Type == llm.BlockToolResult && block.ToolUseRef == "seven-app-call" && block.IsError && block.Content == "user denied execution" {
+								p.observedError = true
+							}
+						}
+					}
+				}
+				if err != nil || prompts != 1 || p.calls != wantCalls {
+					t.Fatalf("one-shot permission loop: prompts=%d calls=%d want=%d err=%v", prompts, p.calls, wantCalls, err)
+				}
+				if p.reflectedSecret {
+					t.Fatal("credential reflected to model")
+				}
+				return p
+			}
+			expected := []map[string]any{}
+			assertJournal := func() {
+				t.Helper()
+				data, err := os.ReadFile(evidence)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if bytes.Contains(data, []byte("SENTINEL")) {
+					t.Fatal("credential journal leak")
+				}
+				lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+				if len(data) == 0 {
+					lines = nil
+				}
+				if len(lines) != len(expected) {
+					t.Fatalf("resource count: got %d want %d", len(lines), len(expected))
+				}
+				for i, line := range lines {
+					var got map[string]any
+					if json.Unmarshal(line, &got) != nil || !reflect.DeepEqual(got, expected[i]) {
+						t.Fatalf("exact resource journal mismatch at action %d", i)
+					}
+				}
+			}
+			// Deny EVERY tool before any approval: a denied prompt must not construct or
+			// send a resource action. The journal remains globally empty throughout.
+			for _, tc := range cases {
+				p := run(reg, tc, false)
+				if !p.observedError || p.observedSuccess {
+					t.Fatal("denied tool reported success")
+				}
+				assertJournal()
+			}
+			for _, tc := range cases {
+				p := run(reg, tc, true)
+				if p.observedError != ambiguous || p.observedSuccess == ambiguous {
+					t.Fatalf("result mismatch for %s", tc.Tool)
+				}
+				raw, _ := json.Marshal(tc)
+				var want map[string]any
+				_ = json.Unmarshal(raw, &want)
+				delete(want, "args")
+				delete(want, "scopes")
+				expected = append(expected, want)
+				assertJournal()
+			}
+			if s.GoogleLifecycle().PrivateToolsState() != "ready" || len(reg.All()) != len(cases) {
+				t.Fatal("not a current ready generation")
+			}
+			st, err := c.DisconnectGoogle(ctx)
+			if err != nil || !st.LocalRemoved {
+				t.Fatal("real client disconnect failed")
+			}
+			drainCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+			defer stop()
+			tick := time.NewTicker(time.Millisecond)
+			defer tick.Stop()
+			for {
+				entries, err := os.ReadDir(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				drained := true
+				for _, entry := range entries {
+					if entry.Name() != "transport.lock" {
+						drained = false
+					}
+				}
+				if drained && len(reg.All()) == 0 && s.GoogleLifecycle().PrivateToolsState() != "ready" {
+					break
+				}
+				select {
+				case <-drainCtx.Done():
+					t.Fatal("disconnect did not bounded-drain current generation")
+				case <-tick.C:
+				}
+			}
+			for _, tc := range cases {
+				p := run(retained, tc, true)
+				if !p.observedError || p.observedSuccess {
+					t.Fatal("current ready handle accepted after disconnect")
+				}
+				assertJournal()
+			}
+			status, err := c.GoogleStatus(ctx)
+			if err != nil || status.CredentialConnected || status.UpstreamState == "ready" {
+				t.Fatal("disconnected status invariant")
+			}
+		})
+	}
+}
