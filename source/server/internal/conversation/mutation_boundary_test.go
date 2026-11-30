@@ -6,17 +6,25 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"cercano/source/server/internal/chatroute"
 )
 
 func TestSQLiteBoundaryRollback(t *testing.T) {
 	for _, action := range []string{"ABORT", "ROLLBACK"} {
 		t.Run(action, func(t *testing.T) {
-			ctx, _, s := ownershipFixture(t)
+			ctx, path, s := ownershipFixture(t)
 			ctx = WithOwnership(ctx, take(t, ctx, s, "c", "fixture"))
 			mustCoexist(t, s.EnsureConversation(ctx, "c", "", ""))
+			reader, err := openCoexistenceDB(path, "ro")
+			mustCoexist(t, err)
+			defer reader.Close()
+			var before, after int64
+			mustCoexist(t, reader.QueryRow(`SELECT last_turn_at FROM conversations WHERE id='c'`).Scan(&before))
 			// ABORT leaves the transaction open; ROLLBACK ends it inside SQLite,
 			// making the subsequent explicit Rollback fail (no active transaction).
-			_, err := s.db.Exec(`CREATE TRIGGER reject_timestamp BEFORE UPDATE OF last_turn_at ON conversations BEGIN SELECT RAISE(` + action + `,'fixture timestamp rejected'); END`)
+			_, err = s.db.Exec(`CREATE TRIGGER reject_timestamp BEFORE UPDATE OF last_turn_at ON conversations BEGIN SELECT RAISE(` + action + `,'fixture timestamp rejected'); END`)
 			mustCoexist(t, err)
 			var rollbackErr error
 			called := false
@@ -25,13 +33,18 @@ func TestSQLiteBoundaryRollback(t *testing.T) {
 				rollbackErr = tx.Rollback()
 				return rollbackErr
 			}})
-			r := s.AppendResult(ctx, Turn{ID: "candidate", ConversationID: "c", Role: "assistant"})
+			r := s.AppendResult(ctx, Turn{ID: "candidate", CreatedAt: time.Unix(100, 0), ConversationID: "c", Role: "assistant"})
 			want := OutcomeRolledBack
 			if action == "ROLLBACK" {
 				want = OutcomeUnknown
 			}
 			if !called || (rollbackErr == nil) != (action == "ABORT") || r.Evidence() != want || r.Err == nil || !strings.Contains(r.Err.Error(), "fixture timestamp rejected") {
 				t.Fatalf("result=%+v called=%v rollback=%v", r, called, rollbackErr)
+			}
+			var turns int
+			mustCoexist(t, reader.QueryRow(`SELECT last_turn_at,(SELECT count(*) FROM turns WHERE conversation_id=c.id) FROM conversations c WHERE id='c'`).Scan(&after, &turns))
+			if before != after || turns != 0 {
+				t.Fatalf("after rollback: timestamp %d -> %d, turns=%d", before, after, turns)
 			}
 		})
 	}
@@ -110,17 +123,163 @@ func TestSQLiteBoundaryStandalone(t *testing.T) {
 		t.Fatalf("legacy wrapper, pre-entry evidence: %+v", r)
 	}
 	mustCoexist(t, s.EnsureConversation(ctx, "old", "", ""))
-	check := func(r StorageResult, want MutationEvidence, failed bool) {
-		t.Helper()
-		if r.Evidence() != want || (r.Err != nil) != failed {
-			t.Fatalf("got %+v, want evidence %v, failed=%t", r, want, failed)
-		}
-	}
 	roll := func() StorageResult {
 		return s.CreateRolledOverResult(ctx, "new", "", "", "old", Turn{Content: "handoff"})
 	}
-	check(roll(), OutcomeCommitted, false)
-	check(roll(), OutcomeRolledBack, true)
-	check(s.CollapseConversationResult(ctx, "new"), OutcomeCommitted, false)
-	check(s.CollapseConversationResult(ctx, "new"), OutcomeUnknown, false)
+	checkBoundary(t, roll(), OutcomeCommitted, false)
+	checkBoundary(t, roll(), OutcomeRolledBack, true)
+	checkBoundary(t, s.CollapseConversationResult(ctx, "new"), OutcomeCommitted, false)
+	checkBoundary(t, s.CollapseConversationResult(ctx, "new"), OutcomeUnknown, false)
+}
+
+func checkBoundary(t *testing.T, r StorageResult, want MutationEvidence, failed bool) {
+	t.Helper()
+	if r.Evidence() != want || (r.Err != nil) != failed {
+		t.Fatalf("result=%+v, want evidence=%v failed=%v", r, want, failed)
+	}
+}
+
+func TestSQLiteBoundaryTask(t *testing.T) {
+	base, _, s := ownershipFixture(t)
+	owner := take(t, base, s, "p", "A")
+	ctx := WithOwnership(base, owner)
+	task := TaskRecord{ID: "task", ParentID: "p", Status: "accepted"}
+	checkBoundary(t, s.InsertTaskResult(ctx, task), OutcomeCommitted, false)
+	checkBoundary(t, s.StartTaskResult(ctx, "p", "task"), OutcomeCommitted, false)
+	checkBoundary(t, s.StartTaskResult(ctx, "p", "task"), OutcomeUnknown, true)
+	checkClaim := func(ok bool, r StorageResult, want bool) {
+		t.Helper()
+		evidence := OutcomeUnknown
+		if want {
+			evidence = OutcomeCommitted
+		}
+		checkBoundary(t, r, evidence, false)
+		if ok != want {
+			t.Fatalf("claim/pause=%v want %v", ok, want)
+		}
+	}
+	paused := []byte(`{"paused":true}`)
+	claimed := []byte(`{"claimed":true}`)
+	ok, r := s.CommitSafePauseResult(ctx, "p", "task", nil, paused, []byte(`null`))
+	checkClaim(ok, r, true)
+	ok, r = s.CommitSafePauseResult(ctx, "p", "task", nil, paused, []byte(`null`))
+	checkClaim(ok, r, false)
+	task.Status = "completed"
+	task.ResultJSON = []byte(`"first"`)
+	finish := func(c context.Context, want TaskFinishOutcome, e MutationEvidence, failed bool) {
+		t.Helper()
+		got, r := s.FinishTaskResult(c, task)
+		checkBoundary(t, r, e, failed)
+		if got != want {
+			t.Fatalf("finish=%+v want %+v", got, want)
+		}
+	}
+	finish(ctx, TaskFinishOutcome{}, OutcomeUnknown, false) // Safe-paused is not terminal and cannot complete.
+	ok, r = s.ClaimSafePauseResult(ctx, "p", "task", paused, claimed)
+	checkClaim(ok, r, true)
+	ok, r = s.ClaimSafePauseResult(ctx, "p", "task", paused, claimed)
+	checkClaim(ok, r, false)
+	finish(ctx, TaskFinishOutcome{Applied: true}, OutcomeCommitted, false)
+	ok, r = s.ClaimTaskWakeResult(ctx, "p", "task")
+	checkClaim(ok, r, true)
+	ok, r = s.ClaimTaskWakeResult(ctx, "p", "task")
+	checkClaim(ok, r, false)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	refused := s.HandleTaskNotificationResult(canceled, "p", "task")
+	checkBoundary(t, refused, OutcomeNotEntered, true)
+	if _, ok := refused.Err.(*NotificationWriteRefused); !ok || !errors.Is(refused.Err, context.Canceled) {
+		t.Fatalf("pre-entry notification: %+v", refused)
+	}
+	checkBoundary(t, s.HandleTaskNotificationResult(ctx, "p", "task"), OutcomeCommitted, false)
+	task.Status = "failed"
+	task.ResultJSON = []byte(`"second"`)
+	finish(ctx, TaskFinishOutcome{AlreadyTerminal: true}, OutcomeNoOp, false)
+	lost := context.WithValue(ctx, mutationTxHooksKey{}, mutationTxHooks{commit: func(tx *sql.Tx) error {
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		return errors.New("no acknowledgement")
+	}})
+	finish(lost, TaskFinishOutcome{}, OutcomeUnknown, true)
+	other := WithOwnership(base, take(t, base, s, "other", "B"))
+	task.ParentID = "other"
+	finish(other, TaskFinishOutcome{}, OutcomeNotEntered, true)
+	task.ParentID = "p"
+	mustCoexist(t, owner.Release(base))
+	take(t, base, s, "p", "B")
+	finish(ctx, TaskFinishOutcome{}, OutcomeNotEntered, true)
+	got, err := s.GetTask(ctx, "p", "task")
+	mustCoexist(t, err)
+	if got.Status != "completed" || string(got.ResultJSON) != `"first"` || got.NotificationPending || !got.WakeClaimed {
+		t.Fatalf("terminal state changed: %+v", got)
+	}
+}
+
+func TestSQLiteBoundaryVisibility(t *testing.T) {
+	base, _, s := ownershipFixture(t)
+	p := take(t, base, s, "p", "A")
+	child := take(t, base, s, "child", "B")
+	ctx := WithOwnership(base, p)
+	checkBoundary(t, s.EnsureConversationResult(ctx, "p", "", ""), OutcomeCommitted, false)
+	ensure := func() StorageResult {
+		return s.EnsureSubagentConversationResult(WithOwnership(base, p, child), "child", "p", "", "", nil)
+	}
+	checkBoundary(t, ensure(), OutcomeCommitted, false)
+	checkBoundary(t, ensure(), OutcomeUnknown, false)
+	v := WithChildVisibilityOwner(ctx, "p")
+	checkBoundary(t, s.MarkSubagentDismissedResult(v, "child"), OutcomeCommitted, false)
+	checkBoundary(t, s.MarkSubagentOpenResult(v, "child"), OutcomeCommitted, false)
+	checkBoundary(t, s.MarkSubagentOpenResult(ctx, "p"), OutcomeUnknown, false)
+	checkBoundary(t, s.MarkSubagentDismissedResult(WithChildVisibilityOwner(ctx, "other"), "child"), OutcomeNotEntered, true)
+	_, err := s.db.Exec(`CREATE TRIGGER reject_visibility BEFORE UPDATE OF dismissed ON conversations BEGIN SELECT RAISE(ABORT,'visibility rejected'); END`)
+	mustCoexist(t, err)
+	checkBoundary(t, s.MarkSubagentDismissedResult(v, "child"), OutcomeRolledBack, true)
+	mustCoexist(t, p.Release(base))
+	checkBoundary(t, s.MarkSubagentDismissedResult(v, "child"), OutcomeNotEntered, true)
+}
+
+func TestSQLiteBoundaryCallbacks(t *testing.T) {
+	base, _, s := ownershipFixture(t)
+	ctx := WithOwnership(base, take(t, base, s, "c", "A"))
+	mustCoexist(t, s.EnsureConversation(ctx, "c", "", ""))
+	checkBoundary(t, s.SetGeneratedTitleResult(ctx, "c", "generated"), OutcomeCommitted, false)
+	checkBoundary(t, s.RenameResult(ctx, "c", "user"), OutcomeCommitted, false)
+	checkBoundary(t, s.SetGeneratedTitleResult(ctx, "c", "replacement"), OutcomeUnknown, false)
+	checkBoundary(t, s.UpdateRecapResult(ctx, "c", "recap"), OutcomeCommitted, false)
+	checkBoundary(t, s.SetDevWorkDirResult(ctx, "c", "/fixture"), OutcomeCommitted, false)
+	checkBoundary(t, s.SaveContextUsageResult(ctx, ContextUsage{ConversationID: "c", Source: "turn"}), OutcomeCommitted, false)
+	route := &chatroute.Route{Profile: "fixture", Model: "model"}
+	checkBoundary(t, s.SetChatRouteResult(ctx, "missing", route), OutcomeNotEntered, true)
+	checkBoundary(t, s.SetChatRouteResult(ctx, "c", route), OutcomeCommitted, false)
+	checkBoundary(t, s.SetChatRouteResult(ctx, "c", nil), OutcomeCommitted, false)
+	checkBoundary(t, s.SetChatRouteResult(ctx, "c", nil), OutcomeUnknown, false)
+	run, r := s.CreateAutonomyRunResult(ctx, AutonomyRun{ConversationID: "c"})
+	checkBoundary(t, r, OutcomeCommitted, false)
+	checkBoundary(t, s.UpdateAutonomyRunResult(ctx, run), OutcomeCommitted, false)
+	run.RunID = "missing"
+	checkBoundary(t, s.UpdateAutonomyRunResult(ctx, run), OutcomeNotEntered, true)
+	ev := DispatchEvent{ConversationID: "c", Kind: "fixture", Seq: 1, PayloadJSON: "{}"}
+	checkBoundary(t, s.AppendDispatchEventResult(ctx, ev), OutcomeCommitted, false)
+	dup := s.AppendDispatchEventResult(ctx, ev)
+	checkBoundary(t, dup, OutcomeRolledBack, true)
+	if !errors.Is(dup.Err, ErrDispatchEventDuplicate) {
+		t.Fatal(dup.Err)
+	}
+	checkBoundary(t, s.AppendResult(ctx, Turn{ID: "turn", Role: "assistant", ConversationID: "c", Content: "fixture", CreatedAt: time.Unix(1, 0)}), OutcomeCommitted, false)
+	for _, want := range []int{1, 0} {
+		n, r := s.PruneRawBodiesResult(ctx, "c", 2, 2)
+		e := OutcomeUnknown
+		if want == 1 {
+			e = OutcomeCommitted
+		}
+		checkBoundary(t, r, e, false)
+		if n != want {
+			t.Fatalf("pruned %d want %d", n, want)
+		}
+	}
+	checkBoundary(t, s.DeleteTurnsResult(ctx, "c", []string{"turn"}), OutcomeCommitted, false)
+	checkBoundary(t, s.DeleteTurnsResult(ctx, "c", []string{"turn"}), OutcomeUnknown, false)
+	checkBoundary(t, s.DeleteResult(ctx, "c"), OutcomeCommitted, false)
+	checkBoundary(t, s.DeleteResult(ctx, "c"), OutcomeUnknown, false)
 }

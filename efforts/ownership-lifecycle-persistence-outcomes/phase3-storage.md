@@ -12,11 +12,17 @@
 
 ## Disposable controls
 
-`TestSQLiteBoundaryRollback` rejects the timestamp update after the turn insert. SQLite `RAISE(ABORT)` leaves a transaction for the explicit rollback to acknowledge; `RAISE(ROLLBACK)` ends it inside SQLite, so the actual subsequent rollback fails. Both return the timestamp error, but only the first supplies rollback evidence. `TestAppendLateStatementAbortDurableBaseline` separately checks the durable state and a fault-free append.
+`TestSQLiteBoundaryRollback` rejects the timestamp update after the turn insert. SQLite `RAISE(ABORT)` leaves a transaction for the explicit rollback to acknowledge; `RAISE(ROLLBACK)` ends it inside SQLite, so the actual subsequent rollback fails. A separate read-only connection finds zero turns and an unchanged conversation timestamp in **both** cases. Both return the timestamp error, but only the first supplies rollback evidence. `TestAppendLateStatementAbortDurableBaseline` separately checks the durable state and a fault-free append.
 
 `TestSQLiteBoundaryCompaction` cancels before entry (exact `*CompactionWriteRefused`) and after the save statement, just before real `Commit` (unknown, `*MutationError` wrapping the actual commit error). It then commits a real save and substitutes a joined error for the acknowledgement. The wrapper retains that same error, including the nested refusal; the outcome is unknown even though an independent read-only connection sees `frozen_through=41`. Finally a separately acknowledged save followed by a rejected usage insert leaves the required usage write pending. No aggregate success is inferred.
 
 `TestSQLiteBoundaryStandalone` checks pre-entry cancellation without coexistence retains the legacy mutation-error wrapper; it also checks fresh rollover, rollover collision, collapse and repeated empty collapse. Existing persistence adapter tests exercise exact vs wrapped/joined refusal and missing evidence. Error matching is for callers; it does not upgrade storage evidence.
+
+Coverage added after `7a8d847f` (direct calls to the SQLite result methods):
+
+* `TestSQLiteBoundaryTask` checks insertion, repeated start, successful and rejected pause/claim and wake CAS, notification pre-entry cancellation and handling. Finishing a safe-paused task as completed returns neither finish flag and unknown evidence; the applied finish and the correctly fenced already-terminal read return distinct proofs. A lost no-op acknowledgement withholds both flags. Wrong parent and released owner after reacquisition are not entered. Readback preserves the first terminal status/result and handled/claimed flags.
+* `TestSQLiteBoundaryVisibility` distinguishes a fresh child insert from conflict-ignore, ancestor dismiss/open from a kind-filter miss, relationship/ownership refusal from a trigger-aborted visibility write.
+* `TestSQLiteBoundaryCallbacks` checks per-call evidence for generated vs user title, recap, work directory, turn usage, route lookup/set/delete, autonomy create/update/missing lookup, duplicate dispatch, append, prune counts, turn and conversation deletes. A repeat delete or an exhausted prune has unknown evidence, not task-style no-op proof. These tests call the storage methods, not registered producer callbacks; they are not a failure matrix for every method or every store mode.
 
 Timing limits: cancellation is synchronized at the commit seam, not during an SQLite opcode or disk flush. The rollback control tests a missing active transaction, not disk failure; the lost acknowledgement is per invocation, not a simulated crash or network partition. Independent reads are fixture assertions only, never production reconciliation or a retry decision.
 
@@ -38,7 +44,7 @@ This source inventory is not proof of retained admission at every caller. In par
 
 ## Verification
 
-From repository root, Go 1.26.3 darwin/arm64:
+Post-`7a8d847f` verification, from repository root, Go 1.26.3 darwin/arm64:
 
 ```sh
 cd source/server
@@ -46,4 +52,4 @@ go test ./internal/conversation ./internal/hostsvc/persistence ./internal/broker
 go test -race ./internal/conversation ./internal/hostsvc/persistence ./internal/broker -run 'Test(SQLiteBoundary|AppendLateStatement|NoopProof|MutationFailure|StorageResult|WritePolicy|Legacy.*Result|OperationScope|DeadOwnerUncertainCommit)' -count=10
 ```
 
-Both passed in all three packages. These are local package tests, not an end-to-end host release/resume test or a repository-wide race run. Only disposable fixtures; no live host/store, schema migration change, or authority change.
+Both exited 0 in all three packages (conversation: 6.811s normal, 22.553s race; persistence: 0.953s, 1.864s; broker: 1.181s, 2.336s). These are local package tests, not an end-to-end host release/resume test or a repository-wide race run. Only disposable fixtures; no live host/store, schema migration change, or authority change.

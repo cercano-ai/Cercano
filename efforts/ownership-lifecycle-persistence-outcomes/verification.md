@@ -44,9 +44,9 @@ Commands and results:
 Limits and items carried forward:
 - A failed join (for example failed cleanup) blocks its ticket but is not counted as `unresolved` by `Closure.Pending`. Forced relinquish would wait for its timeout instead of refusing at once, unlike the legacy cleanup path. Decide this when cleanup producers are converted (Phase 5) and when close observation reads scope state (Phase 6).
 - The race tests start two goroutines from one channel. They exercise both orders over 50 repetitions but do not force each interleaving.
-- Full server and CLI suites were not run for this checkpoint. The review of this contract by a second reviewer is still open.
+- Full server and CLI suites were not run for this checkpoint. The independent review was outstanding at this checkpoint; see the closure-refusal fixes below.
 
-## Phase 2 review blockers — closure refusal (independent re-review pending)
+## Phase 2 review findings — closure refusal
 
 Baseline `edec7b32`, branch `feat/ownership-lifecycle-outcomes`, `go version go1.26.3 darwin/arm64`. The previous failed-join timeout limit above is addressed. `Closure.Status` reads the reserved session under the admission lock. It preserves the old *ticket* count for unknown-persistence refusal, even if several unknown attempts or blocked obligations coexist. Failed joins and proved non-commits that cannot retry behind this fence are counted separately from unknown writes. An in-flight write is neither. No change to retry eligibility, admission, release, recovery classifier or stop authority.
 
@@ -86,4 +86,4 @@ ok  	cercano/source/server/internal/broker	1.482s
 ok  	cercano/source/server/internal/server	6.737s
 ```
 
-Limits: one normal and one race pass of this selection, not full-package or exhaustive scheduling coverage. The cutover test exercises fixture RPC refusal, retained ownership and the old-client fence, not source death; the offer-policy test expects **no offer** for the blocked refusal. No actual stop, live-state exercise, producer conversion, reconciliation, schema or wire amendment. See `producer-inventory.md` for the atomic migration gate. This checkpoint does not mark the plan reviewed.
+Limits: one normal and one race pass of this selection, not full-package or exhaustive scheduling coverage. The cutover test exercises fixture RPC refusal, retained ownership and the old-client fence, not source death; the offer-policy test expects **no offer** for the blocked refusal. No actual stop, live-state exercise, producer conversion, reconciliation, schema or wire amendment. See `producer-inventory.md` for the atomic migration gate. The independent Phase 2 contract and concurrency review is now complete, as recorded in `plan.md`; `3a8c5e69` contains the closure-refusal fixes. This is not verification of any producer conversion.
