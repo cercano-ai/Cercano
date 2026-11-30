@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"unicode/utf8"
 )
 
 // WindowTarget identifies an already selected window. Both IDs must be positive.
@@ -29,7 +30,7 @@ type ObservationLimits struct {
 }
 
 // WindowObservationRequest is client-neutral input for a full window snapshot.
-// SessionLabel must be a nonempty backend-owned public label, repeated within
+// SessionLabel must be a nonempty valid UTF-8 backend-owned public label, repeated within
 // its intended session. The trusted backend supplies it; it grants no authority.
 // At least one modality must be enabled. This type is not a wire/API contract.
 type WindowObservationRequest struct {
@@ -54,7 +55,7 @@ func (r WindowObservationRequest) Validate() error {
 	if r.Target.ProcessID <= 0 || r.Target.WindowID <= 0 {
 		return ErrInvalidTarget
 	}
-	if strings.TrimSpace(r.SessionLabel) == "" {
+	if !utf8.ValidString(r.SessionLabel) || strings.TrimSpace(r.SessionLabel) == "" {
 		return ErrInvalidSession
 	}
 	if r.Limits.ImageMaxDimension <= 0 || r.Limits.AXMaxNodes <= 0 || r.Limits.AXMaxDepth <= 0 ||

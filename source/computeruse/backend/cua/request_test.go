@@ -199,3 +199,58 @@ func TestCapturedSourceSchema(t *testing.T) {
 		t.Fatal("unexpected timeout maximum")
 	}
 }
+
+// Synthetic byte strings exercise identity preservation, not desktop policy.
+func invalidIdentityStrings() map[string]string {
+	return map[string]string{
+		"leading": "\xffsession", "embedded": "ses\xffsion",
+		"trailing": "session\xff", "truncated": "session\xe2\x82",
+	}
+}
+
+func TestWindowObservationInvalidUTF8Identity(t *testing.T) {
+	for name, value := range invalidIdentityStrings() {
+		t.Run(name, func(t *testing.T) {
+			r := validRequest()
+			r.SessionLabel = value
+			validation := r.Validate()
+			got, err := buildWindowStateRequest(r)
+			t.Logf("Validate=%v build=%v", validation, err)
+			if err == nil {
+				var args windowStateArguments
+				if e := json.Unmarshal(got.arguments, &args); e != nil {
+					t.Fatal(e)
+				}
+				t.Logf("roundtrip equal=%t input=%q decoded=%q", args.Session == value, value, args.Session)
+			}
+			if validation != ErrInvalidSession || err != ErrInvalidSession || got.name != "" || got.arguments != nil {
+				t.Fatal("invalid UTF-8 session must fail closed with static session error")
+			}
+		})
+	}
+}
+
+func validIdentityStrings() []string {
+	return []string{"é日本語😀", "\ufffd", " before\t\n<&>\"\\e\u0301é\u2003after "}
+}
+
+func TestWindowObservationValidUTF8Identity(t *testing.T) {
+	for _, value := range validIdentityStrings() {
+		r := validRequest()
+		r.SessionLabel = value
+		if err := r.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		got, err := buildWindowStateRequest(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var args windowStateArguments
+		if err := json.Unmarshal(got.arguments, &args); err != nil {
+			t.Fatal(err)
+		}
+		if args.Session != value {
+			t.Fatal("valid UTF-8 session changed")
+		}
+	}
+}
