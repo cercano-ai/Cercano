@@ -10,7 +10,26 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME = ROOT / 'scratch/google-upstream-runtime'
+GMAIL_DRAFT = '--gmail-draft' in sys.argv
+if GMAIL_DRAFT:
+    RUNTIME = Path(sys.argv[sys.argv.index('--prepared') + 1]).resolve(strict=True)
+    shared = (ROOT / 'scratch/google-upstream-runtime').resolve()
+    assert RUNTIME.is_relative_to(ROOT / 'scratch') and not RUNTIME.is_relative_to(shared)
+    for directory in (RUNTIME, *(RUNTIME / name for name in ('venv', 'python', 'upstream', 'strict-copy'))):
+        assert directory.resolve(strict=True) == directory and directory.is_dir()
+        info = directory.stat()
+        assert info.st_uid == os.getuid() and not info.st_mode & 0o022
+    assert Path(sys.prefix).resolve() == RUNTIME / 'venv'
+    assert Path(sys.base_prefix).resolve().is_relative_to(RUNTIME / 'python')
 COPY = RUNTIME / 'strict-copy'
+if GMAIL_DRAFT:
+    # Imports can touch more than the manifest entries. Do not let an owned
+    # top-level directory disguise shared or writable-by-others copy contents.
+    for entry in COPY.rglob('*'):
+        info = entry.lstat()
+        assert not entry.is_symlink() and (entry.is_file() or entry.is_dir())
+        assert info.st_uid == os.getuid() and not info.st_mode & 0o022
+        assert entry.is_dir() or info.st_nlink == 1
 # Explicit test-only append journal; never a credential persistence fallback.
 EVENTS = sys.argv[sys.argv.index('--events') + 1] if '--events' in sys.argv else None
 ATTEMPTS = sys.argv[sys.argv.index('--attempts') + 1] if '--attempts' in sys.argv else None
@@ -48,40 +67,53 @@ for name, digest in manifest['files'].items():
     data = (RUNTIME / 'upstream' / name).read_bytes()
     assert hashlib.sha256(data).hexdigest() == digest, 'unpinned source bytes'
     expected[name] = data.decode()
-patch = (ROOT / 'source/server/integrations/google_workspace/patches/upstream_strict.patch').read_text()
-name = None
-lines = patch.splitlines(keepends=True)
-i = 0
-while i < len(lines):
-    line = lines[i]
-    if line.startswith('+++ b/'):
-        name = line[6:].strip()
-    if line.startswith('@@ '):
-        assert name in expected
-        match = re.match(r'@@ -[0-9]+(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@', line)
-        assert match
-        left, right = int(match[1] or 1), int(match[2] or 1)
-        old, new = [], []
-        i += 1
-        while left or right:
-            item = lines[i]
-            if item[0] in ' -':
-                old.append(item[1:]); left -= 1
-            if item[0] in ' +':
-                new.append(item[1:]); right -= 1
-            assert left >= 0 and right >= 0
+patches = ROOT / 'source/server/integrations/google_workspace/patches'
+def apply_expected_patch(patch_name):
+    patch = (patches / patch_name).read_text()
+    name = None
+    lines = patch.splitlines(keepends=True)
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.startswith('+++ b/'):
+            name = line[6:].strip()
+        if line.startswith('@@ '):
+            assert name in expected
+            match = re.match(r'@@ -[0-9]+(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@', line)
+            assert match
+            left, right = int(match[1] or 1), int(match[2] or 1)
+            old, new = [], []
             i += 1
-        old, new = ''.join(old), ''.join(new)
-        assert old and expected[name].count(old) == 1, 'nonexact source patch'
-        expected[name] = expected[name].replace(old, new, 1)
-        continue
-    i += 1
+            while left or right:
+                item = lines[i]
+                if item[0] in ' -':
+                    old.append(item[1:]); left -= 1
+                if item[0] in ' +':
+                    new.append(item[1:]); right -= 1
+                assert left >= 0 and right >= 0
+                i += 1
+            old, new = ''.join(old), ''.join(new)
+            assert old and expected[name].count(old) == 1, 'nonexact source patch'
+            expected[name] = expected[name].replace(old, new, 1)
+            continue
+        i += 1
+
+apply_expected_patch('upstream_strict.patch')
+if GMAIL_DRAFT:
+    apply_expected_patch('gmail_draft.patch')
 for name, data in expected.items():
+    if GMAIL_DRAFT:
+        assert (COPY / name).resolve(strict=True).is_relative_to(COPY)
     assert (COPY / name).read_bytes() == data.encode(), 'stale patched tool/helper bytes'
-for name in ('private_admission.py', 'private_launcher.py', 'upstream_strict.py',
+strict_files = ('private_admission.py', 'private_launcher.py', 'upstream_strict.py',
              'workspace_app.py', 'policy_tasks_calendar.py', 'policy_documents.py',
              'policy_gmail.py', 'policy_single_operation.py', 'policy_drive_metadata.py',
-             'policy_sheets_add.py'):
+             'policy_sheets_add.py')
+if GMAIL_DRAFT:
+    strict_files += ('policy_gmail_draft.py',)
+    for name in (*strict_files, '__init__.py'):
+        assert (COPY / 'cercano_google_strict' / name).resolve(strict=True).is_relative_to(COPY)
+for name in strict_files:
     assert (COPY / 'cercano_google_strict' / name).read_bytes() == (ROOT / 'source/server/integrations/google_workspace' / name).read_bytes(), 'stale strict package'
 assert (COPY / 'cercano_google_strict' / '__init__.py').read_bytes() == b'', 'stale package initializer'
 sys.path.insert(0, str(COPY))
@@ -445,7 +477,7 @@ DRIVE_TOOL = 'gdrive.drive_tools.update_drive_file'
 DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
 SHEETS_ADD = '--sheets-add' in sys.argv
 GET_TASK = '--get-task' in sys.argv
-if DRIVE_MODE or SHEETS_ADD or GET_TASK:
+if DRIVE_MODE or SHEETS_ADD or GET_TASK or GMAIL_DRAFT:
     assert EVENTS is not None and ATTEMPTS is not None and EVENTS != ATTEMPTS
 if GET_TASK:
     assert not DRIVE_MODE and not SHEETS_ADD and '--docs-replace' not in sys.argv
@@ -466,6 +498,17 @@ if SHEETS_ADD:
         'scopes': ['https://www.googleapis.com/auth/spreadsheets'],
         'query': {'alt': 'json'},
         'body': {'requests': [{'addSheet': {'properties': {'title': ' Offline café '}}}]},
+    }]
+if GMAIL_DRAFT:
+    assert not (DRIVE_MODE or GET_TASK or SHEETS_ADD or '--docs-replace' in sys.argv)
+    CASES = [{
+        'tool': 'gmail.gmail_tools.draft_gmail_message',
+        'method': 'POST', 'origin': 'https://gmail.googleapis.com',
+        'path': '/gmail/v1/users/me/drafts', 'query': {'alt': 'json'},
+        'scopes': ['https://www.googleapis.com/auth/gmail.compose'],
+        'body': {'from': 'fake@example.test', 'subject': 'Offline draft café',
+                 'text': 'Hello <world> & café\nAnother line',
+                 'html': '<div dir="ltr"><div>Hello &lt;world&gt; &amp; café</div><div>Another line</div></div>'},
     }]
 TOOLS = (DRIVE_TOOL,) if DRIVE_MODE else tuple(case['tool'] for case in CASES)
 assert 'gsheets.sheets_tools.read_sheet_values' not in TOOLS
@@ -520,6 +563,31 @@ def network(host, method, uri, body, headers):
         assert len(parts) == 2
         decoded = {'from':str(mime['From']), 'to':str(mime['To']), 'subject':str(mime['Subject']),
                    'text':parts[0].get_payload(decode=True).decode('utf-8')}
+    if case['tool'] == 'gmail.gmail_tools.draft_gmail_message':
+        # Independent wire oracle: no calls to the draft policy or body builders.
+        assert headers['content-type'] == 'application/json'
+        assert set(decoded) == {'message'} and set(decoded['message']) == {'raw'}
+        raw = decoded['message']['raw']
+        data = base64.urlsafe_b64decode(raw)
+        assert base64.urlsafe_b64encode(data).decode('ascii') == raw
+        mime = BytesParser(policy=email_policy.default).parsebytes(data)
+        assert not mime.defects and mime.get_content_type() == 'multipart/alternative'
+        # Exact header multiset excludes recipients (including Bcc), duplicates,
+        # sender aliases, and any extra envelope fields.
+        assert sorted(k.lower() for k in mime.keys()) == ['content-type', 'from', 'mime-version', 'subject']
+        assert mime['mime-version'] == '1.0' and all(not h.defects for h in mime.values())
+        sender = mime['From']
+        assert len(sender.addresses) == 1 and sender.addresses[0].addr_spec == case['body']['from']
+        assert not sender.addresses[0].display_name
+        plain, html = mime.iter_parts()
+        for part, content_type in ((plain, 'text/plain'), (html, 'text/html')):
+            # No nested address headers, attachments, or extra part metadata.
+            assert sorted(k.lower() for k in part.keys()) == ['content-transfer-encoding', 'content-type']
+            assert part.get_content_type() == content_type and part.get_filename() is None
+            assert all(not h.defects for h in part.values())
+        decoded = {'from': str(sender), 'subject': str(mime['Subject']),
+                   'text': plain.get_content().replace('\r\n', '\n'), 'html': html.get_content()}
+        assert not plain.defects and not html.defects  # decoding can add defects
     assert decoded == case['body']
     assert case['tool'] not in calls, 'resource action replayed'
     calls.add(case['tool'])
@@ -542,6 +610,9 @@ if GET_TASK:
     PAYLOAD = {'id': 'offline-task_2', 'title': 'Synthetic task', 'notes': 'Offline task notes',
                'selfLink': 'https://tasks.googleapis.com/tasks/v1/lists/other-list/tasks/other-task',
                'webViewLink': 'https://never-follow.invalid/view'}
+
+if GMAIL_DRAFT:
+    PAYLOAD = {'id': 'offline-draft'}
 
 class SyntheticResponse(http.client.HTTPResponse):
     status, reason = 200, 'synthetic'

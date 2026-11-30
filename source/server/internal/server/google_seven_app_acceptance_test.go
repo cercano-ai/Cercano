@@ -11,11 +11,13 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"cercano/source/server/internal/agent"
 	"cercano/source/server/internal/agenttools"
+	"cercano/source/server/internal/filelock"
 	"cercano/source/server/internal/googleworkspace"
 	"cercano/source/server/internal/hostsvc/credentials"
 	"cercano/source/server/internal/llm"
@@ -428,9 +430,58 @@ func assertGoogleResourceJournal(t *testing.T, path, label string, expected []ma
 	}
 }
 
+func requireOwnedDraftEntry(t *testing.T, path string) os.FileInfo {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != uint32(os.Getuid()) || info.Mode().Perm()&0022 != 0 || info.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("unsafe prepared runtime entry: %s", path)
+	}
+	return info
+}
+
 func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtureFlag string, modes []googleHostMode) {
 	t.Helper()
+	repo, err := filepath.Abs("../../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared := filepath.Join(repo, "scratch/google-upstream-runtime")
 	python := os.Getenv("CERCANO_PRIVATE_UPSTREAM_PYTHON")
+	strictFiles := []string{"private_admission.py", "private_launcher.py", "upstream_strict.py", "workspace_app.py", "policy_tasks_calendar.py", "policy_documents.py", "policy_gmail.py", "policy_single_operation.py", "policy_drive_metadata.py", "policy_sheets_add.py"}
+	if fixtureFlag == "--gmail-draft" {
+		prepared = os.Getenv("CERCANO_GMAIL_DRAFT_PREPARED")
+		if prepared == "" {
+			t.Skip("requires CERCANO_GMAIL_DRAFT_PREPARED (isolated, owned offline tree)")
+		}
+		if !filepath.IsAbs(prepared) {
+			t.Fatal("absolute prepared tree required")
+		}
+		prepared, err = filepath.EvalSymlinks(prepared)
+		shared := filepath.Join(repo, "scratch/google-upstream-runtime")
+		if err != nil || !strings.HasPrefix(prepared, filepath.Join(repo, "scratch")+string(os.PathSeparator)) ||
+			prepared == shared || strings.HasPrefix(prepared, shared+string(os.PathSeparator)) {
+			t.Fatal("use an isolated prepared tree under repository scratch, not the shared runtime")
+		}
+		for _, dir := range []string{prepared, filepath.Join(prepared, "venv"), filepath.Join(prepared, "python"), filepath.Join(prepared, "upstream"), filepath.Join(prepared, "strict-copy")} {
+			info := requireOwnedDraftEntry(t, dir)
+			if !info.IsDir() {
+				t.Fatal("prepared runtime components must be real directories")
+			}
+		}
+		python = filepath.Join(prepared, "venv/bin/python")
+		resolved, err := filepath.EvalSymlinks(python)
+		if err != nil || !strings.HasPrefix(resolved, filepath.Join(prepared, "python")+string(os.PathSeparator)) {
+			t.Fatal("prepared interpreter must resolve inside the isolated Python tree")
+		}
+		if info := requireOwnedDraftEntry(t, resolved); !info.Mode().IsRegular() || info.Mode().Perm()&0100 == 0 {
+			t.Fatal("prepared interpreter must be an executable regular file")
+		}
+		strictFiles = append(strictFiles, "policy_gmail_draft.py")
+	}
 	if python == "" {
 		t.Skip("requires prepared offline venv; runtime scheduling is parent-owned")
 	}
@@ -440,17 +491,13 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 	if _, err := os.Stat(filepath.Join(filepath.Dir(filepath.Dir(python)), "pyvenv.cfg")); err != nil {
 		t.Fatal("prepared venv required")
 	}
-	repo, err := filepath.Abs("../../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"private_admission.py", "private_launcher.py", "upstream_strict.py", "workspace_app.py", "policy_tasks_calendar.py", "policy_documents.py", "policy_gmail.py", "policy_single_operation.py", "policy_drive_metadata.py", "policy_sheets_add.py"} {
-		prepared, e := os.ReadFile(filepath.Join(repo, "scratch/google-upstream-runtime/strict-copy/cercano_google_strict", name))
+	for _, name := range strictFiles {
+		copied, e := os.ReadFile(filepath.Join(prepared, "strict-copy/cercano_google_strict", name))
 		if e != nil {
 			t.Fatal(e)
 		}
 		current, e := os.ReadFile(filepath.Join(repo, "source/server/integrations/google_workspace", name))
-		if e != nil || !bytes.Equal(prepared, current) {
+		if e != nil || !bytes.Equal(copied, current) {
 			t.Fatalf("stale strict package: %s", name)
 		}
 	}
@@ -490,7 +537,13 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 			if err != nil {
 				t.Fatal(err)
 			}
-			root, err := os.MkdirTemp(base, "gseven-")
+			prefix := "gseven-"
+			if fixtureFlag == "--gmail-draft" {
+				// Use the caller's temporary area, with a short prefix for Unix sockets.
+				// The private host still requires ACL-free ancestors for this root.
+				prefix = "g"
+			}
+			root, err := os.MkdirTemp(base, prefix)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -510,6 +563,11 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 					t.Error(err)
 				}
 			})
+			if fixtureFlag == "--gmail-draft" {
+				if _, err := filelock.NewPrivateAuthority(root); err != nil {
+					t.Fatalf("unsafe private test root (set TMPDIR to a short ACL-free local directory): %v", err)
+				}
+			}
 			backend := &acceptanceBackend{records: map[string]string{"google-workspace:rpc-test": `{"version":1,"revision":"` + strings.Repeat("0", 64) + `","state":"logged-out"}`}}
 			store, err := credentials.NewCoordinatedStore(backend, t.TempDir())
 			if err != nil {
@@ -527,6 +585,9 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 			args := []string{"-I", "-B", filepath.Join(repo, "verification/google-workspace-private/seven_app_acceptance_fixture.py"), "--events", evidence, "--attempts", attempts}
 			if fixtureFlag != "" {
 				args = append(args, fixtureFlag)
+			}
+			if fixtureFlag == "--gmail-draft" {
+				args = append(args, "--prepared", prepared)
 			}
 			if mode.flag != "" {
 				args = append(args, mode.flag)
@@ -554,6 +615,10 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 			}
 			err = s.GoogleLifecycle().StartPrivateTools(ctx)
 			if mode.insufficientScopes != nil {
+				entries, readErr := os.ReadDir(root)
+				if readErr != nil || len(entries) != 0 {
+					t.Fatal("missing literal grant must fail before private transport starts")
+				}
 				if !errors.Is(err, googleworkspace.ErrScopes) || len(reg.All()) != 0 || s.GoogleLifecycle().PrivateToolsState() == "ready" {
 					t.Fatalf("missing literal grant did not block private tools: %v", err)
 				}
@@ -578,6 +643,16 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 				}
 				if json.Unmarshal(tool.Schema(), &schema) != nil || schema.Additional || schema.Properties["user_google_email"] != nil {
 					t.Fatal("unexpected private discovery schema")
+				}
+				if fixtureFlag == "--gmail-draft" {
+					if len(schema.Properties) != len(cases[0].Args) {
+						t.Fatal("unexpected draft schema inventory")
+					}
+					for key := range cases[0].Args {
+						if schema.Properties[key] == nil {
+							t.Fatalf("missing draft schema property %s", key)
+						}
+					}
 				}
 			}
 			for _, tc := range cases {
