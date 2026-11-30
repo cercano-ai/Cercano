@@ -2,6 +2,40 @@
 
 ## Current offline evidence ceiling
 
+The [support ledger](../verification/google-workspace-policy/support-ledger.json)
+at `0e6ce6707cf0` records **20 constrained offline source/host tool IDs** and
+**64 target-app deferrals, 33 wider-service deferrals and one excluded auth ID**.
+The [strict support table](google-workspace-strict-support.md) defines the exact
+selected branches and literal grants. The 20 are a ceiling across separate
+checkpoints, not a single installed or live catalog. No additional Slides,
+Calendar or Sheets work is accepted beyond the already pinned branches.
+
+The twentieth ID, [`gmail.gmail_tools.draft_gmail_message`](google-workspace-strict-support.md#create-one-recipient-free-gmail-draft),
+creates one recipient-free draft via `gmail.users.drafts.create`. Explicit
+selection and literal `https://www.googleapis.com/auth/gmail.compose` in both
+host-approved and actual granted scopes are required. It sends no mail and does
+not replay an ambiguous write. Source `c52dea4a` and synthetic host `edd0fae3`
+plus the withheld-issuer-grant case `67afae09` are offline evidence only, not
+installed or live Gmail evidence.
+
+The [reviewed `installed19` fixture](google-workspace-strict-support.md#authority-and-accounting)
+at `d5cf2351` adds only `gtasks.tasks_tools.get_task` to pinned `installed18`
+(`a603bb17`). Retained normal/race passes cover the exact 19-tool shell catalog
+and cleanup without dispatch, and direct dispatch with synthetic final HTTPS:
+one bodyless Tasks GET per approved success or reset case, with no replay.
+Without literal `tasks.readonly`, both modes reject initialization, not an
+individual tool call. The fixture contains no Gmail draft; the 20th source/host
+ID does not establish `installed20` evidence. `original5` remains the package
+harness default, not a default product runtime.
+
+These fixtures do not close production installation, licensing, native/platform,
+registration, human scope approval, Google assessment, live or release gates.
+Default activation remains disabled.
+
+## Historical evidence checkpoints (2026-11-30)
+
+### Drive and Sheets18 source/host and earlier installed fixtures
+
 The reviewed Drive metadata source and dedicated host test are pinned at
 `e811fce9c1e4`. Only opt-in rename and/or description on the supplied file ID
 (`gdrive.drive_tools.update_drive_file`) is selected. See the [Drive evidence
@@ -12,30 +46,32 @@ for the independent static source review and the parent’s separate `-race` run
 The [Sheets add-only checkpoint](google-workspace-offline-verification.md#sheets-add-only-checkpoint) adds explicitly selected
 `gsheets.sheets_tools.create_sheet` (source `296248ffe9cf`, synthetic host
 `692a71c430cd`): exactly `spreadsheet_id` and `sheet_name`, one `addSheet` request,
-and no clear, copy, duplicate or values support. The offline ceiling is
+and no clear, copy, duplicate or values support. At the Sheets18 source/host
+checkpoint, the offline ceiling was
 **18 constrained offline / 66 deferred target app / 33 deferred wider service /
 1 excluded auth** IDs. The separate reviewed `installed16` fixture (`866be5dfcde8`)
 includes neither Drive metadata nor Sheets add. The [reviewed `installed17` fixture](google-workspace-offline-verification.md#installed17-drive-package-checkpoint)
 at `02bdd4a82755` adds Drive metadata only: shell verifies the exact 17-tool
 catalog and cleanup without dispatch; direct exercises Drive GET/PATCH through
 synthetic final HTTPS. Without `drive.file`, initialization fails in both modes
-before tools are available, not as a per-tool denial. Neither installed fixture
-includes Sheets add. No live HTTPS, release approval or default
-activation is established; `original5` remains the package harness default.
+before tools are available, not as a per-tool denial. Neither `installed16` nor
+`installed17` includes Sheets add. The separate
+[`installed18` fixture](google-workspace-offline-verification.md#installed18-sheets-package-checkpoint)
+at `a603bb17` adds only Sheets tab creation to `installed17`. None of these
+fixtures establishes live HTTPS, release approval or default activation.
 
-## Historical evidence checkpoints (2026-11-30)
+### Earlier source, host and package checkpoints
 
 **15-tool HOST baseline: `d19011d92c40`; subsequent reviewed SOURCE-runtime
 snapshot: Docs16 at `5b50eaccb8c2`.** These are distinct evidence boundaries,
-not broad read/write support or a single combined acceptance run. The
-[strict support table](../docs/google-workspace-strict-support.md) and
-[support ledger](../verification/google-workspace-policy/support-ledger.json)
-at `a0a6aff3c999` describe the earlier 15-tuple source snapshot: runtime checkpoint
+not broad read/write support or a single combined acceptance run. The strict
+support table and ledger as committed at `a0a6aff3c999` describe the earlier
+15-tuple source snapshot: runtime checkpoint
 `ae015c141977` added ten selected tuples to the five historical Tasks/Calendar
 tuples. At that snapshot, 15 of 84 target-app IDs had constrained implementation
 and 69 were deferred; 33 wider-service IDs were deferred and one auth ID excluded.
-Those counts are not the subsequent Docs16, Drive17 or Sheets18 offline inventories. An
-implemented ID does not imply all branches. Drive rename/description and Sheets
+Those counts apply only to the 15-tuple snapshot. An implemented ID does not
+imply all branches. Drive rename/description and Sheets
 values (`read_sheet_values`, including response-dependent error enrichment) were
 not in either historical snapshot.
 
@@ -442,7 +478,7 @@ logs/caches and local model/runtime behavior rather than a label alone.
 | Genuine registration and consent | Cercano application-registration owner | Owned Desktop OAuth project/client metadata, branding, consent-screen configuration, designated test users, applicable publishing/organization restrictions and testing-mode lifetime review | **Blocked:** no genuine registration evidence supplied; installed-app client secret is public metadata, not a confidential user credential |
 | Google verification/assessment | App owner + privacy/security reviewer | Evidence listed in section 3, tied to actual deployment and final scopes | **Blocked/undetermined:** no verification or exemption assumed |
 | Provider/data disclosures | Privacy/security + inference owner + product disclosure owner | Section 4 evidence, reviewed notices, retention/deletion controls and effective route trace | **Blocked/unknown:** no provider retention, training, subprocessor or Limited Use conclusion |
-| Package/install/build cache | Release/package maintainer | Reproducible frozen build/install from intended release artifacts, complete cached build requirements, platform-specific artifact hashes/provenance, install/startup/upgrade/uninstall evidence | **Partial, release blocked:** [authorized option-2 packaging](../verification/google-workspace-upstream/packaging.md) supersedes the historical uncached setuptools/wheel failure only for unchanged upstream 2.7.1 built/offline-installed and statically verified on Darwin arm64 with existing dependencies; independent review: 101 wheel RECORD rows, offline pip check 110 compatible. 38 host tests / exact 89-wheel static audit and bounded interpreter relocation pass separately; separate reviewed `installed16` and `installed17` offline fixtures are not production installation or release validation; root 2.7.1/2.4.2 mismatch and license-file gaps remain; bounded dependency-runtime verification independently passed at `f654989f87fe` (89 distributions, selected native smoke and relocation), not application/full-bundle acceptance; no cross-platform, deterministic-rebuild or release approval |
+| Package/install/build cache | Release/package maintainer | Reproducible frozen build/install from intended release artifacts, complete cached build requirements, platform-specific artifact hashes/provenance, install/startup/upgrade/uninstall evidence | **Partial, release blocked:** [authorized option-2 packaging](../verification/google-workspace-upstream/packaging.md) supersedes the historical uncached setuptools/wheel failure only for unchanged upstream 2.7.1 built/offline-installed and statically verified on Darwin arm64 with existing dependencies; independent review: 101 wheel RECORD rows, offline pip check 110 compatible. 38 host tests / exact 89-wheel static audit and bounded interpreter relocation pass separately; separate reviewed offline fixtures through `installed19` are not production installation or release validation; root 2.7.1/2.4.2 mismatch and license-file gaps remain; bounded dependency-runtime verification independently passed at `f654989f87fe` (89 distributions, selected native smoke and relocation), not application/full-bundle acceptance; no cross-platform, deterministic-rebuild or release approval |
 | Native platform and authority path | Platform/security maintainer | Real supported-platform runtime tests, audited authority/ACL handling and supported filesystem behavior without weakening checks | **Blocked for product support:** bounded Darwin arm64 interpreter/dependency isolation, relocation and selected native smoke loads pass, not application or general platform acceptance; home ancestor ACL rejection retained. Linux cross-compilation is not runtime acceptance; Windows/unsupported coordination fails closed |
 | Native keychain/browser and durable restart | Credential/platform maintainer + acceptance owner | Authorized native-store persistence across real agent/process restart; real browser consent; expiry/rotation, reconnect/disconnect, stale publication and recovery evidence | **Blocked:** retained-memory in-process reconstruction is not durable process restart; no real keychain/browser/account acceptance |
 | Runtime concurrency and lifecycle breadth | Host/MCP integration maintainer | Deterministic post-list publication and broader issuer-response/reconnect/disconnect interleavings; drain/deadline behavior, owner exit and sustained SSE/load evidence appropriate to supported product | **Partial offline only:** bounded issuer lock/busy, cancellation withholding, post-unlock admission and canceled-handle cases pass; post-list atomic exclusion still unproven (not an established security bypass); fresh-ready client disconnect/tombstone/fencing/artifact drain independently pass; asynchronous cleanup, Close bounds, long no-respawn and startup-root-cause limits remain |

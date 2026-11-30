@@ -5,15 +5,45 @@ factory and optional Lifecycle-owned tool runtime exist for explicitly selected
 offline tools. No private runtime, approved policy, registration or scopes ship
 enabled by default. Connecting credentials does not enable tools.
 
-See the [strict support table](google-workspace-strict-support.md) for the 18
-constrained offline IDs and the 66 target-app / 33 wider-service deferrals and
-one excluded auth ID. The [installed17 verification](google-workspace-offline-verification.md#installed17-drive-package-checkpoint)
-at `02bdd4a82755` is separate from reviewed `installed16` (`866be5dfcde8`) and
-leaves `original5` as the package harness default. Shell checks the exact 17-tool
-catalog and cleanup without dispatch; direct tests Drive GET/PATCH with synthetic
-final HTTPS. Missing `drive.file` blocks initialization in both modes, not a
-per-tool denial. Neither installed fixture covers Sheets add; neither authorizes
-live Google access, release or default activation.
+The [support ledger](../verification/google-workspace-policy/support-ledger.json)
+at `0e6ce6707cf0` records **20 constrained offline source/host tool IDs** and
+**64 target-app deferrals, 33 wider-service deferrals and one excluded auth ID**.
+The [strict support table](google-workspace-strict-support.md) defines the exact
+selected branches and literal grants. The 20 are a ceiling across separate
+checkpoints, not a single installed or live catalog. No additional Slides,
+Calendar or Sheets work is accepted beyond the already pinned branches.
+
+The twentieth ID, [`gmail.gmail_tools.draft_gmail_message`](google-workspace-strict-support.md#create-one-recipient-free-gmail-draft),
+creates one recipient-free draft via `gmail.users.drafts.create`. Explicit
+selection and literal `https://www.googleapis.com/auth/gmail.compose` in both
+host-approved and actual granted scopes are required. It sends no mail and does
+not replay an ambiguous write. Source `c52dea4a` and synthetic host `edd0fae3`
+plus the withheld-issuer-grant case `67afae09` are offline evidence only, not
+installed or live Gmail evidence.
+
+The [reviewed `installed19` fixture](google-workspace-strict-support.md#authority-and-accounting)
+at `d5cf2351` adds only `gtasks.tasks_tools.get_task` to pinned `installed18`
+(`a603bb17`). Retained normal/race passes cover the exact 19-tool shell catalog
+and cleanup without dispatch, and direct dispatch with synthetic final HTTPS:
+one bodyless Tasks GET per approved success or reset case, with no replay.
+Without literal `tasks.readonly`, both modes reject initialization, not an
+individual tool call. The fixture contains no Gmail draft; the 20th source/host
+ID does not establish `installed20` evidence. `original5` remains the package
+harness default, not a default product runtime.
+
+Earlier fixtures remain distinct: `installed16` (`866be5dfcde8`) includes neither
+Drive metadata nor Sheets add; [installed17](google-workspace-offline-verification.md#installed17-drive-package-checkpoint)
+(`02bdd4a82755`) adds Drive metadata only. Its shell checks the exact catalog and
+cleanup without dispatch; direct tests Drive GET/PATCH with synthetic final
+HTTPS. Missing `drive.file` blocks initialization in both modes, not a per-tool
+denial. [Installed18](google-workspace-offline-verification.md#installed18-sheets-package-checkpoint)
+adds only the pinned Sheets tab-creation branch.
+
+These fixtures do not establish production or portable installation. The root
+project 2.7.1 / editable lock 2.4.2 mismatch and dependency license-file gaps
+remain open. Native/platform acceptance, genuine registration, human approval of
+exact scopes, Google verification/assessment and separately authorized live
+acceptance remain gates. Keep activation disabled by default.
 
 See the [provisional release-readiness report](google-workspace-release-readiness.md)
 for responsible roles, required evidence and blocked external/deployment gates.

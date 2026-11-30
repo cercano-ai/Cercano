@@ -2,6 +2,40 @@
 
 ## Current offline evidence ceiling
 
+The [support ledger](../verification/google-workspace-policy/support-ledger.json)
+at `0e6ce6707cf0` records **20 constrained offline source/host tool IDs** and
+**64 target-app deferrals, 33 wider-service deferrals and one excluded auth ID**.
+The [strict support table](google-workspace-strict-support.md) defines the exact
+selected branches and literal grants. The 20 are a ceiling across separate
+checkpoints, not a single installed or live catalog. No additional Slides,
+Calendar or Sheets work is accepted beyond the already pinned branches.
+
+The twentieth ID, [`gmail.gmail_tools.draft_gmail_message`](google-workspace-strict-support.md#create-one-recipient-free-gmail-draft),
+creates one recipient-free draft via `gmail.users.drafts.create`. Explicit
+selection and literal `https://www.googleapis.com/auth/gmail.compose` in both
+host-approved and actual granted scopes are required. It sends no mail and does
+not replay an ambiguous write. Source `c52dea4a` and synthetic host `edd0fae3`
+plus the withheld-issuer-grant case `67afae09` are offline evidence only, not
+installed or live Gmail evidence.
+
+The [reviewed `installed19` fixture](google-workspace-strict-support.md#authority-and-accounting)
+at `d5cf2351` adds only `gtasks.tasks_tools.get_task` to pinned `installed18`
+(`a603bb17`). Retained normal/race passes cover the exact 19-tool shell catalog
+and cleanup without dispatch, and direct dispatch with synthetic final HTTPS:
+one bodyless Tasks GET per approved success or reset case, with no replay.
+Without literal `tasks.readonly`, both modes reject initialization, not an
+individual tool call. The fixture contains no Gmail draft; the 20th source/host
+ID does not establish `installed20` evidence. `original5` remains the package
+harness default, not a default product runtime.
+
+These fixtures do not close production installation, licensing, native/platform,
+registration, human scope approval, Google assessment, live or release gates.
+Default activation remains disabled.
+
+## Historical evidence checkpoints (2026-11-30)
+
+### Drive and Sheets18 source/host and earlier installed fixtures
+
 The reviewed Drive metadata source and dedicated host test are pinned at
 `e811fce9c1e4`. Only opt-in rename and/or description on the supplied file ID
 (`gdrive.drive_tools.update_drive_file`) is selected. See the [Drive evidence
@@ -12,30 +46,32 @@ for the independent static source review and the parent’s separate `-race` run
 The [Sheets add-only checkpoint](google-workspace-offline-verification.md#sheets-add-only-checkpoint) adds explicitly selected
 `gsheets.sheets_tools.create_sheet` (source `296248ffe9cf`, synthetic host
 `692a71c430cd`): exactly `spreadsheet_id` and `sheet_name`, one `addSheet` request,
-and no clear, copy, duplicate or values support. The offline ceiling is
+and no clear, copy, duplicate or values support. At the Sheets18 source/host
+checkpoint, the offline ceiling was
 **18 constrained offline / 66 deferred target app / 33 deferred wider service /
 1 excluded auth** IDs. The separate reviewed `installed16` fixture (`866be5dfcde8`)
 includes neither Drive metadata nor Sheets add. The [reviewed `installed17` fixture](google-workspace-offline-verification.md#installed17-drive-package-checkpoint)
 at `02bdd4a82755` adds Drive metadata only: shell verifies the exact 17-tool
 catalog and cleanup without dispatch; direct exercises Drive GET/PATCH through
 synthetic final HTTPS. Without `drive.file`, initialization fails in both modes
-before tools are available, not as a per-tool denial. Neither installed fixture
-includes Sheets add. No live HTTPS, release approval or default
-activation is established; `original5` remains the package harness default.
+before tools are available, not as a per-tool denial. Neither `installed16` nor
+`installed17` includes Sheets add. The separate
+[`installed18` fixture](google-workspace-offline-verification.md#installed18-sheets-package-checkpoint)
+at `a603bb17` adds only Sheets tab creation to `installed17`. None of these
+fixtures establishes live HTTPS, release approval or default activation.
 
-## Historical evidence checkpoints (2026-11-30)
+### Earlier source, host and package checkpoints
 
 **15-tool HOST baseline: `d19011d92c40`; subsequent reviewed SOURCE-runtime
 snapshot: Docs16 at `5b50eaccb8c2`.** These are distinct evidence boundaries,
-not broad read/write support or a single combined acceptance run. The
-[strict support table](../docs/google-workspace-strict-support.md) and
-[support ledger](../verification/google-workspace-policy/support-ledger.json)
-at `a0a6aff3c999` describe the earlier 15-tuple source snapshot: runtime checkpoint
+not broad read/write support or a single combined acceptance run. The strict
+support table and ledger as committed at `a0a6aff3c999` describe the earlier
+15-tuple source snapshot: runtime checkpoint
 `ae015c141977` added ten selected tuples to the five historical Tasks/Calendar
 tuples. At that snapshot, 15 of 84 target-app IDs had constrained implementation
 and 69 were deferred; 33 wider-service IDs were deferred and one auth ID excluded.
-Those counts are not the subsequent Docs16, Drive17 or Sheets18 offline inventories. An
-implemented ID does not imply all branches. Drive rename/description and Sheets
+Those counts apply only to the 15-tuple snapshot. An implemented ID does not
+imply all branches. Drive rename/description and Sheets
 values (`read_sheet_values`, including response-dependent error enrichment) were
 not in either historical snapshot.
 
@@ -494,7 +530,7 @@ sign-in; it does not silently delete local credentials or infer account identity
 | Account UI/RPC surfaces | Cercano UI/RPC maintainer | Implemented and mock-tested; bounded independent source review found no blocker. Google/Settings/Account race tests and full agentclient/MCP tests pass. See [verification](google-workspace-offline-verification.md). | Loopback peers cannot prove absence of forwarding. Unary/initial-stream client errors are not universally sanitized; current UI substitutes generic copy. Future callers must preserve that boundary. Old-server interoperability was not independently exercised. | Offline account surface complete with stated review limitations; no live or Workspace-tool acceptance. |
 | Supported-scope configuration | Cercano feature owner | `Config.Scopes` is mandatory, explicit and testable; partial/empty grants and expanded required scopes fail closed. The [feature/tool/scope inventory](google-workspace-scope-inventory.md) is complete as an initial six-app read-oriented review draft and remains UNAPPROVED; it is not a full upstream catalog or a settled supported read/write product inventory. | Define a reviewed supported-feature matrix and pass its full scope union upfront. Cannot enable production login until configured. No administrator privileges are implicitly selected. | Pending configuration; ownership/upfront-consent decisions remain settled. |
 | Actual upstream strict token contract | Cercano + upstream MCP maintainer | [Audit and executed probes](google-workspace-phase1-audit.md) pin `6df4ad5a9fd1209f1e946c12cdffa64226b5f694`. Historical unchanged-source probes with mocked Google remain 11 failed / 3 passed: fabricated grants, synthesized/sliding expiry and alternate credential/scope fallbacks. Direct helpers do not establish full HTTP reachability or general persistence safety. | Selected trusted host issuance metadata over an owned local HTTP channel with an inherited prebound Unix listener; see implementation record below. Reviewed private transport and metadata/launcher foundations and production-host synthetic integration pass; the experimental real Tasks sample patch passes bounded direct-tool tests. Bounded single Tasks sample composition passes normally and under race, independently reviewed in `scratch/google-final-composition-review.md`; full upstream resource-server startup, production application composition and complete lifecycle/login/refresh/persistence acceptance remain required. Maintain notices, frozen pins, rebases and review. | Blocking; no enabled production binding or completed strict adaptation; bounded independent sequential harness review complete with no blocking harness defect. |
-| Upstream runtime prerequisites | Cercano release/test owner | User-authorized project-local CPython 3.13.9 / uv 0.9.13: seven imports and 27 baseline tests pass. Historical uncached setuptools/wheel failure is superseded only by [option-2 packaging validation](../verification/google-workspace-upstream/packaging.md): unchanged upstream 2.7.1 built/offline-installed with existing dependencies and statically verified on Darwin arm64; independent review passes 101 wheel RECORD rows and offline pip check, 110 compatible. | Use [durable pinned harness](../verification/google-workspace-upstream/README.md); separate reviewed `installed16` and `installed17` offline fixtures are not production installation. Future additional installs/native/live work require separate authorization; genuine metadata and approved scopes remain gates. | Bounded upstream static package/install acceptance only; strict contract, release packaging/activation and live gates remain blocked. |
+| Upstream runtime prerequisites | Cercano release/test owner | User-authorized project-local CPython 3.13.9 / uv 0.9.13: seven imports and 27 baseline tests pass. Historical uncached setuptools/wheel failure is superseded only by [option-2 packaging validation](../verification/google-workspace-upstream/packaging.md): unchanged upstream 2.7.1 built/offline-installed with existing dependencies and statically verified on Darwin arm64; independent review passes 101 wheel RECORD rows and offline pip check, 110 compatible. | Use [durable pinned harness](../verification/google-workspace-upstream/README.md); separate reviewed offline fixtures through `installed19` are not production installation. Future additional installs/native/live work require separate authorization; genuine metadata and approved scopes remain gates. | Bounded upstream static package/install acceptance only; strict contract, release packaging/activation and live gates remain blocked. |
 | Google registration / verification | Cercano app owner | Client ID is required; no registered credentials supplied, no verification claim made. Scope sensitivity/verification depends on the final supported scope inventory. | Register Desktop app, configure consent branding/test users, assess sensitive/restricted scope verification and any required security assessment. Testing-mode refresh-token lifetime and organization policy may limit use. | Pending external setup and Google approval as applicable. |
 | Remote-host callback topology | Cercano host/UI maintainer | Listener is on the server process's `127.0.0.1`; opener is injected. No manual/OOB or remote relay fallback. | Supported topology is browser and Manager on the same desktop only. Remote/container hosts need a separately reviewed local broker/forwarding topology; do not expose callback on all interfaces. | Explicitly unsupported in this unit. |
 | Shared credential coordination | Cercano host maintainer | Google-only native-secret adapter and revision-fenced manager paths are implemented: locked bootstrap, conditional login publication, refresh snapshots, request admission, and revision-aware disconnect. Missing coordinated records retain a tombstone revision so disconnect fences pending first login. Legacy/unrecognized records are rejected, not migrated. | Production wiring must route every Google participant through this authority and exclude legacy writers. No other provider is migrated. Retained host wiring through `OpenGoogleStore` is implemented/offline verified; real native-keychain acceptance remains pending. | Implemented coordination/lifecycle slice, not full product acceptance. |
