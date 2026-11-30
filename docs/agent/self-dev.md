@@ -104,6 +104,27 @@ and hardened runtime through `scripts/sign-macos-release.sh`.
 The launcher uses the same version/signing convention. Bare `go build` without
 version ldflags reports `dev` and does not run this signing helper.
 
+### Local landing gate
+
+From the **worktree root**, run `python3 scripts/local-land.py`. This is the
+`test_command` in `.cercano/gitflow.yaml`: `git_land` runs that scalar via
+`sh -c` in the repo directory and stops on a nonzero exit. The full-fresh
+module commands above remain useful for debugging. CI is separate.
+
+The script discovers the current host’s packages with `go list ./...` in each
+module. Every package gets its ordinary test run. Only exact entries in
+`scripts/local-land-cache-safe.txt` use Go’s normal
+successful-test result cache. Tests that inspect scripts, other source trees,
+release metadata, installed binaries, or host state must run fresh: Go’s cache
+key need not reflect those inputs. New and unclassified packages therefore get
+`-count=1`. Before adding an entry, audit the whole package’s tests and the code
+they exercise; remove the entry if new tests depend on external inputs.
+
+The seven server diagnostics packages (broker, failurelog, server, compactiongen,
+recap, hostsvc/persistence, taskrun) also run with `-race -count=1` after both ordinary suites pass. After both modules pass, the gate builds the production
+server at `source/server/bin/cercano`; it does not run, install, or sign it.
+Fresh execution bypasses the test-result cache, not the Go build cache.
+
 ### Build-only immutable generation
 
 From the checkout root, use a dedicated caller-owned absolute root **outside the

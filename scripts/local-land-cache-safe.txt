@@ -1,0 +1,59 @@
+# One exact Go import path per line. Audit the whole test binary's exercised
+# paths, including helpers; a repeat cache hit is not evidence of safety.
+# Revisit entries when tests, fixtures, or helper inputs change. In particular,
+# protocols reads repository SKILL.md files outside the server module; overlay
+# can run an interactive terminal or emit snapshots. Neither belongs here.
+# chatroute and routingwire call config.Defaults(), which probes host RAM via
+# sysctl on Darwin or /proc/meminfo on Linux. Leave these uncached.
+
+# CLI: synthetic input messages and rendered form strings.
+cercano/source/clients/cli/internal/form
+# Markdown, tables and diffs rendered from strings, explicit styles and widths.
+cercano/source/clients/cli/internal/render
+# Config/theme YAML paths overridden per test; imported YAML created in TempDir.
+cercano/source/clients/cli/internal/uiconfig
+# Navigation over State values; setupstate persistence redirected to private YAML.
+cercano/source/clients/cli/internal/wizard
+
+# Larger corpus suites: fake summarizers, no live provider. RealConversation
+# embeds testdata/real_conversation.json. Compaction's additional recorded
+# summaries are read with os.ReadFile inside the module (Go tracks the open).
+cercano/source/server/internal/compaction
+# Longitudinal replay over that embedded corpus; synthetic turn timestamps.
+cercano/source/server/internal/compactor
+# Injected completions and in-memory turns.
+cercano/source/server/internal/contextedit
+# Tokenizer installs its embedded cl100k_base loader before GetEncoding; no download.
+cercano/source/server/internal/contextmeter
+# Fixed turns, byte tokenizer and explicit model/window inputs to assembly.
+cercano/source/server/internal/requestassembly
+
+# Echo/stub capabilities and injected services exercise registry/alias plumbing.
+cercano/source/server/internal/capabilities/agentadapter
+# Parser input is constructed GGUF header bytes, not installed model files.
+cercano/source/server/internal/gguf
+# Context-local single-use authorization; contention checks winner count, not order.
+cercano/source/server/internal/invocationapproval
+# Architecture strings checked against compiled compatibility tables, no runtime launch.
+cercano/source/server/internal/llamacompat
+cercano/source/server/internal/mistralrscompat
+# Both runtime helpers parse embedded catalog.json; caller supplies the RAM size.
+cercano/source/server/internal/localruntime/catalogdefaults
+# Locus mode parsing and route resolution over table inputs.
+cercano/source/server/internal/locus
+# Input/reserve arithmetic for explicit known and unknown target windows.
+cercano/source/server/internal/modelbudget
+# Literal identities and evidence; snapshot isolation and missing-key lookups.
+cercano/source/server/internal/modelmetadata
+# Config literals and compiled model window tables.
+cercano/source/server/internal/modelwindow
+# Resolver supplied fake config, catalog map and fixed RAM callback.
+cercano/source/server/internal/openmodels
+# Synchronous fake status/restart RPCs; cancellation supplied, not awaited by time.
+cercano/source/server/internal/runtimecontrol
+# In-memory task trees and session store; plan markdown created under TempDir.
+cercano/source/server/internal/taskmodel
+# Assertions on compiled protobuf field and method descriptors, not source .proto reads.
+cercano/source/server/pkg/proto
+# Fresh state and YAML round trips; state path and config home isolated by tests.
+cercano/source/server/pkg/setupstate
