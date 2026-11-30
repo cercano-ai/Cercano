@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"cercano/source/server/internal/agenttools"
@@ -33,15 +35,16 @@ func (planSetStatusCap) Tier() capabilities.Tier { return capabilities.TierW }
 func (planSetStatusCap) Surfaces() capabilities.Surface { return capabilities.SurfaceAgent }
 
 func (planSetStatusCap) Description() string {
-	return "Update one task's status in an approved plan.md using the semantic task store, not raw text edits. Use this while executing a plan to mark tasks in_progress before starting, done when complete, or blocked when execution cannot proceed. Target tasks using human-readable Markdown structure: phase_title plus task_title, or phase_title plus task_path for nested tasks. Do not add machine IDs to plan.md."
+	return "Update one task's status in an approved plan.md using the semantic task store, not raw text edits. Use this while executing a plan to mark tasks in_progress before starting, done when complete, or blocked when execution cannot proceed. Target tasks using human-readable Markdown structure: phase_title plus task_title, or phase_title plus task_path for nested tasks. Do not add machine IDs to plan.md. Select the implementation workspace before the first mutation and pass execution_workspace on every call and delegation; it never defaults to the conversation directory. Relative plan_path is resolved inside that workspace; outside paths are rejected. Explicit current-branch and non-Git directories are allowed."
 }
 
 func (planSetStatusCap) Schema() capabilities.Schema {
 	return capabilities.Schema(`{
 		"type": "object",
-		"required": ["plan_path", "status"],
+		"required": ["execution_workspace", "plan_path", "status"],
 		"properties": {
-			"plan_path": {"type": "string", "description": "Path to the plan.md file, usually efforts/<slug>/plan.md."},
+			"execution_workspace": {"type": "string", "description": "Required explicit implementation directory on every call, preferably absolute. Relative directories resolve against the conversation WorkDir. Select before the first status mutation and pass on delegations. May be current-branch or non-Git; never inferred or persisted."},
+			"plan_path": {"type": "string", "description": "Path to plan.md relative to execution_workspace, usually efforts/<slug>/plan.md, or an absolute path inside it. Paths escaping the workspace (including symlinks) are rejected."},
 			"phase_title": {"type": "string", "description": "Optional exact phase heading from the Markdown. Strongly recommended to disambiguate human-readable task titles."},
 			"task_title": {"type": "string", "description": "Exact task title from the Markdown. Use with phase_title when possible. Required when task_path and task_id are omitted."},
 			"task_path": {"type": "array", "items": {"type": "string"}, "description": "Optional title path to a nested task under phase_title, e.g. [\"Delete legacy parser\", \"Confirm no references\"]. Preferred for subtasks."},
@@ -52,12 +55,13 @@ func (planSetStatusCap) Schema() capabilities.Schema {
 }
 
 type planSetStatusArgs struct {
-	PlanPath   string   `json:"plan_path"`
-	PhaseTitle string   `json:"phase_title"`
-	TaskTitle  string   `json:"task_title"`
-	TaskPath   []string `json:"task_path"`
-	TaskID     string   `json:"task_id"`
-	Status     string   `json:"status"`
+	ExecutionWorkspace string   `json:"execution_workspace"`
+	PlanPath           string   `json:"plan_path"`
+	PhaseTitle         string   `json:"phase_title"`
+	TaskTitle          string   `json:"task_title"`
+	TaskPath           []string `json:"task_path"`
+	TaskID             string   `json:"task_id"`
+	Status             string   `json:"status"`
 }
 
 func (planSetStatusCap) Execute(ctx context.Context, call *capabilities.Call) (*capabilities.Result, error) {
@@ -74,7 +78,10 @@ func (planSetStatusCap) Execute(ctx context.Context, call *capabilities.Call) (*
 		return nil, fmt.Errorf("plan_set_status: invalid status %q", a.Status)
 	}
 
-	resolved := resolvePath(call.WorkDir, planPath)
+	resolved, err := resolvePlanStatusPath(call.WorkDir, a.ExecutionWorkspace, planPath)
+	if err != nil {
+		return nil, err
+	}
 	store, err := taskmodel.OpenPlan(resolved, planSetStatusChangeSink(call))
 	if err != nil {
 		return nil, err
@@ -93,6 +100,61 @@ func (planSetStatusCap) Execute(ctx context.Context, call *capabilities.Call) (*
 		return nil, err
 	}
 	return &capabilities.Result{Type: capabilities.ResultText, Text: fmt.Sprintf("Updated %q: %s → %s (%s)", before.Title, before.Status, status, planPath)}, nil
+}
+
+// resolvePlanStatusPath validates the caller's explicit folder selection without
+// imposing Git/branch policy or remembering ownership across calls.
+func resolvePlanStatusPath(workDir, workspace, planPath string) (string, error) {
+	workspace = strings.TrimSpace(workspace)
+	if workspace == "" {
+		return "", fmt.Errorf("plan_set_status: execution_workspace is required on every call; select the implementation directory and pass it explicitly (prefer an absolute path)")
+	}
+	if !filepath.IsAbs(workspace) {
+		if !filepath.IsAbs(workDir) {
+			return "", fmt.Errorf("plan_set_status: relative execution_workspace requires an absolute conversation WorkDir; pass an absolute execution_workspace")
+		}
+		workspace = filepath.Join(workDir, workspace)
+	}
+	root, err := filepath.EvalSymlinks(workspace)
+	if err != nil {
+		return "", fmt.Errorf("plan_set_status: resolve execution_workspace: %w", err)
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return "", fmt.Errorf("plan_set_status: stat execution_workspace: %w", err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("plan_set_status: execution_workspace must be a directory")
+	}
+	candidate := planPath
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(root, candidate)
+	}
+	outside := func() (string, error) {
+		return "", fmt.Errorf("plan_set_status: plan_path %q is outside execution_workspace %q; use a plan_path inside the selected implementation workspace, copy the approved plan there if needed, or explicitly select the intended execution_workspace", planPath, workspace)
+	}
+	// Reject lexical relative escapes before filesystem access, then validate the
+	// canonical target for every path. Absolute paths may use a symlink alias of
+	// the workspace (e.g. /tmp on macOS), but must resolve inside the real root.
+	if !filepath.IsAbs(planPath) && !planStatusPathWithin(root, candidate) {
+		return outside()
+	}
+	resolved, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
+		if !planStatusPathWithin(root, candidate) {
+			return outside()
+		}
+		return "", fmt.Errorf("plan_set_status: resolve plan_path: %w", err)
+	}
+	if !planStatusPathWithin(root, resolved) {
+		return outside()
+	}
+	return resolved, nil
+}
+
+func planStatusPathWithin(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 type planTaskSelector struct {

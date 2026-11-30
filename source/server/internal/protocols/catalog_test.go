@@ -539,3 +539,15 @@ func TestAutonomousBriefGuidance(t *testing.T) {
 		}
 	}
 }
+
+func TestExecutingPlansExplicitWorkspaceGuidance(t *testing.T) {
+	p, ok := Get("executing-plans")
+	if !ok {
+		t.Fatal("executing-plans missing")
+	}
+	for _, phrase := range []string{"before", "first status mutation", "execution_workspace", "on every", "every execution delegation", "delegated status calls must pass", "non-Git", "conversation-WorkDir fallback"} {
+		if !strings.Contains(strings.ToLower(p.Body), strings.ToLower(phrase)) {
+			t.Errorf("missing workspace guidance %q", phrase)
+		}
+	}
+}

@@ -648,7 +648,19 @@ than treating ordinary implementation choices as new approval checkpoints.
    executable queue.
 2. **Work in document order.** Start with the first pending checkbox in the
    first incomplete phase. Do not skip ahead unless the plan itself says to.
-3. **Mark status semantically.** Before starting a task, call
+3. **Select the implementation workspace, then mark status semantically.** Before
+   the first status mutation, select the implementation directory (create/use the
+   feature worktree first when required for substantial work). Explicit current-branch
+   and non-Git directories are allowed; do not auto-select a workspace or change
+   the global cwd. Pass ` + "`execution_workspace`" + ` on every ` + "`plan_set_status`" + ` call
+   and include that directory and the plan path in every execution delegation;
+   delegated status calls must pass the workspace too. There is no saved ownership
+   or conversation-WorkDir fallback. Resolve relative ` + "`plan_path`" + ` inside the
+   selected workspace. If the approved plan exists only outside it, copy it into
+   the implementation workspace before mutation or explicitly select the intended
+   directory; do not use an outside absolute path, ` + "`..`" + `, or symlink escape.
+   Example: ` + "`{\"execution_workspace\":\"/repo/feature\",\"plan_path\":\"efforts/demo/plan.md\",\"phase_title\":\"Phase 1\",\"task_title\":\"First task\",\"status\":\"in_progress\"}`" + `.
+   Before starting a task, call
    ` + "`plan_set_status`" + ` with ` + "`status: \"in_progress\"`" + `. When done, call it with
    ` + "`status: \"done\"`" + `. If blocked, call it with ` + "`status: \"blocked\"`" + `. Target the
    task by human-readable Markdown structure: ` + "`phase_title`" + ` plus ` + "`task_title`" + `,

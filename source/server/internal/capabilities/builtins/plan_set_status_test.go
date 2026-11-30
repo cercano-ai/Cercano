@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"cercano/source/server/internal/agenttools"
 	"cercano/source/server/internal/capabilities"
+	"cercano/source/server/internal/capabilities/agentadapter"
 )
 
 const planSetStatusSample = `# Demo Effort
@@ -62,9 +64,10 @@ func TestPlanSetStatus_Meta(t *testing.T) {
 func TestPlanSetStatus_Execute_ByBareUniqueTitleWritesThrough(t *testing.T) {
 	dir, rel := writePlanSetStatusSample(t)
 	args, _ := json.Marshal(map[string]any{
-		"plan_path":  rel,
-		"task_title": "First task",
-		"status":     "in_progress",
+		"execution_workspace": dir,
+		"plan_path":           rel,
+		"task_title":          "First task",
+		"status":              "in_progress",
 	})
 	res, err := PlanSetStatus().Execute(context.Background(), &capabilities.Call{Args: args, WorkDir: dir})
 	if err != nil {
@@ -82,9 +85,10 @@ func TestPlanSetStatus_Execute_ByBareUniqueTitleWritesThrough(t *testing.T) {
 func TestPlanSetStatus_Execute_EmitsTaskChangeProgress(t *testing.T) {
 	dir, rel := writePlanSetStatusSample(t)
 	args, _ := json.Marshal(map[string]any{
-		"plan_path":  rel,
-		"task_title": "First task",
-		"status":     "in_progress",
+		"execution_workspace": dir,
+		"plan_path":           rel,
+		"task_title":          "First task",
+		"status":              "in_progress",
 	})
 	var events []agenttools.ProgressEvent
 	_, err := PlanSetStatus().Execute(context.Background(), &capabilities.Call{
@@ -117,10 +121,11 @@ func TestPlanSetStatus_Execute_EmitsTaskChangeProgress(t *testing.T) {
 func TestPlanSetStatus_Execute_PhaseTitleDisambiguatesTaskTitle(t *testing.T) {
 	dir, rel := writePlanSetStatusSample(t)
 	args, _ := json.Marshal(map[string]any{
-		"plan_path":   rel,
-		"phase_title": "Phase 2",
-		"task_title":  "Shared title",
-		"status":      "done",
+		"execution_workspace": dir,
+		"plan_path":           rel,
+		"phase_title":         "Phase 2",
+		"task_title":          "Shared title",
+		"status":              "done",
 	})
 	_, err := PlanSetStatus().Execute(context.Background(), &capabilities.Call{Args: args, WorkDir: dir})
 	if err != nil {
@@ -139,10 +144,11 @@ func TestPlanSetStatus_Execute_PhaseTitleDisambiguatesTaskTitle(t *testing.T) {
 func TestPlanSetStatus_Execute_TaskPathTargetsNestedTask(t *testing.T) {
 	dir, rel := writePlanSetStatusSample(t)
 	args, _ := json.Marshal(map[string]any{
-		"plan_path":   rel,
-		"phase_title": "Phase 1",
-		"task_path":   []string{"Parent task", "Nested child"},
-		"status":      "blocked",
+		"execution_workspace": dir,
+		"plan_path":           rel,
+		"phase_title":         "Phase 1",
+		"task_path":           []string{"Parent task", "Nested child"},
+		"status":              "blocked",
 	})
 	_, err := PlanSetStatus().Execute(context.Background(), &capabilities.Call{Args: args, WorkDir: dir})
 	if err != nil {
@@ -157,9 +163,10 @@ func TestPlanSetStatus_Execute_TaskPathTargetsNestedTask(t *testing.T) {
 func TestPlanSetStatus_Execute_DuplicateBareTitleRequiresContext(t *testing.T) {
 	dir, rel := writePlanSetStatusSample(t)
 	args, _ := json.Marshal(map[string]any{
-		"plan_path":  rel,
-		"task_title": "Shared title",
-		"status":     "done",
+		"execution_workspace": dir,
+		"plan_path":           rel,
+		"task_title":          "Shared title",
+		"status":              "done",
 	})
 	_, err := PlanSetStatus().Execute(context.Background(), &capabilities.Call{Args: args, WorkDir: dir})
 	if err == nil || !strings.Contains(err.Error(), "provide phase_title or task_path") {
@@ -185,4 +192,165 @@ func readPlanSetStatusFile(t *testing.T, dir, rel string) string {
 		t.Fatal(err)
 	}
 	return string(raw)
+}
+
+func TestPlanSetStatus_RequiresExecutionWorkspace(t *testing.T) {
+	dir, rel := writePlanSetStatusSample(t)
+	for _, workspace := range []any{nil, "", "  "} {
+		args := map[string]any{"plan_path": rel, "task_title": "First task", "status": "done"}
+		if workspace != nil {
+			args["execution_workspace"] = workspace
+		}
+		raw, _ := json.Marshal(args)
+		_, err := PlanSetStatus().Execute(context.Background(), &capabilities.Call{Args: raw, WorkDir: dir})
+		if err == nil || !strings.Contains(err.Error(), "execution_workspace is required") {
+			t.Errorf("workspace %v: expected required workspace error, got %v", workspace, err)
+		}
+	}
+	if got := readPlanSetStatusFile(t, dir, rel); got != planSetStatusSample {
+		t.Fatal("missing workspace mutated conversation plan")
+	}
+}
+
+func TestPlanSetStatus_RoutesToSelectedWorkspace(t *testing.T) {
+	main, rel := writePlanSetStatusSample(t)
+	feature, _ := writePlanSetStatusSample(t)
+	raw, _ := json.Marshal(map[string]any{"execution_workspace": feature, "plan_path": rel, "task_title": "First task", "status": "done"})
+	_, err := PlanSetStatus().Execute(context.Background(), &capabilities.Call{Args: raw, WorkDir: main})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readPlanSetStatusFile(t, main, rel); got != planSetStatusSample {
+		t.Error("conversation workspace was mutated")
+	}
+	if got := readPlanSetStatusFile(t, feature, rel); !strings.Contains(got, "- [x] First task") {
+		t.Error("selected workspace was not mutated")
+	}
+}
+
+func TestPlanSetStatus_RejectsWorkspaceEscapes(t *testing.T) {
+	workspace, rel := writePlanSetStatusSample(t)
+	outside, _ := writePlanSetStatusSample(t)
+	outsidePlan := filepath.Join(outside, rel)
+	relativeEscape, err := filepath.Rel(workspace, outsidePlan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirLink := filepath.Join(workspace, "escape-dir")
+	fileLink := filepath.Join(workspace, "escape.md")
+	if err := os.Symlink(outside, dirLink); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsidePlan, fileLink); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{outsidePlan, filepath.Join(outside, "missing.md"), relativeEscape, filepath.Join("escape-dir", rel), fileLink} {
+		t.Run(path, func(t *testing.T) {
+			raw, _ := json.Marshal(map[string]any{"execution_workspace": workspace, "plan_path": path, "task_title": "First task", "status": "done"})
+			_, err := PlanSetStatus().Execute(context.Background(), &capabilities.Call{Args: raw, WorkDir: outside})
+			if err == nil || !strings.Contains(err.Error(), "outside execution_workspace") || !strings.Contains(err.Error(), "explicitly select") {
+				t.Fatalf("expected actionable containment error, got %v", err)
+			}
+		})
+	}
+	if got := readPlanSetStatusFile(t, outside, rel); got != planSetStatusSample {
+		t.Fatal("outside plan mutated")
+	}
+	if got := readPlanSetStatusFile(t, workspace, rel); got != planSetStatusSample {
+		t.Fatal("workspace plan mutated")
+	}
+}
+
+func TestPlanSetStatus_ExplicitWorkspaceKinds(t *testing.T) {
+	for _, kind := range []string{"non-git", "current-branch", "relative", "symlink-root", "absolute-plan"} {
+		t.Run(kind, func(t *testing.T) {
+			dir, rel := writePlanSetStatusSample(t)
+			workspace, path := dir, rel
+			if kind == "current-branch" {
+				if out, err := exec.Command("git", "init", dir).CombinedOutput(); err != nil {
+					t.Fatalf("git init: %v: %s", err, out)
+				}
+			}
+			if kind == "relative" {
+				workspace = "."
+			}
+			if kind == "symlink-root" {
+				workspace = filepath.Join(t.TempDir(), "linked-workspace")
+				if err := os.Symlink(dir, workspace); err != nil {
+					t.Fatal(err)
+				}
+				path = filepath.Join(workspace, rel)
+			}
+			if kind == "absolute-plan" {
+				path = filepath.Join(dir, rel)
+			}
+			raw, _ := json.Marshal(map[string]any{"execution_workspace": workspace, "plan_path": path, "task_title": "First task", "status": "done"})
+			_, err := PlanSetStatus().Execute(context.Background(), &capabilities.Call{Args: raw, WorkDir: dir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := readPlanSetStatusFile(t, dir, rel); !strings.Contains(got, "- [x] First task") {
+				t.Fatal("plan not updated")
+			}
+		})
+	}
+}
+
+func TestPlanSetStatus_WorkspaceSchemaAndGuidance(t *testing.T) {
+	var schema struct {
+		Required   []string
+		Properties map[string]json.RawMessage
+	}
+	if err := json.Unmarshal(PlanSetStatus().Schema(), &schema); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, name := range schema.Required {
+		if name == "execution_workspace" {
+			found = true
+		}
+	}
+	if !found || schema.Properties["execution_workspace"] == nil {
+		t.Fatal("schema must require execution_workspace")
+	}
+	for _, phrase := range []string{"before the first mutation", "every call and delegation", "never defaults", "non-Git"} {
+		if !strings.Contains(PlanSetStatus().Description(), phrase) {
+			t.Errorf("tool description missing %q", phrase)
+		}
+	}
+}
+
+// Exercise the published agent schema and execution adapter, not just Execute.
+func TestPlanSetStatus_AgentRegistryWorkspaceIntegration(t *testing.T) {
+	main, rel := writePlanSetStatusSample(t)
+	feature, _ := writePlanSetStatusSample(t)
+	registry := capabilities.NewRegistry(capabilities.Services{})
+	Register(registry)
+	tools := agentadapter.BuildAgentRegistry(registry, nil, nil)
+	tool, ok := tools.Get("plan_set_status")
+	if !ok {
+		t.Fatal("missing plan_set_status in agent registry")
+	}
+	if !strings.Contains(string(tool.Schema()), `"execution_workspace"`) {
+		t.Fatal("agent schema lost workspace argument")
+	}
+	ctx := agenttools.WithWorkDir(context.Background(), main)
+	args := map[string]any{"execution_workspace": feature, "plan_path": rel, "task_title": "First task", "status": "in_progress"}
+	raw, _ := json.Marshal(args)
+	if _, err := tool.Execute(ctx, raw); err != nil {
+		t.Fatal(err)
+	}
+	// No sticky workspace after a successful call: each call must name it again.
+	delete(args, "execution_workspace")
+	args["status"] = "done"
+	raw, _ = json.Marshal(args)
+	if _, err := tool.Execute(ctx, raw); err == nil || !strings.Contains(err.Error(), "execution_workspace is required") {
+		t.Fatalf("workspace omitted after success: %v", err)
+	}
+	if got := readPlanSetStatusFile(t, main, rel); got != planSetStatusSample {
+		t.Fatal("adapter mutated conversation plan")
+	}
+	if got := readPlanSetStatusFile(t, feature, rel); !strings.Contains(got, "- [~] First task") {
+		t.Fatal("adapter did not route status to selected workspace")
+	}
 }
