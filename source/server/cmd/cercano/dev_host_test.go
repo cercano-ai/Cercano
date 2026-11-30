@@ -84,12 +84,13 @@ func testDevHostCompiled(t *testing.T, execution bool) {
 		}
 	}
 	binary := filepath.Join(generation, "cercano")
-	build := exec.CommandContext(ctx, "go", "build", "-ldflags=-X main.version=fixture-build-exact", "-o", binary, ".")
 	if execution {
-		build.Args = append(build.Args[:2], append([]string{"-tags=devhostfixture"}, build.Args[2:]...)...)
-	}
-	if b, e := devHostBuild(t, build, root); e != nil {
-		t.Fatalf("compile: %v\n%s", e, b)
+		devHostFixtureA.copyTo(t, binary)
+	} else {
+		build := exec.CommandContext(ctx, "go", "build", "-ldflags=-X main.version=fixture-build-exact", "-o", binary, ".")
+		if b, e := devHostBuild(t, build, root); e != nil {
+			t.Fatalf("compile: %v\n%s", e, b)
+		}
 	}
 	b, err := os.ReadFile(binary)
 	if err != nil {
@@ -373,13 +374,14 @@ func testDevHostCompiled(t *testing.T, execution bool) {
 		t.Fatal(err)
 	}
 	bBinary := filepath.Join(bGeneration, "cercano")
-	// Compile a separate immutable artifact with a distinct build identity.
-	buildB := exec.CommandContext(ctx, "go", "build", "-ldflags=-X main.version=fixture-build-B", "-o", bBinary, ".")
+	// Install a separate immutable artifact with a distinct build identity.
 	if execution {
-		buildB.Args = append(buildB.Args[:2], append([]string{"-tags=devhostfixture"}, buildB.Args[2:]...)...)
-	}
-	if output, err := devHostBuild(t, buildB, root); err != nil {
-		t.Fatalf("build B: %v %s", err, output)
+		devHostFixtureB.copyTo(t, bBinary)
+	} else {
+		buildB := exec.CommandContext(ctx, "go", "build", "-ldflags=-X main.version=fixture-build-B", "-o", bBinary, ".")
+		if output, err := devHostBuild(t, buildB, root); err != nil {
+			t.Fatalf("build B: %v %s", err, output)
+		}
 	}
 	bBytes, err := os.ReadFile(bBinary)
 	if err != nil {

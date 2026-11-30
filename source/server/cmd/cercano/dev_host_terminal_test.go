@@ -72,13 +72,7 @@ func TestDevHostTerminalPTY(t *testing.T) {
 		}
 	}
 	binary := filepath.Join(generation, "cercano")
-	build := exec.CommandContext(ctx, "go", "build", "-ldflags=-X main.version=fixture-build-exact", "-o", binary, ".")
-	if execution {
-		build.Args = append(build.Args[:2], append([]string{"-tags=devhostfixture"}, build.Args[2:]...)...)
-	}
-	if b, e := build.CombinedOutput(); e != nil {
-		t.Fatalf("compile: %v\n%s", e, b)
-	}
+	devHostFixtureA.copyTo(t, binary)
 	b, err := os.ReadFile(binary)
 	if err != nil {
 		t.Fatal(err)
@@ -267,14 +261,8 @@ func TestDevHostTerminalPTY(t *testing.T) {
 		t.Fatal(err)
 	}
 	bBinary := filepath.Join(bGeneration, "cercano")
-	// Compile a separate immutable artifact with a distinct build identity.
-	buildB := exec.CommandContext(ctx, "go", "build", "-ldflags=-X main.version=fixture-build-B", "-o", bBinary, ".")
-	if execution {
-		buildB.Args = append(buildB.Args[:2], append([]string{"-tags=devhostfixture"}, buildB.Args[2:]...)...)
-	}
-	if output, err := buildB.CombinedOutput(); err != nil {
-		t.Fatalf("build B: %v %s", err, output)
-	}
+	// Install a separate immutable artifact with a distinct build identity.
+	devHostFixtureB.copyTo(t, bBinary)
 	bBytes, err := os.ReadFile(bBinary)
 	if err != nil {
 		t.Fatal(err)
@@ -295,7 +283,7 @@ func TestDevHostTerminalPTY(t *testing.T) {
 	cliBinary := filepath.Join(root, "terminal")
 	cliBuild := exec.CommandContext(ctx, "go", "build", "-ldflags=-X main.version=fixture-TUI-unchanged", "-o", cliBinary, ".")
 	cliBuild.Dir = "../../../clients/cli"
-	if out, e := cliBuild.CombinedOutput(); e != nil {
+	if out, e := devHostBuild(t, cliBuild, root); e != nil {
 		t.Fatalf("terminal build: %v %s", e, out)
 	}
 	writeJSON(filepath.Join(root, "a.json"), map[string]any{"Endpoint": endpoint, "TokenFile": tokenFile, "Identity": aIdentity, "Conversation": "journey", "Epoch": owned.Owner.Epoch})

@@ -95,15 +95,24 @@ func devHostBuild(t *testing.T, original *exec.Cmd, root string) ([]byte, error)
 		return nil, fmt.Errorf("expected two compiler cache paths")
 	}
 	cmd := exec.CommandContext(ctx, original.Path, original.Args[1:]...)
+	cmd.Dir = original.Dir
 	cmd.WaitDelay = 2 * time.Second
 	devHostBoundBuild(cmd)
 	buildHome := filepath.Join(root, "build-home")
-	if err := os.MkdirAll(buildHome, 0700); err != nil {
+	buildTmp := filepath.Join(buildHome, "tmp")
+	if err := os.MkdirAll(buildTmp, 0700); err != nil {
 		return nil, err
 	}
 	// Go telemetry uses XDG_CONFIG_HOME on Linux. Keep compiler writes out of
-	// the runtime config directory, whose emptiness the host tests assert.
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + buildHome, "TMPDIR=" + filepath.Join(root, "tmp"), "XDG_CONFIG_HOME=" + filepath.Join(buildHome, "config"), "XDG_CACHE_HOME=" + filepath.Join(root, "cache"), "XDG_DATA_HOME=" + filepath.Join(root, "data"), "CERCANO_DISABLE_CREDENTIALS=1", "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local", "GOCACHE=" + paths[0], "GOMODCACHE=" + paths[1]}
+	// the runtime directories, and don't load user Go flags or tags.
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + buildHome, "TMPDIR=" + buildTmp,
+		"XDG_CONFIG_HOME=" + filepath.Join(buildHome, "config"),
+		"XDG_CACHE_HOME=" + filepath.Join(buildHome, "cache"),
+		"XDG_DATA_HOME=" + filepath.Join(buildHome, "data"),
+		"CERCANO_DISABLE_CREDENTIALS=1", "GOENV=off", "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local",
+		"GOCACHE=" + paths[0], "GOMODCACHE=" + paths[1],
+	}
 	start := time.Now()
 	output, err := cmd.CombinedOutput()
 	t.Logf("compiled %s in %s: %v", filepath.Base(filepath.Dir(original.Args[len(original.Args)-2])), time.Since(start), err)
