@@ -56,6 +56,9 @@ func shippedVision(id modelmetadata.Identity) modelmetadata.Vision {
 			return modelmetadata.VisionUnsupported
 		case strings.Contains(m, "gpt-4o"), strings.Contains(m, "gpt-4.1"),
 			strings.Contains(m, "gpt-5"), m == "gpt-6-astra",
+			// OpenAI release notes (2026-10-26 / 2026-11-17) document
+			// image input for Terra, Sol and Astra; keep these exact IDs.
+			m == "gpt-6.1-terra", m == "gpt-6.2-sol", m == "gpt-6.2-astra",
 			strings.Contains(m, "o3"), strings.Contains(m, "o4"):
 			return modelmetadata.VisionSupported
 		}

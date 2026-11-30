@@ -807,8 +807,8 @@ func TestNormalizeCloudModelDefaultsClearsPersistedDefaults(t *testing.T) {
 	if got := cfg.CloudProfiles[1].Model; got != "" || cfg.CloudProfiles[1].ModelPinned {
 		t.Fatalf("legacy model must be retired without migration, got model=%q pinned=%v", got, cfg.CloudProfiles[1].ModelPinned)
 	}
-	if got := cfg.ModelProfiles.Cloud.Providers["anthropic"].Standard.Model; got != "claude-opus-5" {
-		t.Fatalf("baked anthropic standard model = %q, want claude-opus-5", got)
+	if got := cfg.ModelProfiles.Cloud.Providers["anthropic"].Standard.Model; got != "claude-opus-5-5" {
+		t.Fatalf("baked anthropic standard model = %q, want claude-opus-5-5", got)
 	}
 }
 
@@ -839,11 +839,11 @@ model_profiles:
 	if got := cfg.CloudProfiles[0].Model; got != "" {
 		t.Fatalf("loaded default-derived profile model should be cleared, got %q", got)
 	}
-	if got := cfg.ModelProfiles.ResolveCloudModelForTier(cfg.CloudProfiles[0], TierEveryday); got != "claude-opus-5" {
-		t.Fatalf("loaded profile effective model = %q, want claude-opus-5", got)
+	if got := cfg.ModelProfiles.ResolveCloudModelForTier(cfg.CloudProfiles[0], TierEveryday); got != "claude-opus-5-5" {
+		t.Fatalf("loaded profile effective model = %q, want claude-opus-5-5", got)
 	}
-	if got := cfg.ModelProfiles.Cloud.Providers["anthropic"].Standard.Model; got != "claude-opus-5" {
-		t.Fatalf("loaded baked standard model = %q, want claude-opus-5", got)
+	if got := cfg.ModelProfiles.Cloud.Providers["anthropic"].Standard.Model; got != "claude-opus-5-5" {
+		t.Fatalf("loaded baked standard model = %q, want claude-opus-5-5", got)
 	}
 }
 

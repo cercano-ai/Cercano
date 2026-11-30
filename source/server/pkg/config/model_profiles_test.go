@@ -132,11 +132,11 @@ func TestResolveCloudModelForTierIsRouteAware(t *testing.T) {
 	if got == "gpt-5-mini" {
 		t.Errorf("chatgpt route economy resolved to %q — Codex rejects mini models with a 400", got)
 	}
-	if got != "gpt-6-luna" {
-		t.Errorf("chatgpt route economy = %q, want gpt-6-luna", got)
+	if got != "gpt-6.1-terra" {
+		t.Errorf("chatgpt route economy = %q, want gpt-6.1-terra", got)
 	}
 
-	// Both routes use the requested economical lineup.
+	// The direct API lineup is intentionally unchanged.
 	if got := d.ModelProfiles.ResolveCloudModelForTier(directAPI, TierFastLightText); got != "gpt-6-luna" {
 		t.Errorf("direct openai economy = %q, want gpt-6-luna", got)
 	}
@@ -170,19 +170,14 @@ func TestExplicitProviderIsNotRouteQualified(t *testing.T) {
 
 func TestDefaultsSeedsCostTables(t *testing.T) {
 	d := Defaults()
-	if got, ok := d.ModelProfiles.ResolveCloud("anthropic", CostPremium); !ok || got != "claude-fable-5" {
-		t.Errorf("anthropic premium => %q,%v want claude-fable-5,true", got, ok)
-	}
-	for _, vendor := range []string{"openai", "openai-chatgpt"} {
-		for _, tier := range []CostTier{CostEconomy, CostStandard, CostPremium} {
-			want := "gpt-6-astra"
-			if tier == CostEconomy {
-				want = "gpt-6-luna"
-			} else if tier == CostStandard {
-				want = "gpt-6.1-sol"
-			}
-			if got, ok := d.ModelProfiles.ResolveCloud(vendor, tier); !ok || got != want {
-				t.Errorf("%s %s => %q,%v want %s,true", vendor, tier, got, ok, want)
+	for vendor, wants := range map[string][]string{
+		"anthropic":      {"claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-2"},
+		"openai-chatgpt": {"gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra"},
+		"openai":         {"gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra"},
+	} {
+		for i, tier := range []CostTier{CostEconomy, CostStandard, CostPremium} {
+			if got, ok := d.ModelProfiles.ResolveCloud(vendor, tier); !ok || got != wants[i] {
+				t.Errorf("%s %s => %q,%v want %s,true", vendor, tier, got, ok, wants[i])
 			}
 		}
 	}
@@ -201,6 +196,9 @@ func TestRetiredOpenAIDefaultFollowsCatalog(t *testing.T) {
 			cfg.CloudProfiles = []CloudProfile{profile}
 			normalizeCloudModelDefaults(&cfg)
 			want := "gpt-6.1-sol"
+			if profile.Route == "chatgpt" {
+				want = "gpt-6.2-sol"
+			}
 			if got := cfg.ModelProfiles.ResolveCloudModelForTier(cfg.CloudProfiles[0], TierEveryday); got != want {
 				t.Errorf("profile %+v: got %q, want %q", profile, got, want)
 			}

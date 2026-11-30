@@ -664,21 +664,21 @@ func Defaults() Config {
 			Cloud: CloudCostProfiles{
 				Providers: map[string]VendorCostTiers{
 					"anthropic": {
-						Economy:  CostTierModel{Model: "claude-haiku-4-5"},
-						Standard: CostTierModel{Model: "claude-opus-5"},
-						Premium:  CostTierModel{Model: "claude-fable-5"},
+						Economy:  CostTierModel{Model: "claude-haiku-5-5"},
+						Standard: CostTierModel{Model: "claude-opus-5-5"},
+						Premium:  CostTierModel{Model: "claude-fable-5-2"},
 					},
 					"openai": {
 						Economy:  CostTierModel{Model: "gpt-6-luna"},
 						Standard: CostTierModel{Model: "gpt-6.1-sol"},
 						Premium:  CostTierModel{Model: "gpt-6-astra"},
 					},
-					// User-approved tier lineup; these exact IDs are also available
-					// through the account-scoped ChatGPT subscription catalog.
+					// User-approved subscription lineup, independent of direct API defaults.
+					// Availability remains account-scoped; consult live discovery.
 					"openai-chatgpt": {
-						Economy:  CostTierModel{Model: "gpt-6-luna"},
-						Standard: CostTierModel{Model: "gpt-6.1-sol"},
-						Premium:  CostTierModel{Model: "gpt-6-astra"},
+						Economy:  CostTierModel{Model: "gpt-6.1-terra"},
+						Standard: CostTierModel{Model: "gpt-6.2-sol"},
+						Premium:  CostTierModel{Model: "gpt-6.2-astra"},
 					},
 					// Approved Mistral recommendations; live tool-continuation
 					// compatibility is verified, not comparative quality or pricing.

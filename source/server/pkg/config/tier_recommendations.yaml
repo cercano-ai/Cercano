@@ -13,10 +13,10 @@ cloud:
     fast_light: [openai/gpt-oss-120b]
     fast_light_text: [openai/gpt-oss-120b]
   anthropic:
-    most_capable: [claude-fable-5, claude-opus-5]
-    everyday: [claude-opus-5]
-    fast_light: [claude-haiku-4-5]
-    fast_light_text: [claude-haiku-4-5]
+    most_capable: [claude-fable-5-2, claude-opus-5-5]
+    everyday: [claude-opus-5-5]
+    fast_light: [claude-haiku-5-5]
+    fast_light_text: [claude-haiku-5-5]
   openai:
     most_capable: [gpt-6-astra, gpt-5.3-codex]
     everyday: [gpt-6-astra]

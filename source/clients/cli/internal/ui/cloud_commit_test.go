@@ -86,8 +86,8 @@ func TestSelectCommitExpandsRow(t *testing.T) {
 // live catalog fetch can still pick them.
 func TestFallbackClaudeModelsIncludeCurrentGeneration(t *testing.T) {
 	want := map[string]bool{
-		"claude-fable-5":    false,
-		"claude-opus-5":     false,
+		"claude-fable-5-2":  false,
+		"claude-opus-5-5":   false,
 		"claude-sonnet-4-6": false,
 	}
 	for _, m := range fallbackClaudeModels() {
