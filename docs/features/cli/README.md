@@ -167,6 +167,23 @@ directory. The active-theme fallback is `cr4k3r_j4x`, not the old `cracker` name
 These are implementation claims, not a claim that every terminal, model,
 provider account or live MCP server has been manually tested in this audit.
 
+### Input notices in the main chat
+
+When the agent reports an open input request, the CLI shows an **Input
+requested** notice in the main chat, with the source task when supplied. If
+another task tab is selected, the main tab background pulses without taking
+focus. Selecting the main tab pauses the pulse but does not answer a question.
+Task tabs are for observation; use the main chat to respond. A pulse means
+input is outstanding, not that work has stopped.
+
+Each request is tracked separately. When the agent closes one, any others
+remain open. Reconnecting to the same agent restores its current open requests;
+restarting the agent does not restore actionable requests from chat history.
+The pulse responds only to structured input-request state, not to question
+marks or ordinary assistant messages. Prose request creation and resolution
+aren't wired to the assistant yet, and tool approvals still use their separate
+confirmation prompt.
+
 ## Implementation map and historical designs
 
 Paths below are relative to `source/clients/cli` unless noted. Feature design

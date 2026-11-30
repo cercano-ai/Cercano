@@ -378,6 +378,26 @@ For **model-driven calls**, the decision is agent-side. Clients render `Permissi
 
 Direct `/tool` is different: the CLI checks its cached tier, runs R-tier (and unknown-tier) calls directly, and queues local confirmation for W/X even in bypass. Approval invokes the unary RPC; denial does not invoke it. `InvokeTool` itself directly executes the registry tool without the tool-loop permission gate. Tool-specific validation can still fail; this RPC is not a server-enforced approval boundary.
 
+### Live input-request state
+
+Clients can opt into `ObserveInputRequests` on `AttachConversation`. The agent
+sends a snapshot of open requests for that conversation before turn replay,
+then ordered changes. This state is independent of the turn cursor and is not
+stored in SQLite. Reconnecting to the same agent recovers its current snapshot;
+a fresh agent starts with no open requests even when the transcript is resumed.
+
+Request IDs identify individual questions. An ordinary user message, continued
+assistant work, or completion of a delegated task does not by itself close a
+request. Ordinary questions in assistant text do not register requests either.
+The attachment protocol and CLI rendering are in place, but the model-facing
+`ask_user` and per-question resolution/withdrawal operations are not yet wired.
+There is no user command to close a prose request by ID in this build.
+
+Tool approvals still use the separate permission protocol above. An attachment
+can receive a still-live approval, but a cancelled waiter or one lost on agent
+restart cannot be answered. Text replies to prose questions do not grant tool
+permission.
+
 ## Detailed design docs
 
 - `docs/features/cli/native-tool-calling/design.md` — the brainstorm + spec for native tool calling
