@@ -14,10 +14,10 @@ func TestSubscriptionVisionSurvivesWorkerSnapshot(t *testing.T) {
 	c := config.Defaults()
 	c.LocusMode = "cloud_only"
 	c.ActiveCloudProfile = "signed-in"
-	c.CloudProfiles = []config.CloudProfile{{Name: "signed-in", Flavor: "responses", Route: "chatgpt", TierOverrides: map[config.CostTier]string{config.CostStandard: "gpt-6-astra"}}}
+	c.CloudProfiles = []config.CloudProfile{{Name: "signed-in", Flavor: "responses", Route: "chatgpt"}}
 	p := c.CloudProfiles[0]
 	var ids []modelmetadata.Identity
-	for _, model := range c.ModelProfiles.CloudImageCandidates(p, config.TierEveryday) {
+	for _, model := range c.ModelProfiles.CloudImageCandidates(p, config.TierMostCapable) {
 		ids = append(ids, modelevidence.IdentityFor(p, model))
 	}
 	snapshot := modelevidence.New(nil).Snapshot(t.Context(), ids)
@@ -32,12 +32,12 @@ func TestSubscriptionVisionSurvivesWorkerSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	target, ok := toolstack.ResolveCloudVision(r.Cloud())
-	if !ok || target.Model != "gpt-6-astra" {
+	if !ok || target.Model != "gpt-6.2-astra" {
 		t.Fatalf("automatic worker target: %+v available=%v", target, ok)
 	}
 	other := restored.CloudProfiles[0]
 	other.Name = "another-account"
-	if lookup(other, "gpt-6-astra").Vision != modelmetadata.VisionUnknown {
+	if lookup(other, target.Model).Vision != modelmetadata.VisionUnknown {
 		t.Fatal("evidence leaked between accounts")
 	}
 	if restored.CloudProfiles[0].ImageModel != "" {
