@@ -6,7 +6,7 @@ Implement the approved spec.md. Success means routine close and reopen without f
 
 Objective: make the acceptance matrix and actual production wiring executable before changing behavior. Files: internal/broker/admission.go, internal/server/{foreground,retained_work,prepared_worker,prepared_scheduling,task_completion,coexistence,forced_cutover,resume,terminal_lifetime}.go; internal/conversation mutation paths; internal/taskrun/manager.go; internal/{recap,compactiongen}/owned_schedule.go; existing lifecycle/worker tests. Paths are relative to source/server unless specified. Tests: minimal false-blocker reproductions and genuine-uncertainty controls using disposable SQLite, followed by production-wired close/resume fixtures.
 
-- [ ] Read repository instructions and execution/verification protocols; create the effort worktree and record starting revision and unrelated status without altering it.
+- [x] Read repository instructions and execution/verification protocols; create the effort worktree and record starting revision and unrelated status without altering it.
 - [ ] Refresh the producer inventory against that revision; map each admitted ticket to execution, writes, callbacks, descendants, finalization, and its production constructor.
 - [ ] Enumerate durable obligations and their existing failure policy, including notification pending/claimed state and task first-terminal-result behavior.
 - [ ] Record lifecycle transition ownership, lock order, journal publication, exact epoch checks, release commit, OS unlock, cleanup, and response boundaries.
