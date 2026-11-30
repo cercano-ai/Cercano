@@ -10,7 +10,7 @@ Objective: make the acceptance matrix and actual production wiring executable be
 - [x] Refresh the producer inventory against that revision; map each admitted ticket to execution, writes, callbacks, descendants, finalization, and its production constructor.
 - [x] Enumerate durable obligations and their existing failure policy, including notification pending/claimed state and task first-terminal-result behavior.
 - [x] Record lifecycle transition ownership, lock order, journal publication, exact epoch checks, release commit, OS unlock, cleanup, and response boundaries.
-- [ ] Reproduce each proposed behavioral correction with the smallest failing probe before production edits; explicitly mark audit hypotheses that do not reproduce.
+- [x] Reproduce each proposed behavioral correction with the smallest failing probe before production edits; explicitly mark audit hypotheses that do not reproduce.
 - [x] Build a reusable real-SQLite close/resume harness with deterministic producer and cleanup barriers; assert durable state, exact epoch, tickets, and stale-writer refusal.
 - [x] Inventory the existing wire contract for observing an already-started close. Prove whether it can distinguish pending clean drain, failed obligations, complete teardown, and legacy absence without mutating launch state.
   - [x] If this cannot be represented safely with existing capabilities, stop and present the required protocol design amendment; do not guess from generic busy strings or silently add an incompatible protocol/schema change.
@@ -20,7 +20,7 @@ Objective: make the acceptance matrix and actual production wiring executable be
 
 Objective: establish one completion contract without creating another ownership authority. Files: internal/broker admission/outcome code, internal/hostsvc/persistence/outcome.go and adapters, internal/conversation outcome types and ownership_fence.go; focused new contract tests beside those packages. Tests: multiple obligations, concurrent registration/finalization, stale epochs, independently uncertain writes, rollback/commit evidence, and legacy adapters.
 
-- [ ] Define typed storage evidence for non-entry, acknowledged commit, authoritative no-op, proven rollback, and unknown outcome; preserve ordinary error identity separately.
+- [~] Define typed storage evidence for non-entry, acknowledged commit, authoritative no-op, proven rollback, and unknown outcome; preserve ordinary error identity separately.
 - [ ] Define which required obligations may be safely abandoned versus remain pending after a known rollback or refusal; preserve existing business semantics.
 - [ ] Implement the shared operation scope with immutable admitted identity, registered work/descendants, persistence obligations, lifetime state, and once-only finalization integrated with broker tickets.
 - [ ] Enforce monotonic uncertainty and preserve multiple independent unresolved obligations; a later success or cancellation must not clear an earlier unknown write.

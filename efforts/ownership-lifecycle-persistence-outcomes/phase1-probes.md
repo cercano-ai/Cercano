@@ -28,6 +28,14 @@ Baseline: `d99c1120a7a56ae998bf554289e8004221ebb536`, Go `go1.26.3 darwin/arm64`
 
 This shows that source-local teardown and destination acquisition can overlap **after unlock**. It does not show two live write capabilities, lost data, or a need for takeover. The hook is a blocked-then-successful callback; a separate passing `TestCoexistenceLifecycleUnresolvedCleanup` shows a cleanup **error** blocks source retirement even with an empty retained list, but does not attempt acquisition during or after that error. Neither test injects unlock failure, tests an installed cleanup hook's real side effects, or proves interprocess or same-host lifecycle ordering beyond this separate-lifecycle fixture.
 
+### Parent verification and what the overlap contains today
+
+Re-run by the parent from a clean `git archive` of `6b9d21b886f09481da711d28097281d939e7addc` (Go `go1.26.3 darwin/arm64`, `CERCANO_DISABLE_CREDENTIALS=1`): `go test ./internal/server -run '^(TestPhase1TerminalCloseResume|TestCoexistenceLifecycleUnresolvedCleanup)$' -count=1 -v` exited 0, including `acquire-during-blocked-cleanup`.
+
+Static search of non-test Go under `source/server` found no assignment to `CoexistenceOptions.Cleanup`. The three production constructors (`cmd/cercano/dev_host.go:265`, `cmd/cercano/development_host_production.go:281`, `cmd/cercano/main.go:387`) do not set it, and the only non-test option mutations in `internal/server` set `CloseParticipation`, `Reload`, and `StageReload`. The hook is called from `coexistence.go:506` and `launch_receipt.go:183`. So in the builds these constructors produce, nothing runs between OS unlock and host-ticket completion; the blocked-cleanup window in the probe exists only because the test installs a hook. This is a source search, not a runtime trace of an installed host.
+
+Decision recorded for Phase 6 (autonomous decision #2): acquisition stays gated by the durable row plus the OS ownership lock, unchanged. A reopen that finds the row already released acquires directly. A reopen that finds the source still owning and closing uses the close observation and bounded wait. Holding the OS lock until cleanup returns, or requiring an observation before acquiring any released row, were not chosen: the first changes release ordering that recovery depends on, the second makes routine reopen depend on a host that has usually exited. If a production `Cleanup` hook with side effects on shared state is ever installed, revisit this.
+
 ### Other audit hypotheses and controls
 
 - A clean pending producer is not by itself a stuck persistence obligation: the clean control drains and permits resume. Conversely, lost acknowledgement after a real append and the partial post-commit compaction case still fence resume in their fixtures. These checks do not establish behavior on driver crash, commit/rollback failure, or multiple independent obligations.
