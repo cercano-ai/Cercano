@@ -1,10 +1,12 @@
-"""Offline stdlib tests; the pinned checkout is a read-only source fixture."""
+"""Offline tests with an optional pinned validator and read-only source fixture."""
 import ast
 import asyncio
 from copy import deepcopy
 from dataclasses import FrozenInstanceError
+from importlib.metadata import PackageNotFoundError, version
 import json
 from pathlib import Path
+import re
 import sys
 from types import ModuleType, SimpleNamespace
 import unittest
@@ -28,6 +30,26 @@ URL = BASE + '?alt=json'
 
 def select(args=ARGS, granted=(SCOPE,), approved=(SCOPE,)):
     return p.preflight(args, granted, approved)
+
+
+def string_cases():
+    yield from (('spreadsheet_id', value, True) for value in ('_', 'a' * 255, 'a' * 256))
+    yield from (('spreadsheet_id', value, False) for value in (
+        '', 'a' * 257, None, True, 1, 'a/b', '..', 'a%2Fb', 'a?alt=json', ' x', 'é',
+        'a\n', 'a\r\n', 'a\u2028', 'a\u2029', 'a' * 256 + '\n'))
+    yield from (('sheet_name', value, True) for value in (
+        'x', ARGS['sheet_name'], '界' * 99, '界' * 100, '📊' * 100,
+        ' \u00a0e\u0301📊\u2028\u2029\u3000 ', '\ufeff', '\u200b', '\u00a0x\u00a0',
+        '\ud7ff\ue000\U00010000\U0010ffff'))
+    yield from (('sheet_name', value, False) for value in (
+        '', '界' * 101, '📊' * 101, None, True, [], '\u00a0\u2003\u3000',
+        'a\n', 'a\r\n', '界' * 100 + '\n', 'a\x00', 'a\x1f', 'a\x7f', 'a\x85', 'a\x9f',
+        'a\ud800', '\udfff', '\ud83d\udcca'))
+    # Derive blank cases from Python itself, independently of the schema spelling.
+    for char in filter(str.isspace, map(chr, range(sys.maxunicode + 1))):
+        yield 'sheet_name', char, False
+        if '\x20' <= char < '\x7f' or char >= '\xa0':
+            yield 'sheet_name', char + 'x' + char, True
 
 
 class SheetsAddPolicyTests(unittest.TestCase):
@@ -66,20 +88,50 @@ class SheetsAddPolicyTests(unittest.TestCase):
                 with self.subTest(key=key, value=value), self.assertRaises(p.Rejected):
                     select({**ARGS, key: value})
 
-    def test_bounds_and_literal_text(self):
-        long_id = 'a' * 256
-        long_name = '界' * 100
-        self.assertEqual(json.loads(select({'spreadsheet_id': long_id, 'sheet_name': long_name})
-                                    .arguments_json),
-                         {'spreadsheet_id': long_id, 'sheet_name': long_name})
-        cases = {'spreadsheet_id': ('', long_id + 'a', None, True, 1, 'a/b', '..',
-                                    'a%2Fb', 'a?alt=json', 'a\n', ' x', 'é'),
-                 'sheet_name': ('', long_name + '界', None, True, [], ' \u00a0 ', 'a\n',
-                                'a\x00', 'a\x7f', 'a\x85', 'a\ud800')}
-        for key, values in cases.items():
-            for value in values:
-                with self.subTest(key=key, value=value), self.assertRaises(p.Rejected):
-                    select({**ARGS, key: value})
+    def _check_schema_parity(self, schema_accepts):
+        for key, value, allowed in string_cases():
+            with self.subTest(key=key, value=ascii(value)):
+                args = {**ARGS, key: value}
+                self.assertEqual(schema_accepts(args, key), allowed)
+                if allowed:
+                    selected = select(args)
+                    self.assertEqual(json.loads(selected.arguments_json), args)
+                    self.assertEqual(p.expected(selected, OP), {
+                        'spreadsheetId': args['spreadsheet_id'],
+                        'body': {'requests': [{'addSheet': {'properties': {
+                            'title': args['sheet_name']}}}]},
+                    })
+                else:
+                    with self.assertRaises(p.Rejected):
+                        select(args)
+
+    def test_schema_preflight_parity_stdlib(self):
+        fields = p.public_schema()['properties']
+
+        def schema_accepts(args, key):
+            # Evaluate just the string constraints with JSON Schema search semantics.
+            field = fields[key]
+            value = args[key]
+            self.assertEqual(field['type'], 'string')
+            return (type(value) is str and field['minLength'] <= len(value) <= field['maxLength']
+                    and re.search(field['not']['pattern'], value) is None
+                    and ('pattern' not in field or re.search(field['pattern'], value) is not None))
+
+        self._check_schema_parity(schema_accepts)
+
+    def test_schema_preflight_parity_pinned_validator(self):
+        try:
+            installed = version('jsonschema')
+        except PackageNotFoundError:
+            self.skipTest('optional jsonschema 4.26.0 is not installed')
+        if installed != '4.26.0':
+            self.skipTest(f'expected pinned jsonschema 4.26.0, found {installed}')
+        from jsonschema import Draft202012Validator
+
+        schema = p.public_schema()
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(schema)
+        self._check_schema_parity(lambda args, _: validator.is_valid(args))
 
     def test_literal_scope_in_both_grants_and_approval(self):
         self.assertEqual(p.SCOPES, frozenset({SCOPE}))

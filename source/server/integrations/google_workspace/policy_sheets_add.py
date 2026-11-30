@@ -19,19 +19,29 @@ BRANCH = 'add-only'
 OPERATION = 'sheets.spreadsheets.batchUpdate'
 OPERATIONS = (OPERATION,)
 SHEET_NAME_LIMIT = 100  # Policy bound in Unicode code points; never truncate or strip.
-_ID_PATTERN = r'[A-Za-z0-9_-]{1,256}'
-_NAME_PATTERN = r'[^\x00-\x1f\x7f-\x9f]+'
+_ID_MAX_LENGTH = 256
+_ID_CHARS = 'A-Za-z0-9_-'
+_ID_PATTERN = rf'[{_ID_CHARS}]{{1,{_ID_MAX_LENGTH}}}'
+_NAME_CONTROLS = r'\x00-\x1f\x7f-\x9f'
+_NAME_PATTERN = rf'[^{_NAME_CONTROLS}]+'
+# Python str.strip() whitespace, explicit because regex dialects disagree on \s.
+_PYTHON_WHITESPACE = (r'\x09-\x0d\x1c-\x20\x85\xa0\u1680\u2000-\u200a'
+                      r'\u2028\u2029\u202f\u205f\u3000')
 _REQUIRED = ('spreadsheet_id', 'sheet_name')
 
 
 def public_schema():
     """Return a fresh schema for just the two public arguments."""
+    # JSON Schema patterns search rather than full-match. Reject any forbidden
+    # character directly, so terminal line breaks cannot slip past an end anchor.
     return {
         'type': 'object',
         'properties': {
-            'spreadsheet_id': {'type': 'string', 'pattern': '^' + _ID_PATTERN + '$'},
+            'spreadsheet_id': {'type': 'string', 'minLength': 1, 'maxLength': _ID_MAX_LENGTH,
+                               'not': {'pattern': rf'[^{_ID_CHARS}]'}},
             'sheet_name': {'type': 'string', 'minLength': 1, 'maxLength': SHEET_NAME_LIMIT,
-                           'pattern': '^' + _NAME_PATTERN + '$',
+                           'not': {'pattern': rf'[{_NAME_CONTROLS}\ud800-\udfff]'},
+                           'pattern': rf'[^{_PYTHON_WHITESPACE}]',
                            'description': 'Explicit nonblank title; valid Unicode, preserved verbatim.'},
         },
         'required': list(_REQUIRED),
