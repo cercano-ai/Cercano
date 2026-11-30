@@ -121,6 +121,29 @@ Static policy code and dependency/native loaders are trusted, not sandboxed.
 Host composition/resolution, production registration and live activation are
 intentionally untouched.
 
+## Bounded JSON-only MIME bootstrap
+
+After inventory verification and **before** adding application/dependency import
+paths, the bundle entry calls `bundle_verify.initialize_mime()`: it clears
+`mimetypes.knownfiles` and then calls `mimetypes.init(files=[])`. An empty `files`
+argument alone still reads ambient candidates on cold CPython 3.13.9. No system
+MIME read permission is required or granted. Normal pinned stdlib suffix/encoding
+maps and subsequent dependency `add_type` registrations remain enabled; this is
+not an empty registry or a patched FastMCP. Already initialized registries are
+rejected, not silently blessed. The helper accepts POSIX Darwin/Linux only;
+Windows registry initialization is unsupported. Actual isolated evidence currently
+covers Darwin arm64 only, not Linux runtime acceptance.
+
+This bounded runtime boundary is **the static five-tool JSON-only Tasks/Calendar
+fixture**, not general media, attachment/upload/download, Drive content sniffing,
+skills serving or Markdown resource discovery. Broader policy compatibility is
+not established by successful import. OS-specific MIME overrides are deliberately
+excluded. Reassess explicit manifest-covered MIME data and tests before supporting
+non-JSON capabilities. Entry bootstrap is the supported bundle path; calling the
+shared source factory outside it is not covered or changed by this package fix.
+See `scratch/google-package-real-bundle.md` for retained before/after real-dependency
+factory discovery, unchanged deny controls and independent-review boundary.
+
 ## Current missing inputs and provenance limits
 
 Existing records identify CPython 3.13.9 on Darwin arm64 and an upstream-only
@@ -168,7 +191,8 @@ Run synthetic tests using the system stdlib only:
 ```
 
 Each test gets a separate auto-cleaned `synthetic-*` scratch directory under this
-tooling directory, never the shared prepared runtime. Seventeen tests exercise build,
+tooling directory, never the shared prepared runtime. Nineteen tests exercise cold
+MIME initialization/warm-state rejection, bootstrap order, build,
 external digest verification, relocation after deleting original inputs,
 corruption/missing/extra/mode failures, dirty inventories, missing artifacts,
 pin/policy rejection, no-overwrite, links, archive attacks and duplicate JSON.

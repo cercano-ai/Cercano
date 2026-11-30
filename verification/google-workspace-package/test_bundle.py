@@ -98,6 +98,48 @@ class BundleTests(unittest.TestCase):
                 bundle.verify(self.output, expected)
                 shutil.rmtree(self.output)
 
+    def test_mime_entry_order(self):
+        import ast
+        tree = ast.parse(bundle.ENTRY)
+        calls = [n for n in tree.body if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)]
+        verify_call = next(n.lineno for n in calls if isinstance(n.value.func, ast.Name) and n.value.func.id == 'verify')
+        mime_call = next(n.lineno for n in calls if isinstance(n.value.func, ast.Name) and n.value.func.id == 'initialize_mime')
+        policy_import = next(n.lineno for n in tree.body if isinstance(n, ast.ImportFrom) and n.module == 'cercano_bundle_policy')
+        app_import = next(n.lineno for n in tree.body if isinstance(n, ast.ImportFrom) and n.module == 'cercano_google_strict.workspace_app')
+        self.assertLess(verify_call, mime_call)
+        self.assertLess(mime_call, policy_import)
+        self.assertLess(policy_import, app_import)
+
+    def test_cold_mime_fixture_and_warm_rejection(self):
+        import subprocess
+        import sys
+        fixture = self.root / 'mime.types'
+        fixture.write_text('application/x-host-json json\n')
+        code = '''import sys, mimetypes
+sys.path.insert(0, sys.argv[1])
+import bundle
+assert not mimetypes.inited and mimetypes._db is None
+mimetypes.knownfiles = [sys.argv[2]]
+def audit(event, args):
+    if event == 'open' and args[0] == sys.argv[2]:
+        raise AssertionError('fixture MIME read')
+sys.addaudithook(audit)
+bundle.initialize_mime()
+assert mimetypes.knownfiles == []
+assert mimetypes.guess_type('x.json') == ('application/json', None)
+mimetypes.add_type('text/markdown', '.md')
+assert mimetypes.guess_type('x.md') == ('text/markdown', None)
+try:
+    bundle.initialize_mime()
+except RuntimeError as e:
+    assert 'cold registry' in str(e)
+else:
+    raise AssertionError('warm registry accepted')
+'''
+        p = subprocess.run([sys.executable, '-I', '-S', '-B', '-c', code,
+                            str(Path(bundle.__file__).parent), str(fixture)], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+
     def test_build_verify_and_relocation(self):
         expected = self.build()
         relocated = self.root / 'space in relocated bundle'

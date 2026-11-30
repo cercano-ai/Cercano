@@ -127,6 +127,23 @@ def verify(root, expected=None):
     return manifest
 
 
+def initialize_mime():
+    """Cold JSON-only bundle bootstrap, not media/attachment MIME support.
+
+    Pinned POSIX stdlib mappings only; Windows registry semantics are unsupported.
+    Refuse a warm registry rather than silently retaining ambient host mappings.
+    Must run before importing any application or dependency (especially FastMCP).
+    """
+    import sys
+    if sys.platform not in ('darwin', 'linux'):
+        raise RuntimeError('unsupported MIME bootstrap platform')
+    import mimetypes
+    if mimetypes.inited or mimetypes._db is not None:
+        raise RuntimeError('MIME bootstrap requires a cold registry')
+    mimetypes.knownfiles = []
+    mimetypes.init(files=[])
+
+
 LAUNCHER = '''#!/bin/sh
 # Absolute invocation only; never resolve through PATH or the source checkout.
 [ "$#" -eq 0 ] || exit 2
@@ -141,8 +158,10 @@ root = Path(__file__).resolve().parent
 if len(sys.argv) != 1 or sys.version_info[:3] != (3, 13, 9):
     raise SystemExit("invalid pinned bootstrap")
 sys.path.insert(0, str(root))
-from bundle_verify import verify
+from bundle_verify import verify, initialize_mime
 verify(root)
+# JSON-only strict bundle: initialize pinned stdlib MIME maps before dependencies.
+initialize_mime()
 sys.path.pop(0)
 sys.path[:0] = [str(root / "source"), str(root / "dependencies")]
 from cercano_bundle_policy import POLICY
