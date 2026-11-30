@@ -56,10 +56,32 @@ def read_diagnostic(reader):
         return 'diagnostic=io-error ' + detail
 
 
+# Parent-owned diagnostic fields are independent of child progress and acceptance.
+PARENT_FIELDS = {
+    'failure_phase': ('none', 'setup', 'spawn', 'resource-close', 'registration',
+                      'observation', 'signal', 'wait', 'witness', 'witness-select', 'witness-read'),
+    'event': ('not-observed', 'exit', 'invalid', 'timeout', 'error'),
+    'signal': ('not-attempted', 'sent', 'absent', 'error'),
+    'wait': ('not-attempted', 'zero', 'nonzero', 'error'),
+    'witness': ('not-observed', 'complete', 'marker-mismatch', 'no-eof',
+                'select-error', 'read-error', 'error'),
+    'resource_close': ('ok', 'error'),
+}
+
+
+def parent_summary(parent):
+    """Fixed shape/vocabulary; no exception, process identifier or witness data."""
+    return 'parent ' + ' '.join(
+        f'{key}={parent.get(key) if parent.get(key) in values else "unknown"}'
+        for key, values in PARENT_FIELDS.items())
+
+
 class FixtureFailed(Exception):
-    def __init__(self, cleanup_confirmed=False, diagnostic="diagnostic=missing last=unknown"):
+    def __init__(self, cleanup_confirmed=False, diagnostic="diagnostic=missing last=unknown",
+                 parent=None):
         self.cleanup_confirmed = cleanup_confirmed
         self.diagnostic = diagnostic
+        self.parent = parent or {}
         super().__init__('fixture failed; residual process status unknown')
 
 
@@ -79,6 +101,13 @@ def owned_run(command, env, observe_timeout=60):
     status = None
     valid = False
     failed = False
+    # Fixed keys and fixed vocabulary only; never retain exception or witness bytes.
+    parent = dict(failure_phase='none', event='not-observed', signal='not-attempted',
+                  wait='not-attempted', witness='not-observed', resource_close='ok')
+    phase = 'setup'
+    def note_failure(where):
+        if parent['failure_phase'] == 'none':
+            parent['failure_phase'] = where
     try:
         kq = select.kqueue()  # setup failure before spawn owns no process
         reader, writer = os.pipe()
@@ -87,6 +116,7 @@ def owned_run(command, env, observe_timeout=60):
         child_env = env.copy()
         child_env['TLS_FIXTURE_WITNESS_FD'] = str(writer)
         child_env['TLS_FIXTURE_DIAGNOSTIC_FD'] = str(diagnostic_writer)
+        phase = 'spawn'
         process = subprocess.Popen([str(x) for x in command], env=child_env,
                                    start_new_session=True, pass_fds=(writer, diagnostic_writer),
                                    stdout=subprocess.DEVNULL,
@@ -96,45 +126,70 @@ def owned_run(command, env, observe_timeout=60):
                                    # Only fixed owner text and allowlisted records
                                    # from the separate advisory pipe are reported.
                                    stderr=subprocess.DEVNULL)
+        phase = 'resource-close'
         os.close(writer)
         writer = None
         os.close(diagnostic_writer)
         diagnostic_writer = None
+        phase = 'setup'
         os.set_blocking(reader, False)
+        phase = 'registration'
         kq.control([select.kevent(process.pid, filter=select.KQ_FILTER_PROC,
                     flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
                     fflags=select.KQ_NOTE_EXIT)], 0, 0)
         # No poll/wait/communicate here: keep PID reserved until final signals.
+        phase = 'observation'
         events = kq.control(None, 1, observe_timeout)
         valid = (bool(events) and events[0].ident == process.pid
                  and events[0].filter == select.KQ_FILTER_PROC
                  and bool(events[0].fflags & select.KQ_NOTE_EXIT)
                  and not (events[0].flags & select.KQ_EV_ERROR))
+        parent['event'] = 'exit' if valid else ('invalid' if events else 'timeout')
+        if not valid:
+            note_failure('observation')
     except BaseException:
         failed = True
+        note_failure(phase)
+        if phase in ('registration', 'observation'):
+            parent['event'] = 'error'
+        if phase == 'resource-close':
+            parent['resource_close'] = 'error'
     finally:
         if writer is not None:
             try:
                 os.close(writer)
             except OSError:
                 failed = True
+                parent['resource_close'] = 'error'
+                note_failure('resource-close')
         if process is not None:
             # Even failed registration / interruption must attempt cleanup.
             try:
                 os.killpg(process.pid, signal.SIGKILL)
+                parent['signal'] = 'sent'
             except ProcessLookupError:
-                pass
+                parent['signal'] = 'absent'
             except BaseException:
                 failed = True
+                parent['signal'] = 'error'
+                note_failure('signal')
             try:
                 # Sole reaping operation. NEVER signal this PID after this call,
                 # even when wait raises or is interrupted.
+                phase = 'wait'
                 status = process.wait(timeout=3)
+                parent['wait'] = 'zero' if status == 0 else 'nonzero'
+                if status != 0:
+                    note_failure('wait')
+                phase = 'witness'
+                parent['witness'] = 'no-eof'
                 deadline = time.monotonic() + 1
                 witness = b''
                 eof = False
                 while time.monotonic() < deadline:
+                    phase = 'witness-select'
                     if select.select([reader], [], [], 0.05)[0]:
+                        phase = 'witness-read'
                         data = os.read(reader, 64)
                         if not data:
                             eof = True
@@ -143,8 +198,19 @@ def owned_run(command, env, observe_timeout=60):
                         if len(witness) > 16:
                             break
                 clean = eof and witness == b'G'
+                parent['witness'] = ('complete' if clean else
+                                     'marker-mismatch' if eof else 'no-eof')
+                if not clean:
+                    note_failure('witness')
             except BaseException:
                 failed = True
+                note_failure(phase)
+                if phase == 'wait':
+                    parent['wait'] = 'error'
+                else:
+                    parent['witness'] = ('select-error' if phase == 'witness-select'
+                                         else 'read-error' if phase == 'witness-read'
+                                         else 'error')
         # Independent bounded advisory channel, never cleanup evidence. Read only
         # after final signaling/wait; a missing EOF does not change witness rules.
         if diagnostic_writer is not None:
@@ -163,13 +229,18 @@ def owned_run(command, env, observe_timeout=60):
                 os.close(reader)
             except OSError:
                 failed = True
+                parent['resource_close'] = 'error'
+                note_failure('resource-close')
         if kq is not None:
             try:
                 kq.close()
             except OSError:
                 failed = True
+                parent['resource_close'] = 'error'
+                note_failure('resource-close')
     if failed or not valid or not clean or status != 0:
-        raise FixtureFailed(cleanup_confirmed=clean and not failed, diagnostic=diagnostic) from None
+        raise FixtureFailed(cleanup_confirmed=clean and not failed, diagnostic=diagnostic,
+                            parent=parent) from None
     return diagnostic  # advisory only; never part of the PASS predicate
 
 
@@ -184,6 +255,7 @@ def native_run(command, env):
         owned_run(command, child_env)
     except FixtureFailed as failure:
         print(failure.diagnostic, flush=True)
+        print(parent_summary(failure.parent), flush=True)
         if failure.cleanup_confirmed:
             report_presence(directory)
         else:

@@ -202,6 +202,8 @@ class OwnershipTests(unittest.TestCase):
                                     filter=0 if failure == 'wrong-filter' else fixture.select.KQ_FILTER_PROC,
                                     fflags=0 if failure == 'not-exit' else fixture.select.KQ_NOTE_EXIT)]
         kq.control.side_effect = control
+        if failure == 'queue-close':
+            kq.close.side_effect = OSError('sensitive diagnostic')
         def queue():
             if failure == 'kqueue':
                 raise OSError('sensitive diagnostic')
@@ -211,19 +213,47 @@ class OwnershipTests(unittest.TestCase):
             self.assertEqual((pid, sig), (123, signal.SIGKILL))
             if failure == 'kill':
                 raise PermissionError('sensitive diagnostic')
-        with patch.object(fixture.select, 'kqueue', queue), \
+        reads = iter([b'' if failure == 'missing-go' else
+                      b'GG' if failure == 'duplicate-go' else b'G', b''])
+        def read(*_):
+            if failure == 'witness-read':
+                raise OSError('sensitive diagnostic')
+            if failure == 'no-eof':
+                raise BlockingIOError()
+            return next(reads)
+        def ready(*_):
+            if failure == 'witness-select':
+                raise OSError('sensitive diagnostic')
+            if failure == 'no-eof':
+                return ([], [], [])
+            return ([7], [], [])
+        def close(fd):
+            if failure == 'reader-close' and fd == 7:
+                raise OSError('sensitive diagnostic')
+        ticks = iter(range(100))
+        with patch.object(fixture.time, 'monotonic', side_effect=(lambda: next(ticks)) if failure == 'no-eof' else fixture.time.monotonic), \
+             patch.object(fixture.select, 'kqueue', queue), \
              patch.object(fixture.select, 'kevent', lambda *a, **k: object()), \
-             patch.object(fixture.select, 'select', return_value=([7], [], [])), \
+             patch.object(fixture.select, 'select', side_effect=ready), \
              patch.object(fixture.os, 'pipe', side_effect=[(7, 8), (9, 10)]), \
-             patch.object(fixture.os, 'close'), \
+             patch.object(fixture.os, 'close', side_effect=close), \
              patch.object(fixture.os, 'set_blocking'), \
              patch.object(fixture, 'read_diagnostic', return_value=diagnostic), \
-             patch.object(fixture.os, 'read', side_effect=[b'' if failure == 'missing-go' else b'G', b'']), \
+             patch.object(fixture.os, 'read', side_effect=read), \
              patch.object(fixture.os, 'killpg', side_effect=kill), \
              patch.object(fixture.subprocess, 'Popen', side_effect=spawn):
             if failure:
                 with self.assertRaisesRegex(fixture.FixtureFailed, '^fixture failed; residual process status unknown$') as caught:
                     fixture.owned_run(['fake'], {})
+                self.assertEqual(caught.exception.diagnostic, diagnostic)
+                summary = fixture.parent_summary(caught.exception.parent)
+                self.assertNotIn('sensitive', summary)
+                self.assertLess(len(summary), 256)
+                self.assertNotEqual(caught.exception.parent['failure_phase'], 'none')
+                if failure in ('witness-read', 'witness-select'):
+                    self.assertEqual(caught.exception.parent['failure_phase'], failure)
+                if failure in ('reader-close', 'queue-close'):
+                    self.assertEqual(caught.exception.parent['resource_close'], 'error')
                 self.assertEqual(caught.exception.cleanup_confirmed,
                                  failure in ('child-error', 'timeout', 'wrong-pid',
                                              'event-error', 'wrong-filter', 'not-exit'))
@@ -249,13 +279,22 @@ class OwnershipTests(unittest.TestCase):
                 with self.subTest(diagnostic=diagnostic, failure=failure):
                     self.scenario(failure, diagnostic)
 
+    def test_parent_summary_rejects_arbitrary_values(self):
+        summary = fixture.parent_summary({'failure_phase': 'secret\ntext', 'secret': 'value'})
+        self.assertNotIn('secret', summary)
+        self.assertEqual(len(summary.split()), 7)
+        self.assertIn('failure_phase=unknown', summary)
+
     def test_failures_never_pass(self):
         for failure in ['kqueue', 'spawn', 'register', 'observe-interrupted',
                         'timeout', 'kill', 'wait-interrupted', 'wait-timeout',
                         'child-error', 'missing-go', 'wrong-pid', 'event-error',
-                        'wrong-filter', 'not-exit']:
+                        'wrong-filter', 'not-exit', 'duplicate-go', 'witness-read',
+                        'witness-select', 'reader-close', 'queue-close', 'no-eof']:
             with self.subTest(failure=failure):
-                self.scenario(failure)
+                self.scenario(failure, 'diagnostic=valid last=complete mode=3 event=progress'
+                              if failure not in ('kqueue', 'spawn') else
+                              'diagnostic=missing last=unknown')
 
 
 class TemporaryDirectoryTests(unittest.TestCase):
