@@ -9,6 +9,8 @@ import (
 )
 
 // NewProcess starts only the explicitly configured executable and socket.
+// Environment must include the three exact opt-out assignments documented by
+// LaunchConfig; an empty environment returns ErrConfig before factory or spawn.
 // It performs no discovery, daemon start, reconnect, or direct-mode fallback.
 func NewProcess(ctx context.Context, config LaunchConfig, limits Limits) (*Exchange, error) {
 	return newProcess(ctx, config, limits, processFactory)

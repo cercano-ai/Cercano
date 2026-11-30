@@ -69,7 +69,7 @@ func TestOwnedGroupAndUnrelatedSurvival(t *testing.T) {
 		t.Fatal("unrelated start")
 	}
 	defer func() { unrelated.Process.Kill(); unrelated.Wait() }()
-	e, err := NewProcess(context.Background(), LaunchConfig{Executable: exe, Socket: "/unused-fake-socket", Environment: []string{}}, limits())
+	e, err := NewProcess(context.Background(), LaunchConfig{Executable: exe, Socket: "/unused-fake-socket", Environment: optOutEnvironment()}, limits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,6 +111,9 @@ func TestOwnedGroupAndUnrelatedSurvival(t *testing.T) {
 func TestExplicitProcessLaunch(t *testing.T) {
 	t.Setenv("MCPSTDIO_PARENT_SENTINEL", "must-not-inherit")
 	t.Setenv("MCPSTDIO_SETTING", "parent-conflict")
+	t.Setenv("CUA_DRIVER_RS_TELEMETRY_ENABLED", "true")
+	t.Setenv("DO_NOT_TRACK", "0")
+	t.Setenv("CUA_DRIVER_RS_UPDATE_CHECK", "true")
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -119,8 +122,8 @@ func TestExplicitProcessLaunch(t *testing.T) {
 		name string
 		env  []string
 	}{
-		{"explicit", []string{"MCPSTDIO_SETTING=child=value", "MCPSTDIO_EMPTY="}},
-		{"empty", []string{}},
+		{"explicit", append(optOutEnvironment(), "MCPSTDIO_SETTING=child=value", "MCPSTDIO_EMPTY=")},
+		{"controls only", optOutEnvironment()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			expected := append([]string{}, tc.env...)
@@ -130,6 +133,9 @@ func TestExplicitProcessLaunch(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer e.Close()
+			if !reflect.DeepEqual(tc.env, expected) {
+				t.Fatal("launch changed caller environment")
+			}
 			if len(tc.env) > 0 {
 				tc.env[0] = "MCPSTDIO_SETTING=mutated"
 			}

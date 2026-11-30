@@ -118,6 +118,30 @@ is claimed. No action dispatch, retry/escalation or MCP allowlist expansion was
 added. The stricter documented object/null fast_path handling does not silently
 ignore malformed non-object values.
 
+## Required helper opt-out configuration
+
+The Cua-specific `NewProcess` now rejects launch configurations missing any of
+`CUA_DRIVER_RS_TELEMETRY_ENABLED=false`, `DO_NOT_TRACK=1`, or
+`CUA_DRIVER_RS_UPDATE_CHECK=false`. Each must occur exactly once; conflicting,
+malformed or alternative assignments fail before factory creation/spawn. No
+settings are inserted or overwritten. This supersedes the earlier acceptance
+of explicitly empty environments for Cua launches, without selecting which
+other environment variables trusted composition may supply.
+
+Pinned-source inspection establishes recognized values and opt-out precedence;
+synthetic subprocess tests establish delivery of the configured environment.
+Neither establishes existing-daemon configuration, complete startup-path coverage,
+artifact/source correspondence, or network-wide suppression. The plan item stays
+in progress pending those gates.
+
+Independent review found no enforcement defect and reproduced a configuration
+formatting disclosure with synthetic sentinels. A permanent regression failed
+before the value-receiver formatter fix and passed afterward. Normal formatter-
+dispatched diagnostics are redacted; direct fields, serialization and Go's
+formatting bypasses are not protected. Focused race tests/vet and the parent's
+full offline verifier passed after the fix; .NET built with zero warnings/errors.
+No native trial, driver invocation or retained-directory access occurred.
+
 ## Outstanding boundaries
 
 - Protected native endpoints, peer provenance and explicitly selected desktop
