@@ -600,11 +600,15 @@ func (s *sqliteStore) EnsureSubagentConversationResult(ctx context.Context, id, 
 }
 
 func (s *sqliteStore) CreateRolledOver(ctx context.Context, id, projectDir, model, precursorID string, handoffTurn Turn) error {
+	return s.CreateRolledOverResult(ctx, id, projectDir, model, precursorID, handoffTurn).Err
+}
+
+func (s *sqliteStore) CreateRolledOverResult(ctx context.Context, id, projectDir, model, precursorID string, handoffTurn Turn) StorageResult {
 	if id == "" {
-		return errors.New("conversation id required")
+		return notEntered(errors.New("conversation id required"))
 	}
 	if precursorID == "" {
-		return errors.New("precursor id required")
+		return notEntered(errors.New("precursor id required"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -612,7 +616,7 @@ func (s *sqliteStore) CreateRolledOver(ctx context.Context, id, projectDir, mode
 
 	tx, err := s.beginOwned(ctx, nil, id, precursorID)
 	if err != nil {
-		return err
+		return notEntered(err)
 	}
 	defer tx.Rollback()
 
@@ -624,14 +628,14 @@ func (s *sqliteStore) CreateRolledOver(ctx context.Context, id, projectDir, mode
 		ON CONFLICT(id) DO NOTHING`,
 		id, projectDir, model, precursorID, now, now, precursorID)
 	if err != nil {
-		return fmt.Errorf("insert rolled-over conversation: %w", err)
+		return abortMutation(ctx, tx, fmt.Errorf("insert rolled-over conversation: %w", err))
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("conversation %q already exists", id)
+		return abortMutation(ctx, tx, fmt.Errorf("conversation %q already exists", id))
 	}
 
 	if _, err := tx.ExecContext(ctx, `INSERT INTO conversation_chat_routes (conversation_id, profile, model) SELECT ?, profile, model FROM conversation_chat_routes WHERE conversation_id=?`, id, precursorID); err != nil {
-		return fmt.Errorf("copy session chat route: %w", err)
+		return abortMutation(ctx, tx, fmt.Errorf("copy session chat route: %w", err))
 	}
 
 	// Seed the handoff as the first turn. Its timestamp anchors the new
@@ -655,9 +659,9 @@ func (s *sqliteStore) CreateRolledOver(ctx context.Context, id, projectDir, mode
 		turnID, id, role, handoffTurn.Content, handoffTurn.BlocksJSON,
 		handoffTurn.TokensIn, handoffTurn.TokensOut, handoffTurn.LatencyMs, createdAt,
 	); err != nil {
-		return fmt.Errorf("seed handoff turn: %w", err)
+		return abortMutation(ctx, tx, fmt.Errorf("seed handoff turn: %w", err))
 	}
-	return tx.Commit()
+	return commitMutation(ctx, tx, appliedRows(res))
 }
 
 func (s *sqliteStore) Precursor(ctx context.Context, id string) (string, error) {
@@ -976,23 +980,33 @@ func (s *sqliteStore) PruneRawBodiesResult(ctx context.Context, conversationID s
 }
 
 func (s *sqliteStore) CollapseConversation(ctx context.Context, conversationID string) error {
+	return s.CollapseConversationResult(ctx, conversationID).Err
+}
+
+func (s *sqliteStore) CollapseConversationResult(ctx context.Context, conversationID string) StorageResult {
 	if conversationID == "" {
-		return errors.New("conversation id required")
+		return notEntered(errors.New("conversation id required"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.beginOwned(ctx, nil, conversationID)
 	if err != nil {
-		return err
+		return notEntered(err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM conversation_compaction WHERE conversation_id = ?`, conversationID); err != nil {
-		return err
+	compaction, err := tx.ExecContext(ctx, `DELETE FROM conversation_compaction WHERE conversation_id = ?`, conversationID)
+	if err != nil {
+		return abortMutation(ctx, tx, err)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM turns WHERE conversation_id = ?`, conversationID); err != nil {
-		return err
+	turns, err := tx.ExecContext(ctx, `DELETE FROM turns WHERE conversation_id = ?`, conversationID)
+	if err != nil {
+		return abortMutation(ctx, tx, err)
 	}
-	return tx.Commit()
+	proof := appliedRows(compaction)
+	if proof != OutcomeCommitted {
+		proof = appliedRows(turns)
+	}
+	return commitMutation(ctx, tx, proof)
 }
 
 func (s *sqliteStore) Rename(ctx context.Context, conversationID, title string) error {

@@ -184,6 +184,9 @@ func (s *sqliteStore) execTargetResult(ctx context.Context, target, query string
 
 func (s *sqliteStore) execMutation(ctx context.Context, targeted bool, target, lookup, id, query string, args ...any) (sql.Result, StorageResult) {
 	if s.coexistencePath == "" {
+		if err := ctx.Err(); err != nil {
+			return nil, notEntered(mutationError(err)) // Preserve the legacy ExecContext error wrapper.
+		}
 		res, err := s.db.ExecContext(ctx, query, args...)
 		if err != nil {
 			return res, NewStorageResult(OutcomeUnknown, mutationError(err))
