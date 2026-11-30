@@ -1,6 +1,7 @@
 """Callable trusted resource-server bootstrap; no CLI, loader, or default policy."""
+from .policy_tasks_calendar import CALENDAR_CREATE_BODY_LIMIT
 from .upstream_strict import (
-    ApprovedToolPolicy, TasksCreatePolicy, _policy, validate_policy,
+    ApprovedToolPolicy, TasksCreatePolicy, ToolSetPolicy, _policy, validate_policy,
 )
 
 
@@ -22,6 +23,13 @@ def create_private_workspace_app(policy):
     elif type(policy) is TasksCreatePolicy:
         from gtasks.tasks_tools import manage_task_list as selected_tool
 
+    elif type(policy) is ToolSetPolicy:
+        from importlib import import_module
+        selected_tools = [getattr(import_module(t.rsplit('.', 1)[0]), t.rsplit('.', 1)[1])
+                          for t in policy.tools]
+    if type(policy) is not ToolSetPolicy:
+        selected_tools = [selected_tool]
+
     from fastmcp.tools.function_tool import FunctionTool
 
     class StrictArgumentsTool(FunctionTool):
@@ -34,27 +42,56 @@ def create_private_workspace_app(policy):
             return self.convert_result(await self.fn(**arguments))
 
     server = FastMCP("Private Workspace", auth=None)
-    tool = StrictArgumentsTool.from_function(selected_tool)
-    if type(policy) is TasksCreatePolicy:
-        # Discovery narrows only this explicit capability. This is metadata,
-        # not a replacement callable or an alternative validation path.
-        # Match policy_tasks_calendar.text(title, 1024, False): controls below
-        # U+0020 are forbidden except TAB, LF and CR; whitespace is valid.
-        tool.description = "Create a task list with a required title."
-        tool.parameters = {
-            "type": "object",
-            "properties": {
-                "action": {"type": "string", "const": "create"},
-                "title": {
-                    "type": "string", "minLength": 1, "maxLength": 1024,
-                    "pattern": r"^[^\u0000-\u0008\u000b\u000c\u000e-\u001f]*$",
-                    "description": "Task list title (1–1024 characters; no controls except tab, newline and carriage return).",
+    for selected_tool in selected_tools:
+        tool = StrictArgumentsTool.from_function(selected_tool)
+        if selected_tool.__name__ == 'manage_task_list':
+            # Discovery narrows only this explicit capability. This is metadata,
+            # not a replacement callable or an alternative validation path.
+            # Match policy_tasks_calendar.text(title, 1024, False): controls below
+            # U+0020 are forbidden except TAB, LF and CR; whitespace is valid.
+            tool.description = "Create a task list with a required title."
+            tool.parameters = {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "const": "create"},
+                    "title": {
+                        "type": "string", "minLength": 1, "maxLength": 1024,
+                        "pattern": r"^[^\u0000-\u0008\u000b\u000c\u000e-\u001f]*$",
+                        "description": "Task list title (1–1024 characters; no controls except tab, newline and carriage return).",
+                    },
                 },
-            },
-            "required": ["action", "title"],
-            "additionalProperties": False,
-        }
-    server.add_tool(tool)
+                "required": ["action", "title"],
+                "additionalProperties": False,
+            }
+        if type(policy) is ToolSetPolicy and selected_tool.__name__ in ('list_task_lists', 'list_calendars'):
+            tool.description += (
+                ' Page tokens are opaque and preserved exactly after URL decoding; '
+                'the complete discovery form-encoded URL must fit 32768 characters. '
+                'Token text forbids controls except tab, newline and carriage return.')
+            tool.parameters['description'] = tool.description
+        if selected_tool.__name__ == 'manage_calendar':
+            tool.description = (
+                'Create a secondary calendar; sharing actions are unavailable. '
+                'The complete discovery-encoded JSON body (summary, description, '
+                f'timeZone) must be at most {CALENDAR_CREATE_BODY_LIMIT} bytes, including keys and spaces. '
+                'Encoding uses ASCII JSON escapes (non-ASCII BMP characters use '
+                '6 bytes, supplementary characters 12); field character limits '
+                'alone do not guarantee this aggregate limit. Timezone must be '
+                'a valid installed IANA ZoneInfo key.')
+            tool.parameters = {
+                'type': 'object', 'additionalProperties': False,
+                'description': tool.description,
+                'properties': {
+                    'action': {'type':'string', 'const':'create'},
+                    'summary': {'type':'string', 'minLength':1, 'maxLength':1024,
+                                'pattern': r'^[^\u0000-\u0008\u000b\u000c\u000e-\u001f]*$'},
+                    'description': {'type':'string', 'minLength':1, 'maxLength':8192,
+                                    'pattern': r'^[^\u0000-\u0008\u000b\u000c\u000e-\u001f]*$'},
+                    'timezone': {'type':'string', 'minLength':1, 'maxLength':128,
+                                 'description':'Valid installed IANA ZoneInfo key; checked before execution.'},
+                }, 'required':['action','summary'],
+            }
+        server.add_tool(tool)
     app = server.http_app(path="/mcp", stateless_http=True)
 
     async def scoped_app(scope, receive, send):

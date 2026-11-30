@@ -55,6 +55,34 @@ class TasksCreatePolicy:
             raise admission.AdmissionDenied()
 
 
+# Explicit implementation ceiling, separate from the inert candidate catalog.
+# tuple: service, version, decorator alias, literal grant, branch, operation
+_RUNTIME = {
+    'gtasks.tasks_tools.list_task_lists': ('tasks', 'v1', 'tasks_read', 'tasks.readonly', 'list', 'tasks.tasklists.list'),
+    'gtasks.tasks_tools.get_task_list': ('tasks', 'v1', 'tasks_read', 'tasks.readonly', 'list', 'tasks.tasklists.get'),
+    'gtasks.tasks_tools.manage_task_list': ('tasks', 'v1', 'tasks', 'tasks', 'create', 'tasks.tasklists.insert'),
+    'gcalendar.calendar_tools.list_calendars': ('calendar', 'v3', 'calendar_read', 'calendar.readonly', 'list', 'calendar.calendarList.list'),
+    'gcalendar.calendar_tools.manage_calendar': ('calendar', 'v3', 'calendar', 'calendar', 'create', 'calendar.calendars.insert'),
+}
+
+
+@dataclass(frozen=True)
+class ToolSetPolicy:
+    """Host-only explicit selection; no default activation or candidate authority."""
+    tools: tuple[str, ...]
+
+    def __post_init__(self):
+        if (type(self.tools) is not tuple or not self.tools
+                or any(type(t) is not str or t not in _RUNTIME for t in self.tools)
+                or len(set(self.tools)) != len(self.tools)):
+            raise admission.AdmissionDenied()
+
+    @property
+    def scopes(self):
+        return frozenset('https://www.googleapis.com/auth/' + _RUNTIME[t][3]
+                         for t in self.tools)
+
+
 # Internal backwards-compatible fixture alias, not an external approval interface.
 TestApproval = ApprovedToolPolicy
 _policy = ContextVar("upstream_trusted_policy", default=None)
@@ -62,7 +90,7 @@ _test_approval = _policy  # legacy offline fixtures only
 
 
 def validate_policy(policy):
-    if type(policy) not in (ApprovedToolPolicy, TasksCreatePolicy):
+    if type(policy) not in (ApprovedToolPolicy, TasksCreatePolicy, ToolSetPolicy):
         raise admission.AdmissionDenied()
     policy.__post_init__()
     return policy
@@ -88,11 +116,11 @@ CREDENTIAL_UNAVAILABLE = 'Strict-mode credential unavailable.'
 def check_destination(method, url):
     """Only the static Tasks list discovery request, never generic Google HTTP."""
     policy = validate_policy(_policy.get())
-    if type(policy) is TasksCreatePolicy:
+    if type(policy) in (TasksCreatePolicy, ToolSetPolicy):
         frame = _write_frame()
         from .policy_tasks_calendar import validate_http
-        _checked(validate_http, frame.selected, 'tasks.tasklists.insert', method,
-                 url, {'title': json.loads(frame.selected.arguments_json)['title']})
+        _checked(validate_http, frame.selected, frame.operation, method,
+                 url, frame.body)
         return
     if not isinstance(url, str) or method != 'GET':
         raise admission.AdmissionDenied()
@@ -147,7 +175,9 @@ class RequestCredentials(Credentials):
 
 # A 1024-code-point title needs at most 12288 bytes of JSON Unicode escapes,
 # plus the small discovery object envelope. Bound input before decoding/parsing.
-_MAX_CREATE_BODY_BYTES = 16384
+from .policy_tasks_calendar import CALENDAR_CREATE_BODY_LIMIT
+
+_MAX_CREATE_BODY_BYTES = CALENDAR_CREATE_BODY_LIMIT
 
 
 def _decode_create_body(body):
@@ -182,15 +212,15 @@ def authorized_http(credentials):
     if type(credentials) is not RequestCredentials:
         raise admission.AdmissionDenied()
     # Never use upstream pooling; disable Google auth's 401 refresh/retry explicitly.
-    if type(validate_policy(_policy.get())) is TasksCreatePolicy:
+    if type(validate_policy(_policy.get())) in (TasksCreatePolicy, ToolSetPolicy):
         frame = _write_frame()
         class SingleAttemptHttp(httplib2.Http):
             def request(self, uri, method='GET', body=None, headers=None,
                         redirections=5, connection_type=None):
                 _write_frame(frame)
                 from .policy_tasks_calendar import validate_http
-                decoded = _decode_create_body(body)
-                _checked(validate_http, frame.selected, 'tasks.tasklists.insert',
+                decoded = _decode_create_body(body) if body is not None else None
+                _checked(validate_http, frame.selected, frame.operation,
                          method, uri, decoded)
                 # Atomic across to_thread copies; consume even on ambiguous failure.
                 with frame.lock:
@@ -250,6 +280,8 @@ class _Invocation:
     active: bool = True
     selected: object = None
     lock: object = None
+    operation: str = 'tasks.tasklists.insert'
+    body: object = None
     operation_used: bool = False
     sent: bool = False
     wire_sent: bool = False
@@ -304,43 +336,56 @@ def _write_frame(expected=None):
     if (frame is None or frame.selected is None or not frame.active
             or (expected is not None and frame is not expected)
             or admission._current() is not frame.request
-            or type(validate_policy(_policy.get())) is not TasksCreatePolicy):
+            or type(validate_policy(_policy.get())) not in (TasksCreatePolicy, ToolSetPolicy)):
         raise admission.AdmissionDenied()
     admission._credential_token()
     return frame
 
 
 class _CreateService:
-    """Narrow facade over the actual discovery Resource, not a replacement API."""
+    """Finite one-operation facade over actual discovery, never a generic proxy."""
     def __init__(self, service, frame):
         self.__service, self.__frame = service, frame
 
     def close(self):
         self.__service.close()
 
-    def tasklists(self):
-        _write_frame(self.__frame)
-        return self
-
-    def insert(self, **kwargs):
+    def __getattr__(self, name):
         frame = _write_frame(self.__frame)
-        from .policy_tasks_calendar import validate_call
-        _checked(validate_call, frame.selected, 'tasks.tasklists.insert', kwargs,
-                 service='tasks', version='v1')
-        with frame.lock:
-            if frame.operation_used:
-                raise admission.AdmissionDenied()
-            frame.operation_used = True
-        request = self.__service.tasklists().insert(**kwargs)
-
-        class ExecuteOnly:
-            def execute(self, *args, **kwargs):
-                _write_frame(frame)
-                if args or kwargs:
-                    raise admission.AdmissionDenied()
-                # Never expose http/client/retry overrides, media or batch APIs.
-                return request.execute(num_retries=0)
-        return ExecuteOnly()
+        service, resource, method = frame.operation.split('.')
+        if name == 'insert' and type(_policy.get()) is TasksCreatePolicy:
+            return self.tasklists().insert
+        if name != resource:
+            raise AttributeError(name)
+        def collection():
+            _write_frame(frame)
+            discovery = self.__service
+            class OperationOnly:
+                def __getattr__(self, name):
+                    if name != method:
+                        raise admission.AdmissionDenied()
+                    def call(**kwargs):
+                        _write_frame(frame)
+                        from .policy_tasks_calendar import validate_call
+                        _checked(validate_call, frame.selected,
+                            frame.operation, kwargs, service=service,
+                            version=frame.spec.bindings[0].version)
+                        frame.body = kwargs.get('body')
+                        with frame.lock:
+                            if frame.operation_used:
+                                raise admission.AdmissionDenied()
+                            frame.operation_used = True
+                        request = getattr(getattr(discovery, resource)(), method)(**kwargs)
+                        class ExecuteOnly:
+                            def execute(self, *args, **kwargs):
+                                _write_frame(frame)
+                                if args or kwargs:
+                                    raise admission.AdmissionDenied()
+                                return request.execute(num_retries=0)
+                        return ExecuteOnly()
+                    return call
+            return OperationOnly()
+        return collection
 
 
 async def _invoke(func, spec, args, kwargs, *, selected=None):
@@ -357,6 +402,8 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
         raise admission.AdmissionDenied()
     admission._credential_token()
     frame = _Invocation(request, spec, selected=selected, lock=threading.Lock())
+    if selected is not None:
+        frame.operation = selected.operations[0]
     token = _invocation.set(frame)
     try:
         from auth.google_auth import build_google_service
@@ -383,6 +430,39 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
 
 def single_service(func, service_type, scopes, version):
     tool_name = func.__module__ + "." + func.__name__
+    if tool_name in _RUNTIME:
+        entry = _RUNTIME[tool_name]
+        spec = _InvocationSpec(tool_name, (_ServiceBinding('service', entry[0],
+            entry[1], frozenset({'https://www.googleapis.com/auth/' + entry[3]})),))
+        public = _public_signature(func, spec)
+        @wraps(func)
+        async def dispatch(*args, **kwargs):
+            policy = validate_policy(_policy.get())
+            if type(policy) is not ToolSetPolicy:
+                return await legacy(*args, **kwargs)
+            if (tool_name not in policy.tools or service_type != entry[0]
+                    or scopes != entry[2] or version not in (None, entry[1])):
+                raise admission.AdmissionDenied()
+            try:
+                arguments = dict(public.bind(*args, **kwargs).arguments)
+            except TypeError:
+                raise admission.AdmissionDenied() from None
+            from .policy_tasks_calendar import preflight
+            selected = _checked(preflight, tool_name, arguments)
+            if (selected.branch != entry[4] or selected.operations != (entry[5],)
+                    or not selected.scopes_satisfied(
+                        admission._current().admission.granted_scopes, policy.scopes)):
+                raise admission.AdmissionDenied()
+            return await _invoke(func, spec, args, kwargs, selected=selected)
+        # Preserve the old exact single-tool policy behavior.
+        legacy = _legacy_single_service(func, service_type, scopes, version)
+        dispatch.__signature__ = public
+        return dispatch
+    return _legacy_single_service(func, service_type, scopes, version)
+
+
+def _legacy_single_service(func, service_type, scopes, version):
+    tool_name = func.__module__ + "." + func.__name__
     write = tool_name == 'gtasks.tasks_tools.manage_task_list'
     spec = _InvocationSpec(tool_name, (
         _ServiceBinding("service", service_type, version or "v1",
@@ -401,7 +481,10 @@ def single_service(func, service_type, scopes, version):
         if write:
             if type(approved) is not TasksCreatePolicy:
                 raise admission.AdmissionDenied()
-            arguments = dict(public.bind(*args, **kwargs).arguments)
+            try:
+                arguments = dict(public.bind(*args, **kwargs).arguments)
+            except TypeError:
+                raise admission.AdmissionDenied() from None
             if arguments.get('action') != 'create':
                 raise admission.AdmissionDenied()
             from .policy_tasks_calendar import preflight

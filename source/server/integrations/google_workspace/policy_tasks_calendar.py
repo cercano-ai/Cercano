@@ -12,6 +12,9 @@ import json
 import re
 
 
+CALENDAR_CREATE_BODY_LIMIT = 16384
+
+
 class Rejected(ValueError):
     pass
 
@@ -329,6 +332,16 @@ def preflight(tool, arguments):
             raise Deferred('Calendar ACL owner guard requires trusted identity seam')
         if action == 'create':
             text(a.get('summary'), 1024, False)
+            body = {'summary': a['summary']}
+            for arg, key, limit in (('description', 'description', 8192),
+                                    ('timezone', 'timeZone', 128)):
+                if a[arg] is not None:
+                    text(a[arg], limit, False)
+                    body[key] = a[arg]
+            # Match discovery JsonModel's default ensure_ascii=True serialization,
+            # including separators/envelope, before constructing any service.
+            require(len(json.dumps(body).encode('utf-8')) <= CALENDAR_CREATE_BODY_LIMIT,
+                    'Calendar create body exceeds 16384 encoded bytes')
         if action == 'share':
             require(a['role'] in ('none', 'freeBusyReader', 'reader', 'writer', 'owner'), 'ACL role')
             require(a['scope_type'] in ('default', 'user', 'group', 'domain'), 'ACL scope')
@@ -364,7 +377,21 @@ def preflight(tool, arguments):
             ops = ('calendar.events.get',) + ops
     check_consumed(name, action, a, arguments)
     require(bool(ops), 'unimplemented branch')
-    return Selected(tool, branch, frozen_json(a), ops, tuple(OPERATIONS[o].api_scope_alternatives for o in ops))
+    selected = Selected(tool, branch, frozen_json(a), ops, tuple(OPERATIONS[o].api_scope_alternatives for o in ops))
+    if name in ('list_task_lists', 'list_calendars'):
+        # Discovery uses form encoding; budget the actual encoded URL, not
+        # token code points. Keep the existing transport ceiling unchanged.
+        from urllib.parse import urlencode
+        op, params = expected_call(selected)
+        params = {k: v for k, v in params.items() if v is not None}
+        params['alt'] = 'json'
+        meta_op = OPERATIONS[op]
+        try:
+            encoded = meta_op.origin + meta_op.path_template + '?' + urlencode(params)
+        except UnicodeError as e:
+            raise Rejected('invalid query Unicode') from e
+        require(len(encoded) <= 32768, 'encoded URL size limit')
+    return selected
 
 
 def event_body(a, action, existing, request_id):
@@ -599,7 +626,7 @@ def validate_http(selected, operation, method, url, body=None, index=0, **contex
     keys and noncanonical/double encoding are rejected. alt=json alone is fixed
     discovery transport metadata; all credential/quota overrides are forbidden.
     """
-    from urllib.parse import quote, urlencode, urlsplit, parse_qsl
+    from urllib.parse import quote, quote_plus, urlencode, urlsplit, parse_qsl
     op, params = expected_call(selected, index, **context)
     require(operation == op, 'wrong operation')
     meta = OPERATIONS[op]
@@ -622,5 +649,8 @@ def validate_http(selected, operation, method, url, body=None, index=0, **contex
     except ValueError as e:
         raise Rejected('malformed query') from e
     require(len(pairs) == len(query) and dict(pairs) == query, 'query mismatch')
-    require(parsed.query == urlencode(pairs, quote_via=quote), 'noncanonical query encoding')
+    canonical = [urlencode(pairs, quote_via=quote)]
+    if op in ('tasks.tasklists.list', 'calendar.calendarList.list'):
+        canonical.append(urlencode(pairs, quote_via=quote_plus))
+    require(parsed.query in canonical, 'noncanonical query encoding')
 

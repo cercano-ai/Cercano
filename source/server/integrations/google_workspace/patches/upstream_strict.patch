@@ -85,3 +85,25 @@
  from core.utils import UserInputError, handle_http_errors
  
  logger = logging.getLogger(__name__)
+--- a/gcalendar/calendar_tools.py
++++ b/gcalendar/calendar_tools.py
+@@ -41,7 +41,7 @@
+ 
+ from mcp.types import ToolAnnotations
+ 
+-from core.server import server
++from cercano_google_strict.upstream_strict import unregistered_tools as server
+ 
+ 
+ # Configure module logger
+--- a/core/utils.py
++++ b/core/utils.py
+@@ -1336,7 +1336,7 @@
+     def decorator(func):
+         @functools.wraps(func)
+         async def wrapper(*args, **kwargs):
+-            max_retries = 3
++            max_retries = 1
+             base_delay = 1
+ 
+             for attempt in range(max_retries):
