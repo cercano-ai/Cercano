@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"reflect"
+	"sort"
 	"strconv"
 	"syscall"
 	"testing"
@@ -38,7 +40,15 @@ func TestMain(m *testing.M) {
 		}
 		s := mcp.NewServer(&mcp.Implementation{Name: "fake", Version: "1"}, nil)
 		s.AddTool(&mcp.Tool{Name: "get_window_state", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: strconv.Itoa(child.Process.Pid)}}}, nil
+			text := strconv.Itoa(child.Process.Pid)
+			if os.Args[4] == "/unused-explicit-fake-socket" {
+				state, err := json.Marshal(struct{ Args, Environment []string }{os.Args[1:], os.Environ()})
+				if err != nil {
+					return nil, err
+				}
+				text = string(state)
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
 		})
 		session, err := s.Connect(context.Background(), &mcp.StdioTransport{}, nil)
 		if err != nil {
@@ -59,7 +69,7 @@ func TestOwnedGroupAndUnrelatedSurvival(t *testing.T) {
 		t.Fatal("unrelated start")
 	}
 	defer func() { unrelated.Process.Kill(); unrelated.Wait() }()
-	e, err := NewProcess(context.Background(), exe, "/unused-fake-socket", limits())
+	e, err := NewProcess(context.Background(), LaunchConfig{Executable: exe, Socket: "/unused-fake-socket", Environment: []string{}}, limits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,5 +105,57 @@ func TestOwnedGroupAndUnrelatedSurvival(t *testing.T) {
 	}
 	if unrelated.Process.Signal(syscall.Signal(0)) != nil {
 		t.Fatal("unrelated child killed")
+	}
+}
+
+func TestExplicitProcessLaunch(t *testing.T) {
+	t.Setenv("MCPSTDIO_PARENT_SENTINEL", "must-not-inherit")
+	t.Setenv("MCPSTDIO_SETTING", "parent-conflict")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		env  []string
+	}{
+		{"explicit", []string{"MCPSTDIO_SETTING=child=value", "MCPSTDIO_EMPTY="}},
+		{"empty", []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			expected := append([]string{}, tc.env...)
+			config := LaunchConfig{Executable: exe, Socket: "/unused-explicit-fake-socket", Environment: tc.env}
+			e, err := NewProcess(context.Background(), config, limits())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer e.Close()
+			if len(tc.env) > 0 {
+				tc.env[0] = "MCPSTDIO_SETTING=mutated"
+			}
+			raw, err := e.CallTool(context.Background(), "get_window_state", []byte(`{}`), 4096)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result struct{ Content []struct{ Text string } }
+			if json.Unmarshal(raw, &result) != nil || len(result.Content) != 1 {
+				t.Fatal("fake launch result")
+			}
+			var state struct{ Args, Environment []string }
+			if json.Unmarshal([]byte(result.Content[0].Text), &state) != nil {
+				t.Fatal("fake launch state")
+			}
+			if !reflect.DeepEqual(state.Args, []string{"mcp", "--embedded", "--socket", config.Socket}) {
+				t.Fatalf("args: %q", state.Args)
+			}
+			sort.Strings(state.Environment)
+			sort.Strings(expected)
+			if len(state.Environment) != len(expected) || (len(expected) > 0 && !reflect.DeepEqual(state.Environment, expected)) {
+				t.Fatalf("environment: got %q want %q", state.Environment, expected)
+			}
+			if err := e.Close(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
