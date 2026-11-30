@@ -9,11 +9,15 @@ checkpoint](../../../../docs/google-workspace-offline-verification.md#drive-rena
 for the independent static source review and the parent’s separate `-race` run
 (6.874s), not a reviewer execution.
 
-The inventory remains **17 constrained offline / 67 deferred target app /
-33 deferred wider service / 1 excluded auth** IDs. The installed fixture remains
-`installed16`; Drive metadata is not in it. Sheets values remain unactivated,
-and live and default activation remain disabled. This is not general Drive
-modification authority.
+The [Sheets add-only checkpoint](../../../../docs/google-workspace-offline-verification.md#sheets-add-only-checkpoint) adds explicitly selected
+`gsheets.sheets_tools.create_sheet` (source `296248ffe9cf`, synthetic host
+`692a71c430cd`): exactly `spreadsheet_id` and `sheet_name`, one `addSheet` request,
+and no clear, copy, duplicate or values support. The offline ceiling is
+**18 constrained offline / 66 deferred target app / 33 deferred wider service /
+1 excluded auth** IDs. `installed16` remains the reviewed offline fixture and
+includes neither Drive metadata nor Sheets add. `installed17` is pending for
+Drive metadata only; it does not include Sheets add. Live and default activation
+remain disabled.
 
 ## Historical evidence checkpoints (2026-11-30)
 
@@ -26,7 +30,7 @@ at `a0a6aff3c999` describe the earlier 15-tuple source snapshot: runtime checkpo
 `ae015c141977` added ten selected tuples to the five historical Tasks/Calendar
 tuples. At that snapshot, 15 of 84 target-app IDs had constrained implementation
 and 69 were deferred; 33 wider-service IDs were deferred and one auth ID excluded.
-Those counts are not the subsequent Docs16 or Drive17 offline inventories. An
+Those counts are not the subsequent Docs16, Drive17 or Sheets18 offline inventories. An
 implemented ID does not imply all branches. Drive rename/description and Sheets
 values (`read_sheet_values`, including response-dependent error enrichment) were
 not in either historical snapshot.

@@ -7,6 +7,7 @@ import json
 import subprocess
 from pathlib import Path
 import unittest
+from urllib.parse import parse_qsl, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -37,7 +38,34 @@ DRIVE_CHECKPOINT_SOURCES = {str(p) for p in (
 )}
 
 
+SHEETS = 'gsheets.sheets_tools.create_sheet'
+SHEETS_POLICY = BASE / 'policy_sheets_add.py'
+SHEETS_RUNTIME = BASE / 'upstream_test_sheets_add.py'
+SHEETS_UNIT = 'test_policy_sheets_add.py + test_sheets_add_discovery_serialization.py'
+SHEETS_SOURCE_COMMIT = '296248ffe9cfa1f474800f81d8d122d58b30e05f'
+SHEETS_HOST_COMMIT = '692a71c430cdcb620a572637ef3cd24f8e867176'
+SHEETS_HOST_TEST = DRIVE_HOST_TEST.with_name('google_sheets_add_acceptance_test.go')
+SHEETS_EVIDENCE = ('focused offline host normal/race passed at ' + SHEETS_HOST_COMMIT
+                   + '; not in installed16 or pending installed17; live disabled')
+SHEETS_RUNTIME_LABEL = 'SA; RA:test_mcp_exact_selection_schema_and_wire'
+SHEETS_UNSUPPORTED = ('Add one tab only; exactly spreadsheet_id and sheet_name, no extra keys even if null. '
+                      'No clear, copy, duplicate, values, insert index, preceding read or arbitrary batch actions.')
+SHEETS_HOST_LABEL = 'Focused offline host normal/race passed at `692a71c430cd`; neither installed fixture includes Sheets add'
+SHEETS_SOURCE_PATHS = {str(p) for p in (
+    SHEETS_POLICY, SHEETS_RUNTIME, BASE / 'test_policy_sheets_add.py',
+    BASE / 'test_sheets_add_discovery_serialization.py', BASE / 'patches/upstream_strict.patch',
+    BASE / 'upstream_prepare.py', BASE / 'upstream_test_prepare.py',
+    BASE / 'upstream_strict.py', BASE / 'workspace_app.py',
+)}
+SHEETS_HOST_PATHS = {str(p) for p in (
+    SHEETS_HOST_TEST, DRIVE_HOST_TEST.with_name('google_seven_app_acceptance_test.go'),
+    Path('verification/google-workspace-private/seven_app_acceptance_fixture.py'),
+)}
+
+
 def host_evidence(row):
+    if row['tool_id'] == SHEETS:
+        return SHEETS_EVIDENCE
     if row['tool_id'] == DRIVE:
         return DRIVE_EVIDENCE
     if row['tool_id'] == REPLACEMENT:
@@ -46,15 +74,17 @@ def host_evidence(row):
 
 
 def document_host_evidence(row):
+    if row['tool_id'] == SHEETS:
+        return SHEETS_HOST_LABEL
     if row['tool_id'] == DRIVE:
         return DRIVE_HOST_LABEL
     return ('Source runtime reviewed; host/package/live pending' if row['tool_id'] == REPLACEMENT
             else 'Reviewed offline host; package/live pending')
 
 
-COUNTS = dict(inventory=118, target_seven_app=84, implemented=17,
-              deferred_seven_app=67, deferred_wider_service=33, excluded=1)
-PARTITION = {'implemented-offline-only': 17, 'deferred-seven-app': 67,
+COUNTS = dict(inventory=118, target_seven_app=84, implemented=18,
+              deferred_seven_app=66, deferred_wider_service=33, excluded=1)
+PARTITION = {'implemented-offline-only': 18, 'deferred-seven-app': 66,
              'deferred-wider-service': 33, 'excluded-auth-admin-impersonation': 1}
 
 
@@ -86,6 +116,12 @@ def ceiling():
                        service='drive', version='v3', branch='rename-description',
                        ordered_operations=list(ast.literal_eval(assignment(DRIVE_POLICY, 'OPERATIONS'))),
                        scopes=sorted(ast.literal_eval(scopes.args[0]))))
+    scopes = assignment(SHEETS_POLICY, 'SCOPES')
+    assert isinstance(scopes, ast.Call) and ast.unparse(scopes.func) == 'frozenset'
+    fields = dict(tool_id='TOOL', service='SERVICE', version='VERSION',
+                  branch='BRANCH', operation='OPERATION')
+    result.append(dict({key: ast.literal_eval(assignment(SHEETS_POLICY, name))
+                        for key, name in fields.items()}, scopes=sorted(ast.literal_eval(scopes.args[0]))))
     return result
 
 
@@ -104,6 +140,21 @@ def cases():
         dict(method=method, path='/drive/v3/files/' + args['file_id'])
         for method in ('GET', 'PATCH')],
         evidence=str(DRIVE_RUNTIME) + ':test_pinned_metadata_is_shortcut_local')
+    args = ast.literal_eval(assignment(SHEETS_RUNTIME, 'ARGS'))
+    url = urlsplit(ast.literal_eval(assignment(SHEETS_RUNTIME, 'URL')))
+    # The maintained assertion compares the verb against the literal POST.
+    # The body fixture's title references ARGS; do not execute the fixture.
+    title = ast.parse("ARGS['sheet_name']", mode='eval').body
+
+    class ResolveTitle(ast.NodeTransformer):
+        def visit_Subscript(self, node):
+            assert ast.dump(node) == ast.dump(title)
+            return ast.Constant(args['sheet_name'])
+
+    body = ast.literal_eval(ResolveTitle().visit(assignment(SHEETS_RUNTIME, 'BODY')))
+    result[SHEETS] = dict(arguments=args, method='POST', path=url.path,
+                          origin=f'{url.scheme}://{url.netloc}', query=dict(parse_qsl(url.query)),
+                          body=body, evidence=str(SHEETS_RUNTIME) + ':test_mcp_exact_selection_schema_and_wire')
     return result
 
 
@@ -118,14 +169,14 @@ class SupportCeiling(unittest.TestCase):
         actual = [{k: r[k] for k in fields + tuple(
             k for k in ('operation', 'ordered_operations') if k in r)} for r in rows]
         self.assertEqual(sorted(actual, key=lambda r:r['tool_id']), sorted(ceiling(), key=lambda r:r['tool_id']))
-        self.assertEqual(len(rows), 17)
+        self.assertEqual(len(rows), COUNTS['implemented'])
         expected_cases = cases()
         self.assertEqual({r['tool_id'] for r in rows}, set(expected_cases))
         for row in rows:
             self.assertEqual(row['case'], expected_cases[row['tool_id']])
             self.assertEqual(row['host_package_evidence'], host_evidence(row))
 
-    def test_drive_is_explicitly_selectable(self):
+    def test_drive_and_sheets_add_are_explicitly_selectable(self):
         tree = ast.parse((ROOT / BASE / 'upstream_strict.py').read_text())
         policy = next(node for node in tree.body if isinstance(node, ast.ClassDef)
                       and node.name == 'ToolSetPolicy')
@@ -133,7 +184,7 @@ class SupportCeiling(unittest.TestCase):
                     and node.name == '__post_init__')
         selections = [ast.unparse(node) for node in ast.walk(init)
                       if isinstance(node, ast.Compare)]
-        self.assertIn('t not in (*_RUNTIME, *_SINGLE, drive.TOOL)', selections)
+        self.assertIn('t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL)', selections)
 
     def test_complete_inventory_dispositions(self):
         self.check_dispositions(self.ledger)
@@ -151,6 +202,22 @@ class SupportCeiling(unittest.TestCase):
             host_execution=dict(executor='parent', mode='-race', result='pass', elapsed_seconds=6.874),
             installed_fixture='installed16', included_in_installed_fixture=False,
         ))
+        self.assertEqual(ledger['sheets_add_checkpoint'], dict(
+            source_commit=SHEETS_SOURCE_COMMIT, host_commit=SHEETS_HOST_COMMIT,
+            source_execution=dict(maintained_passed=565, prepare_normal_passed=5,
+                                  prepare_optimized_passed=5, focused_policy_serializer_passed=11),
+            host_test=dict(path=str(SHEETS_HOST_TEST), entry_point='TestGoogleSheetsAddHostAcceptance',
+                           cases=['success', 'ambiguous-post-send']),
+            host_execution=dict(normal='pass', race='pass', skipped=False),
+            independent_host_review='static; no blocker reported',
+        ))
+        self.assertEqual(ledger['package_evidence'], dict(
+            default_fixture='original5',
+            installed16=dict(status='reviewed offline fixture', commit='866be5dfcde81bc751043919ee9a3bbb1e32d1bb',
+                             includes_drive_metadata=False, includes_sheets_add=False),
+            installed17=dict(status='pending', source_commit=DRIVE_COMMIT,
+                             includes_drive_metadata=True, includes_sheets_add=False),
+        ))
         self.assertEqual(ledger['counts'], COUNTS)
         inv = json.loads((ROOT / 'verification/google-workspace-inventory/inventory.json').read_text())
         candidate = json.loads((HERE / 'candidate-policy.json').read_text())
@@ -161,14 +228,18 @@ class SupportCeiling(unittest.TestCase):
         self.assertEqual({r['tool_id'] for r in rows}, {r['module']+'.'+r['name'] for r in inv['tools']})
         self.assertEqual(sum(r['target_seven_app'] for r in rows), 84)
         self.assertEqual({r['tool_id'] for r in rows if r['target_seven_app']}, {r['tool_id'] for r in candidate['tools']})
-        values = next(r for r in rows if r['tool_id'] == 'gsheets.sheets_tools.read_sheet_values')
-        self.assertEqual(values['disposition'], 'deferred-seven-app')
+        dispositions = {r['tool_id']: r['disposition'] for r in rows}
+        for name in ('manage_sheet_tab', 'read_sheet_values', 'modify_sheet_values'):
+            self.assertEqual(dispositions['gsheets.sheets_tools.' + name], 'deferred-seven-app')
         expected_cases = cases()
         for row in rows:
             if row['disposition'] == 'implemented-offline-only':
                 runtime = expected_cases[row['tool_id']]['evidence'].split('/')[-1]
                 if row['tool_id'] == DRIVE:
                     self.assertEqual(row['unit_runtime_evidence'], runtime + ' (runtime worker report; independent static source review)')
+                elif row['tool_id'] == SHEETS:
+                    self.assertEqual(row['unit_runtime_evidence'], SHEETS_UNIT + ' + ' + runtime)
+                    self.assertEqual(row['known_unsupported_branches'], SHEETS_UNSUPPORTED)
                 else:
                     unit = ('test_policy_tasks_calendar.py' if 'toolset' in runtime
                             else 'test_policy_single_operation.py')
@@ -187,17 +258,24 @@ class SupportCeiling(unittest.TestCase):
             self.assertFalse(row['candidate_metadata_is_authority'])
 
     def test_source_and_historical_artifact_drift(self):
-        reviewed = self.ledger['drive_checkpoint_sha256']
-        self.assertEqual(set(reviewed), DRIVE_CHECKPOINT_SOURCES)
-        for path, digest in self.ledger['source_sha256'].items():
-            if path not in reviewed:
-                self.assertEqual(hashlib.sha256((ROOT/path).read_bytes()).hexdigest(), digest, path)
-            committed = subprocess.check_output(['git', 'show', RUNTIME_COMMIT + ':' + path], cwd=ROOT)
-            self.assertEqual(hashlib.sha256(committed).hexdigest(), digest, path)
-        for path, digest in reviewed.items():
-            committed = subprocess.check_output(['git', 'show', DRIVE_COMMIT + ':' + path], cwd=ROOT)
-            self.assertEqual(hashlib.sha256(committed).hexdigest(), digest, path)
-            self.assertEqual(hashlib.sha256((ROOT/path).read_bytes()).hexdigest(), digest, path)
+        checkpoints = (
+            (RUNTIME_COMMIT, self.ledger['source_sha256']),
+            (DRIVE_COMMIT, self.ledger['drive_checkpoint_sha256']),
+            (SHEETS_SOURCE_COMMIT, self.ledger['sheets_add_source_sha256']),
+            (SHEETS_HOST_COMMIT, self.ledger['sheets_add_host_sha256']),
+        )
+        for (_, hashes), expected_paths in zip(checkpoints[1:], (
+                DRIVE_CHECKPOINT_SOURCES, SHEETS_SOURCE_PATHS, SHEETS_HOST_PATHS)):
+            self.assertEqual(set(hashes), expected_paths)
+        latest = {}
+        for commit, hashes in checkpoints:
+            for path, digest in hashes.items():
+                committed = subprocess.check_output(['git', 'show', commit + ':' + path], cwd=ROOT)
+                self.assertEqual(hashlib.sha256(committed).hexdigest(), digest, (commit, path))
+            latest.update(hashes)
+        # The worktree must match each path's newest checkpoint, not a superseded blob.
+        for path, digest in latest.items():
+            self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), digest, path)
 
     def test_document_exact_rows(self):
         self.check_document((ROOT / 'docs/google-workspace-strict-support.md').read_text())
@@ -227,12 +305,16 @@ class SupportCeiling(unittest.TestCase):
                              row['branch'], ' then '.join('`' + op + '`' for op in operations),
                              ' AND '.join('`' + s + '`' for s in row['scopes'])])
             self.assertEqual(implementation[4], (DRIVE_RUNTIME_LABEL if drive else
+                                                 SHEETS_RUNTIME_LABEL if row['tool_id'] == SHEETS else
                                                  'TC; RT5:test_actual' if 'toolset' in row['case']['evidence']
                                                  else 'SP; RT10:test_actual'))
             self.assertEqual(implementation[5], document_host_evidence(row))
             self.assertEqual(json.loads(positive[0].strip('`')), row['case']['arguments'])
             requests = row['case']['requests'] if drive else [row['case']]
-            self.assertEqual(positive[1], ' then '.join(f"`{r['method']} {r['path']}`" for r in requests))
+            if row['tool_id'] == SHEETS:
+                self.assertEqual(positive[1], f"`POST {row['case']['path']}?alt=json`")
+            else:
+                self.assertEqual(positive[1], ' then '.join(f"`{r['method']} {r['path']}`" for r in requests))
             self.assertEqual(positive[2], row['known_unsupported_branches'])
 
     def test_ledger_mutation_fixtures(self):
@@ -264,8 +346,21 @@ class SupportCeiling(unittest.TestCase):
         data = deepcopy(self.ledger)
         data['drive_checkpoint']['included_in_installed_fixture'] = True
         fixtures.append(data)
+        for section, field, value in (
+                ('sheets_add_checkpoint', 'host_commit', SHEETS_SOURCE_COMMIT),
+                ('installed17', 'status', 'reviewed offline fixture'),
+                ('installed16', 'includes_sheets_add', True),
+                ('installed17', 'includes_sheets_add', True)):
+            data = deepcopy(self.ledger)
+            section_data = data[section] if section == 'sheets_add_checkpoint' else data['package_evidence'][section]
+            section_data[field] = value
+            fixtures.append(data)
+        data = deepcopy(self.ledger)
+        next(r for r in data['tools'] if r['tool_id'] == SHEETS)['known_unsupported_branches'] = 'Duplicate supported.'
+        fixtures.append(data)
         # A later tuple must not inherit the historical 15-tuple host label.
-        for tool, label in ((DRIVE, HOST_EVIDENCE), (DRIVE, DOCS_EVIDENCE),
+        for tool, label in ((SHEETS, HOST_EVIDENCE), (SHEETS, DRIVE_EVIDENCE),
+                            (DRIVE, HOST_EVIDENCE), (DRIVE, DOCS_EVIDENCE),
                             (REPLACEMENT, HOST_EVIDENCE),
                             ('gdocs.docs_tools.create_doc', DOCS_EVIDENCE)):
             data = deepcopy(self.ledger)
@@ -298,6 +393,8 @@ class SupportCeiling(unittest.TestCase):
                          (DRIVE_HOST_LABEL, 'Reviewed offline host; package/live pending'),
                          ('`drive.files.get` then `drive.files.update`', '`drive.files.update` then `drive.files.get`'),
                          ('SP; RT10:test_actual', 'SP; RT5:test_actual'),
+                         (SHEETS_HOST_LABEL, 'Reviewed installed17'),
+                         ('No clear, copy, duplicate, values,', 'Duplicate supported; no values,'),
                          ('Explicit EDIT only;', 'SUGGEST supported;')):
             self.assertIn(old, doc)
             with self.subTest(text=old), self.assertRaises(AssertionError):

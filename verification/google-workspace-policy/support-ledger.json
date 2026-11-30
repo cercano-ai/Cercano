@@ -2,12 +2,12 @@
   "schema_version": 1,
   "runtime_commit": "5b50eaccb8c2fa16ef03988cd2e07899d258f9e6",
   "upstream_pin": "6df4ad5a9fd1209f1e946c12cdffa64226b5f694",
-  "status": "Offline engineering ceiling only; independent static Drive source review; inactive, no live approval or consent; not production support",
+  "status": "Offline engineering ceiling only; no live approval, consent, default activation or production support",
   "counts": {
     "inventory": 118,
     "target_seven_app": 84,
-    "implemented": 17,
-    "deferred_seven_app": 67,
+    "implemented": 18,
+    "deferred_seven_app": 66,
     "deferred_wider_service": 33,
     "excluded": 1
   },
@@ -1211,13 +1211,45 @@
     {
       "tool_id": "gsheets.sheets_tools.create_sheet",
       "target_seven_app": true,
-      "disposition": "deferred-seven-app",
-      "reason": "Deferred: values, edits, tables, comments, batch and Drive discovery paths exceed metadata GET/root creation; helper and response-dependent operations need review.",
+      "disposition": "implemented-offline-only",
+      "reason": "Selected add-only tuple; all other branches remain rejected.",
       "candidate_metadata_is_authority": false,
       "live_approved": false,
       "inventory_source": "gsheets/sheets_tools.py:1629",
-      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
-      "host_package_evidence": "pending/not selected"
+      "unit_runtime_evidence": "test_policy_sheets_add.py + test_sheets_add_discovery_serialization.py + upstream_test_sheets_add.py:test_mcp_exact_selection_schema_and_wire",
+      "host_package_evidence": "focused offline host normal/race passed at 692a71c430cdcb620a572637ef3cd24f8e867176; not in installed16 or pending installed17; live disabled",
+      "service": "sheets",
+      "version": "v4",
+      "branch": "add-only",
+      "operation": "sheets.spreadsheets.batchUpdate",
+      "scopes": [
+        "https://www.googleapis.com/auth/spreadsheets"
+      ],
+      "case": {
+        "arguments": {
+          "spreadsheet_id": "offline-sheet_1",
+          "sheet_name": "  R\u00e9sum\u00e9 \ud83d\udcca  "
+        },
+        "method": "POST",
+        "path": "/v4/spreadsheets/offline-sheet_1:batchUpdate",
+        "origin": "https://sheets.googleapis.com",
+        "query": {
+          "alt": "json"
+        },
+        "body": {
+          "requests": [
+            {
+              "addSheet": {
+                "properties": {
+                  "title": "  R\u00e9sum\u00e9 \ud83d\udcca  "
+                }
+              }
+            }
+          ]
+        },
+        "evidence": "source/server/integrations/google_workspace/upstream_test_sheets_add.py:test_mcp_exact_selection_schema_and_wire"
+      },
+      "known_unsupported_branches": "Add one tab only; exactly spreadsheet_id and sheet_name, no extra keys even if null. No clear, copy, duplicate, values, insert index, preceding read or arbitrary batch actions."
     },
     {
       "tool_id": "gsheets.sheets_tools.create_spreadsheet",
@@ -1655,5 +1687,60 @@
     "source/server/internal/server/google_seven_app_acceptance_test.go": "68a5fa1f59474f1294ad10f648f3d83d4dafbf0a5992b60c10725a0f12381934",
     "verification/google-workspace-private/seven_app_acceptance_fixture.py": "d2101414476a1633842a46525d69b4fd2b66249ee0343669c956bd85b759aae7",
     "verification/google-workspace-private/test_drive_metadata_attempt_oracle.py": "232e6d295b34df8cad9ef86c0b93acbd9ec93dbe7b09221f844c38d6a3cf16d7"
+  },
+  "sheets_add_checkpoint": {
+    "source_commit": "296248ffe9cfa1f474800f81d8d122d58b30e05f",
+    "host_commit": "692a71c430cdcb620a572637ef3cd24f8e867176",
+    "source_execution": {
+      "maintained_passed": 565,
+      "prepare_normal_passed": 5,
+      "prepare_optimized_passed": 5,
+      "focused_policy_serializer_passed": 11
+    },
+    "host_test": {
+      "path": "source/server/internal/server/google_sheets_add_acceptance_test.go",
+      "entry_point": "TestGoogleSheetsAddHostAcceptance",
+      "cases": [
+        "success",
+        "ambiguous-post-send"
+      ]
+    },
+    "host_execution": {
+      "normal": "pass",
+      "race": "pass",
+      "skipped": false
+    },
+    "independent_host_review": "static; no blocker reported"
+  },
+  "sheets_add_source_sha256": {
+    "source/server/integrations/google_workspace/patches/upstream_strict.patch": "755bcdc56ac20482dfbfe20959adb71a5e5158e048ab540fc9b08f1a429bd0a7",
+    "source/server/integrations/google_workspace/policy_sheets_add.py": "2aaa09506f5ff3a7d6277c8464ca27599c3f313a413862b90802cff64628dec5",
+    "source/server/integrations/google_workspace/test_policy_sheets_add.py": "333f7af04613eea15c31ae6ac2f72fd3ba5a71407229107dbc0beaf3664ec298",
+    "source/server/integrations/google_workspace/test_sheets_add_discovery_serialization.py": "cd935b273069563fc457091821a9d4484b1bd907e26d4d05688a46614b3e6df9",
+    "source/server/integrations/google_workspace/upstream_prepare.py": "9fc7dca8e24e739fd45f6b4dc93c87e18e6c25d263e20cc4188e26c45b179a71",
+    "source/server/integrations/google_workspace/upstream_strict.py": "7a630006778f2ab41e7c22b0816beaebe5dfa740102e320357eab9f7cc75cd42",
+    "source/server/integrations/google_workspace/upstream_test_prepare.py": "ec045187bdd7cb7f780a0a8f40acec99a272fe1688cbf2233ae4f55a3fe2b74e",
+    "source/server/integrations/google_workspace/upstream_test_sheets_add.py": "d12e1b17d9c7454e55bc2bd40561511cae38382d420bce0c97d1bc80e505252e",
+    "source/server/integrations/google_workspace/workspace_app.py": "6e23765340447a9903326e0230c09f1f27515cb65feff02b025994b87ba5e3bc"
+  },
+  "sheets_add_host_sha256": {
+    "source/server/internal/server/google_seven_app_acceptance_test.go": "8bad87358d29f98663986b2fe66927366d4bfe5134e7ba11f1a163a89ba770e2",
+    "source/server/internal/server/google_sheets_add_acceptance_test.go": "d3e7d18cbfa7a5779f7571a288a39ee55303c2fc8c110f29d4fc8b6f115c9681",
+    "verification/google-workspace-private/seven_app_acceptance_fixture.py": "7914228eaa9c354973d216ba9d182cc258f33e0fb8889a1cc3a76b927e565d2e"
+  },
+  "package_evidence": {
+    "default_fixture": "original5",
+    "installed16": {
+      "status": "reviewed offline fixture",
+      "commit": "866be5dfcde81bc751043919ee9a3bbb1e32d1bb",
+      "includes_drive_metadata": false,
+      "includes_sheets_add": false
+    },
+    "installed17": {
+      "status": "pending",
+      "source_commit": "e811fce9c1e414858c6961558cede5c6ce738b72",
+      "includes_drive_metadata": true,
+      "includes_sheets_add": false
+    }
   }
 }
