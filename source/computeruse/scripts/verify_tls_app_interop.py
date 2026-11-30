@@ -211,7 +211,10 @@ def report_presence(directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--native-approved', action='store_true', help='explicit user-approved synthetic macOS TLS execution')
+    parser.add_argument("--accepted-close-barrier", action="store_true", help="fixture experiment; requires --native-approved")
     args = parser.parse_args()
+    if args.accepted_close_barrier and not args.native_approved:
+        parser.error("--accepted-close-barrier requires --native-approved")
     # Child-only inherited core limit; no stores, TLS, or runtime switch involved.
     import resource
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -239,7 +242,10 @@ def main():
         import resource
         # Inherited by both cooperating children. No core files even on abort.
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        native_run([DOTNET, assembly, '--native-approved', server], env)
+        command = [DOTNET, assembly, '--native-approved', server]
+        if args.accepted_close_barrier:
+            command.append('--accepted-close-barrier')
+        native_run(command, env)
         print('synthetic bounded HTTP/2 preface observation PASS (not RPC acceptance)')
     else:
         print('offline TLS fixture preparation PASS; native TLS NOT executed')

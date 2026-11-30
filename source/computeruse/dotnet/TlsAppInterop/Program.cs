@@ -48,9 +48,9 @@ internal static class Program
         {
             OpenDiagnostic(); Progress(1);
             if (args.SequenceEqual(new[] { "--self-test" })) { await SelfTest(); Console.WriteLine("TLS gate fake checks PASS (no sockets/TLS)"); return; }
-            Require(args.Length == 2 && args[0] == "--native-approved" && OperatingSystem.IsMacOS());
+            Require((args.Length == 2 || (args.Length == 3 && args[2] == "--accepted-close-barrier")) && args[0] == "--native-approved" && OperatingSystem.IsMacOS());
             Require(Environment.GetEnvironmentVariable("DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK") == "1");
-            await Native(args[1]);
+            await Native(args[1], args.Length == 3);
             // The outer owner reports PASS only after group cleanup and witness EOF.
         }
         catch { Diagnostic(true); Environment.ExitCode = 1; }
@@ -156,6 +156,44 @@ internal static class Program
         _ = Observe(all); // also observe a late cancellation failure after the budget expires
         if (await Task.WhenAny(all, deadline) != all) return false;
         try { await all; return true; } catch { return false; }
+    }
+    // Close is a separate controller action, never a fallback for failed drain.
+    internal static async Task<bool> DrainThenRelease(Gate gate, CancellationOwner cancellation,
+        Task pending, Task deadline, Func<Task> release)
+    {
+        if (!await Quiesce(gate, cancellation, pending, deadline)) return false;
+        Require(!pending.IsCompletedSuccessfully);
+        await release();
+        return true;
+    }
+    static async Task CloseOrderingTests()
+    {
+        // Intentional cancellation may not turn an unexpected HTTP success into PASS.
+        using (var gate = new Gate())
+        using (var cancellation = new CancellationOwner())
+        {
+            bool released = false, failed = false;
+            try { await DrainThenRelease(gate, cancellation, Task.CompletedTask, Task.Delay(2000),
+                () => { released = true; return Task.CompletedTask; }); }
+            catch (InvalidOperationException) { failed = true; }
+            Require(failed && !released);
+        }
+        foreach (bool timeout in new[] { false, true })
+        {
+            using var gate = new Gate(); using var cancellation = new CancellationOwner();
+            var pending = Signal(); var deadline = Signal(); var cancelEntered = Signal();
+            using var registration = cancellation.Token.Register(() => cancelEntered.TrySetResult());
+            bool released = false;
+            var drain = DrainThenRelease(gate, cancellation, pending.Task, deadline.Task,
+                () => { Require(pending.Task.IsCompleted && cancellation.IsCancellationRequested); released = true; return Task.CompletedTask; });
+            await cancelEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Require(!released && !drain.IsCompleted); // peer remains open while request stalls
+            if (timeout) deadline.SetResult(); else pending.SetCanceled();
+            Require(await drain.WaitAsync(TimeSpan.FromSeconds(2)) == !timeout);
+            Require(released == !timeout);
+            pending.TrySetCanceled(); // fake recovery only, no native retry
+            Require(await Quiesce(gate, cancellation, pending.Task, Task.Delay(2000)));
+        }
     }
     static bool Held(JsonElement r) => r.GetProperty("HandshakeComplete").GetBoolean()
         && r.GetProperty("ReadAttempted").GetBoolean()
@@ -359,6 +397,7 @@ internal static class Program
     static async Task SelfTest()
     {
         await LifetimeTests();
+        await CloseOrderingTests();
         using var emptyDiagnostics = new SyntheticDiagnostics(0);
         Require(!await DrainDiagnostics(emptyDiagnostics, CancellationToken.None));
         using var largeDiagnostics = new SyntheticDiagnostics(1024 * 1024);
@@ -392,7 +431,7 @@ internal static class Program
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new Oid("1.3.6.1.5.5.7.3.2") }, false));
         return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
     }
-    static async Task Native(string executable)
+    static async Task Native(string executable, bool acceptedCloseBarrier)
     {
         if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException("macOS fixture only");
         Progress(2);
@@ -440,7 +479,8 @@ internal static class Program
             foreach (int mode in new[] { 0, 2, 1, 1, 3 })
             {
                 currentMode = mode; Progress(6);
-                await Send("start");
+                bool barrier = acceptedCloseBarrier && mode == 1;
+                await Send(barrier ? "start-close-barrier" : "start");
                 using var gate = new Gate();
                 using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
                 int connections = 0;
@@ -487,12 +527,35 @@ internal static class Program
                     if (mode != 3) gate.Release(mode);
                     Progress(9);
                     await Send("finish"); // allow the server's post-release read before waiting for HTTP failure
-                    // Server intentionally stops at the HTTP/2 preface; no HTTP/RPC service or retry acceptance.
-                    try { using var response = await pending.WaitAsync(TimeSpan.FromSeconds(10), token); Require(false); }
-                    catch (HttpRequestException) { }
+                    JsonElement result;
+                    if (barrier)
+                    {
+                        result = await Read();
+                        Require(result.GetProperty("PeerOpen").GetBoolean()
+                            && result.GetProperty("Preface").GetBoolean()
+                            && result.GetProperty("Bytes").GetInt64() == 24);
+                        // No HTTP success/failure claim here: cancellation is intentional.
+                        // Timeout/failure takes the existing no-unwind path; never release
+                        // peer close as a recovery retry to make a blocked drain pass.
+                        if (!await DrainThenRelease(gate, cancellation, pending, Task.Delay(TimeSpan.FromSeconds(3)),
+                            () => Send("release-close")))
+                        {
+                            Progress(11); Diagnostic(true); Environment.Exit(1);
+                            throw new InvalidOperationException("fixture drain failed");
+                        }
+                        var closed = await Read();
+                        Require(!closed.GetProperty("PeerOpen").GetBoolean()
+                            && closed.GetProperty("Terminal").GetString() != "close-barrier-failed");
+                    }
+                    else
+                    {
+                        // Baseline closes immediately at the preface, without a response.
+                        try { using var response = await pending.WaitAsync(TimeSpan.FromSeconds(10), token); Require(false); }
+                        catch (HttpRequestException) { }
+                        result = await Read();
+                    }
                     Require(connections == 1);
                     Progress(10);
-                    var result = await Read();
                     Require(!result.GetProperty("DidResume").GetBoolean());
                     var bytes = result.GetProperty("Bytes").GetInt64();
                     var enrolled = result.GetProperty("Enrollments").GetInt32();
