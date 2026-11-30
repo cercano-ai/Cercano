@@ -2,12 +2,12 @@
   "schema_version": 1,
   "runtime_commit": "5b50eaccb8c2fa16ef03988cd2e07899d258f9e6",
   "upstream_pin": "6df4ad5a9fd1209f1e946c12cdffa64226b5f694",
-  "status": "Phase 6 engineering ceiling only; inactive, no live approval or consent; not production support",
+  "status": "Offline engineering ceiling only; independent static Drive source review; inactive, no live approval or consent; not production support",
   "counts": {
     "inventory": 118,
     "target_seven_app": 84,
-    "implemented": 16,
-    "deferred_seven_app": 68,
+    "implemented": 17,
+    "deferred_seven_app": 67,
     "deferred_wider_service": 33,
     "excluded": 1
   },
@@ -865,13 +865,42 @@
     {
       "tool_id": "gdrive.drive_tools.update_drive_file",
       "target_seven_app": true,
-      "disposition": "deferred-seven-app",
-      "reason": "Deferred: no selected strict descriptor for this Drive branch; writes, permissions, media/download/import and cross-service helpers need separate destination/body/effect and replay review.",
+      "disposition": "implemented-offline-only",
+      "reason": "Selected explicitly for rename and/or description on the supplied Drive file ID only.",
       "candidate_metadata_is_authority": false,
       "live_approved": false,
       "inventory_source": "gdrive/drive_tools.py:1976",
-      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
-      "host_package_evidence": "pending/not selected"
+      "unit_runtime_evidence": "upstream_test_drive_metadata.py:test_pinned_metadata_is_shortcut_local (runtime worker report; independent static source review)",
+      "host_package_evidence": "parent actual -race pass (6.874s), not reviewer execution; not in installed16; live disabled",
+      "service": "drive",
+      "version": "v3",
+      "branch": "rename-description",
+      "ordered_operations": [
+        "drive.files.get",
+        "drive.files.update"
+      ],
+      "scopes": [
+        "https://www.googleapis.com/auth/drive.file"
+      ],
+      "case": {
+        "arguments": {
+          "file_id": "offline-shortcut",
+          "name": "New name",
+          "description": ""
+        },
+        "requests": [
+          {
+            "method": "GET",
+            "path": "/drive/v3/files/offline-shortcut"
+          },
+          {
+            "method": "PATCH",
+            "path": "/drive/v3/files/offline-shortcut"
+          }
+        ],
+        "evidence": "source/server/integrations/google_workspace/upstream_test_drive_metadata.py:test_pinned_metadata_is_shortcut_local"
+      },
+      "known_unsupported_branches": "Only name and/or description on the supplied ID (shortcut itself if applicable); at least one non-null value, empty strings retained. No extra keys, shortcut-target resolution, media, parent moves, sharing or other metadata changes."
     },
     {
       "tool_id": "gforms.forms_tools.batch_update_form",
@@ -1588,5 +1617,43 @@
       "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
     }
   ],
-  "host_review_commit": "d19011d92c40033d817a950fc65eb9a6e91adef7"
+  "host_review_commit": "d19011d92c40033d817a950fc65eb9a6e91adef7",
+  "drive_checkpoint": {
+    "commit": "e811fce9c1e414858c6961558cede5c6ce738b72",
+    "review": {
+      "independent": true,
+      "kind": "static source and host test wiring",
+      "executed_tests": false
+    },
+    "host_test": {
+      "path": "source/server/internal/server/google_drive_metadata_acceptance_test.go",
+      "entry_point": "TestGoogleDriveMetadataHostAcceptance",
+      "cases": [
+        "shortcut-local-success",
+        "get-failure",
+        "ambiguous-patch"
+      ]
+    },
+    "host_execution": {
+      "executor": "parent",
+      "mode": "-race",
+      "result": "pass",
+      "elapsed_seconds": 6.874
+    },
+    "installed_fixture": "installed16",
+    "included_in_installed_fixture": false
+  },
+  "drive_checkpoint_sha256": {
+    "source/server/integrations/google_workspace/patches/upstream_strict.patch": "c2a3b41507112b8876b1991419c1c342520ef4b8ca6de191216e239803e95271",
+    "source/server/integrations/google_workspace/policy_drive_metadata.py": "5d4e861e8ec9a85763f1e6f926aa245b39abffcfe21ec43b144f26589f4a24b9",
+    "source/server/integrations/google_workspace/upstream_prepare.py": "2bb5d2c5917757ef79c82d61b2b10fdb6ec3bf0d1c4f5890b9314437eb16018d",
+    "source/server/integrations/google_workspace/upstream_strict.py": "16df6c0af770a4e0787e3f8ff4c63c738079ce14ffd4d2ab26eade8100078e6d",
+    "source/server/integrations/google_workspace/upstream_test_drive_metadata.py": "172c7887ca90992946bbba8e2a43bf2e0a248e65fa330da9fcf82089cb90b843",
+    "source/server/integrations/google_workspace/upstream_test_prepare.py": "29b6821e24082e0161db44787bb90a08609f32d94bf4cf12f1bf7891b17bd45c",
+    "source/server/integrations/google_workspace/workspace_app.py": "edde91b45e715b6085068cae71c424a997f4d195ea228a49903c72922ed1ac8d",
+    "source/server/internal/server/google_drive_metadata_acceptance_test.go": "3772130b2ac6a0403446787562c5b2b8e6664e808836d6462430d800496b4ba0",
+    "source/server/internal/server/google_seven_app_acceptance_test.go": "68a5fa1f59474f1294ad10f648f3d83d4dafbf0a5992b60c10725a0f12381934",
+    "verification/google-workspace-private/seven_app_acceptance_fixture.py": "d2101414476a1633842a46525d69b4fd2b66249ee0343669c956bd85b759aae7",
+    "verification/google-workspace-private/test_drive_metadata_attempt_oracle.py": "232e6d295b34df8cad9ef86c0b93acbd9ec93dbe7b09221f844c38d6a3cf16d7"
+  }
 }

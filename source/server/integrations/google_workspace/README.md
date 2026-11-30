@@ -1,6 +1,21 @@
 # Private Google request admission core (version 1)
 
-## Reconciled evidence ceiling (2026-11-30)
+## Current offline evidence ceiling
+
+The reviewed Drive metadata source and dedicated host test are pinned at
+`e811fce9c1e4`. Only opt-in rename and/or description on the supplied file ID
+(`gdrive.drive_tools.update_drive_file`) is selected. See the [Drive evidence
+checkpoint](../../../../docs/google-workspace-offline-verification.md#drive-rename-and-description-checkpoint)
+for the independent static source review and the parent’s separate `-race` run
+(6.874s), not a reviewer execution.
+
+The inventory remains **17 constrained offline / 67 deferred target app /
+33 deferred wider service / 1 excluded auth** IDs. The installed fixture remains
+`installed16`; Drive metadata is not in it. Sheets values remain unactivated,
+and live and default activation remain disabled. This is not general Drive
+modification authority.
+
+## Historical evidence checkpoints (2026-11-30)
 
 **15-tool HOST baseline: `d19011d92c40`; subsequent reviewed SOURCE-runtime
 snapshot: Docs16 at `5b50eaccb8c2`.** These are distinct evidence boundaries,
@@ -11,9 +26,10 @@ at `a0a6aff3c999` describe the earlier 15-tuple source snapshot: runtime checkpo
 `ae015c141977` added ten selected tuples to the five historical Tasks/Calendar
 tuples. At that snapshot, 15 of 84 target-app IDs had constrained implementation
 and 69 were deferred; 33 wider-service IDs were deferred and one auth ID excluded.
-Those counts are not the subsequent Docs16 source inventory. An implemented ID
-does not imply all branches. Drive writes and Sheets values (`read_sheet_values`,
-including response-dependent error enrichment) remain outside these snapshots.
+Those counts are not the subsequent Docs16 or Drive17 offline inventories. An
+implemented ID does not imply all branches. Drive rename/description and Sheets
+values (`read_sheet_values`, including response-dependent error enrichment) were
+not in either historical snapshot.
 
 The [reviewed host checkpoint](../../../../scratch/google-seven-app-host-review.md)
 `d19011d92c40` covers all 15 tuples through real client/Lifecycle/private transport

@@ -1,6 +1,21 @@
 # Google Workspace offline verification — 2026-11-29
 
-## Reconciled evidence ceiling (2026-11-30)
+## Current offline evidence ceiling
+
+The reviewed Drive metadata source and dedicated host test are pinned at
+`e811fce9c1e4`. Only opt-in rename and/or description on the supplied file ID
+(`gdrive.drive_tools.update_drive_file`) is selected. See the [Drive evidence
+checkpoint](#drive-rename-and-description-checkpoint)
+for the independent static source review and the parent’s separate `-race` run
+(6.874s), not a reviewer execution.
+
+The inventory remains **17 constrained offline / 67 deferred target app /
+33 deferred wider service / 1 excluded auth** IDs. The installed fixture remains
+`installed16`; Drive metadata is not in it. Sheets values remain unactivated,
+and live and default activation remain disabled. This is not general Drive
+modification authority.
+
+## Historical evidence checkpoints (2026-11-30)
 
 **15-tool HOST baseline: `d19011d92c40`; subsequent reviewed SOURCE-runtime
 snapshot: Docs16 at `5b50eaccb8c2`.** These are distinct evidence boundaries,
@@ -11,9 +26,10 @@ at `a0a6aff3c999` describe the earlier 15-tuple source snapshot: runtime checkpo
 `ae015c141977` added ten selected tuples to the five historical Tasks/Calendar
 tuples. At that snapshot, 15 of 84 target-app IDs had constrained implementation
 and 69 were deferred; 33 wider-service IDs were deferred and one auth ID excluded.
-Those counts are not the subsequent Docs16 source inventory. An implemented ID
-does not imply all branches. Drive writes and Sheets values (`read_sheet_values`,
-including response-dependent error enrichment) remain outside these snapshots.
+Those counts are not the subsequent Docs16 or Drive17 offline inventories. An
+implemented ID does not imply all branches. Drive rename/description and Sheets
+values (`read_sheet_values`, including response-dependent error enrichment) were
+not in either historical snapshot.
 
 The [reviewed host checkpoint](../scratch/google-seven-app-host-review.md)
 `d19011d92c40` covers all 15 tuples through real client/Lifecycle/private transport
@@ -135,6 +151,36 @@ and limits; where they say fixes are underway, five is the current source ceilin
 or no strict assembly/host evidence exists, read them as dated historical claims,
 not a contradiction of the bounded updates above.** No broad phase completion follows.
 
+
+## Drive rename and description checkpoint
+
+- **Source runtime (runtime worker report):** [521 maintained passes, including
+  66 Drive cases, with zero offline-guard blocked events](../scratch/google-drive-metadata-runtime.md).
+  The pinned tool and static discovery ran with synthetic final HTTPS. A validated
+  GET precedes a PATCH to the same supplied file ID, including for a shortcut.
+  The PATCH includes only requested non-null `name` and/or `description` (including
+  empty strings). A lost PATCH response remains ambiguous and is not replayed.
+- **Independent static source review:** `e811fce9c1e4` pins the reviewed Drive
+  metadata source and the separate
+  [`google_drive_metadata_acceptance_test.go`](../source/server/internal/server/google_drive_metadata_acceptance_test.go).
+  `TestGoogleDriveMetadataHostAcceptance` wires all three cases into the shared
+  host harness: shortcut-local success, GET failure, and ambiguous PATCH.
+  The reviewer inspected the source and test wiring but did not execute the tests.
+- **Host execution (parent session):** the parent actually ran the dedicated
+  Drive host acceptance test with `-race`; it passed in **6.874s**. This was not
+  a reviewer execution. The parent also reported normal and race passes for
+  Drive plus historical SevenApp/Docs host acceptance. Neither result extends
+  the installed package fixture.
+- **Attempt oracle (parent session report):** all four isolated cases passed
+  under both system and Homebrew Python. They check shortcut locality and body,
+  unexpected method accounting, no PATCH after failed GET, and separate accounting
+  for an attempted duplicate PATCH after an ambiguous result.
+
+These are attributed results, not reruns in this reconciliation. Synthetic
+evidence does not establish real TLS, Google authorization or provider behavior.
+The offline ceiling is 17; the package checkpoint remains `installed16`. No
+installed Drive, release or live acceptance is established; Sheets values remain
+unactivated.
 
 ## Docs host and oracle checkpoints
 
