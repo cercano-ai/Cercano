@@ -1,0 +1,7 @@
+--- a/core/utils.py
++++ b/core/utils.py
+@@ -1457,3 +1457,3 @@
+                 except Exception as e:
+-                    if tool_name in ("update_drive_file", "create_sheet", "draft_gmail_message"):
++                    if tool_name in ("update_drive_file", "create_sheet", "draft_gmail_message", "get_events"):
+                         from cercano_google_strict.private_admission import AdmissionDenied

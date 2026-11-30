@@ -34,7 +34,8 @@ class PreparationTests(unittest.TestCase):
                   'upstream_test_tasks_create.py', 'upstream_test_tasks_create_mcp.py',
                   'upstream_test_toolset.py', 'upstream_test_seven_app.py',
                   'upstream_test_drive_metadata.py', 'upstream_test_sheets_add.py',
-                  'upstream_test_get_task.py', 'upstream_test_gmail_draft.py')
+                  'upstream_test_get_task.py', 'upstream_test_gmail_draft.py',
+                  'upstream_test_get_events.py')
         runner = (p.ROOT / 'offline_runner.py').read_text()
         expected = runner.replace('ROOT / "upstream"', 'ROOT / "strict-copy"').replace(
             '"tests/auth/test_external_oauth_provider.py"',
@@ -46,8 +47,10 @@ class PreparationTests(unittest.TestCase):
             result = subprocess.CompletedProcess([], 0, '', '')
             with patch.object(p, 'ROOT', root), \
                     patch.object(p, 'pinned_source', return_value={}), \
-                    patch.object(p.subprocess, 'run', return_value=result):
+                    patch.object(p.subprocess, 'run', return_value=result) as apply:
                 p.main()
+            self.assertEqual([Path(call.args[0][-1]).name for call in apply.call_args_list],
+                             ['upstream_strict.patch', 'gmail_draft.patch', 'calendar_events.patch'])
             for name in suites:
                 self.assertEqual((root / 'strict-copy' / name).read_bytes(),
                                  (p.BASE / name).read_bytes())
@@ -59,6 +62,8 @@ class PreparationTests(unittest.TestCase):
                              (p.BASE / 'policy_sheets_add.py').read_bytes())
             self.assertEqual((root / 'strict-copy/cercano_google_strict/policy_gmail_draft.py').read_bytes(),
                              (p.BASE / 'policy_gmail_draft.py').read_bytes())
+            self.assertEqual((root / 'strict-copy/cercano_google_strict/policy_calendar_events.py').read_bytes(),
+                             (p.BASE / 'policy_calendar_events.py').read_bytes())
             self.assertEqual((root / 'upstream_strict_runner.py').read_text(), expected)
 
     def test_manifest_guard(self):

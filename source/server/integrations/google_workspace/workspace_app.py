@@ -1,4 +1,5 @@
 """Callable trusted resource-server bootstrap; no CLI, loader, or default policy."""
+from . import policy_calendar_events as events
 from .policy_tasks_calendar import CALENDAR_CREATE_BODY_LIMIT, GET_TASK, get_task_schema
 from .upstream_strict import (
     ApprovedToolPolicy, TasksCreatePolicy, ToolSetPolicy, _policy, validate_policy,
@@ -92,6 +93,15 @@ def create_private_workspace_app(policy):
                 }, 'required':['action','summary'],
             }
         name = selected_tool.__module__ + '.' + selected_tool.__name__
+        if name == events.TOOL:
+            tool.parameters = events.schema()
+            tool.description = ('List one page of basic Calendar events. Requires calendar_id, '
+                'max_results (integer 1–50, not a float, boolean or string), and time_min '
+                'and time_max as valid UTC dates and times in YYYY-MM-DDTHH:MM:SSZ '
+                '(seconds and literal Z required; no offsets or fractional seconds). '
+                'time_max must be strictly later than time_min, by at most 31 days. '
+                'For continuation, pass page_token explicitly with the same calendar, '
+                'bounds and size. No links are followed.')
         if name == GET_TASK:
             tool.parameters = get_task_schema()
         from .upstream_strict import _SINGLE
