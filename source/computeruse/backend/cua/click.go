@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"strings"
+	"unicode/utf8"
 )
 
 // ClickDelivery is an explicit per-request delivery choice, never an escalation policy.
@@ -19,7 +20,7 @@ const (
 
 // WindowPixelClickRequest describes one left click in delivered screenshot pixels.
 // ImageWidth and ImageHeight are caller-supplied local bounds, not wire fields.
-// CaptureID is opaque here: only nonblank shape is checked, not driver syntax or
+// CaptureID is opaque here: only nonblank valid UTF-8 shape is checked, not driver syntax or
 // admission. SessionLabel and CaptureID are preserved exactly, without trimming.
 // No generic capture.Metadata is used: its FrameID/Scale semantics do not align.
 // This value conveys no freshness, live identity, actionability or authorization.
@@ -52,10 +53,10 @@ func (r WindowPixelClickRequest) Validate() error {
 	if r.Target.ProcessID <= 0 || r.Target.WindowID <= 0 {
 		return ErrInvalidTarget
 	}
-	if strings.TrimSpace(r.SessionLabel) == "" {
+	if !utf8.ValidString(r.SessionLabel) || strings.TrimSpace(r.SessionLabel) == "" {
 		return ErrInvalidSession
 	}
-	if strings.TrimSpace(r.CaptureID) == "" {
+	if !utf8.ValidString(r.CaptureID) || strings.TrimSpace(r.CaptureID) == "" {
 		return ErrInvalidClickCapture
 	}
 	if r.Delivery != ClickBackground && r.Delivery != ClickForeground {

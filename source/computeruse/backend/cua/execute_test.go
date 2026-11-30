@@ -42,3 +42,24 @@ func TestExecutePreflight(t *testing.T) {
 		}
 	}
 }
+
+func TestExecuteWindowObservationInvalidUTF8Session(t *testing.T) {
+	for name, value := range invalidIdentityStrings() {
+		t.Run(name, func(t *testing.T) {
+			r := validRequest()
+			r.SessionLabel = value
+			calls := 0
+			x := fakeExchange(func(context.Context, string, []byte, int) ([]byte, error) {
+				calls++
+				return nil, errors.New("must not exchange")
+			})
+			limits := ResultLimits{4096, 4, 1024, 64, 64, 4096}
+			if _, err := ExecuteWindowObservation(context.Background(), x, r, limits); err != ErrInvalidSession {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if calls != 0 {
+				t.Fatal("invalid session exchanged")
+			}
+		})
+	}
+}

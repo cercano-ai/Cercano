@@ -200,3 +200,58 @@ func TestWindowPixelClickBoundariesEscapingAndRedaction(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowPixelClickInvalidUTF8Identity(t *testing.T) {
+	for _, field := range []string{"session", "capture"} {
+		for name, value := range invalidIdentityStrings() {
+			t.Run(field+"/"+name, func(t *testing.T) {
+				r := validClick()
+				want := ErrInvalidSession
+				if field == "session" {
+					r.SessionLabel = value
+				} else {
+					r.CaptureID = value
+					want = ErrInvalidClickCapture
+				}
+				validation := r.Validate()
+				got, err := buildWindowPixelClickRequest(r)
+				t.Logf("Validate=%v build=%v", validation, err)
+				if err == nil {
+					var args windowPixelClickArguments
+					if e := json.Unmarshal(got.arguments, &args); e != nil {
+						t.Fatal(e)
+					}
+					decoded := args.Session
+					if field == "capture" {
+						decoded = args.CaptureID
+					}
+					t.Logf("roundtrip equal=%t input=%q decoded=%q", decoded == value, value, decoded)
+				}
+				if validation != want || err != want || got.name != "" || got.arguments != nil {
+					t.Fatal("invalid UTF-8 identity must fail closed with static field error")
+				}
+			})
+		}
+	}
+}
+
+func TestWindowPixelClickValidUTF8Identity(t *testing.T) {
+	for _, value := range validIdentityStrings() {
+		r := validClick()
+		r.SessionLabel, r.CaptureID = value, value
+		if err := r.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		got, err := buildWindowPixelClickRequest(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var args windowPixelClickArguments
+		if err := json.Unmarshal(got.arguments, &args); err != nil {
+			t.Fatal(err)
+		}
+		if args.Session != value || args.CaptureID != value {
+			t.Fatal("valid UTF-8 identity changed")
+		}
+	}
+}
