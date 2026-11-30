@@ -99,7 +99,7 @@ func (h *phase1CloseHarness) durable(t *testing.T, state, host, epoch string) {
 	}
 }
 
-func (h *phase1CloseHarness) resume(t *testing.T, blocked bool) {
+func (h *phase1CloseHarness) resume(t *testing.T, blocked bool) broker.Owner {
 	t.Helper()
 	reply, err := h.dest.LifecycleResume(h.ctx, h.request)
 	if blocked {
@@ -107,10 +107,10 @@ func (h *phase1CloseHarness) resume(t *testing.T, blocked bool) {
 			t.Fatalf("blocked resume: %v %v", reply, err)
 		}
 		h.durable(t, "owned", h.old.Host, h.old.Epoch)
-		return
+		return broker.Owner{}
 	}
 	fresh := reply.GetOwner()
-	if err != nil || !reply.GetCurrentOwner() || fresh.GetHost() != "B" || fresh.GetEpoch() == "" || fresh.GetEpoch() == h.old.Epoch || fresh.GetConversation() != h.old.Conversation {
+	if err != nil || !reply.GetReady() || !reply.GetCurrentOwner() || fresh.GetHost() != "B" || fresh.GetEpoch() == "" || fresh.GetEpoch() == h.old.Epoch || fresh.GetConversation() != h.old.Conversation {
 		t.Fatalf("fresh resume: %v %v", reply, err)
 	}
 	h.durable(t, "owned", fresh.GetHost(), fresh.GetEpoch())
@@ -118,7 +118,8 @@ func (h *phase1CloseHarness) resume(t *testing.T, blocked bool) {
 	if err := h.a.coexistence.store.Append(h.stale, turn); err == nil {
 		t.Fatal("old capability wrote after resume")
 	}
-	ctx, ticket, err := h.b.BeginRetainedWork(h.ctx, controlOwner(&pb.LifecycleControlRequest{Owner: fresh}), broker.PersistenceWork)
+	owner := controlOwner(&pb.LifecycleControlRequest{Owner: fresh})
+	ctx, ticket, err := h.b.BeginRetainedWork(h.ctx, owner, broker.PersistenceWork)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,29 +129,35 @@ func (h *phase1CloseHarness) resume(t *testing.T, blocked bool) {
 	if err := ticket.Complete(); err != nil {
 		t.Fatal(err)
 	}
+	return owner
 }
 
 func TestPhase1TerminalCloseResume(t *testing.T) {
-	for _, lostAck := range []bool{false, true} {
-		name := "clean"
-		if lostAck {
-			name = "committed-lost-ack"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name                         string
+		lostAck, resumeDuringCleanup bool
+	}{
+		{name: "clean"},
+		{name: "committed-lost-ack", lostAck: true},
+		{name: "acquire-during-blocked-cleanup", resumeDuringCleanup: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			h := newPhase1CloseHarness(t)
-			cleanupEntered := make(chan struct{})
+			cleanupEntered, cleanupReturned := make(chan struct{}), make(chan struct{})
 			cleanupGo, finishCleanup := phase1Barrier()
 			h.a.coexistence.options.Cleanup = func(context.Context, broker.Owner) error {
 				close(cleanupEntered)
-				select {
-				case <-cleanupGo:
-					return nil
-				case <-h.ctx.Done():
-					return h.ctx.Err()
-				}
+				defer close(cleanupReturned)
+				<-cleanupGo
+				return nil
 			}
 			h.serve(t)
-			defer finishCleanup()
+			defer func() {
+				finishCleanup()
+				// Join any cleanup in progress before fixture stores are closed.
+				h.a.coexistence.mu.Lock()
+				h.a.coexistence.mu.Unlock()
+			}()
 			ctx, ticket, err := h.a.BeginRetainedWork(h.ctx, h.old, broker.PersistenceWork)
 			if err != nil {
 				t.Fatal(err)
@@ -164,11 +171,11 @@ func TestPhase1TerminalCloseResume(t *testing.T) {
 			if err := h.a.coexistence.store.Append(ctx, conversation.Turn{ConversationID: h.old.Conversation, Role: "assistant", Content: "durable result"}); err != nil {
 				t.Fatal(err)
 			}
-			if lostAck {
+			if tc.lostAck {
 				persistsvc.ReportWriteFailure(ctx, errors.New("injected lost acknowledgement after real Append"), broker.CauseTurnWrite)
 			}
 			err = ticket.Complete()
-			if lostAck {
+			if tc.lostAck {
 				snap := h.a.coexistence.admission.Snapshot(h.old)
 				if !errors.Is(err, broker.ErrAdmissionBusy) || snap.UnresolvedWork != 1 || len(snap.Tickets) != 1 || snap.Tickets[0].OriginalOwner != h.old {
 					t.Fatalf("uncertainty fence: %v %+v", err, snap)
@@ -184,6 +191,21 @@ func TestPhase1TerminalCloseResume(t *testing.T) {
 				if snap.Retained || snap.HostWork[broker.PersistenceWork] != 1 {
 					t.Fatalf("cleanup still owns host ticket: %+v", snap)
 				}
+				var fresh broker.Owner
+				if tc.resumeDuringCleanup {
+					// Keep the gate closed through ordinary acquisition and both
+					// write-fence checks. B must not wait for A's cleanup.
+					fresh = h.resume(t, false)
+					select {
+					case <-cleanupReturned:
+						t.Fatal("source cleanup returned before its barrier was released")
+					default:
+					}
+					snap = h.a.coexistence.admission.Snapshot(h.old)
+					if snap.Retained || snap.HostWork[broker.PersistenceWork] != 1 || snap.UnresolvedHostWork != 0 {
+						t.Fatalf("source cleanup should still hold one pending host ticket after B acquired: %+v", snap)
+					}
+				}
 				// Let cleanup finish, then synchronize with commitRelinquishLocked.
 				finishCleanup()
 				h.a.coexistence.mu.Lock()
@@ -192,14 +214,20 @@ func TestPhase1TerminalCloseResume(t *testing.T) {
 				if snap.HostWork[broker.PersistenceWork] != 0 {
 					t.Fatalf("cleanup leaked ticket: %+v", snap)
 				}
-				h.resume(t, false)
+				phase1Wait(t, h.ctx, cleanupReturned, "cleanup return")
+				if tc.resumeDuringCleanup {
+					h.durable(t, "owned", fresh.Host, fresh.Epoch)
+					t.Log("B became ready under a different exact epoch and appended while A's cleanup held its host ticket; A's cleanup then drained without changing B's ownership")
+				} else {
+					h.resume(t, false)
+				}
 			}
 			turns, err := h.b.coexistence.store.GetTurns(h.ctx, h.old.Conversation)
 			want := 2
-			if lostAck {
+			if tc.lostAck {
 				want = 1
 			}
-			if err != nil || len(turns) != want || turns[0].Content != "durable result" || (!lostAck && turns[1].Content != "fresh-owner check") {
+			if err != nil || len(turns) != want || turns[0].Content != "durable result" || (!tc.lostAck && turns[1].Content != "fresh-owner check") {
 				t.Fatalf("durable turns: %v %v", turns, err)
 			}
 		})
