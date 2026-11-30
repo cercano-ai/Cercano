@@ -167,3 +167,27 @@ Installed `go1.26.3 darwin/arm64`: race PASS (`1.271s`), coverage PASS (`0.211s`
 Historical record (subsequent TLS approvals and the 2026-11-29 amendment above supersede its TLS policy/ordering interpretation): recorded the user-approved pinned mTLS/native storage scheme without then approving P-256/TLS 1.3 or settling recovery, cross-client management or rollback. `local-auth-direction.md` specifies proposed protected discovery/startup, separate native session and TLS identity checks, server-before-client proof, enrolled registry checks, every-transport reconnect/attachment validation, closed bootstrap/store states, and Go/.NET integration paths. Repository and already-cached source evidence supports several API candidates; exact SDK declarations and native session binding remain explicitly unverified. Private software key blobs are native-protected at rest but loaded into process memory for signing; hardware nonexportability is not assumed.
 
 Phase 1 local authentication remains **partial** until native adapter/API selection and the stated design blockers are resolved. Native trials are a later separately authorized gate, not performed or authorized here. This slice edits only this file and `local-auth-direction.md`; no spec/plan/source changes, tests, network, installs, native stores, OS changes, desktop actions, commit or push. Prior test results above are historical, not rerun.
+
+## Development compatibility admission (2026-11-29)
+
+The existing `source/computeruse/internal/broker` now enforces the approved
+development stale-definition gate at every trusted `Core.Attach`: connection-bound
+`DevelopmentIdentity` is required, the embedded expected source fingerprint is
+computed/cached at construction using `identity.Expected`, and `identity.Validate`
+rejects missing, unknown-format or mismatched metadata with static
+`ErrIncompatible`. Build labels remain diagnostic/ignored. Rejection precedes
+attachment allocation, capacity consumption and idle lifecycle updates, and leaves
+other compatible clients and their status/payload usable; it never kills or
+replaces a broker. Metadata is supplied by trusted composition after independent
+authentication, not by authority snapshots or observation request labels.
+The existing service resolver sanitizes incompatibility to gRPC FailedPrecondition
+while preserving authentication/denial precedence on all five RPCs. Matching
+fingerprints do not rescue denied authority. No wire authority fields or new
+listener, enrollment, store or native implementation were added.
+
+Targeted race/vet, the offline full verifier and the existing fake-authority
+Go/.NET Unix service interop gate passed using pinned cached `common.py` tools.
+No native TLS/store/desktop activity, installs or fetches were performed. This
+is development source-staleness admission only, not semantic compatibility or
+native/security completion; native/platform and production integration remain
+separate acceptance gates.

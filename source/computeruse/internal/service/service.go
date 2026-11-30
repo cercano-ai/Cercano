@@ -17,7 +17,11 @@ import (
 // context and return its trusted attachment, never trust metadata, caller labels,
 // or request fields as identity. This adapter does not authenticate transport.
 // Return ErrUnauthenticated for missing authentication, ErrDenied for a denied
-// identity. Other errors are treated as internal failures and always redacted.
+// identity. Authenticate before compatibility admission through Core.Attach with
+// connection-bound development metadata; never return a bypass attachment.
+// Return broker.ErrIncompatible for stale/missing development metadata. It maps
+// to FailedPrecondition, not authentication success or desktop authority. Other
+// errors are treated as internal failures and always redacted.
 type AttachmentResolver func(context.Context) (*broker.Attachment, error)
 
 var (
@@ -54,6 +58,8 @@ func (s *Server) identity(ctx context.Context) (*broker.Attachment, error) {
 		return nil, status.Error(codes.Unauthenticated, "authentication required")
 	case errors.Is(err, ErrDenied), errors.Is(err, broker.ErrDenied):
 		return nil, status.Error(codes.PermissionDenied, "access denied")
+	case errors.Is(err, broker.ErrIncompatible):
+		return nil, status.Error(codes.FailedPrecondition, "incompatible development contract")
 	case err != nil:
 		return nil, status.Error(codes.Internal, "identity resolution failed")
 	case a == nil:

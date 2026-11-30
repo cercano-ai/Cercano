@@ -52,7 +52,7 @@ func TestIdleBoundaryAndBlockers(t *testing.T) {
 		if c.SetLifecycleBlockers(b) != ErrDraining {
 			t.Fatal("update after drain")
 		}
-		if _, e := c.Attach(id(2), trusted()); e != ErrDraining {
+		if _, e := c.Attach(id(2), trusted(), development(t)); e != ErrDraining {
 			t.Fatal(e)
 		}
 		if _, _, e := c.Admit(a, id(2), Request{}); e != ErrDraining {
@@ -114,7 +114,7 @@ func TestIdleBlockedExecutionSurvivesTerminalStatus(t *testing.T) {
 }
 func TestIdleTwoClientsAndTerminalReads(t *testing.T) {
 	c, a, clock := withClock(t, func(context.Context, Request) ([]byte, error) { return []byte("result"), nil })
-	b, e := c.Attach(id(2), trusted())
+	b, e := c.Attach(id(2), trusted(), development(t))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -151,7 +151,7 @@ func TestIdleAttachDrainRace(t *testing.T) {
 		start := make(chan struct{})
 		attached := make(chan error, 1)
 		drained := make(chan bool, 1)
-		go func() { <-start; _, e := c.Attach(id(2), trusted()); attached <- e }()
+		go func() { <-start; _, e := c.Attach(id(2), trusted(), development(t)); attached <- e }()
 		go func() {
 			<-start
 			ok, e := c.TryBeginIdleDrain(time.Second)

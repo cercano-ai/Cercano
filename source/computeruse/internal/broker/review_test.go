@@ -20,7 +20,7 @@ func TestReviewSharedAuthority(t *testing.T) {
 		}
 		return []byte("secret"), nil
 	}, 8, time.Second)
-	b, _ := c.Attach(id(2), authority)
+	b, _ := c.Attach(id(2), authority, development(t))
 	c.Dispatch(context.Background(), admit(t, c, b, 1))
 	ticket := admit(t, c, b, 2)
 	done := make(chan Status, 1)
@@ -67,7 +67,7 @@ func withClock(t *testing.T, backend backendFunc) (*Core, *Attachment, *fakeRunt
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err = replacement.Attach(id(1), trusted())
+	a, err = replacement.Attach(id(1), trusted(), development(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestReviewInvalidBatchAndForeignCapabilities(t *testing.T) {
 	backend := backendFunc(func(context.Context, Request) ([]byte, error) { return []byte("private"), nil })
 	c, a, _ := setup(t, backend, 8, time.Second)
 	foreign, b, _ := setup(t, backend, 8, time.Second)
-	detached, _ := c.Attach(id(3), trusted())
+	detached, _ := c.Attach(id(3), trusted(), development(t))
 	c.Detach(detached)
 	ticket := admit(t, c, a, 1)
 	c.Dispatch(context.Background(), ticket)

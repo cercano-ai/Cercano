@@ -11,6 +11,7 @@ import (
 
 	"cercano/source/computeruse/authorization"
 	pb "cercano/source/computeruse/gen/development"
+	"cercano/source/computeruse/identity"
 	"cercano/source/computeruse/internal/broker"
 	"cercano/source/computeruse/payloads"
 	"google.golang.org/grpc/codes"
@@ -61,7 +62,7 @@ func setup(t *testing.T, f backendFunc, capacity int, ttl time.Duration) (pb.Dev
 	if e != nil {
 		t.Fatal(e)
 	}
-	a, e := c.Attach([32]byte{1}, trusted())
+	a, e := c.Attach([32]byte{1}, trusted(), development(t))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -147,7 +148,7 @@ func TestReplayIsolationOwnership(t *testing.T) {
 		t.Fatal("changed target replayed")
 	}
 	req := &pb.OperationRequest{OperationId: id(1)}
-	b, e := c.Attach([32]byte{2}, trusted())
+	b, e := c.Attach([32]byte{2}, trusted(), development(t))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -261,7 +262,7 @@ func TestDeniedAndRedacted(t *testing.T) {
 	}
 	denied := trusted()
 	denied.in.OperationApproved = false
-	b, e := c.Attach([32]byte{2}, denied)
+	b, e := c.Attach([32]byte{2}, denied, development(t))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -315,4 +316,14 @@ func TestPayloadExpiryDoesNotReplay(t *testing.T) {
 	if r.GetStatus() != pb.ObservationStatus_OBSERVATION_STATUS_OBSERVED || count.Load() != 1 {
 		t.Fatal("replay")
 	}
+}
+
+// development is test-only connection metadata, not authentication.
+func development(t *testing.T) *pb.DevelopmentIdentity {
+	t.Helper()
+	peer, err := identity.Expected()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return peer
 }

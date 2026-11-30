@@ -192,7 +192,7 @@ Focused offline verification (passed on this bounded core):
 
 Encoding is the fixture's `cercano-contract-source-v1` format (not a stable protocol version): SHA-256 over ASCII `cercano-contract-source-v1` plus NUL, unsigned 64-bit big-endian source count, then sorted records, each with unsigned 64-bit big-endian UTF-8 name byte length, name bytes, text byte length and exact UTF-8 text bytes. Nonempty bundles and unique relative ASCII `.proto` paths are required. No whitespace/newline/Unicode normalization occurs. C# independently implements the same framing using its platform libraries.
 
-Matching source bytes is **not authentication, attachment, consent, semantic compatibility, generated-binding freshness, executor identity or desktop authority**. Generation check mode separately checks binding freshness. Metadata validation has no connection to `authorization`, grants nothing and never kills/replaces another broker. There is no real or fake attachment protocol here; capabilities, typed desktop APIs and authenticated negotiation are deferred.
+Matching source bytes is **not authentication, attachment, consent, semantic compatibility, generated-binding freshness, executor identity or desktop authority**. Generation check mode separately checks binding freshness. Metadata validation grants nothing and never kills/replaces another broker. The existing internal core now requires connection-bound development metadata at trusted `Core.Attach`; construction caches the embedded fingerprint and `identity.Validate` rejects missing, unknown-format or mismatched peers with static `ErrIncompatible` before attachment allocation, capacity or idle-state changes. Build labels are ignored. This is an in-process admission requirement, not a wire attachment protocol: trusted composition must authenticate independently and supply the metadata, never use authority snapshots or observation request labels as identity. The service resolver maps `ErrIncompatible` to sanitized gRPC `FailedPrecondition` (`incompatible development contract`); authentication/denial errors retain precedence. Existing compatible clients keep their status and payloads. Capabilities, typed desktop APIs and authenticated negotiation are deferred.
 
 ## Offline generation and verification
 
@@ -250,7 +250,8 @@ fail as unsupported. Ordinary Go tests skip the interop test unless
 The Darwin test registers the actual generated observation service adapter over
 short Unix sockets in an owned mode-0700 `/tmp` directory (sockets mode 0600),
 with bounded in-memory payload storage and deterministic synthetic bytes. Each
-server has a fixed pre-established fake attachment/resolver: no request target,
+server has a fixed pre-established fake attachment/resolver admitted with matching
+embedded development metadata: no request target,
 caller label, or metadata selects identity. Separate missing/denied/error
 resolver servers check status mapping and redaction. The .NET connector uses
 Unix sockets only, disables proxies, and owns each NetworkStream; its HTTP
@@ -267,3 +268,19 @@ Go asserts backend call counts. This verifies **wire lifecycle only**, not
 production authority, authentication, deployment, packaging, or desktop capture.
 It adds no production listener, helper/host route, persistent store, desktop
 driver, or native session.
+
+### Development admission verification (2026-11-29)
+
+Using the validated pinned cached `scripts/common.py` configuration on Darwin,
+targeted broker/service/cuabridge/identity race tests and vet passed;
+`python3 -B source/computeruse/scripts/verify.py` passed the offline full verifier
+(all Go race tests/vet, generation checks, Go/.NET consumers); and
+`python3 -B source/computeruse/scripts/verify_service_interop.py` passed the
+existing fake-authority Go/.NET Unix service lifecycle gate (0 build warnings/errors).
+Regression tests cover required/unknown/mismatched metadata, ignored build labels,
+no rejected-attempt capacity or idle-state changes, existing-client status/payload
+isolation, next compatible admission, all five resolver RPC failures without
+dispatch or payload leakage, and matching fingerprints not overriding denial.
+No native TLS/store/desktop gate was run; no installs or dependency fetches.
+These results establish only approved development stale-definition admission,
+not semantic compatibility, native authentication or production security completion.

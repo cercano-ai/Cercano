@@ -3,6 +3,7 @@ package cuabridge
 import (
 	"cercano/source/computeruse/authorization"
 	pb "cercano/source/computeruse/gen/development"
+	"cercano/source/computeruse/identity"
 	"cercano/source/computeruse/internal/broker"
 	"cercano/source/computeruse/internal/service"
 	"cercano/source/computeruse/payloads"
@@ -57,7 +58,7 @@ func TestGeneratedServiceBridge(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			attachment, e := core.Attach([32]byte{1}, trusted())
+			attachment, e := core.Attach([32]byte{1}, trusted(), development(t))
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -126,4 +127,14 @@ func TestGeneratedServiceBridge(t *testing.T) {
 			}
 		})
 	}
+}
+
+// development is test-only connection metadata, not authentication.
+func development(t *testing.T) *pb.DevelopmentIdentity {
+	t.Helper()
+	peer, err := identity.Expected()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return peer
 }
