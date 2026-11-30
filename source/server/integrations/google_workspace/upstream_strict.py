@@ -18,6 +18,7 @@ from urllib.parse import urlsplit, parse_qsl
 from google.auth.credentials import Credentials
 from . import private_admission as admission
 from . import policy_single_operation as single
+from . import policy_drive_metadata as drive
 
 # Explicit reviewed ceiling: descriptors are mechanics, never automatic authority.
 _SINGLE_NAMES = (
@@ -36,6 +37,8 @@ _SINGLE_NAMES = (
 _SINGLE = {name: single.DESCRIPTORS[name] for name in _SINGLE_NAMES}
 
 def _validators(selected):
+    if type(selected) is drive.Selected:
+        return drive
     if type(selected) is single.Selected:
         return single
     from . import policy_tasks_calendar
@@ -96,14 +99,14 @@ class ToolSetPolicy:
 
     def __post_init__(self):
         if (type(self.tools) is not tuple or not self.tools
-                or any(type(t) is not str or t not in (*_RUNTIME, *_SINGLE) for t in self.tools)
+                or any(type(t) is not str or t not in (*_RUNTIME, *_SINGLE, drive.TOOL) for t in self.tools)
                 or len(set(self.tools)) != len(self.tools)):
             raise admission.AdmissionDenied()
 
     @property
     def scopes(self):
         return frozenset(scope for t in self.tools for scope in (
-            _SINGLE[t].scopes if t in _SINGLE else
+            drive.SCOPES if t == drive.TOOL else _SINGLE[t].scopes if t in _SINGLE else
             ('https://www.googleapis.com/auth/' + _RUNTIME[t][3],)))
 
 
@@ -142,9 +145,13 @@ def check_destination(method, url):
     policy = validate_policy(_policy.get())
     if type(policy) in (TasksCreatePolicy, ToolSetPolicy):
         frame = _write_frame()
+        step = _http_step(frame)
         validate_http = _validators(frame.selected).validate_http
-        _checked(validate_http, frame.selected, frame.operation, method,
-                 url, frame.body)
+        # Drive credentials must be gated on the original immutable selection,
+        # not a body dictionary handed to discovery during request construction.
+        body = (drive.expected(frame.selected, step.operation).get('body')
+                if type(frame.selected) is drive.Selected else step.budget.body)
+        _checked(validate_http, frame.selected, step.operation, method, url, body)
         return
     if not isinstance(url, str) or method != 'GET':
         raise admission.AdmissionDenied()
@@ -241,40 +248,54 @@ def authorized_http(credentials):
         class SingleAttemptHttp(httplib2.Http):
             def request(self, uri, method='GET', body=None, headers=None,
                         redirections=5, connection_type=None):
-                _write_frame(frame)
-                validate_http = _validators(frame.selected).validate_http
-                decoded = _decode_create_body(body, single.JSON_LIMIT if type(frame.selected) is single.Selected else _MAX_CREATE_BODY_BYTES) if body is not None else None
-                _checked(validate_http, frame.selected, frame.operation,
-                         method, uri, decoded)
-                # Atomic across to_thread copies; consume even on ambiguous failure.
-                with frame.lock:
-                    if frame.sent:
+                step = _http_step(frame)
+                if type(frame.selected) is drive.Selected:
+                    # A JSON `null` body decodes to None but is not a bodyless GET.
+                    # Neither discovery step needs an HTTP method override.
+                    if ((step.operation == drive.OPERATIONS[0] and body is not None)
+                            or any(k.lower() == 'x-http-method-override' for k in (headers or {}))):
                         raise admission.AdmissionDenied()
-                    frame.sent = True
-                return super().request(uri, method, body, headers, redirections,
-                                       connection_type)
+                long_json = type(frame.selected) in (single.Selected, drive.Selected)
+                limit = single.JSON_LIMIT if long_json else _MAX_CREATE_BODY_BYTES
+                decoded = _decode_create_body(body, limit) if body is not None else None
+                _checked(_validators(frame.selected).validate_http, frame.selected,
+                         step.operation, method, uri, decoded)
+                # Atomic across to_thread copies; consume even on ambiguous failure.
+                with step.budget.lock:
+                    _check_step(frame, step)
+                    if step.budget.sent:
+                        raise admission.AdmissionDenied()
+                    step.budget.sent = True
+                dispatch = _wire_step.set(step)
+                try:
+                    return super().request(uri, method, body, headers, redirections,
+                                           connection_type)
+                finally:
+                    _wire_step.reset(dispatch)
 
             def _conn_request(self, conn, request_uri, method, body, headers):
                 # httplib2's built-in stale-connection/socket retries replay writes.
                 # One send only, including BadStatusLine/ResponseNotReady outcomes.
-                _write_frame(frame)
-                with frame.lock:
-                    if frame.wire_sent:
+                step = _http_step(frame)
+                with step.budget.lock:
+                    _check_step(frame, step)
+                    if (step.budget.wire_sent or (type(frame.selected) is drive.Selected
+                            and _wire_step.get() is not step)):
                         raise admission.AdmissionDenied()
-                    frame.wire_sent = True
+                    step.budget.wire_sent = True
                 if conn.sock is None:
                     conn.connect()
                 # DNS/TCP/TLS may block across expiry or request cancellation.
-                # Revalidate the original bound frame/credential at dispatch;
-                # failure leaves both budgets consumed and never retries.
-                _write_frame(frame)
+                _check_step(frame, step)
                 conn.request(method, request_uri, body, headers)
                 response = conn.getresponse()
                 content = (response.read(8 * 1024 * 1024 + 1)
-                           if type(frame.selected) is single.Selected else response.read())
+                           if type(frame.selected) in (single.Selected, drive.Selected)
+                           else response.read())
                 if len(content) > 8 * 1024 * 1024:
                     raise admission.AdmissionDenied()
                 response = httplib2.Response(response)
+                step.budget.success_status = 200 <= response.status < 300
                 return response, httplib2._decompressContent(response, content, self.limit_kwargs)
         http = SingleAttemptHttp(timeout=60)
     else:
@@ -301,21 +322,70 @@ class _InvocationSpec:
 
 
 @dataclass
-class _Invocation:
-    request: object
-    spec: _InvocationSpec
-    active: bool = True
-    selected: object = None
-    lock: object = None
-    operation: str = 'tasks.tasklists.insert'
+class _Budget:
+    lock: object
     body: object = None
     operation_used: bool = False
     sent: bool = False
     wire_sent: bool = False
     executed: bool = False
+    success_status: bool = False
+
+
+@dataclass(frozen=True)
+class _Step:
+    operation: str
+    budget: _Budget
+
+
+@dataclass
+class _Progress:
+    active: bool = True
+    index: int = 0
+
+
+@dataclass(frozen=True)
+class _Invocation:
+    request: object
+    spec: _InvocationSpec
+    selected: object
+    plan: tuple[_Step, ...]
+    progress: _Progress
+
+    @property
+    def active(self):
+        return self.progress.active
+
+    @property
+    def index(self):
+        return self.progress.index
+
+    @property
+    def step(self):
+        if self.index >= len(self.plan):
+            raise admission.AdmissionDenied()
+        return self.plan[self.index]
+
+    @property
+    def operation(self):
+        return self.step.operation
+
+    @property
+    def body(self):
+        return self.step.budget.body
+
+    @property
+    def sent(self):
+        return self.step.budget.sent
+
+    @property
+    def wire_sent(self):
+        return self.step.budget.wire_sent
 
 
 _invocation = ContextVar("strict_invocation", default=None)
+_execute_step = ContextVar("strict_execute_step", default=None)
+_wire_step = ContextVar("strict_wire_step", default=None)
 
 
 def _public_signature(func, spec):
@@ -348,7 +418,8 @@ def _public_signature(func, spec):
            for p in signature.parameters.values()):
         raise admission.AdmissionDenied()
     return signature.replace(parameters=[p for p in signature.parameters.values()
-                                         if p.name not in hidden])
+                                         if p.name not in hidden and (spec.tool != drive.TOOL
+                                         or p.name in ('file_id', 'name', 'description'))])
 
 
 def _checked(function, *args, **kwargs):
@@ -370,8 +441,25 @@ def _write_frame(expected=None):
     return frame
 
 
+def _check_step(frame, step):
+    _write_frame(frame)
+    if frame.step is not step:
+        raise admission.AdmissionDenied()
+
+
+def _http_step(frame):
+    _write_frame(frame)
+    step = frame.step
+    # Drive's transport is shared by the two discovery operations, but each
+    # request must originate from execution of its own pinned step, not from a
+    # stale read handle or a direct HTTP call that happens to match the patch.
+    if type(frame.selected) is drive.Selected and _execute_step.get() is not step:
+        raise admission.AdmissionDenied()
+    return step
+
+
 class _CreateService:
-    """Finite one-operation facade over actual discovery, never a generic proxy."""
+    """Finite step-bound facade over actual discovery, never a generic proxy."""
     def __init__(self, service, frame):
         self.__service, self.__frame = service, frame
 
@@ -380,7 +468,10 @@ class _CreateService:
 
     def __getattr__(self, name):
         frame = _write_frame(self.__frame)
-        parts = frame.operation.split('.')
+        step = frame.step
+        def check():
+            _check_step(frame, step)
+        parts = step.operation.split('.')
         service, path, method = parts[0], parts[1:-1], parts[-1]
         if name == 'insert' and type(_policy.get()) is TasksCreatePolicy:
             return self.tasklists().insert
@@ -388,49 +479,68 @@ class _CreateService:
             raise AttributeError(name)
         discovery = self.__service
 
-        class FiniteCollection:
-            def __init__(self, current, remaining):
-                self.current, self.remaining = current, remaining
-
-            def __getattr__(self, name):
-                _write_frame(frame)
-                if self.remaining:
-                    if name != self.remaining[0]:
-                        raise admission.AdmissionDenied()
-                    def collection(*args, **kwargs):
-                        _write_frame(frame)
-                        if args or kwargs:
+        def finite_collection(current, remaining):
+            # Keep the raw discovery collection and its path out of the facade's
+            # attributes. The only public handles are bound to this exact step.
+            class FiniteCollection:
+                def __getattr__(self, name):
+                    check()
+                    if remaining:
+                        if name != remaining[0]:
                             raise admission.AdmissionDenied()
-                        return FiniteCollection(getattr(self.current, name)(), self.remaining[1:])
-                    return collection
-                if name != method:
-                    raise admission.AdmissionDenied()
-                def call(**kwargs):
-                    _write_frame(frame)
-                    _checked(_validators(frame.selected).validate_call, frame.selected,
-                        frame.operation, kwargs, service=service,
-                        version=frame.spec.bindings[0].version)
-                    frame.body = kwargs.get('body')
-                    with frame.lock:
-                        if frame.operation_used:
-                            raise admission.AdmissionDenied()
-                        frame.operation_used = True
-                    request = getattr(self.current, method)(**kwargs)
-                    class ExecuteOnly:
-                        def execute(self, *args, **kwargs):
-                            _write_frame(frame)
-                            if args or (kwargs and not (set(kwargs) == {'num_retries'}
-                                    and type(kwargs['num_retries']) is int
-                                    and kwargs['num_retries'] == 0)):
+                        def collection(*args, **kwargs):
+                            check()
+                            if args or kwargs:
                                 raise admission.AdmissionDenied()
-                            with frame.lock:
-                                if frame.executed:
-                                    raise admission.AdmissionDenied()
-                                frame.executed = True
+                            return finite_collection(getattr(current, name)(), remaining[1:])
+                        return collection
+                    if name != method:
+                        raise admission.AdmissionDenied()
+                    return call
+
+            def call(**kwargs):
+                check()
+                _checked(_validators(frame.selected).validate_call, frame.selected,
+                    step.operation, kwargs, service=service,
+                    version=frame.spec.bindings[0].version)
+                with step.budget.lock:
+                    check()
+                    if step.budget.operation_used:
+                        raise admission.AdmissionDenied()
+                    step.budget.operation_used = True
+                    if type(frame.selected) is not drive.Selected:
+                        step.budget.body = kwargs.get('body')
+                request = getattr(current, method)(**kwargs)
+                class ExecuteOnly:
+                    def execute(self, *args, **kwargs):
+                        check()
+                        if args or (kwargs and not (set(kwargs) == {'num_retries'}
+                                and type(kwargs['num_retries']) is int
+                                and kwargs['num_retries'] == 0)):
+                            raise admission.AdmissionDenied()
+                        with step.budget.lock:
+                            check()
+                            if step.budget.executed:
+                                raise admission.AdmissionDenied()
+                            step.budget.executed = True
+                        if type(frame.selected) is not drive.Selected:
                             return request.execute(num_retries=0)
-                    return ExecuteOnly()
-                return call
-        return getattr(FiniteCollection(discovery, path), name)
+                        current = _execute_step.set(step)
+                        try:
+                            result = request.execute(num_retries=0)
+                        finally:
+                            _execute_step.reset(current)
+                        _checked(drive.validate_response, step.operation, result)
+                        with step.budget.lock:
+                            check()
+                            if not (step.budget.sent and step.budget.wire_sent
+                                    and step.budget.success_status):
+                                raise admission.AdmissionDenied()
+                            frame.progress.index += 1
+                        return result
+                return ExecuteOnly()
+            return FiniteCollection()
+        return getattr(finite_collection(discovery, path), name)
 
 
 async def _invoke(func, spec, args, kwargs, *, selected=None):
@@ -446,9 +556,9 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
            for binding in spec.bindings):
         raise admission.AdmissionDenied()
     admission._credential_token()
-    frame = _Invocation(request, spec, selected=selected, lock=threading.Lock())
-    if selected is not None:
-        frame.operation = selected.operations[0]
+    operations = selected.operations if selected is not None else ()
+    plan = tuple(_Step(op, _Budget(threading.Lock())) for op in operations)
+    frame = _Invocation(request, spec, selected, plan, _Progress())
     token = _invocation.set(frame)
     try:
         from auth.google_auth import build_google_service
@@ -466,15 +576,43 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
             if admission._current() is not request:
                 raise admission.AdmissionDenied()
             admission._credential_token()
-            return await func(**services, **{spec.identity: request.admission.email},
-                              **bound.arguments)
+            try:
+                result = await func(**services, **{spec.identity: request.admission.email},
+                                    **bound.arguments)
+                if type(selected) is drive.Selected and frame.index != len(frame.plan):
+                    raise admission.AdmissionDenied()
+                return result
+            finally:
+                # Cancellation can leave a discovery worker running in a copied
+                # context. Revoke its Drive plan before closing the service.
+                if type(selected) is drive.Selected:
+                    frame.progress.active = False
     finally:
-        frame.active = False
+        frame.progress.active = False
         _invocation.reset(token)
 
 
 def single_service(func, service_type, scopes, version):
     tool_name = func.__module__ + "." + func.__name__
+    if tool_name == drive.TOOL:
+        spec = _InvocationSpec(tool_name, (_ServiceBinding('service', 'drive', 'v3', drive.SCOPES),))
+        public = _public_signature(func, spec)
+        @wraps(func)
+        async def dispatch(*args, **kwargs):
+            policy = validate_policy(_policy.get())
+            if (type(policy) is not ToolSetPolicy or tool_name not in policy.tools
+                    or service_type != 'drive' or scopes != 'drive_file'
+                    or version not in (None, 'v3')):
+                raise admission.AdmissionDenied()
+            try:
+                arguments = dict(public.bind(*args, **kwargs).arguments)
+            except TypeError:
+                raise admission.AdmissionDenied() from None
+            selected = _checked(drive.preflight, arguments,
+                admission._current().admission.granted_scopes, policy.scopes)
+            return await _invoke(func, spec, args, kwargs, selected=selected)
+        dispatch.__signature__ = public
+        return dispatch
     if tool_name in _SINGLE:
         d = _SINGLE[tool_name]
         spec = _InvocationSpec(tool_name, (_ServiceBinding('service', d.service,

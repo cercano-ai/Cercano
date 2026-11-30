@@ -107,6 +107,18 @@
              base_delay = 1
  
              for attempt in range(max_retries):
+@@ -1450,6 +1450,11 @@
+                 except GoogleAuthenticationError:
+                     # Re-raise authentication errors without wrapping
+                     raise
+                 except Exception as e:
++                    if tool_name == "update_drive_file":
++                        from cercano_google_strict.private_admission import AdmissionDenied
++
++                        if isinstance(e, AdmissionDenied):
++                            raise
+                     message = f"An unexpected error occurred in {tool_name}: {e}"
+                     logger.exception(message)
 --- a/gdrive/drive_tools.py
 +++ b/gdrive/drive_tools.py
 @@ -61,7 +61,7 @@
@@ -118,6 +130,17 @@
  from core.telemetry import record_degraded_failure
  from core.config import get_transport_mode
  from gdrive.drive_helpers import (
+@@ -1969,8 +1969,8 @@
+         openWorldHint=True,
+     ),
+ )
+-@hide_local_file_args("file_path")
+-@hide_remote_only_args("return_upload_url")
++# The strict metadata policy already rejects both arguments (and all other
++# non-metadata arguments), independent of the upstream transport mode.
+ @handle_http_errors("update_drive_file", is_read_only=False, service_type="drive")
+ @require_google_service("drive", "drive_file")
+ async def update_drive_file(
 --- a/gdocs/docs_tools.py
 +++ b/gdocs/docs_tools.py
 @@ -33,7 +33,7 @@

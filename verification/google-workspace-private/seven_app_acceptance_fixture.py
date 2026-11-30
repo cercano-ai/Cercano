@@ -1,4 +1,4 @@
-"""Opt-in offline composition, explicit 15-tuple ToolSetPolicy; not catalog approval."""
+"""Opt-in offline composition with explicit fixture tool sets; not catalog approval."""
 import os
 import sys
 import socket
@@ -80,7 +80,7 @@ for name, data in expected.items():
     assert (COPY / name).read_bytes() == data.encode(), 'stale patched tool/helper bytes'
 for name in ('private_admission.py', 'private_launcher.py', 'upstream_strict.py',
              'workspace_app.py', 'policy_tasks_calendar.py', 'policy_documents.py',
-             'policy_gmail.py', 'policy_single_operation.py'):
+             'policy_gmail.py', 'policy_single_operation.py', 'policy_drive_metadata.py'):
     assert (COPY / 'cercano_google_strict' / name).read_bytes() == (ROOT / 'source/server/integrations/google_workspace' / name).read_bytes(), 'stale strict package'
 sys.path.insert(0, str(COPY))
 # The private launcher deliberately strips ambient environment and -I ignores
@@ -136,7 +136,7 @@ for module, names in [(ga, ['start_auth_flow', 'get_credential_store',
         setattr(module, name, trap)
 
 
-# Drive is READ ONLY. No Drive write capability or Sheets values admission.
+# Legacy matrix only: Drive is read-only and Sheets values are not admitted.
 CASES = json.loads(r'''
 [
   {
@@ -435,11 +435,18 @@ if '--docs-replace' in sys.argv:
             'containsText': {'text': '{{OFFLINE}}', 'matchCase': True},
             'replaceText': 'Synthetic replacement'}}]},
     }]
-TOOLS = tuple(case['tool'] for case in CASES)
+DRIVE_MODE = next((mode for mode in ('drive-success', 'drive-get-failure', 'drive-ambiguous-patch')
+                   if '--' + mode in sys.argv), None)
+DRIVE_TOOL = 'gdrive.drive_tools.update_drive_file'
+DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
+if DRIVE_MODE:
+    assert EVENTS is not None and ATTEMPTS is not None and EVENTS != ATTEMPTS
+TOOLS = (DRIVE_TOOL,) if DRIVE_MODE else tuple(case['tool'] for case in CASES)
 assert 'gsheets.sheets_tools.read_sheet_values' not in TOOLS
 # Fixture-only explicit capability. This is NOT catalog/default approval.
 policy = s.ToolSetPolicy(TOOLS)
-SCOPES = frozenset(scope for case in CASES for scope in case['scopes'])
+SCOPES = (frozenset({DRIVE_SCOPE}) if DRIVE_MODE else
+          frozenset(scope for case in CASES for scope in case['scopes']))
 assert policy.scopes == SCOPES
 calls = set()
 from urllib.parse import parse_qsl
@@ -525,9 +532,66 @@ class SyntheticConnection:
             raise http.client.BadStatusLine('synthetic post-dispatch drop')
         return SyntheticResponse()
     def close(self): self.sock = None
+# Independent expected wire shape, not derived from the policy being tested.
+DRIVE_PATH = '/drive/v3/files/offline-shortcut'
+DRIVE_FIELDS = ('name, description, mimeType, parents, starred, trashed, webViewLink, '
+                'writersCanShare, copyRequiresWriterPermission, properties')
+DRIVE_PATCH = {'name': 'Renamed shortcut', 'description': 'Synthetic shortcut description'}
+
+class DriveResponse(SyntheticResponse):
+    def __init__(self, status, payload):
+        super().__init__()
+        self.status, self.payload = status, json.dumps(payload).encode()
+    def read(self, amount=None): return self.payload[:amount]
+
+class DriveConnection(SyntheticConnection):
+    def __init__(self, host, *args, **kwargs):
+        self.host, self.sock = host, None
+
+    def request(self, method, uri, body, headers):
+        # Ordered, safe accounting BEFORE validating even the method or step.
+        # An unexpected method is classified, never copied from the request.
+        append_event(ATTEMPTS, {'event': 'resource_attempt',
+                                'method': method if method in ('GET', 'PATCH') else 'OTHER'})
+        current = a.current_admission()
+        assert current.email == 'fake@example.test' and current.subject == 'subject'
+        assert current.granted_scopes == {DRIVE_SCOPE, 'openid', 'email'}
+        assert headers['authorization'] == 'Bearer ACCESS_SENTINEL'
+        assert self.host == 'www.googleapis.com'
+        base, sep, query = uri.partition('?')
+        assert base == DRIVE_PATH and sep == '?' and '#' not in uri
+        step = len(calls)
+        methods = ('GET',) if DRIVE_MODE == 'drive-get-failure' else ('GET', 'PATCH')
+        assert step < len(methods) and method == methods[step], 'unexpected Drive step or replay'
+        fields = ('id, mimeType, parents, shortcutDetails(targetId, targetMimeType), ' if step == 0 else 'id, ') + DRIVE_FIELDS
+        wanted_query = {'supportsAllDrives': 'true', 'alt': 'json', 'fields': fields}
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True)
+        assert len(pairs) == len(wanted_query) and dict(pairs) == wanted_query
+        wanted_body = None if step == 0 else DRIVE_PATCH
+        assert (body is None if step == 0 else json.loads(body) == wanted_body)
+        s.check_destination(method, 'https://' + self.host + uri)
+        append_event(EVENTS, {'tool': DRIVE_TOOL, 'method': methods[step],
+                              'origin': 'https://www.googleapis.com', 'path': DRIVE_PATH,
+                              'query': wanted_query, 'body': wanted_body})
+        calls.add(methods[step])
+        self.step = step
+
+    def getresponse(self):
+        if self.step == 0:
+            if DRIVE_MODE == 'drive-get-failure':
+                return DriveResponse(403, {'error': {'message': 'synthetic GET refused'}})
+            # The file is the shortcut itself; its target must not be read or edited.
+            return DriveResponse(200, {'id': 'offline-shortcut', 'name': 'Old shortcut',
+                                       'mimeType': 'application/vnd.google-apps.shortcut',
+                                       'shortcutDetails': {'targetId': 'offline-other-target',
+                                                           'targetMimeType': 'text/plain'}})
+        if DRIVE_MODE == 'drive-ambiguous-patch':
+            raise http.client.BadStatusLine('synthetic post-PATCH response loss')
+        return DriveResponse(200, {'id': 'offline-shortcut', **DRIVE_PATCH})
+
 # Only the final HTTPS seam changes; discovery, decorated tools and the real
 # SingleAttemptHttp.request/_conn_request remain intact.
-httplib2.SCHEME_TO_CONNECTION['https'] = SyntheticConnection
+httplib2.SCHEME_TO_CONNECTION['https'] = DriveConnection if DRIVE_MODE else SyntheticConnection
 
 def runtime_reads(event, args):
     if event == 'open' and args[0] in (EVENTS, ATTEMPTS) and args[2] == (os.O_WRONLY | os.O_APPEND | os.O_CLOEXEC):

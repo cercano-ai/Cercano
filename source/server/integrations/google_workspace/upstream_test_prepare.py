@@ -32,7 +32,8 @@ class PreparationTests(unittest.TestCase):
     def test_prepares_suites_preserving_runner_guard(self):
         suites = ('upstream_test_strict.py', 'upstream_test_invocation_core.py',
                   'upstream_test_tasks_create.py', 'upstream_test_tasks_create_mcp.py',
-                  'upstream_test_toolset.py', 'upstream_test_seven_app.py')
+                  'upstream_test_toolset.py', 'upstream_test_seven_app.py',
+                  'upstream_test_drive_metadata.py')
         runner = (p.ROOT / 'offline_runner.py').read_text()
         expected = runner.replace('ROOT / "upstream"', 'ROOT / "strict-copy"').replace(
             '"tests/auth/test_external_oauth_provider.py"',

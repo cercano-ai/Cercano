@@ -372,7 +372,55 @@ const docsReplaceCaseJSON = `[{
   "body":{"requests":[{"replaceAllText":{"containsText":{"text":"{{OFFLINE}}","matchCase":true},"replaceText":"Synthetic replacement"}}]}
 }]`
 
+type googleHostMode struct {
+	name, flag string
+	wantError  bool
+	journal    func(sevenAppCase) (attempts, actions []map[string]any)
+}
+
 func runGoogleSelectedHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtureFlag string) {
+	t.Helper()
+	t.Log("Drive coverage is read-only; no Drive write is admitted or tested. Sheets values are excluded. Fixture ToolSetPolicy is not catalog approval.")
+	runGoogleHostAcceptance(t, casesJSON, ceiling, fixtureFlag, []googleHostMode{
+		{name: "success", journal: singleActionJournal},
+		{name: "ambiguous-post-send", flag: "--ambiguous", wantError: true, journal: singleActionJournal},
+	})
+}
+
+func singleActionJournal(tc sevenAppCase) (attempts, actions []map[string]any) {
+	raw, _ := json.Marshal(tc)
+	var want map[string]any
+	_ = json.Unmarshal(raw, &want)
+	delete(want, "args")
+	delete(want, "scopes")
+	return []map[string]any{{"event": "resource_attempt"}}, []map[string]any{want}
+}
+
+func assertGoogleResourceJournal(t *testing.T, path, label string, expected []map[string]any) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte("SENTINEL")) {
+		t.Fatalf("credential in %s journal", label)
+	}
+	var lines [][]byte
+	if len(data) != 0 {
+		lines = bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+	}
+	if len(lines) != len(expected) {
+		t.Fatalf("resource %s: got %d want %d", label, len(lines), len(expected))
+	}
+	for i, line := range lines {
+		var got map[string]any
+		if json.Unmarshal(line, &got) != nil || !reflect.DeepEqual(got, expected[i]) {
+			t.Fatalf("exact resource %s mismatch at entry %d", label, i)
+		}
+	}
+}
+
+func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtureFlag string, modes []googleHostMode) {
 	t.Helper()
 	python := os.Getenv("CERCANO_PRIVATE_UPSTREAM_PYTHON")
 	if python == "" {
@@ -388,7 +436,7 @@ func runGoogleSelectedHostAcceptance(t *testing.T, casesJSON string, ceiling int
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"private_admission.py", "private_launcher.py", "upstream_strict.py", "workspace_app.py", "policy_tasks_calendar.py", "policy_documents.py", "policy_gmail.py", "policy_single_operation.py"} {
+	for _, name := range []string{"private_admission.py", "private_launcher.py", "upstream_strict.py", "workspace_app.py", "policy_tasks_calendar.py", "policy_documents.py", "policy_gmail.py", "policy_single_operation.py", "policy_drive_metadata.py"} {
 		prepared, e := os.ReadFile(filepath.Join(repo, "scratch/google-upstream-runtime/strict-copy/cercano_google_strict", name))
 		if e != nil {
 			t.Fatal(e)
@@ -407,7 +455,6 @@ func runGoogleSelectedHostAcceptance(t *testing.T, casesJSON string, ceiling int
 	if len(cases) != ceiling {
 		t.Fatal("fixture tuple ceiling changed")
 	}
-	t.Log("Drive coverage is read-only; no Drive write is admitted or tested. Sheets values are excluded. Fixture ToolSetPolicy is not catalog approval.")
 	scopes := []string{"openid", "email"}
 	seen := map[string]bool{"openid": true, "email": true}
 	toolScopes := map[string][]string{}
@@ -425,12 +472,8 @@ func runGoogleSelectedHostAcceptance(t *testing.T, casesJSON string, ceiling int
 		}
 	}
 	tokenBytes, _ := json.Marshal(map[string]any{"access_token": "ACCESS_SENTINEL", "refresh_token": "REFRESH_SENTINEL", "token_type": "Bearer", "expires_in": 3600, "scope": strings.Join(scopes, " ")})
-	for _, ambiguous := range []bool{false, true} {
-		mode := "success"
-		if ambiguous {
-			mode = "ambiguous-post-send"
-		}
-		t.Run(mode, func(t *testing.T) {
+	for _, mode := range modes {
+		t.Run(mode.name, func(t *testing.T) {
 			base, err := filepath.EvalSymlinks(os.TempDir())
 			if err != nil {
 				t.Fatal(err)
@@ -473,8 +516,8 @@ func runGoogleSelectedHostAcceptance(t *testing.T, casesJSON string, ceiling int
 			if fixtureFlag != "" {
 				args = append(args, fixtureFlag)
 			}
-			if ambiguous {
-				args = append(args, "--ambiguous")
+			if mode.flag != "" {
+				args = append(args, mode.flag)
 			}
 			runtime := &googleworkspace.PrivateToolRuntime{Root: root, Executable: python, Args: args, Registry: reg, ToolScopes: toolScopes}
 			s, c := googleAcceptanceScopedRPCFixture(t, fakeGoogleBrowser, string(tokenBytes), scopes, func(d *googleworkspace.LifecycleDependencies) {
@@ -554,49 +597,12 @@ func runGoogleSelectedHostAcceptance(t *testing.T, casesJSON string, ceiling int
 				}
 				return p
 			}
-			expected := []map[string]any{}
+			var expectedAttempts, expectedActions []map[string]any
 			assertJournal := func() {
 				t.Helper()
-				// Separate attempt evidence counts even rejected duplicate sends.
-				// One per approval (including ambiguous loss); denial/disconnect
-				// must add zero. Existing validated-action tuples stay unchanged.
-				attemptData, err := os.ReadFile(attempts)
-				if err != nil {
-					t.Fatal(err)
-				}
-				attemptLines := bytes.Split(bytes.TrimSpace(attemptData), []byte("\n"))
-				if len(attemptData) == 0 {
-					attemptLines = nil
-				}
-				if len(attemptLines) != len(expected) {
-					t.Fatalf("resource attempts: got %d want %d", len(attemptLines), len(expected))
-				}
-				for _, line := range attemptLines {
-					var got map[string]any
-					if json.Unmarshal(line, &got) != nil || !reflect.DeepEqual(got, map[string]any{"event": "resource_attempt"}) {
-						t.Fatal("unsafe or unexpected attempt event")
-					}
-				}
-				data, err := os.ReadFile(evidence)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if bytes.Contains(data, []byte("SENTINEL")) {
-					t.Fatal("credential journal leak")
-				}
-				lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
-				if len(data) == 0 {
-					lines = nil
-				}
-				if len(lines) != len(expected) {
-					t.Fatalf("resource count: got %d want %d", len(lines), len(expected))
-				}
-				for i, line := range lines {
-					var got map[string]any
-					if json.Unmarshal(line, &got) != nil || !reflect.DeepEqual(got, expected[i]) {
-						t.Fatalf("exact resource journal mismatch at action %d", i)
-					}
-				}
+				// Attempts count even rejected requests; validated actions are a separate journal.
+				assertGoogleResourceJournal(t, attempts, "attempts", expectedAttempts)
+				assertGoogleResourceJournal(t, evidence, "validated actions", expectedActions)
 			}
 			// Deny EVERY tool before any approval: a denied prompt must not construct or
 			// send a resource action. The journal remains globally empty throughout.
@@ -609,15 +615,12 @@ func runGoogleSelectedHostAcceptance(t *testing.T, casesJSON string, ceiling int
 			}
 			for _, tc := range cases {
 				p := run(reg, tc, true)
-				if p.observedError != ambiguous || p.observedSuccess == ambiguous {
+				if p.observedError != mode.wantError || p.observedSuccess == mode.wantError {
 					t.Fatalf("result mismatch for %s", tc.Tool)
 				}
-				raw, _ := json.Marshal(tc)
-				var want map[string]any
-				_ = json.Unmarshal(raw, &want)
-				delete(want, "args")
-				delete(want, "scopes")
-				expected = append(expected, want)
+				attempted, validated := mode.journal(tc)
+				expectedAttempts = append(expectedAttempts, attempted...)
+				expectedActions = append(expectedActions, validated...)
 				assertJournal()
 			}
 			if s.GoogleLifecycle().PrivateToolsState() != "ready" || len(reg.All()) != len(cases) {

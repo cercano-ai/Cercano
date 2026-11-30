@@ -103,6 +103,13 @@ def create_private_workspace_app(policy):
                     'match_case defaults to false. find_text must be nonempty; replacement may be empty. '
                     'Each text is limited to 32768 UTF-8 bytes, with strict Unicode and control checks. '
                     'The complete JSON request must fit 262144 bytes; only one replaceAllText action is allowed.')
+        from . import policy_drive_metadata as drive
+        if name == drive.TOOL:
+            import copy
+            tool.parameters = copy.deepcopy(drive.SCHEMA)
+            tool.description = ('Rename or change description of the supplied Drive file or shortcut. '
+                'Metadata only; at least one non-null name or description is required. '
+                'Empty strings are preserved. Performs GET then PATCH without following shortcuts.')
         server.add_tool(tool)
     app = server.http_app(path="/mcp", stateless_http=True)
 
