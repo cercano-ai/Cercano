@@ -166,6 +166,14 @@ and ran `go test -race ./backend/cua -count=1` and `go vet ./backend/cua` with
 `scripts/common.py`'s offline cache/environment. These are request-construction
 checks, not native focus, target validity, delivery or desktop acceptance.
 
+## Phase 4 macOS helper provenance
+
+The [offline evidence gate](../../release/cua/README.md) records the source
+revision and historical version separately for a `darwin-arm64` candidate.
+Metadata validation does not qualify a release. The artifact pin, architecture,
+digest, source correspondence, licenses/notices and optional-component
+exclusions are still unverified; the Phase 4 provenance checklist remains open.
+
 ## Concurrent Go/.NET consumers and first-client exit
 
 The opt-in Unix service fixture now also runs
