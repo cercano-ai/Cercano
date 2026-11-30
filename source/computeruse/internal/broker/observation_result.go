@@ -62,12 +62,10 @@ func NewScreenshotCandidate(captureID, sessionLabel string, processID, windowID,
 	}
 }
 
-func observeEnvelope(ctx context.Context, backend Backend, req Request) ([]byte, error) {
+func observeResult(ctx context.Context, backend Backend, req Request) (ObservationResult, error) {
 	if typed, ok := backend.(ObservationBackend); ok {
-		result, err := typed.ObserveResult(ctx, req)
-		// There is no trusted consumer yet. Do not retain or publish the
-		// candidate, including on successful observation completion.
-		return result.Envelope, err
+		return typed.ObserveResult(ctx, req)
 	}
-	return backend.Observe(ctx, req)
+	envelope, err := backend.Observe(ctx, req)
+	return ObservationResult{Envelope: envelope}, err
 }

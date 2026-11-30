@@ -307,13 +307,14 @@ func (c *Core) Dispatch(ctx context.Context, t *Ticket) (Status, error) {
 			c.terminal(r, Unknown)
 		}
 	})
+	startedAt := c.runtime.Now()
 	c.mu.Unlock()
-	data, err := observeEnvelope(work, c.backend, t.request)
+	result, err := observeResult(work, c.backend, t.request)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	stop()
 	defer func() {
-		clear(data)
+		clear(result.Envelope)
 		c.executions--
 		c.updateIdle()
 	}()
@@ -324,9 +325,14 @@ func (c *Core) Dispatch(ctx context.Context, t *Ticket) (Status, error) {
 		c.terminal(r, Unknown)
 		return c.status(r), nil
 	}
-	if err = c.payloads.Put(key(a, t.id), data); err != nil {
+	if err = c.payloads.Put(key(a, t.id), result.Envelope); err != nil {
 		c.terminal(r, Unknown)
 		return c.status(r), nil
+	}
+	if s := result.Screenshot; s != nil {
+		// Eligibility is best effort; rejection cannot undo payload publication.
+		m := clickCapture{id: s.captureID, session: s.sessionLabel, process: s.processID, window: s.windowID, width: s.width, height: s.height}
+		_ = c.registerClickCaptureLocked(a, m, startedAt, startedAt.Add(maxClickCaptureAge))
 	}
 	c.terminal(r, Observed)
 	return c.status(r), nil
