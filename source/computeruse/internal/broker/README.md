@@ -201,6 +201,20 @@ all-or-nothing invalid batches, foreign-core capabilities, exact-deadline expiry
 with callbacks withheld, active cleanup/stale callbacks, pointer/value redaction,
 and publication-capacity failure with buffer clearing and a permanent fence.
 
+## Private click capture freshness (synthetic admission only)
+
+Trusted publication must supply the original capture ID, the start of the fresh
+screenshot request sampled on the broker runtime clock, and an independent
+producer deadline. Zero or future starts are invalid. The effective deadline is
+the earlier of request start plus 20 seconds and the producer deadline; capture
+completion, publication and approval do not restart it. Publication and
+admission refuse at or after that deadline, even with delayed cleanup.
+
+Consumption, expiry and attachment invalidation retire the live binding without
+removing the single-use ID fence for this Core. The cap does not change payload
+retention, grant authority, or register neutral observation candidates. No
+production caller publishes or consumes click captures.
+
 ### Foreground click approval (synthetic admission only)
 
 One per-operation decision may authorize both effects: “Bring this window forward and click this target once.” Foreground admission requires both the click and bring-forward grants, plus approval for that exact attachment, operation, window, capture, image point, and foreground delivery. Background approval never escalates. Admission checks the lease, current target evidence, and capture deadline before consuming the capture. Trusted composition must supply those facts; the tests do not authenticate a prompt or establish live target validity. No user interface or native click route is enabled.

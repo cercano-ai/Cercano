@@ -37,10 +37,10 @@ var testClick = clickCapture{id: "private-id", session: "private-session", proce
 func testClickKey(m clickCapture) [32]byte { return sha256.Sum256([]byte(m.id)) }
 
 // Test-only wrappers provide the lock normally owned by trusted composition.
-func registerClick(c *Core, a *Attachment, m clickCapture, deadline time.Time) error {
+func registerClick(c *Core, a *Attachment, m clickCapture, startedAt, deadline time.Time) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.registerClickCaptureLocked(a, m, deadline)
+	return c.registerClickCaptureLocked(a, m, startedAt, deadline)
 }
 
 func consumeClick(c *Core, ctx context.Context, a *Attachment, m clickCapture) error {
@@ -49,13 +49,89 @@ func consumeClick(c *Core, ctx context.Context, a *Attachment, m clickCapture) e
 	return c.consumeClickCaptureLocked(ctx, a, m, c.runtime.Now())
 }
 
+func TestClickCaptureRequestStartValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		delay time.Duration
+		start func(time.Time) time.Time
+		want  error
+	}{
+		{name: "zero start", start: func(time.Time) time.Time { return time.Time{} }, want: ErrInvalid},
+		{name: "future start", start: func(now time.Time) time.Time { return now.Add(time.Nanosecond) }, want: ErrInvalid},
+		{name: "start equals now"},
+		{name: "just before cap", delay: 20*time.Second - time.Nanosecond},
+		{name: "at cap", delay: 20 * time.Second, want: ErrInvalid},
+		{name: "after cap", delay: 20*time.Second + time.Nanosecond, want: ErrInvalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, a, clock := clickCore(t, 1, 16)
+			start := clock.Now()
+			if tc.start != nil {
+				start = tc.start(start)
+			}
+			clock.advance(tc.delay)
+			if err := registerClick(c, a, testClick, start, clock.Now().Add(time.Minute)); err != tc.want {
+				t.Fatalf("publication: got %v want %v", err, tc.want)
+			}
+			if tc.want != nil && (len(c.clickCaptures) != 0 || len(clock.callbacks) != 0) {
+				t.Fatal("invalid publication retained a fence or scheduled cleanup")
+			}
+		})
+	}
+}
+
+func TestClickCaptureEffectiveDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		producer time.Duration
+		expires  time.Duration
+	}{
+		{name: "age cap", producer: time.Minute, expires: 20 * time.Second},
+		{name: "earlier producer deadline", producer: 12 * time.Second, expires: 12 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, a, clock := clickCore(t, 3, 32)
+			start := clock.Now()
+			const publicationDelay = 10 * time.Second
+			clock.advance(publicationDelay)
+			before, at, cleanup := testClick, testClick, testClick
+			before.id, at.id, cleanup.id = "before", "at", "cleanup"
+			for _, m := range []clickCapture{before, at, cleanup} {
+				if err := registerClick(c, a, m, start, start.Add(tc.producer)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			clock.advance(tc.expires - publicationDelay - time.Nanosecond)
+			if err := consumeClick(c, context.Background(), a, before); err != nil {
+				t.Fatalf("admission 1ns before expiry: %v", err)
+			}
+			clock.advance(time.Nanosecond)
+			if err := consumeClick(c, context.Background(), a, at); err != ErrDenied {
+				t.Fatalf("admission at expiry with delayed cleanup: %v", err)
+			}
+			clock.callback(1)() // Delayed callback after admission retired the details.
+			clock.callback(2)() // Active cleanup at expiry with no admission attempt.
+			for _, m := range []clickCapture{before, at, cleanup} {
+				if c.clickCaptures[testClickKey(m)] != nil {
+					t.Fatal("retired capture retained live details")
+				}
+				fresh := clock.Now()
+				if err := registerClick(c, a, m, fresh, fresh.Add(time.Minute)); err != ErrDenied {
+					t.Fatalf("retired ID reopened: %v", err)
+				}
+			}
+		})
+	}
+}
+
 func TestClickCaptureConcurrentAttemptsAndReplay(t *testing.T) {
 	c, a, clock := clickCore(t, 2, 16)
-	deadline := clock.Now().Add(time.Second)
-	if err := registerClick(c, a, testClick, deadline); err != nil {
+	start := clock.Now()
+	deadline := start.Add(time.Second)
+	if err := registerClick(c, a, testClick, start, deadline); err != nil {
 		t.Fatal(err)
 	}
-	if err := registerClick(c, a, testClick, deadline); err != ErrDenied {
+	if err := registerClick(c, a, testClick, start, deadline); err != ErrDenied {
 		t.Fatalf("duplicate publication: %v", err)
 	}
 	var won atomic.Int32
@@ -77,14 +153,14 @@ func TestClickCaptureConcurrentAttemptsAndReplay(t *testing.T) {
 	}
 	clock.advance(time.Second)
 	clock.callback(0)() // A delayed/stopped callback cannot erase the fence.
-	if err := registerClick(c, a, testClick, clock.Now().Add(time.Second)); err != ErrDenied {
+	if err := registerClick(c, a, testClick, clock.Now(), clock.Now().Add(time.Second)); err != ErrDenied {
 		t.Fatalf("republication after consumption and expiry: %v", err)
 	}
 }
 
 func TestClickCaptureCancellation(t *testing.T) {
 	c, a, clock := clickCore(t, 1, 16)
-	if err := registerClick(c, a, testClick, clock.Now().Add(time.Second)); err != nil {
+	if err := registerClick(c, a, testClick, clock.Now(), clock.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -118,14 +194,15 @@ func TestClickCaptureScopeAndInvalidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	foreign, outside, _ := clickCore(t, 1, 16)
-	deadline := clock.Now().Add(time.Second)
-	if err := registerClick(c, outside, testClick, deadline); err != ErrDenied {
+	start := clock.Now()
+	deadline := start.Add(time.Second)
+	if err := registerClick(c, outside, testClick, start, deadline); err != ErrDenied {
 		t.Fatalf("foreign publication: %v", err)
 	}
-	if err := registerClick(c, a, testClick, deadline); err != nil {
+	if err := registerClick(c, a, testClick, start, deadline); err != nil {
 		t.Fatal(err)
 	}
-	if err := registerClick(c, b, testClick, deadline); err != ErrDenied {
+	if err := registerClick(c, b, testClick, start, deadline); err != ErrDenied {
 		t.Fatalf("publication under another attachment: %v", err)
 	}
 	ctx := context.Background()
@@ -156,10 +233,10 @@ func TestClickCaptureScopeAndInvalidation(t *testing.T) {
 	}
 	x, y := testClick, testClick
 	x.id, y.id = "change-id", "detach-id"
-	if err := registerClick(c, a, x, deadline); err != nil {
+	if err := registerClick(c, a, x, start, deadline); err != nil {
 		t.Fatal(err)
 	}
-	if err := registerClick(c, b, y, deadline); err != nil {
+	if err := registerClick(c, b, y, start, deadline); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.ChangeBatch([]*Attachment{a, a}, func() {}); err != nil {
@@ -168,7 +245,7 @@ func TestClickCaptureScopeAndInvalidation(t *testing.T) {
 	if err := consumeClick(c, ctx, a, x); err != ErrDenied {
 		t.Fatalf("capture survived authority change: %v", err)
 	}
-	if err := registerClick(c, b, x, deadline); err != ErrDenied {
+	if err := registerClick(c, b, x, start, deadline); err != ErrDenied {
 		t.Fatalf("authority change removed fence: %v", err)
 	}
 	if len(c.clickCaptures) != 3 || c.clickCaptures[testClickKey(y)] == nil {
@@ -180,7 +257,7 @@ func TestClickCaptureScopeAndInvalidation(t *testing.T) {
 	if err := consumeClick(c, ctx, b, y); err != ErrDenied {
 		t.Fatalf("detached attempt: %v", err)
 	}
-	if c.clickCaptures[testClickKey(y)] != nil || registerClick(c, a, y, deadline) != ErrDenied {
+	if c.clickCaptures[testClickKey(y)] != nil || registerClick(c, a, y, start, deadline) != ErrDenied {
 		t.Fatal("detach did not retire details and preserve fence")
 	}
 }
@@ -195,8 +272,9 @@ func TestClickCaptureBoundsExpiryAndRedaction(t *testing.T) {
 		}
 	}
 	disabled, other, _ := clickCore(t, 0, 0)
-	deadline := clock.Now().Add(time.Second)
-	if err := registerClick(disabled, other, testClick, deadline); err != ErrUnavailable {
+	start := clock.Now()
+	deadline := start.Add(time.Second)
+	if err := registerClick(disabled, other, testClick, start, deadline); err != ErrUnavailable {
 		t.Fatalf("zero limits: %v", err)
 	}
 	for _, label := range []string{strings.Repeat("é", 9), "\xff", " \t"} {
@@ -204,22 +282,22 @@ func TestClickCaptureBoundsExpiryAndRedaction(t *testing.T) {
 			{id: label, session: testClick.session, process: 1, window: 1, width: 1, height: 1},
 			{id: testClick.id, session: label, process: 1, window: 1, width: 1, height: 1},
 		} {
-			if err := registerClick(c, a, bad, deadline); err != ErrInvalid {
+			if err := registerClick(c, a, bad, start, deadline); err != ErrInvalid {
 				t.Fatalf("invalid label: %v", err)
 			}
 		}
 	}
 	for _, invalid := range []time.Time{{}, clock.Now()} {
-		if err := registerClick(c, a, testClick, invalid); err != ErrInvalid {
+		if err := registerClick(c, a, testClick, start, invalid); err != ErrInvalid {
 			t.Fatalf("invalid deadline: %v", err)
 		}
 	}
-	if err := registerClick(c, a, testClick, deadline); err != nil {
+	if err := registerClick(c, a, testClick, start, deadline); err != nil {
 		t.Fatal(err)
 	}
 	otherClick := testClick
 	otherClick.id = strings.Repeat("é", 8)
-	if err := registerClick(c, a, otherClick, deadline); err != nil {
+	if err := registerClick(c, a, otherClick, start, deadline); err != nil {
 		t.Fatal(err)
 	}
 	for _, format := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
@@ -243,13 +321,13 @@ func TestClickCaptureBoundsExpiryAndRedaction(t *testing.T) {
 	}
 	clock.callback(1)()
 	for _, expired := range []clickCapture{testClick, otherClick} {
-		if err := registerClick(c, a, expired, clock.Now().Add(time.Second)); err != ErrDenied {
+		if err := registerClick(c, a, expired, clock.Now(), clock.Now().Add(time.Second)); err != ErrDenied {
 			t.Fatalf("expired ID reopened: %v", err)
 		}
 	}
 	newClick := testClick
 	newClick.id = "new-id"
-	if err := registerClick(c, a, newClick, clock.Now().Add(time.Second)); err != ErrCapacity {
+	if err := registerClick(c, a, newClick, clock.Now(), clock.Now().Add(time.Second)); err != ErrCapacity {
 		t.Fatalf("lifetime capacity did not fail closed: %v", err)
 	}
 	if len(c.clickCaptures) != 2 || len(clock.callbacks) != 2 {

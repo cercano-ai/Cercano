@@ -74,7 +74,8 @@ func (f clickFixture) setEvidence(i clickIntent) {
 
 func (f clickFixture) publish(t *testing.T, capture clickCapture, ttl time.Duration) {
 	t.Helper()
-	if err := registerClick(f.Core, f.owner, capture, f.clock.Now().Add(ttl)); err != nil {
+	start := f.clock.Now()
+	if err := registerClick(f.Core, f.owner, capture, start, start.Add(ttl)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -144,7 +145,7 @@ func TestSyntheticClickApprovalBinding(t *testing.T) {
 	}
 	f.intent.attachment, f.intent.capture.id = b, "replacement"
 	f.source.snapshot.actionable = f.intent
-	if err := registerClick(f.Core, b, f.intent.capture, f.clock.Now().Add(time.Second)); err != nil {
+	if err := registerClick(f.Core, b, f.intent.capture, f.clock.Now(), f.clock.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	// Match everything but the attachment, including a valid fresh capture.
@@ -193,7 +194,7 @@ func TestSyntheticClickScopesAndCurrentAuthority(t *testing.T) {
 }
 
 func TestSyntheticClickFinalFreshnessAndCancellation(t *testing.T) {
-	for _, gate := range []string{"lease", "capture", "target", "cancellation"} {
+	for _, gate := range []string{"lease", "capture", "capture age cap", "target", "cancellation"} {
 		t.Run(gate, func(t *testing.T) {
 			f := newClickFixture(t)
 			ctx, cancel := context.WithCancel(context.Background())
@@ -205,6 +206,15 @@ func TestSyntheticClickFinalFreshnessAndCancellation(t *testing.T) {
 			case "capture":
 				f.intent.capture.id = "short"
 				f.publish(t, f.intent.capture, time.Millisecond)
+				f.setEvidence(f.intent)
+				f.source.onRead = func() { f.clock.advance(time.Millisecond) }
+			case "capture age cap":
+				f.intent.capture.id = "delayed"
+				now := f.clock.Now()
+				start := now.Add(-20*time.Second + time.Millisecond)
+				if err := registerClick(f.Core, f.owner, f.intent.capture, start, start.Add(time.Minute)); err != nil {
+					t.Fatal(err)
+				}
 				f.setEvidence(f.intent)
 				f.source.onRead = func() { f.clock.advance(time.Millisecond) }
 			case "target":

@@ -73,10 +73,11 @@ candidate carries no pixels, coordinate frame, producer scale, deadline or
 permission. Its formatting and the typed result's formatting are redacted.
 
 The broker discards the candidate on every path; it does not retain it in
-operations, publish it to the click registry, or establish an age/freshness
-policy. Only the existing envelope follows the existing late-result fences and
-payload ownership rules. Production composition to establish current target,
-actionability, and authorization is not provided.
+operations or publish it to the click registry. The separate private broker
+click seam enforces a 20-second age cap for trusted publications; it does not
+apply to this candidate. Only the existing envelope follows the existing
+late-result fences and payload ownership rules. Production composition to
+establish current target, actionability, and authorization is not provided.
 
 ## Offline verification
 

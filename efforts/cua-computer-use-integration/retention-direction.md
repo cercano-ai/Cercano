@@ -38,10 +38,15 @@ restores it. The private broker seam supports that consumption under the core
 mutex. It keeps a bounded, in-memory capture-ID digest fence for the lifetime of
 one Core, including after expiry, revocation or detach. Registration is only for
 trusted screenshot publication, never a replayed result or caller-chosen alias.
-Live binding details retire at a caller-supplied deadline or earlier on
-consumption or attachment invalidation. Exhaustion refuses new IDs; restarting
-a Core does not provide durable replay protection. No age or retention duration
-for this metadata is selected here, and no screenshot bytes are stored by the seam.
+Live binding details expire at the earlier of the trusted producer's deadline
+and 20 seconds from the start of the fresh screenshot request; a click is
+refused at or after that instant.
+The producer samples the broker runtime clock at request start, not at capture
+completion, publication or approval. Zero and future starts are rejected. An
+earlier consumption or attachment invalidation retires the details immediately.
+Exhaustion refuses new IDs; restarting a Core does not provide durable replay
+protection. The cap is for click eligibility, not screenshot payload retention;
+the seam stores no screenshot bytes.
 
 The seam is not wired to dispatch: there is no trusted click composition binding
 a fresh publication to the authenticated attachment/session and independently
