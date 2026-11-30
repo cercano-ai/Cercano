@@ -96,11 +96,15 @@ func migrateTaskPause(ctx context.Context, db *sql.DB) error {
 }
 
 func (s *sqliteStore) InsertTask(ctx context.Context, t TaskRecord) error {
+	return s.InsertTaskResult(ctx, t).Err
+}
+
+func (s *sqliteStore) InsertTaskResult(ctx context.Context, t TaskRecord) StorageResult {
 	if t.ID == "" || t.ParentID == "" || t.Status != "accepted" {
-		return fmt.Errorf("invalid accepted task")
+		return notEntered(fmt.Errorf("invalid accepted task"))
 	}
-	_, err := s.execTarget(ctx, t.ParentID, `INSERT INTO delegated_tasks(id,parent_id,status,task,work_dir,child_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`, t.ID, t.ParentID, t.Status, t.Task, t.WorkDir, t.ChildID, t.CreatedAt.UnixMilli(), t.UpdatedAt.UnixMilli())
-	return err
+	_, write := s.execTargetResult(ctx, t.ParentID, `INSERT INTO delegated_tasks(id,parent_id,status,task,work_dir,child_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`, t.ID, t.ParentID, t.Status, t.Task, t.WorkDir, t.ChildID, t.CreatedAt.UnixMilli(), t.UpdatedAt.UnixMilli())
+	return write
 }
 
 var ErrTaskNotFound = errors.New("task not found in this conversation")
@@ -160,18 +164,24 @@ func (s *sqliteStore) ListTasks(ctx context.Context, parent string, limit int) (
 	return tasks, rows.Err()
 }
 func (s *sqliteStore) StartTask(ctx context.Context, parent, id string) error {
-	result, err := s.execResolvedTarget(ctx, parent, "SELECT parent_id FROM delegated_tasks WHERE id=?", id, `UPDATE delegated_tasks SET status='running',updated_at=? WHERE parent_id=? AND id=? AND status='accepted'`, time.Now().UnixMilli(), parent, id)
-	if err != nil {
-		return err
+	return s.StartTaskResult(ctx, parent, id).Err
+}
+
+func (s *sqliteStore) StartTaskResult(ctx context.Context, parent, id string) StorageResult {
+	result, write := s.execMutation(ctx, true, parent, "SELECT parent_id FROM delegated_tasks WHERE id=?", id, `UPDATE delegated_tasks SET status='running',updated_at=? WHERE parent_id=? AND id=? AND status='accepted'`, time.Now().UnixMilli(), parent, id)
+	if write.Err != nil {
+		return write
 	}
 	n, err := result.RowsAffected()
 	if err != nil {
-		return err
+		write.Err = err
+		return write
 	}
 	if n != 1 {
-		return fmt.Errorf("task not accepted")
+		write.Err = fmt.Errorf("task not accepted")
+		return write
 	}
-	return nil
+	return write
 }
 
 // FinishTask writes an outcome and its pending notification atomically. The
@@ -314,12 +324,18 @@ func (s *sqliteStore) PendingTasks(ctx context.Context, parent string) ([]TaskRe
 	return tasks, rows.Err()
 }
 func (s *sqliteStore) ClaimTaskWake(ctx context.Context, parent, id string) (bool, error) {
-	result, err := s.execResolvedTarget(ctx, parent, "SELECT parent_id FROM delegated_tasks WHERE id=?", id, `UPDATE delegated_tasks SET wake_claimed=1 WHERE parent_id=? AND id=? AND notification_pending=1 AND wake_claimed=0`, parent, id)
-	if err != nil {
-		return false, err
+	value, r := s.ClaimTaskWakeResult(ctx, parent, id)
+	return value, r.Err
+}
+
+func (s *sqliteStore) ClaimTaskWakeResult(ctx context.Context, parent, id string) (bool, StorageResult) {
+	result, write := s.execMutation(ctx, true, parent, "SELECT parent_id FROM delegated_tasks WHERE id=?", id, `UPDATE delegated_tasks SET wake_claimed=1 WHERE parent_id=? AND id=? AND notification_pending=1 AND wake_claimed=0`, parent, id)
+	if write.Err != nil {
+		return false, write
 	}
 	n, err := result.RowsAffected()
-	return n == 1, err
+	write.Err = err
+	return n == 1, write
 }
 func (s *sqliteStore) HandleTaskNotification(ctx context.Context, parent, id string) error {
 	return s.HandleTaskNotificationResult(ctx, parent, id).Err

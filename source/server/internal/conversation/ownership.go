@@ -340,33 +340,34 @@ func (s *sqliteStore) childVisibilityTarget(ctx context.Context, child string) (
 
 // execVisibility is the sole installer of the transaction-scoped one-column
 // exception. The owning ancestor is checked by beginOwned, not trusted metadata.
-func (s *sqliteStore) execVisibility(ctx context.Context, target, child, query string, args ...any) (sql.Result, error) {
+func (s *sqliteStore) execVisibilityResult(ctx context.Context, target, child, query string, args ...any) (sql.Result, StorageResult) {
 	if target == child || s.coexistencePath == "" {
-		return s.execTarget(ctx, target, query, args...)
+		return s.execTargetResult(ctx, target, query, args...)
 	}
 	tx, err := s.beginOwned(ctx, nil, target)
 	if err != nil {
-		return nil, err
+		return nil, notEntered(err)
 	}
 	defer tx.Rollback()
 	// Repeat relationship resolution in the same write transaction.
 	var n int
 	err = tx.QueryRowContext(ctx, `WITH RECURSIVE ancestors(id,parent_id,kind) AS (SELECT id,parent_id,kind FROM conversations WHERE id=? UNION SELECT c.id,c.parent_id,c.kind FROM conversations c JOIN ancestors a ON c.id=a.parent_id WHERE a.kind='subagent') SELECT count(*) FROM ancestors WHERE id=?`, child, target).Scan(&n)
 	if err != nil {
-		return nil, err
+		return nil, notEntered(err)
 	}
 	if n != 1 {
-		return nil, errors.New("child visibility relationship mismatch")
+		return nil, notEntered(errors.New("child visibility relationship mismatch"))
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO child_visibility VALUES (?)`, child); err != nil {
-		return nil, err
+		return nil, notEntered(err)
 	}
 	res, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, abortMutation(ctx, tx, err)
 	}
-	if err = tx.Commit(); err != nil {
-		return nil, err
+	r := commitMutation(ctx, tx, appliedRows(res))
+	if r.Err != nil {
+		return nil, r
 	}
-	return res, nil
+	return res, r
 }

@@ -53,20 +53,24 @@ var _ DispatchEventStore = (*sqliteStore)(nil)
 // are all returned to the caller — never swallowed — so evidence loss is
 // visible at the call site instead of silently degrading the ledger.
 func (s *sqliteStore) AppendDispatchEvent(ctx context.Context, ev DispatchEvent) error {
+	return s.AppendDispatchEventResult(ctx, ev).Err
+}
+
+func (s *sqliteStore) AppendDispatchEventResult(ctx context.Context, ev DispatchEvent) StorageResult {
 	if ev.ConversationID == "" {
-		return errors.New("conversation id required")
+		return notEntered(errors.New("conversation id required"))
 	}
 	if ev.Iteration < 0 {
-		return errors.New("event iteration must not be negative")
+		return notEntered(errors.New("event iteration must not be negative"))
 	}
 	if ev.Kind == "" {
-		return errors.New("event kind required")
+		return notEntered(errors.New("event kind required"))
 	}
 	if ev.Seq <= 0 {
-		return fmt.Errorf("dispatch event seq must be positive, got %d", ev.Seq)
+		return notEntered(fmt.Errorf("dispatch event seq must be positive, got %d", ev.Seq))
 	}
 	if !json.Valid([]byte(ev.PayloadJSON)) {
-		return errors.New("dispatch event payload is not valid JSON")
+		return notEntered(errors.New("dispatch event payload is not valid JSON"))
 	}
 
 	s.mu.Lock()
@@ -76,17 +80,20 @@ func (s *sqliteStore) AppendDispatchEvent(ctx context.Context, ev DispatchEvent)
 	if ev.Timestamp.IsZero() {
 		createdAt = time.Now().Unix()
 	}
-	if _, err := s.execTarget(ctx, ev.ConversationID, `
+	_, write := s.execTargetResult(ctx, ev.ConversationID, `
 		INSERT INTO dispatch_events (conversation_id, seq, kind, iteration, created_at, payload)
 		VALUES (?, ?, ?, ?, ?, ?)`,
 		ev.ConversationID, ev.Seq, ev.Kind, ev.Iteration, createdAt, ev.PayloadJSON,
-	); err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
-			return fmt.Errorf("%w: conversation %q seq %d", ErrDispatchEventDuplicate, ev.ConversationID, ev.Seq)
+	)
+	if write.Err != nil {
+		if strings.Contains(write.Err.Error(), "UNIQUE constraint failed") {
+			write.Err = fmt.Errorf("%w: conversation %q seq %d", ErrDispatchEventDuplicate, ev.ConversationID, ev.Seq)
+			return write
 		}
-		return fmt.Errorf("insert dispatch event: %w", err)
+		write.Err = fmt.Errorf("insert dispatch event: %w", write.Err)
+		return write
 	}
-	return nil
+	return write
 }
 
 // ListDispatchEvents returns the conversation's dispatch events ordered by seq

@@ -29,15 +29,21 @@ func (s *sqliteStore) LoadSafePause(ctx context.Context, parent, id string) (jso
 // previous claimed envelope, or empty for the initial running task. This fences
 // stale owners from committing a newer continuation.
 func (s *sqliteStore) CommitSafePause(ctx context.Context, parent, id string, expected, next, partial json.RawMessage) (bool, error) {
+	value, r := s.CommitSafePauseResult(ctx, parent, id, expected, next, partial)
+	return value, r.Err
+}
+
+func (s *sqliteStore) CommitSafePauseResult(ctx context.Context, parent, id string, expected, next, partial json.RawMessage) (bool, StorageResult) {
 	if !json.Valid(next) || !json.Valid(partial) {
-		return false, fmt.Errorf("invalid safe pause payload")
+		return false, notEntered(fmt.Errorf("invalid safe pause payload"))
 	}
-	r, err := s.execResolvedTarget(ctx, parent, "SELECT parent_id FROM delegated_tasks WHERE id=?", id, `UPDATE delegated_tasks SET status='safe_paused',pause_json=?,result_json=?,updated_at=? WHERE parent_id=? AND id=? AND status='running' AND pause_json=?`, string(next), string(partial), time.Now().UnixMilli(), parent, id, string(expected))
-	if err != nil {
-		return false, err
+	r, write := s.execMutation(ctx, true, parent, "SELECT parent_id FROM delegated_tasks WHERE id=?", id, `UPDATE delegated_tasks SET status='safe_paused',pause_json=?,result_json=?,updated_at=? WHERE parent_id=? AND id=? AND status='running' AND pause_json=?`, string(next), string(partial), time.Now().UnixMilli(), parent, id, string(expected))
+	if write.Err != nil {
+		return false, write
 	}
 	n, err := r.RowsAffected()
-	return n == 1, err
+	write.Err = err
+	return n == 1, write
 }
 
 // ClaimSafePause consumes precisely one pending envelope. next must include
@@ -46,13 +52,19 @@ func (s *sqliteStore) CommitSafePause(ctx context.Context, parent, id string, ex
 // or retry is performed here. Stop can still terminate the running claim;
 // callers must use their existing cancellation/ownership gates before tools.
 func (s *sqliteStore) ClaimSafePause(ctx context.Context, parent, id string, expected, next json.RawMessage) (bool, error) {
+	value, r := s.ClaimSafePauseResult(ctx, parent, id, expected, next)
+	return value, r.Err
+}
+
+func (s *sqliteStore) ClaimSafePauseResult(ctx context.Context, parent, id string, expected, next json.RawMessage) (bool, StorageResult) {
 	if !json.Valid(expected) || !json.Valid(next) {
-		return false, fmt.Errorf("invalid claim payload")
+		return false, notEntered(fmt.Errorf("invalid claim payload"))
 	}
-	r, err := s.execResolvedTarget(ctx, parent, "SELECT parent_id FROM delegated_tasks WHERE id=?", id, `UPDATE delegated_tasks SET status='running',pause_json=?,updated_at=? WHERE parent_id=? AND id=? AND status='safe_paused' AND pause_json=?`, string(next), time.Now().UnixMilli(), parent, id, string(expected))
-	if err != nil {
-		return false, err
+	r, write := s.execMutation(ctx, true, parent, "SELECT parent_id FROM delegated_tasks WHERE id=?", id, `UPDATE delegated_tasks SET status='running',pause_json=?,updated_at=? WHERE parent_id=? AND id=? AND status='safe_paused' AND pause_json=?`, string(next), time.Now().UnixMilli(), parent, id, string(expected))
+	if write.Err != nil {
+		return false, write
 	}
 	n, err := r.RowsAffected()
-	return n == 1, err
+	write.Err = err
+	return n == 1, write
 }

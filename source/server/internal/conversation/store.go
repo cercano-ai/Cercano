@@ -551,8 +551,12 @@ func DeriveTitle(prompt string) string {
 }
 
 func (s *sqliteStore) EnsureConversation(ctx context.Context, id, projectDir, model string) error {
+	return s.EnsureConversationResult(ctx, id, projectDir, model).Err
+}
+
+func (s *sqliteStore) EnsureConversationResult(ctx context.Context, id, projectDir, model string) StorageResult {
 	if id == "" {
-		return errors.New("conversation id required")
+		return notEntered(errors.New("conversation id required"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -563,19 +567,23 @@ func (s *sqliteStore) EnsureConversation(ctx context.Context, id, projectDir, mo
 	// are preserved — multiple sessions or a re-attached agent can't
 	// silently rebrand an existing conversation. Title and title_source are
 	// never touched here; Rename and SetGeneratedTitle own those.
-	_, err := s.execTarget(ctx, id, `
+	_, write := s.execTargetResult(ctx, id, `
 		INSERT INTO conversations (id, project_dir, model, title_source, started_at, last_turn_at)
 		VALUES (?, ?, ?, 'auto', ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			project_dir = CASE WHEN conversations.project_dir = '' THEN excluded.project_dir ELSE conversations.project_dir END,
 			model       = CASE WHEN conversations.model       = '' THEN excluded.model       ELSE conversations.model       END`,
 		id, projectDir, model, now, now)
-	return err
+	return write
 }
 
 func (s *sqliteStore) EnsureSubagentConversation(ctx context.Context, id, parentID, projectDir, model string, grantedTools []string) error {
+	return s.EnsureSubagentConversationResult(ctx, id, parentID, projectDir, model, grantedTools).Err
+}
+
+func (s *sqliteStore) EnsureSubagentConversationResult(ctx context.Context, id, parentID, projectDir, model string, grantedTools []string) StorageResult {
 	if id == "" {
-		return errors.New("conversation id required")
+		return notEntered(errors.New("conversation id required"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -583,12 +591,12 @@ func (s *sqliteStore) EnsureSubagentConversation(ctx context.Context, id, parent
 	// Tool names are identifiers with no commas, so a plain join round-trips
 	// cleanly on read (see ListChildren, which splits on comma).
 	granted := strings.Join(grantedTools, ",")
-	_, err := s.execTarget(ctx, id, `
+	_, write := s.execTargetResult(ctx, id, `
 		INSERT INTO conversations (id, project_dir, model, title_source, kind, parent_id, granted_tools, started_at, last_turn_at)
 		VALUES (?, ?, ?, 'auto', 'subagent', ?, ?, ?, ?)
 		ON CONFLICT(id) DO NOTHING`,
 		id, projectDir, model, parentID, granted, now, now)
-	return err
+	return write
 }
 
 func (s *sqliteStore) CreateRolledOver(ctx context.Context, id, projectDir, model, precursorID string, handoffTurn Turn) error {
@@ -910,18 +918,26 @@ func (s *sqliteStore) getTurnPageLocked(ctx context.Context, conversationID stri
 }
 
 func (s *sqliteStore) Delete(ctx context.Context, conversationID string) error {
+	return s.DeleteResult(ctx, conversationID).Err
+}
+
+func (s *sqliteStore) DeleteResult(ctx context.Context, conversationID string) StorageResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.execTarget(ctx, conversationID, `DELETE FROM conversations WHERE id = ?`, conversationID)
-	return err
+	_, write := s.execTargetResult(ctx, conversationID, `DELETE FROM conversations WHERE id = ?`, conversationID)
+	return write
 }
 
 func (s *sqliteStore) DeleteTurns(ctx context.Context, conversationID string, ids []string) error {
+	return s.DeleteTurnsResult(ctx, conversationID, ids).Err
+}
+
+func (s *sqliteStore) DeleteTurnsResult(ctx context.Context, conversationID string, ids []string) StorageResult {
 	if conversationID == "" {
-		return errors.New("conversation id required")
+		return notEntered(errors.New("conversation id required"))
 	}
 	if len(ids) == 0 && s.coexistencePath == "" {
-		return nil
+		return notEntered(nil)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -933,25 +949,30 @@ func (s *sqliteStore) DeleteTurns(ctx context.Context, conversationID string, id
 		args = append(args, id)
 	}
 	query := "DELETE FROM turns WHERE conversation_id = ? AND id IN (" + strings.Join(placeholders, ",") + ")"
-	_, err := s.execTarget(ctx, conversationID, query, args...)
-	return err
+	_, write := s.execTargetResult(ctx, conversationID, query, args...)
+	return write
 }
 
 func (s *sqliteStore) PruneRawBodies(ctx context.Context, conversationID string, beforeUnix, frozenThrough int64) (int, error) {
+	value, r := s.PruneRawBodiesResult(ctx, conversationID, beforeUnix, frozenThrough)
+	return value, r.Err
+}
+
+func (s *sqliteStore) PruneRawBodiesResult(ctx context.Context, conversationID string, beforeUnix, frozenThrough int64) (int, StorageResult) {
 	if conversationID == "" {
-		return 0, errors.New("conversation id required")
+		return 0, notEntered(errors.New("conversation id required"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.execTarget(ctx, conversationID, `
+	res, write := s.execTargetResult(ctx, conversationID, `
 		UPDATE turns SET content = ?, content_json = ''
 		WHERE conversation_id = ? AND created_at <= ? AND created_at < ? AND content != ?`,
 		PrunedBodyStub, conversationID, frozenThrough, beforeUnix, PrunedBodyStub)
-	if err != nil {
-		return 0, err
+	if write.Err != nil {
+		return 0, write
 	}
 	n, _ := res.RowsAffected()
-	return int(n), nil
+	return int(n), write
 }
 
 func (s *sqliteStore) CollapseConversation(ctx context.Context, conversationID string) error {
@@ -975,8 +996,12 @@ func (s *sqliteStore) CollapseConversation(ctx context.Context, conversationID s
 }
 
 func (s *sqliteStore) Rename(ctx context.Context, conversationID, title string) error {
+	return s.RenameResult(ctx, conversationID, title).Err
+}
+
+func (s *sqliteStore) RenameResult(ctx context.Context, conversationID, title string) StorageResult {
 	if conversationID == "" {
-		return errors.New("conversation id required")
+		return notEntered(errors.New("conversation id required"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -990,71 +1015,87 @@ func (s *sqliteStore) Rename(ctx context.Context, conversationID, title string) 
 	// later insert collapses to a no-op for title and SetGeneratedTitle's
 	// guard (title_source != 'user') keeps the user's choice.
 	now := time.Now().Unix()
-	_, err := s.execTarget(ctx, conversationID, `
+	_, write := s.execTargetResult(ctx, conversationID, `
 		INSERT INTO conversations (id, title, title_source, started_at, last_turn_at)
 		VALUES (?, ?, 'user', ?, ?)
 		ON CONFLICT(id) DO UPDATE SET title = excluded.title, title_source = 'user'`,
 		conversationID, title, now, now)
-	return err
+	return write
 }
 
 func (s *sqliteStore) SetGeneratedTitle(ctx context.Context, conversationID, title string) error {
+	return s.SetGeneratedTitleResult(ctx, conversationID, title).Err
+}
+
+func (s *sqliteStore) SetGeneratedTitleResult(ctx context.Context, conversationID, title string) StorageResult {
 	if conversationID == "" {
-		return errors.New("conversation id required")
+		return notEntered(errors.New("conversation id required"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.execTarget(ctx, conversationID,
+	_, write := s.execTargetResult(ctx, conversationID,
 		`UPDATE conversations SET title = ? WHERE id = ? AND title_source != 'user'`,
 		title, conversationID)
-	return err
+	return write
 }
 
 // MarkSubagentDismissed sets dismissed = 1 on a sub-agent conversation so
 // ListChildren no longer returns it. Guarded to kind = 'subagent' so it can
 // never hide a main conversation. Idempotent.
 func (s *sqliteStore) MarkSubagentDismissed(ctx context.Context, conversationID string) error {
+	return s.MarkSubagentDismissedResult(ctx, conversationID).Err
+}
+
+func (s *sqliteStore) MarkSubagentDismissedResult(ctx context.Context, conversationID string) StorageResult {
 	if conversationID == "" {
-		return errors.New("conversation id required")
+		return notEntered(errors.New("conversation id required"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	target, err := s.childVisibilityTarget(ctx, conversationID)
 	if err != nil {
-		return err
+		return notEntered(err)
 	}
-	_, err = s.execVisibility(ctx, target, conversationID,
+	_, write := s.execVisibilityResult(ctx, target, conversationID,
 		`UPDATE conversations SET dismissed = 1 WHERE id = ? AND kind = 'subagent'`,
 		conversationID)
-	return err
+	return write
 }
 
 // MarkSubagentOpen persists an explicit history reopen without changing task state.
 func (s *sqliteStore) MarkSubagentOpen(ctx context.Context, conversationID string) error {
+	return s.MarkSubagentOpenResult(ctx, conversationID).Err
+}
+
+func (s *sqliteStore) MarkSubagentOpenResult(ctx context.Context, conversationID string) StorageResult {
 	if conversationID == "" {
-		return errors.New("conversation id required")
+		return notEntered(errors.New("conversation id required"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	target, err := s.childVisibilityTarget(ctx, conversationID)
 	if err != nil {
-		return err
+		return notEntered(err)
 	}
-	_, err = s.execVisibility(ctx, target, conversationID,
+	_, write := s.execVisibilityResult(ctx, target, conversationID,
 		`UPDATE conversations SET dismissed = 0 WHERE id = ? AND kind = 'subagent'`, conversationID)
-	return err
+	return write
 }
 
 func (s *sqliteStore) UpdateRecap(ctx context.Context, conversationID, recap string) error {
+	return s.UpdateRecapResult(ctx, conversationID, recap).Err
+}
+
+func (s *sqliteStore) UpdateRecapResult(ctx context.Context, conversationID, recap string) StorageResult {
 	if conversationID == "" {
-		return errors.New("conversation id required")
+		return notEntered(errors.New("conversation id required"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.execTarget(ctx, conversationID,
+	_, write := s.execTargetResult(ctx, conversationID,
 		`UPDATE conversations SET recap = ?, recap_updated_at = ? WHERE id = ?`,
 		recap, time.Now().Unix(), conversationID)
-	return err
+	return write
 }
 
 func (s *sqliteStore) Get(ctx context.Context, conversationID string) (Info, error) {
@@ -1173,8 +1214,12 @@ func (s *sqliteStore) EstimateRawTokens(ctx context.Context, conversationID stri
 }
 
 func (s *sqliteStore) SaveContextUsage(ctx context.Context, u ContextUsage) error {
+	return s.SaveContextUsageResult(ctx, u).Err
+}
+
+func (s *sqliteStore) SaveContextUsageResult(ctx context.Context, u ContextUsage) StorageResult {
 	if u.ConversationID == "" {
-		return errors.New("conversation id required")
+		return notEntered(errors.New("conversation id required"))
 	}
 	windowKnown := 0
 	if u.ContextWindowKnown {
@@ -1192,7 +1237,7 @@ func (s *sqliteStore) SaveContextUsage(ctx context.Context, u ContextUsage) erro
 	if u.Source == "turn" {
 		table = "conversation_request_usage"
 	}
-	_, err := s.execTarget(ctx, u.ConversationID, `
+	_, write := s.execTargetResult(ctx, u.ConversationID, `
 		INSERT INTO `+table+`
 			(conversation_id, tokens_used, raw_tokens, message_tokens, system_tokens,
 			 tool_schema_tokens, output_reserve, estimated_request, context_window,
@@ -1215,21 +1260,25 @@ func (s *sqliteStore) SaveContextUsage(ctx context.Context, u ContextUsage) erro
 		u.ConversationID, u.TokensUsed, u.RawTokens, u.MessageTokens, u.SystemTokens,
 		u.ToolSchemaTokens, u.OutputReserve, u.EstimatedRequest, u.ContextWindow,
 		windowKnown, u.Model, u.Source, computed.Unix(), u.Provider, u.RuntimeInstanceID)
-	return err
+	return write
 }
 
 func (s *sqliteStore) SaveCompaction(ctx context.Context, c Compaction) error {
+	return s.SaveCompactionResult(ctx, c).Err
+}
+
+func (s *sqliteStore) SaveCompactionResult(ctx context.Context, c Compaction) StorageResult {
 	if c.ConversationID == "" {
-		return errors.New("conversation id required")
+		return notEntered(errors.New("conversation id required"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Only this pre-mutation check proves refusal. Cancellation returned by
 	// execTarget remains an unknown write outcome and must retain its fence.
 	if err := ctx.Err(); err != nil {
-		return &CompactionWriteRefused{Err: err}
+		return notEntered(&CompactionWriteRefused{Err: err})
 	}
-	_, err := s.execTarget(ctx, c.ConversationID, `
+	_, write := s.execTargetResult(ctx, c.ConversationID, `
 		INSERT INTO conversation_compaction
 			(conversation_id, frozen_through, segment_summaries, consolidated, compacted_tokens, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?)
@@ -1241,27 +1290,33 @@ func (s *sqliteStore) SaveCompaction(ctx context.Context, c Compaction) error {
 			updated_at=excluded.updated_at`,
 		c.ConversationID, c.FrozenThrough, c.SegmentSummariesJSON, c.ConsolidatedJSON,
 		c.CompactedTokens, time.Now().Unix())
-	return err
+	return write
 }
 
 // SetDevWorkDir records an explicit development-mode request, never transcript
 // inference. It does not change the conversation's original project directory.
 func (s *sqliteStore) SetDevWorkDir(ctx context.Context, conversationID, workDir string) error {
+	return s.SetDevWorkDirResult(ctx, conversationID, workDir).Err
+}
+
+func (s *sqliteStore) SetDevWorkDirResult(ctx context.Context, conversationID, workDir string) StorageResult {
 	if conversationID == "" || !filepath.IsAbs(workDir) {
-		return errors.New("dev mode requires a conversation and absolute repository path")
+		return notEntered(errors.New("dev mode requires a conversation and absolute repository path"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	result, err := s.execTarget(ctx, conversationID, `UPDATE conversations SET dev_work_dir=? WHERE id=?`, filepath.Clean(workDir), conversationID)
-	if err != nil {
-		return err
+	result, write := s.execTargetResult(ctx, conversationID, `UPDATE conversations SET dev_work_dir=? WHERE id=?`, filepath.Clean(workDir), conversationID)
+	if write.Err != nil {
+		return write
 	}
 	count, err := result.RowsAffected()
 	if err != nil {
-		return err
+		write.Err = err
+		return write
 	}
 	if count == 0 {
-		return sql.ErrNoRows
+		write.Err = sql.ErrNoRows
+		return write
 	}
-	return nil
+	return write
 }

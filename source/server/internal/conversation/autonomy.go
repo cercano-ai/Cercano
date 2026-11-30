@@ -124,14 +124,19 @@ func tableHasColumn(db *sql.DB, table, column string) (bool, error) {
 // CreateAutonomyRun inserts one append-only autonomy ledger row. The database
 // unique index enforces at most one running/review_pending run per conversation.
 func (s *sqliteStore) CreateAutonomyRun(ctx context.Context, r AutonomyRun) (AutonomyRun, error) {
+	value, write := s.CreateAutonomyRunResult(ctx, r)
+	return value, write.Err
+}
+
+func (s *sqliteStore) CreateAutonomyRunResult(ctx context.Context, r AutonomyRun) (AutonomyRun, StorageResult) {
 	if strings.TrimSpace(r.ConversationID) == "" {
-		return AutonomyRun{}, errors.New("conversation id required")
+		return AutonomyRun{}, notEntered(errors.New("conversation id required"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	r = normalizeAutonomyRunForCreate(r)
-	_, err := s.execTarget(ctx, r.ConversationID, `
+	_, write := s.execTargetResult(ctx, r.ConversationID, `
 		INSERT INTO autonomy_runs (
 			run_id, conversation_id, state, source_kind, source_plan_path, source_spec_path,
 			brief_json, revisions_json, decisions_json, review_json, blocker_json, created_at, updated_at
@@ -139,17 +144,21 @@ func (s *sqliteStore) CreateAutonomyRun(ctx context.Context, r AutonomyRun) (Aut
 		r.RunID, r.ConversationID, r.State, r.SourceKind, r.SourcePlanPath, r.SourceSpecPath,
 		r.BriefJSON, r.RevisionsJSON, r.DecisionsJSON, r.ReviewJSON, r.BlockerJSON,
 		r.CreatedAt.Unix(), r.UpdatedAt.Unix())
-	if err != nil {
-		return AutonomyRun{}, err
+	if write.Err != nil {
+		return AutonomyRun{}, write
 	}
-	return r, nil
+	return r, write
 }
 
 // UpdateAutonomyRun updates an existing autonomy run by run id. It never creates
 // a new row and never chooses a row by conversation id.
 func (s *sqliteStore) UpdateAutonomyRun(ctx context.Context, r AutonomyRun) error {
+	return s.UpdateAutonomyRunResult(ctx, r).Err
+}
+
+func (s *sqliteStore) UpdateAutonomyRunResult(ctx context.Context, r AutonomyRun) StorageResult {
 	if strings.TrimSpace(r.RunID) == "" {
-		return errors.New("autonomy run id required")
+		return notEntered(errors.New("autonomy run id required"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -176,14 +185,15 @@ func (s *sqliteStore) UpdateAutonomyRun(ctx context.Context, r AutonomyRun) erro
 		query += ` AND conversation_id=?`
 		args = append(args, r.ConversationID)
 	}
-	res, err := s.execResolvedTarget(ctx, r.ConversationID, "SELECT conversation_id FROM autonomy_runs WHERE run_id=?", r.RunID, query, args...)
-	if err != nil {
-		return err
+	res, write := s.execMutation(ctx, true, r.ConversationID, "SELECT conversation_id FROM autonomy_runs WHERE run_id=?", r.RunID, query, args...)
+	if write.Err != nil {
+		return write
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return sql.ErrNoRows
+		write.Err = sql.ErrNoRows
+		return write
 	}
-	return nil
+	return write
 }
 
 func normalizeAutonomyRunForCreate(r AutonomyRun) AutonomyRun {
