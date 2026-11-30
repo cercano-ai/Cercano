@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"fmt"
 	"net"
 	"syscall"
 
@@ -24,6 +25,32 @@ type NativePreflight func(context.Context, net.Conn) error
 type TransportIdentity struct {
 	grpccredentials.CommonAuthInfo
 	peerSPKI []byte
+	role     Role
+	binding  TransportBinding
+}
+
+// TransportBinding is a comparable, opaque per-handshake handle. Its zero value
+// is invalid. Copies preserve identity; fresh transports never share a handle.
+// It is not permission, a durable key, or a transport-liveness assertion.
+type TransportBinding struct{ marker *transportMarker }
+
+// Nonzero size prevents Go from coalescing pointers to zero-sized allocations.
+type transportMarker struct{ nonzero byte }
+
+func (TransportBinding) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("[redacted transport binding]"))
+}
+func (TransportIdentity) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("[redacted transport identity]"))
+}
+
+// ServerBinding succeeds only for evidence minted after a successful server-side
+// handshake authenticating a client. Client-side evidence cannot authorize RPCs.
+func (i TransportIdentity) ServerBinding() (TransportBinding, bool) {
+	if i.role != Server || i.binding.marker == nil || len(i.peerSPKI) == 0 {
+		return TransportBinding{}, false
+	}
+	return i.binding, true
 }
 
 func (TransportIdentity) AuthType() string { return "localauth" }
@@ -131,7 +158,7 @@ func (c *transportCredentials) handshake(ctx context.Context, raw net.Conn, role
 		return nil, nil, err
 	}
 	state := conn.ConnectionState()
-	info := TransportIdentity{CommonAuthInfo: grpccredentials.CommonAuthInfo{SecurityLevel: grpccredentials.PrivacyAndIntegrity}, peerSPKI: bytes.Clone(state.PeerCertificates[0].RawSubjectPublicKeyInfo)}
+	info := TransportIdentity{CommonAuthInfo: grpccredentials.CommonAuthInfo{SecurityLevel: grpccredentials.PrivacyAndIntegrity}, peerSPKI: bytes.Clone(state.PeerCertificates[0].RawSubjectPublicKeyInfo), role: role, binding: TransportBinding{marker: &transportMarker{nonzero: 1}}}
 	ok = true
 	if rawSyscall, supportsSyscall := raw.(syscall.Conn); supportsSyscall {
 		return &transportSyscallConn{Conn: conn, raw: rawSyscall}, info, nil
