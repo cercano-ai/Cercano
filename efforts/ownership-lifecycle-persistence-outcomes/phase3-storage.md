@@ -53,3 +53,18 @@ go test -race ./internal/conversation ./internal/hostsvc/persistence ./internal/
 ```
 
 Both exited 0 in all three packages (conversation: 6.811s normal, 22.553s race; persistence: 0.953s, 1.864s; broker: 1.181s, 2.336s). These are local package tests, not an end-to-end host release/resume test or a repository-wide race run. Only disposable fixtures; no live host/store, schema migration change, or authority change.
+
+## Phase 3 closeout audit (base `ff8b578497bb`)
+
+| Plan item | Evidence and scope |
+| --- | --- |
+| Entry through commit | The direct-mutation inventory above separates application DML from temporary fence setup, maintenance, and authority/recovery. Standalone autocommit has no explicit rollback acknowledgement. `TestSQLiteBoundaryConditionalStatements` checks a standalone statement error stays unknown. |
+| Pre-entry distinctions | `SetChatRouteResult` does its initial lookup before DML; `FinishTaskResult` and safe pause validate JSON before entry. Turn block encoding is upstream: `persistence.go` returns on marshal failure before calling Append. No SQLite result is fabricated for it. Legacy adapters recognize exact, boundary-matched refusals only. |
+| Fenced no-op | `FinishTaskResult` plus `TestSQLiteBoundaryTask`: validate ownership, distinguish rejected from terminal, commit before returning a terminal proof. No change to the fence or epoch checks. |
+| Multiple writes | The save/usage fixture preserves two separate results. Within one transaction, `TestSQLiteBoundaryPartialTransaction` reproduced two false committed results on the base: an inserted turn without its timestamp and a rollover conversation without its seed. Both now return unknown with the original nil error. `TestSQLiteBoundaryConditionalStatements` also checks a skipped eligible title, a skipped precursor route copy, and a collapse leaving a turn. Conditional predicates are checked **inside** the transaction; a later commit failure still withholds proof. |
+| Unproven rollback/commit | `abortMutation`, `commitMutation` and the rollback and compaction fixtures above. No post-commit reconciliation. |
+| Negative controls | SQLite ABORT vs ROLLBACK, lost acknowledgement after a real commit, separate rejected usage, `TestLegacyWriteResult` and `TestLegacyTaskFinishResult` (unknown adapter evidence is not success). |
+| Cancellation | Pre-canceled and just-before-commit contexts; no timing claim about the middle of a driver call. |
+| Verification | Re-ran both commands in Verification on the final code: normal 6.743s / 0.889s / 1.109s; focused race ×10 22.112s / 1.557s / 2.004s (conversation / persistence / broker), all exit 0. The new triggers run only in memory; no production DDL, live state or process interaction. |
+
+These results cover storage evidence, not producer adoption. Error-only wrappers retain prior behavior (including nil after a successful SQL statement that did not fulfill the operation). No callback lifecycle, retry decision, external adapter implementation, or end-to-end release/resume is certified here.

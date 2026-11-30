@@ -634,7 +634,8 @@ func (s *sqliteStore) CreateRolledOverResult(ctx context.Context, id, projectDir
 		return abortMutation(ctx, tx, fmt.Errorf("conversation %q already exists", id))
 	}
 
-	if _, err := tx.ExecContext(ctx, `INSERT INTO conversation_chat_routes (conversation_id, profile, model) SELECT ?, profile, model FROM conversation_chat_routes WHERE conversation_id=?`, id, precursorID); err != nil {
+	route, err := tx.ExecContext(ctx, `INSERT INTO conversation_chat_routes (conversation_id, profile, model) SELECT ?, profile, model FROM conversation_chat_routes WHERE conversation_id=?`, id, precursorID)
+	if err != nil {
 		return abortMutation(ctx, tx, fmt.Errorf("copy session chat route: %w", err))
 	}
 
@@ -653,15 +654,20 @@ func (s *sqliteStore) CreateRolledOverResult(ctx context.Context, id, projectDir
 	if role == "" {
 		role = "user"
 	}
-	if _, err := tx.ExecContext(ctx, `
+	seed, err := tx.ExecContext(ctx, `
 		INSERT INTO turns (id, conversation_id, role, content, content_json, tokens_in, tokens_out, latency_ms, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		turnID, id, role, handoffTurn.Content, handoffTurn.BlocksJSON,
 		handoffTurn.TokensIn, handoffTurn.TokensOut, handoffTurn.LatencyMs, createdAt,
-	); err != nil {
+	)
+	if err != nil {
 		return abortMutation(ctx, tx, fmt.Errorf("seed handoff turn: %w", err))
 	}
-	return commitMutation(ctx, tx, appliedRows(res))
+	proof := requiredRows(res, seed)
+	if appliedRows(route) != OutcomeCommitted && !verifiedPredicate(ctx, tx, `SELECT NOT EXISTS(SELECT 1 FROM conversation_chat_routes WHERE conversation_id=?)`, precursorID) {
+		proof = OutcomeUnknown
+	}
+	return commitMutation(ctx, tx, proof)
 }
 
 func (s *sqliteStore) Precursor(ctx context.Context, id string) (string, error) {
@@ -719,10 +725,11 @@ func (s *sqliteStore) AppendResult(ctx context.Context, t Turn) StorageResult {
 
 	// Update conversation last_turn_at; derive title from the first user turn
 	// if missing.
-	if _, err := tx.ExecContext(ctx, `
+	timestamp, err := tx.ExecContext(ctx, `
 		UPDATE conversations SET last_turn_at = ? WHERE id = ?`,
 		createdAt, t.ConversationID,
-	); err != nil {
+	)
+	if err != nil {
 		return abortMutation(ctx, tx, fmt.Errorf("update conv last_turn_at: %w", err))
 	}
 	// Auto-derive a title from the first user turn only if no title exists
@@ -730,20 +737,25 @@ func (s *sqliteStore) AppendResult(ctx context.Context, t Turn) StorageResult {
 	// keeps title_source='auto', so SetGeneratedTitle may later replace it with
 	// a model-generated one; a user Rename sets title_source='user' and is
 	// never touched by either path.
+	proof := requiredRows(insert, timestamp)
 	if t.Role == "user" {
 		title := DeriveTitle(t.Content)
 		if title != "" {
-			if _, err := tx.ExecContext(ctx, `
+			updated, err := tx.ExecContext(ctx, `
 				UPDATE conversations SET title = ?
 				WHERE id = ? AND (title IS NULL OR title = '')`,
 				title, t.ConversationID,
-			); err != nil {
+			)
+			if err != nil {
 				return abortMutation(ctx, tx, fmt.Errorf("update title: %w", err))
+			}
+			if appliedRows(updated) != OutcomeCommitted && !verifiedPredicate(ctx, tx, `SELECT length(title)>0 FROM conversations WHERE id=?`, t.ConversationID) {
+				proof = OutcomeUnknown
 			}
 		}
 	}
 
-	return commitMutation(ctx, tx, appliedRows(insert))
+	return commitMutation(ctx, tx, proof)
 }
 
 func (s *sqliteStore) List(ctx context.Context, projectDir string, limit int) ([]Info, error) {
@@ -1005,6 +1017,9 @@ func (s *sqliteStore) CollapseConversationResult(ctx context.Context, conversati
 	proof := appliedRows(compaction)
 	if proof != OutcomeCommitted {
 		proof = appliedRows(turns)
+	}
+	if proof == OutcomeCommitted && !verifiedPredicate(ctx, tx, `SELECT NOT EXISTS(SELECT 1 FROM conversation_compaction WHERE conversation_id=?) AND NOT EXISTS(SELECT 1 FROM turns WHERE conversation_id=?)`, conversationID, conversationID) {
+		proof = OutcomeUnknown
 	}
 	return commitMutation(ctx, tx, proof)
 }

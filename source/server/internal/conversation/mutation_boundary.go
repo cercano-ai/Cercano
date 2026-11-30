@@ -43,3 +43,19 @@ func appliedRows(r sql.Result) MutationEvidence {
 	}
 	return OutcomeUnknown
 }
+
+// requiredRows combines unconditional DML in one transaction. A successful
+// sibling statement does not prove that the other required row was written.
+func requiredRows(first, second sql.Result) MutationEvidence {
+	if appliedRows(first) != OutcomeCommitted {
+		return OutcomeUnknown
+	}
+	return appliedRows(second)
+}
+
+// Verify a conditional statement under the same transaction, before commit.
+// A failed evidence-only read cannot strengthen the result.
+func verifiedPredicate(ctx context.Context, tx *sql.Tx, query string, args ...any) bool {
+	var ok bool
+	return tx.QueryRowContext(ctx, query, args...).Scan(&ok) == nil && ok
+}

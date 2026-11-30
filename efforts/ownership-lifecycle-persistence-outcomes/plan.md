@@ -34,14 +34,14 @@ Objective: establish one completion contract without creating another ownership 
 
 Objective: stop deriving write outcomes from generic errors. Files: internal/conversation/{store,tasks,ownership_fence,dispatch_event,chat_route,dead_owner}.go and actual corresponding files discovered in Phase 1; internal/hostsvc/persistence mutation adapters. Tests: real SQLite statement/transaction paths, exact refusal/no-op proofs, rollback, commit, and lost acknowledgement.
 
-- [ ] Instrument transaction and mutation entry, statement execution, rollback, and commit at authoritative boundaries for every in-scope mutation.
-- [ ] Distinguish validation, initial reads, encoding, ownership refusal, and pre-entry cancellation from entered mutations; never broaden a safe proof by searching arbitrary joined errors.
-- [ ] Preserve owner/store/epoch checks and task first-terminal-result semantics when establishing authoritative no-op evidence.
-- [ ] Account for multiple writes and committed partial progress within one operation; keep required downstream obligations explicit.
-- [ ] Preserve conservative handling when rollback or commit cannot be proven; successful test inspection of durable data must not act as production reconciliation.
-- [ ] Add statement-abort, actual committed-save/lost-acknowledgement, independent write failure, wrapped/joined refusal, and unknown-adapter controls.
-- [ ] Exercise cancellation during storage where a deterministic driver seam exists; document unsupported fault-injection boundaries rather than claiming full timing coverage.
-- [ ] Run repeated storage/outcome race tests and verify no schema migration or live database access was introduced.
+- [x] Instrument transaction and mutation entry, statement execution, rollback, and commit at authoritative boundaries for every in-scope mutation.
+- [x] Distinguish validation, initial reads, encoding, ownership refusal, and pre-entry cancellation from entered mutations; never broaden a safe proof by searching arbitrary joined errors.
+- [x] Preserve owner/store/epoch checks and task first-terminal-result semantics when establishing authoritative no-op evidence.
+- [x] Account for multiple writes and committed partial progress within one operation; keep required downstream obligations explicit.
+- [x] Preserve conservative handling when rollback or commit cannot be proven; successful test inspection of durable data must not act as production reconciliation.
+- [x] Add statement-abort, actual committed-save/lost-acknowledgement, independent write failure, wrapped/joined refusal, and unknown-adapter controls.
+- [x] Exercise cancellation during storage where a deterministic driver seam exists; document unsupported fault-injection boundaries rather than claiming full timing coverage.
+- [x] Run repeated storage/outcome race tests and verify no schema migration or live database access was introduced.
 
 ## Phase 4 — Convert foreground and task completion producers
 

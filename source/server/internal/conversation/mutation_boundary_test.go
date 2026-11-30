@@ -283,3 +283,54 @@ func TestSQLiteBoundaryCallbacks(t *testing.T) {
 	checkBoundary(t, s.DeleteResult(ctx, "c"), OutcomeCommitted, false)
 	checkBoundary(t, s.DeleteResult(ctx, "c"), OutcomeUnknown, false)
 }
+
+// SQLite can successfully commit the first statement without applying a
+// required later statement. Acknowledgement alone is not fulfilment.
+func TestSQLiteBoundaryPartialTransaction(t *testing.T) {
+	store, err := Open(":memory:")
+	mustCoexist(t, err)
+	defer store.Close()
+	s := store.(*sqliteStore)
+	ctx := context.Background()
+	mustCoexist(t, s.EnsureConversation(ctx, "old", "", ""))
+	_, err = s.db.Exec(`CREATE TRIGGER skip_timestamp BEFORE UPDATE OF last_turn_at ON conversations BEGIN SELECT RAISE(IGNORE); END; CREATE TRIGGER skip_seed BEFORE INSERT ON turns WHEN NEW.conversation_id='new' BEGIN SELECT RAISE(IGNORE); END`)
+	mustCoexist(t, err)
+	t.Run("append", func(t *testing.T) {
+		r := s.AppendResult(ctx, Turn{ConversationID: "old", Role: "assistant", CreatedAt: time.Unix(1, 0)})
+		var turns, timestamp int64
+		mustCoexist(t, s.db.QueryRow(`SELECT (SELECT count(*) FROM turns WHERE conversation_id='old'), last_turn_at FROM conversations WHERE id='old'`).Scan(&turns, &timestamp))
+		if turns != 1 || timestamp == 1 {
+			t.Fatalf("turns=%d timestamp=%d", turns, timestamp)
+		}
+		checkBoundary(t, r, OutcomeUnknown, false)
+	})
+	t.Run("rollover", func(t *testing.T) {
+		r := s.CreateRolledOverResult(ctx, "new", "", "", "old", Turn{})
+		var turns int
+		mustCoexist(t, s.db.QueryRow(`SELECT (SELECT count(*) FROM turns WHERE conversation_id='new') FROM conversations WHERE id='new'`).Scan(&turns))
+		if turns != 0 {
+			t.Fatalf("handoff turns=%d", turns)
+		}
+		checkBoundary(t, r, OutcomeUnknown, false)
+	})
+}
+
+func TestSQLiteBoundaryConditionalStatements(t *testing.T) {
+	store, err := Open(":memory:")
+	mustCoexist(t, err)
+	defer store.Close()
+	s := store.(*sqliteStore)
+	ctx := context.Background()
+	mustCoexist(t, s.EnsureConversation(ctx, "c", "", ""))
+	mustCoexist(t, s.SetChatRoute(ctx, "c", &chatroute.Route{Profile: "p", Model: "m"}))
+	_, err = s.db.Exec(`CREATE TRIGGER skip_title BEFORE UPDATE OF title ON conversations BEGIN SELECT RAISE(IGNORE); END;
+ CREATE TRIGGER skip_copy BEFORE INSERT ON conversation_chat_routes BEGIN SELECT RAISE(IGNORE); END;
+ CREATE TRIGGER skip_delete BEFORE DELETE ON turns BEGIN SELECT RAISE(IGNORE); END;
+ CREATE TRIGGER abort_recap BEFORE UPDATE OF recap ON conversations BEGIN SELECT RAISE(ABORT,'fixture'); END;`)
+	mustCoexist(t, err)
+	checkBoundary(t, s.AppendResult(ctx, Turn{ConversationID: "c", Role: "user", Content: "first"}), OutcomeUnknown, false)
+	checkBoundary(t, s.CreateRolledOverResult(ctx, "next", "", "", "c", Turn{}), OutcomeUnknown, false)
+	checkBoundary(t, s.SaveCompactionResult(ctx, Compaction{ConversationID: "c"}), OutcomeCommitted, false)
+	checkBoundary(t, s.CollapseConversationResult(ctx, "c"), OutcomeUnknown, false)
+	checkBoundary(t, s.UpdateRecapResult(ctx, "c", "recap"), OutcomeUnknown, true) // standalone Exec error, no rollback acknowledgement
+}
