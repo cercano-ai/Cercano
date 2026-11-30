@@ -6,8 +6,8 @@
   "counts": {
     "inventory": 118,
     "target_seven_app": 84,
-    "implemented": 18,
-    "deferred_seven_app": 66,
+    "implemented": 19,
+    "deferred_seven_app": 65,
     "deferred_wider_service": 33,
     "excluded": 1
   },
@@ -1538,13 +1538,35 @@
     {
       "tool_id": "gtasks.tasks_tools.get_task",
       "target_seven_app": true,
-      "disposition": "deferred-seven-app",
-      "reason": "Deferred: individual task listing/get/mutation and pagination/update helper paths are outside the three selected task-list container tuples.",
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
       "candidate_metadata_is_authority": false,
       "live_approved": false,
       "inventory_source": "gtasks/tasks_tools.py:596",
-      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
-      "host_package_evidence": "pending/not selected"
+      "service": "tasks",
+      "version": "v1",
+      "branch": "get",
+      "operation": "tasks.tasks.get",
+      "scopes": [
+        "https://www.googleapis.com/auth/tasks.readonly"
+      ],
+      "case": {
+        "arguments": {
+          "task_list_id": "offline-list_1",
+          "task_id": "offline-task_2"
+        },
+        "method": "GET",
+        "path": "/tasks/v1/lists/offline-list_1/tasks/offline-task_2",
+        "origin": "https://tasks.googleapis.com",
+        "query": {
+          "alt": "json"
+        },
+        "body": null,
+        "evidence": "source/server/integrations/google_workspace/upstream_test_get_task.py:test_decorated_discovery_exact_get"
+      },
+      "known_unsupported_branches": "Exactly task_list_id and task_id (each 1–256 ASCII alphanumeric/_/-); no extra keys or write-scope substitution. One bodyless GET; raw response at most 128 KiB, rendered UTF-8 at most 64 KiB. No link following, pagination, writes, redirects or retries.",
+      "unit_runtime_evidence": "policy_tasks_calendar.py + upstream_test_get_task.py:test_decorated_discovery_exact_get",
+      "host_package_evidence": "independent read-only host review PASS; fresh parent race PASS (3.844s); neither skipped; no package/live evidence"
     },
     {
       "tool_id": "gtasks.tasks_tools.get_task_list",
@@ -1728,6 +1750,49 @@
     "source/server/internal/server/google_sheets_add_acceptance_test.go": "d3e7d18cbfa7a5779f7571a288a39ee55303c2fc8c110f29d4fc8b6f115c9681",
     "verification/google-workspace-private/seven_app_acceptance_fixture.py": "7914228eaa9c354973d216ba9d182cc258f33e0fb8889a1cc3a76b927e565d2e"
   },
+  "get_task_checkpoint": {
+    "source_commit": "39f4d918e1c1676b823f6198b7e62373a8e95829",
+    "source_execution": {
+      "maintained_passed": 592,
+      "independent_focused_passed": 13,
+      "blocked_guard_events": 0
+    },
+    "host_report": "verification/google-workspace-private/get-task-host-acceptance.md",
+    "host_execution": {
+      "normal": "reported pass",
+      "race": "reported pass",
+      "skipped": false
+    },
+    "independent_host_review": {
+      "kind": "read-only",
+      "result": "pass",
+      "skipped": false
+    },
+    "parent_race_execution": {
+      "executor": "parent",
+      "mode": "-race",
+      "result": "pass",
+      "elapsed_seconds": 3.844,
+      "skipped": false
+    },
+    "source_execution_reported_at": "source commit",
+    "host_commit": "6a0685be7b726115b89b7c38586b7f04627f3080"
+  },
+  "get_task_source_sha256": {
+    "source/server/integrations/google_workspace/policy_tasks_calendar.py": "6da8471b53ce3147fd323ca813bf960c2c6eab9d42abee3df673c3cb8bcf1c11",
+    "source/server/integrations/google_workspace/upstream_prepare.py": "eabc42b4754eaa21ae1f1fb994d34aaea5a6460edb7be406457d77dd085eef80",
+    "source/server/integrations/google_workspace/upstream_strict.py": "64fc4b80fdf17869351f79060c7864d3629b6c7902bd02364380619a3b074336",
+    "source/server/integrations/google_workspace/upstream_test_get_task.py": "7154a16e0140a846467368d8fbe285e93390505366956f70983754fae819414e",
+    "source/server/integrations/google_workspace/upstream_test_prepare.py": "c6f0b728209d40dc8680cdf62d3aeb2db90a07704fe9dd989f2fdb214a91a0ee",
+    "source/server/integrations/google_workspace/upstream_test_seven_app.py": "45ca3e5410851f7797fbfa3f279ddd880555f5de5f6f861460815276d59d266f",
+    "source/server/integrations/google_workspace/workspace_app.py": "e8c4b3a5ac2905cac354ed7946b3db71042e7662ed17a064dfabd29661681b8f"
+  },
+  "get_task_host_sha256": {
+    "source/server/internal/server/google_seven_app_acceptance_test.go": "e7e14a965aa86e60e1c8e6e651d3a52b94970dd498a6cd9db9819b717942b894",
+    "source/server/internal/server/google_tasks_get_acceptance_test.go": "d49dd047641d4c898c660b4766acd21f52f0c72d1e6e717c764a2a98e45c3f59",
+    "verification/google-workspace-private/get-task-host-acceptance.md": "51c0f2825505235adf94cdc8f8c37f854f6ec28ffd981465e74e9be85a4303fc",
+    "verification/google-workspace-private/seven_app_acceptance_fixture.py": "e79d7ccef5b1bf1f6e8b98affd8d688114ad29323977a2e1c69c10e92901366b"
+  },
   "package_evidence": {
     "default_fixture": "original5",
     "installed16": {
@@ -1783,6 +1848,9 @@
         "per_tool_denial": false
       },
       "live_https": false
+    },
+    "installed18": {
+      "status": "pending independent review"
     }
   },
   "installed17_sha256": {
