@@ -1,5 +1,7 @@
 # Maintained private-host fixture acceptance (not activation)
 
+## Historical original5 fixture
+
 The runnable harness promotes the independently reviewed corrected scratch fixture
 (`scratch/google-package-private-host-corrected-review.md`). This is bounded
 trusted-parent capability selection, not inherited-capability revocation or
@@ -87,10 +89,77 @@ PATH=/NONEXISTENT, LC_ALL=C; cwd is bundle dependencies.
   EOF acknowledgement is observed. Owner-exit/startup races remain untested.
 
 The catalog is an anchored historical **five-tool snapshot**, not the current
-broader 15-tool adapter inventory, product policy, or coverage of all services.
+reviewed 16-tool source snapshot, product policy, or coverage of all services.
 Point-in-time hashes/modes and an external assembly anchor establish unchanged
 experiment bytes, not OS immutability or a new cryptographic upstream-provenance
 attestation. Existing provenance/packaging/release dispositions remain separate.
 Live accounts, native portability, production/default activation and release
 approval remain outside this acceptance. See the promotion report for actual
 runs, preservation qualifications and exact evidence paths.
+
+## installed16 reviewed offline fixture
+
+The [independent installed16 review](../../scratch/google-package-sixteen-host-review.md)
+passed for fixture commit `866be5dfcde8` on Darwin/arm64. The separate, explicit
+`source5b50eaccb8c2` snapshot uses the reviewed 8,260-member bundle and manifest
+SHA-256 `a8f45e63dc8d20c40ac1ef60c3d5ec344bf6fbdf9deeecfd9bf22ceb19bd3c85`.
+The [snapshot assembly review](../../scratch/google-package-sixteen-review.md)
+records a separate source tar, lock and manifest; runtime and dependency tar
+bytes match `original5`. The default remains `original5` at `fdc908353394`,
+8,259 members, with manifest SHA-256
+`113560edac39ceb459e518937ed534c827f7371744b4ca37fd019865d7e8825e`.
+The assembly review's discovery-only result is separate from installed execution.
+
+| Fresh review run | Shell | Direct |
+| --- | --- | --- |
+| Normal | PASS: 1 full-grant + 1 reduced-grant subtest; 7.051 s package | PASS: 4 full-grant + 1 reduced-grant subtest; 16.069 s package |
+| Race | PASS: 1 full-grant + 1 reduced-grant subtest; 8.163 s package | PASS: 4 full-grant + 1 reduced-grant subtest; 16.990 s package |
+
+Each run did preflight, then shell, then direct, using separate output/cache
+paths for normal and race. Both preflights reached the target with the exact
+0–5 descriptor set and rejected all five negative cases before target execution.
+The separate focused oracle and package suites passed **3** and **53** tests,
+respectively (not counts attached to each Go mode). The review links the exact
+commands/logs and records matching input hashes, original5 mode lists and
+before/after status; these are point-in-time comparisons, not a clean-worktree
+or provenance guarantee.
+
+- **Shell:** Unchanged anchored `launch`, owned private startup and MCP
+   initialization, exact sixteen catalog names, stateless owner close/reap,
+   generation drain and no admission on later SDK session close. No operation
+   dispatch or successful MCP DELETE. The retained
+   [strict DELETE failure](../../scratch/google-sixteen-host-completion/strict-delete-probe.log)
+   was not rerun by the independent review.
+- **Direct:** Bundled interpreter and entry with only the final `httplib2` HTTPS
+   connection substituted. Each run used four fresh owned generations with four
+   literals each across Tasks, Calendar, Drive, Docs, Sheets, Slides and Gmail.
+   Each literal was followed by a read barrier; batch 2 also ran terminal 401
+   and ambiguous reset for the Docs mutation, each followed by its own barrier.
+   That is **16 literal calls + 2 extra mutation calls + 18 read barriers** per
+   run in the ordered final-request journals. Go checks one host admission for
+   each tested operation invocation; the barriers check the complete ordered
+   final-attempt journal, including the barrier itself. The connection appends
+   an `invalid` marker before admission/request validation and only replaces it
+   after full validation. Each failed Docs mutation appears once per run, not
+   replayed. Each direct generation fences a waiting admission before metadata
+   encoding and rejects the next call. The credential history remains bounded
+   at 256 entries, 64 KiB total and 8 KiB per entry.
+- **Gmail oracle:** Checks the synthetic identity and bearer, route/query/scope,
+   duplicate-free raw-only JSON, canonical base64url, and fixture-exact MIME
+   bytes (only the shape-checked multipart boundary varies). The three focused
+   tests cover MIME and identity rejection, duplicate JSON, rejected-attempt
+   retention and the mutation journal sequence.
+- **Both modes:** Reduced grant rejects MCP initialization; the Go negative
+   does not independently assert a scope-specific error. Per-tool missing-grant
+   dispatch is not exercised. Trusted-parent authority, descriptor and existing
+   credential/network/socket controls are retained, not inherited-listener
+   revocation or hostile-parent isolation. No real DNS/TCP/TLS or Google calls.
+
+The driver and bootstrap recheck relocated membership, hashes and modes against
+the retained anchor (before/after modes and before target execution). Runtime
+resources resolve from the bundle root. Reproduction still requires the
+allowlisted scratch evidence, its recorded absolute relocated bundle path,
+external direct fixture files and local Darwin tools; moving the evidence
+alone is not a portable install. Provider-side effects, genuine credentials,
+native portability, broader lifecycle/grant/branch coverage, production/default
+activation, release approval and Phase 9/10 completion remain outside this result.

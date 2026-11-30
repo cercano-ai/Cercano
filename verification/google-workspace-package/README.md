@@ -210,8 +210,10 @@ native interpreter/extension loading and dependency closure. Then exercise actua
 private descriptors, readiness/discovery, resource loading, synthetic representative
 cross-service reads/writes, policy/grant/identity denials, cancellation, owner EOF,
 shutdown and no credential/bootstrap paths. Re-run on each claimed native target.
-These tests, host resolver integration, independent security/release review and
-live/native acceptance remain pending. No Phase 9 completion or activation claim.
+The bounded installed-host checkpoints below cover selected parts of this gate,
+not a distributable install. Full artifact provenance, broader host/lifecycle
+coverage, independent security/release review and live/native acceptance remain
+pending. No Phase 9 completion or activation claim.
 
 ## Exact-input archive / wheel inspection (separate from assembly)
 
@@ -257,3 +259,10 @@ dependencies, historical failed revocation predicate, and shell versus synthetic
 direct-mode limits. This does not activate a product or supersede provenance and
 release gates. Actual promotion runs are recorded in
 `scratch/google-package-private-host-promotion.md`.
+
+The separate [reviewed installed16 fixture](private-host-acceptance.md#installed16-reviewed-offline-fixture)
+at `866be5dfcde8` passed normal and race on Darwin/arm64: shell verifies the
+unchanged launcher and exact catalog, while direct dispatches the sixteen
+literal cases through synthetic final HTTPS. The explicit test snapshot
+`source5b50eaccb8c2` does not replace the `original5` default or satisfy the
+portable-installation or release gates above.

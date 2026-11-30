@@ -1,10 +1,10 @@
 # Google Workspace offline verification — 2026-11-29
 
-## Reconciled evidence ceiling (2026-11-29)
+## Reconciled evidence ceiling (2026-11-30)
 
 **15-tool HOST baseline: `d19011d92c40`; subsequent reviewed SOURCE-runtime
 snapshot: Docs16 at `5b50eaccb8c2`.** These are distinct evidence boundaries,
-not broad read/write support or 16-tool host/package acceptance. The
+not broad read/write support or a single combined acceptance run. The
 [strict support table](../docs/google-workspace-strict-support.md) and
 [support ledger](../verification/google-workspace-policy/support-ledger.json)
 at `a0a6aff3c999` describe the earlier 15-tuple source snapshot: runtime checkpoint
@@ -48,7 +48,7 @@ arbitrary batch updates. This source review does not establish new-tuple Go-host
 composition or 16-tool package acceptance. These are attributed named-snapshot
 reports, not reruns for this documentation pass.
 
-**Package evidence stays five-tool, not 15-source-tuple acceptance.** The
+**Historical `original5` package evidence (still the test assembler default).** The
 [real-bundle review](../scratch/google-package-real-bundle-review.md) records
 `PASS_DISCOVERY_ONLY` for the pinned `fdc908353394` five-tool snapshot on Darwin
 arm64 / CPython 3.13.9. This supersedes older absolute claims of no strict source
@@ -75,15 +75,42 @@ valid for their original predicate. The wrong-listener control proves missing-pa
 fail-closed rejection, not substitution between two valid listeners. Close/cleanup
 does not prove graceful-EOF-only shutdown; kill/reap can also satisfy the result.
 
-**Maintained-harness promotion review remains pending.** The
-[packaged composition review](../scratch/google-packaged-composition-review.md)
-records a production registry-ownership defect under repair; focused test passes
-do not discharge that finding. Composition repair acceptance remains pending at
-this evidence cut. New-tuple Go-host review and full **16-tool package acceptance
-remain pending**; the reviewed host baseline is 15, while reviewed SOURCE-runtime
-is Docs16. The corrected five-tool scratch-host PASS and static builder PASS do
-not establish maintained promotion, full Phase 9 completion, product/default
-activation or release approval.
+**Separate Docs host and attempt-oracle checkpoints.** The one-case Docs EDIT
+host test (`bca0b6c0b266`) and [initial host review](../scratch/google-docs-replace-host-review.md)
+covered the real permission loop with a synthetic final HTTPS connection. The
+initial action journal could miss a rejected replay. The
+[oracle fix](../scratch/google-docs-host-oracle-fix.md) (`f9e27fba09ed`) records
+attempts before validation, separately from validated actions; the
+[final narrow review](../scratch/google-docs-host-final-review.md) passed. Denial
+produced zero attempts/actions, approved success and ambiguous post-send loss
+produced one each (loss returned an error), and post-disconnect retained handles
+added none. This supplements the 15-tool host baseline; it is not a new full
+host audit. See the [Docs host checkpoints](#docs-host-and-oracle-checkpoints)
+for the normal/race runs and frozen boundaries.
+
+**Reviewed `installed16` offline fixture — `866be5dfcde8`.** The
+[independent review](../scratch/google-package-sixteen-host-review.md) passed on
+Darwin/arm64 using the explicit anchored `source5b50eaccb8c2` bundle. Shell ran
+the unchanged launcher, checked exact MCP catalog names, and closed/reaped the
+stateless owner with generation drain and post-close admission fencing. It did
+not dispatch the operations or demonstrate a successful MCP DELETE. Direct ran
+one literal per tool across seven services, plus Docs terminal 401 and ambiguous
+reset, with only the final HTTPS connection synthetic. Both modes rejected MCP
+initialization with a reduced grant; neither proves per-tool missing-grant
+rejection. Normal and race each passed shell and direct; the separate suites
+passed 3 focused oracle tests and 53 package tests. See the
+[installed16 ledger](../verification/google-workspace-package/private-host-acceptance.md#installed16-reviewed-offline-fixture)
+for the exact counts, pin, attempt and Gmail oracles, and reproduction limits.
+
+The [maintained `original5` promotion review](../scratch/google-package-private-host-promotion-review.md)
+passed within its trusted-fixture scope (retained installed runs, not a fresh
+installed rerun by that reviewer). The earlier
+[registry-ownership finding](../scratch/google-packaged-composition-review.md)
+was resolved within the [final composition review](../scratch/google-packaged-composition-final-review.md)
+at `8c1305b7` for explicit verified-package wiring to the final dispatch
+registry. That review did not execute the installed package or enable the nil
+default. These bounded results do not complete Phase 9/10, approve product or
+default activation, or establish portable installation or live behavior.
 
 All selections require explicit policy and exact literal grants against actual
 and host-approved scopes; full grants do not substitute for readonly spellings.
@@ -108,6 +135,35 @@ and limits; where they say fixes are underway, five is the current source ceilin
 or no strict assembly/host evidence exists, read them as dated historical claims,
 not a contradiction of the bounded updates above.** No broad phase completion follows.
 
+
+## Docs host and oracle checkpoints
+
+These runs used the prepared runtime with synthetic credentials and final HTTPS,
+not the installed bundle. They exercise one case-sensitive EDIT replacement,
+not SUGGEST, tab targeting or other match modes. Normal/race values below are
+Go package times for the stated selection, not counts of covered operations.
+
+| Checkpoint | Normal | Race | Scope |
+| --- | ---: | ---: | --- |
+| [Initial host implementation](../scratch/google-docs-replace-host.md) | 5.350 s | 6.158 s | Focused Docs |
+| Same checkpoint | 10.249 s | 11.195 s | Prior 15-case host test and separate Docs case, run together |
+| [Initial independent host review](../scratch/google-docs-replace-host-review.md) | 5.285 s | 6.483 s | Focused Docs; 825 checkpointed hashes unchanged; action-journal limitation identified |
+| [Attempt-oracle fix](../scratch/google-docs-host-oracle-fix.md) | 6.836 s | 6.119 s | Focused Docs |
+| Same fix checkpoint | 5.560 s | 7.605 s | Prior 15-case test, run separately; its case inventory unchanged |
+| [Final narrow review](../scratch/google-docs-host-final-review.md) | 5.156 s | 6.565 s | Focused Docs; no full 15-case rerun or reaudit |
+
+All selections passed normal and race. The fix checkpoint preserved 848/848
+prepared strict-copy, upstream and production-source file hashes. The final
+review preserved 851/851 hashes (those 848 plus the fixture, regression and Go
+acceptance test). These are frozen file comparisons, not a full venv audit.
+The deterministic oracle regression reproduced a rejected duplicate hidden by
+the old action journal. After the fix the duplicate yielded **2 attempts / 1
+validated action**, and the subsequent invalid body **3 attempts / 1 action**.
+The attempt journal records a fixed event before validation or duplicate
+rejection, without dynamic request or credential data. The action journal still
+means a validated synthetic action, not a successful response. This counts entry
+into the final synthetic request, not failures before that seam or behavior of a
+live peer.
 
 ## Historical five-tuple checkpoint — bounded package evidence (2026-11-29)
 
