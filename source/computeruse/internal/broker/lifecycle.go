@@ -15,9 +15,10 @@ type LifecycleBlockers struct {
 	OtherActivity    int
 }
 
-// SetLifecycleBlockers replaces the complete trusted snapshot under the core
-// lock. Once draining, all updates are rejected; callers must not start work
-// when registration fails. There is no UI lifetime ownership requirement.
+// SetLifecycleBlockers replaces the complete external trusted snapshot under the
+// core lock, never internal lease ownership or actual execution accounting.
+// Once draining, all updates are rejected; callers must not start work when
+// registration fails. There is no UI lifetime ownership requirement.
 func (c *Core) SetLifecycleBlockers(b LifecycleBlockers) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -34,7 +35,7 @@ func (c *Core) SetLifecycleBlockers(b LifecycleBlockers) error {
 
 // updateIdle is called under mu only at activity transitions, never on reads.
 func (c *Core) updateIdle() {
-	eligible := c.activeAttachments == 0 && c.executions == 0 &&
+	eligible := c.activeAttachments == 0 && c.executions == 0 && c.lease == nil &&
 		c.blockers.HelpersQuiescent && c.blockers.Leases == 0 && c.blockers.OtherActivity == 0
 	if eligible && !c.idleEligible {
 		c.idleSince = c.runtime.Now()
