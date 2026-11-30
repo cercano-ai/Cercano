@@ -6,6 +6,9 @@ anything, accessing the network, or touching the shared prepared runtime. This
 is tooling acceptance, **not a built/installed strict-runtime acceptance result**.
 It deliberately does not copy a venv or select Python through PATH.
 
+See [retained experiment-only artifact provenance](provenance.md) for the separate
+interpreter/wheel evidence and remaining native/runtime gates (not activation).
+
 ## Inputs / contract
 
 Supply a reviewed JSON lock to `build --lock /absolute/lock.json --output
