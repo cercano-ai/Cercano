@@ -192,6 +192,27 @@ successfully. These results do not establish actual CLI integration, native TLS,
 production disconnect policy, enrollment/grant stores, or desktop access. The
 Phase 5 coexistence task remains partial rather than accepted.
 
+## Offline one-click capture consumption
+
+Added a private broker-mutex consumption seam, disabled unless both lifetime
+ID and label-byte bounds are configured. It matches the trusted publication's
+attachment, session, window/process and image dimensions. The last cancellation
+check is at admission under the mutex. After a successful consume, unknown
+outcome or cancellation cannot reopen the ID. Expiry and authority invalidation
+retire live details without reopening the ID, even on another attachment.
+No caller is wired into observation or action dispatch.
+
+The Observe-only broker lacks trusted click composition: authenticated capture
+publication and a deadline source, current target/actionability validation, and
+full click scope/operation approval (including any foreground decision). No
+rules for these gates were invented. `retention-direction.md` records the
+required future joint admission with lease, operation replay/outcome capacity
+and actual in-flight accounting. No native call or allowlist change was made.
+
+Focused race tests and vet passed via `source/computeruse/scripts/common.py` for
+`./internal/broker ./capture ./authorization ./backend/cua`. The synthetic tests
+cover consumption, not action delivery or durable/restart replay protection.
+
 ## Outstanding boundaries
 
 - Protected native endpoints, peer provenance and explicitly selected desktop

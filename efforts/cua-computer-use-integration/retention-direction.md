@@ -29,6 +29,30 @@ Close streams irreversibly. Previous-incarnation requests are inadmissible after
 
 Persist acceptance and dispatch-start before contacting the helper; persist terminal outcome before reporting durable completion. Recovery never dispatches unfinished work. Accepted records demonstrably not dispatched become interrupted/not-dispatched; records potentially delivered without durable outcome become unknown. ACK permits payload release/detail compaction, never removal of replay or revocation fences. Expired payload is reported expired, not silently recaptured.
 
+### Offline screenshot attempt fence
+
+One screenshot permits one click attempt, consumed at dispatch admission, not
+on success. Cancellation observed before admission leaves a still-valid
+capture unspent; cancellation or an unknown result after admission never
+restores it. The private broker seam supports that consumption under the core
+mutex. It keeps a bounded, in-memory capture-ID digest fence for the lifetime of
+one Core, including after expiry, revocation or detach. Registration is only for
+trusted screenshot publication, never a replayed result or caller-chosen alias.
+Live binding details retire at a caller-supplied deadline or earlier on
+consumption or attachment invalidation. Exhaustion refuses new IDs; restarting
+a Core does not provide durable replay protection. No age or retention duration
+for this metadata is selected here, and no screenshot bytes are stored by the seam.
+
+The seam is not wired to dispatch: there is no trusted click composition binding
+a fresh publication to the authenticated attachment/session and independently
+establishing the deadline, current target/actionability, the full required scope
+set and separate operation approval (including any foreground decision).
+Observation authorization and a point-in-time lease check cannot substitute for
+those gates. Any future composition must serialize the checks, valid lease,
+operation replay/outcome reservation, capture consumption, dispatch transition
+and in-flight accounting under the same admission boundary, retaining execution
+accounting until actual completion. The durable design above is unchanged.
+
 ## Client loss, leases and cancellation
 
 Explicit detach/stop prevents further dispatch; connection silence alone is not proof that client or input execution stopped. Heartbeat expiry ends actionable attachment authority. Already delivered input cannot be undone. Never grant conflicting control while an old helper operation may still execute: require confirmed quiescence or remain visibly blocked. A killed process or canceled wait alone does not establish that an OS input event cannot still take effect.
