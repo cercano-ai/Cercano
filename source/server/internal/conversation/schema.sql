@@ -171,3 +171,11 @@ CREATE TABLE IF NOT EXISTS conversation_chat_routes (
     profile TEXT NOT NULL,
     model TEXT NOT NULL
 );
+
+-- Durable per-effort execution ownership, inherited by persisted dispatch children.
+CREATE TABLE IF NOT EXISTS execution_plan_ownership (
+ conversation_id TEXT NOT NULL,
+ plan_path TEXT NOT NULL,
+ ownership_json TEXT NOT NULL,
+ PRIMARY KEY (conversation_id, plan_path)
+);

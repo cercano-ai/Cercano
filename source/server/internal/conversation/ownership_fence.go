@@ -23,6 +23,7 @@ var ownedTables = map[string]string{
 	"conversation_request_usage": "conversation_id",
 	"conversation_chat_routes":   "conversation_id",
 	"autonomy_runs":              "conversation_id",
+	"execution_plan_ownership":   "conversation_id",
 	"dispatch_events":            "conversation_id",
 	"delegated_tasks":            "parent_id",
 }

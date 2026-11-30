@@ -304,3 +304,38 @@ func TestAutonomyProxy_WorkerCapabilities_EntryCaptureExit(t *testing.T) {
 		t.Fatal("re-entry reused the abandoned run id; ledger must be append-only")
 	}
 }
+
+// Plan ownership shares the existing host-owned acknowledged transport, not a
+// worker-local SQLite connection. Persisted ancestry is the only inheritance.
+func TestPlanOwnershipProxyHostRoundTripAndIsolation(t *testing.T) {
+	ctx := context.Background()
+	store := openAutonomyTestStore(t, "owner", "other")
+	if err := store.EnsureSubagentConversation(ctx, "child", "owner", "/execution", "model", nil); err != nil {
+		t.Fatal(err)
+	}
+	p := newHostBackedProxy(t, HostAutonomyLedger(store))
+	row := conversation.PlanOwnership{ConversationID: "owner", SourceRoot: "/approved", PlanPath: "efforts/demo/plan.md", SpecPath: "efforts/demo/spec.md", PlanHash: "approved-hash", SpecHash: "spec-hash", ExecutionWorkspace: "/execution", ExecutionPlan: "/execution/efforts/demo/plan.md"}
+	if err := p.PutPlanOwnership(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"owner", "child"} {
+		got, err := p.GetPlanOwnership(ctx, id, row.PlanPath)
+		if err != nil || got != row {
+			t.Fatalf("%s: %+v %v", id, got, err)
+		}
+	}
+	if _, err := p.GetPlanOwnership(ctx, "other", row.PlanPath); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("cross-conversation leak: %v", err)
+	}
+	// One effort never implicitly selects another effort's execution plan.
+	row.PlanPath = "efforts/second/plan.md"
+	row.ExecutionPlan = "/second/efforts/second/plan.md"
+	row.ExecutionWorkspace = "/second"
+	if err := p.PutPlanOwnership(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	first, err := p.GetPlanOwnership(ctx, "owner", "efforts/demo/plan.md")
+	if err != nil || first.ExecutionWorkspace != "/execution" {
+		t.Fatalf("effort isolation: %+v %v", first, err)
+	}
+}

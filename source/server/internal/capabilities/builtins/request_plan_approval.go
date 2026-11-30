@@ -101,11 +101,14 @@ func (requestPlanApprovalCap) Execute(ctx context.Context, call *capabilities.Ca
 	if err != nil {
 		return nil, err
 	}
+	if err := recordApprovedPlan(ctx, call, a); err != nil {
+		return nil, fmt.Errorf("record approved plan ownership: %w", err)
+	}
 	if err := call.Svc.EnterProfile(call.ConversationID, "default"); err != nil {
 		return nil, fmt.Errorf("request_plan_approval: leaving planning mode: %w", err)
 	}
 
-	parts := []string{"Plan approved. Left planning mode; normal implementation tools are available. Before beginning implementation, call request_autonomous_execution with a concise autonomous run brief from the approved spec.md/plan.md. That single follow-up asks: \"Plan approved. Execute it autonomously with this run brief?\" If the user says yes, autonomous mode starts from that approval; if no, proceed step-by-step under the executing-plans protocol."}
+	parts := []string{"Before plan mutation, explicitly bind plan_set_status execution_workspace to the selected implementation workspace (or current workspace for current-branch/non-Git). Ownership persists across resume and delegated tasks. Relative plan paths then route to that execution plan; commit plan progress with implementation there. Missing or divergent pre-existing docs require explicit reconciliation, never copying over them. Routine workspace/path correction requires no new human approval.", "Plan approved. Left planning mode; normal implementation tools are available. Before beginning implementation, call request_autonomous_execution with a concise autonomous run brief from the approved spec.md/plan.md. That single follow-up asks: \"Plan approved. Execute it autonomously with this run brief?\" If the user says yes, autonomous mode starts from that approval; if no, proceed step-by-step under the executing-plans protocol."}
 	if gitNote != "" {
 		parts = append(parts, gitNote)
 	}
