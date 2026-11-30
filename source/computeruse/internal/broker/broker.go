@@ -48,6 +48,9 @@ type Backend interface {
 type Limits struct {
 	Attachments, Operations, OperationsPerAttachment int
 	DetailRetention                                  time.Duration
+	// Both zero disables leases. Otherwise trusted composition must explicitly
+	// choose positive bounds with LeaseDuration <= LeaseMaxTenure.
+	LeaseDuration, LeaseMaxTenure time.Duration
 }
 
 type Status uint8
@@ -107,6 +110,7 @@ type state struct {
 	next                uint64
 	activeAttachments   int
 	executions          int
+	lease               *leaseRecord
 	blockers            LifecycleBlockers
 	idleSince           time.Time
 	idleEligible        bool
@@ -129,6 +133,9 @@ func (systemRuntime) AfterFunc(d time.Duration, f func()) payloads.Timer { retur
 // as payloads.Runtime; its methods must not reenter Core. Nil uses Go time.
 func NewWithRuntime(l Limits, backend Backend, store *payloads.Store, runtime payloads.Runtime) (*Core, error) {
 	if l.Attachments <= 0 || l.Operations <= 0 || l.OperationsPerAttachment <= 0 || l.DetailRetention <= 0 || l.DetailRetention > 24*time.Hour || backend == nil || store == nil {
+		return nil, ErrInvalid
+	}
+	if l.LeaseDuration < 0 || l.LeaseMaxTenure < 0 || (l.LeaseDuration == 0) != (l.LeaseMaxTenure == 0) || l.LeaseDuration > l.LeaseMaxTenure {
 		return nil, ErrInvalid
 	}
 	if runtime == nil {
@@ -342,6 +349,10 @@ func (c *Core) ChangeBatch(affected []*Attachment, mutate func()) error {
 	return nil
 }
 func (c *Core) invalidate(a *Attachment) {
+	if c.lease != nil && c.lease.attachment == a {
+		c.lease = nil
+		c.updateIdle()
+	}
 	for _, r := range a.records {
 		if r.status == Admitted {
 			c.terminal(r, NotDispatched)
