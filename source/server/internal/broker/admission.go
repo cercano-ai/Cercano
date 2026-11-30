@@ -320,7 +320,7 @@ func (t *WorkTicket) PersistenceFailed(cause ...FailureCause) error {
 	}()
 	// A scoped ticket should report through its scope, but a legacy report on
 	// it is still recorded: dropping it would let the scope complete the ticket.
-	if t.done || t.kind != PersistenceWork {
+	if t.done || (t.kind != PersistenceWork && t.scope == nil) {
 		return ErrAdmissionStale
 	}
 	if !t.unresolved {

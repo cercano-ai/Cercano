@@ -105,6 +105,11 @@ func TestOperationScopeIndependentUnknowns(t *testing.T) {
 	mustOK(t, err)
 	n, unknown, err := c.Pending()
 	mustOK(t, err)
+	status, err := c.Status()
+	mustOK(t, err)
+	if status != (ClosureStatus{Tickets: 1, UncertainTickets: 1, UnknownWrites: 2, FailedJoins: 1}) {
+		t.Fatalf("mixed status = %+v", status)
+	}
 	if n != 1 || unknown != 1 { // Closure counts tickets, not writes.
 		t.Fatalf("pending = (%d, %d)", n, unknown)
 	}
@@ -303,4 +308,85 @@ func TestOperationScopeLegacyLatchFailsClosed(t *testing.T) {
 		t.Fatalf("pending = (%d, %d)", n, unknown)
 	}
 	wantErr(t, c.Relinquished(), ErrAdmissionBusy)
+}
+
+func TestOperationScopeFirstUnresolved(t *testing.T) {
+	for _, order := range []string{"legacy-first", "scope-first"} {
+		t.Run(order, func(t *testing.T) {
+			a, o := fixtureAdmission(t)
+			ticket, s := newTestScope(t, a, o)
+			w, err := s.RegisterWrite(conversation.RequireWrite)
+			mustOK(t, err)
+			first := func() error { return ticket.PersistenceFailed(CauseCleanup) }
+			second := func() error { return w.Record(conversation.StorageResult{}) }
+			if order == "scope-first" {
+				first, second = second, first
+			}
+			mustOK(t, first())
+			before := ticket.Diagnostic()
+			mustOK(t, second())
+			after := ticket.Diagnostic()
+			if before.FirstUnresolvedSource == "" || before.FirstUnresolvedSource != after.FirstUnresolvedSource || before.FirstUnresolvedReason != after.FirstUnresolvedReason || before.FirstFailure != after.FirstFailure {
+				t.Fatalf("first unresolved changed: %s -> %s", before.FirstUnresolvedReason, after.FirstUnresolvedReason)
+			}
+		})
+	}
+}
+
+func TestOperationScopeLegacyNonPersistenceReport(t *testing.T) {
+	a, o := fixtureAdmission(t)
+	ticket, err := a.AdmitWork(o, ForegroundWork)
+	mustOK(t, err)
+	s, err := ticket.OperationScope()
+	mustOK(t, err)
+	mustOK(t, ticket.PersistenceFailed(CauseCleanup))
+	mustOK(t, s.Finalize(nil))
+	requireScopeBlocked(t, s)
+	wantErr(t, ticket.ResolvePersistence(), ErrAdmissionStale)
+}
+
+func TestOperationScopeClosureStatus(t *testing.T) {
+	for _, mode := range []string{"force", "terminal"} {
+		t.Run(mode, func(t *testing.T) {
+			a, o := fixtureAdmission(t)
+			_, err := a.AttachTerminal(o, "term")
+			mustOK(t, err)
+			_, s := newTestScope(t, a, o)
+			w, err := s.RegisterWrite(conversation.RequireWrite)
+			mustOK(t, err)
+			mustOK(t, s.Finalize(nil))
+			var c *Closure
+			if mode == "force" {
+				c, err = a.ForceCloseOwner(o)
+			} else {
+				c, err = a.DrainTerminal(o, "term")
+			}
+			mustOK(t, err)
+			check := func(want ClosureStatus) {
+				t.Helper()
+				got, err := c.Status()
+				mustOK(t, err)
+				if got != want {
+					t.Fatalf("status = %+v; want %+v", got, want)
+				}
+			}
+			check(ClosureStatus{Tickets: 1})
+			mustOK(t, w.Record(scopeResult(conversation.OutcomeRolledBack)))
+			if mode == "force" {
+				check(ClosureStatus{Tickets: 1, FencedRequiredWrites: 1})
+				_, err = w.Retry()
+				wantErr(t, err, ErrAdmissionClosed)
+				wantErr(t, c.Relinquished(), ErrAdmissionBusy)
+				return
+			}
+			check(ClosureStatus{Tickets: 1})
+			w, err = w.Retry()
+			mustOK(t, err)
+			mustOK(t, w.Record(scopeResult(conversation.OutcomeCommitted)))
+			check(ClosureStatus{})
+			mustOK(t, c.Relinquished())
+			_, err = c.Status()
+			wantErr(t, err, ErrAdmissionStale)
+		})
+	}
 }

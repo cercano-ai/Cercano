@@ -19,6 +19,7 @@ func TestResumeTerminationOfferAfterSourceRefusal(t *testing.T) {
 	}{
 		{"forced_unresolved", status.Error(codes.FailedPrecondition, "forced cutover fenced old clients; 6 unresolved persistence outcomes remain (not evidence of running work)"), true, false},
 		{"forced_unresolved_legacy", status.Error(codes.FailedPrecondition, "forced cutover fenced old clients; 6 unresolved persistence outcomes remain (not evidence of running work)"), false, true},
+		{"forced_blocked", status.Error(codes.FailedPrecondition, "forced cutover fenced old clients; blocked obligations: 1; source stays fenced"), false, false},
 		{"forced_near_suffix", status.Error(codes.FailedPrecondition, sixUnresolved+" extra"), false, false},
 		{"forced_near_prefix", status.Error(codes.FailedPrecondition, "prefix "+sixUnresolved), false, false},
 		{"forced_wrong_code", status.Error(codes.Unknown, sixUnresolved), false, false},

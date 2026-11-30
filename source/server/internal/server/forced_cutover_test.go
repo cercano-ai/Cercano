@@ -220,3 +220,59 @@ func TestForcedCutoverCancelsAdmittedForegroundAndWaitsForWriteback(t *testing.T
 		t.Fatal(err)
 	}
 }
+
+func TestForcedCutoverScopedObligations(t *testing.T) {
+	for _, mode := range []string{"not-entered", "rolled-back", "cleanup", "mixed-unknown"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			a, b, _ := lifecycleFixture(t)
+			ac, _ := serveCutoverFixture(t, a)
+			_, dest := serveCutoverFixture(t, b)
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			o, err := a.Retain(ctx, "chat")
+			must(err)
+			ticket, err := a.AdmitRetainedWork(o, broker.PersistenceWork)
+			must(err)
+			s, err := ticket.OperationScope()
+			must(err)
+			if mode == "cleanup" || mode == "mixed-unknown" {
+				j, err := s.RegisterJoin(broker.JoinCleanup)
+				must(err)
+				must(j.Joined(context.Canceled))
+			}
+			if mode != "cleanup" {
+				w, err := s.RegisterWrite(conversation.RequireWrite)
+				must(err)
+				evidence := conversation.OutcomeNotEntered
+				if mode == "rolled-back" {
+					evidence = conversation.OutcomeRolledBack
+				}
+				if mode == "mixed-unknown" {
+					evidence = conversation.OutcomeUnknown
+				}
+				must(w.Record(conversation.NewStorageResult(evidence, nil)))
+			}
+			must(s.Finalize(nil))
+			_, err = ac.LifecycleForceRelinquish(ctx, &pb.LifecycleControlRequest{Target: a.coexistence.controlIdentity(), Source: a.coexistence.controlIdentity(), Destination: b.coexistence.controlIdentity(), DestinationEndpoint: dest, Owner: wireOwner(o), Management: true, HandoverId: "scope"})
+			assertReconnectRefused(t, a, o)
+			if _, claimErr := b.Retain(ctx, o.Conversation); claimErr == nil {
+				t.Fatal("destination acquired despite blocked closure")
+			}
+			if mode == "mixed-unknown" {
+				if !isForcedPersistenceRefusal(err) {
+					t.Fatalf("lost unknown precedence: %v", err)
+				}
+				return
+			}
+			if status.Code(err) != codes.FailedPrecondition || status.Convert(err).Message() != "forced cutover fenced old clients; blocked obligations: 1; source stays fenced" {
+				t.Fatalf("expected blocked refusal, got %v", err)
+			}
+		})
+	}
+}

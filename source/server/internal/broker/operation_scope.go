@@ -231,8 +231,10 @@ func (w *WriteAttempt) Record(result conversation.StorageResult) error {
 		s.writes[w] = writeState{reported: true, evidence: conversation.OutcomeUnknown}
 		s.unknown++
 		if s.unknown == 1 {
-			s.ticket.diagnostic.FirstUnresolvedReason = CauseUnknown
-			s.ticket.diagnostic.FirstUnresolvedSource = diagnosticCallsite(1)
+			if s.ticket.diagnostic.FirstUnresolvedReason == "" {
+				s.ticket.diagnostic.FirstUnresolvedReason = CauseUnknown
+				s.ticket.diagnostic.FirstUnresolvedSource = diagnosticCallsite(1)
+			}
 			if s.ticket.diagnostic.FirstFailure.At.IsZero() {
 				s.ticket.diagnostic.FirstFailure = FailureDiagnostic{At: time.Now().UTC(), Phase: PhaseUnknown, Category: CauseUnknown, Mutation: MutationUnknown}
 			}
@@ -240,6 +242,11 @@ func (w *WriteAttempt) Record(result conversation.StorageResult) error {
 		}
 	}
 	return nil
+}
+
+func (s *OperationScope) retryFencedLocked() bool {
+	session := s.ticket.s
+	return session != nil && session.closed && !session.draining
 }
 
 // Retry starts a new attempt for the same required obligation only after
@@ -253,7 +260,7 @@ func (w *WriteAttempt) Retry() (*WriteAttempt, error) {
 	if !s.activeLocked() || !ok {
 		return nil, ErrAdmissionStale
 	}
-	if session := s.ticket.s; session != nil && session.closed && !session.draining {
+	if s.retryFencedLocked() {
 		return nil, ErrAdmissionClosed
 	}
 	if !state.reported || (state.evidence != conversation.OutcomeNotEntered && state.evidence != conversation.OutcomeRolledBack) {

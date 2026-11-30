@@ -30,21 +30,44 @@ func (a *Admission) ForceCloseOwner(o Owner) (*Closure, error) {
 	return c, nil
 }
 
-// Pending reports actual ticket accounting, not attachment or owner presence.
-// An unresolved ticket is an uncertain durable outcome, not proof of execution.
-func (c *Closure) Pending() (work, unresolved int, err error) {
+// ClosureStatus describes only the tickets on this closure, not host-wide
+// work or ownership. The fields overlap: an uncertain ticket may also have a
+// blocked join. Neither a refusal nor an empty snapshot authorizes a stop.
+type ClosureStatus struct {
+	Tickets              int
+	UncertainTickets     int // legacy unresolved or at least one scoped unknown write
+	UnknownWrites        int // scoped attempts, not tickets or legacy latch reports
+	FailedJoins          int
+	FencedRequiredWrites int // proven non-commit, but Retry is fenced
+}
+
+func (c *Closure) Status() (ClosureStatus, error) {
 	c.a.mu.Lock()
 	defer c.a.mu.Unlock()
+	var status ClosureStatus
 	if c.done || c.a.sessionLocked(c.s.owner) != c.s || c.s.closure != c {
-		return 0, 0, ErrAdmissionStale
+		return status, ErrAdmissionStale
 	}
+	status.Tickets = len(c.s.work)
 	for t := range c.s.work {
-		work++
 		if t.uncertainLocked() {
-			unresolved++
+			status.UncertainTickets++
+		}
+		if s := t.scope; s != nil {
+			status.UnknownWrites += s.unknown
+			status.FailedJoins += s.failedJoins
+			if s.retryFencedLocked() {
+				status.FencedRequiredWrites += s.pending
+			}
 		}
 	}
-	return work, unresolved, nil
+	return status, nil
+}
+
+// Pending preserves the ticket (not attempt) counts used by legacy callers.
+func (c *Closure) Pending() (work, unresolved int, err error) {
+	status, err := c.Status()
+	return status.Tickets, status.UncertainTickets, err
 }
 
 // CutoverSignal is epoch-bound and does not infer activity from retention.

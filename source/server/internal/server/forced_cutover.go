@@ -109,20 +109,24 @@ func (s *Server) LifecycleForceRelinquish(ctx context.Context, r *pb.LifecycleCo
 	defer ticker.Stop()
 	for {
 		stage = "drain_completion"
-		pending, uncertain, e := existing.closure.Pending()
+		drain, e := existing.closure.Status()
 		if e != nil {
 			return nil, e
 		}
-		if uncertain != 0 {
+		if uncertain := drain.UncertainTickets; uncertain != 0 {
 			stage = "unresolved_persistence"
 			return nil, status.Errorf(codes.FailedPrecondition, "forced cutover fenced old clients; %d unresolved persistence outcomes remain (not evidence of running work)", uncertain)
 		}
-		if pending == 0 {
+		if blocked := drain.FailedJoins + drain.FencedRequiredWrites; blocked != 0 {
+			stage = "blocked_obligations"
+			return nil, status.Errorf(codes.FailedPrecondition, "forced cutover fenced old clients; blocked obligations: %d; source stays fenced", blocked)
+		}
+		if drain.Tickets == 0 {
 			break
 		}
 		select {
 		case <-ctx.Done():
-			return nil, status.Error(codes.DeadlineExceeded, fmt.Sprintf("forced cutover cancelled old execution but %d completion tickets remain; source stays fenced; retry this cutover", pending))
+			return nil, status.Error(codes.DeadlineExceeded, fmt.Sprintf("forced cutover cancelled old execution but %d completion tickets remain; source stays fenced; retry this cutover", drain.Tickets))
 		case <-ticker.C:
 		}
 	}
