@@ -383,6 +383,7 @@ type googleHostMode struct {
 	name, flag      string
 	wantError       bool
 	wantSuccessText string
+	wantExactText   string
 	// Substitute the configured OAuth scopes and synthetic grant, not tool requirements.
 	insufficientScopes []string
 	// Keep the configured (operator-approved) scopes and tool requirements, but
@@ -434,7 +435,7 @@ func assertGoogleResourceJournal(t *testing.T, path, label string, expected []ma
 	}
 }
 
-func requireOwnedDraftEntry(t *testing.T, path string) os.FileInfo {
+func requireOwnedPreparedEntry(t *testing.T, path string) os.FileInfo {
 	t.Helper()
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -456,10 +457,18 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 	prepared := filepath.Join(repo, "scratch/google-upstream-runtime")
 	python := os.Getenv("CERCANO_PRIVATE_UPSTREAM_PYTHON")
 	strictFiles := []string{"private_admission.py", "private_launcher.py", "upstream_strict.py", "workspace_app.py", "policy_tasks_calendar.py", "policy_documents.py", "policy_gmail.py", "policy_single_operation.py", "policy_drive_metadata.py", "policy_sheets_add.py", "policy_gmail_draft.py"}
-	if fixtureFlag == "--gmail-draft" {
-		prepared = os.Getenv("CERCANO_GMAIL_DRAFT_PREPARED")
+	var preparedEnv string
+	switch fixtureFlag {
+	case "--gmail-draft":
+		preparedEnv = "CERCANO_GMAIL_DRAFT_PREPARED"
+	case "--get-events":
+		preparedEnv = "CERCANO_CALENDAR_EVENTS_PREPARED"
+		strictFiles = append(strictFiles, "policy_calendar_events.py")
+	}
+	if preparedEnv != "" {
+		prepared = os.Getenv(preparedEnv)
 		if prepared == "" {
-			t.Skip("requires CERCANO_GMAIL_DRAFT_PREPARED (isolated, owned offline tree)")
+			t.Skipf("requires %s (isolated, owned offline tree)", preparedEnv)
 		}
 		if !filepath.IsAbs(prepared) {
 			t.Fatal("absolute prepared tree required")
@@ -471,7 +480,7 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 			t.Fatal("use an isolated prepared tree under repository scratch, not the shared runtime")
 		}
 		for _, dir := range []string{prepared, filepath.Join(prepared, "venv"), filepath.Join(prepared, "python"), filepath.Join(prepared, "upstream"), filepath.Join(prepared, "strict-copy")} {
-			info := requireOwnedDraftEntry(t, dir)
+			info := requireOwnedPreparedEntry(t, dir)
 			if !info.IsDir() {
 				t.Fatal("prepared runtime components must be real directories")
 			}
@@ -481,7 +490,7 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 		if err != nil || !strings.HasPrefix(resolved, filepath.Join(prepared, "python")+string(os.PathSeparator)) {
 			t.Fatal("prepared interpreter must resolve inside the isolated Python tree")
 		}
-		if info := requireOwnedDraftEntry(t, resolved); !info.Mode().IsRegular() || info.Mode().Perm()&0100 == 0 {
+		if info := requireOwnedPreparedEntry(t, resolved); !info.Mode().IsRegular() || info.Mode().Perm()&0100 == 0 {
 			t.Fatal("prepared interpreter must be an executable regular file")
 		}
 	}
@@ -548,7 +557,7 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 				t.Fatal(err)
 			}
 			prefix := "gseven-"
-			if fixtureFlag == "--gmail-draft" {
+			if preparedEnv != "" {
 				// Use the caller's temporary area, with a short prefix for Unix sockets.
 				// The private host still requires ACL-free ancestors for this root.
 				prefix = "g"
@@ -573,7 +582,7 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 					t.Error(err)
 				}
 			})
-			if fixtureFlag == "--gmail-draft" {
+			if preparedEnv != "" {
 				if _, err := filelock.NewPrivateAuthority(root); err != nil {
 					t.Fatalf("unsafe private test root (set TMPDIR to a short ACL-free local directory): %v", err)
 				}
@@ -597,7 +606,7 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 			if fixtureFlag != "" {
 				args = append(args, fixtureFlag)
 			}
-			if fixtureFlag == "--gmail-draft" {
+			if preparedEnv != "" {
 				args = append(args, "--prepared", prepared)
 			}
 			if mode.flag != "" {
@@ -761,6 +770,9 @@ func runGoogleHostAcceptance(t *testing.T, casesJSON string, ceiling int, fixtur
 				}
 				if mode.wantSuccessText != "" && !strings.Contains(p.successContent, mode.wantSuccessText) {
 					t.Fatalf("missing expected result text for %s", tc.Tool)
+				}
+				if mode.wantExactText != "" && p.successContent != mode.wantExactText {
+					t.Fatalf("unexpected exact result text for %s", tc.Tool)
 				}
 				attempted, validated := mode.journal(tc)
 				expectedAttempts = append(expectedAttempts, attempted...)

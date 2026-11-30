@@ -11,7 +11,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME = ROOT / 'scratch/google-upstream-runtime'
 GMAIL_DRAFT = '--gmail-draft' in sys.argv
-if GMAIL_DRAFT:
+GET_EVENTS = '--get-events' in sys.argv
+ISOLATED = GMAIL_DRAFT or GET_EVENTS
+if ISOLATED:
     RUNTIME = Path(sys.argv[sys.argv.index('--prepared') + 1]).resolve(strict=True)
     shared = (ROOT / 'scratch/google-upstream-runtime').resolve()
     assert RUNTIME.is_relative_to(ROOT / 'scratch') and not RUNTIME.is_relative_to(shared)
@@ -22,7 +24,7 @@ if GMAIL_DRAFT:
     assert Path(sys.prefix).resolve() == RUNTIME / 'venv'
     assert Path(sys.base_prefix).resolve().is_relative_to(RUNTIME / 'python')
 COPY = RUNTIME / 'strict-copy'
-if GMAIL_DRAFT:
+if ISOLATED:
     # Imports can touch more than the manifest entries. Do not let an owned
     # top-level directory disguise shared or writable-by-others copy contents.
     for entry in COPY.rglob('*'):
@@ -30,6 +32,8 @@ if GMAIL_DRAFT:
         assert not entry.is_symlink() and (entry.is_file() or entry.is_dir())
         assert info.st_uid == os.getuid() and not info.st_mode & 0o022
         assert entry.is_dir() or info.st_nlink == 1
+        if GET_EVENTS:
+            assert entry.suffix != '.pyc', 'use source-only prepared tool bytes'
 # Explicit test-only append journal; never a credential persistence fallback.
 EVENTS = sys.argv[sys.argv.index('--events') + 1] if '--events' in sys.argv else None
 ATTEMPTS = sys.argv[sys.argv.index('--attempts') + 1] if '--attempts' in sys.argv else None
@@ -98,20 +102,28 @@ def apply_expected_patch(patch_name):
             continue
         i += 1
 
-# Mirror upstream_prepare.py exactly: it applies both patches to every prepared
-# copy, so a copy without the draft patch is stale for every fixture mode.
-# Applying the patch does not select the draft tool; selection stays explicit.
+# The Calendar mode uses the current three-patch preparation; retain the
+# historical verification path for the other selections.
 apply_expected_patch('upstream_strict.patch')
 apply_expected_patch('gmail_draft.patch')
+if GET_EVENTS:
+    apply_expected_patch('calendar_events.patch')
+    # Rendering helper is unchanged upstream and not in the patch manifest.
+    helper = 'gcalendar/calendar_helpers.py'
+    data = (RUNTIME / 'upstream' / helper).read_bytes()
+    assert hashlib.sha256(data).hexdigest() == 'a533ac8a2d72cdf1a574e9446d9950fb9e45132c819dde3043879664a0ff522f'
+    expected[helper] = data.decode()
 for name, data in expected.items():
-    if GMAIL_DRAFT:
+    if ISOLATED:
         assert (COPY / name).resolve(strict=True).is_relative_to(COPY)
     assert (COPY / name).read_bytes() == data.encode(), 'stale patched tool/helper bytes'
 strict_files = ('private_admission.py', 'private_launcher.py', 'upstream_strict.py',
              'workspace_app.py', 'policy_tasks_calendar.py', 'policy_documents.py',
              'policy_gmail.py', 'policy_single_operation.py', 'policy_drive_metadata.py',
              'policy_sheets_add.py', 'policy_gmail_draft.py')
-if GMAIL_DRAFT:
+if GET_EVENTS:
+    strict_files += ('policy_calendar_events.py',)
+if ISOLATED:
     for name in (*strict_files, '__init__.py'):
         assert (COPY / 'cercano_google_strict' / name).resolve(strict=True).is_relative_to(COPY)
 for name in strict_files:
@@ -478,7 +490,7 @@ DRIVE_TOOL = 'gdrive.drive_tools.update_drive_file'
 DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
 SHEETS_ADD = '--sheets-add' in sys.argv
 GET_TASK = '--get-task' in sys.argv
-if DRIVE_MODE or SHEETS_ADD or GET_TASK or GMAIL_DRAFT:
+if DRIVE_MODE or SHEETS_ADD or GET_TASK or ISOLATED:
     assert EVENTS is not None and ATTEMPTS is not None and EVENTS != ATTEMPTS
 if GET_TASK:
     assert not DRIVE_MODE and not SHEETS_ADD and '--docs-replace' not in sys.argv
@@ -510,6 +522,17 @@ if GMAIL_DRAFT:
         'body': {'from': 'fake@example.test', 'subject': 'Offline draft café',
                  'text': 'Hello <world> & café\nAnother line',
                  'html': '<div dir="ltr"><div>Hello &lt;world&gt; &amp; café</div><div>Another line</div></div>'},
+    }]
+if GET_EVENTS:
+    assert not (DRIVE_MODE or GET_TASK or SHEETS_ADD or GMAIL_DRAFT or '--docs-replace' in sys.argv)
+    CASES = [{
+        'tool': 'gcalendar.calendar_tools.get_events',
+        'method': 'GET', 'origin': 'https://www.googleapis.com',
+        'path': '/calendar/v3/calendars/offline-calendar%40example.invalid/events',
+        'scopes': ['https://www.googleapis.com/auth/calendar.readonly'],
+        'query': {'timeMin': '2030-05-06T00:00:00Z', 'timeMax': '2030-05-07T00:00:00Z',
+                  'maxResults': '2', 'singleEvents': 'true', 'orderBy': 'startTime', 'alt': 'json'},
+        'body': None,
     }]
 TOOLS = (DRIVE_TOOL,) if DRIVE_MODE else tuple(case['tool'] for case in CASES)
 assert 'gsheets.sheets_tools.read_sheet_values' not in TOOLS
@@ -546,7 +569,7 @@ def network(host, method, uri, body, headers):
     assert len(pairs) == len(case['query']) and dict(pairs) == case['query']
     assert not target.fragment
     s.check_destination(method, 'https://' + host + uri)
-    if case['tool'] == 'gtasks.tasks_tools.get_task':
+    if GET_EVENTS or case['tool'] == 'gtasks.tasks_tools.get_task':
         assert body is None  # A JSON null payload is not a bodyless GET.
     decoded = json.loads(body) if body is not None else None
     if case['tool'].endswith('.send_gmail_message'):
@@ -614,6 +637,15 @@ if GET_TASK:
 
 if GMAIL_DRAFT:
     PAYLOAD = {'id': 'offline-draft'}
+
+if GET_EVENTS:
+    PAYLOAD = {'nextPageToken': 'offline-next_2=', 'items': [{
+        'id': 'offline-event_1', 'summary': 'Synthetic planning session',
+        'start': {'dateTime': '2030-05-06T10:00:00Z'},
+        'end': {'dateTime': '2030-05-06T11:00:00Z'},
+        'htmlLink': 'https://www.googleapis.com/calendar/v3/calendars/other/events/other',
+        'hangoutLink': 'https://never-follow.invalid/meeting',
+    }]}
 
 class SyntheticResponse(http.client.HTTPResponse):
     status, reason = 200, 'synthetic'
