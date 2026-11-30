@@ -5,7 +5,7 @@ var builtinProtocols = []Protocol{
 		Name:        "design-decisions",
 		Description: "Stop and weigh real options before coding a structural decision.",
 		Domain:      DomainCore,
-		Trigger:     "Facing a real decision with multiple genuinely viable approaches → stop. The first line of the decision presentation must be Decision: <question>? Compare only viable options in a Markdown pipe table (decision axes as rows, actual option titles across the header row); never pad with hacks or strawmen to reach an option count. With only one viable approach, explain it without a matrix. Get human approval for a real choice before writing code. In an approved autonomous run, follow autonomous-run for in-scope choices: compare internally, capture meaningful decisions, and continue unless its escalation rules apply.",
+		Trigger:     "Facing a real decision with multiple genuinely viable approaches → stop. The first line of the decision presentation must be Decision: <question>? Follow it immediately with 1–3 short context sentences, then the table; do not repeat the question or add a separate options list. Write the question and the context in ASD-STE100 Simplified Technical English, for a reader who has not followed the work: state what happens now, the problem, and its practical effect on the reader when known; do not invent context. Use familiar, concrete words, active voice, and one idea per sentence; explain essential terms; do not use shorthand, internal labels, or unexplained identifiers. Compare only viable options in a Markdown pipe table (decision axes as rows, actual option titles across the header row); never pad with hacks or strawmen to reach an option count. With only one viable approach, explain it without a matrix. Get human approval for a real choice before writing code. In an approved autonomous run, follow autonomous-run for in-scope choices: compare internally, capture meaningful decisions, and continue unless its escalation rules apply.",
 		Body: `# Design Decision Protocol
 
 ## When This Applies
@@ -14,7 +14,9 @@ Any time there are multiple viable implementation approaches — data modeling, 
 
 ## The Rule
 
-**STOP. Do not write code when a real choice needs approval.** The first line of the decision presentation must be Decision: <question>? State the question before any option list, comparison, or recommendation; do not make the reader infer it from candidate answers.
+**STOP. Do not write code when a real choice needs approval.** The first line of the decision presentation must be Decision: <question>? Follow it immediately with 1–3 short context sentences, then the table. Do not repeat the question or add a separate options list.
+
+Write the question and the context in ASD-STE100 Simplified Technical English, for a reader who has not followed the work. The reader must understand the choice without asking what it means. State what happens now, the problem, and its practical effect on the reader when known; do not invent context. Use familiar, concrete words, active voice, and one idea per sentence; explain essential terms; do not use shorthand, internal labels, or unexplained identifiers. If you must name a file, function, or setting, say what it does.
 
 In an approved autonomous run, follow the ` + "`autonomous-run`" + ` exception for in-scope
 choices: apply this comparison discipline internally, capture meaningful decisions,
@@ -23,7 +25,7 @@ gates still apply. Outside that exception, obtain human approval as below.
 
 ## Steps
 
-1. **State the question first.** Begin with Decision: <question>? on its own line, then explain why the choice matters.
+1. **State the question first.** Begin with Decision: <question>? on its own line. Follow it immediately with 1–3 short context sentences in their own paragraph, then the table for multiple viable options.
 
 2. **Enumerate only genuinely viable options.** There is no target option count. Exclude strawmen, unjustified hacks, and approaches that fail the requirements before presenting the comparison. A workaround belongs only if a concrete constraint makes it defensible; label its limitations honestly. If only one approach survives, explain the recommendation and briefly why alternatives were ruled out; do not produce a matrix or manufacture an approval fork. Do not add weak alternatives merely to make a table. This does not waive other permission or approval requirements.
 
@@ -38,11 +40,11 @@ gates still apply. Outside that exception, obtain human approval as below.
 
    **Required rollup table for multiple viable options**: after identifying the options, present the comparison as a normal Markdown pipe table with **decision axes as rows** and the **actual option titles in the top row**. Do not hide the titles in a separate legend with A/B/C-only columns, and do not hand-draw ASCII/grid tables. Markdown tables exist so the renderer can wrap cells and keep the table readable.
 
-   **State the decision above the table**: immediately before the table, write one line naming the question being decided, in the form ` + "`Decision: <question being decided>`" + `. The table shows only candidate answers, so without that line the reader sees options with no stated question. Do not rely on surrounding prose to imply the question, and do not jump straight from the options list into the table.
-
    Example with two viable options; this is a format example, not an option-count target:
 
-   Decision: should the noisy watchdog check stay on by default?
+   Decision: Should the service health check stay on by default?
+
+   The service health check runs by default and warns users when the service may have a problem. It often warns users when the service is working normally. These warnings interrupt users and can make real problems harder to notice.
 
    | Axis | Disable by default | Keep enabled by default |
    |---|---|---|
@@ -53,7 +55,7 @@ gates still apply. Outside that exception, obtain human approval as below.
    | Best reason | Avoid interruptions | Catch problems without setup |
    | Main drawback | Less automatic coverage | More interruptions |
 
-   Table rules: the decision question goes on its own line above the table; option titles belong in the header row; cells may be short phrases and may wrap. Keep wording concise, but do not destroy clarity just to avoid wrapping. Put longer nuance below the table in prose bullets.
+   Table rules: the question and context come before the table; option titles belong in the header row; cells may be short phrases and may wrap. Keep wording concise, but do not destroy clarity just to avoid wrapping. Put longer nuance below the table in prose bullets.
 
 4. **Explicitly flag hacks.** If an option conflates unrelated concerns, overloads a field for a dual purpose, or works "because there happen to be unused slots," call it a hack. Do not dress it up.
 

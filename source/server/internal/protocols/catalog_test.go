@@ -96,10 +96,8 @@ func TestDesignDecisionsRequiresMarkdownRollupWithTitlesInHeader(t *testing.T) {
 		"Markdown tables exist so the renderer can wrap cells",
 		"| Axis | Disable by default | Keep enabled by default |",
 		"| Cost | Change default and its tests | No default change |",
-		"State the decision above the table",
-		"`Decision: <question being decided>`",
-		"Decision: should the noisy watchdog check stay on by default?",
-		"the decision question goes on its own line above the table",
+		"Decision: Should the service health check stay on by default?\n\n   The service health check runs by default and warns users when the service may have a problem. It often warns users when the service is working normally. These warnings interrupt users and can make real problems harder to notice.\n\n   | Axis |",
+		"the question and context come before the table",
 		"option titles belong in the header row",
 		"cells may be short phrases and may wrap",
 		"do not destroy clarity just to avoid wrapping",
@@ -447,8 +445,18 @@ func TestAutonomousRunProtocolDoesNotAskForEveryDecision(t *testing.T) {
 func TestDesignDecisionsQuestionFirstWithoutOptionQuota(t *testing.T) {
 	p, _ := Get("design-decisions")
 	for label, text := range map[string]string{"trigger": p.Trigger, "body": p.Body} {
-		if !strings.Contains(text, "first line") || !strings.Contains(text, "Decision: <question>?") {
-			t.Errorf("%s must require the decision question as the first line", label)
+		for _, want := range []string{
+			"first line", "Decision: <question>?", "1–3 short context sentences, then the table",
+			"do not repeat the question or add a separate options list",
+			"what happens now, the problem, and its practical effect on the reader when known",
+			"do not invent context", "familiar, concrete words, active voice, and one idea per sentence", "explain essential terms",
+			"Write the question and the context in ASD-STE100 Simplified Technical English",
+			"for a reader who has not followed the work",
+			"do not use shorthand, internal labels, or unexplained identifiers",
+		} {
+			if !strings.Contains(strings.ToLower(text), strings.ToLower(want)) {
+				t.Errorf("%s missing presentation rule %q", label, want)
+			}
 		}
 	}
 	for _, want := range []string{"There is no target option count", "do not produce a matrix", "drop it from the matrix"} {
