@@ -42,10 +42,33 @@ assumptions. Decorator module/name checks do not authenticate callable provenanc
 and arbitrary monkeypatching of raw requests or HTTP objects is not prevented.
 The normal pinned implementation does not expose these capabilities to tool
 arguments. The write transport depends on pinned httplib2 internals and needs
-reverification on upgrades. The factory still registers only `list_task_lists`;
-passing a create policy does not by itself yield a usable create catalog.
+reverification on upgrades. At the direct-invocation checkpoint the factory registered only
+`list_task_lists`. That limitation is superseded by the explicit-policy factory
+checkpoint below.
 
 Detailed evidence: `scratch/google-tasks-create-integration.md` (initial 96-test
 result), `scratch/google-tasks-create-review.md`,
 `scratch/google-tasks-create-fixes.md`, and
 `scratch/google-tasks-create-rereview.md` (superseding 115-test result).
+
+## Explicit-policy MCP factory checkpoint
+
+The factory now selects exactly one inventory from trusted static policy: the
+original list-only sample, or `manage_task_list` constrained to create only.
+Neither is a default combined policy or production activation. Actual pinned
+callables receive raw arguments, avoiding FastMCP default insertion/coercion
+before strict preflight. Discovery advertises only required `action: create`
+and a bounded nonnullable title, with no unsupported fields.
+
+Independent review first caught a schema advertising unsupported actions and
+nullable inputs. Semantic discovery regressions reproduced the mismatch and
+verified the correction without relaxing runtime checks. Final independent
+sequential rereview passed 139 guarded tests (zero blocked events), 5 normal
+and 5 optimized preparation tests, and 45 inert tests. Existing list schema
+remains unchanged. Evidence: `scratch/google-tasks-create-mcp-rereview.md`.
+
+This exercises admitted in-process ASGI MCP discovery/calls through actual
+upstream and discovery code with synthetic network responses. It does not prove
+a real listener/Go permission-loop create flow, real in-flight create MCP
+cancellation, live Google, native storage, or packaged acceptance. The custom
+FunctionTool adapter depends on the pinned FastMCP behavior.
