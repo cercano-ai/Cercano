@@ -1,0 +1,20 @@
+--- a/core/utils.py
++++ b/core/utils.py
+@@ -1455,5 +1455,5 @@
+                     # Re-raise authentication errors without wrapping
+                     raise
+                 except Exception as e:
+-                    if tool_name in ("update_drive_file", "create_sheet"):
++                    if tool_name in ("update_drive_file", "create_sheet", "draft_gmail_message"):
+                         from cercano_google_strict.private_admission import AdmissionDenied
+--- a/gmail/gmail_tools.py
++++ b/gmail/gmail_tools.py
+@@ -3704,7 +3704,7 @@
+     # Create the draft
+     created_draft = await asyncio.to_thread(
+         service.users().drafts().create(userId="me", body=draft_body).execute,
+-        num_retries=GOOGLE_API_WRITE_RETRIES,
++        num_retries=0,
+     )
+     draft_id = created_draft.get("id")
+     attachment_info = _format_attachment_result(

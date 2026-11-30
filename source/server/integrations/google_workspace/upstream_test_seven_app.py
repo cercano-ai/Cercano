@@ -159,10 +159,11 @@ def test_unsupported_branch_zero_build(tool, change, monkeypatch):
 def test_exact_eleven_tuple_ceiling():
     assert len(TOOLS) == len(s._SINGLE_NAMES) == 11
     assert set(TOOLS) == set(s._SINGLE_NAMES) == set(s.single.DESCRIPTORS)
-    full_catalog = set(s._RUNTIME) | set(s._SINGLE_NAMES)
+    full_catalog = set(s._RUNTIME) | set(s._SINGLE_NAMES) | {s.draft.TOOL}
     assert s.taskcal.GET_TASK in full_catalog
-    assert len(full_catalog) == 17
-    assert len(full_catalog - {'gdocs.docs_tools.find_and_replace_doc'}) == 16
+    assert s.ToolSetPolicy((s.draft.TOOL,)).scopes == s.draft.SCOPES
+    assert len(full_catalog) == 18
+    assert len(full_catalog - {'gdocs.docs_tools.find_and_replace_doc', s.draft.TOOL}) == 16
     removed = 'gsheets.sheets_tools.read_sheet_values'
     with pytest.raises(a.AdmissionDenied):
         s.ToolSetPolicy((removed,))

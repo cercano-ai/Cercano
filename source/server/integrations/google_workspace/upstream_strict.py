@@ -5,6 +5,7 @@ Policy is trusted host bootstrap, never derived from tool arguments.
 Callable metadata is not a provenance check: builder/discovery/module integrity
 and in-process Python are trusted. This wrapper is not a monkeypatch sandbox.
 """
+import asyncio
 from contextlib import ExitStack
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -21,11 +22,12 @@ from . import policy_single_operation as single
 from . import policy_drive_metadata as drive
 from . import policy_sheets_add as sheets
 from . import policy_tasks_calendar as taskcal
+from . import policy_gmail_draft as draft
 
 # Step provenance, confirmed wire success and pre-close revocation are opt-in
 # for these plans. The legacy and existing single-operation paths stay unchanged.
 def _step_bound(frame):
-    return type(frame.selected) in (drive.Selected, sheets.Selected) or frame.spec.tool == taskcal.GET_TASK
+    return type(frame.selected) in (drive.Selected, sheets.Selected, draft.Selected) or frame.spec.tool == taskcal.GET_TASK
 
 # Explicit reviewed ceiling: descriptors are mechanics, never automatic authority.
 _SINGLE_NAMES = (
@@ -48,6 +50,8 @@ def _validators(selected):
         return drive
     if type(selected) is sheets.Selected:
         return sheets
+    if type(selected) is draft.Selected:
+        return draft
     if type(selected) is single.Selected:
         return single
     from . import policy_tasks_calendar
@@ -109,7 +113,7 @@ class ToolSetPolicy:
 
     def __post_init__(self):
         if (type(self.tools) is not tuple or not self.tools
-                or any(type(t) is not str or t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL) for t in self.tools)
+                or any(type(t) is not str or t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL, draft.TOOL) for t in self.tools)
                 or len(set(self.tools)) != len(self.tools)):
             raise admission.AdmissionDenied()
 
@@ -117,7 +121,7 @@ class ToolSetPolicy:
     def scopes(self):
         return frozenset(scope for t in self.tools for scope in (
             drive.SCOPES if t == drive.TOOL else sheets.SCOPES if t == sheets.TOOL else
-            _SINGLE[t].scopes if t in _SINGLE else
+            draft.SCOPES if t == draft.TOOL else _SINGLE[t].scopes if t in _SINGLE else
             ('https://www.googleapis.com/auth/' + _RUNTIME[t][3],)))
 
 
@@ -157,6 +161,9 @@ def check_destination(method, url):
     if type(policy) in (TasksCreatePolicy, ToolSetPolicy):
         frame = _write_frame()
         step = _http_step(frame)
+        if type(frame.selected) is draft.Selected:
+            _checked(draft.validate_destination, frame.selected, step.operation, method, url)
+            return
         validators = _validators(frame.selected)
         # Gate credentials on the immutable selection, not on a body dictionary
         # handed to discovery during request construction.
@@ -279,10 +286,15 @@ def authorized_http(credentials):
                             or any(k.lower() == 'x-http-method-override' for k in (headers or {}))):
                         raise admission.AdmissionDenied()
                 long_json = type(frame.selected) in (single.Selected, drive.Selected)
-                limit = single.JSON_LIMIT if long_json else _MAX_CREATE_BODY_BYTES
+                limit = (draft.JSON_LIMIT if type(frame.selected) is draft.Selected else
+                         single.JSON_LIMIT if long_json else _MAX_CREATE_BODY_BYTES)
                 decoded = _decode_create_body(body, limit) if body is not None else None
-                _checked(_validators(frame.selected).validate_http, frame.selected,
-                         step.operation, method, uri, decoded)
+                if type(frame.selected) is draft.Selected:
+                    _checked(draft.validate_wire, frame.selected, step.operation, method, uri,
+                             decoded, step.budget.body)
+                else:
+                    _checked(_validators(frame.selected).validate_http, frame.selected,
+                             step.operation, method, uri, decoded)
                 # Atomic across to_thread copies; consume even on ambiguous failure.
                 with step.budget.lock:
                     _check_step(frame, step)
@@ -456,6 +468,14 @@ def _public_signature(func, spec):
     if any(p.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
            for p in signature.parameters.values()):
         raise admission.AdmissionDenied()
+    if spec.tool == draft.TOOL:
+        allowed = (*draft.PARAMETERS, 'from_email')
+        if any(name not in signature.parameters or signature.parameters[name].kind not in (
+               inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY) for name in allowed):
+            raise admission.AdmissionDenied()
+        return signature.replace(parameters=[signature.parameters[name].replace(
+            kind=inspect.Parameter.KEYWORD_ONLY, default=inspect.Parameter.empty,
+            annotation=bool if name == 'include_signature' else str) for name in draft.PARAMETERS])
     if spec.tool == sheets.TOOL:
         # The upstream title is optional only in the broader tool. Make it
         # required here; even explicit null for any excluded field is rejected.
@@ -505,13 +525,39 @@ def _http_step(frame):
     return step
 
 
+def _push_draft_close(stack, close):
+    """Dispose once without replacing a primary failure (including cancellation)."""
+    def finish(exc_type, _exc, _traceback):
+        try:
+            close()
+        except (Exception, asyncio.CancelledError):
+            if exc_type is None:
+                raise admission.AdmissionDenied() from None
+            # There is already a failure to propagate. Do not log disposal details.
+        return False
+
+    stack.push(finish)
+
+
 class _CreateService:
     """Finite step-bound facade over actual discovery, never a generic proxy."""
     def __init__(self, service, frame):
         self.__service, self.__frame = service, frame
+        self.__draft_cleanup = threading.Lock() if type(frame.selected) is draft.Selected else None
+        self.__draft_close = service.close if self.__draft_cleanup is not None else None
+
+    def __take_draft_close(self):
+        # The caller and the worker compete for the same close callback. The
+        # winner owns disposal; this lock is never held during I/O or close.
+        with self.__draft_cleanup:
+            close, self.__draft_close = self.__draft_close, None
+        return close
 
     def close(self):
-        self.__service.close()
+        if self.__draft_cleanup is None:
+            self.__service.close()
+        elif (close := self.__take_draft_close()) is not None:
+            close()
 
     def __getattr__(self, name):
         frame = _write_frame(self.__frame)
@@ -525,6 +571,7 @@ class _CreateService:
         if name != path[0]:
             raise AttributeError(name)
         discovery = self.__service
+        take_draft_close = self.__take_draft_close
 
         def finite_collection(current, remaining):
             # Keep the raw discovery collection and its path out of the facade's
@@ -547,7 +594,7 @@ class _CreateService:
 
             def call(**kwargs):
                 check()
-                _checked(_validators(frame.selected).validate_call, frame.selected,
+                validated = _checked(_validators(frame.selected).validate_call, frame.selected,
                     step.operation, kwargs, service=service,
                     version=frame.spec.bindings[0].version)
                 with step.budget.lock:
@@ -555,7 +602,9 @@ class _CreateService:
                     if step.budget.operation_used:
                         raise admission.AdmissionDenied()
                     step.budget.operation_used = True
-                    if not _step_bound(frame):
+                    if type(frame.selected) is draft.Selected:
+                        step.budget.body = validated
+                    elif not _step_bound(frame):
                         step.budget.body = kwargs.get('body')
                 request = getattr(current, method)(**kwargs)
                 class ExecuteOnly:
@@ -572,20 +621,29 @@ class _CreateService:
                             step.budget.executed = True
                         if not _step_bound(frame):
                             return request.execute(num_retries=0)
-                        current = _execute_step.set(step)
-                        try:
-                            result = request.execute(num_retries=0)
-                        finally:
-                            _execute_step.reset(current)
-                        if type(frame.selected) is drive.Selected:
-                            _checked(drive.validate_response, step.operation, result)
-                        with step.budget.lock:
-                            check()
-                            if not (step.budget.sent and step.budget.wire_sent
-                                    and step.budget.success_status):
-                                raise admission.AdmissionDenied()
-                            frame.progress.index += 1
-                        return result
+                        with ExitStack() as cleanup:
+                            if type(frame.selected) is draft.Selected:
+                                # `to_thread` cancellation does not stop this worker.
+                                # Own close before entering discovery execution.
+                                close = take_draft_close()
+                                if close is None:
+                                    raise admission.AdmissionDenied()
+                                _push_draft_close(cleanup, close)
+                                check()
+                            current = _execute_step.set(step)
+                            try:
+                                result = request.execute(num_retries=0)
+                            finally:
+                                _execute_step.reset(current)
+                            if type(frame.selected) is drive.Selected:
+                                _checked(drive.validate_response, step.operation, result)
+                            with step.budget.lock:
+                                check()
+                                if not (step.budget.sent and step.budget.wire_sent
+                                        and step.budget.success_status):
+                                    raise admission.AdmissionDenied()
+                                frame.progress.index += 1
+                            return result
                 return ExecuteOnly()
             return FiniteCollection()
         return getattr(finite_collection(discovery, path), name)
@@ -618,15 +676,22 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
                 admission._credential_token()
                 service = build_google_service(binding.service, binding.version,
                                                RequestCredentials())
-                cleanup.callback(service.close)
-                services[binding.parameter] = (
-                    _CreateService(service, frame) if selected is not None else service)
+                exposed = _CreateService(service, frame) if selected is not None else service
+                if type(selected) is draft.Selected:
+                    _push_draft_close(cleanup, exposed.close)
+                else:
+                    cleanup.callback(service.close)
+                services[binding.parameter] = exposed
             if admission._current() is not request:
                 raise admission.AdmissionDenied()
             admission._credential_token()
             try:
-                result = await func(**services, **{spec.identity: request.admission.email},
-                                    **bound.arguments)
+                private = {spec.identity: request.admission.email}
+                if type(selected) is draft.Selected:
+                    if selected.identity != request.admission.email:
+                        raise admission.AdmissionDenied()
+                    private['from_email'] = selected.identity
+                result = await func(**services, **private, **bound.arguments)
                 if _step_bound(frame) and frame.index != len(frame.plan):
                     raise admission.AdmissionDenied()
                 if spec.tool == taskcal.GET_TASK:
@@ -647,6 +712,12 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
                 # context. Revoke the step-bound plan before closing the service.
                 if _step_bound(frame):
                     frame.progress.active = False
+    except Exception as exc:
+        # CancelledError bypasses this boundary. Draft transport/parser errors
+        # (including ambiguous writes) must not reach the logging decorator.
+        if type(selected) is draft.Selected and type(exc) is not admission.AdmissionDenied:
+            raise admission.AdmissionDenied() from None
+        raise
     finally:
         frame.progress.active = False
         _invocation.reset(token)
@@ -670,6 +741,27 @@ def single_service(func, service_type, scopes, version):
                 raise admission.AdmissionDenied() from None
             selected = _checked(drive.preflight, arguments,
                 admission._current().admission.granted_scopes, policy.scopes)
+            return await _invoke(func, spec, args, kwargs, selected=selected)
+        dispatch.__signature__ = public
+        return dispatch
+    if tool_name == draft.TOOL:
+        spec = _InvocationSpec(tool_name, (_ServiceBinding(
+            'service', draft.SERVICE, draft.VERSION, draft.SCOPES),))
+        public = _public_signature(func, spec)
+        @wraps(func)
+        async def dispatch(*args, **kwargs):
+            policy = validate_policy(_policy.get())
+            if (type(policy) is not ToolSetPolicy or tool_name not in policy.tools
+                    or service_type != draft.SERVICE or type(scopes) is not str
+                    or scopes != draft.DECORATOR_SCOPE or version not in (None, draft.VERSION)):
+                raise admission.AdmissionDenied()
+            try:
+                arguments = dict(public.bind(*args, **kwargs).arguments)
+            except TypeError:
+                raise admission.AdmissionDenied() from None
+            caller = admission.current_admission()
+            selected = _checked(draft.preflight, arguments, caller.email,
+                                caller.granted_scopes, policy.scopes)
             return await _invoke(func, spec, args, kwargs, selected=selected)
         dispatch.__signature__ = public
         return dispatch

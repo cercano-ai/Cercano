@@ -117,6 +117,12 @@ def create_private_workspace_app(policy):
             tool.parameters = sheets.public_schema()
             tool.description = ('Add one new sheet with an explicit title to the supplied '
                 'spreadsheet. Copying, duplication and insertion at a chosen index are unavailable.')
+        from . import policy_gmail_draft as draft
+        if name == draft.TOOL:
+            tool.parameters = draft.public_schema()
+            tool.description = ('Save one fresh plaintext Gmail draft for the admitted account. '
+                'No recipients, attachments, aliases or threads. Explicit include_signature=false is required. '
+                'Does not send. An unconfirmed write may have created a draft; do not retry automatically.')
         server.add_tool(tool)
     app = server.http_app(path="/mcp", stateless_http=True)
 
