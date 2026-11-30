@@ -188,3 +188,39 @@ cross-service reads/writes, policy/grant/identity denials, cancellation, owner E
 shutdown and no credential/bootstrap paths. Re-run on each claimed native target.
 These tests, host resolver integration, independent security/release review and
 live/native acceptance remain pending. No Phase 9 completion or activation claim.
+
+## Exact-input archive / wheel inspection (separate from assembly)
+
+`inspect_inputs.py` statically validates the pinned 89-wheel experiment manifest,
+original hashes, archive safety, wheel RECORD/METADATA/tags, dependency/extras
+closure and runtime export policy. It imports the **host** pip-vendored
+`packaging` parser; it neither installs dependencies nor imports input code.
+Supply `--manifest`, `--originals` and a **new** `--output` directory. Default is
+inventory only; `--export` writes regular-file runtime/dependency trees only after
+all static checks pass. The manifest SHA-256 is pinned in code. This is not a
+generic wheel installer or a source artifact builder. Unsupported schemes and
+startup artifacts fail closed; runtime exclusions and materialized safe aliases
+are recorded, not silently treated as an unchanged archive.
+
+Run all local tests with host Python:
+
+```sh
+/opt/homebrew/bin/python3 -I -B -m unittest discover \
+  -s verification/google-workspace-package -p 'test_*.py' -v
+```
+
+The real-input report is `scratch/google-package-real-input-validation.md`.
+Static inputs/export passed. Independent inspector rereview reproduced 38 passing
+package tests and the exact-input static audit after unsupported metadata,
+duplicate Requires-Python, and excluded-alias regressions were corrected
+(`scratch/google-package-inspector-rereview.md`).
+
+The earlier sandbox startup failure is superseded by the bounded independent
+runtime-isolation review (`scratch/google-package-runtime-isolation-review.md`):
+a literal root-directory read allowance fixed the system control without a
+recursive read allowance. Credential-shaped read, write, and network denial
+controls passed before execution. Python 3.13.9, selected native standard-library
+imports, actual rename-based relocation, and unchanged runtime inventories passed.
+This does **not** establish native-wheel/dependency loading, application or bundle
+acceptance, general hostile-code isolation, or distribution readiness. Root
+project 2.7.1 versus editable lock 2.4.2 remains deliberately unresolved.
