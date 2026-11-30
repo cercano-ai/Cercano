@@ -14,10 +14,14 @@ The [Sheets add-only checkpoint](#sheets-add-only-checkpoint) adds explicitly se
 `692a71c430cd`): exactly `spreadsheet_id` and `sheet_name`, one `addSheet` request,
 and no clear, copy, duplicate or values support. The offline ceiling is
 **18 constrained offline / 66 deferred target app / 33 deferred wider service /
-1 excluded auth** IDs. `installed16` remains the reviewed offline fixture and
-includes neither Drive metadata nor Sheets add. `installed17` is pending for
-Drive metadata only; it does not include Sheets add. Live and default activation
-remain disabled.
+1 excluded auth** IDs. The separate reviewed `installed16` fixture (`866be5dfcde8`)
+includes neither Drive metadata nor Sheets add. The [reviewed `installed17` fixture](#installed17-drive-package-checkpoint)
+at `02bdd4a82755` adds Drive metadata only: shell verifies the exact 17-tool
+catalog and cleanup without dispatch; direct exercises Drive GET/PATCH through
+synthetic final HTTPS. Without `drive.file`, initialization fails in both modes
+before tools are available, not as a per-tool denial. Neither installed fixture
+includes Sheets add. No live HTTPS, release approval or default
+activation is established; `original5` remains the package harness default.
 
 ## Historical evidence checkpoints (2026-11-30)
 
@@ -180,10 +184,32 @@ not a contradiction of the bounded updates above.** No broad phase completion fo
   unexpected method accounting, no PATCH after failed GET, and separate accounting
   for an attempted duplicate PATCH after an ambiguous result.
 
-These are attributed results, not reruns in this reconciliation. Synthetic
-evidence does not establish real TLS, Google authorization or provider behavior.
-Drive metadata is not part of reviewed `installed16`; its `installed17` package
-acceptance remains pending. No release or live acceptance is established.
+These are attributed source/host results. They are separate from the installed
+package checkpoint below. Synthetic evidence does not establish real TLS,
+Google authorization or provider behavior.
+
+### Installed17 Drive package checkpoint
+
+Checkpoint `02bdd4a82755` records independent normal and race reruns of the
+explicit `sourcee811fce9c1e4` snapshot, pinned to Drive source `e811fce9c1e4`.
+The fixture adds only `gdrive.drive_tools.update_drive_file` to the 16-name
+policy; it does not replace reviewed `installed16` (`866be5dfcde8`) or the
+`original5` default. This is retained checkpoint evidence, not a new installed
+fixture run in this reconciliation.
+
+- **Shell:** exact 17-name catalog, no tool dispatch. Owner close reaps the
+  child, drains the generation and fences late calls and client close.
+- **Direct:** synthetic final HTTPS exercises Drive GET then PATCH on the same
+  supplied shortcut ID, GET 401 with no PATCH, and a reset after PATCH with an
+  ambiguous result and no replay. A Tasks read after each case checks the
+  cumulative attempt journal. The catalog check is not a dispatch test of all
+  17 tools.
+- **Missing grant:** omitting `https://www.googleapis.com/auth/drive.file`
+  rejects MCP initialization under the immutable fixture policy in both modes.
+  No reduced catalog or per-tool denial is demonstrated.
+
+No Sheets add, live HTTPS, portable installation, release approval or default
+activation is established.
 
 ## Sheets add-only checkpoint
 
@@ -197,8 +223,8 @@ acceptance remains pending. No release or live acceptance is established.
   denial, one send on approval, no replay after an ambiguous send and no sends
   after disconnect. Earlier host test inventories did not grow.
 - **Package boundary:** reviewed `installed16` contains neither Drive metadata
-  nor Sheets add. Pending `installed17` is for the Drive checkpoint, not this
-  Sheets checkpoint. Neither source nor host evidence extends the package result.
+  nor Sheets add. Reviewed `installed17` adds Drive metadata only; neither the
+  Sheets source nor its host test extends the package result.
 
 These are attributed results, not reruns in this reconciliation. No clear, copy,
 duplicate, values, live, release or default activation is established.
@@ -350,7 +376,9 @@ The following 2026-11-28 evidence is retained for its original one-tool host/cli
 composition, not the current implementation ceiling. No tests, shared runtime,
 network, installs or commits were used for this docs-only reconciliation.
 
-## Current bounded resource/application checkpoint (2026-11-28)
+<a id="current-bounded-resourceapplication-checkpoint-2026-11-28"></a>
+
+## Historical bounded resource/application checkpoint (2026-11-28)
 
 This section supersedes earlier absence/full-startup statements below **only for
 the bounded resource-only composition**. Maintained `workspace_app.py` validates
@@ -437,8 +465,9 @@ remains blocked. Phase 6 human scope approval and deployment-based assessment
 remain blocked. The next prerequisite is human selection of supported features
 and exact upfront scopes, genuine registration, and explicit authorization for
 future additional installs/native/live work; assessment also needs actual
-deployment/provider data flows. The strict runtime remains source-only in the
-existing venv: not packaged or exercised as an installed-wheel runtime.
+deployment/provider data flows. This one-tool checkpoint used the existing venv
+rather than an installed-wheel runtime. The later installed fixtures above are
+separate and do not demonstrate production packaging or installation.
 User-approved **option 2 only** [upstream packaging validation](../verification/google-workspace-upstream/packaging.md)
 built, offline-installed with existing dependencies and statically verified the
 unchanged upstream 2.7.1 wheel on Darwin arm64. Independent review passed **101

@@ -25,9 +25,17 @@ DRIVE = 'gdrive.drive_tools.update_drive_file'
 DRIVE_COMMIT = 'e811fce9c1e414858c6961558cede5c6ce738b72'
 DRIVE_HOST_TEST = Path('source/server/internal/server/google_drive_metadata_acceptance_test.go')
 DRIVE_HOST_CASES = ['shortcut-local-success', 'get-failure', 'ambiguous-patch']
-DRIVE_EVIDENCE = 'parent actual -race pass (6.874s), not reviewer execution; not in installed16; live disabled'
+INSTALLED17_COMMIT = '02bdd4a827559b5f52621949111a38c34f8643e3'
+PACKAGE = Path('verification/google-workspace-package')
+INSTALLED17_PATHS = {str(PACKAGE / name) for name in (
+    'reviewed_snapshots.py', 'seventeen_host.py', 'seventeen_host_bootstrap.py',
+    'seventeen_host_overlay_test.go', 'seventeen_host_payload.py', 'test_real_bundle.py',
+)}
+DRIVE_EVIDENCE = ('parent actual -race pass (6.874s), not reviewer execution; not in installed16; '
+                  'separate installed17 Drive package evidence at ' + INSTALLED17_COMMIT + '; live disabled')
 DRIVE_RUNTIME_LABEL = 'Drive runtime worker report; independent static source review'
-DRIVE_HOST_LABEL = 'Parent `-race` pass (6.874s), not reviewer execution; not in installed16; live disabled'
+DRIVE_HOST_LABEL = ('Parent `-race` pass (6.874s), not reviewer execution; not in installed16; '
+                    'separate installed17 Drive package evidence at `02bdd4a82755`; live disabled')
 DRIVE_CHECKPOINT_SOURCES = {str(p) for p in (
     DRIVE_POLICY, DRIVE_RUNTIME, DRIVE_HOST_TEST,
     BASE / 'patches/upstream_strict.patch', BASE / 'upstream_prepare.py',
@@ -46,7 +54,7 @@ SHEETS_SOURCE_COMMIT = '296248ffe9cfa1f474800f81d8d122d58b30e05f'
 SHEETS_HOST_COMMIT = '692a71c430cdcb620a572637ef3cd24f8e867176'
 SHEETS_HOST_TEST = DRIVE_HOST_TEST.with_name('google_sheets_add_acceptance_test.go')
 SHEETS_EVIDENCE = ('focused offline host normal/race passed at ' + SHEETS_HOST_COMMIT
-                   + '; not in installed16 or pending installed17; live disabled')
+                   + '; not in installed16 or installed17; live disabled')
 SHEETS_RUNTIME_LABEL = 'SA; RA:test_mcp_exact_selection_schema_and_wire'
 SHEETS_UNSUPPORTED = ('Add one tab only; exactly spreadsheet_id and sheet_name, no extra keys even if null. '
                       'No clear, copy, duplicate, values, insert index, preceding read or arbitrary batch actions.')
@@ -215,8 +223,19 @@ class SupportCeiling(unittest.TestCase):
             default_fixture='original5',
             installed16=dict(status='reviewed offline fixture', commit='866be5dfcde81bc751043919ee9a3bbb1e32d1bb',
                              includes_drive_metadata=False, includes_sheets_add=False),
-            installed17=dict(status='pending', source_commit=DRIVE_COMMIT,
-                             includes_drive_metadata=True, includes_sheets_add=False),
+            installed17=dict(
+                status='reviewed offline fixture', source_commit=DRIVE_COMMIT, commit=INSTALLED17_COMMIT,
+                includes_drive_metadata=True, includes_sheets_add=False, snapshot='sourcee811fce9c1e4',
+                manifest_sha256='67ab0beefe14413b884e1b83d3f33492aa34edfb19710471dfc6eb2cc62d20d9',
+                independent_execution=dict(normal='pass', race='pass'),
+                shell=dict(exact_catalog_count=17, tool_dispatch=False, owned_cleanup=True),
+                direct=dict(transport='synthetic final HTTPS', tool=DRIVE, attempts_by_case=[
+                    ['GET', 'PATCH', 'barrier'], ['GET-401', 'barrier'], ['GET', 'PATCH-reset', 'barrier'],
+                ]),
+                missing_grant=dict(scope=PREFIX + 'drive.file', modes=['shell', 'direct'],
+                                   initialization='rejected', per_tool_denial=False),
+                live_https=False,
+            ),
         ))
         self.assertEqual(ledger['counts'], COUNTS)
         inv = json.loads((ROOT / 'verification/google-workspace-inventory/inventory.json').read_text())
@@ -263,9 +282,13 @@ class SupportCeiling(unittest.TestCase):
             (DRIVE_COMMIT, self.ledger['drive_checkpoint_sha256']),
             (SHEETS_SOURCE_COMMIT, self.ledger['sheets_add_source_sha256']),
             (SHEETS_HOST_COMMIT, self.ledger['sheets_add_host_sha256']),
+            (INSTALLED17_COMMIT, self.ledger['installed17_sha256']),
         )
-        for (_, hashes), expected_paths in zip(checkpoints[1:], (
-                DRIVE_CHECKPOINT_SOURCES, SHEETS_SOURCE_PATHS, SHEETS_HOST_PATHS)):
+        expected_path_sets = (
+            DRIVE_CHECKPOINT_SOURCES, SHEETS_SOURCE_PATHS, SHEETS_HOST_PATHS, INSTALLED17_PATHS,
+        )
+        self.assertEqual(len(checkpoints) - 1, len(expected_path_sets))
+        for (_, hashes), expected_paths in zip(checkpoints[1:], expected_path_sets):
             self.assertEqual(set(hashes), expected_paths)
         latest = {}
         for commit, hashes in checkpoints:
@@ -348,12 +371,24 @@ class SupportCeiling(unittest.TestCase):
         fixtures.append(data)
         for section, field, value in (
                 ('sheets_add_checkpoint', 'host_commit', SHEETS_SOURCE_COMMIT),
-                ('installed17', 'status', 'reviewed offline fixture'),
+                ('installed17', 'status', 'pending'),
+                ('installed17', 'commit', DRIVE_COMMIT),
+                ('installed17', 'live_https', True),
+                ('installed16', 'includes_drive_metadata', True),
                 ('installed16', 'includes_sheets_add', True),
                 ('installed17', 'includes_sheets_add', True)):
             data = deepcopy(self.ledger)
             section_data = data[section] if section == 'sheets_add_checkpoint' else data['package_evidence'][section]
             section_data[field] = value
+            fixtures.append(data)
+        for section, field, value in (
+                ('shell', 'exact_catalog_count', 18),
+                ('shell', 'tool_dispatch', True),
+                ('direct', 'attempts_by_case', [['GET-401', 'PATCH', 'barrier']]),
+                ('missing_grant', 'initialization', 'accepted'),
+                ('missing_grant', 'per_tool_denial', True)):
+            data = deepcopy(self.ledger)
+            data['package_evidence']['installed17'][section][field] = value
             fixtures.append(data)
         data = deepcopy(self.ledger)
         next(r for r in data['tools'] if r['tool_id'] == SHEETS)['known_unsupported_branches'] = 'Duplicate supported.'

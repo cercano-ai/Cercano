@@ -14,10 +14,14 @@ The [Sheets add-only checkpoint](google-workspace-offline-verification.md#sheets
 `692a71c430cd`): exactly `spreadsheet_id` and `sheet_name`, one `addSheet` request,
 and no clear, copy, duplicate or values support. The offline ceiling is
 **18 constrained offline / 66 deferred target app / 33 deferred wider service /
-1 excluded auth** IDs. `installed16` remains the reviewed offline fixture and
-includes neither Drive metadata nor Sheets add. `installed17` is pending for
-Drive metadata only; it does not include Sheets add. Live and default activation
-remain disabled.
+1 excluded auth** IDs. The separate reviewed `installed16` fixture (`866be5dfcde8`)
+includes neither Drive metadata nor Sheets add. The [reviewed `installed17` fixture](google-workspace-offline-verification.md#installed17-drive-package-checkpoint)
+at `02bdd4a82755` adds Drive metadata only: shell verifies the exact 17-tool
+catalog and cleanup without dispatch; direct exercises Drive GET/PATCH through
+synthetic final HTTPS. Without `drive.file`, initialization fails in both modes
+before tools are available, not as a per-tool denial. Neither installed fixture
+includes Sheets add. No live HTTPS, release approval or default
+activation is established; `original5` remains the package harness default.
 
 ## Historical evidence checkpoints (2026-11-30)
 
@@ -310,8 +314,9 @@ inventory/product/live acceptance. **Phase 3 upstream activation and Phase 6 hum
 scope approval/assessment remain blocked.** Next requires human supported-feature/
 exact-scope selection, genuine registration and explicit authorization for future
 additional installs/native/live work, plus actual deployment/provider dataflow for
-assessment. The strict runtime remains source-only in the existing venv; it was
-not packaged or exercised as an installed-wheel runtime. Separately, user-approved
+assessment. This one-tool checkpoint used the existing venv rather than an
+installed-wheel runtime; the later installed fixtures above do not establish
+production installation. Separately, user-approved
 **option 2 only** [upstream packaging validation](../verification/google-workspace-upstream/packaging.md)
 built, offline-installed with existing dependencies and statically verified the
 unchanged upstream 2.7.1 wheel on Darwin arm64. Independent review passed **101
@@ -324,8 +329,8 @@ security bypass nor solved. No production changes/default activation follow.
 
 These are recorded results, not tests rerun for this report. Synthetic Google,
 memory secrets and opt-in fixtures do not establish actual deployments, real
-Google behavior, provider policy compliance, full upstream startup, or strict-adapter
-packaged installation/runtime. Bounded upstream packaging success and source-import
+Google behavior, provider policy compliance, full upstream startup, or a
+production strict-adapter installation/runtime. Bounded upstream packaging success and source-import
 readiness are not release readiness.
 
 ## 2. Known data flow versus deployment unknowns
@@ -437,7 +442,7 @@ logs/caches and local model/runtime behavior rather than a label alone.
 | Genuine registration and consent | Cercano application-registration owner | Owned Desktop OAuth project/client metadata, branding, consent-screen configuration, designated test users, applicable publishing/organization restrictions and testing-mode lifetime review | **Blocked:** no genuine registration evidence supplied; installed-app client secret is public metadata, not a confidential user credential |
 | Google verification/assessment | App owner + privacy/security reviewer | Evidence listed in section 3, tied to actual deployment and final scopes | **Blocked/undetermined:** no verification or exemption assumed |
 | Provider/data disclosures | Privacy/security + inference owner + product disclosure owner | Section 4 evidence, reviewed notices, retention/deletion controls and effective route trace | **Blocked/unknown:** no provider retention, training, subprocessor or Limited Use conclusion |
-| Package/install/build cache | Release/package maintainer | Reproducible frozen build/install from intended release artifacts, complete cached build requirements, platform-specific artifact hashes/provenance, install/startup/upgrade/uninstall evidence | **Partial, release blocked:** [authorized option-2 packaging](../verification/google-workspace-upstream/packaging.md) supersedes the historical uncached setuptools/wheel failure only for unchanged upstream 2.7.1 built/offline-installed and statically verified on Darwin arm64 with existing dependencies; independent review: 101 wheel RECORD rows, offline pip check 110 compatible. 38 host tests / exact 89-wheel static audit and bounded interpreter relocation pass separately; strict adapter not packaged or installed-wheel-runtime exercised; root 2.7.1/2.4.2 mismatch and license-file gaps remain; bounded dependency-runtime verification independently passed at `f654989f87fe` (89 distributions, selected native smoke and relocation), not application/full-bundle acceptance; no cross-platform, deterministic-rebuild or release approval |
+| Package/install/build cache | Release/package maintainer | Reproducible frozen build/install from intended release artifacts, complete cached build requirements, platform-specific artifact hashes/provenance, install/startup/upgrade/uninstall evidence | **Partial, release blocked:** [authorized option-2 packaging](../verification/google-workspace-upstream/packaging.md) supersedes the historical uncached setuptools/wheel failure only for unchanged upstream 2.7.1 built/offline-installed and statically verified on Darwin arm64 with existing dependencies; independent review: 101 wheel RECORD rows, offline pip check 110 compatible. 38 host tests / exact 89-wheel static audit and bounded interpreter relocation pass separately; separate reviewed `installed16` and `installed17` offline fixtures are not production installation or release validation; root 2.7.1/2.4.2 mismatch and license-file gaps remain; bounded dependency-runtime verification independently passed at `f654989f87fe` (89 distributions, selected native smoke and relocation), not application/full-bundle acceptance; no cross-platform, deterministic-rebuild or release approval |
 | Native platform and authority path | Platform/security maintainer | Real supported-platform runtime tests, audited authority/ACL handling and supported filesystem behavior without weakening checks | **Blocked for product support:** bounded Darwin arm64 interpreter/dependency isolation, relocation and selected native smoke loads pass, not application or general platform acceptance; home ancestor ACL rejection retained. Linux cross-compilation is not runtime acceptance; Windows/unsupported coordination fails closed |
 | Native keychain/browser and durable restart | Credential/platform maintainer + acceptance owner | Authorized native-store persistence across real agent/process restart; real browser consent; expiry/rotation, reconnect/disconnect, stale publication and recovery evidence | **Blocked:** retained-memory in-process reconstruction is not durable process restart; no real keychain/browser/account acceptance |
 | Runtime concurrency and lifecycle breadth | Host/MCP integration maintainer | Deterministic post-list publication and broader issuer-response/reconnect/disconnect interleavings; drain/deadline behavior, owner exit and sustained SSE/load evidence appropriate to supported product | **Partial offline only:** bounded issuer lock/busy, cancellation withholding, post-unlock admission and canceled-handle cases pass; post-list atomic exclusion still unproven (not an established security bypass); fresh-ready client disconnect/tombstone/fencing/artifact drain independently pass; asynchronous cleanup, Close bounds, long no-respawn and startup-root-cause limits remain |

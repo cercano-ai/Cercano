@@ -14,10 +14,14 @@ The [Sheets add-only checkpoint](../../../../docs/google-workspace-offline-verif
 `692a71c430cd`): exactly `spreadsheet_id` and `sheet_name`, one `addSheet` request,
 and no clear, copy, duplicate or values support. The offline ceiling is
 **18 constrained offline / 66 deferred target app / 33 deferred wider service /
-1 excluded auth** IDs. `installed16` remains the reviewed offline fixture and
-includes neither Drive metadata nor Sheets add. `installed17` is pending for
-Drive metadata only; it does not include Sheets add. Live and default activation
-remain disabled.
+1 excluded auth** IDs. The separate reviewed `installed16` fixture (`866be5dfcde8`)
+includes neither Drive metadata nor Sheets add. The [reviewed `installed17` fixture](../../../../docs/google-workspace-offline-verification.md#installed17-drive-package-checkpoint)
+at `02bdd4a82755` adds Drive metadata only: shell verifies the exact 17-tool
+catalog and cleanup without dispatch; direct exercises Drive GET/PATCH through
+synthetic final HTTPS. Without `drive.file`, initialization fails in both modes
+before tools are available, not as a per-tool denial. Neither installed fixture
+includes Sheets add. No live HTTPS, release approval or default
+activation is established; `original5` remains the package harness default.
 
 ## Historical evidence checkpoints (2026-11-30)
 

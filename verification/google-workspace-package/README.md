@@ -266,3 +266,13 @@ unchanged launcher and exact catalog, while direct dispatches the sixteen
 literal cases through synthetic final HTTPS. The explicit test snapshot
 `source5b50eaccb8c2` does not replace the `original5` default or satisfy the
 portable-installation or release gates above.
+
+The separate [reviewed installed17 fixture](../../docs/google-workspace-offline-verification.md#installed17-drive-package-checkpoint)
+at `02bdd4a82755` uses explicit snapshot `sourcee811fce9c1e4` and records
+independent normal and race passes. Shell checks the exact 17-name catalog and
+owned cleanup without dispatch. Direct exercises synthetic final HTTPS for
+Drive GET/PATCH, GET 401 without PATCH, and ambiguous PATCH without replay.
+Without `drive.file`, both modes reject initialization under the immutable
+policy, not a per-tool denial. This does not rerun the sixteen literal cases,
+cover Sheets add or live HTTPS, change the `original5` default, or establish
+release readiness.

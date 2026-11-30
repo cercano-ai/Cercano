@@ -1,17 +1,27 @@
 # Google Workspace connection: implementation and setup gates
 
 This feature is **not ready for live use or release**. A policy-bound resource-only
-factory and optional Lifecycle-owned tool runtime exist and are tested offline for
-one Tasks list tool. No private runtime, approved policy, registration or scopes
-ship enabled by default. Connecting credentials does not enable tools.
+factory and optional Lifecycle-owned tool runtime exist for explicitly selected
+offline tools. No private runtime, approved policy, registration or scopes ship
+enabled by default. Connecting credentials does not enable tools.
+
+See the [strict support table](google-workspace-strict-support.md) for the 18
+constrained offline IDs and the 66 target-app / 33 wider-service deferrals and
+one excluded auth ID. The [installed17 verification](google-workspace-offline-verification.md#installed17-drive-package-checkpoint)
+at `02bdd4a82755` is separate from reviewed `installed16` (`866be5dfcde8`) and
+leaves `original5` as the package harness default. Shell checks the exact 17-tool
+catalog and cleanup without dispatch; direct tests Drive GET/PATCH with synthetic
+final HTTPS. Missing `drive.file` blocks initialization in both modes, not a
+per-tool denial. Neither installed fixture covers Sheets add; neither authorizes
+live Google access, release or default activation.
 
 See the [provisional release-readiness report](google-workspace-release-readiness.md)
 for responsible roles, required evidence and blocked external/deployment gates.
 It is not full Phase 5, live acceptance, release approval or activation authority.
 
-## Current bounded resource/application checkpoint (2026-11-28)
+## Historical bounded resource/application checkpoint (2026-11-28)
 
-The strict policy-bound `workspace_app.py` factory serves only the real patched
+At this checkpoint the strict policy-bound `workspace_app.py` factory served only the real patched
 Tasks v1 `list_task_lists`, exactly `tasks.readonly`. Actual opted-in owned-host
 and Lifecycle/catalog integration passed normally and under race with fake Google;
 final independent Go re-review passed after the cancellation fix. Lifecycle owns
@@ -70,8 +80,9 @@ product or live acceptance. Phase 3 upstream activation and Phase 6 human scope
 approval/assessment remain blocked. The concrete next prerequisite is human
 supported-feature/exact-scope selection, genuine registration and explicit
 authorization for future additional installs/native/live work; assessment needs
-actual deployment/provider dataflow. The strict runtime remains source-only in the
-existing venv: not packaged or exercised as an installed-wheel runtime.
+actual deployment/provider dataflow. This one-tool checkpoint used the existing
+venv rather than an installed-wheel runtime; later offline fixtures do not
+establish production packaging or installation.
 User-approved **option 2 only** [upstream packaging validation](../verification/google-workspace-upstream/packaging.md)
 built, offline-installed with existing dependencies and statically verified the
 unchanged upstream 2.7.1 wheel on Darwin arm64. Independent review passed **101

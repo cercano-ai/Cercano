@@ -871,7 +871,7 @@
       "live_approved": false,
       "inventory_source": "gdrive/drive_tools.py:1976",
       "unit_runtime_evidence": "upstream_test_drive_metadata.py:test_pinned_metadata_is_shortcut_local (runtime worker report; independent static source review)",
-      "host_package_evidence": "parent actual -race pass (6.874s), not reviewer execution; not in installed16; live disabled",
+      "host_package_evidence": "parent actual -race pass (6.874s), not reviewer execution; not in installed16; separate installed17 Drive package evidence at 02bdd4a827559b5f52621949111a38c34f8643e3; live disabled",
       "service": "drive",
       "version": "v3",
       "branch": "rename-description",
@@ -1217,7 +1217,7 @@
       "live_approved": false,
       "inventory_source": "gsheets/sheets_tools.py:1629",
       "unit_runtime_evidence": "test_policy_sheets_add.py + test_sheets_add_discovery_serialization.py + upstream_test_sheets_add.py:test_mcp_exact_selection_schema_and_wire",
-      "host_package_evidence": "focused offline host normal/race passed at 692a71c430cdcb620a572637ef3cd24f8e867176; not in installed16 or pending installed17; live disabled",
+      "host_package_evidence": "focused offline host normal/race passed at 692a71c430cdcb620a572637ef3cd24f8e867176; not in installed16 or installed17; live disabled",
       "service": "sheets",
       "version": "v4",
       "branch": "add-only",
@@ -1737,10 +1737,60 @@
       "includes_sheets_add": false
     },
     "installed17": {
-      "status": "pending",
+      "status": "reviewed offline fixture",
       "source_commit": "e811fce9c1e414858c6961558cede5c6ce738b72",
       "includes_drive_metadata": true,
-      "includes_sheets_add": false
+      "includes_sheets_add": false,
+      "commit": "02bdd4a827559b5f52621949111a38c34f8643e3",
+      "snapshot": "sourcee811fce9c1e4",
+      "manifest_sha256": "67ab0beefe14413b884e1b83d3f33492aa34edfb19710471dfc6eb2cc62d20d9",
+      "independent_execution": {
+        "normal": "pass",
+        "race": "pass"
+      },
+      "shell": {
+        "exact_catalog_count": 17,
+        "tool_dispatch": false,
+        "owned_cleanup": true
+      },
+      "direct": {
+        "transport": "synthetic final HTTPS",
+        "tool": "gdrive.drive_tools.update_drive_file",
+        "attempts_by_case": [
+          [
+            "GET",
+            "PATCH",
+            "barrier"
+          ],
+          [
+            "GET-401",
+            "barrier"
+          ],
+          [
+            "GET",
+            "PATCH-reset",
+            "barrier"
+          ]
+        ]
+      },
+      "missing_grant": {
+        "scope": "https://www.googleapis.com/auth/drive.file",
+        "modes": [
+          "shell",
+          "direct"
+        ],
+        "initialization": "rejected",
+        "per_tool_denial": false
+      },
+      "live_https": false
     }
+  },
+  "installed17_sha256": {
+    "verification/google-workspace-package/reviewed_snapshots.py": "3d69d9dcf9b7393fc6bcff0b8795da6f20accc2c9b0454963c7905f2ca421215",
+    "verification/google-workspace-package/seventeen_host.py": "b7b2d4c6b0cc502c474e353872cb80d291666eed6106fc009a720042d9037969",
+    "verification/google-workspace-package/seventeen_host_bootstrap.py": "4f24f89e8167029e495d9b4627de8c8b6dca4c2d78e7bf1c2059020a0e4d7415",
+    "verification/google-workspace-package/seventeen_host_overlay_test.go": "19643d2164a42df0853bc9bc083911edfdef161418593afe95352d0565b61e98",
+    "verification/google-workspace-package/seventeen_host_payload.py": "bbb4f8a58d0f8d03bd85e15645c3db5283fa228458914ee36bedc2ac1da9e66b",
+    "verification/google-workspace-package/test_real_bundle.py": "21e06c022ede7a4649e270319f41b718cc00106b3b4594d0ab051f698201e976"
   }
 }
