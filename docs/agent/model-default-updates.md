@@ -19,9 +19,13 @@ recommendations are not live account inventory or proof of serving capacity.
    `tier_recommendations.yaml` (wizard suggestions), and their tests. Search the
    repository for both old and new IDs to catch setup, routing and UI fixtures.
    Fallback suggestions must not be presented as fetched account inventory.
-4. **Check vision independently.** Review
+4. **Check vision and temperature independently.** Review
    `source/server/internal/modelevidence/shipped.go` and metadata tests. Image input,
    tools, reasoning and output modalities do not establish a context capacity.
+   For each new ID, check the provider documentation for whether the model accepts
+   an explicit `temperature`. If it does not, add the exact ID to the
+   `temperatureUnsupported…` table for that vendor, with the source and date. See
+   "Temperature evidence" below.
 5. **Verify context AND output limits.** Use authoritative model/endpoint docs for
    the exact ID, not family resemblance, a pricing table, or a model-generated
    answer. Record total context, maximum output, units and any beta headers,
@@ -61,6 +65,38 @@ recommendations are not live account inventory or proof of serving capacity.
    routes explicitly. No paid inference calls without approval. Review the diff,
    checkpoint the change on an isolated branch/worktree, and do not push/land
    unless requested.
+
+## Temperature evidence (2026-11-30)
+
+Some models reject an explicit `temperature` with HTTP 400. Sub-agents always
+request temperature 0, so one missing entry can fail every sub-agent on a route.
+
+**How it works.** `modelevidence.ShippedTemperature` answers supported,
+unsupported or unknown for an exact model ID on a recognized vendor endpoint.
+The provider adapter asks at send time and withholds the value only for
+unsupported. The adapter decides, not the code that builds the request, because
+failover can deliver a request built for one model to another provider. For an
+unknown model the adapter sends the value. If the provider rejects it, the
+adapter retries once without it and remembers the model. That retry covers
+streaming and non-streaming calls in `internal/llm/anthropic` and
+`internal/llm/responses`.
+
+**Anthropic.** [Extended thinking, "Sampling parameters"](https://platform.claude.com/docs/en/build-with-claude/thinking.md)
+says a non-default `temperature` returns a 400 on every request for these
+models: Fable 5.2, 5.1 and 5; Mythos 5.2, 5.1, 5 and Preview; Opus 5.5, 5, 4.8
+and 4.7; Sonnet 5.5 and 5; Haiku 5.5. Exact IDs come from the
+[model deprecations page](https://platform.claude.com/docs/en/about-claude/model-deprecations.md).
+The same page says API version `2026-10-21` rejects the parameter on every
+model. Cercano does not send that version today, so older models stay unknown.
+
+**OpenAI.** [Using GPT-6.2](https://developers.openai.com/api/docs/guides/latest-model.md)
+says to omit `temperature` for `gpt-6.2-astra` and `gpt-6.2-sol` on Responses
+and Chat Completions. The entry applies to the OpenAI API host only. The
+ChatGPT subscription backend and third-party gateways stay unknown.
+
+**Gaps.** `gpt-6.1-terra` is not named in that guide and stays unknown. The
+Chat Completions adapter (`internal/llm/openai`) and the Bedrock adapter do not
+read this table and have no retry. No live request verified these entries.
 
 ## Capacity evidence and unresolved refresh (2026-11-30)
 

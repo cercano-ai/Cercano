@@ -170,6 +170,9 @@ func merge(base, extra modelmetadata.Evidence) modelmetadata.Evidence {
 	if base.Vision == modelmetadata.VisionUnknown {
 		base.Vision = extra.Vision
 	}
+	if base.Temperature == modelmetadata.TemperatureUnknown {
+		base.Temperature = extra.Temperature
+	}
 	return base
 }
 

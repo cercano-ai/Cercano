@@ -28,6 +28,32 @@ func (v Vision) String() string {
 	}
 }
 
+// Temperature records whether a model accepts an explicit sampling temperature.
+//
+// TemperatureUnknown is the ZERO value for the same reason VisionUnknown is:
+// absent evidence must not read as a statement either way. An adapter sends a
+// requested temperature for Unknown and Supported, and withholds it only for
+// Unsupported.
+type Temperature int
+
+const (
+	TemperatureUnknown Temperature = iota
+	TemperatureSupported
+	TemperatureUnsupported
+)
+
+// String renders the capability for logs and test failures.
+func (t Temperature) String() string {
+	switch t {
+	case TemperatureSupported:
+		return "supported"
+	case TemperatureUnsupported:
+		return "unsupported"
+	default:
+		return "unknown"
+	}
+}
+
 // Identity represents a model's unique identifier without credentials
 // Profile is the account profile that made this observation, representing
 // credential-free account scope
@@ -43,6 +69,11 @@ type Identity struct {
 type Evidence struct {
 	ContextWindow int
 	Vision        Vision
+	// Temperature is whether the model accepts an explicit temperature. Only
+	// shipped evidence supplies it today. Provider adapters read
+	// modelevidence.ShippedTemperature directly, so the host-to-worker
+	// snapshot does not carry this field.
+	Temperature Temperature
 }
 
 // Normalized ensures malformed or absent evidence cannot grant a capability.
@@ -52,6 +83,9 @@ func (e Evidence) Normalized() Evidence {
 	}
 	if e.Vision != VisionSupported && e.Vision != VisionUnsupported {
 		e.Vision = VisionUnknown
+	}
+	if e.Temperature != TemperatureSupported && e.Temperature != TemperatureUnsupported {
+		e.Temperature = TemperatureUnknown
 	}
 	return e
 }

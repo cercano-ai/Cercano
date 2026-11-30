@@ -16,6 +16,8 @@ import (
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
 	"cercano/source/server/internal/llm/httpx"
+	"cercano/source/server/internal/modelevidence"
+	"cercano/source/server/internal/modelmetadata"
 	"cercano/source/server/internal/modelpolicy"
 	"cercano/source/server/internal/secrets"
 	accounting "cercano/source/server/internal/usage"
@@ -97,7 +99,16 @@ type Client struct {
 	}
 }
 
+// tempUnsupportedLoad reports whether an explicit temperature must be withheld
+// from model: either shipped evidence declares that the model rejects it on
+// this endpoint, or the model already rejected it on this client. The check
+// uses the endpoint this client really addresses, so a ChatGPT-route or
+// gateway client does not inherit the OpenAI API's documented behavior.
 func (c *Client) tempUnsupportedLoad(k string) bool {
+	id := modelmetadata.Identity{Provider: "openai", BaseURL: c.baseURL, Model: k}
+	if modelevidence.ShippedTemperature(id) == modelmetadata.TemperatureUnsupported {
+		return true
+	}
 	c.tempUnsupported.mu.Lock()
 	defer c.tempUnsupported.mu.Unlock()
 	return c.tempUnsupported.m[k]

@@ -108,7 +108,7 @@ func TestAnthropicSubscriptionAdmission(t *testing.T) {
 	}
 }
 
-// Chat temperature fallback obtains a new snapshot. Streaming has no fallback.
+// The temperature fallback obtains a new snapshot, for Chat and for a stream.
 func TestAnthropicSubscriptionTemperatureRetry(t *testing.T) {
 	for _, stream := range []bool{false, true} {
 		t.Run(map[bool]string{false: "chat", true: "stream"}[stream], func(t *testing.T) {
@@ -149,10 +149,9 @@ func TestAnthropicSubscriptionTemperatureRetry(t *testing.T) {
 			} else {
 				_, err = c.Chat(ctx, req)
 			}
+			// The wire deletes the credential, so the retry is refused before
+			// it reaches the wire: two snapshots, one wire call.
 			wantSnapshots := 2
-			if stream {
-				wantSnapshots = 1
-			}
 			if err == nil || calls != 1 || counted.snapshots != wantSnapshots {
 				t.Fatalf("err=%v wire=%d snapshots=%d", err, calls, counted.snapshots)
 			}

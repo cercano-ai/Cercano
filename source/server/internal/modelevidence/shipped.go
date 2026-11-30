@@ -18,7 +18,8 @@ import (
 //
 // Entries are affirmative or explicitly negative. A family absent from this
 // table is unknown, not unsupported.
-// Shipped knowledge covers VISION ONLY. It deliberately supplies no context
+// Shipped knowledge covers vision and temperature acceptance (see
+// ShippedTemperature). It deliberately supplies no context
 // capacity, because the conventional per-family window is a heuristic on the
 // model NAME and a provider that publishes a real number must win over it.
 // Concretely: DeepInfra serves Qwen/Qwen3.8-2.4T-A95B with a 256K window, while
@@ -29,7 +30,71 @@ import (
 // back to contextmeter for anything this resolver does not know, so vendors
 // without an index behave exactly as before.
 func shippedEvidence(id modelmetadata.Identity) modelmetadata.Evidence {
-	return modelmetadata.Evidence{Vision: shippedVision(id)}
+	return modelmetadata.Evidence{Vision: shippedVision(id), Temperature: ShippedTemperature(id)}
+}
+
+// temperatureUnsupportedClaude lists the exact Claude API IDs that Anthropic
+// documents as returning a 400 for a non-default `temperature` on every
+// request, with or without thinking. Source, checked 2026-11-30:
+// https://platform.claude.com/docs/en/build-with-claude/thinking.md
+// ("Sampling parameters"), with IDs from
+// https://platform.claude.com/docs/en/about-claude/model-deprecations.md
+//
+// Add an ID here only from provider documentation. See
+// docs/agent/model-default-updates.md.
+var temperatureUnsupportedClaude = map[string]bool{
+	"claude-fable-5-2":      true,
+	"claude-fable-5-1":      true,
+	"claude-fable-5":        true,
+	"claude-mythos-5-2":     true,
+	"claude-mythos-5-1":     true,
+	"claude-mythos-5":       true,
+	"claude-mythos-preview": true,
+	"claude-opus-5-5":       true,
+	"claude-opus-5":         true,
+	"claude-opus-4-8":       true,
+	"claude-opus-4-7":       true,
+	"claude-sonnet-5-5":     true,
+	"claude-sonnet-5":       true,
+	"claude-haiku-5-5":      true,
+}
+
+// ShippedTemperature reports whether a verified model accepts an explicit
+// temperature. It is exported for provider adapters, which decide at send
+// time: failover can deliver a request built for one model to another, so the
+// place that builds the request cannot make this decision.
+//
+// Matching is on the exact normalized ID within the recognized vendor. Unknown
+// is not a statement that temperature works. An adapter still sends the value
+// for an unknown model and must recover if the provider rejects it.
+func ShippedTemperature(id modelmetadata.Identity) modelmetadata.Temperature {
+	m := strings.ToLower(strings.TrimSpace(id.Model))
+	if m == "" {
+		return modelmetadata.TemperatureUnknown
+	}
+	switch vendorOf(id) {
+	case vendorAnthropic:
+		if temperatureUnsupportedClaude[m] {
+			return modelmetadata.TemperatureUnsupported
+		}
+	case vendorOpenAI:
+		// The guide covers the OpenAI API. The ChatGPT subscription backend is
+		// a different endpoint with no published statement, so it stays unknown.
+		if id.Route != "chatgpt" && temperatureUnsupportedOpenAI[m] {
+			return modelmetadata.TemperatureUnsupported
+		}
+	}
+	return modelmetadata.TemperatureUnknown
+}
+
+// temperatureUnsupportedOpenAI lists the exact OpenAI API IDs whose migration
+// guide says to omit `temperature` from Responses and Chat Completions
+// requests. Source, checked 2026-11-30:
+// https://developers.openai.com/api/docs/guides/latest-model.md
+// ("Update API and model parameters"). The guide names only these two IDs.
+var temperatureUnsupportedOpenAI = map[string]bool{
+	"gpt-6.2-astra": true,
+	"gpt-6.2-sol":   true,
 }
 
 // shippedVision reports image-input capability for verified families.

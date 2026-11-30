@@ -177,9 +177,9 @@ func (c *Client) Chat(ctx context.Context, req ChatRequest) (ChatResponse, error
 	// Some models reject the temperature parameter outright — greedy decoding
 	// is unattainable there, and callers that request it (the compaction
 	// summarizer) prefer a default-temperature completion over a failed call.
-	// Skip the doomed attempt for models we've already seen reject it; on a
-	// fresh rejection, retry once without and remember.
-	if req.Temperature != nil && c.tempDeprecated.Load(req.Model) {
+	// Skip the doomed attempt for models declared or already seen to reject
+	// it; on a fresh rejection, retry once without and remember.
+	if req.Temperature != nil && c.temperatureRejected(req.Model) {
 		req.Temperature = nil
 	}
 	resp, err := c.chatOnce(ctx, req)
@@ -215,7 +215,22 @@ func (c *Client) chatOnce(ctx context.Context, req ChatRequest) (out ChatRespons
 	return out, nil
 }
 
+// StreamChat applies the same temperature policy as Chat. The tool loop only
+// streams, and sub-agents always request temperature 0, so a stream without
+// this recovery fails every sub-agent on a model that rejects the parameter.
 func (c *Client) StreamChat(ctx context.Context, req ChatRequest) (llm.StreamReader, error) {
+	if req.Temperature == nil || c.temperatureRejected(req.Model) {
+		req.Temperature = nil
+		return c.streamOnce(ctx, req), nil
+	}
+	return &temperatureRetryReader{inner: c.streamOnce(ctx, req), reopen: func() llm.StreamReader {
+		c.tempDeprecated.Store(req.Model)
+		req.Temperature = nil
+		return c.streamOnce(ctx, req)
+	}}, nil
+}
+
+func (c *Client) streamOnce(ctx context.Context, req ChatRequest) llm.StreamReader {
 	params := c.buildParams(req)
 	a := usage.StartAttempt(ctx, c.accountingProviderName(), string(params.Model))
 	st := c.sdk.Messages.NewStreaming(ctx, params)
@@ -223,7 +238,7 @@ func (c *Client) StreamChat(ctx context.Context, req ChatRequest) (llm.StreamRea
 	if a != nil {
 		reader.observeModel = func(model string) { a.Observe(llm.TokenUsage{}, &llm.ServingRoute{Model: model}) }
 	}
-	return a.TrackStream(reader), nil
+	return a.TrackStream(reader)
 }
 
 func (c *Client) accountingProviderName() string {
