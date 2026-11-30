@@ -120,6 +120,7 @@ type Server struct {
 	diagnosticClose       sync.Once
 	coexistence           *coexistenceLifecycle // ownership and ticket authority
 	ordinaryGeneration    bool                  // ordinary service policy; set only by lifecycle attachment
+	inputRequests         inputRequests
 	pendingPrompts        pendingPromptHub
 	configApplyMu         sync.Mutex // serializes publication and runtime activation on this host
 	mistralMu             sync.Mutex
@@ -3949,6 +3950,12 @@ func (s *Server) AttachConversation(req *proto.AttachConversationRequest, stream
 
 	changes, detach := s.turnBroker.Observe(convID)
 	defer detach()
+	var requests <-chan *proto.InputRequestState
+	if req.GetObserveInputRequests() {
+		var stop func()
+		requests, stop = s.inputRequests.subscribe(convID)
+		defer stop()
+	}
 	promptChanges, detachPrompts := s.pendingPrompts.subscribe(convID)
 	defer detachPrompts()
 	epoch, gen, seq := req.GetAfterTurnEpoch(), req.GetAfterTurnGeneration(), req.GetAfterEventSequence()
@@ -3971,6 +3978,13 @@ func (s *Server) AttachConversation(req *proto.AttachConversationRequest, stream
 		case <-revoked:
 			return grpcstatus.Error(codes.PermissionDenied, "client attachment replaced in another terminal")
 		case <-changes:
+		case state, ok := <-requests:
+			if !ok {
+				return grpcstatus.Error(codes.Unavailable, "input request observer fell behind")
+			}
+			if err := stream.Send(&proto.StreamProcessResponse{Payload: &proto.StreamProcessResponse_InputRequests{InputRequests: state}}); err != nil {
+				return err
+			}
 		case <-promptChanges:
 			for _, prompt := range s.pendingPrompts.snapshot(convID) {
 				if prompt.TurnGeneration != 0 && !s.turnBroker.IsCurrent(convID, prompt.TurnGeneration) {

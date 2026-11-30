@@ -4,10 +4,10 @@ Implement the behavior in spec.md. Keep the main chat as the only interaction su
 
 ## Track requests and expose current state
 
-Objective: give attached clients the same authoritative view of actionable requests, including after reconnect. Files: source/server/internal/conversation/{schema.sql,store.go}, source/proto/agent.proto, generated bindings, and related server handlers. Tests: store migration, replay boundaries, scope isolation, and duplicate updates.
+Objective: give attached clients the same authoritative view of actionable requests, including after reconnect. Files: an agent-memory-only request registry, source/proto/agent.proto, generated bindings, and related server handlers. Tests: fresh-process empty state, replay boundaries, scope isolation, and duplicate updates.
 
-- [ ] Define a request ID, owning main conversation, source task or prompt, visible question, and lifecycle state. Persist prose requests and associate each with one visible main-chat entry; make retries idempotent.
-- [ ] Expose a scoped snapshot of open requests followed by ordered changes without a snapshot-to-subscription gap. Regenerate bindings with the project workflow. Reject stale or foreign updates; test reconnect during a state change and concurrent clients.
+- [~] Define a request ID, owning main conversation, source task or prompt, visible question, and lifecycle state. Keep prose requests only in agent memory and associate each with one visible main-chat entry; make retries idempotent.
+- [~] Expose a scoped snapshot of open requests followed by ordered changes without a snapshot-to-subscription gap. Regenerate bindings with the project workflow. Reject stale or foreign updates; test reconnect during a state change and concurrent clients.
 
 ## Connect the sources of input requests
 
@@ -21,8 +21,8 @@ Objective: publish questions when asked, not when a turn ends. Files: source/ser
 
 Objective: make unanswered requests visible without changing task tabs or their status markers. Files: source/clients/cli/internal/ui/{conversation_attachment.go,chat_tabs.go,tab_strip.go} and related update and timer handling. Tests: conversation attachment, tab animation, tab hit regions, and task retirement.
 
-- [ ] Track the open request IDs for the attached main conversation. Replace state on a fresh snapshot, ignore stale subscription generations, and clear local state when switching conversations. Show the question and source in the main chat even when another tab has focus.
-- [ ] Gently vary the whole main tab background while it is unfocused and has open requests. Keep text readable, tab width and hit regions stable, and the existing error marker and working spinner intact. Stop unnecessary animation ticks when the tab is focused or no request remains; never switch focus to deliver a question.
+- [~] Track the open request IDs for the attached main conversation. Replace state on a fresh snapshot, ignore stale subscription generations, and clear local state when switching conversations. Show the question and source in the main chat even when another tab has focus.
+- [~] Gently vary the whole main tab background while it is unfocused and has open requests. Keep text readable, tab width and hit regions stable, and the existing error marker and working spinner intact. Stop unnecessary animation ticks when the tab is focused or no request remains; never switch focus to deliver a question.
 - [ ] Test focus and blur, multiple requests, concurrent error or working status, and child-tab retirement without request loss. Use controlled ticks rather than timing-sensitive sleeps.
 
 ## Verify the full interaction
@@ -30,5 +30,5 @@ Objective: make unanswered requests visible without changing task tabs or their 
 Objective: verify the new server-to-terminal contract and document how models and clients use it. Files: server/client integration tests, docs/agent/README.md, and docs/features/cli/README.md. Tests: focused package tests, boundary integration tests, and a terminal visual check.
 
 - [ ] Drive the acceptance example across the server/client boundary: child asks and keeps working, second request opens, child finishes, unrelated input arrives, user answers one question, client reconnects, final answer from a second client clears the pulse everywhere. Check that the question appears once and only the main chat accepts interaction.
-- [ ] Test server restart separately with both a durable prose question and an invalidated approval. Run relevant server and CLI suites and race checks for subscription and response paths.
+- [ ] Test server restart separately with both an in-memory prose question and an invalidated approval. Run relevant server and CLI suites and race checks for subscription and response paths.
 - [ ] Check the pulse in a real terminal for contrast, steady label width, and focus behavior. Document when to ask explicitly, how to close a specific request, and why outstanding questions do not imply stopped work.

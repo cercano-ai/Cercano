@@ -16,7 +16,7 @@ The agent owns each request and gives it a stable identity. Opening a prose requ
 
 A decision closes on a valid response or when its source withdraws or invalidates it. For prose, the assistant identifies which request a human reply answers; it can withdraw a question that no longer applies. An unrelated user message, later assistant output, a host-generated continuation, a task completion, or tab focus does not resolve a question. Closing one request must not clear another.
 
-On attach or reconnect, supply the current open requests and subsequent changes without a gap. A durable prose question survives a restart. An expired live approval must never be restored as actionable. Replayed events, stale subscriptions, duplicate replies, and concurrent clients must not reopen a closed request or resolve a request in a different conversation.
+On attach or reconnect, supply the current open requests and subsequent changes without a gap. Keep all request state only in agent memory. A new process starts empty, including prose; replay never restores actionability. Replayed events, stale subscriptions, duplicate replies, and concurrent clients must not reopen a closed request or resolve a request in a different conversation.
 
 ## Decisions
 

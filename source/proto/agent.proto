@@ -364,6 +364,7 @@ message StreamProcessResponse {
     RolloverOffered   rollover_offered = 12;
     TaskChange        task_change = 13;
     AuthenticationRequired authentication_required = 14;
+    InputRequestState input_requests = 15;
   }
 }
 
@@ -1786,6 +1787,7 @@ message AttachConversationRequest {
   string after_turn_epoch = 2;
   uint64 after_turn_generation = 3;
   uint64 after_event_sequence = 4;
+  bool observe_input_requests = 5;
 }
 
 // ============================================================
@@ -2871,4 +2873,18 @@ message LifecycleOriginalRecovery {
  bool legacy = 4;
  // Unsupported historical mode; must remain false.
  bool takeover = 5;
+}
+
+// Live state only; never part of turn replay or persisted history.
+message InputRequest {
+  string id = 1;
+  string source = 2;
+  string question = 3;
+  string kind = 4;
+}
+message InputRequestState {
+  string conversation_id = 1;
+  bool snapshot = 2;
+  repeated InputRequest opened = 3;
+  string closed_id = 4;
 }
