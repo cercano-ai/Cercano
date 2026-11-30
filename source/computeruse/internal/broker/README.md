@@ -203,17 +203,17 @@ and publication-capacity failure with buffer clearing and a permanent fence.
 
 ## Private click capture freshness (synthetic admission only)
 
-Trusted publication must supply the original capture ID, the start of the fresh
-screenshot request sampled on the broker runtime clock, and an independent
-producer deadline. Zero or future starts are invalid. The effective deadline is
-the earlier of request start plus 20 seconds and the producer deadline; capture
-completion, publication and approval do not restart it. Publication and
-admission refuse at or after that deadline, even with delayed cleanup.
+Dispatch samples request start on the broker clock under the mutex before
+calling the backend. After the usual late-result checks and a successful
+payload Put, it offers the typed screenshot candidate to the private registrar
+under the same mutex, bound to the ticket attachment. The deadline is request
+start plus 20 seconds; registration and admission reject at equality even if
+cleanup is delayed. Earlier invalidation still wins.
 
-Consumption, expiry and attachment invalidation retire the live binding without
-removing the single-use ID fence for this Core. The cap does not change payload
-retention, grant authority, or register neutral observation candidates. No
-production caller publishes or consumes click captures.
+A missing candidate or rejected registration does not affect the observation
+or reserve a capture ID. Consumption, expiry and attachment invalidation retire
+a live binding without removing its single-use ID fence for this Core. Payload
+retention is unchanged. No production caller consumes a capture or sends input.
 
 ### Foreground click approval (synthetic admission only)
 

@@ -50,8 +50,7 @@ func (m clickCapture) valid(maxBytes int) bool {
 // hold mu and serialize publication with authority changes. It supplies the
 // unique ID as originally published (not a caller-selected alias), the start
 // sampled from c.runtime.Now() when the fresh screenshot request began (not at
-// completion, publication or approval), and an independently established
-// deadline. The earlier of that deadline and start + maxClickCaptureAge wins.
+// completion, publication or approval), and the publication deadline. The earlier of that deadline and start + maxClickCaptureAge wins.
 func (c *Core) registerClickCaptureLocked(a *Attachment, m clickCapture, startedAt, deadline time.Time) error {
 	if c.draining {
 		return ErrDraining
