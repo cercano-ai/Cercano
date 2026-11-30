@@ -959,12 +959,19 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 	if early != nil {
 		loopInput.PauseRequested = early.requested
 	}
+	// Approval is host-owned context, not transcript evidence. Keep it outside
+	// the checkpoint: a pending tool batch may still have unmatched tool uses,
+	// and its results and provider-opaque state must be delivered unchanged.
+	// Derive from the original system once so successive grants never stack
+	// notices. Both live approval and a recovered approved pause use this text.
+	approvedSystem := loopInput.System + "\n\n" + "[Host budget continuation] The budget extension was approved. Continue the original unfinished task from the saved continuation. Do not replay completed tool calls or repeat completed work. Tools and permissions are unchanged; all existing restrictions still apply. Cumulative usage is not reset."
 	if spec.Restart != nil {
 		cp, err := agent.DecodeLoopCheckpoint(spec.Restart.Checkpoint)
 		if err != nil {
 			return out, fmt.Errorf("resume checkpoint: %w", err)
 		}
 		loopInput.Resume = cp
+		loopInput.System = approvedSystem
 		loopInput.MaxIterations, loopInput.TokenBudget = spec.Restart.Iterations, spec.Restart.Tokens
 	}
 	res, err := agent.RunToolLoop(ctx, loopInput)
@@ -998,6 +1005,7 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 		if err != nil {
 			break
 		}
+		loopInput.System = approvedSystem
 		loopInput.MaxIterations, loopInput.TokenBudget = continuation.Iterations, continuation.Tokens
 		res, err = agent.RunToolLoop(ctx, loopInput)
 	}

@@ -360,6 +360,7 @@ func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 					t.Fatal(err)
 				}
 				if action == "early" {
+					assertBudgetApprovalContext(t, p)
 					if result.Termination != "completed" || executed.Load() != 3 || len(p.requests) != 3 {
 						t.Fatalf("early replay or resume failure: %+v calls=%d", result, executed.Load())
 					}
@@ -368,6 +369,8 @@ func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 						t.Fatalf("%+v", result)
 					}
 					assertHistoryFormat(t, p, true)
+					assertBudgetApprovalContext(t, p)
+
 					wantExecuted := int32(2)
 					if action == "restrict" || action == "reopen_restrict" {
 						wantExecuted = 1
@@ -415,4 +418,31 @@ type budgetCountTool struct {
 func (t budgetCountTool) Execute(ctx context.Context, args json.RawMessage) (*agenttools.Result, error) {
 	t.executed.Add(1)
 	return t.historyProbeTool.Execute(ctx, args)
+}
+
+func assertBudgetApprovalContext(t *testing.T, p *historyProbeProvider) {
+	t.Helper()
+	// Approval is trusted host context, not a tool result or user evidence.
+	// Each resumed request carries exactly one notice, even after
+	// multiple extensions or reconstruction of a saved pause.
+	const notice = "[Host budget continuation]"
+	for i, req := range p.requests {
+		if strings.Contains(fmt.Sprint(req.Messages), notice) {
+			t.Fatalf("request %d leaked host approval into transcript", i)
+		}
+		want := 1
+		if i == 0 {
+			want = 0
+		}
+		if got := strings.Count(req.System, notice); got != want {
+			t.Fatalf("request %d approval context count=%d want=%d", i, got, want)
+		}
+		if i > 0 {
+			for _, text := range []string{"extension was approved", "original unfinished task", "Do not replay completed tool calls", "Tools and permissions are unchanged", "Cumulative usage is not reset"} {
+				if !strings.Contains(req.System, text) {
+					t.Fatalf("request %d missing trusted context %q", i, text)
+				}
+			}
+		}
+	}
 }

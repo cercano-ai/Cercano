@@ -185,7 +185,7 @@ func (m *Model) chatTabItems() []tabStripItem {
 			label += " " + string(workingAgentFrames[m.workingAgentFrame])
 		} else if !tab.done && id != mainChatTabID {
 			if tab.taskStatus == "safe_paused" {
-				label += " ⌛ — awaiting budget review"
+				label += " ⌛"
 			} else if tab.taskStatus == "accepted" {
 				label += " ○"
 			} else {

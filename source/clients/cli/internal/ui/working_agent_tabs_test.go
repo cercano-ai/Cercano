@@ -93,7 +93,7 @@ func TestWorkingAgentTabsStaticStates(t *testing.T) {
 				want += " ○"
 			}
 			if status == "safe_paused" {
-				want += " ⌛ — awaiting budget review"
+				want += " ⌛"
 			}
 			if status == "failed" {
 				want += " !"
@@ -127,7 +127,7 @@ func TestBudgetReviewTabHasStaticWaitingIcon(t *testing.T) {
 	for _, id := range []string{"one", "two"} {
 		m.chatTabs.tabs[id].applyTaskLifecycle("task-"+id, "safe_paused")
 	}
-	const want = "Research ⌛ — awaiting budget review"
+	const want = "Research ⌛"
 	if got := m.chatTabItems()[1].Label; got != want {
 		t.Fatalf("budget-review label=%q want=%q", got, want)
 	}
@@ -140,7 +140,7 @@ func TestBudgetReviewTabHasStaticWaitingIcon(t *testing.T) {
 			t.Fatal("budget review kept an active spinner")
 		}
 		strip := ansi.Strip(m.renderChatTabStrip())
-		if m.renderChatTabStrip() != before || !strings.Contains(strip, want+" ✕") || strings.ContainsRune(strip, frame) {
+		if m.renderChatTabStrip() != before || !strings.Contains(strip, want+" ✕") || strings.ContainsRune(strip, frame) || strings.Contains(strip, "awaiting budget review") {
 			t.Fatalf("budget-review tab changed or lost waiting text/close control: %q", strip)
 		}
 	}

@@ -148,13 +148,21 @@ func TestTaskSubscriptionSafePausedLifecycle(t *testing.T) {
 					t.Fatalf("%s: streaming=%v done=%v error=%v", status, tab.view.streaming, tab.done, tab.errored)
 				}
 				if status == "safe_paused" {
-					if m.hasWorkingAgentTabs() || m.chatTabItems()[1].Label != tab.title+" ⌛ — awaiting budget review" {
+					if m.hasWorkingAgentTabs() || m.chatTabItems()[1].Label != tab.title+" ⌛" {
 						t.Fatal("paused tab still working or missing budget label")
 					}
 				}
 				if status == "running" && !m.hasWorkingAgentTabs() {
 					t.Fatal("resumed tab not working")
 				}
+			}
+			// Keep the existing dismissal policy: closing the terminal tab
+			// retires it, and replayed lifecycle/progress cannot restore it.
+			m.closeSubAgentTab("child")
+			deliver(&proto.TaskSubscriptionEvent{Payload: &proto.TaskSubscriptionEvent_Task{Task: &proto.TaskLifecycleSnapshot{TaskId: "task", ChildId: "child", Status: terminal}}})
+			deliver(&proto.TaskSubscriptionEvent{Payload: &proto.TaskSubscriptionEvent_Progress{Progress: &proto.TaskProgressRecord{TaskId: "task", ChildId: "child", Sequence: seq + 1, Kind: "model_response", PayloadJson: `{"blocks":[{"type":"text","text":"late"}]}`}}})
+			if m.chatTabs.tabs["child"] != nil || m.hasWorkingAgentTabs() {
+				t.Fatal("dismissed terminal tab resurrected or kept working")
 			}
 		})
 	}
