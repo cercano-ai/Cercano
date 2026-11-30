@@ -80,3 +80,37 @@ fetch is needed to run them. Offline verification from `source/computeruse`:
 GOPROXY=off GOSUMDB=off go test -race ./backend/cua
 GOPROXY=off GOSUMDB=off go vet ./backend/cua
 ```
+
+## Pure window-pixel single-left-click construction
+
+`WindowPixelClickRequest` and the private `buildWindowPixelClickRequest` construct
+**only** a pinned macOS `click` argument subset: positive explicit pid/window,
+nonblank session/capture ID, finite in-image screenshot-pixel x/y, explicit
+`background` or `foreground`, `scope:"window"`, `count:1`, `button:"left"`.
+Caller-supplied positive image dimensions are local bounds only; upper edges are
+exclusive. Coordinates are forwarded unchanged, without scale/frame conversion.
+No modifiers, AX token/action, zoom, debug output, desktop scope or reserved
+transport context can be supplied through this builder. There is no click
+execution API, automatic escalation, retry or dispatch. `ExecuteWindowObservation`
+and the mcpstdio allowlist remain observation-only.
+
+This is intentionally **construction shape, not driver admission**. Nonblank
+capture IDs are opaque, not checked against the driver's capture-ID grammar.
+The pinned driver separately resolves trusted session binding, parses the ID,
+checks registry/session generation, expiry, exact target and live dimensions,
+maps screenshot coordinates, and atomically consumes an admitted capture.
+None of those operations or policies is reimplemented here. Matching caller
+labels/dimensions establish no authority. Trusted composition must establish
+exact target/capture provenance and session continuity, authorization/grants,
+live-target validity/actionability and any foreground approval before a future
+execution boundary. Explicit background is the driver's strict no-escalation
+mode; foreground is only a request choice, not evidence of approval. No new
+permission or age policy is introduced. Generic `capture.Metadata` is not used:
+its required FrameID and Scale do not match this wire contract.
+
+Pinned ToolDef and relevant parser/admission excerpts with exact URLs and source
+line ranges are retained in `testdata/click.source-excerpts.md`. The schema fixture
+is a documented projection, not an installed-driver describe result or live
+capture. Tests are offline synthetic construction checks only. Sensitive request
+values and nonnil pointers redact all fmt verbs; extracted fields and JSON remain
+sensitive and must not be logged.
