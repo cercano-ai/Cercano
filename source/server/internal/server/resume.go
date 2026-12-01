@@ -114,9 +114,14 @@ func syncResumePublication(path string, syncDirectory func(*os.File) error) erro
 // completed close selects ordinary acquisition. Blocked is not recovery
 // eligibility: the existing cooperative refusal classifier remains authoritative.
 func waitTerminalClose(ctx context.Context, client pb.AgentClient, req *pb.ObserveTerminalCloseRequest) (bool, error) {
+	pending := false
 	for {
 		reply, err := client.ObserveTerminalClose(ctx, req)
-		if status.Code(err) == codes.Unimplemented {
+		// Compatibility fallback is only safe before this wait has seen a close.
+		if status.Code(err) == codes.Unimplemented || (err == nil && reply.GetState() == terminalNoEvidence) {
+			if pending {
+				return false, status.Error(codes.FailedPrecondition, "source lost evidence of the pending terminal close")
+			}
 			return false, nil
 		}
 		if err != nil {
@@ -125,9 +130,13 @@ func waitTerminalClose(ctx context.Context, client pb.AgentClient, req *pb.Obser
 		switch reply.GetState() {
 		case terminalComplete:
 			return true, nil
-		case terminalNoEvidence, terminalBlocked:
+		case terminalBlocked:
+			if pending {
+				return false, status.Error(codes.FailedPrecondition, "pending terminal close is now blocked")
+			}
 			return false, nil
 		case terminalPending:
+			pending = true
 			select {
 			case <-ctx.Done():
 				return false, status.FromContextError(ctx.Err()).Err()

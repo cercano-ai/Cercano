@@ -19,14 +19,16 @@ const (
 
 type terminalCloseRecord struct {
 	owner broker.Owner
-	drain *broker.Closure // only while waiting for the enrolled work
 	state pb.TerminalCloseState
 }
 
 // FIFO by close acceptance, not observation. Updates never resurrect evicted
 // records. No lifecycle mutex, database or cleanup callback on the read path.
 type terminalCloseHistory struct {
-	mu      sync.Mutex
+	mu sync.Mutex
+	// live entries end with the callback, not with FIFO eviction. A nil
+	// drain means that release/unlock/cleanup is still in progress.
+	live    map[broker.Owner]*broker.Closure
 	records [64]terminalCloseRecord
 	next    int
 }
@@ -34,13 +36,22 @@ type terminalCloseHistory struct {
 func (h *terminalCloseHistory) begin(owner broker.Owner, drain *broker.Closure) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.records[h.next] = terminalCloseRecord{owner, drain, terminalPending}
+	if h.live == nil {
+		h.live = make(map[broker.Owner]*broker.Closure)
+	}
+	h.live[owner] = drain
+	h.records[h.next] = terminalCloseRecord{owner, terminalPending}
 	h.next = (h.next + 1) % len(h.records)
 }
 
 func (h *terminalCloseHistory) update(owner broker.Owner, state pb.TerminalCloseState) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if state == terminalPending {
+		h.live[owner] = nil
+		return
+	}
+	delete(h.live, owner)
 	for i := range h.records {
 		if h.records[i].owner == owner {
 			h.records[i] = terminalCloseRecord{owner: owner, state: state}
@@ -52,12 +63,9 @@ func (h *terminalCloseHistory) update(owner broker.Owner, state pb.TerminalClose
 func (h *terminalCloseHistory) observe(owner broker.Owner) pb.TerminalCloseState {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, record := range h.records {
-		if record.owner != owner {
-			continue
-		}
-		if record.drain != nil {
-			s, err := record.drain.Status()
+	if drain, ok := h.live[owner]; ok {
+		if drain != nil {
+			s, err := drain.Status()
 			if err != nil {
 				return terminalNoEvidence
 			}
@@ -65,7 +73,12 @@ func (h *terminalCloseHistory) observe(owner broker.Owner) pb.TerminalCloseState
 				return terminalBlocked
 			}
 		}
-		return record.state
+		return terminalPending
+	}
+	for _, record := range h.records {
+		if record.owner == owner {
+			return record.state
+		}
 	}
 	return terminalNoEvidence
 }

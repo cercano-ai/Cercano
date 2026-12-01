@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ func (c credentialedRelease) LifecycleRelease(ctx context.Context, r *pb.Lifecyc
 }
 
 func TestResumeTerminalCloseOverlap(t *testing.T) {
-	for _, mode := range []string{"complete", "cancel", "timeout", "competitor"} {
+	for _, mode := range []string{"complete", "cancel", "timeout", "competitor", "lost", "unsupported", "rpc-timeout", "became-blocked"} {
 		t.Run(mode, func(t *testing.T) {
 			h := newPhase1CloseHarness(t)
 			h.serve(t)
@@ -52,11 +53,39 @@ func TestResumeTerminalCloseOverlap(t *testing.T) {
 			}
 			h.a.coexistence.options.ControlAuthorize = authorize
 			h.b.coexistence.options.ControlAuthorize = authorize
+			h.b.coexistence.resumeJournalSync = func(f *os.File) error {
+				t.Error("unexpected resume journal publication")
+				return f.Sync()
+			}
+			var polls atomic.Int32
+			secondPoll := make(chan struct{})
 			h.b.coexistence.options.ControlDial = func(ctx context.Context, endpoint string, id *pb.LifecycleIdentity) (*grpc.ClientConn, error) {
 				if id.Host != h.old.Host {
 					return nil, status.Error(codes.PermissionDenied, "wrong source")
 				}
 				return grpc.NewClient(endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithUnaryInterceptor(func(ctx context.Context, m string, in, out any, cc *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+					if m == pb.Agent_ObserveTerminalClose_FullMethodName && polls.Add(1) == 2 {
+						close(secondPoll)
+						switch mode {
+						case "became-blocked":
+							out.(*pb.ObserveTerminalCloseResponse).State = terminalBlocked
+							return nil
+						case "lost":
+							out.(*pb.ObserveTerminalCloseResponse).State = terminalNoEvidence
+							return nil
+						case "unsupported":
+							return status.Error(codes.Unimplemented, "fixture old peer")
+						case "rpc-timeout":
+							return status.Error(codes.DeadlineExceeded, "fixture observation timeout")
+						case "cancel":
+							<-ctx.Done()
+							return ctx.Err()
+						}
+					}
+					if m != pb.Agent_ObserveTerminalClose_FullMethodName {
+						t.Errorf("unexpected source method %s", m)
+						return status.Error(codes.FailedPrecondition, "unexpected source mutation")
+					}
 					return invoke(metadata.AppendToOutgoingContext(ctx, "authorization", "fixture"), m, in, out, cc, opts...)
 				}))
 			}
@@ -95,12 +124,22 @@ func TestResumeTerminalCloseOverlap(t *testing.T) {
 				t.Fatal(ctx.Err())
 			}
 			if mode == "cancel" {
+				phase1Wait(t, ctx, secondPoll, "second observation")
+				other := resumeRequest(h.b, h.request.DestinationEndpoint)
+				other.Owner.Conversation = "other"
+				other.Requester = h.request.Requester
+				if r, e := h.dest.LifecycleResume(ctx, other); e != nil || !r.GetReady() {
+					t.Fatalf("unrelated resume: %v %v", r, e)
+				}
 				cancel()
 			}
-			if mode == "cancel" || mode == "timeout" {
+			if mode != "complete" && mode != "competitor" {
 				v := <-done
-				want := codes.Canceled
-				if mode == "timeout" {
+				want := codes.FailedPrecondition
+				if mode == "cancel" {
+					want = codes.Canceled
+				}
+				if mode == "timeout" || mode == "rpc-timeout" {
 					want = codes.DeadlineExceeded
 				}
 				if status.Code(v.e) != want || v.r != nil {

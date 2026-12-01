@@ -9,7 +9,7 @@ The approved additive amendment covers only an intentional terminal release on t
 | `BLOCKED` (2) | Broker reports uncertainty, failed joins or fenced required writes, or terminal release/finalization returned an error. Cleanup failure remains blocked even after SQLite shows `released`. |
 | `COMPLETE` (3) | The exact terminal release returned successfully, including unlock, required cleanup and host-ticket completion. |
 
-The source remembers the last 64 accepted terminal closes in acceptance order. Reads do not extend retention. A late result does not reinsert an evicted close. Reads need neither the lifecycle mutex nor a journal/store access. No state grants acquisition, retirement, stop or recovery authority. Destination waits, old-peer handling and end-to-end resume remain outside this slice.
+The source remembers the last 64 accepted terminal closes in acceptance order. Independently, each in-flight close remains observable until its callback settles, including while cleanup is running. Active bookkeeping scales with concurrent closes, not historical closes. Reads do not extend retention. A late result does not reinsert an evicted close. Reads need neither the lifecycle mutex nor a journal/store access. No state grants acquisition, retirement, stop or recovery authority. Destination waits, old-peer handling and end-to-end resume remain outside this slice.
 
 ## Verification
 

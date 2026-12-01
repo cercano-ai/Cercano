@@ -169,3 +169,62 @@ func TestObserveTerminalClosePreservesReceipt(t *testing.T) {
 		t.Fatalf("receipt no longer usable: %v", err)
 	}
 }
+
+func TestObserveTerminalCloseLiveEviction(t *testing.T) {
+	var history terminalCloseHistory
+	admission := broker.NewAdmission("h")
+	type pending struct {
+		owner  broker.Owner
+		ticket *broker.WorkTicket
+		drain  *broker.Closure
+	}
+	var closes []pending
+	for i := range 65 {
+		owner := broker.Owner{Host: "h", Epoch: "epoch", Conversation: strconv.Itoa(i)}
+		if err := admission.RegisterOwner(owner); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := admission.AttachTerminal(owner, "pane"); err != nil {
+			t.Fatal(err)
+		}
+		ticket, err := admission.AdmitWork(owner, broker.PersistenceWork)
+		if err != nil {
+			t.Fatal(err)
+		}
+		drain, err := admission.DrainTerminal(owner, "pane")
+		if err != nil {
+			t.Fatal(err)
+		}
+		history.begin(owner, drain)
+		closes = append(closes, pending{owner, ticket, drain})
+	}
+	for _, c := range closes {
+		if got := history.observe(c.owner); got != terminalPending {
+			t.Fatalf("live %v: %v", c.owner, got)
+		}
+	}
+	for _, c := range closes {
+		if err := c.ticket.Complete(); err != nil {
+			t.Fatal(err)
+		}
+		history.update(c.owner, terminalPending)
+		if err := c.drain.Relinquished(); err != nil {
+			t.Fatal(err)
+		}
+		if got := history.observe(c.owner); got != terminalPending {
+			t.Fatalf("cleanup %v: %v", c.owner, got)
+		}
+		history.update(c.owner, terminalComplete)
+	}
+	if len(history.live) != 0 {
+		t.Fatal("settled closes retained as live")
+	}
+	for _, c := range closes[1:] {
+		if got := history.observe(c.owner); got != terminalComplete {
+			t.Fatalf("recent %v: %v", c.owner, got)
+		}
+	}
+	if got := history.observe(closes[0].owner); got != terminalNoEvidence {
+		t.Fatalf("historical eviction: %v", got)
+	}
+}
