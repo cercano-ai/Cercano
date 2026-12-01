@@ -4,6 +4,7 @@ set -eu
 R="$PWD/scratch/google-upstream-runtime"
 # Resolve only the prepared venv's pinned data, never ambient Python or host TZ.
 TZDATA=$(env -i "$R/venv/bin/python" -I -B - "$R/venv" <<'PY'
+from hashlib import sha256
 from importlib.metadata import distributions
 from pathlib import Path
 import sys
@@ -12,6 +13,11 @@ prefix = Path(sys.argv[1]).resolve(strict=True)
 if Path(sys.prefix).resolve(strict=True) != prefix:
     raise SystemExit("timezone interpreter is not the prepared venv")
 site = prefix / f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
+discovery = site / 'googleapiclient/discovery_cache/documents/tasks.v1.json'
+if (not discovery.resolve(strict=True).is_relative_to(prefix) or
+        sha256(discovery.read_bytes()).hexdigest() !=
+        '904027b4d61bd244d45f9ffaadf8eccf698213bc07c937fbc1556c2040ac1cea'):
+    raise SystemExit('Tasks v1 discovery pin mismatch')
 zoneinfo = site / "tzdata/zoneinfo"
 if not zoneinfo.is_dir() or not zoneinfo.resolve(strict=True).is_relative_to(prefix):
     raise SystemExit("timezone data missing or outside the prepared venv")
@@ -30,8 +36,8 @@ PY
 )
 # Preparation guard regressions run separately: the dispatch audit intentionally
 # forbids subprocesses. Neither test run writes a git worktree or uses a network.
-PYTHONDONTWRITEBYTECODE=1 "$R/venv/bin/python" source/server/integrations/google_workspace/upstream_test_prepare.py
-PYTHONDONTWRITEBYTECODE=1 "$R/venv/bin/python" -O source/server/integrations/google_workspace/upstream_test_prepare.py
+PYTHONDONTWRITEBYTECODE=1 TMPDIR="$R/tmp" "$R/venv/bin/python" source/server/integrations/google_workspace/upstream_test_prepare.py
+PYTHONDONTWRITEBYTECODE=1 TMPDIR="$R/tmp" "$R/venv/bin/python" -O source/server/integrations/google_workspace/upstream_test_prepare.py
 exec env -i HOME="$R/home" XDG_CONFIG_HOME="$R/config" XDG_CACHE_HOME="$R/cache" \
   PYTHONTZPATH="$TZDATA" TZDIR="$TZDATA" PYTZ_TZDATADIR="$TZDATA" TZ=UTC \
   TMPDIR="$R/tmp" PATH="$R/venv/bin:/usr/bin:/bin" LANG=en_US.UTF-8 \

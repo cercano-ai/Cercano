@@ -35,7 +35,8 @@ class PreparationTests(unittest.TestCase):
                   'upstream_test_toolset.py', 'upstream_test_seven_app.py',
                   'upstream_test_drive_metadata.py', 'upstream_test_sheets_add.py',
                   'upstream_test_get_task.py', 'upstream_test_gmail_draft.py',
-                  'upstream_test_get_events.py', 'upstream_test_sheets_read.py')
+                  'upstream_test_get_events.py', 'upstream_test_sheets_read.py',
+                  'upstream_test_list_tasks.py')
         runner = (p.ROOT / 'offline_runner.py').read_text()
         expected = runner.replace('ROOT / "upstream"', 'ROOT / "strict-copy"').replace(
             '"tests/auth/test_external_oauth_provider.py"',
@@ -50,7 +51,8 @@ class PreparationTests(unittest.TestCase):
                     patch.object(p.subprocess, 'run', return_value=result) as apply:
                 p.main()
             self.assertEqual([Path(call.args[0][-1]).name for call in apply.call_args_list],
-                             ['upstream_strict.patch', 'gmail_draft.patch', 'calendar_events.patch', 'sheets_read.patch'])
+                             ['upstream_strict.patch', 'gmail_draft.patch', 'calendar_events.patch', 'sheets_read.patch',
+                              'tasks_page.patch'])
             for name in suites:
                 self.assertEqual((root / 'strict-copy' / name).read_bytes(),
                                  (p.BASE / name).read_bytes())
@@ -66,7 +68,21 @@ class PreparationTests(unittest.TestCase):
                              (p.BASE / 'policy_calendar_events.py').read_bytes())
             self.assertEqual((root / 'strict-copy/cercano_google_strict/policy_sheets_read.py').read_bytes(),
                              (p.BASE / 'policy_sheets_read.py').read_bytes())
+            self.assertEqual((root / 'strict-copy/cercano_google_strict/policy_tasks_page.py').read_bytes(),
+                             (p.BASE / 'policy_tasks_page.py').read_bytes())
             self.assertEqual((root / 'upstream_strict_runner.py').read_text(), expected)
+
+    def test_offline_runner_pin_before_destination_changes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'offline_runner.py').write_text('modified audit guard')
+            target = root / 'strict-copy'
+            target.mkdir()
+            (target / 'sentinel').touch()
+            with patch.object(p, 'ROOT', root), patch.object(p, 'pinned_source', return_value={}):
+                with self.assertRaisesRegex(RuntimeError, 'audit runner pin mismatch'):
+                    p.main()
+            self.assertTrue((target / 'sentinel').is_file())
 
     def test_manifest_guard(self):
         with self.assertRaises(RuntimeError):

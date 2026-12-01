@@ -25,16 +25,18 @@ from . import policy_sheets_read as sheet_read
 from . import policy_tasks_calendar as taskcal
 from . import policy_gmail_draft as draft
 from . import policy_calendar_events as events
+from . import policy_tasks_page as tasks_page
 
 # Opt-in bounded, identity-encoded, single-attempt GETs.
 _BOUNDED_GET = {
     taskcal.GET_TASK: (taskcal.GET_TASK_RAW_LIMIT, taskcal.GET_TASK_RENDERED_LIMIT),
     events.TOOL: (events.RAW_LIMIT, events.RENDERED_LIMIT),
+    tasks_page.TOOL: (tasks_page.RAW_LIMIT, tasks_page.RENDERED_LIMIT),
 }
 
 
 def _worker_close(selected):
-    return type(selected) in (draft.Selected, events.Selected)
+    return type(selected) in (draft.Selected, events.Selected, tasks_page.Selected)
 
 
 # Step provenance, confirmed wire success and pre-close revocation are opt-in
@@ -59,6 +61,8 @@ _SINGLE_NAMES = (
 _SINGLE = {name: single.DESCRIPTORS[name] for name in _SINGLE_NAMES}
 
 def _validators(selected):
+    if type(selected) is tasks_page.Selected:
+        return tasks_page
     if type(selected) is events.Selected:
         return events
     if type(selected) is drive.Selected:
@@ -130,7 +134,7 @@ class ToolSetPolicy:
 
     def __post_init__(self):
         if (type(self.tools) is not tuple or not self.tools
-                or any(type(t) is not str or t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL, sheet_read.TOOL, draft.TOOL, events.TOOL) for t in self.tools)
+                or any(type(t) is not str or t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL, sheet_read.TOOL, draft.TOOL, events.TOOL, tasks_page.TOOL) for t in self.tools)
                 or len(set(self.tools)) != len(self.tools)):
             raise admission.AdmissionDenied()
 
@@ -139,6 +143,7 @@ class ToolSetPolicy:
         return frozenset(scope for t in self.tools for scope in (
             drive.SCOPES if t == drive.TOOL else sheets.SCOPES if t == sheets.TOOL else
             sheet_read.SCOPES if t == sheet_read.TOOL else
+            (tasks_page.READONLY,) if t == tasks_page.TOOL else
             draft.SCOPES if t == draft.TOOL else (events.READONLY,) if t == events.TOOL else
             _SINGLE[t].scopes if t in _SINGLE else
             ('https://www.googleapis.com/auth/' + _RUNTIME[t][3],)))
@@ -357,7 +362,7 @@ def authorized_http(credentials):
                 response = conn.getresponse()
                 if raw_limit is not None:
                     # Do not start reading a late response after revocation.
-                    if read_sheet or type(frame.selected) is events.Selected:
+                    if read_sheet or type(frame.selected) in (events.Selected, tasks_page.Selected):
                         _check_step(frame, step)
                     # Do not hand encoded data to httplib2's decompressor or
                     # error responses to discovery. Read one sentinel byte,
@@ -376,6 +381,9 @@ def authorized_http(credentials):
                     if (len(content) > raw_limit
                             or (length is not None and length.strip() != str(len(content)))):
                         raise admission.AdmissionDenied()
+                    if type(frame.selected) is tasks_page.Selected:
+                        # Reject ambiguous JSON (including duplicate tokens) before discovery parses it.
+                        _decode_create_body(content, raw_limit)
                     if read_sheet:
                         try:
                             _checked(sheet_read.check_json, content)
@@ -515,6 +523,12 @@ def _public_signature(func, spec):
     if any(p.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
            for p in signature.parameters.values()):
         raise admission.AdmissionDenied()
+    if spec.tool == tasks_page.TOOL:
+        if any(name not in signature.parameters for name in (*tasks_page.PARAMETERS, "_strict_single_page")):
+            raise admission.AdmissionDenied()
+        return signature.replace(parameters=[signature.parameters[name].replace(
+            kind=inspect.Parameter.KEYWORD_ONLY, default=inspect.Parameter.empty,
+            annotation=int if name == "max_results" else str) for name in tasks_page.PARAMETERS])
     if spec.tool == events.TOOL:
         if any(name not in signature.parameters or signature.parameters[name].kind not in (
                inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
@@ -758,6 +772,8 @@ class _CreateService:
                                 raise
                             finally:
                                 _execute_step.reset(current)
+                            if type(frame.selected) is tasks_page.Selected:
+                                _checked(tasks_page.validate_response, frame.selected, result)
                             if type(frame.selected) is events.Selected:
                                 _checked(events.validate_response, frame.selected, result)
                             if type(frame.selected) is drive.Selected:
@@ -823,6 +839,8 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
             admission._credential_token()
             try:
                 private = {spec.identity: request.admission.email}
+                if type(selected) is tasks_page.Selected:
+                    private['_strict_single_page'] = True
                 if type(selected) is draft.Selected:
                     if selected.identity != request.admission.email:
                         raise admission.AdmissionDenied()
@@ -869,23 +887,26 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
 
 def single_service(func, service_type, scopes, version):
     tool_name = func.__module__ + "." + func.__name__
-    if tool_name == events.TOOL:
-        spec = _InvocationSpec(tool_name, (_ServiceBinding('service', 'calendar', 'v3',
-                                                           frozenset({events.READONLY})),))
+    if tool_name in (events.TOOL, tasks_page.TOOL):
+        page, service, api_version, read = (
+            (events, "calendar", "v3", "calendar_read") if tool_name == events.TOOL else
+            (tasks_page, "tasks", "v1", "tasks_read"))
+        spec = _InvocationSpec(tool_name, (_ServiceBinding('service', service, api_version,
+                                                           frozenset({page.READONLY})),))
         public = _public_signature(func, spec)
 
         @wraps(func)
         async def dispatch(*args, **kwargs):
             policy = validate_policy(_policy.get())
             if (type(policy) is not ToolSetPolicy or tool_name not in policy.tools
-                    or service_type != 'calendar' or type(scopes) is not str or scopes != 'calendar_read'
-                    or version not in (None, 'v3')):
+                    or service_type != service or type(scopes) is not str or scopes != read
+                    or version not in (None, api_version)):
                 raise admission.AdmissionDenied()
             try:
                 arguments = dict(public.bind(*args, **kwargs).arguments)
             except TypeError:
                 raise admission.AdmissionDenied() from None
-            selected = _checked(events.preflight, arguments,
+            selected = _checked(page.preflight, arguments,
                                 admission._current().admission.granted_scopes, policy.scopes)
             return await _invoke(func, spec, args, kwargs, selected=selected)
         dispatch.__signature__ = public

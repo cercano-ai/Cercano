@@ -13,6 +13,7 @@ from pathlib import PurePosixPath
 BASE = Path('source/server/integrations/google_workspace')
 ROOT = Path('scratch/google-upstream-runtime')
 SHA = '6df4ad5a9fd1209f1e946c12cdffa64226b5f694'
+RUNNER_SHA256 = '2a2095a83313dd59fa3442ba821cb46bd81f0de3c51c7e6196704b796bc4a649'
 
 
 def pinned_source(original, manifest):
@@ -68,6 +69,9 @@ def pinned_source(original, manifest):
 def main():
     manifest = json.loads((BASE / 'patches/upstream_strict.json').read_text())
     files = pinned_source(ROOT / 'upstream', manifest)
+    runner_bytes = (ROOT / 'offline_runner.py').read_bytes()
+    if hashlib.sha256(runner_bytes).hexdigest() != RUNNER_SHA256:
+        raise RuntimeError('offline audit runner pin mismatch')
     target = ROOT / 'strict-copy'
     if target.exists():
         shutil.rmtree(target)
@@ -76,7 +80,7 @@ def main():
         destination = target / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(data)
-    for patch_name in ('upstream_strict.patch', 'gmail_draft.patch', 'calendar_events.patch', 'sheets_read.patch'):
+    for patch_name in ('upstream_strict.patch', 'gmail_draft.patch', 'calendar_events.patch', 'sheets_read.patch', 'tasks_page.patch'):
         result = subprocess.run(['patch', '--batch', '--fuzz=0', '-p1', '-i',
                                  str((BASE / 'patches' / patch_name).resolve())],
                                 cwd=target, check=True, capture_output=True, text=True)
@@ -86,15 +90,15 @@ def main():
     package = target / 'cercano_google_strict'
     package.mkdir()
     (package / '__init__.py').write_text('')
-    for name in ('private_admission.py', 'private_launcher.py', 'upstream_strict.py', 'workspace_app.py', 'policy_tasks_calendar.py', 'policy_documents.py', 'policy_gmail.py', 'policy_single_operation.py', 'policy_drive_metadata.py', 'policy_sheets_add.py', 'policy_gmail_draft.py', 'policy_calendar_events.py', 'policy_sheets_read.py'):
+    for name in ('private_admission.py', 'private_launcher.py', 'upstream_strict.py', 'workspace_app.py', 'policy_tasks_calendar.py', 'policy_documents.py', 'policy_gmail.py', 'policy_single_operation.py', 'policy_drive_metadata.py', 'policy_sheets_add.py', 'policy_gmail_draft.py', 'policy_calendar_events.py', 'policy_sheets_read.py', 'policy_tasks_page.py'):
         shutil.copyfile(BASE / name, package / name)
-    for name in ('upstream_test_strict.py', 'upstream_test_invocation_core.py', 'upstream_test_tasks_create.py', 'upstream_test_tasks_create_mcp.py', 'upstream_test_toolset.py', 'upstream_test_seven_app.py', 'upstream_test_drive_metadata.py', 'upstream_test_sheets_add.py', 'upstream_test_get_task.py', 'upstream_test_gmail_draft.py', 'upstream_test_get_events.py', 'upstream_test_sheets_read.py'):
+    for name in ('upstream_test_strict.py', 'upstream_test_invocation_core.py', 'upstream_test_tasks_create.py', 'upstream_test_tasks_create_mcp.py', 'upstream_test_toolset.py', 'upstream_test_seven_app.py', 'upstream_test_drive_metadata.py', 'upstream_test_sheets_add.py', 'upstream_test_get_task.py', 'upstream_test_gmail_draft.py', 'upstream_test_get_events.py', 'upstream_test_sheets_read.py', 'upstream_test_list_tasks.py'):
         shutil.copyfile(BASE / name, target / name)
     # Reuse the existing guard verbatim; change only target and pytest selection.
-    runner = (ROOT / 'offline_runner.py').read_text()
+    runner = runner_bytes.decode('utf-8')
     runner = runner.replace('ROOT / "upstream"', 'ROOT / "strict-copy"')
     runner = runner.replace('"tests/auth/test_external_oauth_provider.py"',
-                            '"upstream_test_strict.py", "upstream_test_invocation_core.py", "upstream_test_tasks_create.py", "upstream_test_tasks_create_mcp.py", "upstream_test_toolset.py", "upstream_test_seven_app.py", "upstream_test_drive_metadata.py", "upstream_test_sheets_add.py", "upstream_test_get_task.py", "upstream_test_gmail_draft.py", "upstream_test_get_events.py", "upstream_test_sheets_read.py"')
+                            '"upstream_test_strict.py", "upstream_test_invocation_core.py", "upstream_test_tasks_create.py", "upstream_test_tasks_create_mcp.py", "upstream_test_toolset.py", "upstream_test_seven_app.py", "upstream_test_drive_metadata.py", "upstream_test_sheets_add.py", "upstream_test_get_task.py", "upstream_test_gmail_draft.py", "upstream_test_get_events.py", "upstream_test_sheets_read.py", "upstream_test_list_tasks.py"')
     (ROOT / 'upstream_strict_runner.py').write_text(runner)
 
 

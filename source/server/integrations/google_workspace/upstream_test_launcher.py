@@ -27,7 +27,7 @@ class LauncherTests(unittest.TestCase):
         expected_suites = {
             'strict', 'invocation_core', 'tasks_create', 'tasks_create_mcp',
             'toolset', 'seven_app', 'drive_metadata', 'sheets_add', 'get_task',
-            'gmail_draft', 'get_events', 'sheets_read',
+            'gmail_draft', 'get_events', 'sheets_read', 'list_tasks',
         }
         node = r'(upstream_test_\w+\.py::[^\n]+?)'
         collection = subprocess.run(
@@ -75,7 +75,7 @@ class LauncherTests(unittest.TestCase):
                     self.assertIn(f' {key}={zoneinfo} ', dispatch)
                 self.assertIn(' TZ=UTC ', dispatch)
                 self.assertNotIn('nonexistent-inherited-timezone', dispatch)
-                self.assertEqual(result.stdout.count('Ran 5 tests in '), 2)
+                self.assertEqual(result.stdout.count('Ran 6 tests in '), 2)
                 passed_nodes = re.findall(rf'^{node} PASSED[ \t]+\[ *\d+%\]$',
                                           result.stdout, re.MULTILINE)
                 self.assertCountEqual(passed_nodes, expected_nodes)
@@ -86,7 +86,7 @@ class LauncherTests(unittest.TestCase):
                 for path, content in before.items():
                     self.assertEqual(path.read_bytes(), content)
                 print(f'clean-env inherited_timezone={bool(inherited)}: '
-                      f'preparation 5+5; runtime {len(passed_nodes)}/{len(expected_nodes)} passed; '
+                      f'preparation 6+6; runtime {len(passed_nodes)}/{len(expected_nodes)} passed; '
                       'blocked 0; bytes unchanged')
 
 
