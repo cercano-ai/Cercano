@@ -90,15 +90,15 @@ def main():
     package = target / 'cercano_google_strict'
     package.mkdir()
     (package / '__init__.py').write_text('')
-    for name in ('private_admission.py', 'private_launcher.py', 'upstream_strict.py', 'workspace_app.py', 'policy_tasks_calendar.py', 'policy_documents.py', 'policy_gmail.py', 'policy_single_operation.py', 'policy_drive_metadata.py', 'policy_sheets_add.py', 'policy_gmail_draft.py', 'policy_calendar_events.py', 'policy_sheets_read.py', 'policy_tasks_page.py'):
+    for name in ('private_admission.py', 'private_launcher.py', 'upstream_strict.py', 'workspace_app.py', 'policy_tasks_calendar.py', 'policy_documents.py', 'policy_gmail.py', 'policy_single_operation.py', 'policy_drive_metadata.py', 'policy_sheets_add.py', 'policy_gmail_draft.py', 'policy_calendar_events.py', 'policy_sheets_read.py', 'policy_tasks_page.py', 'policy_tasks_item.py'):
         shutil.copyfile(BASE / name, package / name)
-    for name in ('upstream_test_strict.py', 'upstream_test_invocation_core.py', 'upstream_test_tasks_create.py', 'upstream_test_tasks_create_mcp.py', 'upstream_test_toolset.py', 'upstream_test_seven_app.py', 'upstream_test_drive_metadata.py', 'upstream_test_sheets_add.py', 'upstream_test_get_task.py', 'upstream_test_gmail_draft.py', 'upstream_test_get_events.py', 'upstream_test_sheets_read.py', 'upstream_test_list_tasks.py'):
+    for name in ('upstream_test_strict.py', 'upstream_test_invocation_core.py', 'upstream_test_tasks_create.py', 'upstream_test_tasks_create_mcp.py', 'upstream_test_toolset.py', 'upstream_test_seven_app.py', 'upstream_test_drive_metadata.py', 'upstream_test_sheets_add.py', 'upstream_test_get_task.py', 'upstream_test_gmail_draft.py', 'upstream_test_get_events.py', 'upstream_test_sheets_read.py', 'upstream_test_list_tasks.py', 'upstream_test_tasks_item.py'):
         shutil.copyfile(BASE / name, target / name)
     # Reuse the existing guard verbatim; change only target and pytest selection.
     runner = runner_bytes.decode('utf-8')
     runner = runner.replace('ROOT / "upstream"', 'ROOT / "strict-copy"')
     runner = runner.replace('"tests/auth/test_external_oauth_provider.py"',
-                            '"upstream_test_strict.py", "upstream_test_invocation_core.py", "upstream_test_tasks_create.py", "upstream_test_tasks_create_mcp.py", "upstream_test_toolset.py", "upstream_test_seven_app.py", "upstream_test_drive_metadata.py", "upstream_test_sheets_add.py", "upstream_test_get_task.py", "upstream_test_gmail_draft.py", "upstream_test_get_events.py", "upstream_test_sheets_read.py", "upstream_test_list_tasks.py"')
+                            '"upstream_test_strict.py", "upstream_test_invocation_core.py", "upstream_test_tasks_create.py", "upstream_test_tasks_create_mcp.py", "upstream_test_toolset.py", "upstream_test_seven_app.py", "upstream_test_drive_metadata.py", "upstream_test_sheets_add.py", "upstream_test_get_task.py", "upstream_test_gmail_draft.py", "upstream_test_get_events.py", "upstream_test_sheets_read.py", "upstream_test_list_tasks.py", "upstream_test_tasks_item.py"')
     (ROOT / 'upstream_strict_runner.py').write_text(runner)
 
 

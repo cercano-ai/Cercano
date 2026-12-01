@@ -36,7 +36,7 @@ class PreparationTests(unittest.TestCase):
                   'upstream_test_drive_metadata.py', 'upstream_test_sheets_add.py',
                   'upstream_test_get_task.py', 'upstream_test_gmail_draft.py',
                   'upstream_test_get_events.py', 'upstream_test_sheets_read.py',
-                  'upstream_test_list_tasks.py')
+                  'upstream_test_list_tasks.py', 'upstream_test_tasks_item.py')
         runner = (p.ROOT / 'offline_runner.py').read_text()
         expected = runner.replace('ROOT / "upstream"', 'ROOT / "strict-copy"').replace(
             '"tests/auth/test_external_oauth_provider.py"',

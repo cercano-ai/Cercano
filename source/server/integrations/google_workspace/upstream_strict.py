@@ -26,6 +26,7 @@ from . import policy_tasks_calendar as taskcal
 from . import policy_gmail_draft as draft
 from . import policy_calendar_events as events
 from . import policy_tasks_page as tasks_page
+from . import policy_tasks_item as task_item
 
 # Opt-in bounded, identity-encoded, single-attempt GETs.
 _BOUNDED_GET = {
@@ -36,13 +37,15 @@ _BOUNDED_GET = {
 
 
 def _worker_close(selected):
-    return type(selected) in (draft.Selected, events.Selected, tasks_page.Selected)
+    return type(selected) in (draft.Selected, events.Selected, tasks_page.Selected, task_item.Selected)
 
 
 # Step provenance, confirmed wire success and pre-close revocation are opt-in
 # for these plans. The legacy and existing single-operation paths stay unchanged.
 def _step_bound(frame):
-    return type(frame.selected) in (drive.Selected, sheets.Selected, sheet_read.Selected, draft.Selected) or frame.spec.tool in _BOUNDED_GET
+    return (type(frame.selected) in (drive.Selected, sheets.Selected, sheet_read.Selected,
+                                     draft.Selected, task_item.Selected)
+            or frame.spec.tool in _BOUNDED_GET)
 
 # Explicit reviewed ceiling: descriptors are mechanics, never automatic authority.
 _SINGLE_NAMES = (
@@ -61,6 +64,8 @@ _SINGLE_NAMES = (
 _SINGLE = {name: single.DESCRIPTORS[name] for name in _SINGLE_NAMES}
 
 def _validators(selected):
+    if type(selected) is task_item.Selected:
+        return task_item
     if type(selected) is tasks_page.Selected:
         return tasks_page
     if type(selected) is events.Selected:
@@ -134,7 +139,7 @@ class ToolSetPolicy:
 
     def __post_init__(self):
         if (type(self.tools) is not tuple or not self.tools
-                or any(type(t) is not str or t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL, sheet_read.TOOL, draft.TOOL, events.TOOL, tasks_page.TOOL) for t in self.tools)
+                or any(type(t) is not str or t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL, sheet_read.TOOL, draft.TOOL, events.TOOL, tasks_page.TOOL, task_item.TOOL) for t in self.tools)
                 or len(set(self.tools)) != len(self.tools)):
             raise admission.AdmissionDenied()
 
@@ -144,6 +149,7 @@ class ToolSetPolicy:
             drive.SCOPES if t == drive.TOOL else sheets.SCOPES if t == sheets.TOOL else
             sheet_read.SCOPES if t == sheet_read.TOOL else
             (tasks_page.READONLY,) if t == tasks_page.TOOL else
+            (task_item.SCOPE,) if t == task_item.TOOL else
             draft.SCOPES if t == draft.TOOL else (events.READONLY,) if t == events.TOOL else
             _SINGLE[t].scopes if t in _SINGLE else
             ('https://www.googleapis.com/auth/' + _RUNTIME[t][3],)))
@@ -293,14 +299,26 @@ def authorized_http(credentials):
         frame = _write_frame()
         raw_limit, _ = _BOUNDED_GET.get(frame.spec.tool, (None, None))
         read_sheet = type(frame.selected) is sheet_read.Selected
+        item = type(frame.selected) is task_item.Selected
         if read_sheet:
             raw_limit = sheet_read.RAW_LIMIT
+        if item:
+            raw_limit = task_item.RAW_LIMIT
 
         class SingleAttemptHttp(httplib2.Http):
             def request(self, uri, method='GET', body=None, headers=None,
                         redirections=5, connection_type=None):
                 step = _http_step(frame)
-                if raw_limit is not None:
+                if item:
+                    if connection_type is not None or any(
+                            k.lower() in ('host', 'x-http-method-override', 'transfer-encoding', 'range')
+                            or (k.lower() == 'content-length' and v != str(len(body or b'')))
+                            for k, v in (headers or {}).items()):
+                        raise admission.AdmissionDenied()
+                    headers = {k: v for k, v in (headers or {}).items()
+                               if k.lower() not in ('accept-encoding', 'content-length')}
+                    headers['accept-encoding'] = 'identity'
+                elif raw_limit is not None:
                     # Discovery adds Content-Length: 0 even to a bodyless GET.
                     if body is not None or any(
                             k.lower() in ('host', 'x-http-method-override', 'transfer-encoding', 'range')
@@ -317,7 +335,7 @@ def authorized_http(credentials):
                             or any(k.lower() == 'x-http-method-override' for k in (headers or {}))):
                         raise admission.AdmissionDenied()
                 long_json = type(frame.selected) in (single.Selected, drive.Selected)
-                limit = (draft.JSON_LIMIT if type(frame.selected) is draft.Selected else
+                limit = (task_item.BODY_LIMIT if item else draft.JSON_LIMIT if type(frame.selected) is draft.Selected else
                          single.JSON_LIMIT if long_json else _MAX_CREATE_BODY_BYTES)
                 decoded = _decode_create_body(body, limit) if body is not None else None
                 if type(frame.selected) is draft.Selected:
@@ -358,11 +376,18 @@ def authorized_http(credentials):
                     conn.connect()
                 # DNS/TCP/TLS may block across expiry or request cancellation.
                 _check_step(frame, step)
+                if item:
+                    _checked(task_item.validate_http, frame.selected, step.operation, method,
+                             task_item.ORIGIN + request_uri,
+                             _decode_create_body(body, task_item.BODY_LIMIT))
+                    _check_step(frame, step)
+                    if headers.get('authorization') != 'Bearer ' + admission._credential_token():
+                        raise admission.AdmissionDenied()
                 conn.request(method, request_uri, body, headers)
                 response = conn.getresponse()
                 if raw_limit is not None:
                     # Do not start reading a late response after revocation.
-                    if read_sheet or type(frame.selected) in (events.Selected, tasks_page.Selected):
+                    if item or read_sheet or type(frame.selected) in (events.Selected, tasks_page.Selected):
                         _check_step(frame, step)
                     # Do not hand encoded data to httplib2's decompressor or
                     # error responses to discovery. Read one sentinel byte,
@@ -381,9 +406,11 @@ def authorized_http(credentials):
                     if (len(content) > raw_limit
                             or (length is not None and length.strip() != str(len(content)))):
                         raise admission.AdmissionDenied()
-                    if type(frame.selected) is tasks_page.Selected:
-                        # Reject ambiguous JSON (including duplicate tokens) before discovery parses it.
+                    if item or type(frame.selected) is tasks_page.Selected:
+                        # Reject duplicate keys before discovery parses the response.
                         _decode_create_body(content, raw_limit)
+                        if item:
+                            _check_step(frame, step)
                     if read_sheet:
                         try:
                             _checked(sheet_read.check_json, content)
@@ -523,6 +550,13 @@ def _public_signature(func, spec):
     if any(p.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
            for p in signature.parameters.values()):
         raise admission.AdmissionDenied()
+    if spec.tool == task_item.TOOL:
+        if any(name not in signature.parameters or signature.parameters[name].kind
+               is not inspect.Parameter.POSITIONAL_OR_KEYWORD for name in task_item.PARAMETERS):
+            raise admission.AdmissionDenied()
+        return signature.replace(parameters=[signature.parameters[name].replace(
+            kind=inspect.Parameter.KEYWORD_ONLY, default=inspect.Parameter.empty,
+            annotation=str) for name in task_item.PARAMETERS])
     if spec.tool == tasks_page.TOOL:
         if any(name not in signature.parameters for name in (*tasks_page.PARAMETERS, "_strict_single_page")):
             raise admission.AdmissionDenied()
@@ -772,6 +806,8 @@ class _CreateService:
                                 raise
                             finally:
                                 _execute_step.reset(current)
+                            if type(frame.selected) is task_item.Selected:
+                                result = _checked(task_item.response_for_renderer, frame.selected, result)
                             if type(frame.selected) is tasks_page.Selected:
                                 _checked(tasks_page.validate_response, frame.selected, result)
                             if type(frame.selected) is events.Selected:
@@ -875,6 +911,11 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
                 if _step_bound(frame):
                     frame.progress.active = False
     except Exception as exc:
+        if type(selected) is task_item.Selected and plan[0].budget.wire_sent:
+            # The wire budget is reserved before connect: err on the side of
+            # uncertainty rather than implying a failed write can be repeated.
+            from fastmcp.exceptions import ToolError
+            raise ToolError(task_item.UNCERTAIN) from None
         # CancelledError bypasses this boundary. Worker-owned invocations must
         # not leak transport/parser errors to the upstream logging decorator.
         if _worker_close(selected) and type(exc) is not admission.AdmissionDenied:
@@ -887,6 +928,27 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
 
 def single_service(func, service_type, scopes, version):
     tool_name = func.__module__ + "." + func.__name__
+    if tool_name == task_item.TOOL:
+        spec = _InvocationSpec(tool_name, (_ServiceBinding('service', 'tasks', 'v1',
+                                                           frozenset({task_item.SCOPE})),))
+        public = _public_signature(func, spec)
+
+        @wraps(func)
+        async def dispatch(*args, **kwargs):
+            policy = validate_policy(_policy.get())
+            if (type(policy) is not ToolSetPolicy or tool_name not in policy.tools
+                    or service_type != 'tasks' or type(scopes) is not str or scopes != 'tasks'
+                    or version not in (None, 'v1')):
+                raise admission.AdmissionDenied()
+            try:
+                arguments = dict(public.bind(*args, **kwargs).arguments)
+            except TypeError:
+                raise admission.AdmissionDenied() from None
+            selected = _checked(task_item.preflight, arguments,
+                                admission._current().admission.granted_scopes, policy.scopes)
+            return await _invoke(func, spec, args, kwargs, selected=selected)
+        dispatch.__signature__ = public
+        return dispatch
     if tool_name in (events.TOOL, tasks_page.TOOL):
         page, service, api_version, read = (
             (events, "calendar", "v3", "calendar_read") if tool_name == events.TOOL else

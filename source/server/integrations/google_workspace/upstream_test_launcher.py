@@ -27,7 +27,7 @@ class LauncherTests(unittest.TestCase):
         expected_suites = {
             'strict', 'invocation_core', 'tasks_create', 'tasks_create_mcp',
             'toolset', 'seven_app', 'drive_metadata', 'sheets_add', 'get_task',
-            'gmail_draft', 'get_events', 'sheets_read', 'list_tasks',
+            'gmail_draft', 'get_events', 'sheets_read', 'list_tasks', 'tasks_item',
         }
         node = r'(upstream_test_\w+\.py::[^\n]+?)'
         collection = subprocess.run(

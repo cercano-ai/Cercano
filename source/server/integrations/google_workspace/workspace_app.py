@@ -1,6 +1,7 @@
 """Callable trusted resource-server bootstrap; no CLI, loader, or default policy."""
 from . import policy_calendar_events as events
 from . import policy_tasks_page as tasks_page
+from . import policy_tasks_item as task_item
 from .policy_tasks_calendar import CALENDAR_CREATE_BODY_LIMIT, GET_TASK, get_task_schema
 from .upstream_strict import (
     ApprovedToolPolicy, TasksCreatePolicy, ToolSetPolicy, _policy, validate_policy,
@@ -94,6 +95,11 @@ def create_private_workspace_app(policy):
                 }, 'required':['action','summary'],
             }
         name = selected_tool.__module__ + '.' + selected_tool.__name__
+        if name == task_item.TOOL:
+            tool.parameters = task_item.schema()
+            tool.description = ('Create one task item in an explicitly named task list. '
+                                'Only action=create, task_list_id, and a plain title are accepted. '
+                                'If creation cannot be confirmed, check the list before retrying.')
         if name == tasks_page.TOOL:
             tool.parameters = tasks_page.schema()
             tool.description = ("List one page of tasks for a task list. Requires task_list_id and "
