@@ -130,7 +130,7 @@ func (m Model) inputRequestTitleStyle() lipgloss.Style {
 		phase = float64(m.inputRequestPulseTime.UnixNano()%int64(period)) / float64(period)
 	}
 	strength := .12 + .24*(1-math.Cos(2*math.Pi*phase))/2
-	bg := theme.Lerp(m.palette.BgDeep, m.palette.Accent, strength)
+	bg := theme.Lerp(m.palette.BgDeep, m.palette.Info, strength)
 	fg := theme.ContrastText(bg, m.palette.Bright, m.palette.BgDeep)
 	return lipgloss.NewStyle().Foreground(fg).Background(bg)
 }
