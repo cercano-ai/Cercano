@@ -183,8 +183,13 @@ func TestDestinationResumeInterruptedRetries(t *testing.T) {
 			setResumeSource(b, a, sourceEndpoint)
 			realDial := b.coexistence.options.ControlDial
 			if point == "before-source" {
-				b.coexistence.options.ControlDial = func(context.Context, string, *pb.LifecycleIdentity) (*grpc.ClientConn, error) {
-					return nil, errors.New("interrupted before dial")
+				firstDial := true
+				b.coexistence.options.ControlDial = func(ctx context.Context, endpoint string, source *pb.LifecycleIdentity) (*grpc.ClientConn, error) {
+					if firstDial {
+						firstDial = false
+						return realDial(ctx, endpoint, source)
+					}
+					return nil, errors.New("interrupted before cooperative dial")
 				}
 			}
 			first, firstErr := bc.LifecycleResume(ctx, resumeRequest(b, endpoint))

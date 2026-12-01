@@ -110,6 +110,50 @@ func syncResumePublication(path string, syncDirectory func(*os.File) error) erro
 	return nil
 }
 
+// waitTerminalClose observes a single authenticated source epoch. Only a
+// completed close selects ordinary acquisition. Blocked is not recovery
+// eligibility: the existing cooperative refusal classifier remains authoritative.
+func waitTerminalClose(ctx context.Context, client pb.AgentClient, req *pb.ObserveTerminalCloseRequest) (bool, error) {
+	for {
+		reply, err := client.ObserveTerminalClose(ctx, req)
+		if status.Code(err) == codes.Unimplemented {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		switch reply.GetState() {
+		case terminalComplete:
+			return true, nil
+		case terminalNoEvidence, terminalBlocked:
+			return false, nil
+		case terminalPending:
+			select {
+			case <-ctx.Done():
+				return false, status.FromContextError(ctx.Err()).Err()
+			case <-time.After(100 * time.Millisecond):
+			}
+		default:
+			return false, status.Error(codes.FailedPrecondition, "unknown terminal close state")
+		}
+	}
+}
+
+func dialResumeSource(ctx context.Context, l *coexistenceLifecycle, endpoint string, source *pb.LifecycleIdentity) (*grpc.ClientConn, error) {
+	conn, err := observePreflight(ctx, l, func(phase context.Context) (*grpc.ClientConn, error) {
+		return l.options.ControlDial(phase, endpoint, source)
+	}, func(conn *grpc.ClientConn) {
+		if conn != nil {
+			conn.Close()
+		}
+	})
+	if err != nil && conn != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, err
+}
+
 // LifecycleResume runs on the launcher-selected coordinator, which may offer
 // authenticated recovery at the exact original destination before normal resume.
 // An unavailable RPC is never death proof. Legacy client stop confirmations
@@ -325,6 +369,40 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 				return nil, refusal(err)
 			}
 			op = &pb.LifecycleControlRequest{Target: source, Source: source, Destination: l.controlIdentity(), DestinationEndpoint: r.DestinationEndpoint, Owner: &pb.LifecycleOwner{Conversation: id, Host: v.Owner, Epoch: v.Epoch}, HandoverId: hex.EncodeToString(token[:]), Management: true}
+			// Observe before publishing any participation. This read cannot
+			// replace journal or receipt proof for an existing transfer.
+			stage = "observe_terminal_close"
+			conn, e := dialResumeSource(preflight, l, endpoint, source)
+			if e != nil {
+				// Moving this dial before publication must not bypass receipt
+				// lookup errors on the existing discovery-eligible dial boundary.
+				if _, lookup := conversation.HandoverResult(ctx, l.store, id, l.options.Host, op.HandoverId); lookup != nil && !errors.Is(lookup, sql.ErrNoRows) {
+					return nil, refusal(lookup)
+				}
+				return nil, unavailable(e)
+			}
+			complete, e := waitTerminalClose(preflight, pb.NewAgentClient(conn), &pb.ObserveTerminalCloseRequest{Target: source, Owner: op.Owner})
+			conn.Close()
+			if e != nil {
+				return nil, refusal(e)
+			}
+			if e = preflight.Err(); e != nil {
+				return nil, refusal(e)
+			}
+			if complete {
+				stage = "acquire_after_close"
+				// Never switch to cooperation or recovery if a competitor won.
+				acquired, e := s.LifecycleAcquire(ctx, &pb.LifecycleControlRequest{Target: r.Target, Owner: &pb.LifecycleOwner{Conversation: id}})
+				if e != nil {
+					return nil, refusal(e)
+				}
+				if e = l.checkResumeReady(ctx, acquired); e != nil {
+					return nil, refusal(e)
+				}
+				acquired.Ready, acquired.CurrentOwner = true, true
+				return acquired, nil
+			}
+			stage = "new_resume_operation"
 			// Receipt and exact source identity are journaled before the first source mutation.
 			a, e := s.AcceptIncoming(controlOwner(op), op.HandoverId, source.Build, l.options.Contract)
 			if e != nil {
@@ -345,7 +423,6 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 				return nil, refusal(err)
 			}
 			// Resolve again below and require the same authenticated exact identity.
-			_ = endpoint
 		}
 		stage = "validate_operation_owner"
 		claimedEpoch, lookupErr := conversation.HandoverResult(ctx, l.store, id, l.options.Host, op.HandoverId)
@@ -395,17 +472,8 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 			return nil, refusal(status.Error(codes.FailedPrecondition, "source identity changed"))
 		}
 		stage = "dial_source"
-		conn, err := observePreflight(preflight, l, func(phase context.Context) (*grpc.ClientConn, error) {
-			return l.options.ControlDial(phase, endpoint, source)
-		}, func(conn *grpc.ClientConn) {
-			if conn != nil {
-				conn.Close()
-			}
-		})
+		conn, err := dialResumeSource(preflight, l, endpoint, source)
 		if err != nil {
-			if conn != nil {
-				conn.Close()
-			}
 			return nil, unavailable(err)
 		}
 		defer conn.Close()
@@ -494,21 +562,27 @@ type resumeDiscoveryEligible struct{ error }
 func (s *Server) resumeClaim(ctx context.Context, r *pb.LifecycleControlRequest) (*pb.LifecycleControlResponse, error) {
 	response, err := s.LifecycleClaim(ctx, r)
 	if err == nil {
-		l := s.coexistence
-		l.mu.Lock()
-		ready := l.currentAndAdmissibleLocked(controlOwner(&pb.LifecycleControlRequest{Owner: response.Owner}))
-		l.mu.Unlock()
-		v, e := conversation.ReadOwnership(ctx, l.store, r.Owner.Conversation)
-		if e != nil {
+		if e := s.coexistence.checkResumeReady(ctx, response); e != nil {
 			return nil, e
-		}
-		if !ready || v.State != "owned" || v.Owner != response.GetOwner().GetHost() || v.Epoch != response.GetOwner().GetEpoch() {
-			return nil, status.Error(codes.FailedPrecondition, "resume claim is not the ready current epoch")
 		}
 		response.Ready = true
 		response.OperationId = r.HandoverId
 	}
 	return response, err
+}
+
+func (l *coexistenceLifecycle) checkResumeReady(ctx context.Context, response *pb.LifecycleControlResponse) error {
+	l.mu.Lock()
+	ready := l.currentAndAdmissibleLocked(controlOwner(&pb.LifecycleControlRequest{Owner: response.Owner}))
+	l.mu.Unlock()
+	v, e := conversation.ReadOwnership(ctx, l.store, response.GetOwner().GetConversation())
+	if e != nil {
+		return e
+	}
+	if !ready || v.State != "owned" || v.Owner != response.GetOwner().GetHost() || v.Epoch != response.GetOwner().GetEpoch() {
+		return status.Error(codes.FailedPrecondition, "resume owner is not the ready current epoch")
+	}
+	return nil
 }
 
 // resolveResumeAcceptanceLocked removes only the supplied exact in-process proof.
