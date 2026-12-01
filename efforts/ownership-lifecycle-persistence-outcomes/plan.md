@@ -28,7 +28,7 @@ Objective: establish one completion contract without creating another ownership 
 - [x] Provide conservative adapters for unconverted producers and legacy stores. Keep existing proven-refusal behavior until equivalent evidence is established.
 - [x] Bound diagnostic snapshots and reclaim settled bookkeeping without truncating authoritative unresolved accounting.
 - [x] Test contention and lock ordering under race detection, including registration versus finalize and callback completion versus terminal close.
-- [ ] Independently review the contract and concurrency invariants before converting all producers; resolve findings within the approved design.
+- [x] Independently review the contract and concurrency invariants before converting all producers; resolve findings within the approved design.
 
 ## Phase 3 — Establish evidence at the actual storage boundaries
 
@@ -47,16 +47,20 @@ Objective: stop deriving write outcomes from generic errors. Files: internal/con
 
 Objective: use the shared scope for foreground work, task launch/termination, and completion notifications without changing retry or acknowledgement policy. Files: internal/server/{foreground,retained_work,task_completion,session_model}.go; internal/taskrun/manager.go; internal/hostsvc/persistence/persistence.go and tool/task adapters; real_completion_close_test.go and worker_persistence_drain_test.go. Tests: real mutation and completion paths through terminal release and fresh-owner resume.
 
-- [ ] Convert foreground input/output persistence, separating read/encoding failures and post-write scheduling failures from storage uncertainty.
-- [ ] Convert task insertion and terminal persistence; duplicate terminal handling preserves the existing result and wake claim with authoritative evidence.
-- [ ] Convert completion wake setup, follow-up execution, notification acknowledgement, and callback completion into distinct obligations.
+- [~] Convert foreground input/output persistence, separating read/encoding failures and post-write scheduling failures from storage uncertainty.
+- [~] Convert task insertion and terminal persistence; duplicate terminal handling preserves the existing result and wake claim with authoritative evidence.
+- [~] Convert completion wake setup, follow-up execution, notification acknowledgement, and callback completion into distinct obligations.
 - [ ] Preserve interrupted notification handling as pending/claimed for later human handling; do not reset claims, acknowledge prematurely, or automatically replay follow-ups.
-- [ ] Convert route/model mutations and other production callbacks identified by the producer inventory; record failures before response delivery can be lost.
+- [~] Convert route/model mutations and other production callbacks identified by the producer inventory; record failures before response delivery can be lost.
 - [ ] Test each producer's success, ordinary execution failure, safe cancellation, known no-op, and uncertain-write path through actual close/release/resume.
 - [ ] Verify a response-delivery error alone does not imply uncertain persistence, while mutation evidence survives EOF or canceled transport.
 - [ ] Check production constructor wiring, run affected package/interface race tests, and checkpoint the converted producer group.
 
+**Verification checkpoint — 2026-12-01 (implementation worktree):** `TestPhase4TaskStorageSQLite` passed all four cases (insert lost acknowledgement, insert rollback, finish rollback, duplicate stop callback). `TestPhase4CompletionWakeSQLite` passed all three cases (committed, pre-canceled, commit failed). Both groups passed once normally and three times under `-race`; `go test -race ./internal/taskrun -count=1 -timeout=120s` also passed. These are focused results, not a pass for the whole phase. Completion-wake review is pending, including callback joining, notification state after reload, and absence of automatic replay.
+
 ## Phase 5 — Convert workers, descendants, recap, and compaction
+
+**Quit/compaction checkpoint — 2026-12-01:** The last verified `TestIntentionalQuitCancelsCompaction` run reproduced both failures: active summarization did not observe cancellation, and queued compaction kept the conversation owned. A correction is in progress. Before marking this slice complete, verify ordinary release and fresh-owner reopen, isolation from other conversations, and continued refusal when a separate write has an unknown outcome.
 
 Objective: make all remaining producer lifetimes and durable obligations follow the same completion rules. Files: internal/server/{prepared_worker,prepared_scheduling,prepared_reload}.go; internal/worker/{host,retirement,accounting_connections,spawn}.go as needed; internal/{recap,compactiongen} implementations; internal/hostsvc/persistence owned adapters. Tests: prepared auxiliary joins, compaction terminal resume, real worker transport, callback barriers, accounting drain, and owned-process Wait.
 
@@ -65,7 +69,7 @@ Objective: make all remaining producer lifetimes and durable obligations follow 
 - [ ] Preserve bounded worker containment independent of a noncooperative callback and observable owned-process reaping; kill requests do not prove exit.
 - [ ] Convert recap and compaction registration, initial reads, inference, partial progress, writeback, and finalization to explicit obligations.
 - [ ] Reproduce and correct remaining pre-write false-blocker paths using source evidence plus actual data; do not suppress generic cancellation or unknown errors.
-- [ ] Test provider failure, queued cancellation, inference cancellation, pre-mutation cancellation after partial candidate progress, real partial commit/lost acknowledgement, and independent write failure.
+- [~] Test provider failure, queued cancellation, inference cancellation, pre-mutation cancellation after partial candidate progress, real partial commit/lost acknowledgement, and independent write failure.
 - [ ] Exercise real transport and production-installed callbacks plus terminal close and replacement resume; include blocked callbacks and failed descendant cleanup as negative controls.
 - [ ] Verify every producer in the inventory is converted or explicitly conservative with a documented compatibility reason; remove duplicate latches/classification only when their replacement is tested.
 - [ ] Run affected package race suites and independently review lifetime, authority, and persistence boundaries.
@@ -112,3 +116,10 @@ Objective: deliver reviewed, verified systemic behavior without masking baseline
 - [ ] Checkpoint and land locally only after required gates and review; never push without explicit instruction.
 - [ ] Verify branch/SHA containment and safely remove the landed worktree when clean; otherwise report its exact path and retained artifacts without force deletion.
 - [ ] Report achieved user-visible behavior, verification limits, remaining old-host recovery requirements, and deployment status. No live-host repair, restart, or historical causal claim is implied by landing.
+  ### Phase 4 foreground handoff — partial tree on `fd07cb320c62317d7a46cbaccf36d5ada3304a4c`
+        
+        - No checkpoint. Reviewed the inherited diff and both new files; no implementation edits. Disposable fixture SQLite, test servers/loopback only. From the worktree root:
+          - `go -C source/server test -race ./internal/server -run '^(TestForegroundCallbackCloseResume|TestPhase1AssistantPersistence)$' -count=1 -timeout=45s` — exit 1. Only `committed` failed: fresh resume hit `conversation "chat" lock contention: resource temporarily unavailable`. The test calls resume immediately after `w.finish()`; sealing a ticket is not proof of release/unlock. For the Phase 4 clean case, synchronize with actual source teardown as in `TestPhase1TerminalCloseResume/clean`, then assert fresh epoch and stale-writer refusal; do not mask overlap with sleeps or force recovery.
+          - `go -C source/server test -race ./internal/server -run '^TestPreparedForeground(ExecutesAndRetains|StaleNeverExecutes)$' -count=1 -timeout=45s` — exit 0. Full suites not run.
+        - No unsafe release observed in the lost-append-response or independent legacy-error controls: both retained the exact source epoch. This does not cover every foreground write: `RecordTurnContextUsage` still only logs `SaveContextUsage` errors. Establish its obligation policy and test lost acknowledgement through the actual runner before claiming foreground safety.
+        - Encoding failure (no append) and refused scheduling (assistant append committed) both leave `JoinRequiredHandoff` open with no retained completion handle. The tests assert indefinite blocking, not that policy requires it. Decide separately whether the undelivered output and the refused downstream schedule must survive this turn; if required, identify the settlement path, otherwise test safe release without clearing independent uncertainty. Phase 4 remains partial.
