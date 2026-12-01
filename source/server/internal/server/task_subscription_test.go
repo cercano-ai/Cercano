@@ -1,8 +1,6 @@
 package server
 
 import (
-	"cercano/source/server/internal/dispatch"
-	"cercano/source/server/internal/taskrun"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +12,8 @@ import (
 	"time"
 
 	"cercano/source/server/internal/conversation"
+	"cercano/source/server/internal/dispatch"
+	"cercano/source/server/internal/taskrun"
 	"cercano/source/server/pkg/agentclient"
 	"cercano/source/server/pkg/proto"
 	"google.golang.org/grpc"
@@ -310,12 +310,8 @@ func TestTaskSubscriptionAfterStoreReopenReportsInterruptedWithoutReplay(t *test
 	}
 }
 
-func TestTaskSubscriptionExplicitBudgetDenial(t *testing.T) {
-	for _, deny := range []bool{true, false} {
-		name := "approved_then_failed"
-		if deny {
-			name = "denied"
-		}
+func TestTaskSubscriptionBudgetReviewStatus(t *testing.T) {
+	for _, name := range []string{"undecided", "denied", "approved_then_failed"} {
 		t.Run(name, func(t *testing.T) {
 			s, store := newServerWithStore(t)
 			const owner = "owner"
@@ -324,17 +320,19 @@ func TestTaskSubscriptionExplicitBudgetDenial(t *testing.T) {
 				t.Fatal(err)
 			}
 			ts := store.(conversation.TaskStore)
-			const diagnostic = "budget extension declined; partial work retained"
+			const handoff = "Partial work — task NOT completed. 315 completed tool calls (5 reported errors).\nRecent executed actions:\n- example"
+			const declined = "budget extension declined; partial work retained"
+			const undecided = "budget review ended without a decision; partial work retained"
+			partial := dispatch.Result{Text: handoff, Termination: "budget_extension_terminal", GrantedTools: []string{"read"}}
 			resumed := make(chan struct{}, 1)
 			m, err := taskrun.New(ts, func(ctx context.Context, spec dispatch.Spec) (dispatch.Result, error) {
-				partial := dispatch.Result{Text: "partial evidence"}
 				_, err := spec.BudgetPause(ctx, dispatch.BudgetPause{Checkpoint: []byte("fixture"), Iterations: 1, OriginalIterations: 1, Partial: partial})
 				if err != nil {
-					return partial, err
+					return partial, fmt.Errorf("%w\n%s", err, handoff)
 				}
 				resumed <- struct{}{}
 				// Same diagnostic as denial: text must not drive the UI decision.
-				return partial, errors.New(diagnostic)
+				return partial, errors.New(declined + "\n" + handoff)
 			}, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -382,19 +380,46 @@ func TestTaskSubscriptionExplicitBudgetDenial(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := reviewer.Decide(ctx, accepted.ID, pause.Ledger.Pending.ID, !deny); err != nil {
-				t.Fatal(err)
+			deny := name == "denied"
+			want := declined
+			switch name {
+			case "undecided":
+				tool, _ := reviewer.ClaimBudgetReview()
+				if err := tool.(interface{ Finalize(context.Context) error }).Finalize(ctx); err != nil {
+					t.Fatal(err)
+				}
+				want = undecided
+			case "approved_then_failed":
+				want += "\n" + handoff
+				fallthrough
+			case "denied":
+				if err := reviewer.Decide(ctx, accepted.ID, pause.Ledger.Pending.ID, !deny); err != nil {
+					t.Fatal(err)
+				}
 			}
 			failed := await("failed")
 			retained, err := ts.GetTask(ctx, owner, accepted.ID)
-			if err != nil || !strings.Contains(string(retained.ResultJSON), "partial evidence") {
+			if err != nil || !strings.Contains(retained.Error, handoff) ||
+				(name != "approved_then_failed" && (!strings.Contains(string(retained.ResultJSON), "315 completed tool calls") || !strings.Contains(string(retained.ResultJSON), `"read"`))) {
 				t.Fatalf("partial evidence lost: %+v %v", retained, err)
 			}
-			if failed.Error != diagnostic || (len(resumed) == 0) != deny {
-				t.Fatalf("invalid fixture: failed=%v resumed=%d", failed, len(resumed))
+			if failed.Error != want {
+				t.Errorf("live child status: got %q, want %q", failed.Error, want)
+			}
+			if (len(resumed) != 0) != (name == "approved_then_failed") {
+				t.Fatalf("unexpected resumed count: %d", len(resumed))
 			}
 			if paused.GetBudgetDenied() || failed.GetBudgetDenied() != deny {
 				t.Fatalf("expected budget_denied=%v only on terminal snapshot; paused=%v failed=%v", deny, paused, failed)
+			}
+			// A restored tab receives this same terminal snapshot on re-subscription.
+			updates, err = taskObserverClient(t, s).SubscribeTasks(ctx, owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			restored := await("failed")
+			if restored.Error != want || restored.BudgetDenied != deny {
+				t.Errorf("restored child status: got %q, denied=%v; want %q, denied=%v", restored.Error, restored.BudgetDenied, want, deny)
 			}
 		})
 	}

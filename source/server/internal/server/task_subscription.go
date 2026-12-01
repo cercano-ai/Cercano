@@ -62,11 +62,20 @@ func (s *Server) SubscribeTasks(req *proto.SubscribeTasksRequest, stream proto.A
 			for _, task := range tasks {
 				snapshot := &proto.TaskLifecycleSnapshot{TaskId: task.ID, ChildId: task.ChildID, ParentId: task.ParentID, Status: task.Status, Task: task.Task, Error: task.Error}
 				if task.Status == "failed" && len(task.PauseJSON) != 0 {
-					// Denial leaves a durable receipt in the claimed safe pause.
-					// Approval, undecided review and generic failure are not denials.
-					pause, err := taskrun.DecodeSafePause(task.PauseJSON)
-					snapshot.BudgetDenied = err == nil && pause.Ledger.Terminal == "declined" &&
-						pause.Ledger.LastDecision != nil && !pause.Ledger.LastDecision.Approved
+					// The durable review outcome supplies display status. Leave the
+					// full handoff in the task record for inspection, and replay
+					// actual child output separately below.
+					if pause, err := taskrun.DecodeSafePause(task.PauseJSON); err == nil {
+						switch pause.Ledger.Terminal {
+						case "review_undecided":
+							snapshot.Error = taskrun.BudgetReviewUndecidedMessage
+						case "declined":
+							if decision := pause.Ledger.LastDecision; decision != nil && !decision.Approved {
+								snapshot.Error = taskrun.BudgetExtensionDeclinedMessage
+								snapshot.BudgetDenied = true
+							}
+						}
+					}
 				}
 				data, err := protobuf.Marshal(snapshot)
 				if err != nil {

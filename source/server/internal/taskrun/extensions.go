@@ -13,6 +13,12 @@ import (
 	"cercano/source/server/internal/dispatch"
 )
 
+// Budget review terminal messages are shared by execution and task status presentation.
+const (
+	BudgetExtensionDeclinedMessage = "budget extension declined; partial work retained"
+	BudgetReviewUndecidedMessage   = "budget review ended without a decision; partial work retained"
+)
+
 type extensionWait struct {
 	// Nil for recovered pauses; live decisions require a viable executor.
 	ctx            context.Context
@@ -168,9 +174,9 @@ func (r *BudgetReviewer) decide(ctx context.Context, id, request string, approve
 		decision.continuation.Tokens = 0
 	}
 	if !approve {
-		decision.err = errors.New("budget extension declined; partial work retained")
+		decision.err = errors.New(BudgetExtensionDeclinedMessage)
 		if unfinished {
-			decision.err = errors.New("budget review ended without a decision; partial work retained")
+			decision.err = errors.New(BudgetReviewUndecidedMessage)
 		}
 	}
 	e.extension = nil
