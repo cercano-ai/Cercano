@@ -154,6 +154,31 @@ func TestIntentionalQuitCancelsCompaction(t *testing.T) {
 	})
 }
 
+// A foreground turn admitted before quit may finish during the drain. Its
+// post-turn scheduling must not introduce a fresh debounce ticket.
+func TestIntentionalQuitSkipsLateCompaction(t *testing.T) {
+	s, _, owner := quitCompactionFixture(t, time.Hour, func(context.Context, []llm.Message) (compaction.StructuredSummary, error) {
+		return compaction.StructuredSummary{}, context.Canceled
+	})
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	client := attachQuitCompactionClient(t, ctx, s, owner)
+	turn, ticket, err := s.BeginRetainedWork(ctx, owner, broker.ForegroundWork)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ticket.Complete()
+	if err := client.ReleaseSession(ctx, s.coexistence.controlIdentity()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.agent.ScheduleCompactionContext(turn, owner.Conversation); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.coexistence.admission.Snapshot(owner).Work[broker.CallbackWork]; n != 0 {
+		t.Fatalf("admitted %d compactions after quit", n)
+	}
+}
+
 func quitCompactionFixture(t *testing.T, delay time.Duration, summarize func(context.Context, []llm.Message) (compaction.StructuredSummary, error)) (*Server, context.Context, broker.Owner) {
 	t.Helper()
 	s, owned, owner, tasks := preparedWakeFixture(t, func(st conversation.Store) (*recap.Generator, *compactiongen.Generator) {

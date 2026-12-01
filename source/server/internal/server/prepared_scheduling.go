@@ -81,7 +81,17 @@ func (s *Server) installPreparedScheduling(a *agent.Agent, factory PreparedSched
 					return broker.ErrAdmissionClosed
 				}
 			}
-			work, err := persistsvc.ScheduleOwnedCompaction(ctx, c, owner, s.BeginRetainedWork)
+			// Non-foreground continuations may still be admitted during drain.
+			// An accepted turn finishing after quit must not restart compaction.
+			l := s.coexistence
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			if r := l.closures[owner]; r != nil && r.intentionalQuit {
+				return nil
+			}
+			work, err := persistsvc.ScheduleOwnedCompaction(ctx, c, owner, func(ctx context.Context, owner broker.Owner, kind broker.WorkKind) (context.Context, *broker.WorkTicket, error) {
+				return s.beginRetainedWorkLocked(ctx, owner, kind, l)
+			})
 			if err == nil && scope != nil {
 				scope.waits = append(scope.waits, func() error { <-work.Done; return work.JoinErr })
 			}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"cercano/source/server/internal/broker"
@@ -25,8 +26,29 @@ type ScheduledWork struct {
 	Err     error // read only after Done closes
 }
 
+type ownedRun struct {
+	owner  broker.Owner
+	cancel context.CancelFunc
+	quit   atomic.Bool
+}
+
+// CancelOwned signals registered work, without resolving tickets. The caller
+// serializes future admission against terminal close.
+func (g *Generator) CancelOwned(owner broker.Owner) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for run := range g.owned {
+		if run.owner == owner {
+			run.quit.Store(true)
+			run.cancel()
+		}
+	}
+}
+
 type ownedPass struct {
-	retry bool
+	retry           bool
+	run             *ownedRun
+	quitBeforeWrite bool
 	// Set only after Advance returns a summarizer error without reaching writeback.
 	inferenceOnlyFailure bool
 	// Registration refused before any execution or persistence callback.
@@ -34,6 +56,9 @@ type ownedPass struct {
 	// Store explicitly refused SaveCompaction before entering mutation.
 	writeRefused bool
 }
+
+func (p *ownedPass) quitting() bool { return p != nil && p.run != nil && p.run.quit.Load() }
+
 type ownedPassKey struct{}
 type persistenceOutcomeKey struct{}
 
@@ -68,6 +93,19 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 	if !enabled {
 		release()
 		return nil, errors.New("compaction disabled")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	run := &ownedRun{owner: owner, cancel: cancel}
+	g.mu.Lock()
+	g.owned[run] = struct{}{}
+	g.mu.Unlock()
+	releaseWorker := release
+	release = func() {
+		g.mu.Lock()
+		delete(g.owned, run)
+		g.mu.Unlock()
+		cancel()
+		releaseWorker()
 	}
 	ctx, ticket, err := begin(ctx, owner, broker.CallbackWork)
 	if err != nil {
@@ -119,7 +157,7 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 			}
 			// PersistenceWork conservatively covers inference as well: no authority gap
 			// exists before either the store write or void usage callback can run.
-			pass := &ownedPass{}
+			pass := &ownedPass{run: run}
 			err := g.runCompaction(context.WithValue(ctx, ownedPassKey{}, pass), owner.Conversation)
 			writeErr := ownedPersistenceOutcome(ctx)
 			err = errors.Join(err, writeErr)
@@ -127,7 +165,7 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 				work.Err = err
 				// An error may follow a partially successful write. Keep the blocker until
 				// an explicit reconciler establishes the durable outcome; never replay it.
-				if (!pass.inferenceOnlyFailure && !pass.executionRefused && !pass.writeRefused) || writeErr != nil {
+				if (!pass.inferenceOnlyFailure && !pass.executionRefused && !pass.writeRefused && !pass.quitBeforeWrite) || writeErr != nil {
 					cause := broker.CauseExecution
 					if writeErr != nil {
 						cause = broker.CauseWrite

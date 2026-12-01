@@ -51,6 +51,7 @@ type Generator struct {
 	enabled  bool // guarded by mu — the runtime kill switch
 	timers   map[string]*time.Timer
 	inflight map[string]bool
+	owned    map[*ownedRun]struct{}
 
 	// toolElisionOnly (guarded by mu) switches a pass from LLM summarization
 	// to elideFn: the compaction triggers/debounce stay as-is, but the pass
@@ -78,6 +79,7 @@ func New(store Store, summarize compaction.SummarizeFunc, cfg compactor.Config, 
 		logf:     func(f string, a ...any) { fmt.Fprintf(os.Stderr, f, a...) },
 		timers:   make(map[string]*time.Timer),
 		inflight: make(map[string]bool),
+		owned:    make(map[*ownedRun]struct{}),
 	}
 }
 
@@ -126,7 +128,8 @@ func (g *Generator) recordUsage(ctx context.Context, conversationID string, sent
 	g.mu.Lock()
 	fn := g.usageFn
 	g.mu.Unlock()
-	if fn == nil || conversationID == "" || sentTokens <= 0 {
+	pass, _ := ctx.Value(ownedPassKey{}).(*ownedPass)
+	if pass.quitting() || fn == nil || conversationID == "" || sentTokens <= 0 {
 		return
 	}
 	fn(ctx, conversationID, sentTokens, rawTokens)
@@ -253,6 +256,10 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 
 	turns, err := g.store.GetTurns(ctx, conversationID)
 	if err != nil {
+		if pass.quitting() && err == context.Canceled {
+			pass.quitBeforeWrite = true
+			return err
+		}
 		reportCompactionFailure(ctx, broker.PhaseReadTurns, broker.MutationNeverEntered)
 		g.logf("[compaction] pass FAILED %s: %v\n", conversationID, err)
 		return err
@@ -263,6 +270,10 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 	}
 	state, err := g.store.GetCompaction(ctx, conversationID)
 	if err != nil {
+		if pass.quitting() && err == context.Canceled {
+			pass.quitBeforeWrite = true
+			return err
+		}
 		reportCompactionFailure(ctx, broker.PhaseReadState, broker.MutationNeverEntered)
 		g.logf("[compaction] pass FAILED %s: %v\n", conversationID, err)
 		return err
@@ -290,11 +301,23 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 	// returned summarizer error before that write is proven inference-only.
 	var summaryErr error
 	summarize := func(ctx context.Context, msgs []llm.Message) (compaction.StructuredSummary, error) {
+		if pass.quitting() {
+			summaryErr = context.Canceled
+			return compaction.StructuredSummary{}, summaryErr
+		}
 		summary, err := g.summarize(ctx, msgs)
 		summaryErr = err
 		return summary, err
 	}
 	newState, changed, more, err := compactor.Advance(taskCtx, turns, state, summarize, g.cfg, g.tok)
+	// Advance can return partial progress or even success from a provider that
+	// ignored cancellation. Quit discards it before any save or usage callback.
+	// ScheduleOwned still checks independent persistence reports and joins.
+	if pass.quitting() && (err == nil || (summaryErr != nil && errors.Is(err, summaryErr))) {
+		pass.quitBeforeWrite = true
+		return context.Canceled
+	}
+
 	if err != nil {
 		if summaryErr != nil && errors.Is(err, summaryErr) {
 			if pass, ok := ctx.Value(ownedPassKey{}).(*ownedPass); ok {

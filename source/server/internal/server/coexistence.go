@@ -392,9 +392,10 @@ func (s *Server) relinquish(ctx context.Context, o broker.Owner, requester *brok
 }
 
 type relinquishReservation struct {
-	control *outgoingControl
-	closure *broker.Closure
-	ticket  *broker.WorkTicket
+	intentionalQuit bool
+	control         *outgoingControl
+	closure         *broker.Closure
+	ticket          *broker.WorkTicket
 }
 
 func (l *coexistenceLifecycle) reserveRelinquishLocked(o broker.Owner, requester *broker.Attachment, terminal *string) (*relinquishReservation, error) {
@@ -448,7 +449,13 @@ func (s *Server) relinquishLocked(ctx context.Context, o broker.Owner, requester
 			_ = ticket.Complete()
 			return err
 		}
-		r := &relinquishReservation{closure: closure, ticket: ticket}
+		// Stop only this epoch's background compactions. Their tickets still
+		// participate in the drain until callbacks and any writes actually exit.
+		if p := s.preparedScheduling; p != nil && p.compaction != nil {
+			p.compaction.CancelOwned(o)
+		}
+
+		r := &relinquishReservation{closure: closure, ticket: ticket, intentionalQuit: true}
 		if l.closures == nil {
 			l.closures = make(map[broker.Owner]*relinquishReservation)
 		}
