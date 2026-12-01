@@ -271,9 +271,9 @@ func (s *Server) recordRequestAccounting(conv string, snap requestAccountingSnap
 }
 
 // persistTurnContextUsage durably caches a turn's request accounting via the
-// persistence service (which owns model/window resolution). Best-effort and
-// non-blocking in spirit: any failure is swallowed by the service, because a
-// context-meter cache write must never affect a turn.
+// persistence service (which owns model/window resolution). The cache remains
+// best effort for the turn response; the service accounts for uncertain writes
+// on the foreground scope before ownership can drain.
 func (s *Server) persistTurnContextUsage(ctx context.Context, conv string, acct runnersvc.RequestAccounting) {
 	if s == nil || conv == "" || s.persistSvc == nil || acct.EstimatedRequestTokens <= 0 {
 		return

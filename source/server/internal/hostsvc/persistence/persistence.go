@@ -11,6 +11,7 @@ package persistence
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -464,9 +465,36 @@ func (x *svc) RecordTurnContextUsage(ctx context.Context, convID string, u TurnC
 		Source:             contextUsageSourceTurn,
 		ComputedAt:         time.Now(),
 	}
-	if err := store.SaveContextUsage(ctx, usage); err != nil {
+	if err := saveTurnContextUsage(ctx, store, usage); err != nil {
 		fmt.Fprintf(os.Stderr, "[context-meter] cache turn usage failed %s: %v\n", convID, err)
 	}
+}
+
+func saveTurnContextUsage(ctx context.Context, store conversation.Store, u conversation.ContextUsage) error {
+	a := conversation.ForegroundAccount(ctx)
+	if a == nil {
+		return store.SaveContextUsage(ctx, u)
+	}
+	// The meter cache is best effort: a proven non-write may be dropped,
+	// but a missing acknowledgement cannot be treated as a non-write.
+	record, err := a.BeginWrite(conversation.AbandonIfNotApplied)
+	if err != nil {
+		return err
+	}
+	var result conversation.StorageResult
+	if s, ok := store.(interface {
+		SaveContextUsageResult(context.Context, conversation.ContextUsage) conversation.StorageResult
+	}); ok {
+		result = s.SaveContextUsageResult(ctx, u)
+	} else {
+		result = conversation.NewStorageResult(conversation.OutcomeUnknown, store.SaveContextUsage(ctx, u))
+	}
+	if result.Evidence() == conversation.OutcomeUnknown {
+		// Attribute the blocker without gating the turn response or creating a
+		// second write obligation. An earlier failure keeps its provenance.
+		broker.ReportFailure(ctx, broker.FailureDiagnostic{Phase: broker.PhasePersistenceCallback, Category: broker.CauseUsageWrite})
+	}
+	return errors.Join(result.Err, record(result))
 }
 
 // --- Accessors for owned fields used by the front door ---
