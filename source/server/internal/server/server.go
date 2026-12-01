@@ -3703,16 +3703,16 @@ func formatRuntimeTime(t time.Time) string {
 }
 
 // ProcessRequest implements proto.AgentServer (Unary).
-func (s *Server) ProcessRequest(ctx context.Context, req *proto.ProcessRequestRequest) (*proto.ProcessRequestResponse, error) {
-	ctx, work, err := s.beginForeground(ctx, req.GetConversationId())
+func (s *Server) ProcessRequest(ctx context.Context, req *proto.ProcessRequestRequest) (reply *proto.ProcessRequestResponse, retErr error) {
+	ctx, work, err := s.beginForegroundTurn(ctx, req.GetConversationId())
 	if err != nil {
 		return nil, err
 	}
-	defer work.finish()
+	defer func() { work.finishResult(retErr) }()
 	ctx, release := s.foregroundAgentTurn(ctx, req.GetConversationId(), work)
 	defer release()
 	if err := s.persistDevMode(ctx, req); err != nil {
-		persistsvc.ReportWriteFailure(ctx, err)
+		persistsvc.ReportAccountedFailure(ctx, err)
 		return nil, err
 	}
 	ctx = s.accountingContext(ctx, "local_tool", req.GetConversationId())
@@ -3733,12 +3733,12 @@ func (s *Server) ProcessRequest(ctx context.Context, req *proto.ProcessRequestRe
 }
 
 // StreamProcessRequest implements proto.AgentServer (Streaming).
-func (s *Server) StreamProcessRequest(req *proto.ProcessRequestRequest, stream proto.Agent_StreamProcessRequestServer) error {
-	ctx, work, err := s.beginForeground(stream.Context(), req.GetConversationId())
+func (s *Server) StreamProcessRequest(req *proto.ProcessRequestRequest, stream proto.Agent_StreamProcessRequestServer) (retErr error) {
+	ctx, work, err := s.beginForegroundTurn(stream.Context(), req.GetConversationId())
 	if err != nil {
 		return err
 	}
-	defer work.finish()
+	defer func() { work.finishResult(retErr) }()
 	stream = &foregroundStream{Agent_StreamProcessRequestServer: stream, ctx: ctx, work: work}
 	fmt.Printf("Received request (Stream): %s\n", req.Input)
 
@@ -3749,7 +3749,7 @@ func (s *Server) StreamProcessRequest(req *proto.ProcessRequestRequest, stream p
 	defer release()
 	stream = &foregroundStream{Agent_StreamProcessRequestServer: stream, ctx: ctx, work: work}
 	if err := s.persistDevMode(stream.Context(), req); err != nil {
-		persistsvc.ReportWriteFailure(stream.Context(), err)
+		persistsvc.ReportAccountedFailure(stream.Context(), err)
 		return err
 	}
 
@@ -4067,7 +4067,7 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 	}
 	if reserved == nil {
 		if err := s.persistDevMode(ctx, req); err != nil {
-			persistsvc.ReportWriteFailure(ctx, err)
+			persistsvc.ReportAccountedFailure(ctx, err)
 			return err
 		}
 	}
@@ -4283,8 +4283,8 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 				if s.providerSvc != nil {
 					model = s.providerSvc.PrimaryModel()
 				}
-				if err := s.agent.PersistentStore().EnsureConversation(ctx, convID, runReq.WorkDir, model); err != nil {
-					persistsvc.ReportWriteFailure(ctx, err)
+				if err := conversation.ForegroundEnsure(ctx, s.agent.PersistentStore(), convID, runReq.WorkDir, model); err != nil {
+					persistsvc.ReportAccountedFailure(ctx, err)
 					fmt.Fprintf(os.Stderr, "[server] worker EnsureConversation(%s) failed: %v\n", convID, err)
 				}
 			}
@@ -4370,6 +4370,13 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			}
 		}
 
+		// The persistence callback can report unsaved output before the runner
+		// returns a separate error. Do not let that error hide the safe status.
+		if work, _ := ctx.Value(foregroundKey{}).(*foregroundWork); work != nil {
+			if err := work.checkUnsavedAssistant(); err != nil {
+				return err
+			}
+		}
 		if tr.err != nil {
 			if isTurnCancellation(tr.err) {
 				return nil

@@ -2,6 +2,7 @@ package runner
 
 import (
 	"cercano/source/server/internal/chatroute"
+	"cercano/source/server/internal/conversation"
 	"context"
 	"encoding/json"
 	"errors"
@@ -470,10 +471,8 @@ func (c *Core) RunTurn(
 		// row before the first write. In worker mode the child has no local
 		// store (c.d.Agent == nil); the host ensures the row up front, so skip.
 		if c.d.Agent != nil && c.d.Agent.PersistentStore() != nil {
-			if err := c.d.Agent.PersistentStore().EnsureConversation(
-				ctx, req.ConversationID, req.WorkDir, selectedModel,
-			); err != nil {
-				if req.ReportWriteFailure != nil {
+			if err := conversation.ForegroundEnsure(ctx, c.d.Agent.PersistentStore(), req.ConversationID, req.WorkDir, selectedModel); err != nil {
+				if conversation.ForegroundAccount(ctx) == nil && req.ReportWriteFailure != nil {
 					req.ReportWriteFailure(err)
 				}
 				fmt.Fprintf(os.Stderr, "[tool-loop] EnsureConversation(%s) failed: %v\n", req.ConversationID, err)

@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -531,9 +532,29 @@ func (x *svc) PersistTurn(ctx context.Context, convID string, m llm.Message) {
 	if store == nil {
 		return
 	}
+	acct := conversation.ForegroundAccount(ctx)
+	if acct != nil {
+		joined, err := acct.BeginCallback()
+		if err != nil {
+			acct.Fail(err)
+			return
+		}
+		defer joined()
+	}
 	blocksJSON, err := json.Marshal(m.Blocks)
 	if err != nil {
-		ReportWriteFailure(ctx, err, broker.CauseTurnEncoding)
+		if acct != nil && malformedAssistantToolInput(m, err) {
+			// This callback reached no append and has no producer to hand off to.
+			// Report the unsaved output without registering (or settling) any write.
+			ReportAccountedFailure(ctx, errUnsavedAssistantToolInput, broker.CauseTurnEncoding)
+			fmt.Fprintln(os.Stderr, "[tool-loop] turn_encoding_failed: assistant output was not saved (malformed tool input)")
+			return
+		}
+		if acct != nil { // Other encoding failures retain the existing policy.
+			_ = conversation.ForegroundRequired(ctx, func() error { return err })
+		} else {
+			ReportWriteFailure(ctx, err, broker.CauseTurnEncoding)
+		}
 		fmt.Fprintf(os.Stderr, "[tool-loop] marshal blocks failed: %v\n", err)
 		return
 	}
@@ -544,29 +565,53 @@ func (x *svc) PersistTurn(ctx context.Context, convID string, m llm.Message) {
 		}
 	}
 	role := string(m.Role)
-	if err := store.Append(ctx, conversation.Turn{
+	if err := conversation.ForegroundAppend(ctx, store, conversation.Turn{
 		ConversationID: convID,
 		Role:           role,
 		Content:        text,
 		BlocksJSON:     string(blocksJSON),
-	}); err != nil {
+	}, m.Role == llm.RoleUser); err != nil {
 		// Only a user input refused before Append entered its transaction is
 		// benign. Do not clear independent write failures or infer safety from
 		// errors.Is(context.Canceled), wrappers, or assistant write failures.
 		if _, refused := err.(*conversation.TurnWriteRefused); refused && m.Role == llm.RoleUser {
 			return
 		}
-		ReportWriteFailure(ctx, err, broker.CauseTurnWrite)
+		ReportAccountedFailure(ctx, err, broker.CauseTurnWrite)
 		fmt.Fprintf(os.Stderr, "[tool-loop] Append(%s, %s) failed: %v\n", role, convID, err)
 		return
 	}
 	if m.Role == llm.RoleAssistant {
 		if owned, ok := x.convAgent.(ownedSchedulingAgent); ok {
 			if err := owned.SchedulePersistedAssistant(ctx, convID); err != nil {
-				ReportWriteFailure(ctx, err, broker.CauseScheduling)
+				ReportAccountedFailure(ctx, err, broker.CauseScheduling)
 			}
 		}
 	}
+}
+
+// Only the concrete RawMessage syntax error on assistant tool-use input is
+// known to be an unsaved output we can discard. A malformed field on a different
+// block, even in the same message, must not inherit this policy.
+func malformedAssistantToolInput(m llm.Message, err error) bool {
+	marshalErr, ok := err.(*json.MarshalerError)
+	if !ok || m.Role != llm.RoleAssistant || marshalErr.Type != reflect.TypeFor[json.RawMessage]() {
+		return false
+	}
+	if _, ok := marshalErr.Err.(*json.SyntaxError); !ok {
+		return false
+	}
+	found := false
+	for _, block := range m.Blocks {
+		if len(block.ToolInput) == 0 || json.Valid(block.ToolInput) {
+			continue
+		}
+		if block.Type != llm.BlockToolUse {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 // AssembleHistory builds the conversation history to send: the compacted view
@@ -606,7 +651,7 @@ func (x *svc) assembleHistoryForTarget(ctx context.Context, convID string, targe
 		// LLM-free steps only.
 		if ownedEnabled {
 			if err := owned.ScheduleCompactionContext(ctx, convID); err != nil {
-				ReportWriteFailure(ctx, err, broker.CauseScheduling)
+				ReportAccountedFailure(ctx, err, broker.CauseScheduling)
 			}
 		} else {
 			x.convAgent.ScheduleCompaction(convID)

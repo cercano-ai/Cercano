@@ -32,6 +32,7 @@ type TicketDiagnostic struct {
 // ScopeDiagnostic is a constant-size summary, not a settlement record.
 // JoinFailures is a subset of OutstandingJoins.
 type ScopeDiagnostic struct {
+	PendingHandoffs                                        int
 	Sealed                                                 bool
 	OutstandingJoins, JoinFailures                         int
 	UnreportedWrites, RequiredWritesPending, UnknownWrites int
@@ -89,6 +90,11 @@ func (t *WorkTicket) diagnosticLocked() TicketDiagnostic {
 			Sealed: s.sealed, OutstandingJoins: len(s.joins), JoinFailures: s.failedJoins,
 			UnreportedWrites:      len(s.writes) - s.pending - s.unknown,
 			RequiredWritesPending: s.pending, UnknownWrites: s.unknown,
+		}
+		for j := range s.joins {
+			if j.kind == JoinRequiredHandoff {
+				d.Scope.PendingHandoffs++
+			}
 		}
 	}
 	return d

@@ -254,40 +254,44 @@ func (a *Agent) storeConversationTurn(ctx context.Context, conversationID, origi
 		// projectDir comes from the request the agent processed; we don't
 		// carry it onto this helper, so EnsureConversation here uses empty
 		// project. The next refactor can thread workDir through.
-		if err := a.persistent.EnsureConversation(ctx, conversationID, "", ""); err != nil {
+		if err := conversation.ForegroundEnsure(ctx, a.persistent, conversationID, "", ""); err != nil {
 			fmt.Fprintf(os.Stderr, "[persistent-store] EnsureConversation(%s) failed: %v\n", conversationID, err)
-			if a.reportOwnedFailure(ctx, err) {
+			if conversation.ForegroundAccount(ctx) != nil || a.reportOwnedFailure(ctx, err) {
 				return
 			}
 		}
-		if err := a.persistent.Append(ctx, conversation.Turn{
+		if err := conversation.ForegroundAppend(ctx, a.persistent, conversation.Turn{
 			ConversationID: conversationID,
 			Role:           "user",
 			Content:        originalInput,
 			TokensIn:       resp.InputTokens,
-		}); err != nil {
+		}, false); err != nil {
 			fmt.Fprintf(os.Stderr, "[persistent-store] Append(user, %s) failed: %v\n", conversationID, err)
-			if a.reportOwnedFailure(ctx, err) {
+			if conversation.ForegroundAccount(ctx) != nil || a.reportOwnedFailure(ctx, err) {
 				return
 			}
 		}
-		if err := a.persistent.Append(ctx, conversation.Turn{
+		if err := conversation.ForegroundAppend(ctx, a.persistent, conversation.Turn{
 			ConversationID: conversationID,
 			Role:           "assistant",
 			Content:        compacted,
 			TokensOut:      resp.OutputTokens,
-		}); err != nil {
+		}, false); err != nil {
 			fmt.Fprintf(os.Stderr, "[persistent-store] Append(assistant, %s) failed: %v\n", conversationID, err)
-			if a.reportOwnedFailure(ctx, err) {
+			if conversation.ForegroundAccount(ctx) != nil || a.reportOwnedFailure(ctx, err) {
 				return
 			}
 		}
 		if err := a.ScheduleRecapContext(ctx, conversationID); err != nil {
-			a.reportOwnedFailure(ctx, err)
+			if conversation.ForegroundAccount(ctx) == nil {
+				a.reportOwnedFailure(ctx, err)
+			}
 			return
 		}
 		if err := a.ScheduleCompactionContext(ctx, conversationID); err != nil {
-			a.reportOwnedFailure(ctx, err)
+			if conversation.ForegroundAccount(ctx) == nil {
+				a.reportOwnedFailure(ctx, err)
+			}
 		}
 	}
 }

@@ -18,6 +18,8 @@ const (
 	// business policy allows dropping an attempt even after proven rollback.
 	// This is not a default for recap, compaction, or follow-up writes.
 	AbandonIfNotApplied
+	// AbandonCanceledInput admits only the exact pre-transaction cancellation refusal.
+	AbandonCanceledInput
 )
 
 // WriteDisposition describes the obligation after an attempt. It is independent
@@ -36,6 +38,9 @@ func (p WritePolicy) Disposition(r StorageResult) WriteDisposition {
 	case OutcomeCommitted, OutcomeNoOp:
 		return WriteFulfilled
 	case OutcomeNotEntered:
+		if refused, ok := r.Err.(*TurnWriteRefused); p == AbandonCanceledInput && ok && refused != nil {
+			return WriteAbandoned
+		}
 		if p == AbandonBeforeEntry || p == AbandonIfNotApplied {
 			return WriteAbandoned
 		}

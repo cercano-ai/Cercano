@@ -118,6 +118,7 @@ const (
 	JoinDescendant
 	JoinAccounting
 	JoinCleanup
+	JoinRequiredHandoff // removed only after successful transfer to the required producer
 )
 
 // ScopeJoin is an exact, once-only lifetime handle. Do not copy it.
@@ -132,7 +133,7 @@ func (s *OperationScope) RegisterJoin(kind JoinKind) (*ScopeJoin, error) {
 	if err := s.registrationErrorLocked(); err != nil {
 		return nil, err
 	}
-	if kind < JoinCallback || kind > JoinCleanup {
+	if kind < JoinCallback || kind > JoinRequiredHandoff {
 		return nil, ErrAdmissionStale
 	}
 	j := &ScopeJoin{scope: s, kind: kind}

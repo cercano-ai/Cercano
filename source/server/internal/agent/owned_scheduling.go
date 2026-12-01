@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cercano/source/server/internal/conversation"
 	"context"
 )
 
@@ -19,14 +20,14 @@ func WithOwnedScheduling(s *OwnedScheduling) AgentOption {
 func (a *Agent) HasOwnedScheduling() bool { return a.ownedScheduling != nil }
 func (a *Agent) ScheduleRecapContext(ctx context.Context, id string) error {
 	if s := a.ownedScheduling; s != nil {
-		return s.Recap(ctx, id)
+		return conversation.ForegroundRequired(ctx, func() error { return s.Recap(ctx, id) })
 	}
 	a.ScheduleRecap(id)
 	return nil
 }
 func (a *Agent) ScheduleCompactionContext(ctx context.Context, id string) error {
 	if s := a.ownedScheduling; s != nil {
-		return s.Compaction(ctx, id)
+		return conversation.ForegroundRequired(ctx, func() error { return s.Compaction(ctx, id) })
 	}
 	a.ScheduleCompaction(id)
 	return nil

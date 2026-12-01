@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -9,6 +10,12 @@ import (
 	"cercano/source/server/internal/conversation"
 	"cercano/source/server/internal/usage"
 )
+
+// IsUnsavedAssistantToolInput identifies only the proven pre-append outcome,
+// not other failures carrying the same diagnostic category.
+func IsUnsavedAssistantToolInput(err error) bool { return err == errUnsavedAssistantToolInput }
+
+var errUnsavedAssistantToolInput = errors.New("assistant output was not saved (malformed tool input)")
 
 type outcomeKey struct{}
 type writeOutcome struct {
@@ -30,8 +37,10 @@ func WithWriteFailure(ctx context.Context, failed func(error)) context.Context {
 }
 
 // WithWriteFailureCause preserves safe originating categories through reporting adapters.
+// The callback normally receives only the first failure. The exact unsaved tool
+// input outcome is also delivered if it occurs later, without replacing that failure.
 func WithWriteFailureCause(ctx context.Context, failed func(error, broker.FailureCause)) context.Context {
-	return context.WithValue(ctx, outcomeKey{}, &writeOutcome{failed: failed})
+	return context.WithValue(conversation.WithForegroundAccounting(ctx, nil), outcomeKey{}, &writeOutcome{failed: failed})
 }
 
 // ReportWriteFailure makes legacy void persistence callbacks observable to
@@ -40,6 +49,22 @@ func ReportWriteFailure(ctx context.Context, err error, cause ...broker.FailureC
 	if err == nil {
 		return
 	}
+	if a := conversation.ForegroundAccount(ctx); a != nil {
+		if record, e := a.BeginWrite(conversation.RequireWrite); e == nil {
+			_ = record(conversation.NewStorageResult(conversation.OutcomeUnknown, err))
+		}
+	}
+	reportFailure(ctx, err, cause...)
+}
+
+// ReportAccountedFailure gates the response without reclassifying a tracked operation.
+func ReportAccountedFailure(ctx context.Context, err error, cause ...broker.FailureCause) {
+	if err == nil {
+		return
+	}
+	reportFailure(ctx, err, cause...)
+}
+func reportFailure(ctx context.Context, err error, cause ...broker.FailureCause) {
 	o, _ := ctx.Value(outcomeKey{}).(*writeOutcome)
 	if o == nil {
 		return
@@ -47,6 +72,9 @@ func ReportWriteFailure(ctx context.Context, err error, cause ...broker.FailureC
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.err != nil {
+		if IsUnsavedAssistantToolInput(err) && o.failed != nil {
+			o.failed(err, broker.CauseTurnEncoding)
+		}
 		return
 	}
 	o.err = err
@@ -60,6 +88,9 @@ func ReportWriteFailure(ctx context.Context, err error, cause ...broker.FailureC
 		mutation = broker.MutationNeverEntered
 	case *conversation.MutationError:
 		mutation = broker.MutationAttemptedUncertain
+	}
+	if IsUnsavedAssistantToolInput(err) {
+		mutation = broker.MutationNeverEntered
 	}
 	a, ok := usage.AttributionFromContext(ctx)
 	id := ""

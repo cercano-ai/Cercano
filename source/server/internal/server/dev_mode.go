@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"cercano/source/server/internal/conversation"
 	"cercano/source/server/pkg/proto"
 )
 
@@ -21,10 +22,10 @@ func (s *Server) persistDevMode(ctx context.Context, req *proto.ProcessRequestRe
 		return nil
 	}
 	store := s.agent.PersistentStore()
-	if err := store.EnsureConversation(ctx, req.GetConversationId(), req.GetWorkDir(), ""); err != nil {
+	if err := conversation.ForegroundEnsure(ctx, store, req.GetConversationId(), req.GetWorkDir(), ""); err != nil {
 		return fmt.Errorf("persist dev mode: %w", err)
 	}
-	if err := store.SetDevWorkDir(ctx, req.GetConversationId(), req.GetWorkDir()); err != nil {
+	if err := conversation.ForegroundDevWorkDir(ctx, store, req.GetConversationId(), req.GetWorkDir()); err != nil {
 		return fmt.Errorf("persist dev mode: %w", err)
 	}
 	return nil

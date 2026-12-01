@@ -87,3 +87,19 @@ ok  	cercano/source/server/internal/server	6.737s
 ```
 
 Limits: one normal and one race pass of this selection, not full-package or exhaustive scheduling coverage. The cutover test exercises fixture RPC refusal, retained ownership and the old-client fence, not source death; the offer-policy test expects **no offer** for the blocked refusal. No actual stop, live-state exercise, producer conversion, reconciliation, schema or wire amendment. See `producer-inventory.md` for the atomic migration gate. The independent Phase 2 contract and concurrency review is now complete, as recorded in `plan.md`; `3a8c5e69` contains the closure-refusal fixes. This is not verification of any producer conversion.
+
+## Phase 4 — recovered foreground slice
+
+Base: `fd07cb320c62317d7a46cbaccf36d5ada3304a4c`. The inherited foreground changes were tested as an explicit 13-file overlay on an archive of that base, with matching SHA-256 checksums, excluding the in-progress task-storage edits and the dirty plan. Go 1.26.3, darwin/arm64; disposable SQLite, test-owned servers and loopback only. Fresh logs and the overlay manifest: `/tmp/olo-foreground-isolated.8sjWjZ/`. The earlier handoff's lock-contention failure is not reproduced: the recovered clean probes wait for source teardown and synchronize with the lifecycle critical section before resume, not merely ticket sealing. The three failures named in the retained red-review log passed in the fresh selections below. The historical worker snapshot model mismatch was not rerun.
+
+From the isolated `source/server` (all exit 0):
+
+```sh
+go test -v -race ./internal/server -run '^(TestForegroundCallbackCloseResume|TestForegroundTerminalDrain|TestPhase1TerminalCloseResume|TestPhase1AssistantPersistence|TestForcedCutoverScopedObligations|TestPreparedForeground(ExecutesAndRetains|StaleNeverExecutes)|TestRealCompletionOrdinaryClose|TestWorkerPersistenceTerminalDrain|TestDevModeSurvivesStoreAndServerRestart)$' -count=3 -timeout=120s
+go test -v -race ./internal/broker ./internal/conversation ./internal/hostsvc/persistence -run '^Test(OperationScope|WritePolicyDisposition$|LegacyWriteResult$|RefusedTurnDoesNotHideIndependentOrUnknownFailure$)' -count=3 -timeout=120s
+go build -o "$out/cercano" ./cmd/cercano/
+```
+
+The foreground probes inject invalid assistant tool-use `json.RawMessage` at the runner/host persistence boundary. They verify the sanitized unsaved error (including with a separate runner error), no stored malformed turn or pending handoff, and ordinary drain/release and reopen with a fresh epoch and stale-writer refusal. Independent unknown writes reported before or after the malformed callback still retain the exact source owner and block reopen; the lost-append-ack control also retains ownership. Neither reporting unsaved output nor inspecting a fixture row reconciles a write.
+
+Remaining gaps: provider collectors can envelope malformed input earlier, so this does not establish provider-to-storage propagation. `RecordTurnContextUsage` still only logs `SaveContextUsage` errors; its obligation policy and a lost-ack test through the actual runner remain open. Other encoding errors and refused downstream scheduling still leave required handoffs pending without a demonstrated settlement path; the controls characterize that inherited behavior, not an approved permanent-block policy. No full suites, other producer conversions, or live operations were part of this checkpoint.
