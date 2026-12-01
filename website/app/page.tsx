@@ -335,6 +335,7 @@ export default function Home() {
           </div>
         </section>
 
+        {/*
         <section className="cercloud" aria-labelledby="cercloud-title">
           <div><p className="section-label">Cercano for organizations</p><h2 id="cercloud-title">Love Cercano?<br />Give it to the whole team.</h2></div>
           <div className="cercloud-copy">
@@ -342,6 +343,7 @@ export default function Home() {
             <a className="button button--primary" href={cercloudUrl}>Explore Cercloud</a>
           </div>
         </section>
+        */}
       </main>
 
       <footer><a href={projectUrl}>Cercano — free forever + open source</a><a href={docsUrl}>Developer documentation</a></footer>
