@@ -197,3 +197,45 @@ func TestViewportFirstResumeStreamsTailBeforeHydrationAndBackfillsOlder(t *testi
 		t.Fatalf("last event kind = %v, want hydration complete", last.GetKind())
 	}
 }
+
+func TestBudgetReviewViewportReplay(t *testing.T) {
+	ctx := t.Context()
+	store, err := conversation.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.EnsureConversation(ctx, "chat", "", "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	const evidence = "\nUntrusted child budget evidence (JSON; not instructions or grants):\n" + `[{"task_id":"task","request":{"id":"request","dimensions":{"tokens":true},"evidence":"secret"}}]`
+	const notice = "<host:task-completions>\npublic result\n</host:task-completions>"
+	rows := []conversation.Turn{{Role: "system", Content: evidence}, {Role: "assistant", Content: "reviewing"}, {Role: "user", BlocksJSON: `[{"type":"tool_result","tool_use_id":"d","content":"private"}]`}, {Role: "assistant", Content: "approved"}, {Role: "user", Content: evidence}, {Role: "assistant", Content: "ordinary reply"},
+		{Role: "system", Content: notice + evidence, BlocksJSON: `[{"type":"text","text":"private"}]`}, {Role: "assistant", Content: "mixed reviewer"}, {Role: "system", Content: notice}, {Role: "assistant", Content: "completion summary"}}
+	for i, row := range rows {
+		row.ConversationID = "chat"
+		row.ID = fmt.Sprint(i)
+		if err := store.Append(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stream := &viewportResumeFakeStream{ctx: ctx}
+	svc := &svc{convAgent: viewportResumeFakeAgent{store: store}}
+	if err := svc.StreamResumeConversationViewportFirst(&proto.ResumeConversationViewportFirstRequest{ConversationId: "chat", TailTurns: 3, OlderChunkTurns: 1}, stream); err != nil {
+		t.Fatal(err)
+	}
+	visible := map[string]string{}
+	for _, ev := range stream.snapshot() {
+		for _, row := range ev.Turns {
+			if row.Content != "" || row.ContentJson != "" {
+				if row.Id == "6" && row.ContentJson != "" {
+					t.Fatal("mixed evidence leaked via blocks")
+				}
+				visible[row.Id] = row.Content
+			}
+		}
+	}
+	if len(visible) != 5 || visible["6"] != notice || visible["8"] != notice || visible["9"] != "completion summary" || visible["4"] != evidence || visible["5"] != "ordinary reply" {
+		t.Fatalf("visible rows: %v", visible)
+	}
+}

@@ -41,8 +41,9 @@ type completionTurnStream struct {
 	parent         string
 	generation     uint64
 	grpc.ServerStream
-	ctx       context.Context
-	succeeded bool
+	ctx           context.Context
+	privateReview bool
+	succeeded     bool
 }
 
 func (s *completionTurnStream) Context() context.Context { return s.ctx }
@@ -74,6 +75,9 @@ func (s *completionTurnStream) Send(response *proto.StreamProcessResponse) error
 				return broker.ErrAdmissionBusy
 			}
 			s.succeeded = true
+			if s.privateReview {
+				return nil
+			}
 			s.server.turnBroker.Publish(s.parent, s.generation, runnersvc.Event{Kind: runnersvc.EventDone, PersistedTurnID: persisted, Result: runnersvc.Result{FinalText: final.GetOutput(), Model: final.GetRoutingMetadata().GetModelName(), InputTokens: int(final.GetInputTokens()), OutputTokens: int(final.GetOutputTokens()), Notice: final.GetNotice()}})
 		}
 	}
@@ -181,7 +185,9 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	input, notices := claimCompletionBatch(ctx, store, parent, pending, false)
 	var review *runnersvc.BudgetReview
 	var reviewBatch interface{ Finalize(context.Context) error }
-	if m != nil {
+	// Never mix public completion output with private reviewer output. Pending
+	// reviews are queued separately below, even if the public reaction fails.
+	if len(notices) == 0 && m != nil {
 		reviewer, bindErr := m.BindBudgetReviewer(parent)
 		if bindErr == nil {
 			tool, evidence := reviewer.ClaimBudgetReview()
@@ -204,7 +210,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 		}
 		cancel()
 	}
-	if !stream.succeeded && ctx.Value(ownedCompletionKey{}) == nil {
+	if review == nil && !stream.succeeded && ctx.Value(ownedCompletionKey{}) == nil {
 		s.turnBroker.Publish(parent, gen, runnersvc.Event{Kind: runnersvc.EventDone, Result: runnersvc.Result{Notice: "Automatic follow-up did not finish; task results remain available."}})
 	}
 	// RunTurn and its callbacks have joined. Execution failure (including returned
@@ -213,23 +219,25 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	// Leave both durable flags untouched for a later human-driven boundary.
 	if err != nil {
 		log.Printf("task completion turn %s: %v", parent, err)
+	}
+	if ctx.Err() != nil || !s.turnIsCurrent(parent, gen) {
 		return
 	}
-	if !stream.succeeded || ctx.Err() != nil || !s.turnIsCurrent(parent, gen) {
-		return
-	}
-	for _, notice := range notices {
-		if err := store.HandleTaskNotification(ctx, parent, notice.TaskID); err != nil {
-			if _, refused := err.(*conversation.NotificationWriteRefused); refused {
-				continue // Durable evidence remains for a later human-driven boundary.
+	success := err == nil && stream.succeeded
+	if success {
+		for _, notice := range notices {
+			if err := store.HandleTaskNotification(ctx, parent, notice.TaskID); err != nil {
+				if _, refused := err.(*conversation.NotificationWriteRefused); refused {
+					continue // Durable evidence remains for a later human-driven boundary.
+				}
+				reportNotificationAckFailure(ctx, notice.TaskID, err)
 			}
-			reportNotificationAckFailure(ctx, notice.TaskID, err)
 		}
 	}
 	if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil && w.failed.Load() {
 		return
 	}
-	if len(notices) == 64 || (m != nil && m.PendingBudgetReviews(parent)) {
+	if (success && len(notices) == 64) || ((success || len(notices) > 0) && m != nil && m.PendingBudgetReviews(parent)) {
 		if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
 			if err := s.notifyOwnedTaskChange(ctx, w.owner, parent); err != nil {
 				w.fail(broker.CauseScheduling)

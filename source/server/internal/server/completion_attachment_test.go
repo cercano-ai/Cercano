@@ -104,3 +104,35 @@ func TestAttachmentPagedReplayDoesNotDropAndResumesCursor(t *testing.T) {
 		}
 	}
 }
+
+type reviewOutputProbe struct{}
+
+func (reviewOutputProbe) RunTurn(_ context.Context, req runner.Request, sink runner.EventSink, _ runner.PermissionRequester, _ runner.PersistFunc) (runner.Result, error) {
+	sink.Emit(runner.Event{Kind: runner.EventToken, Text: "private review"})
+	return runner.Result{Model: "fixture", FinalText: "private decision"}, nil
+}
+func TestReviewLeaseNotPublishedToAttachment(t *testing.T) {
+	s, _ := newServerWithStore(t)
+	ctx, gen, release, ok := s.turnBroker.TryBeginTurn(t.Context(), "owner")
+	if !ok {
+		t.Fatal("lease")
+	}
+	defer release()
+	_, live, stop := s.turnBroker.Attach("owner")
+	defer stop()
+	s.inProcessRunner = reviewOutputProbe{}
+	stream := &completionTurnStream{ctx: ctx, server: s, parent: "owner", generation: gen}
+	if err := s.streamConversationTurn(&proto.ProcessRequestRequest{ConversationId: "owner", Input: "review"}, stream, &completionTurnLease{ctx: ctx, gen: gen, release: release, review: &runner.BudgetReview{}}); err != nil {
+		t.Fatal(err)
+	}
+	replay, _, detach := s.turnBroker.Attach("owner")
+	defer detach()
+	select {
+	case event := <-live:
+		t.Fatalf("live review event: %v", event)
+	default:
+	}
+	if !stream.succeeded || len(replay) != 0 {
+		t.Fatalf("success=%v public events=%v", stream.succeeded, replay)
+	}
+}

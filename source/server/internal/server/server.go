@@ -4118,7 +4118,15 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 
 	// brokerSink publishes runner events to the turn broker so all subscribers
 	// (including this initiator) receive them via Attach channels.
-	sink := &brokerSink{ctx: ctx, server: s, broker: s.turnBroker, conv: convID, gen: turnGen}
+	privateReview := reserved != nil && reserved.review != nil
+	if privateReview {
+		completion, ok := stream.(*completionTurnStream)
+		if !ok {
+			return fmt.Errorf("budget review requires internal completion stream")
+		}
+		completion.privateReview = true
+	}
+	sink := &brokerSink{privateReview: privateReview, ctx: ctx, server: s, broker: s.turnBroker, conv: convID, gen: turnGen}
 
 	// Restore the autonomous profile from the durable ledger at the start of
 	// this client-initiated request (see autonomy_continuation.go): a
@@ -4548,15 +4556,18 @@ func (s *Server) workerPostTurn(ctx context.Context, convID string, res runnersv
 // (including the turn initiator, attached via Attach) receive the event on
 // their channels.
 type brokerSink struct {
-	ctx    context.Context
-	server *Server
-	broker *broker.Broker
-	conv   string
-	gen    uint64
+	privateReview bool
+	ctx           context.Context
+	server        *Server
+	broker        *broker.Broker
+	conv          string
+	gen           uint64
 }
 
 func (s *brokerSink) Emit(ev runnersvc.Event) {
-	s.broker.Publish(s.conv, s.gen, ev)
+	if !s.privateReview {
+		s.broker.Publish(s.conv, s.gen, ev)
+	}
 }
 
 func (s *brokerSink) RecordRequestAccounting(acct runnersvc.RequestAccounting) {

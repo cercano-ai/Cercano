@@ -693,7 +693,7 @@ func (x *svc) ResumeConversation(ctx context.Context, req *proto.ResumeConversat
 		return nil, err
 	}
 	out := &proto.ResumeConversationResponse{Turns: make([]*proto.PersistedTurn, 0, len(turns))}
-	for _, t := range turns {
+	for _, t := range reviewDisplayPage(turns, false) {
 		out.Turns = append(out.Turns, persistedTurnProto(t))
 	}
 	return out, nil
@@ -712,7 +712,7 @@ func (x *svc) StreamResumeConversation(req *proto.ResumeConversationRequest, str
 	if err != nil {
 		return err
 	}
-	return sendResumeTurnChunks(req.GetConversationId(), turns, resumeConversationChunkTargetBytes, stream.Send)
+	return sendResumeTurnChunks(req.GetConversationId(), reviewDisplayPage(turns, false), resumeConversationChunkTargetBytes, stream.Send)
 }
 
 func (x *svc) StreamResumeConversationViewportFirst(req *proto.ResumeConversationViewportFirstRequest, stream proto.Agent_StreamResumeConversationViewportFirstServer) error {
@@ -739,6 +739,11 @@ func (x *svc) StreamResumeConversationViewportFirst(req *proto.ResumeConversatio
 		return err
 	}
 	info, err := store.Get(ctx, convID)
+	if err != nil {
+		return err
+	}
+	project := reviewPageProjector{store: store, id: convID}
+	tail, err = project.page(ctx, tail, tailStart)
 	if err != nil {
 		return err
 	}
@@ -791,6 +796,10 @@ func (x *svc) StreamResumeConversationViewportFirst(req *proto.ResumeConversatio
 			start = 0
 		}
 		page, err := store.GetTurnPage(ctx, convID, start, before-start)
+		if err != nil {
+			return err
+		}
+		page, err = project.page(ctx, page, start)
 		if err != nil {
 			return err
 		}

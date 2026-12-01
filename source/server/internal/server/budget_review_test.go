@@ -110,6 +110,34 @@ func TestBudgetReviewIdleLifecycle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if action != "stop" {
+				// Decisions and their inputs remain durable even though reopen
+				// must not expose either representation of the review loop.
+				rows, err := store.GetTurns(ctx, "owner")
+				if err != nil {
+					t.Fatal(err)
+				}
+				var sawDecision, sawReply bool
+				for _, row := range rows {
+					sawDecision = sawDecision || strings.Contains(row.BlocksJSON, `"name":"budget_decide"`)
+					sawReply = sawReply || row.Content == "reviewed"
+				}
+				if !sawDecision || !sawReply {
+					t.Fatal("missing durable reviewer tool or reply")
+				}
+				display, err := s.ResumeConversation(ctx, &proto.ResumeConversationRequest{ConversationId: "owner"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, row := range display.Turns {
+					text := row.Content + row.ContentJson
+					for _, marker := range []string{"budget_decide", "reviewed", "Untrusted child budget evidence", "Useful eliminations"} {
+						if strings.Contains(text, marker) {
+							t.Fatalf("review row exposed on reopen: %v", row)
+						}
+					}
+				}
+			}
 			_ = result
 			if approve {
 				select {
