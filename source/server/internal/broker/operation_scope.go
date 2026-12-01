@@ -188,12 +188,45 @@ func (s *OperationScope) RegisterWrite(policy conversation.WritePolicy) (*WriteA
 	if err := s.registrationErrorLocked(); err != nil {
 		return nil, err
 	}
+	return s.newWriteLocked(policy), nil
+}
+
+// ReservedWrite is one conditional write on the original scope. Before entry,
+// the producer either skips that branch or exchanges its join for one attempt
+// with the preselected policy. Neither path admits work or grants authority.
+type ReservedWrite struct {
+	join   *ScopeJoin
+	policy conversation.WritePolicy
+}
+
+func (s *OperationScope) ReserveWrite(policy conversation.WritePolicy) (*ReservedWrite, error) {
+	j, err := s.RegisterJoin(JoinRequiredHandoff)
+	if err != nil {
+		return nil, err
+	}
+	return &ReservedWrite{j, policy}, nil
+}
+
+func (r *ReservedWrite) Skip() error { return r.join.Joined(nil) }
+
+func (r *ReservedWrite) Begin() (*WriteAttempt, error) {
+	s := r.join.scope
+	s.ticket.a.mu.Lock()
+	defer s.ticket.a.mu.Unlock()
+	if _, ok := s.joins[r.join]; !ok || !s.activeLocked() {
+		return nil, ErrAdmissionStale
+	}
+	delete(s.joins, r.join)
+	return s.newWriteLocked(r.policy), nil
+}
+
+func (s *OperationScope) newWriteLocked(policy conversation.WritePolicy) *WriteAttempt {
 	w := &WriteAttempt{scope: s, policy: policy}
 	if s.writes == nil {
 		s.writes = make(map[*WriteAttempt]writeState)
 	}
 	s.writes[w] = writeState{}
-	return w, nil
+	return w
 }
 
 // Record settles this attempt without returning or inspecting its ordinary

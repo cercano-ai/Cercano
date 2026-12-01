@@ -390,3 +390,41 @@ func TestOperationScopeClosureStatus(t *testing.T) {
 		})
 	}
 }
+
+func TestOperationScopeFencedReservation(t *testing.T) {
+	a, o := fixtureAdmission(t)
+	_, s := newTestScope(t, a, o)
+	terminal, err := s.ReserveWrite(conversation.RequireWrite)
+	mustOK(t, err)
+	skipped, err := s.ReserveWrite(conversation.RequireWrite)
+	mustOK(t, err)
+	independent, err := s.RegisterWrite(conversation.RequireWrite)
+	mustOK(t, err)
+	closure, err := a.ForceCloseOwner(o)
+	mustOK(t, err)
+	_, err = a.AdmitWork(o, TaskAcceptanceWork)
+	wantErr(t, err, ErrAdmissionClosed)
+	_, err = s.ReserveWrite(conversation.RequireWrite)
+	wantErr(t, err, ErrAdmissionClosed)
+	_, err = s.RegisterWrite(conversation.RequireWrite)
+	wantErr(t, err, ErrAdmissionClosed)
+	_, err = s.RegisterJoin(JoinCallback)
+	wantErr(t, err, ErrAdmissionClosed)
+	mustOK(t, s.Finalize(nil))
+	mustOK(t, independent.Record(scopeResult(conversation.OutcomeUnknown)))
+	mustOK(t, skipped.Skip())
+	_, err = skipped.Begin()
+	wantErr(t, err, ErrAdmissionStale)
+	attempt, err := terminal.Begin()
+	mustOK(t, err)
+	mustOK(t, attempt.Record(scopeResult(conversation.OutcomeCommitted)))
+	_, err = terminal.Begin()
+	wantErr(t, err, ErrAdmissionStale)
+	wantErr(t, terminal.Skip(), ErrAdmissionStale)
+	st, err := closure.Status()
+	mustOK(t, err)
+	if st.UnknownWrites != 1 || st.Tickets != 1 {
+		t.Fatalf("lost independent obligation: %+v", st)
+	}
+	requireScopeBlocked(t, s)
+}

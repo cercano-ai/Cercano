@@ -104,6 +104,13 @@ func (m *Manager) RecoverBudgetPauses(ctx context.Context, parent string) error 
 		stopHost := context.AfterFunc(m.ctx, cancel)
 		w := &extensionWait{ledger: p.Ledger, expected: raw, recoveredPause: raw, ready: make(chan extensionDecision, 1)}
 		e := &execution{parent: parent, owner: identity, ticket: ticket, cancel: cancel, done: make(chan struct{}), extension: w}
+		if err := m.reserveCompletion(e, t.ID); err != nil {
+			m.mu.Unlock()
+			stopHost()
+			cancel()
+			e.finishOperation(err)
+			return err
+		}
 		m.active[t.ID] = e
 		if m.childParents == nil {
 			m.childParents = make(map[string]string)

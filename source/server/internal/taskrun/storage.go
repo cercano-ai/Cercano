@@ -28,35 +28,40 @@ func (e *execution) beginScope(id string) error {
 // finishOperation may invoke a drain callback. Call it outside the manager lock.
 func (e *execution) finishOperation(runErr error) {
 	if e.scope != nil {
+		if e.terminal != nil {
+			_ = e.terminal.Skip()
+		}
+		e.settleHandoff(nil)
 		_ = e.scope.Finalize(runErr)
 	} else if e.ticket != nil && e.persistErr == nil {
 		_ = e.ticket.Complete()
 	}
 }
 
-// A fence can refuse new registration while the old ticket still exists.
-// Never finalize away a required handoff solely because registration failed.
-func (e *execution) registerHandoff(kind broker.JoinKind) (*broker.ScopeJoin, error) {
-	j, err := e.scope.RegisterJoin(kind)
-	if err != nil {
-		_ = e.ticket.PersistenceFailed(broker.CauseScheduling)
+// Reserve both possible completion steps before inserting, installing a
+// recovered waiter, or attempting an inactive Stop. A fence racing setup
+// rejects the operation before it promises a transition.
+func (m *Manager) reserveCompletion(e *execution, id string) error {
+	if _, ok := m.store.(taskStorageResults); !ok || e.ticket == nil {
+		return nil
 	}
-	return j, err
+	if err := e.beginScope(id); err != nil {
+		return err
+	}
+	var err error
+	e.terminal, err = e.scope.ReserveWrite(conversation.RequireWrite)
+	if err != nil {
+		return err
+	}
+	e.handoff, err = e.scope.RegisterJoin(broker.JoinCallback)
+	return err
 }
 
-// The write is settled, but its ordinary error prevents publication. Keep the
-// missing handoff separate from the storage result; do not retry either one.
-func (e *execution) failedHandoff(kind broker.JoinKind, cause error) error {
-	if e.scope != nil {
-		j, err := e.registerHandoff(kind)
-		if err != nil {
-			return errors.Join(cause, err)
-		}
-		if err = j.Joined(cause); err != nil {
-			return errors.Join(cause, err)
-		}
+func (e *execution) settleHandoff(err error) {
+	if e.handoff != nil {
+		_ = e.handoff.Joined(err)
+		e.handoff = nil
 	}
-	return cause
 }
 
 func (m *Manager) insertTask(ctx context.Context, t conversation.TaskRecord, e *execution) error {
@@ -70,7 +75,7 @@ func (m *Manager) insertTask(ctx context.Context, t conversation.TaskRecord, e *
 		}
 		return err
 	}
-	if err := e.beginScope(t.ID); err != nil {
+	if err := m.reserveCompletion(e, t.ID); err != nil {
 		return err
 	}
 	// No execution or handle has been promised yet. A proven non-insert can
@@ -98,7 +103,8 @@ func (m *Manager) insertTask(ctx context.Context, t conversation.TaskRecord, e *
 		return errors.New("task acceptance was not confirmed")
 	}
 	if r.Err != nil && r.Evidence() == conversation.OutcomeCommitted {
-		return e.failedHandoff(broker.JoinRequiredHandoff, r.Err)
+		e.settleHandoff(r.Err)
+		return r.Err
 	}
 	return r.Err
 }
@@ -110,17 +116,14 @@ func (m *Manager) persistTerminal(ctx context.Context, t conversation.TaskRecord
 		_ = e.ticket.Advance(broker.PersistenceWork)
 	}
 	if store, ok := m.store.(taskStorageResults); ok {
-		if err := e.beginScope(t.ID); err != nil {
-			return err
-		}
 		var attempt *broker.WriteAttempt
 		if e.scope != nil {
 			var err error
-			attempt, err = e.scope.RegisterWrite(conversation.RequireWrite)
+			attempt, err = e.terminal.Begin()
 			if err != nil {
-				_ = e.ticket.PersistenceFailed(broker.CauseTerminalStorage)
 				return err
 			}
+			e.terminal = nil
 		}
 		outcome, r := store.FinishTaskResult(ctx, t)
 		evidence := r.Evidence()
@@ -139,7 +142,7 @@ func (m *Manager) persistTerminal(ctx context.Context, t conversation.TaskRecord
 		}
 		if r.Err != nil {
 			if confirmed {
-				return e.failedHandoff(broker.JoinCallback, r.Err)
+				e.settleHandoff(r.Err)
 			}
 			return r.Err
 		}

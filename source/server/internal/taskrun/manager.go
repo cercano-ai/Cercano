@@ -26,6 +26,8 @@ type Executor func(context.Context, dispatch.Spec) (dispatch.Result, error)
 var ErrTerminalTransitionRejected = errors.New("task terminal transition was not applied")
 
 type execution struct {
+	terminal   *broker.ReservedWrite
+	handoff    *broker.ScopeJoin
 	extension  *extensionWait
 	parent     string
 	cancel     context.CancelFunc
@@ -363,10 +365,7 @@ func (m *Manager) completeLocked(ctx context.Context, t conversation.TaskRecord,
 	}
 	ownedNotify := m.notifyOwned != nil && !m.cutoverLocked(t.ParentID, e.owner)
 	notify := m.notify
-	var join *broker.ScopeJoin
-	if e.persistErr == nil && e.scope != nil && (ownedNotify || notify != nil) {
-		join, e.persistErr = e.registerHandoff(broker.JoinCallback)
-	}
+	var callbackErr error
 	// Commit before invoking host scheduling, but keep the same ticket and
 	// execution entry until the bridge has succeeded. No manager lock may be
 	// held while the callback acquires host lifecycle locks.
@@ -378,7 +377,8 @@ func (m *Manager) completeLocked(ctx context.Context, t conversation.TaskRecord,
 		err := m.notifyOwned(context.WithoutCancel(ctx), e.owner, t.ParentID)
 		m.mu.Lock()
 		if err != nil {
-			e.persistErr = fmt.Errorf("task completion callback: %w", err)
+			callbackErr = fmt.Errorf("task completion callback: %w", err)
+			e.persistErr = callbackErr
 		}
 	}
 	if e.persistErr == nil {
@@ -390,11 +390,7 @@ func (m *Manager) completeLocked(ctx context.Context, t conversation.TaskRecord,
 	if e.persistErr == nil && notify != nil {
 		notify(t.ParentID)
 	}
-	if join != nil {
-		// A bridge error means the required handoff did not complete; it
-		// retains a lifetime blocker, not an uncertain storage result.
-		_ = join.Joined(e.persistErr)
-	}
+	e.settleHandoff(callbackErr)
 	e.finishOperation(runErr)
 }
 
@@ -460,6 +456,11 @@ func (m *Manager) Stop(ctx context.Context, parent, id string) (conversation.Tas
 	t.Error = "Task stopped; any saved partial work retained."
 	t.ResultJSON = nil
 	e := &execution{parent: parent, owner: identity, ticket: ticket, cancel: func() {}, done: make(chan struct{})}
+	if err := m.reserveCompletion(e, id); err != nil {
+		m.mu.Unlock()
+		e.finishOperation(err)
+		return t, err
+	}
 	m.active[id] = e
 	// Close must drain this lifecycle write and its completion bridge too, not
 	// just goroutines launched by Launch. Add while holding the admission lock.

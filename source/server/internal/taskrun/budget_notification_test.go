@@ -84,12 +84,32 @@ func TestCanceledPauseCannotClaimRunning(t *testing.T) {
 	}
 	e := &execution{parent: "parent", done: make(chan struct{}), extension: &extensionWait{ctx: ctx, ledger: p.Ledger, ready: make(chan extensionDecision, 1)}}
 	m := &Manager{store: ts, active: map[string]*execution{"task": e}}
+	// Model a waiter admitted before cutover, with both completion branches reserved.
+	a := broker.NewAdmission("A")
+	o := broker.Owner{Host: "A", Conversation: "parent", Epoch: "1"}
+	if err := a.RegisterOwner(o); err != nil {
+		t.Fatal(err)
+	}
+	e.ticket, err = a.AdmitWork(o, broker.TaskAcceptanceWork)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.reserveCompletion(e, "task"); err != nil {
+		t.Fatal(err)
+	}
+	closure, err := a.ForceCloseOwner(o)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cancel()
 	r, _ := m.BindBudgetReviewer("parent")
 	if err := r.Decide(t.Context(), "task", req, true); err == nil {
 		t.Fatal("canceled executor claimed running")
 	}
 	m.finish(ctx, conversation.TaskRecord{ID: "task", ParentID: "parent"}, e, dispatch.Result{}, ctx.Err())
+	if status, err := closure.Status(); err != nil || status.Tickets != 0 {
+		t.Fatalf("pause retained unused completion branch: %+v %v", status, err)
+	}
 	if e.persistErr != nil {
 		t.Fatalf("cancellation masked by terminal write: %v", e.persistErr)
 	}

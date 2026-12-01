@@ -121,8 +121,12 @@ func TestContradictoryTaskStorageRetainsObligation(t *testing.T) {
 						return
 					}
 					s := tickets[0].Scope
-					if s.Sealed || s.UnreportedWrites != 1 || s.UnknownWrites != 0 || s.RequiredWritesPending != 0 || s.OutstandingJoins != 0 {
-						t.Errorf("at storage boundary: expected only an unreported write: %+v", s)
+					wantJoins := 1 // completion handoff
+					if tc.insert {
+						wantJoins++ // terminal branch not entered yet
+					}
+					if s.Sealed || s.UnreportedWrites != 1 || s.UnknownWrites != 0 || s.RequiredWritesPending != 0 || s.OutstandingJoins != wantJoins {
+						t.Errorf("at storage boundary: unexpected write or completion reservation: %+v", s)
 					}
 				},
 			}

@@ -14,8 +14,9 @@ import (
 )
 
 func TestOwnedCompletionBridge(t *testing.T) {
-	for _, mode := range []string{"success", "error", "stale"} {
+	for _, mode := range []string{"success", "error", "stale", "fenced-success", "fenced-failure"} {
 		t.Run(mode, func(t *testing.T) {
+			fenced := mode == "fenced-success" || mode == "fenced-failure"
 			ctx := context.Background()
 			must := func(err error) {
 				t.Helper()
@@ -43,6 +44,9 @@ func TestOwnedCompletionBridge(t *testing.T) {
 			var m *Manager
 			m, err = NewPreparedOwnedCompletion(store.(conversation.TaskStore), func(context.Context, dispatch.Spec) (dispatch.Result, error) {
 				execute.block()
+				if mode == "fenced-failure" {
+					return dispatch.Result{}, errors.New("executor failed")
+				}
 				return dispatch.Result{}, nil
 			}, func(c context.Context, o broker.Owner, parent string) error {
 				calls.Add(1)
@@ -69,6 +73,9 @@ func TestOwnedCompletionBridge(t *testing.T) {
 				}
 				var err error
 				queued, err = admission.AdmitWork(o, broker.CallbackWork)
+				if fenced && errors.Is(err, broker.ErrAdmissionClosed) {
+					return nil
+				} // join permits completion, not new callback work
 				return err
 			}, admission, func(context.Context, string) (*conversation.Ownership, error) {
 				resolutions.Add(1)
@@ -98,13 +105,24 @@ func TestOwnedCompletionBridge(t *testing.T) {
 				t.Fatal("ownership resolver reentry deadlocked")
 			}
 			<-execute.entered
+			var closure *broker.Closure
+			if fenced {
+				closure, err = admission.ForceCloseOwner(identity)
+				must(err)
+			}
 			cancel()
 			m.mu.Lock()
 			wake := m.registerWaitWakeLocked("parent")
 			m.mu.Unlock()
 			close(execute.release)
 			<-callback.entered
-			if _, err := admission.CloseOwner(identity, nil); !errors.Is(err, broker.ErrAdmissionBusy) {
+			if fenced {
+				status, err := closure.Status()
+				must(err)
+				if status.Tickets != 1 {
+					t.Fatalf("closure skipped callback: %+v", status)
+				}
+			} else if _, err := admission.CloseOwner(identity, nil); !errors.Is(err, broker.ErrAdmissionBusy) {
 				t.Fatalf("callback not blocking closure: %v", err)
 			}
 			select {
@@ -126,7 +144,22 @@ func TestOwnedCompletionBridge(t *testing.T) {
 			if resolutions.Load() != 1 || calls.Load() != 1 {
 				t.Fatal("ownership re-resolved or callback replayed")
 			}
-			if mode == "error" {
+			if fenced {
+				status, err := closure.Status()
+				must(err)
+				if status.Tickets != 0 || queued != nil {
+					t.Fatalf("fenced callback did not drain exactly its reservation: %+v", status)
+				}
+				row, err := store.(conversation.TaskStore).GetTask(conversation.WithOwnership(ctx, owner), "parent", task.ID)
+				must(err)
+				want := "completed"
+				if mode == "fenced-failure" {
+					want = "failed"
+				}
+				if row.Status != want {
+					t.Errorf("terminal status = %s, want %s", row.Status, want)
+				}
+			} else if mode == "error" {
 				if !errors.Is(m.UnresolvedTerminalOutcomes("parent")[task.ID], callbackError) {
 					t.Fatal("missing explicit callback failure")
 				}
