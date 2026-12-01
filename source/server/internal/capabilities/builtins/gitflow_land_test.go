@@ -288,6 +288,7 @@ func TestGitLandFullSuiteQueue(t *testing.T) {
 	write(".cercano/gitflow.yaml", "trunk: main\nfocused_command: test -n \"$CERCANO_LAND_BASE\" && test ! -f reject\nenqueue_command: python3 scripts/local-land-queue.py enqueue\n")
 	signals := t.TempDir()
 	t.Setenv("LAND_SIGNALS", signals)
+	t.Setenv("CERCANO_LOCAL_LAND_NOTIFY", "0") // Do not alert on the fixture's intentional failure.
 	write("scripts/local-land.py", `import os, subprocess, sys, time
 from pathlib import Path
 s = Path(os.environ['LAND_SIGNALS'])

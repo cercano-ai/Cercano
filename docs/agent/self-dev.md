@@ -127,10 +127,20 @@ From the worktree root, inspect the queue and a commit’s result with:
 python3 scripts/local-land-queue.py status main  # or a SHA; defaults to HEAD
 ```
 
-Success is quiet. Status shows the running/pending SHAs and the last failure’s
-log path, even after a subsequent pass. Exit 0 means the requested SHA passed,
-1 means failed, and 2 means not started or incomplete (including an interrupted
-worker). Per-SHA logs/results live in `local-land/` under the common Git dir.
+Success is quiet. On macOS only, after recording a full-check failure, the
+queue worker attempts a desktop notification via `/usr/bin/osascript`. The
+alert includes only the commit SHA and local log path, not source or log
+contents. Delivery is best-effort: it needs a graphical session that allows
+notifications, and macOS settings can suppress it. The attempt times out after
+five seconds; delivery errors do not change the recorded result or stop the
+queue. Set `CERCANO_LOCAL_LAND_NOTIFY=0` in the enqueue environment to disable
+alerts for the worker it starts. Other POSIX hosts use status and logs only.
+
+Use `status` as the authoritative fallback regardless of alert delivery. It
+shows the running/pending SHAs and the last failure’s log path, even after a
+subsequent pass. Exit 0 means the requested SHA passed, 1 means failed, and 2
+means not started or incomplete (including an interrupted worker). Per-SHA
+logs/results live in `local-land/` under the common Git dir.
 If enqueue fails *after* trunk moves, `git_land` warns rather than claiming the
 suite ran. To retry the current landing after an interruption, run
 `CERCANO_LANDED_SHA=$(git rev-parse main) python3 scripts/local-land-queue.py enqueue`.

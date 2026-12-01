@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import traceback
 
 
@@ -83,20 +84,53 @@ def verify(store, sha, fd):
     return 'passed'
 
 
-def worker(store, fd, sha):
+NOTIFICATION_SCRIPT = '''on run argv
+    set notificationBody to "Commit: " & (item 1 of argv) & linefeed & "Log: " & (item 2 of argv)
+    display notification notificationBody with title "Cercano full local check failed"
+end run'''
+
+
+def deliver_notification(sha, log_path):
+    try:
+        # Pass metadata as argv, not as shell or AppleScript source. Never read the log.
+        subprocess.run(['/usr/bin/osascript', '-e', NOTIFICATION_SCRIPT, '--', sha, str(log_path)],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       check=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def notify_failure(sha, log_path):
+    if sys.platform != 'darwin' or os.environ.get('CERCANO_LOCAL_LAND_NOTIFY') == '0':
+        return
+    # Don't delay pending checks. A non-daemon thread lets the bounded attempt
+    # finish even if the worker has already released the queue lock and exited.
+    Thread(target=deliver_notification, args=(sha, log_path)).start()
+
+
+def worker(store, fd, sha, *, notify=notify_failure):
     while True:
         result = verify(store, sha, fd)
+        log_path = store / (sha + '.log')
         with transaction(store) as state:
             (store / (sha + '.result')).write_text(result + '\n')
             state['last_result'] = dict(sha=sha, result=result)
             if result == 'FAILED':
-                state['last_failure'] = str(store / (sha + '.log'))
-            sha = state.pop('pending', None)
-            state['running'] = sha
-            if not sha:
+                state['last_failure'] = str(log_path)
+            next_sha = state.pop('pending', None)
+            state['running'] = next_sha
+            if not next_sha:
                 # Release under the state lock; no enqueue can miss our exit.
                 os.close(fd)
-                return
+        if result == 'FAILED':
+            try:
+                notify(sha, log_path)
+            except Exception:
+                # The persisted result is authoritative even if delivery fails.
+                pass
+        if not next_sha:
+            return
+        sha = next_sha
 
 
 def main():
