@@ -6240,9 +6240,8 @@ func (m Model) renderHeader() string {
 
 func (m Model) styleHeader(line string) string {
 	if m.pulseInputRequestTitle() {
-		// Paint the laid-out bar, including its gaps, with a foreground that
-		// contrasts against the animated background.
-		line = m.inputRequestTitleStyle().Render(ansi.Strip(line))
+		// Paint the laid-out bar and its gaps without replacing any segment style.
+		line = overlayBackground(line, m.inputRequestTitleBackgroundSGR())
 	}
 
 	start, end, ok := m.headerSelection.lineRange(0, m.width)

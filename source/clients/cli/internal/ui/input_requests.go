@@ -9,7 +9,6 @@ import (
 	"cercano/source/clients/cli/internal/theme"
 	"cercano/source/server/pkg/agentclient"
 	"cercano/source/server/pkg/proto"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -123,16 +122,15 @@ func (m Model) pulseInputRequestTitle() bool {
 		(m.devHost == nil || !m.devHost.detached)
 }
 
-func (m Model) inputRequestTitleStyle() lipgloss.Style {
+func (m Model) inputRequestTitleBackgroundSGR() string {
 	const period = 2400 * time.Millisecond
 	var phase float64
 	if !m.inputRequestPulseTime.IsZero() {
 		phase = float64(m.inputRequestPulseTime.UnixNano()%int64(period)) / float64(period)
 	}
 	strength := .12 + .24*(1-math.Cos(2*math.Pi*phase))/2
-	bg := theme.Lerp(m.palette.BgDeep, m.palette.Info, strength)
-	fg := theme.ContrastText(bg, m.palette.Bright, m.palette.BgDeep)
-	return lipgloss.NewStyle().Foreground(fg).Background(bg)
+	bg := theme.Lerp(m.palette.BgDeep, m.palette.Accent, strength)
+	return ansi.NewStyle().BackgroundColor(bg).String()
 }
 
 // Both the turn stream and the live attachment can deliver the same waiter.

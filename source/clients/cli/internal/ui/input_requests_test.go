@@ -7,9 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"cercano/source/clients/cli/internal/theme"
 	"cercano/source/server/pkg/agentclient"
 	"cercano/source/server/pkg/proto"
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -113,6 +115,61 @@ func TestInputRequestTitlePulseSingleTab(t *testing.T) {
 	}
 	if ansi.Strip(low) != ansi.Strip(baseline) || ansi.Strip(high) != ansi.Strip(baseline) {
 		t.Fatal("pulse changed title bar content or layout")
+	}
+}
+
+func TestInputRequestTitlePulseColors(t *testing.T) {
+	for _, layout := range []struct {
+		name, title string
+		width       int
+	}{
+		{"with title", "Release notes", 80},
+		{"no title with truncated slots", "", 40},
+	} {
+		t.Run(layout.name, func(t *testing.T) {
+			m := inputRequestTestModel(t)
+			m.width = layout.width
+			m.sessionTitle = layout.title
+			m.splash.Meta.Version = "1.2.3"
+			m.primarySlotModel = "primary-model"
+			m.secondarySlotModel = "secondary-model"
+			m.openModel = "local-model"
+			// Exercise non-color attributes and an explicit segment background too.
+			m.styles.Primary = m.styles.Primary.Bold(true)
+			m.styles.Info = m.styles.Info.Italic(true)
+			m.styles.Accent = m.styles.Accent.Background(m.palette.BgDeep)
+
+			draw := func(line string) uv.ScreenBuffer {
+				scr := uv.NewScreenBuffer(m.width, 1)
+				uv.NewStyledString(line).Draw(scr, scr.Bounds())
+				return scr
+			}
+			idleLine := m.renderHeader()
+			idle := draw(idleLine)
+			m.openInputRequests = map[string]bool{"a": true}
+			for _, phase := range []struct {
+				ms       int64
+				strength float64
+			}{{0, .12}, {600, .24}, {1200, .36}, {1800, .24}, {2400, .12}} {
+				m.inputRequestPulseTime = time.UnixMilli(phase.ms)
+				line := m.renderHeader()
+				if ansi.Strip(line) != ansi.Strip(idleLine) {
+					t.Fatalf("phase %dms changed title bar labels or layout: %q", phase.ms, ansi.Strip(line))
+				}
+				pulse := draw(line)
+				wantBg := theme.Lerp(m.palette.BgDeep, m.palette.Accent, phase.strength)
+				for x := 0; x < m.width; x++ {
+					got, want := pulse.CellAt(x, 0).Style, idle.CellAt(x, 0).Style
+					if got.Bg == nil || theme.RGB(got.Bg) != theme.RGB(wantBg) {
+						t.Errorf("phase %dms col %d: background %s, want Accent blend %s", phase.ms, x, theme.Hex(got.Bg), theme.Hex(wantBg))
+					}
+					got.Bg, want.Bg = nil, nil
+					if !got.Equal(&want) {
+						t.Errorf("phase %dms col %d: non-background style %q, want %q", phase.ms, x, got.String(), want.String())
+					}
+				}
+			}
+		})
 	}
 }
 

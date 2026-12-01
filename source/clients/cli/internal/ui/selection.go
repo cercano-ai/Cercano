@@ -74,13 +74,16 @@ func (s textSelection) lineRange(line, width int) (int, int, bool) {
 // itself comes from the active theme so selection contrast is part of the theme
 // contract instead of a render-layer color literal.
 
-// ansiSGRRe matches any SGR escape sequence. highlightRange re-asserts the
-// selection background after *every* SGR (not just resets) so a background set
-// by the line itself — e.g. the navy fill behind sent-prompt lines — can't
-// override the selection and hide it. Matching only resets let such a
-// background-set SGR (which has no following reset) win, leaving the selection
-// invisible on any line with its own background.
-var ansiSGRRe = regexp.MustCompile("\x1b\\[[0-9;]*m")
+var ansiSGRRe = regexp.MustCompile("\x1b\\[[0-9;:]*m")
+
+// overlayBackground paints a styled line without changing its foreground or
+// text attributes. Reassert the background after every SGR, since both resets
+// and explicit background colors in the line can override it.
+func overlayBackground(line, bg string) string {
+	return bg + ansiSGRRe.ReplaceAllStringFunc(line, func(sgr string) string {
+		return sgr + bg
+	}) + "\x1b[0m"
+}
 
 // highlightRange overlays the selection background on the visible columns
 // [start,end) of an already-styled line, preserving the per-character foreground
@@ -98,11 +101,8 @@ func highlightRange(line string, start, end int, selectionBg string) string {
 		return line
 	}
 	before := ansi.Cut(line, 0, start)
-	mid := ansi.Cut(line, start, end)
+	mid := overlayBackground(ansi.Cut(line, start, end), selectionBg)
 	after := ansi.Cut(line, end, w)
-	mid = selectionBg + ansiSGRRe.ReplaceAllStringFunc(mid, func(r string) string {
-		return r + selectionBg
-	}) + "\x1b[0m"
 	return before + mid + after
 }
 
