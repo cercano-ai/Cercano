@@ -99,8 +99,9 @@ func TestPreparedOwnedCompletionQueue(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			fail := mode != "ack"
 			s, ctx, owner, tasks := preparedWakeFixture(t)
+			ackCalled := make(chan struct{})
 			if mode == "failed-ack" {
-				s.persistSvc = ackFailureService{Service: s.persistSvc, store: ackFailureStore{Store: s.persistSvc.Store(), TaskStore: tasks}}
+				s.persistSvc = ackFailureService{Service: s.persistSvc, store: ackFailureStore{phase4CompletionStore: tasks.(phase4CompletionStore), called: ackCalled}}
 			}
 			entered, finish := make(chan struct{}), make(chan struct{})
 			s.inProcessRunner = ownedWakeRunner(func(runctx context.Context, persist runner.PersistFunc) (runner.Result, error) {
@@ -108,7 +109,11 @@ func TestPreparedOwnedCompletionQueue(t *testing.T) {
 					t.Error(err)
 				}
 				close(entered)
-				<-finish
+				select {
+				case <-finish:
+				case <-time.After(5 * time.Second):
+					return runner.Result{}, errors.New("runner barrier timed out")
+				}
 				if mode == "failed-write" {
 					persistsvc.ReportWriteFailure(runctx, errors.New("write failed"))
 				} else {
@@ -119,18 +124,35 @@ func TestPreparedOwnedCompletionQueue(t *testing.T) {
 			if err := s.notifyOwnedTaskChange(ctx, owner, "parent"); err != nil {
 				t.Fatal(err)
 			}
-			<-entered
+			select {
+			case <-entered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("runner not entered", s.coexistence.admission.Snapshot(owner))
+			}
 			if err := s.ReleaseRetained(ctx, owner, nil); !errors.Is(err, broker.ErrAdmissionBusy) {
 				t.Fatalf("queued callback did not block: %v", err)
 			}
 			close(finish)
-			s.taskWakeWG.Wait()
+			joined := make(chan struct{})
+			go func() { s.taskWakeWG.Wait(); close(joined) }()
+			select {
+			case <-joined:
+			case <-time.After(5 * time.Second):
+				t.Fatal("wake did not join", s.coexistence.admission.Snapshot(owner))
+			}
+			if mode == "failed-ack" {
+				select {
+				case <-ackCalled:
+				default:
+					t.Fatal("ack fault not reached")
+				}
+			}
 			pending, err := tasks.PendingTasks(ctx, "parent")
 			if err != nil {
 				t.Fatal(err)
 			}
 			if fail {
-				if len(pending) != 1 {
+				if len(pending) != 1 || !pending[0].WakeClaimed {
 					t.Fatal(pending)
 				}
 				if err := s.ReleaseRetained(ctx, owner, nil); !errors.Is(err, broker.ErrAdmissionBusy) {
@@ -181,12 +203,13 @@ func TestPreparedOwnedCompletionBusyAndStale(t *testing.T) {
 // Override only acknowledgement; all claims and terminal writes use the real
 // prepared store and its exact capability checks.
 type ackFailureStore struct {
-	conversation.Store
-	conversation.TaskStore
+	phase4CompletionStore
+	called chan struct{}
 }
 
-func (s ackFailureStore) HandleTaskNotification(context.Context, string, string) error {
-	return errors.New("ack failed")
+func (s ackFailureStore) HandleTaskNotificationResult(context.Context, string, string) conversation.StorageResult {
+	close(s.called)
+	return conversation.NewStorageResult(conversation.OutcomeUnknown, errors.New("ack failed"))
 }
 
 type ackFailureService struct {
@@ -237,5 +260,78 @@ func TestPreparedOwnedManagerCallback(t *testing.T) {
 	}
 	if err := s.ReleaseRetained(ctx, owner, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Intentionally expose only the legacy methods. SQLite still performs the
+// operation, but its bool/error projection is not scoped transaction evidence.
+type legacyWakeStore struct {
+	conversation.Store
+	conversation.TaskStore
+}
+
+func TestScopedLegacyWake(t *testing.T) {
+	for _, operation := range []string{"claim", "ack"} {
+		for _, refuse := range []bool{false, true} {
+			name := "registered"
+			if refuse {
+				name = "registration-refused"
+			}
+			t.Run(operation+"/"+name, func(t *testing.T) {
+				s, owned, _, tasks := preparedWakeFixture(t)
+				legacy := legacyWakeStore{s.persistSvc.Store(), tasks}
+				ctx := persistsvc.WithWriteFailure(owned, nil)
+				registrations, reports := 0, 0
+				ctx = conversation.WithForegroundAccounting(ctx, &conversation.ForegroundAccounting{BeginWrite: func(policy conversation.WritePolicy) (func(conversation.StorageResult) error, error) {
+					registrations++
+					want := conversation.RequireWrite
+					if operation == "ack" {
+						want = conversation.AbandonBeforeEntry
+					}
+					if policy != want {
+						t.Fatalf("policy %v, want %v", policy, want)
+					}
+					if refuse {
+						return nil, broker.ErrAdmissionClosed
+					}
+					return func(r conversation.StorageResult) error {
+						reports++
+						if r.Err != nil || r.Evidence() != conversation.OutcomeUnknown {
+							t.Fatalf("legacy evidence %v / %v", r.Evidence(), r.Err)
+						}
+						return nil
+					}, nil
+				}})
+				if operation == "claim" {
+					_, batch := claimCompletionBatch(ctx, legacy, "parent", []conversation.TaskRecord{{ID: "one"}}, false)
+					if len(batch) != 0 {
+						t.Fatal("unproven claim authorized inference")
+					}
+				} else {
+					if claimed, err := tasks.ClaimTaskWake(owned, "parent", "one"); err != nil || !claimed {
+						t.Fatal(claimed, err)
+					}
+					s.persistSvc = ackFailureService{Service: s.persistSvc, store: legacy}
+					s.handleCompletionBatch(ctx, "parent", []completionNotice{{TaskID: "one"}})
+					if persistsvc.WriteFailure(ctx) == nil {
+						t.Fatal("unproven ack reported success")
+					}
+				}
+				if registrations != 1 || (refuse && reports != 0) || (!refuse && reports != 1) {
+					t.Fatalf("registration=%d reports=%d", registrations, reports)
+				}
+				rows, err := tasks.PendingTasks(owned, "parent")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if operation == "claim" {
+					if len(rows) != 1 || rows[0].WakeClaimed == refuse {
+						t.Fatalf("claim state: %+v", rows)
+					}
+				} else if (refuse && (len(rows) != 1 || !rows[0].WakeClaimed)) || (!refuse && len(rows) != 0) {
+					t.Fatalf("ack state: %+v", rows)
+				}
+			})
+		}
 	}
 }

@@ -60,7 +60,7 @@ func (p *realCompletionCloseProvider) StreamChat(ctx context.Context, req llm.Ch
 func TestRealCompletionOrdinaryClose(t *testing.T) {
 	for _, outcome := range []string{"success", "error", "canceled", "write-failure", "canceled-write-failure", "ack-write-failure", "ack-pre-canceled", "ack-unknown-canceled", "ack-lost-response", "ack-joined", "ack-duplicate", "output-write-failure", "ensure-write-failure"} {
 		t.Run(outcome, func(t *testing.T) {
-			uncertain := outcome == "ack-unknown-canceled" || outcome == "ack-lost-response" || outcome == "ack-joined" || outcome == "ensure-write-failure" || outcome == "write-failure" || outcome == "canceled-write-failure" || outcome == "ack-write-failure" || outcome == "output-write-failure"
+			blocksRelease := outcome == "ack-unknown-canceled" || outcome == "ack-lost-response" || outcome == "ack-joined" || outcome == "ensure-write-failure" || outcome == "write-failure" || outcome == "canceled-write-failure" || outcome == "ack-write-failure" || outcome == "output-write-failure"
 			s, owned, owner, tasks := preparedWakeFixtureWithConfig(t, config.Config{OpenRuntime: "synthetic", CloudModel: "fixture"})
 			// Remove the helper's unrelated pending notification using the durable API.
 			if err := tasks.HandleTaskNotification(owned, owner.Conversation, "one"); err != nil {
@@ -96,7 +96,7 @@ func TestRealCompletionOrdinaryClose(t *testing.T) {
 			}
 			s.taskManager = m
 			if strings.HasPrefix(outcome, "ack-") && outcome != "ack-write-failure" {
-				s.persistSvc = ackFailureService{Service: s.persistSvc, store: preCanceledAckStore{outcome: outcome, Store: s.persistSvc.Store(), TaskStore: tasks, DispatchEventStore: s.persistSvc.Store().(conversation.DispatchEventStore)}}
+				s.persistSvc = ackFailureService{Service: s.persistSvc, store: scopedAckFault{phase4CompletionStore: tasks.(phase4CompletionStore), outcome: outcome}}
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -178,30 +178,43 @@ func TestRealCompletionOrdinaryClose(t *testing.T) {
 			}
 			wf := persistsvc.WriteFailure(runctx)
 			t.Logf("outcome=%s WriteFailure=%v pending=%+v snapshot=%+v latest=%+v", outcome, wf, pending, after, s.latestCompletionTurn(owner.Conversation))
-			if uncertain && wf == nil {
+			if blocksRelease && wf == nil {
 				t.Fatal("missing write failure control")
 			}
-			if !uncertain && wf != nil {
+			if !blocksRelease && wf != nil {
 				t.Fatalf("unexpected SQL/write failure: %v", wf)
 			}
-			if outcome == "ack-lost-response" {
-				if len(pending) != 0 || after.UnresolvedWork != 1 {
-					t.Fatalf("lost acknowledgement not retained: %+v %+v", pending, after)
-				}
-			} else if outcome == "success" || outcome == "ack-duplicate" {
-				if len(pending) != 0 || after.UnresolvedWork != 0 {
-					t.Fatalf("success retained: %+v %+v", pending, after)
-				}
-			} else {
-				wantUnresolved := 0
-				if uncertain {
-					wantUnresolved = 1
-				}
-				if len(pending) != 1 || !pending[0].WakeClaimed || after.UnresolvedWork != wantUnresolved || after.Work[broker.PersistenceWork] != wantUnresolved {
-					t.Fatalf("pending state or uncertainty accounting: %+v %+v", pending, after)
-				}
+			if outcome == "ack-lost-response" && !errors.Is(wf, errLostAckResponse) {
+				t.Fatalf("post-commit fault not observed: %v", wf)
 			}
-			if uncertain && strings.HasPrefix(outcome, "ack-") {
+			acked := outcome == "success" || outcome == "ack-duplicate" || outcome == "ack-lost-response"
+			if (acked && len(pending) != 0) || (!acked && (len(pending) != 1 || !pending[0].WakeClaimed)) {
+				t.Fatalf("notification: %+v", pending)
+			}
+			if blocksRelease {
+				if len(after.Tickets) != 1 || after.Work[broker.CallbackWork] != 1 {
+					t.Fatalf("expected retained wake: %+v", after)
+				}
+				scope := after.Tickets[0].Scope
+				switch outcome {
+				case "ack-write-failure", "output-write-failure", "ensure-write-failure":
+					// SQLite refused the statement and confirmed rollback. This is not
+					// an unknown commit, but the required write still blocks transfer.
+					if scope.RequiredWritesPending != 1 || scope.UnknownWrites != 0 || after.UnresolvedWork != 0 {
+						t.Fatalf("rollback: %+v", after)
+					}
+					if outcome == "ack-write-failure" && !strings.Contains(wf.Error(), "real completion mutation failure") {
+						t.Fatalf("ack trigger not reached: %v", wf)
+					}
+				default:
+					if scope.UnknownWrites != 1 || scope.RequiredWritesPending != 0 || after.UnresolvedWork != 1 {
+						t.Fatalf("unknown outcome: %+v", after)
+					}
+				}
+			} else if len(after.Tickets) != 0 || after.UnresolvedWork != 0 {
+				t.Fatalf("unexpected retained wake: %+v", after)
+			}
+			if blocksRelease && strings.HasPrefix(outcome, "ack-") {
 				if len(after.Tickets) != 1 {
 					t.Fatalf("tickets: %+v", after)
 				}
@@ -239,7 +252,7 @@ func TestRealCompletionOrdinaryClose(t *testing.T) {
 			r.Owner.Conversation = owner.Conversation
 			res, re := bc.LifecycleResume(ctx, r)
 			t.Logf("ordinary resume=%+v error=%v source=%+v", res, re, s.coexistence.admission.Snapshot(owner))
-			if !uncertain {
+			if !blocksRelease {
 				if re != nil {
 					t.Fatal(re)
 				}
@@ -344,5 +357,37 @@ func (s preCanceledAckStore) HandleTaskNotification(ctx context.Context, parent,
 			return errors.Join(err, errors.New("independent failure"))
 		}
 		return err
+	}
+}
+
+var errLostAckResponse = fmt.Errorf("injected lost ack response: %w", context.Canceled)
+
+// Keep dispatch and claim on SQLite; intercept the scoped ack result, not its legacy projection.
+type scopedAckFault struct {
+	phase4CompletionStore
+	outcome string
+}
+
+func (s scopedAckFault) HandleTaskNotificationResult(ctx context.Context, parent, id string) conversation.StorageResult {
+	switch s.outcome {
+	case "ack-unknown-canceled":
+		return conversation.NewStorageResult(conversation.OutcomeUnknown, context.Canceled)
+	case "ack-lost-response", "ack-duplicate":
+		r := s.phase4CompletionStore.HandleTaskNotificationResult(ctx, parent, id)
+		if r.Err != nil || r.Evidence() != conversation.OutcomeCommitted {
+			return r
+		}
+		if s.outcome == "ack-lost-response" {
+			return conversation.NewStorageResult(conversation.OutcomeUnknown, &conversation.MutationError{Err: errLostAckResponse})
+		}
+		return s.phase4CompletionStore.HandleTaskNotificationResult(ctx, parent, id)
+	default:
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		r := s.phase4CompletionStore.HandleTaskNotificationResult(canceled, parent, id)
+		if s.outcome == "ack-joined" {
+			return conversation.NewStorageResult(conversation.OutcomeUnknown, errors.Join(r.Err, errors.New("independent failure")))
+		}
+		return r
 	}
 }
