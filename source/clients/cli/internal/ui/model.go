@@ -52,6 +52,8 @@ type Entry struct {
 	Content        string // grows live for streaming assistant turns
 	Streaming      bool   // true while tokens are flowing in
 
+	inputRequestHeading string // plain heading; Content holds the question Markdown
+
 	// SubAgentStart, when non-nil, renders the synthetic launch metadata for a
 	// delegated child tab as a measured card. Role/Content are ignored; the card
 	// is live-updated as the start, tool-grant, and prompt events arrive.

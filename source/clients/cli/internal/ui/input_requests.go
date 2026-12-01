@@ -68,10 +68,10 @@ func (m *Model) applyInputRequests(state *proto.InputRequestState) {
 		if source := inputRequestText(request.GetSource()); source != "" {
 			heading += " from " + source
 		}
-		if question := inputRequestText(request.GetQuestion()); question != "" {
-			heading += ": " + question
-		}
-		main.AppendNotice(&Entry{Role: RoleSystem, Content: heading, inputRequestID: id})
+		main.AppendNotice(&Entry{
+			Role: RoleSystem, Content: inputRequestText(request.GetQuestion()),
+			inputRequestID: id, inputRequestHeading: heading,
+		})
 		added = true
 	}
 	delete(m.openInputRequests, state.GetClosedId())

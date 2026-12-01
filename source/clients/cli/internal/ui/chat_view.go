@@ -1431,13 +1431,19 @@ func (c *chatView) renderEntry(e *Entry, idx int) string {
 		return indentBlock(pad, rendered)
 
 	case RoleSystem:
-		style := c.styles.Muted
-		if e.inputRequestID != "" {
-			style = c.styles.AgentProse
+		wrap := lipgloss.NewStyle().Width(textW)
+		if e.inputRequestHeading != "" {
+			heading := e.inputRequestHeading
+			if e.Content != "" {
+				heading += ":"
+			}
+			rendered := wrap.Render(c.styles.AgentProse.Render(heading))
+			if e.Content != "" {
+				rendered += "\n" + c.renderAssistantMarkdown(e, textW)
+			}
+			return indentBlock(pad, rendered)
 		}
-		styled := style.Render(e.Content)
-		wrapped := lipgloss.NewStyle().Width(textW).Render(styled)
-		return indentBlock(pad, wrapped)
+		return indentBlock(pad, wrap.Render(c.styles.Muted.Render(e.Content)))
 
 	case RoleDivider:
 		return indentBlock(pad, renderDivider(e.Content, textW, c.styles))

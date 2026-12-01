@@ -56,7 +56,9 @@ func TestInputRequestAttachmentLifecycle(t *testing.T) {
 		t.Fatal("requests changed focus, request count, or approval state")
 	}
 	notices := m.openInputRequestNotices()
-	if len(notices) != 2 || notices[0].Content != "Input requested from tests: Which release?" || notices[1].Content != "Input requested from review: Which release?" {
+	if len(notices) != 2 ||
+		notices[0].inputRequestHeading != "Input requested from tests" || notices[0].Content != "Which release?" ||
+		notices[1].inputRequestHeading != "Input requested from review" || notices[1].Content != "Which release?" {
 		t.Fatalf("main notices missing source or duplicated: %+v", notices)
 	}
 	for _, e := range m.activeChat().Entries() {
@@ -93,6 +95,29 @@ func TestInputRequestAttachmentLifecycle(t *testing.T) {
 	m = send(t, m, old)
 	if len(m.openInputRequests) != 0 || m.inputRequestSnapshot {
 		t.Fatal("conversation switch retained state or accepted old generation")
+	}
+}
+
+func TestInputRequestNoticeRendersMarkdown(t *testing.T) {
+	m := inputRequestTestModel(t)
+	m.mainChat().AppendNotice(&Entry{Role: RoleSystem, Content: "**ordinary notice**"})
+	m.applyInputRequests(&proto.InputRequestState{
+		ConversationId: "main", Snapshot: true,
+		Opened: []*proto.InputRequest{{
+			Id: "a", Source: "\x1b[31m**review**\x1b[0m",
+			Question: "| A | B |\n|---|---|\n| 1 | 2 |\n\n**Which release?**",
+		}},
+	})
+	out := strings.Join(m.mainChat().PlainLines(), "\n")
+	for _, want := range []string{"┌", "│", "┘", "Input requested from **review**:", "Which release?", "**ordinary notice**"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("chat layout missing %q:\n%s", want, out)
+		}
+	}
+	for _, raw := range []string{"|---|---|", "**Which release?**"} {
+		if strings.Contains(out, raw) {
+			t.Errorf("chat layout contains raw question Markdown %q:\n%s", raw, out)
+		}
 	}
 }
 

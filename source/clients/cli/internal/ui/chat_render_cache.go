@@ -28,6 +28,7 @@ type entryCacheKey struct {
 	stylesGen      int
 	role           Role
 	content        string
+	inputHeading   string
 	status         string
 	superseded     bool
 	supersededOpen bool
@@ -87,6 +88,7 @@ func (c *chatView) renderEntryCached(e *Entry, idx int) string {
 		stylesGen:      c.stylesGen,
 		role:           e.Role,
 		content:        e.Content,
+		inputHeading:   e.inputRequestHeading,
 		status:         e.Status,
 		superseded:     e.Superseded,
 		supersededOpen: e.SupersededOpen,
@@ -116,6 +118,7 @@ func (c *chatView) renderEntryCachedLines(e *Entry, idx int) (string, []string) 
 		stylesGen:      c.stylesGen,
 		role:           e.Role,
 		content:        e.Content,
+		inputHeading:   e.inputRequestHeading,
 		status:         e.Status,
 		superseded:     e.Superseded,
 		supersededOpen: e.SupersededOpen,
