@@ -127,17 +127,23 @@ INSTALLED18_PATHS = {str(PACKAGE / name) for name in (
 INSTALLED19_PATHS = {str(PACKAGE / name) for name in ('nineteen_bundle.py', 'nineteen_host.py')}
 
 
-CEILING_SOURCE = '5f525f34d3817a0086b165536bc645f1fd80a404'
+LIST_SOURCE = '5f525f34d3817a0086b165536bc645f1fd80a404'
 CALENDAR_SOURCE = 'f92d5f5af871cfa985d5099e02c689b8e929b936'
 CALENDAR_HOST = 'c4765724e5b0cce39aeb5804f271cbf40f71a36c'
 READ_SOURCE = 'fdd307bdfa64bc33824fe03fbdbe6c0e5ea85e58'
 READ_HOST = '810a78f795a3e52d90121c0973e39b92e890b4d7'
+ITEM_SOURCE = '2a880a802904f4f420f5e6ce6e57207d8ee88bf0'
+ITEM_HOST = '5d36305b92ff20e2429a2ee984ead18a8859cbb0'
 LIST_HOST = 'ae56b1c303b480a055d3a0edac002d3b4973fba1'
 INSTALLED21 = '687ed5288e886c6964026955dc8f3aae954f1284'
 EVENTS = 'gcalendar.calendar_tools.get_events'
 READ = 'gsheets.sheets_tools.read_sheet_values'
 LIST = 'gtasks.tasks_tools.list_tasks'
+ITEM = 'gtasks.tasks_tools.manage_task'
 NEW_ROWS = {
+    ITEM: ('tasks_item', 'tasks_item', 'title-only-create', 'test_positive_and_fresh_transport',
+           f'Synthetic host normal/race passes reported at `{ITEM_HOST[:12]}`; installed/live pending',
+           'Exactly action=create, an explicit task_list_id (1–256 ASCII alphanumeric/_/-), and a nonblank single-line title (1–1024 characters). No extra keys (including notes, due, status, parent or previous), default list, update, delete or move. One title-only POST, no redirect, retry or replay after ambiguous loss.'),
     EVENTS: ('calendar_events', 'get_events', 'one-page', 'test_ordinary_exact_discovery_no_retries',
              'Focused synthetic host race pass at `c4765724e5b0`; independently reviewed `installed21`; no live evidence',
              'One page, 1–50 events, explicit UTC window up to 31 days and optional caller-supplied page token. No automatic continuation, link fetch, mutation or freebusy.'),
@@ -165,13 +171,19 @@ RECENT_HASHES = (
     ('sheets_read_host', READ_HOST, PRIVATE, (
         'sheets_read_acceptance_fixture.py', 'sheets-read-host-acceptance.md',
         '../../source/server/internal/server/google_sheets_read_acceptance_test.go')),
-    ('list_tasks_source', CEILING_SOURCE, BASE, (
+    ('list_tasks_source', LIST_SOURCE, BASE, (
         'patches/tasks_page.patch', 'policy_tasks_page.py', 'upstream_test_list_tasks.py',
         'upstream_prepare.py', 'upstream_run_offline.sh', 'upstream_strict.py', 'upstream_test_launcher.py',
         'upstream_test_prepare.py', 'workspace_app.py')),
     ('list_tasks_host', LIST_HOST, PRIVATE, (
         'list_tasks_acceptance_fixture.py', 'list-tasks-host-acceptance.md',
         '../../source/server/internal/server/google_list_tasks_acceptance_test.go')),
+    ('tasks_item_source', ITEM_SOURCE, BASE, (
+        'policy_tasks_item.py', 'upstream_prepare.py', 'upstream_strict.py', 'upstream_test_launcher.py',
+        'upstream_test_prepare.py', 'upstream_test_tasks_item.py', 'workspace_app.py')),
+    ('tasks_item_host', ITEM_HOST, PRIVATE, (
+        'tasks-item-create-host-acceptance.md', 'tasks_item_create_acceptance_fixture.py',
+        '../../source/server/internal/server/google_tasks_item_create_acceptance_test.go')),
 )
 RECENT_CHECKPOINTS = dict(
     calendar_events_checkpoint=dict(source_commit=CALENDAR_SOURCE, host_commit=CALENDAR_HOST,
@@ -180,13 +192,21 @@ RECENT_CHECKPOINTS = dict(
                                source_execution=dict(reported_passed=781, focused_passed=55),
                                host_execution=dict(normal='reported pass', race='reported pass', cases=6),
                                installed_fixture=False, live_https=False),
-    list_tasks_checkpoint=dict(source_commit=CEILING_SOURCE, host_commit=LIST_HOST,
+    list_tasks_checkpoint=dict(source_commit=LIST_SOURCE, host_commit=LIST_HOST,
                                source_execution=dict(reported_collected=834, reported_passed=834,
                                                      timezone_runs=2, blocked_guard_events=0),
                                host_execution=dict(normal='reported pass', race='reported pass', cases=9,
                                                    skipped=False, race_warnings=False),
                                independent_host_review=dict(kind='retained stage and logs', host_rerun=False),
                                installed_status='pending', live_https=False),
+    tasks_item_checkpoint=dict(source_commit=ITEM_SOURCE, host_commit=ITEM_HOST,
+                                source_execution=dict(reported_collected=893, reported_passed=893,
+                                                      focused_cases=59, timezone_runs=2, blocked_guard_events=0),
+                                host_execution=dict(normal='reported pass', race='reported pass',
+                                                    cases=['approved-create', 'ambiguous-reset',
+                                                           'readonly-is-not-write', 'issuer-withheld-write'],
+                                                    skipped=False, race_warnings=False),
+                                installed_status='pending', live_https=False),
 )
 
 
@@ -253,9 +273,9 @@ def document_host_evidence(row):
             else 'Reviewed offline host; package/live pending')
 
 
-COUNTS = dict(inventory=118, target_seven_app=84, implemented=23,
-              deferred_seven_app=61, deferred_wider_service=33, excluded=1)
-PARTITION = {'implemented-offline-only': 23, 'deferred-seven-app': 61,
+COUNTS = dict(inventory=118, target_seven_app=84, implemented=24,
+              deferred_seven_app=60, deferred_wider_service=33, excluded=1)
+PARTITION = {'implemented-offline-only': 24, 'deferred-seven-app': 60,
              'deferred-wider-service': 33, 'excluded-auth-admin-impersonation': 1}
 
 
@@ -311,7 +331,7 @@ def ceiling():
                        service=service, version=version, branch='recipient-free-create',
                        operation=ast.literal_eval(assignment(DRAFT_POLICY, 'OPERATION')),
                        scopes=[ast.literal_eval(assignment(DRAFT_POLICY, 'DECORATOR_SCOPE'))]))
-    for tool, service, version in ((EVENTS, 'calendar', 'v3'), (READ, 'sheets', 'v4'), (LIST, 'tasks', 'v1')):
+    for tool, service, version in ((EVENTS, 'calendar', 'v3'), (READ, 'sheets', 'v4'), (LIST, 'tasks', 'v1'), (ITEM, 'tasks', 'v1')):
         module, _, branch, _, _, _ = NEW_ROWS[tool]
         policy = BASE / f'policy_{module}.py'
         descriptor = dict(tool_id=ast.literal_eval(assignment(policy, 'TOOL')),
@@ -323,7 +343,9 @@ def ceiling():
                               operation=ast.literal_eval(assignment(policy, 'VALUES')),
                               conditional_operation=ast.literal_eval(assignment(policy, 'DETAIL')))
         else:
-            scope = ast.literal_eval(assignment(policy, 'READONLY')) if tool == EVENTS else ast.literal_eval(assignment(TASK_POLICY, 'GET_TASK_SCOPE'))
+            scope_file, scope_name = ((policy, 'READONLY') if tool == EVENTS else
+                                      (policy, 'SCOPE') if tool == ITEM else (TASK_POLICY, 'GET_TASK_SCOPE'))
+            scope = ast.literal_eval(assignment(scope_file, scope_name))
             descriptor.update(scopes=[scope], operation=ast.literal_eval(assignment(policy, 'OP')))
         assert descriptor['tool_id'] == tool
         result.append(descriptor)
@@ -355,11 +377,11 @@ def recent_case(tool):
     fixture = BASE / f'upstream_test_{suffix}.py'
     tree = ast.parse((ROOT / fixture).read_text())
     functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
-    helper = 'check_wire' if tool == READ else 'one_get'
+    helper = 'check_wire' if tool == READ else 'one_post' if tool == ITEM else 'one_get'
     assert any(isinstance(n, ast.Call) and ast.unparse(n.func) == helper
                for n in ast.walk(functions[test]))
     args_node = assignment(fixture, 'ARGS')
-    if tool == EVENTS:
+    if tool in (EVENTS, ITEM):
         assert ast.unparse(args_node.func) == 'dict' and not args_node.args
         args = {kw.arg: ast.literal_eval(kw.value) for kw in args_node.keywords}
     else:
@@ -383,6 +405,13 @@ def recent_case(tool):
                     conditional_request=dict(method=detail_method, path=detail.path,
                                              origin=f'{detail.scheme}://{detail.netloc}', body=detail_body,
                                              query={k: v[0] for k, v in detail_query.items()}))
+    elif tool == ITEM:
+        assert tuple(args) == ast.literal_eval(assignment(BASE / 'policy_tasks_item.py', 'PARAMETERS'))
+        method, uri, body = fixture_value(comparisons['(method, uri, json.loads(body))'], names)
+        host, = ast.literal_eval(comparisons['wire.connects'])
+        parsed = urlsplit(uri)
+        wire = dict(method=method, path=parsed.path, origin=f'https://{host}',
+                    query=dict(parse_qsl(parsed.query)), body=body)
     else:
         method, path, fragment, body = fixture_value(comparisons['(method, path.path, path.fragment, body)'], names)
         assert fragment == ''
@@ -490,14 +519,14 @@ class SupportCeiling(unittest.TestCase):
                     and node.name == '__post_init__')
         selections = [ast.unparse(node) for node in ast.walk(init)
                       if isinstance(node, ast.Compare)]
-        self.assertIn('t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL, sheet_read.TOOL, draft.TOOL, events.TOOL, tasks_page.TOOL)', selections)
+        self.assertIn('t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL, sheet_read.TOOL, draft.TOOL, events.TOOL, tasks_page.TOOL, task_item.TOOL)', selections)
 
     def test_complete_inventory_dispositions(self):
         self.check_dispositions(self.ledger)
 
     def check_dispositions(self, ledger):
         self.assertEqual(ledger['schema_version'], 1)
-        self.assertEqual(ledger['runtime_commit'], CEILING_SOURCE)
+        self.assertEqual(ledger['runtime_commit'], ITEM_SOURCE)
         self.assertEqual(ledger['historical_runtime_commit'], RUNTIME_COMMIT)
         for key, checkpoint in RECENT_CHECKPOINTS.items():
             self.assertEqual(ledger[key], checkpoint)
@@ -673,8 +702,8 @@ class SupportCeiling(unittest.TestCase):
         self.check_document((ROOT / 'docs/google-workspace-strict-support.md').read_text())
 
     def check_document(self, doc):
-        self.assertIn('**23 selected tool IDs**', doc)
-        self.assertIn('84 target seven-app IDs = 23 constrained offline IDs + 61 deferred IDs; '
+        self.assertIn('**24 selected tool IDs**', doc)
+        self.assertIn('84 target seven-app IDs = 24 constrained offline IDs + 60 deferred IDs; '
                       'remaining 34 = 33 wider-service deferrals + 1 excluded auth ID.', doc)
         tables = {}
         for line in doc.splitlines():
@@ -808,12 +837,16 @@ class SupportCeiling(unittest.TestCase):
             data['package_evidence']['installed20'][section][field] = value
             fixtures.append(data)
         for checkpoint, field, value in (
-                ('sheets_read_checkpoint', 'source_commit', CEILING_SOURCE),
+                ('sheets_read_checkpoint', 'source_commit', LIST_SOURCE),
                 ('sheets_read_checkpoint', 'host_commit', READ_SOURCE),
                 ('sheets_read_checkpoint', 'installed_fixture', True),
-                ('list_tasks_checkpoint', 'host_commit', CEILING_SOURCE),
+                ('list_tasks_checkpoint', 'host_commit', LIST_SOURCE),
                 ('list_tasks_checkpoint', 'live_https', True),
-                ('list_tasks_checkpoint', 'installed_status', 'reviewed')):
+                ('list_tasks_checkpoint', 'installed_status', 'reviewed'),
+                ('tasks_item_checkpoint', 'source_commit', LIST_SOURCE),
+                ('tasks_item_checkpoint', 'host_commit', ITEM_SOURCE),
+                ('tasks_item_checkpoint', 'installed_status', 'reviewed'),
+                ('tasks_item_checkpoint', 'live_https', True)):
             data = deepcopy(self.ledger)
             data[checkpoint][field] = value
             fixtures.append(data)
@@ -876,7 +909,9 @@ class SupportCeiling(unittest.TestCase):
                          (NEW_ROWS[LIST][4], 'Installed Tasks listing verified'),
                          ('then conditional `sheets.spreadsheets.get`', 'then `sheets.spreadsheets.get`'),
                          (NEW_ROWS[LIST][5], 'Automatically follows continuation tokens.'),
-                         ('23 constrained offline IDs + 61 deferred IDs', '19 constrained offline IDs + 65 deferred IDs'),
+                         (NEW_ROWS[ITEM][4], 'Installed task creation verified'),
+                         (NEW_ROWS[ITEM][5], 'Allows update and delete.'),
+                         ('24 constrained offline IDs + 60 deferred IDs', '19 constrained offline IDs + 65 deferred IDs'),
                          ('No link following, pagination, writes,', 'Link following supported; no pagination, writes,'),
                          ('No clear, copy, duplicate, values,', 'Duplicate supported; no values,'),
                          ('Explicit EDIT only;', 'SUGGEST supported;')):
