@@ -54,7 +54,8 @@ type ownedPass struct {
 	// Registration refused before any execution or persistence callback.
 	executionRefused bool
 	// Store explicitly refused SaveCompaction before entering mutation.
-	writeRefused bool
+	writeRefused       bool
+	verifiedCheckpoint bool
 }
 
 func (p *ownedPass) quitting() bool { return p != nil && p.run != nil && p.run.quit.Load() }
@@ -165,7 +166,7 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 				work.Err = err
 				// An error may follow a partially successful write. Keep the blocker until
 				// an explicit reconciler establishes the durable outcome; never replay it.
-				if (!pass.inferenceOnlyFailure && !pass.executionRefused && !pass.writeRefused && !pass.quitBeforeWrite) || writeErr != nil {
+				if (!pass.inferenceOnlyFailure && !pass.executionRefused && !pass.writeRefused && !pass.quitBeforeWrite && !pass.verifiedCheckpoint) || writeErr != nil {
 					cause := broker.CauseExecution
 					if writeErr != nil {
 						cause = broker.CauseWrite

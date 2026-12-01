@@ -36,6 +36,7 @@ const (
 	MutationUnknown            MutationOutcome = "unknown"
 	MutationNeverEntered       MutationOutcome = "never_entered"
 	MutationAttemptedUncertain MutationOutcome = "attempted_uncertain"
+	MutationVerified           MutationOutcome = "verified_checkpoint"
 	MutationAcknowledged       MutationOutcome = "acknowledged"
 )
 
@@ -46,7 +47,7 @@ func safeDiagnostic(d FailureDiagnostic) FailureDiagnostic {
 		d.Phase = PhaseUnknown
 	}
 	switch d.Mutation {
-	case MutationNeverEntered, MutationAttemptedUncertain, MutationAcknowledged:
+	case MutationNeverEntered, MutationAttemptedUncertain, MutationAcknowledged, MutationVerified:
 	default:
 		d.Mutation = MutationUnknown
 	}

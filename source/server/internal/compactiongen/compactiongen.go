@@ -341,7 +341,24 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 		g.logf("[compaction] pass no-op %s: nothing to do\n", conversationID)
 		return nil
 	}
-	if err := g.store.SaveCompaction(ctx, newState); err != nil {
+	if pass != nil && pass.run != nil {
+		owner := pass.run.owner
+		if newState.ConversationID != owner.Conversation {
+			return errors.New("compaction candidate outside admitted conversation")
+		}
+		r := conversation.SaveOwnedCheckpoint(ctx, g.store, newState, owner.Host, owner.Epoch)
+		err = r.Err
+		if err != nil && r.Evidence() == conversation.OutcomeCommitted {
+			// Stop this pass without replay. Keep the lost ack diagnostic;
+			// ScheduleOwned independently checks callback errors and joins.
+			pass.verifiedCheckpoint = true
+			reportCompactionFailure(ctx, broker.PhaseSave, broker.MutationVerified)
+			return err
+		}
+	} else {
+		err = g.store.SaveCompaction(ctx, newState)
+	}
+	if err != nil {
 		mutation := broker.MutationAttemptedUncertain
 		// The save call was entered; no successful acknowledgement was received.
 		// Exact types only: a joined refusal plus independent error proves nothing.
