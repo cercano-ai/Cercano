@@ -111,22 +111,27 @@ func (g *Generator) regenerate(conversationID string) {
 		return
 	}
 	defer release()
-	_ = g.runRecap(parent, conversationID, false)
+	_, _ = g.runRecap(parent, conversationID, false)
 }
 
 // runRecap shares the legacy pipeline; owned calls surface failures before any
 // dependent title publication. No SQL transaction spans either completion.
-func (g *Generator) runRecap(parent context.Context, conversationID string, strict bool) error {
+// initialReadFailed is set only at the two read sites before inference or
+// recap/title writeback. It says nothing about independent persistence outcomes.
+func (g *Generator) runRecap(parent context.Context, conversationID string, strict bool) (err error, initialReadFailed bool) {
 	ctx, cancel := context.WithTimeout(g.accountingContext(parent, conversationID), genTimeout)
 	defer cancel()
 
 	info, err := g.store.Get(ctx, conversationID)
 	if err != nil {
-		return err // conversation gone; nothing to do
+		return err, true
 	}
 	turns, err := g.store.GetTurns(ctx, conversationID)
-	if err != nil || len(turns) == 0 {
-		return err
+	if err != nil {
+		return err, true
+	}
+	if len(turns) == 0 {
+		return nil, false
 	}
 	prompt := buildPrompt(info.Recap, turns, g.maxTurns)
 
@@ -136,22 +141,22 @@ func (g *Generator) runRecap(parent context.Context, conversationID string, stri
 		// failure (e.g. Ollama unreachable, model refusing the prompt)
 		// can be diagnosed. Debounced retry on next turn.
 		fmt.Fprintf(os.Stderr, "[recap] complete failed for %s: %v\n", conversationID, err)
-		return inferenceFailure(ctx, err, strict)
+		return inferenceFailure(ctx, err, strict), false
 	}
 	if strict {
 		if err := ownedPersistenceOutcome(ctx); err != nil {
-			return err
+			return err, false
 		}
 	}
 	line := firstLine(out, maxRecapChars)
 	if line == "" {
 		fmt.Fprintf(os.Stderr, "[recap] complete returned no usable line for %s (raw %d bytes)\n", conversationID, len(out))
-		return err
+		return err, false
 	}
 	err = g.store.UpdateRecap(ctx, conversationID, line)
 	if strict {
 		if err := errors.Join(err, ownedPersistenceOutcome(ctx)); err != nil {
-			return err
+			return err, false
 		}
 	}
 
@@ -159,22 +164,22 @@ func (g *Generator) runRecap(parent context.Context, conversationID string, stri
 	// Best-effort: failures leave the existing title untouched.
 	titleOut, err := g.complete(ctx, buildTitlePrompt(line))
 	if err != nil {
-		return inferenceFailure(ctx, err, strict)
+		return inferenceFailure(ctx, err, strict), false
 	}
 	if strict {
 		if err := ownedPersistenceOutcome(ctx); err != nil {
-			return err
+			return err, false
 		}
 	}
 	title := firstLine(titleOut, maxTitleChars)
 	if title == "" {
-		return err
+		return err, false
 	}
 	err = g.store.SetGeneratedTitle(ctx, conversationID, title)
 	if strict {
-		return errors.Join(err, ownedPersistenceOutcome(ctx))
+		return errors.Join(err, ownedPersistenceOutcome(ctx)), false
 	}
-	return nil
+	return nil, false
 }
 
 // buildPrompt produces an incremental summarization prompt from the prior

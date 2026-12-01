@@ -19,8 +19,8 @@ type BeginOwnedWork func(context.Context, broker.Owner, broker.WorkKind) (contex
 // reconciliation after failure. Cancellation never resolves persistence failure.
 type ScheduledWork struct {
 	// JoinErr is the retained-work completion outcome, read only after Done.
-	// Err remains the execution diagnostic; a joined inference failure need not
-	// prevent ownership release when no persistence outcome is unresolved.
+	// Err remains the execution diagnostic. An initial read failure or a joined
+	// inference failure need not prevent release when persistence is resolved.
 	JoinErr error
 	Ticket  *broker.WorkTicket
 	Done    chan struct{}
@@ -103,7 +103,17 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 		}
 		// PersistenceWork conservatively covers inference as well: no authority gap
 		// exists before either the store write or void usage callback can run.
-		err := g.runRecap(ctx, owner.Conversation, true)
+		err, initialReadFailed := g.runRecap(ctx, owner.Conversation, true)
+		if initialReadFailed {
+			work.Err = err
+			// This producer reached neither inference nor writeback. Preserve
+			// independent persistence evidence, including any prior ticket latch.
+			if writeErr := ownedPersistenceOutcome(ctx); writeErr != nil {
+				work.Err = errors.Join(err, writeErr)
+				_ = ticket.PersistenceFailed(broker.CauseWrite)
+			}
+			return
+		}
 		if err != nil {
 			var auxiliary *auxiliaryInferenceFailure
 			if errors.As(err, &auxiliary) {
