@@ -38,7 +38,7 @@ func TestInputRequestAttachmentLifecycle(t *testing.T) {
 		t.Fatal("accepted delta before snapshot")
 	}
 	m.mainChat().AppendEntry(&Entry{Role: RoleAssistant, Content: "Input requested from tests: Which release?"})
-	if len(m.openInputRequests) != 0 || m.pulseMainTab() {
+	if len(m.openInputRequests) != 0 || m.pulseInputRequestTitle() {
 		t.Fatal("ordinary transcript text created an input request")
 	}
 	m.mainChat().Apply(chatAssistantDeltaMsg{token: "Still running"})
@@ -94,6 +94,28 @@ func TestInputRequestAttachmentLifecycle(t *testing.T) {
 	}
 }
 
+func TestInputRequestTitlePulseSingleTab(t *testing.T) {
+	m := inputRequestTestModel(t)
+	baseline := m.renderHeader()
+	m = send(t, m, inputRequestUpdate(m, &proto.InputRequestState{
+		ConversationId: "main", Snapshot: true, Opened: []*proto.InputRequest{{Id: "a", Question: "Ship?"}},
+	}))
+	if !m.openInputRequests["a"] || m.chatTabs.active != mainChatTabID || m.hasSubAgentTabs() {
+		t.Fatal("expected an open request in the only chat, with no tab strip")
+	}
+	started := m.animTickActive
+	m = send(t, m, progressAnimTickMsg(time.Unix(0, 0)))
+	low := m.renderHeader()
+	m = send(t, m, progressAnimTickMsg(time.Unix(0, int64(1200*time.Millisecond))))
+	high := m.renderHeader()
+	if !started || !m.animTickActive || low == baseline || low == high {
+		t.Fatalf("single-tab title did not pulse: tick started=%t, tick active=%t, changed from idle=%t, changed across frames=%t", started, m.animTickActive, low != baseline, low != high)
+	}
+	if ansi.Strip(low) != ansi.Strip(baseline) || ansi.Strip(high) != ansi.Strip(baseline) {
+		t.Fatal("pulse changed title bar content or layout")
+	}
+}
+
 func TestInputRequestPulseControlledTicks(t *testing.T) {
 	m := inputRequestTestModel(t)
 	m.ensureSubAgentTab("waiting", "", "waiting", nil)
@@ -102,6 +124,7 @@ func TestInputRequestPulseControlledTicks(t *testing.T) {
 	m.chatTabs.tabs["waiting"].done = true
 	m.switchChatTab("waiting")
 	baseline := m.chatTabItems()
+	idleStrip := m.renderChatTabStrip()
 	a := &proto.InputRequest{Id: "a", Source: "waiting", Question: "Ship?"}
 	b := &proto.InputRequest{Id: "b", Question: "When?"}
 	m = send(t, m, inputRequestUpdate(m, &proto.InputRequestState{ConversationId: "main", Snapshot: true, Opened: []*proto.InputRequest{a, b}}))
@@ -110,16 +133,22 @@ func TestInputRequestPulseControlledTicks(t *testing.T) {
 	}
 	m = send(t, m, progressAnimTickMsg(time.Unix(0, 0)))
 	low := m.chatTabItems()
+	lowTitle, lowStrip := m.renderHeader(), m.renderChatTabStrip()
 	m = send(t, m, progressAnimTickMsg(time.Unix(0, int64(1200*time.Millisecond))))
 	high := m.chatTabItems()
-	if low[0].InactiveStyle == nil || high[0].InactiveStyle == nil || low[0].InactiveStyle.GetBackground() == high[0].InactiveStyle.GetBackground() {
-		t.Fatal("the main tab background did not animate")
+	highTitle, highStrip := m.renderHeader(), m.renderChatTabStrip()
+	if lowTitle == highTitle {
+		t.Fatal("the title bar did not animate while a child tab was selected")
 	}
-	if got := high[0].InactiveStyle.Render(" " + high[0].Label + " "); !strings.Contains(m.renderChatTabStrip(), got) || ansi.Strip(got) != " main ! " {
-		t.Fatalf("pulse did not paint the entire padded error-marked cell: %q", got)
+	if !strings.Contains(ansi.Strip(highStrip), " main ! ") {
+		t.Fatal("the main tab lost its error marker")
 	}
-	if low[2].Label == high[2].Label || low[1].Label != high[1].Label || high[1].InactiveStyle != nil || high[2].InactiveStyle != nil {
-		t.Fatal("pulse changed child styling or didn't preserve independent spinner")
+	if low[2].Label == high[2].Label || low[1].Label != high[1].Label {
+		t.Fatal("pulse changed the waiting label or didn't preserve the independent spinner")
+	}
+	if strings.Replace(lowStrip, low[2].Label, baseline[2].Label, 1) != idleStrip ||
+		strings.Replace(highStrip, high[2].Label, baseline[2].Label, 1) != idleStrip {
+		t.Fatal("input request changed the painted tab strip apart from the independent spinner")
 	}
 	if !slices.Equal(tabStripSegments(baseline), tabStripSegments(low)) || !slices.Equal(tabStripSegments(low), tabStripSegments(high)) {
 		t.Fatal("pulse shifted tab geometry or close targets")
@@ -127,22 +156,45 @@ func TestInputRequestPulseControlledTicks(t *testing.T) {
 	m.retireFinishedSubAgentTab("waiting")
 	m.chatTabs.tabs["worker"].done = true
 	m = send(t, m, progressAnimTickMsg(time.Unix(2, 0)))
-	if m.chatTabs.active != mainChatTabID || len(m.openInputRequests) != 2 || m.pulseMainTab() || m.animTickActive || m.chatTabItems()[0].InactiveStyle != nil {
-		t.Fatal("retirement lost requests or focusing main kept the pulse ticking")
+	if m.chatTabs.active != mainChatTabID || len(m.openInputRequests) != 2 || !m.animTickActive || m.renderHeader() == highTitle {
+		t.Fatal("retirement lost requests or focusing main stopped the title pulse")
 	}
+	mainTitle := m.renderHeader()
 	// Click the remaining child using the actual tab-strip hit path.
 	m.refreshViewport()
 	child := tabStripSegments(m.chatTabItems())[1]
 	m = send(t, m, tea.MouseClickMsg(tea.Mouse{X: child.start, Y: m.scrollbarTop - 2, Button: tea.MouseLeft}))
-	if m.chatTabs.active != "worker" || !m.pulseMainTab() || !m.animTickActive {
-		t.Fatal("leaving main did not resume the pulse")
+	if m.chatTabs.active != "worker" || !m.animTickActive || m.renderHeader() != mainTitle {
+		t.Fatal("switching tabs interrupted the title pulse")
 	}
 	for _, id := range []string{"a", "b"} {
 		m = send(t, m, inputRequestUpdate(m, &proto.InputRequestState{ConversationId: "main", ClosedId: id}))
 		m = send(t, m, progressAnimTickMsg(time.Unix(3, 0)))
-		if m.pulseMainTab() != (id == "a") || m.animTickActive != (id == "a") {
+		if m.pulseInputRequestTitle() != (id == "a") || m.animTickActive != (id == "a") {
 			t.Fatalf("wrong animation state after closing %q", id)
 		}
+	}
+}
+
+func TestInputRequestTitlePulseOnContentPage(t *testing.T) {
+	m := inputRequestTestModel(t)
+	m.sessionTitle = "Release notes"
+	m.content = &queuedPageStub{body: "page"}
+	parts, _ := m.composeFrame()
+	idleTitle := parts[0]
+	m = send(t, m, inputRequestUpdate(m, &proto.InputRequestState{
+		ConversationId: "main", Snapshot: true, Opened: []*proto.InputRequest{{Id: "a", Question: "Ship?"}},
+	}))
+	m = send(t, m, progressAnimTickMsg(time.UnixMilli(1200)))
+	parts, _ = m.composeFrame()
+	if !m.animTickActive || parts[0] == idleTitle || ansi.Strip(parts[0]) != ansi.Strip(idleTitle) {
+		t.Fatal("the content-page title bar did not pulse without altering its text")
+	}
+	m = send(t, m, inputRequestUpdate(m, &proto.InputRequestState{ConversationId: "main", ClosedId: "a"}))
+	m = send(t, m, progressAnimTickMsg(time.UnixMilli(1800)))
+	parts, _ = m.composeFrame()
+	if m.animTickActive || parts[0] != idleTitle {
+		t.Fatal("the content-page title bar did not restore its idle style after the last request closed")
 	}
 }
 
@@ -165,7 +217,7 @@ func TestInputRequestReplyTargetsMainWhileViewingChild(t *testing.T) {
 	if m.chatTabs.active != "child" || countReply(m.activeChat().Entries()) != 0 || countReply(m.mainChat().Entries()) != 1 {
 		t.Fatal("reply must target main chat without interacting with the selected child")
 	}
-	if !m.openInputRequests["a"] || !m.pulseMainTab() {
+	if !m.openInputRequests["a"] || !m.pulseInputRequestTitle() {
 		t.Fatal("sending a reply must not acknowledge a request locally")
 	}
 }
@@ -212,7 +264,7 @@ func (m inputRequestTerminalModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *inputRequestTerminalModel) ensureAnimTickIfPulsing() tea.Cmd {
-	if m.pulseMainTab() {
+	if m.pulseInputRequestTitle() {
 		return m.ensureAnimTick()
 	}
 	return nil

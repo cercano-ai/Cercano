@@ -170,11 +170,13 @@ provider account or live MCP server has been manually tested in this audit.
 ### Input notices in the main chat
 
 When the agent reports an open input request, the CLI shows an **Input
-requested** notice in the main chat, with the source task when supplied. If
-another task tab is selected, the main tab background pulses without taking
-focus. Selecting the main tab pauses the pulse but does not answer a question.
-Task tabs are for observation; use the main chat to respond. A pulse means
-input is outstanding, not that work has stopped.
+requested** notice in the main chat, with the source task when supplied. The
+in-app title bar pulses while that chat has an open request, even when the
+main chat is selected or is the only tab, or when a content page is open.
+Switching tabs neither interrupts the pulse nor answers the request. The
+pulse does not move focus and stops after the last request closes. Task tabs
+are for observation; use the main chat to respond. A pulse means input is
+outstanding, not that work has stopped.
 
 Each request is tracked separately. When the agent closes one, any others
 remain open. Reconnecting to the same agent restores its current open requests;

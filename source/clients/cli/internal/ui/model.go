@@ -1078,7 +1078,7 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 			if cmd := next.ensureTaskSubscription(); cmd != nil {
 				nextCmd = tea.Batch(nextCmd, cmd)
 			}
-			if next.hasWorkingAgentTabs() || next.pulseMainTab() {
+			if next.hasWorkingAgentTabs() || next.pulseInputRequestTitle() {
 				nextCmd = tea.Batch(nextCmd, next.ensureAnimTick())
 			}
 			if cmd := next.conversationSearchCmd(); cmd != nil {
@@ -3059,7 +3059,7 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 		contentRepaint := false
 		animRepaint := false
 		m.inputRequestPulseTime = frameTime
-		keep := m.hasWorkingAgentTabs() || m.pulseMainTab()
+		keep := m.hasWorkingAgentTabs() || m.pulseInputRequestTitle()
 		// Flush coalesced stream events: token deltas and progress notes set
 		// chatDirty instead of rebuilding per event, so this frame carries
 		// their repaint. Keep ticking while the stream is alive — the next
@@ -6209,7 +6209,7 @@ func (m Model) renderHeader() string {
 		if gap < 1 {
 			gap = 1
 		}
-		return m.renderHeaderSelection(left + strings.Repeat(" ", gap) + right)
+		return m.styleHeader(left + strings.Repeat(" ", gap) + right)
 	}
 
 	titlePlain := "░▒▓ " + m.sessionTitle + " ▓▒░"
@@ -6231,14 +6231,20 @@ func (m Model) renderHeader() string {
 	if gapAfter < 2 {
 		gapAfter = 2 // collision guard with the model strip
 	}
-	return m.renderHeaderSelection(left +
+	return m.styleHeader(left +
 		strings.Repeat(" ", gapBefore) +
 		title +
 		strings.Repeat(" ", gapAfter) +
 		right)
 }
 
-func (m Model) renderHeaderSelection(line string) string {
+func (m Model) styleHeader(line string) string {
+	if m.pulseInputRequestTitle() {
+		// Paint the laid-out bar, including its gaps, with a foreground that
+		// contrasts against the animated background.
+		line = m.inputRequestTitleStyle().Render(ansi.Strip(line))
+	}
+
 	start, end, ok := m.headerSelection.lineRange(0, m.width)
 	if !ok {
 		return line

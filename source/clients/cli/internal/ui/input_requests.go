@@ -118,13 +118,12 @@ func (m *Model) clearInputRequestNotices() {
 	}
 }
 
-func (m Model) pulseMainTab() bool {
-	return len(m.openInputRequests) != 0 && m.hasSubAgentTabs() &&
-		m.chatTabs.active != mainChatTabID && !m.contentPageActive() &&
+func (m Model) pulseInputRequestTitle() bool {
+	return len(m.openInputRequests) != 0 &&
 		(m.devHost == nil || !m.devHost.detached)
 }
 
-func (m Model) inputRequestTabStyle() *lipgloss.Style {
+func (m Model) inputRequestTitleStyle() lipgloss.Style {
 	const period = 2400 * time.Millisecond
 	var phase float64
 	if !m.inputRequestPulseTime.IsZero() {
@@ -133,8 +132,7 @@ func (m Model) inputRequestTabStyle() *lipgloss.Style {
 	strength := .12 + .24*(1-math.Cos(2*math.Pi*phase))/2
 	bg := theme.Lerp(m.palette.BgDeep, m.palette.Accent, strength)
 	fg := theme.ContrastText(bg, m.palette.Bright, m.palette.BgDeep)
-	style := lipgloss.NewStyle().Foreground(fg).Background(bg)
-	return &style
+	return lipgloss.NewStyle().Foreground(fg).Background(bg)
 }
 
 // Both the turn stream and the live attachment can deliver the same waiter.
