@@ -16,10 +16,11 @@ import (
 // normal acceptance uses the in-memory store when testing executor completion.
 type typedTaskReplyStore struct {
 	*preparedTaskStore
-	accept bool
-	insert conversation.StorageResult
-	finish conversation.StorageResult
-	bits   conversation.TaskFinishOutcome
+	accept      bool
+	insert      conversation.StorageResult
+	finish      conversation.StorageResult
+	bits        conversation.TaskFinishOutcome
+	beforeReply func()
 }
 
 func (s typedTaskReplyStore) InsertTaskResult(ctx context.Context, row conversation.TaskRecord) conversation.StorageResult {
@@ -29,10 +30,12 @@ func (s typedTaskReplyStore) InsertTaskResult(ctx context.Context, row conversat
 		}
 		return conversation.NewStorageResult(conversation.OutcomeCommitted, nil)
 	}
+	s.beforeReply()
 	return s.insert
 }
 
 func (s typedTaskReplyStore) FinishTaskResult(context.Context, conversation.TaskRecord) (conversation.TaskFinishOutcome, conversation.StorageResult) {
+	s.beforeReply()
 	return s.bits, s.finish
 }
 
@@ -73,6 +76,7 @@ func TestContradictoryTaskStorageRetainsObligation(t *testing.T) {
 		{name: "executor-both-bits-committed", execute: true, bits: conversation.TaskFinishOutcome{Applied: true, AlreadyTerminal: true}, proof: conversation.OutcomeCommitted},
 		{name: "neither-bit-committed", proof: conversation.OutcomeCommitted},
 		{name: "both-bits-committed", bits: conversation.TaskFinishOutcome{Applied: true, AlreadyTerminal: true}, proof: conversation.OutcomeCommitted},
+		{name: "both-bits-committed-with-error", bits: conversation.TaskFinishOutcome{Applied: true, AlreadyTerminal: true}, proof: conversation.OutcomeCommitted, storeErr: original},
 		{name: "already-terminal-committed", bits: conversation.TaskFinishOutcome{AlreadyTerminal: true}, proof: conversation.OutcomeCommitted},
 		{name: "already-terminal-committed-with-error", bits: conversation.TaskFinishOutcome{AlreadyTerminal: true}, proof: conversation.OutcomeCommitted, storeErr: original},
 		{name: "neither-bit-no-op", proof: conversation.OutcomeNoOp},
@@ -103,7 +107,25 @@ func TestContradictoryTaskStorageRetainsObligation(t *testing.T) {
 
 			row := conversation.TaskRecord{ID: "recovered", ParentID: owner.Conversation, Status: "accepted"}
 			mem := &preparedTaskStore{rows: make(map[string]conversation.TaskRecord)}
-			store := typedTaskReplyStore{preparedTaskStore: mem, accept: tc.execute}
+			replies := 0
+			store := typedTaskReplyStore{
+				preparedTaskStore: mem,
+				accept:            tc.execute,
+				beforeReply: func() {
+					replies++
+					// Prove this is a registered obligation transitioning from
+					// unreported to unknown (or to a separate handoff blocker).
+					tickets := admission.Snapshot(owner).Tickets
+					if len(tickets) != 1 {
+						t.Errorf("at storage boundary: expected one ticket, got %d", len(tickets))
+						return
+					}
+					s := tickets[0].Scope
+					if s.Sealed || s.UnreportedWrites != 1 || s.UnknownWrites != 0 || s.RequiredWritesPending != 0 || s.OutstandingJoins != 0 {
+						t.Errorf("at storage boundary: expected only an unreported write: %+v", s)
+					}
+				},
+			}
 			if tc.insert {
 				store.insert = conversation.NewStorageResult(tc.proof, tc.storeErr)
 			} else {
@@ -157,6 +179,9 @@ func TestContradictoryTaskStorageRetainsObligation(t *testing.T) {
 				t.Errorf("original storage error identity lost: got %v, want %v", err, tc.storeErr)
 			}
 			must(m.Close(ctx))
+			if !tc.legacy && replies != 1 {
+				t.Errorf("expected one observed typed reply, got %d", replies)
+			}
 			select {
 			case <-wake:
 				t.Error("inconsistent write woke sibling waiter")
