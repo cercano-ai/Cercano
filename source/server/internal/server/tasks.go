@@ -29,9 +29,13 @@ func (x serverTasks) Launch(ctx context.Context, spec dispatch.Spec) (conversati
 	if err != nil {
 		return conversation.TaskRecord{}, err
 	}
-	task, err := m.Launch(ctx, spec)
+	task, accounted, err := m.LaunchWithAccounting(ctx, spec)
 	if conversation.IsMutationFailure(err) {
-		persistsvc.ReportWriteFailure(ctx, err)
+		if accounted {
+			persistsvc.ReportAccountedFailure(ctx, err)
+		} else {
+			persistsvc.ReportWriteFailure(ctx, err)
+		}
 	}
 	return task, err
 }

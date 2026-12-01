@@ -33,6 +33,7 @@ type execution struct {
 	stop       bool
 	persistErr error
 	ticket     *broker.WorkTicket
+	scope      *broker.OperationScope
 	owner      broker.Owner
 }
 type Manager struct {
@@ -141,15 +142,22 @@ func newManagerWithInitialization(store conversation.TaskStore, execute Executor
 }
 
 func (m *Manager) Launch(ctx context.Context, spec dispatch.Spec) (conversation.TaskRecord, error) {
+	row, _, err := m.LaunchWithAccounting(ctx, spec)
+	return row, err
+}
+
+// LaunchWithAccounting also tells a reporting adapter whether the task ticket
+// accounted for the insert. A pre-admission error has no such accounting.
+func (m *Manager) LaunchWithAccounting(ctx context.Context, spec dispatch.Spec) (conversation.TaskRecord, bool, error) {
 	if spec.ConversationID == "" || spec.Task == "" {
-		return conversation.TaskRecord{}, errors.New("task and parent conversation are required")
+		return conversation.TaskRecord{}, false, errors.New("task and parent conversation are required")
 	}
 	if err := ctx.Err(); err != nil {
-		return conversation.TaskRecord{}, err
+		return conversation.TaskRecord{}, false, err
 	}
 	var entropy [16]byte
 	if _, err := rand.Read(entropy[:]); err != nil {
-		return conversation.TaskRecord{}, err
+		return conversation.TaskRecord{}, false, err
 	}
 	now := time.Now()
 	t := conversation.TaskRecord{ID: "task_" + hex.EncodeToString(entropy[:]), ParentID: spec.ConversationID, Status: "accepted", ChildID: conversation.NewID(), Task: spec.Task, WorkDir: spec.WorkDir, CreatedAt: now, UpdatedAt: now}
@@ -162,15 +170,15 @@ func (m *Manager) Launch(ctx context.Context, spec dispatch.Spec) (conversation.
 	if m.admission != nil {
 		owner, err := m.ownership(ctx, t.ParentID)
 		if err != nil {
-			return conversation.TaskRecord{}, err
+			return conversation.TaskRecord{}, false, err
 		}
 		if owner == nil || owner.ConversationID() != t.ParentID {
-			return conversation.TaskRecord{}, errors.New("task ownership scope mismatch")
+			return conversation.TaskRecord{}, false, errors.New("task ownership scope mismatch")
 		}
 		identity = broker.Owner{Conversation: owner.ConversationID(), Host: owner.HostInstance(), Epoch: owner.Epoch()}
 		ticket, err = m.admission.AdmitWork(identity, broker.TaskAcceptanceWork)
 		if err != nil {
-			return conversation.TaskRecord{}, err
+			return conversation.TaskRecord{}, false, err
 		}
 		ctx = conversation.WithOwnership(ctx, owner)
 	}
@@ -184,20 +192,20 @@ func (m *Manager) Launch(ctx context.Context, spec dispatch.Spec) (conversation.
 	// inspection while holding host locks. Recheck closure after admission so a
 	// concurrent Close cannot race WaitGroup.Add or leave an accepted task behind.
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.closed.Load() || m.cutoverLocked(t.ParentID, identity) {
+		m.mu.Unlock()
 		if ticket != nil {
 			_ = ticket.Complete()
 		}
-		return conversation.TaskRecord{}, errors.New("task host is shutting down")
+		return conversation.TaskRecord{}, false, errors.New("task host is shutting down")
 	}
 	// Acknowledge only durable acceptance. A canceled caller cannot leave a
 	// fictitious task handle if persistence failed.
-	if err := m.store.InsertTask(ctx, t); err != nil {
-		if ticket != nil {
-			_ = ticket.Complete()
-		}
-		return conversation.TaskRecord{}, err
+	e := &execution{ticket: ticket, owner: identity, parent: t.ParentID, done: make(chan struct{})}
+	if err := m.insertTask(ctx, t, e); err != nil {
+		m.mu.Unlock()
+		e.finishOperation(err)
+		return conversation.TaskRecord{}, ticket != nil, err
 	}
 	var registrationErr error
 	if spec.SuiteSHA != "" {
@@ -207,7 +215,7 @@ func (m *Manager) Launch(ctx context.Context, spec dispatch.Spec) (conversation.
 	// deadline. The manager provides the only execution lifetime here.
 	child, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	stopHost := context.AfterFunc(m.ctx, cancel)
-	e := &execution{ticket: ticket, owner: identity, parent: t.ParentID, cancel: cancel, done: make(chan struct{})}
+	e.cancel = cancel
 	m.active[t.ID] = e
 	if m.childParents == nil {
 		m.childParents = make(map[string]string)
@@ -221,13 +229,14 @@ func (m *Manager) Launch(ctx context.Context, spec dispatch.Spec) (conversation.
 	}
 	spec.Emit = nil // main-turn callbacks must never escape into independent work
 	m.wg.Add(1)
+	m.mu.Unlock()
 	go func() {
 		defer m.wg.Done()
 		defer stopHost()
 		defer cancel()
 		m.runWithSuite(child, t, spec, e, suite, registrationErr)
 	}()
-	return t, nil
+	return t, ticket != nil, nil
 }
 func (m *Manager) run(ctx context.Context, t conversation.TaskRecord, spec dispatch.Spec, e *execution) {
 	m.runWithSuite(ctx, t, spec, e, landing{}, nil)
@@ -320,9 +329,7 @@ func (m *Manager) finish(ctx context.Context, t conversation.TaskRecord, e *exec
 		close(e.done)
 		delete(m.active, t.ID)
 		m.mu.Unlock()
-		if e.ticket != nil {
-			_ = e.ticket.Complete()
-		}
+		e.finishOperation(runErr)
 		return
 	}
 	// Serialize explicit stop versus completion; the first terminal write wins.
@@ -338,41 +345,35 @@ func (m *Manager) finish(ctx context.Context, t conversation.TaskRecord, e *exec
 	if t.Status == "interrupted" && t.Error == "" {
 		t.Error = "Agent stopped; execution was not replayed. Inspect partial work before retrying."
 	}
-	if e.ticket != nil {
-		_ = e.ticket.Advance(broker.PersistenceWork)
-	}
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	var applied bool
-	alreadyTerminal := false
-	if store, ok := m.store.(conversation.TaskOutcomeStore); ok {
-		var outcome conversation.TaskFinishOutcome
-		outcome, e.persistErr = store.FinishTaskWithOutcome(persistCtx, t)
-		applied, alreadyTerminal = outcome.Applied, outcome.AlreadyTerminal
-	} else {
-		applied, e.persistErr = m.store.FinishTask(persistCtx, t)
-	}
+	e.persistErr = m.persistTerminal(persistCtx, t, e)
 	cancel()
-	if !applied && !alreadyTerminal && e.persistErr == nil {
-		e.persistErr = ErrTerminalTransitionRejected
-	}
-	m.completeLocked(ctx, t, e)
+	m.completeLocked(ctx, t, e, runErr)
 }
 
 // completeLocked releases mu before invoking host lifecycle callbacks. The caller
 // retains the exact admission ticket and ownership capability through writeback.
-func (m *Manager) completeLocked(ctx context.Context, t conversation.TaskRecord, e *execution) {
-	if e.persistErr != nil && e.ticket != nil {
+func (m *Manager) completeLocked(ctx context.Context, t conversation.TaskRecord, e *execution, runErr error) {
+	if e.scope == nil && e.persistErr != nil && e.ticket != nil {
 		cause := broker.CauseTerminalStorage
 		if errors.Is(e.persistErr, ErrTerminalTransitionRejected) {
 			cause = broker.CauseTerminalRejected
 		}
 		_ = e.ticket.PersistenceFailed(cause)
 	}
+	ownedNotify := m.notifyOwned != nil && !m.cutoverLocked(t.ParentID, e.owner)
+	notify := m.notify
+	var join *broker.ScopeJoin
+	if e.persistErr == nil && e.scope != nil && (ownedNotify || notify != nil) {
+		join, e.persistErr = e.registerHandoff(broker.JoinCallback)
+	}
 	// Commit before invoking host scheduling, but keep the same ticket and
 	// execution entry until the bridge has succeeded. No manager lock may be
 	// held while the callback acquires host lifecycle locks.
-	if e.persistErr == nil && m.notifyOwned != nil && !m.cutoverLocked(t.ParentID, e.owner) {
+	if e.persistErr == nil && (ownedNotify || notify != nil) && e.ticket != nil {
 		_ = e.ticket.Advance(broker.CallbackWork)
+	}
+	if e.persistErr == nil && ownedNotify {
 		m.mu.Unlock()
 		err := m.notifyOwned(context.WithoutCancel(ctx), e.owner, t.ParentID)
 		m.mu.Lock()
@@ -382,24 +383,19 @@ func (m *Manager) completeLocked(ctx context.Context, t conversation.TaskRecord,
 	}
 	if e.persistErr == nil {
 		m.signalWaitWakeLocked(t.ParentID)
-	}
-	close(e.done)
-	if e.persistErr == nil {
 		delete(m.active, t.ID)
 	}
-	notify := m.notify
+	close(e.done)
 	m.mu.Unlock()
-	if e.persistErr == nil {
-		if e.ticket != nil {
-			_ = e.ticket.Advance(broker.CallbackWork)
-		}
-		if notify != nil {
-			notify(t.ParentID)
-		}
-		if e.ticket != nil {
-			_ = e.ticket.Complete()
-		}
+	if e.persistErr == nil && notify != nil {
+		notify(t.ParentID)
 	}
+	if join != nil {
+		// A bridge error means the required handoff did not complete; it
+		// retains a lifetime blocker, not an uncertain storage result.
+		_ = join.Joined(e.persistErr)
+	}
+	e.finishOperation(runErr)
 }
 
 func (m *Manager) Inspect(ctx context.Context, parent, id string) (conversation.TaskRecord, error) {
@@ -469,12 +465,18 @@ func (m *Manager) Stop(ctx context.Context, parent, id string) (conversation.Tas
 	// just goroutines launched by Launch. Add while holding the admission lock.
 	m.wg.Add(1)
 	defer m.wg.Done()
-	applied, persistErr := m.store.FinishTask(ctx, t)
-	if persistErr == nil && !applied {
-		persistErr = ErrTerminalTransitionRejected
+	if _, typed := m.store.(taskStorageResults); typed {
+		e.persistErr = m.persistTerminal(ctx, t, e)
+	} else {
+		// Keep the legacy Stop contract: caller context and a bool that
+		// confirms this write, not the optional executor finish outcome.
+		applied, err := m.store.FinishTask(ctx, t)
+		e.persistErr = err
+		if !applied && err == nil {
+			e.persistErr = ErrTerminalTransitionRejected
+		}
 	}
-	e.persistErr = persistErr
-	m.completeLocked(ctx, t, e) // unlocks, delivers the ordinary completion wake
+	m.completeLocked(ctx, t, e, e.persistErr) // unlocks, delivers the ordinary completion wake
 	if e.persistErr != nil {
 		return t, e.persistErr
 	}
