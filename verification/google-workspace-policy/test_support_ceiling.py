@@ -7,7 +7,7 @@ import json
 import subprocess
 from pathlib import Path
 import unittest
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -100,7 +100,7 @@ DRAFT_HOST = 'edd0fae37b9c5e90b823956112cf606e443bab73'
 DRAFT_FOLLOWUP = '67afae0990cd49e854fcb46d5ed471bd8931701a'
 DRAFT_RUNTIME_LABEL = 'GD:test_mcp_schema_real_discovery_kwargs_and_wire'
 DRAFT_HOST_LABEL = ('Focused synthetic host at `edd0fae37b9c`; withheld issuer grant at `67afae0990cd`; '
-                    'no installed or live evidence')
+                    'separate reviewed `installed20` evidence (retained normal/race passes); no live evidence')
 DRAFT_UNSUPPORTED = ('Exactly subject, body and explicit include_signature=false. No recipients, signatures, '
                      'reply/forward/threading, attachments or send; no replay on ambiguous loss.')
 DRAFT_SOURCE_PATHS = {str(p) for p in (
@@ -119,10 +119,91 @@ DRAFT_CHECKPOINT = dict(
 )
 INSTALLED18 = 'a603bb175ebbb48638cfb693566756751e42a8dd'
 INSTALLED19 = 'd5cf235104a2afe426fd0bd545c74adcd157995b'
+INSTALLED20 = '388e407e2785ca3d64953da2ca3723e08238e417'
+INSTALLED20_PATHS = {str(PACKAGE / name) for name in ('twenty_bundle.py', 'twenty_draft_oracle.py', 'twenty_host.py')}
 INSTALLED18_PATHS = {str(PACKAGE / name) for name in (
     'eighteen_bundle.py', 'eighteen_host.py', 'private-host-acceptance.md',
 )}
 INSTALLED19_PATHS = {str(PACKAGE / name) for name in ('nineteen_bundle.py', 'nineteen_host.py')}
+
+
+CEILING_SOURCE = '5f525f34d3817a0086b165536bc645f1fd80a404'
+CALENDAR_SOURCE = 'f92d5f5af871cfa985d5099e02c689b8e929b936'
+CALENDAR_HOST = 'c4765724e5b0cce39aeb5804f271cbf40f71a36c'
+READ_SOURCE = 'fdd307bdfa64bc33824fe03fbdbe6c0e5ea85e58'
+READ_HOST = '810a78f795a3e52d90121c0973e39b92e890b4d7'
+LIST_HOST = 'ae56b1c303b480a055d3a0edac002d3b4973fba1'
+INSTALLED21 = '687ed5288e886c6964026955dc8f3aae954f1284'
+EVENTS = 'gcalendar.calendar_tools.get_events'
+READ = 'gsheets.sheets_tools.read_sheet_values'
+LIST = 'gtasks.tasks_tools.list_tasks'
+NEW_ROWS = {
+    EVENTS: ('calendar_events', 'get_events', 'one-page', 'test_ordinary_exact_discovery_no_retries',
+             'Focused synthetic host race pass at `c4765724e5b0`; independently reviewed `installed21`; no live evidence',
+             'One page, 1–50 events, explicit UTC window up to 31 days and optional caller-supplied page token. No automatic continuation, link fetch, mutation or freebusy.'),
+    READ: ('sheets_read', 'sheets_read', 'bounded-rectangle', 'test_actual_error_diagnostics',
+           'Six synthetic host cases passed normal/race at `810a78f795a3`; installed/live pending',
+           'Exactly spreadsheet_id and a sheet-qualified two-corner A1 rectangle (up to 1000 rows, 64 columns, 4096 cells). No metadata flags or writes. At most one conditional detail GET, on error-like values only, within the original rectangle with a fixed error-value field mask.'),
+    LIST: ('tasks_page', 'list_tasks', 'first-page', 'test_one_page_and_literal_token',
+           f'Nine synthetic host cases passed normal/race at `{LIST_HOST[:12]}`; '
+           'independent retained-stage/log review, not a fresh rerun; installed/live pending',
+           'Exactly task_list_id and integer max_results (1–20). No page_token input, automatic continuation, link fetch, writes or retries. A valid returned continuation token is text only.'),
+}
+PRIVATE = Path('verification/google-workspace-private')
+RECENT_HASHES = (
+    ('calendar_events_source', CALENDAR_SOURCE, BASE, (
+        'patches/calendar_events.patch', 'policy_calendar_events.py', 'upstream_test_get_events.py',
+        'upstream_prepare.py', 'upstream_strict.py', 'upstream_test_prepare.py', 'workspace_app.py')),
+    ('calendar_events_host', CALENDAR_HOST, DRIVE_HOST_TEST.parent, (
+        'google_calendar_events_acceptance_test.go', 'google_seven_app_acceptance_test.go',
+        '../../../../verification/google-workspace-private/seven_app_acceptance_fixture.py')),
+    ('installed21', INSTALLED21, PACKAGE, ('installed21.md', 'twenty_one_bundle.py', 'twenty_one_host.py')),
+    ('sheets_read_source', READ_SOURCE, BASE, (
+        'patches/sheets_read.patch', 'policy_sheets_read.py', 'upstream_test_sheets_read.py',
+        'upstream_prepare.py', 'upstream_strict.py', 'upstream_test_launcher.py',
+        'upstream_test_prepare.py', 'upstream_test_seven_app.py', 'workspace_app.py')),
+    ('sheets_read_host', READ_HOST, PRIVATE, (
+        'sheets_read_acceptance_fixture.py', 'sheets-read-host-acceptance.md',
+        '../../source/server/internal/server/google_sheets_read_acceptance_test.go')),
+    ('list_tasks_source', CEILING_SOURCE, BASE, (
+        'patches/tasks_page.patch', 'policy_tasks_page.py', 'upstream_test_list_tasks.py',
+        'upstream_prepare.py', 'upstream_run_offline.sh', 'upstream_strict.py', 'upstream_test_launcher.py',
+        'upstream_test_prepare.py', 'workspace_app.py')),
+    ('list_tasks_host', LIST_HOST, PRIVATE, (
+        'list_tasks_acceptance_fixture.py', 'list-tasks-host-acceptance.md',
+        '../../source/server/internal/server/google_list_tasks_acceptance_test.go')),
+)
+RECENT_CHECKPOINTS = dict(
+    calendar_events_checkpoint=dict(source_commit=CALENDAR_SOURCE, host_commit=CALENDAR_HOST,
+                                    host_execution=dict(race='reported pass', cases=2, skipped=False)),
+    sheets_read_checkpoint=dict(source_commit=READ_SOURCE, host_commit=READ_HOST,
+                               source_execution=dict(reported_passed=781, focused_passed=55),
+                               host_execution=dict(normal='reported pass', race='reported pass', cases=6),
+                               installed_fixture=False, live_https=False),
+    list_tasks_checkpoint=dict(source_commit=CEILING_SOURCE, host_commit=LIST_HOST,
+                               source_execution=dict(reported_collected=834, reported_passed=834,
+                                                     timezone_runs=2, blocked_guard_events=0),
+                               host_execution=dict(normal='reported pass', race='reported pass', cases=9,
+                                                   skipped=False, race_warnings=False),
+                               independent_host_review=dict(kind='retained stage and logs', host_rerun=False),
+                               installed_status='pending', live_https=False),
+)
+
+
+def installed21_fixture():
+    return dict(
+        status='independently reviewed offline fixture', commit=INSTALLED21,
+        source_commit=CALENDAR_SOURCE, host_commit=CALENDAR_HOST, baseline='installed20',
+        added_tool=EVENTS, platform='Darwin/arm64', package_checks_passed=54,
+        manifest_sha256='469a01359fff43cae7945194f559bfbd2f26eaff80ce9e15917d163d17c44fc6',
+        recorded_execution=dict(normal=['shell', 'direct'], race=['shell', 'direct']),
+        shell=dict(exact_catalog_count=21, tool_dispatch=False),
+        direct=dict(transport='synthetic final HTTPS', operation='calendar.events.list',
+                    attempts_by_case=[['barrier'], ['barrier', 'events', 'barrier']]),
+        missing_grant=dict(scope=PREFIX + 'calendar.readonly', modes=['shell', 'direct'],
+                           initialization='rejected', per_tool_denial=False),
+        includes_sheets_cell_read=False, includes_tasks_list=False, live_https=False,
+    )
 
 
 def installed_fixture(count, commit, source, manifest, tool, attempts, grant):
@@ -140,9 +221,12 @@ def installed_fixture(count, commit, source, manifest, tool, attempts, grant):
 
 
 def host_evidence(row):
+    if row['tool_id'] in NEW_ROWS:
+        return NEW_ROWS[row['tool_id']][4].replace("`", "")
     if row['tool_id'] == DRAFT:
         return ('focused synthetic host at ' + DRAFT_HOST + '; withheld issuer grant at '
-                + DRAFT_FOLLOWUP + '; no installed or live evidence')
+                + DRAFT_FOLLOWUP + '; separate reviewed `installed20` evidence (retained normal/race passes); '
+                'no live evidence')
     if row['tool_id'] == TASK:
         return TASK_HOST_LABEL[0].lower() + TASK_HOST_LABEL[1:]
     if row['tool_id'] == SHEETS:
@@ -155,6 +239,8 @@ def host_evidence(row):
 
 
 def document_host_evidence(row):
+    if row['tool_id'] in NEW_ROWS:
+        return NEW_ROWS[row['tool_id']][4]
     if row['tool_id'] == DRAFT:
         return DRAFT_HOST_LABEL
     if row['tool_id'] == TASK:
@@ -167,9 +253,9 @@ def document_host_evidence(row):
             else 'Reviewed offline host; package/live pending')
 
 
-COUNTS = dict(inventory=118, target_seven_app=84, implemented=20,
-              deferred_seven_app=64, deferred_wider_service=33, excluded=1)
-PARTITION = {'implemented-offline-only': 20, 'deferred-seven-app': 64,
+COUNTS = dict(inventory=118, target_seven_app=84, implemented=23,
+              deferred_seven_app=61, deferred_wider_service=33, excluded=1)
+PARTITION = {'implemented-offline-only': 23, 'deferred-seven-app': 61,
              'deferred-wider-service': 33, 'excluded-auth-admin-impersonation': 1}
 
 
@@ -225,7 +311,94 @@ def ceiling():
                        service=service, version=version, branch='recipient-free-create',
                        operation=ast.literal_eval(assignment(DRAFT_POLICY, 'OPERATION')),
                        scopes=[ast.literal_eval(assignment(DRAFT_POLICY, 'DECORATOR_SCOPE'))]))
+    for tool, service, version in ((EVENTS, 'calendar', 'v3'), (READ, 'sheets', 'v4'), (LIST, 'tasks', 'v1')):
+        module, _, branch, _, _, _ = NEW_ROWS[tool]
+        policy = BASE / f'policy_{module}.py'
+        descriptor = dict(tool_id=ast.literal_eval(assignment(policy, 'TOOL')),
+                          service=service, version=version, branch=branch)
+        if tool == READ:
+            scopes = assignment(policy, 'SCOPES')
+            assert ast.unparse(scopes.func) == 'frozenset'
+            descriptor.update(scopes=sorted(ast.literal_eval(scopes.args[0])),
+                              operation=ast.literal_eval(assignment(policy, 'VALUES')),
+                              conditional_operation=ast.literal_eval(assignment(policy, 'DETAIL')))
+        else:
+            scope = ast.literal_eval(assignment(policy, 'READONLY')) if tool == EVENTS else ast.literal_eval(assignment(TASK_POLICY, 'GET_TASK_SCOPE'))
+            descriptor.update(scopes=[scope], operation=ast.literal_eval(assignment(policy, 'OP')))
+        assert descriptor['tool_id'] == tool
+        result.append(descriptor)
     return result
+
+
+def fixture_value(node, names):
+    """Resolve only the literal/string expressions used by the wire oracles."""
+    if isinstance(node, ast.Name):
+        return names[node.id]
+    if isinstance(node, ast.Subscript):
+        return fixture_value(node.value, names)[ast.literal_eval(node.slice)]
+    if isinstance(node, ast.Dict):
+        return {ast.literal_eval(k): fixture_value(v, names) for k, v in zip(node.keys, node.values)}
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return tuple(fixture_value(v, names) for v in node.elts)
+    if isinstance(node, ast.JoinedStr):
+        return ''.join(str(fixture_value(v.value, names)) if isinstance(v, ast.FormattedValue)
+                       else ast.literal_eval(v) for v in node.values)
+    if isinstance(node, ast.Call) and ast.unparse(node.func) == 'str' and len(node.args) == 1 and not node.keywords:
+        return str(fixture_value(node.args[0], names))
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return fixture_value(node.left, names) + fixture_value(node.right, names)
+    return ast.literal_eval(node)
+
+
+def recent_case(tool):
+    _, suffix, _, test, _, _ = NEW_ROWS[tool]
+    fixture = BASE / f'upstream_test_{suffix}.py'
+    tree = ast.parse((ROOT / fixture).read_text())
+    functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    helper = 'check_wire' if tool == READ else 'one_get'
+    assert any(isinstance(n, ast.Call) and ast.unparse(n.func) == helper
+               for n in ast.walk(functions[test]))
+    args_node = assignment(fixture, 'ARGS')
+    if tool == EVENTS:
+        assert ast.unparse(args_node.func) == 'dict' and not args_node.args
+        args = {kw.arg: ast.literal_eval(kw.value) for kw in args_node.keywords}
+    else:
+        args = ast.literal_eval(args_node)
+    names = {'ARGS': args, 'args': args}
+    comparisons = {ast.unparse(n.test.left): n.test.comparators[0]
+                   for n in ast.walk(functions[helper]) if isinstance(n, ast.Assert)
+                   and isinstance(n.test, ast.Compare)}
+    if tool == READ:
+        for name in ('BASE', 'VALUES_URL', 'MASK'):
+            names[name] = fixture_value(assignment(fixture, name), names)
+        method, url, body = fixture_value(comparisons['first[:3]'], names)
+        parsed = urlsplit(url)
+        detail_method, detail_base, detail_body = fixture_value(
+            comparisons["(method, url.split('?')[0], body)"], names)
+        detail = urlsplit(detail_base)
+        detail_query = fixture_value(comparisons['parse_qs(urlsplit(url).query)'], names)
+        assert detail.netloc == parsed.netloc and all(len(v) == 1 for v in detail_query.values())
+        wire = dict(method=method, path=parsed.path, origin=f'{parsed.scheme}://{parsed.netloc}',
+                    query=dict(parse_qsl(parsed.query)), body=body,
+                    conditional_request=dict(method=detail_method, path=detail.path,
+                                             origin=f'{detail.scheme}://{detail.netloc}', body=detail_body,
+                                             query={k: v[0] for k, v in detail_query.items()}))
+    else:
+        method, path, fragment, body = fixture_value(comparisons['(method, path.path, path.fragment, body)'], names)
+        assert fragment == ''
+        host, = ast.literal_eval(comparisons['wire.connects'])
+        query = next(n.value for n in functions[helper].body if isinstance(n, ast.Assign)
+                     and ast.unparse(n.targets[0]) == 'query') if tool == EVENTS else comparisons[
+                         'dict(parse_qsl(path.query, strict_parsing=True))']
+        wire = dict(method=method, path=path, origin=f'https://{host}',
+                    query=dict(fixture_value(query, names)), body=body)
+    return dict(arguments=args, evidence=f'{fixture}:{test}', **wire)
+
+
+def recent_wire_label(case):
+    return ' if error-like values, then '.join(
+        f"`{r['method']} {r['path']}?{urlencode(sorted(r['query'].items()))}`"
+        for r in (case, *([case['conditional_request']] if 'conditional_request' in case else [])))
 
 
 def cases():
@@ -287,6 +460,7 @@ def cases():
     result[DRAFT] = dict(arguments=args, method=ast.literal_eval(method), path=url.path,
                          origin=f'{url.scheme}://{url.netloc}', query=dict(parse_qsl(url.query)),
                          evidence=str(DRAFT_RUNTIME) + ':' + DRAFT_RUNTIME_LABEL.split(':')[1])
+    result.update({tool: recent_case(tool) for tool in NEW_ROWS})
     return result
 
 
@@ -299,7 +473,7 @@ class SupportCeiling(unittest.TestCase):
         rows = [r for r in self.ledger['tools'] if r['disposition'] == 'implemented-offline-only']
         fields = ('tool_id', 'service', 'version', 'branch', 'scopes')
         actual = [{k: r[k] for k in fields + tuple(
-            k for k in ('operation', 'ordered_operations') if k in r)} for r in rows]
+            k for k in ('operation', 'ordered_operations', 'conditional_operation') if k in r)} for r in rows]
         self.assertEqual(sorted(actual, key=lambda r:r['tool_id']), sorted(ceiling(), key=lambda r:r['tool_id']))
         self.assertEqual(len(rows), COUNTS['implemented'])
         expected_cases = cases()
@@ -316,14 +490,17 @@ class SupportCeiling(unittest.TestCase):
                     and node.name == '__post_init__')
         selections = [ast.unparse(node) for node in ast.walk(init)
                       if isinstance(node, ast.Compare)]
-        self.assertIn('t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL, draft.TOOL)', selections)
+        self.assertIn('t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL, sheet_read.TOOL, draft.TOOL, events.TOOL, tasks_page.TOOL)', selections)
 
     def test_complete_inventory_dispositions(self):
         self.check_dispositions(self.ledger)
 
     def check_dispositions(self, ledger):
         self.assertEqual(ledger['schema_version'], 1)
-        self.assertEqual(ledger['runtime_commit'], RUNTIME_COMMIT)
+        self.assertEqual(ledger['runtime_commit'], CEILING_SOURCE)
+        self.assertEqual(ledger['historical_runtime_commit'], RUNTIME_COMMIT)
+        for key, checkpoint in RECENT_CHECKPOINTS.items():
+            self.assertEqual(ledger[key], checkpoint)
         self.assertEqual(ledger['upstream_pin'], UPSTREAM_PIN)
         self.assertEqual(ledger['host_review_commit'], HOST_COMMIT)
         self.assertEqual(ledger['drive_checkpoint'], dict(
@@ -354,6 +531,21 @@ class SupportCeiling(unittest.TestCase):
                                        elapsed_seconds=3.844, skipped=False),
         ))
         self.assertEqual(ledger['gmail_draft_checkpoint'], DRAFT_CHECKPOINT)
+        installed20 = installed_fixture(
+            20, INSTALLED20, DRAFT_SOURCE,
+            'f3e59082a81f486b2e7fd946ef086837b7b963ed5ad4cebf475f34b6cc746fa3',
+            DRAFT, [['barrier'], ['barrier', 'draft', 'barrier'],
+                    ['barrier', 'draft', 'barrier', 'draft-lost', 'barrier']], 'gmail.compose')
+        installed20.update(
+            baseline='installed19', includes_gmail_draft=True,
+            independent_review=dict(kind='static source and artifact inspection',
+                                    result='no blocker reported', host_rerun=False),
+            task_results=dict(implementation='failed at summarization',
+                              independent_review='failed at summarization', observed_test_failures=False),
+            parent_control_comparison='temporary-directory relocation only; no control behavior change',
+        )
+        installed20['shell']['owned_cleanup'] = True
+        installed20['direct'].update(operation='gmail.users.drafts.create', recipient_free_mime=True)
         self.assertEqual(ledger['package_evidence'], dict(
             default_fixture='original5',
             installed16=dict(status='reviewed offline fixture', commit='866be5dfcde81bc751043919ee9a3bbb1e32d1bb',
@@ -379,6 +571,8 @@ class SupportCeiling(unittest.TestCase):
                 19, INSTALLED19, TASK_SOURCE_COMMIT,
                 '37de1a9fb18bdd320f1b7e22c7749848fd19c39770cbf4b03b2ae4357a3e11a0',
                 TASK, [['get-task', 'barrier'], ['get-task-reset', 'barrier']], 'tasks.readonly'),
+            installed20=installed20,
+            installed21=installed21_fixture(),
         ))
         self.assertEqual(ledger['counts'], COUNTS)
         inv = json.loads((ROOT / 'verification/google-workspace-inventory/inventory.json').read_text())
@@ -391,7 +585,7 @@ class SupportCeiling(unittest.TestCase):
         self.assertEqual(sum(r['target_seven_app'] for r in rows), 84)
         self.assertEqual({r['tool_id'] for r in rows if r['target_seven_app']}, {r['tool_id'] for r in candidate['tools']})
         dispositions = {r['tool_id']: r['disposition'] for r in rows}
-        for name in ('manage_sheet_tab', 'read_sheet_values', 'modify_sheet_values'):
+        for name in ('manage_sheet_tab', 'modify_sheet_values'):
             self.assertEqual(dispositions['gsheets.sheets_tools.' + name], 'deferred-seven-app')
         expected_cases = cases()
         for row in rows:
@@ -408,6 +602,10 @@ class SupportCeiling(unittest.TestCase):
                 elif row['tool_id'] == DRAFT:
                     self.assertEqual(row['unit_runtime_evidence'], DRAFT_POLICY.name + ' + ' + runtime)
                     self.assertEqual(row['known_unsupported_branches'], DRAFT_UNSUPPORTED)
+                elif row['tool_id'] in NEW_ROWS:
+                    module, _, _, _, _, unsupported = NEW_ROWS[row['tool_id']]
+                    self.assertEqual(row['unit_runtime_evidence'], f'policy_{module}.py + {runtime}')
+                    self.assertEqual(row['known_unsupported_branches'], unsupported)
                 else:
                     unit = ('test_policy_tasks_calendar.py' if 'toolset' in runtime
                             else 'test_policy_single_operation.py')
@@ -448,6 +646,10 @@ class SupportCeiling(unittest.TestCase):
         self.assertEqual(len(checkpoints) - 1, len(expected_path_sets))
         for (_, hashes), expected_paths in zip(checkpoints[1:], expected_path_sets):
             self.assertEqual(set(hashes), expected_paths)
+        for key, commit, base, names in RECENT_HASHES:
+            hashes = self.ledger[key + '_sha256']
+            self.assertEqual(set(hashes), {str((ROOT / base / name).resolve().relative_to(ROOT)) for name in names})
+            checkpoints += ((commit, hashes),)
         latest = {}
         for commit, hashes in checkpoints:
             for path, digest in hashes.items():
@@ -458,12 +660,21 @@ class SupportCeiling(unittest.TestCase):
         for path, digest in latest.items():
             self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), digest, path)
 
+    def test_installed20_artifact_drift(self):
+        hashes = self.ledger['installed20_sha256']
+        self.assertEqual(set(hashes), INSTALLED20_PATHS)
+        for path, digest in hashes.items():
+            with self.subTest(path=path):
+                committed = subprocess.check_output(['git', 'show', INSTALLED20 + ':' + path], cwd=ROOT)
+                self.assertEqual(hashlib.sha256(committed).hexdigest(), digest)
+                self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), digest)
+
     def test_document_exact_rows(self):
         self.check_document((ROOT / 'docs/google-workspace-strict-support.md').read_text())
 
     def check_document(self, doc):
-        self.assertIn('**20 selected tool IDs**', doc)
-        self.assertIn('84 target seven-app IDs = 20 constrained offline IDs + 64 deferred IDs; '
+        self.assertIn('**23 selected tool IDs**', doc)
+        self.assertIn('84 target seven-app IDs = 23 constrained offline IDs + 61 deferred IDs; '
                       'remaining 34 = 33 wider-service deferrals + 1 excluded auth ID.', doc)
         tables = {}
         for line in doc.splitlines():
@@ -485,19 +696,25 @@ class SupportCeiling(unittest.TestCase):
             implementation, positive = entries
             drive = row['tool_id'] == DRIVE
             operations = row['ordered_operations'] if drive else [row['operation']]
+            operation_label = ' then '.join('`' + op + '`' for op in operations)
+            if 'conditional_operation' in row:
+                operation_label += ' then conditional `' + row['conditional_operation'] + '`'
             self.assertEqual(implementation[:4], [row['service'] + '/' + row['version'],
-                             row['branch'], ' then '.join('`' + op + '`' for op in operations),
+                             row['branch'], operation_label,
                              ' AND '.join('`' + s + '`' for s in row['scopes'])])
             self.assertEqual(implementation[4], (DRIVE_RUNTIME_LABEL if drive else
                                                  SHEETS_RUNTIME_LABEL if row['tool_id'] == SHEETS else
                                                  TASK_RUNTIME_LABEL if row['tool_id'] == TASK else
                                                  DRAFT_RUNTIME_LABEL if row['tool_id'] == DRAFT else
+                                                 row['case']['evidence'].split('/')[-1] if row['tool_id'] in NEW_ROWS else
                                                  'TC; RT5:test_actual' if 'toolset' in row['case']['evidence']
                                                  else 'SP; RT10:test_actual'))
             self.assertEqual(implementation[5], document_host_evidence(row))
             self.assertEqual(json.loads(positive[0].strip('`')), row['case']['arguments'])
             requests = row['case']['requests'] if drive else [row['case']]
-            if row['tool_id'] in (SHEETS, TASK, DRAFT):
+            if row['tool_id'] in NEW_ROWS:
+                self.assertEqual(positive[1], recent_wire_label(row['case']))
+            elif row['tool_id'] in (SHEETS, TASK, DRAFT):
                 case = row['case']
                 self.assertEqual(case['query'], {'alt': 'json'})
                 self.assertEqual(positive[1], f"`{case['method']} {case['path']}?alt=json`")
@@ -579,6 +796,39 @@ class SupportCeiling(unittest.TestCase):
             data = deepcopy(self.ledger)
             data['package_evidence'][fixture]['includes_gmail_draft'] = True
             fixtures.append(data)
+        for section, field, value in (
+                ('shell', 'exact_catalog_count', 19),
+                ('shell', 'tool_dispatch', True),
+                ('direct', 'operation', 'gmail.users.messages.send'),
+                ('direct', 'attempts_by_case', [['draft-lost', 'draft']]),
+                ('missing_grant', 'per_tool_denial', True),
+                ('independent_review', 'host_rerun', True),
+                ('task_results', 'observed_test_failures', True)):
+            data = deepcopy(self.ledger)
+            data['package_evidence']['installed20'][section][field] = value
+            fixtures.append(data)
+        for checkpoint, field, value in (
+                ('sheets_read_checkpoint', 'source_commit', CEILING_SOURCE),
+                ('sheets_read_checkpoint', 'host_commit', READ_SOURCE),
+                ('sheets_read_checkpoint', 'installed_fixture', True),
+                ('list_tasks_checkpoint', 'host_commit', CEILING_SOURCE),
+                ('list_tasks_checkpoint', 'live_https', True),
+                ('list_tasks_checkpoint', 'installed_status', 'reviewed')):
+            data = deepcopy(self.ledger)
+            data[checkpoint][field] = value
+            fixtures.append(data)
+        for section, field, value in (
+                ('host_execution', 'cases', 8),
+                ('host_execution', 'skipped', True),
+                ('host_execution', 'race_warnings', True),
+                ('independent_host_review', 'host_rerun', True)):
+            data = deepcopy(self.ledger)
+            data['list_tasks_checkpoint'][section][field] = value
+            fixtures.append(data)
+        for field in ('includes_sheets_cell_read', 'includes_tasks_list', 'live_https'):
+            data = deepcopy(self.ledger)
+            data['package_evidence']['installed21'][field] = True
+            fixtures.append(data)
         data = deepcopy(self.ledger)
         data['gmail_draft_checkpoint']['withheld_issuer_grant_commit'] = DRAFT_HOST
         fixtures.append(data)
@@ -621,7 +871,12 @@ class SupportCeiling(unittest.TestCase):
                          (TASK_HOST_LABEL, 'Independently reviewed host'),
                          (DRAFT_HOST_LABEL, 'Reviewed installed19'),
                          (DRAFT_UNSUPPORTED, 'Drafts may include recipients.'),
-                         ('20 constrained offline IDs + 64 deferred IDs', '19 constrained offline IDs + 65 deferred IDs'),
+                         (NEW_ROWS[READ][4], 'Installed Sheets cell reads verified'),
+                         (NEW_ROWS[LIST][4], 'Fresh independent host rerun passed; installed/live pending'),
+                         (NEW_ROWS[LIST][4], 'Installed Tasks listing verified'),
+                         ('then conditional `sheets.spreadsheets.get`', 'then `sheets.spreadsheets.get`'),
+                         (NEW_ROWS[LIST][5], 'Automatically follows continuation tokens.'),
+                         ('23 constrained offline IDs + 61 deferred IDs', '19 constrained offline IDs + 65 deferred IDs'),
                          ('No link following, pagination, writes,', 'Link following supported; no pagination, writes,'),
                          ('No clear, copy, duplicate, values,', 'Duplicate supported; no values,'),
                          ('Explicit EDIT only;', 'SUGGEST supported;')):

@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
-  "runtime_commit": "5b50eaccb8c2fa16ef03988cd2e07899d258f9e6",
+  "runtime_commit": "5f525f34d3817a0086b165536bc645f1fd80a404",
   "upstream_pin": "6df4ad5a9fd1209f1e946c12cdffa64226b5f694",
   "status": "Offline engineering ceiling only; no live approval, consent, default activation or production support",
   "counts": {
     "inventory": 118,
     "target_seven_app": 84,
-    "implemented": 20,
-    "deferred_seven_app": 64,
+    "implemented": 23,
+    "deferred_seven_app": 61,
     "deferred_wider_service": 33,
     "excluded": 1
   },
@@ -162,13 +162,42 @@
     {
       "tool_id": "gcalendar.calendar_tools.get_events",
       "target_seven_app": true,
-      "disposition": "deferred-seven-app",
-      "reason": "Deferred: event, attendee, recurrence, focus/out-of-office and freebusy branches have no selected strict runtime tuple; candidate validators/catalog do not activate them.",
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
       "candidate_metadata_is_authority": false,
       "live_approved": false,
       "inventory_source": "gcalendar/calendar_tools.py:128",
-      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
-      "host_package_evidence": "pending/not selected"
+      "unit_runtime_evidence": "policy_calendar_events.py + upstream_test_get_events.py:test_ordinary_exact_discovery_no_retries",
+      "host_package_evidence": "Focused synthetic host race pass at c4765724e5b0; independently reviewed installed21; no live evidence",
+      "service": "calendar",
+      "version": "v3",
+      "branch": "one-page",
+      "scopes": [
+        "https://www.googleapis.com/auth/calendar.readonly"
+      ],
+      "operation": "calendar.events.list",
+      "case": {
+        "arguments": {
+          "calendar_id": "offline@example.invalid",
+          "time_min": "2026-01-01T00:00:00Z",
+          "time_max": "2026-02-01T00:00:00Z",
+          "max_results": 2
+        },
+        "evidence": "source/server/integrations/google_workspace/upstream_test_get_events.py:test_ordinary_exact_discovery_no_retries",
+        "method": "GET",
+        "path": "/calendar/v3/calendars/offline%40example.invalid/events",
+        "origin": "https://www.googleapis.com",
+        "query": {
+          "timeMin": "2026-01-01T00:00:00Z",
+          "timeMax": "2026-02-01T00:00:00Z",
+          "maxResults": "2",
+          "singleEvents": "true",
+          "orderBy": "startTime",
+          "alt": "json"
+        },
+        "body": null
+      },
+      "known_unsupported_branches": "One page, 1–50 events, explicit UTC window up to 31 days and optional caller-supplied page token. No automatic continuation, link fetch, mutation or freebusy."
     },
     {
       "tool_id": "gcalendar.calendar_tools.list_calendars",
@@ -520,7 +549,7 @@
         "path": "/v1/documents/offline-id:batchUpdate",
         "evidence": "source/server/integrations/google_workspace/upstream_test_seven_app.py:test_actual"
       },
-      "known_unsupported_branches": "Explicit EDIT only; no tab_id key (including null), SUGGEST, revision precondition, unique-match guarantee or rollback. One replaceAllText replaces all matching occurrences; no read or other batch actions. document_id: 1\u2013256 ASCII alphanumeric/_/-; find_text nonempty, replace_text may be empty; each text <=32768 characters and strict UTF-8 bytes, valid scalars and reviewed controls only. match_case is boolean (default false); no coercion, extra keys or injected identity/service."
+      "known_unsupported_branches": "Explicit EDIT only; no tab_id key (including null), SUGGEST, revision precondition, unique-match guarantee or rollback. One replaceAllText replaces all matching occurrences; no read or other batch actions. document_id: 1–256 ASCII alphanumeric/_/-; find_text nonempty, replace_text may be empty; each text <=32768 characters and strict UTF-8 bytes, valid scalars and reviewed controls only. match_case is boolean (default false); no coercion, extra keys or injected identity/service."
     },
     {
       "tool_id": "gdocs.docs_tools.get_doc_as_markdown",
@@ -847,7 +876,7 @@
         "path": "/drive/v3/files",
         "evidence": "source/server/integrations/google_workspace/upstream_test_seven_app.py:test_actual"
       },
-      "known_unsupported_branches": "Plain query [A-Za-z0-9 _-], 1\u2013256 chars; one page, no drive_id/corpora/file_type/order_by/trashed branch or content/media.",
+      "known_unsupported_branches": "Plain query [A-Za-z0-9 _-], 1–256 chars; one page, no drive_id/corpora/file_type/order_by/trashed branch or content/media.",
       "unit_runtime_evidence": "test_policy_single_operation.py + upstream_test_seven_app.py:test_actual",
       "host_package_evidence": "bounded offline host independently reviewed at d19011d92c40033d817a950fc65eb9a6e91adef7; package/live pending"
     },
@@ -988,7 +1017,7 @@
       "live_approved": false,
       "inventory_source": "gmail/gmail_tools.py:3290",
       "unit_runtime_evidence": "policy_gmail_draft.py + upstream_test_gmail_draft.py:test_mcp_schema_real_discovery_kwargs_and_wire",
-      "host_package_evidence": "focused synthetic host at edd0fae37b9c5e90b823956112cf606e443bab73; withheld issuer grant at 67afae0990cd49e854fcb46d5ed471bd8931701a; no installed or live evidence",
+      "host_package_evidence": "focused synthetic host at edd0fae37b9c5e90b823956112cf606e443bab73; withheld issuer grant at 67afae0990cd49e854fcb46d5ed471bd8931701a; separate reviewed `installed20` evidence (retained normal/race passes); no live evidence",
       "service": "gmail",
       "version": "v1",
       "branch": "recipient-free-create",
@@ -1250,7 +1279,7 @@
       "case": {
         "arguments": {
           "spreadsheet_id": "offline-sheet_1",
-          "sheet_name": "  R\u00e9sum\u00e9 \ud83d\udcca  "
+          "sheet_name": "  Résumé 📊  "
         },
         "method": "POST",
         "path": "/v4/spreadsheets/offline-sheet_1:batchUpdate",
@@ -1263,7 +1292,7 @@
             {
               "addSheet": {
                 "properties": {
-                  "title": "  R\u00e9sum\u00e9 \ud83d\udcca  "
+                  "title": "  Résumé 📊  "
                 }
               }
             }
@@ -1440,13 +1469,48 @@
     {
       "tool_id": "gsheets.sheets_tools.read_sheet_values",
       "target_seven_app": true,
-      "disposition": "deferred-seven-app",
-      "reason": "Deferred entirely, even with metadata flags false: error-valued cells invoke _fetch_detailed_sheet_errors -> spreadsheets.get(includeGridData=True), a second response-dependent operation. Denying/swallowing enrichment changes upstream semantics; requires multi-operation review.",
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
       "candidate_metadata_is_authority": false,
       "live_approved": false,
       "inventory_source": "gsheets/sheets_tools.py:241",
-      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
-      "host_package_evidence": "pending/not selected"
+      "unit_runtime_evidence": "policy_sheets_read.py + upstream_test_sheets_read.py:test_actual_error_diagnostics",
+      "host_package_evidence": "Six synthetic host cases passed normal/race at 810a78f795a3; installed/live pending",
+      "service": "sheets",
+      "version": "v4",
+      "branch": "bounded-rectangle",
+      "scopes": [
+        "https://www.googleapis.com/auth/spreadsheets.readonly"
+      ],
+      "operation": "sheets.spreadsheets.values.get",
+      "conditional_operation": "sheets.spreadsheets.get",
+      "case": {
+        "arguments": {
+          "spreadsheet_id": "offline-sheet_1",
+          "range_name": "'O''Brien ! 月'!B2:D5"
+        },
+        "evidence": "source/server/integrations/google_workspace/upstream_test_sheets_read.py:test_actual_error_diagnostics",
+        "method": "GET",
+        "path": "/v4/spreadsheets/offline-sheet_1/values/%27O%27%27Brien%20%21%20%E6%9C%88%27%21B2%3AD5",
+        "origin": "https://sheets.googleapis.com",
+        "query": {
+          "alt": "json"
+        },
+        "body": null,
+        "conditional_request": {
+          "method": "GET",
+          "path": "/v4/spreadsheets/offline-sheet_1",
+          "origin": "https://sheets.googleapis.com",
+          "body": null,
+          "query": {
+            "ranges": "'O''Brien ! 月'!B2:C2",
+            "includeGridData": "true",
+            "fields": "sheets(properties(title),data(startRow,startColumn,rowData(values(effectiveValue(errorValue(type,message))))))",
+            "alt": "json"
+          }
+        }
+      },
+      "known_unsupported_branches": "Exactly spreadsheet_id and a sheet-qualified two-corner A1 rectangle (up to 1000 rows, 64 columns, 4096 cells). No metadata flags or writes. At most one conditional detail GET, on error-like values only, within the original rectangle with a fixed error-value field mask."
     },
     {
       "tool_id": "gsheets.sheets_tools.resize_sheet_dimensions",
@@ -1645,13 +1709,40 @@
     {
       "tool_id": "gtasks.tasks_tools.list_tasks",
       "target_seven_app": true,
-      "disposition": "deferred-seven-app",
-      "reason": "Deferred: individual task listing/get/mutation and pagination/update helper paths are outside the three selected task-list container tuples.",
+      "disposition": "implemented-offline-only",
+      "reason": "Selected constrained tuple only; all other branches remain rejected.",
       "candidate_metadata_is_authority": false,
       "live_approved": false,
       "inventory_source": "gtasks/tasks_tools.py:356",
-      "unit_runtime_evidence": "none for strict execution; candidate static evidence only",
-      "host_package_evidence": "pending/not selected"
+      "unit_runtime_evidence": "policy_tasks_page.py + upstream_test_list_tasks.py:test_one_page_and_literal_token",
+      "host_package_evidence": "Nine synthetic host cases passed normal/race at ae56b1c303b4; independent retained-stage/log review, not a fresh rerun; installed/live pending",
+      "service": "tasks",
+      "version": "v1",
+      "branch": "first-page",
+      "scopes": [
+        "https://www.googleapis.com/auth/tasks.readonly"
+      ],
+      "operation": "tasks.tasks.list",
+      "case": {
+        "arguments": {
+          "task_list_id": "offline_List-123",
+          "max_results": 3
+        },
+        "evidence": "source/server/integrations/google_workspace/upstream_test_list_tasks.py:test_one_page_and_literal_token",
+        "method": "GET",
+        "path": "/tasks/v1/lists/offline_List-123/tasks",
+        "origin": "https://tasks.googleapis.com",
+        "query": {
+          "maxResults": "3",
+          "showCompleted": "true",
+          "showDeleted": "false",
+          "showHidden": "false",
+          "showAssigned": "false",
+          "alt": "json"
+        },
+        "body": null
+      },
+      "known_unsupported_branches": "Exactly task_list_id and integer max_results (1–20). No page_token input, automatic continuation, link fetch, writes or retries. A valid returned continuation token is text only."
     },
     {
       "tool_id": "gtasks.tasks_tools.manage_task",
@@ -1956,6 +2047,122 @@
       },
       "includes_gmail_draft": false,
       "live_https": false
+    },
+    "installed20": {
+      "status": "reviewed offline fixture",
+      "commit": "388e407e2785ca3d64953da2ca3723e08238e417",
+      "source_commit": "c52dea4a5b3f6c08fc69d1e64e529fe574b66078",
+      "snapshot": "sourcec52dea4a5b3f",
+      "manifest_sha256": "f3e59082a81f486b2e7fd946ef086837b7b963ed5ad4cebf475f34b6cc746fa3",
+      "added_tool": "gmail.gmail_tools.draft_gmail_message",
+      "assembly": "PASS_DISCOVERY_ONLY",
+      "retained_execution": {
+        "normal": "pass",
+        "race": "pass"
+      },
+      "evidence_review": "not a fresh installed execution",
+      "shell": {
+        "exact_catalog_count": 20,
+        "tool_dispatch": false,
+        "owned_cleanup": true
+      },
+      "direct": {
+        "transport": "synthetic final HTTPS",
+        "tool": "gmail.gmail_tools.draft_gmail_message",
+        "attempts_by_case": [
+          [
+            "barrier"
+          ],
+          [
+            "barrier",
+            "draft",
+            "barrier"
+          ],
+          [
+            "barrier",
+            "draft",
+            "barrier",
+            "draft-lost",
+            "barrier"
+          ]
+        ],
+        "operation": "gmail.users.drafts.create",
+        "recipient_free_mime": true
+      },
+      "missing_grant": {
+        "scope": "https://www.googleapis.com/auth/gmail.compose",
+        "modes": [
+          "shell",
+          "direct"
+        ],
+        "initialization": "rejected",
+        "per_tool_denial": false
+      },
+      "includes_gmail_draft": true,
+      "live_https": false,
+      "baseline": "installed19",
+      "independent_review": {
+        "kind": "static source and artifact inspection",
+        "result": "no blocker reported",
+        "host_rerun": false
+      },
+      "task_results": {
+        "implementation": "failed at summarization",
+        "independent_review": "failed at summarization",
+        "observed_test_failures": false
+      },
+      "parent_control_comparison": "temporary-directory relocation only; no control behavior change"
+    },
+    "installed21": {
+      "status": "independently reviewed offline fixture",
+      "commit": "687ed5288e886c6964026955dc8f3aae954f1284",
+      "source_commit": "f92d5f5af871cfa985d5099e02c689b8e929b936",
+      "host_commit": "c4765724e5b0cce39aeb5804f271cbf40f71a36c",
+      "baseline": "installed20",
+      "added_tool": "gcalendar.calendar_tools.get_events",
+      "platform": "Darwin/arm64",
+      "package_checks_passed": 54,
+      "manifest_sha256": "469a01359fff43cae7945194f559bfbd2f26eaff80ce9e15917d163d17c44fc6",
+      "recorded_execution": {
+        "normal": [
+          "shell",
+          "direct"
+        ],
+        "race": [
+          "shell",
+          "direct"
+        ]
+      },
+      "shell": {
+        "exact_catalog_count": 21,
+        "tool_dispatch": false
+      },
+      "direct": {
+        "transport": "synthetic final HTTPS",
+        "operation": "calendar.events.list",
+        "attempts_by_case": [
+          [
+            "barrier"
+          ],
+          [
+            "barrier",
+            "events",
+            "barrier"
+          ]
+        ]
+      },
+      "missing_grant": {
+        "scope": "https://www.googleapis.com/auth/calendar.readonly",
+        "modes": [
+          "shell",
+          "direct"
+        ],
+        "initialization": "rejected",
+        "per_tool_denial": false
+      },
+      "includes_sheets_cell_read": false,
+      "includes_tasks_list": false,
+      "live_https": false
     }
   },
   "installed17_sha256": {
@@ -2012,5 +2219,109 @@
     "source/server/internal/server/google_gmail_draft_acceptance_test.go": "5721707cd6840e59c3e9e11ac7ec98cbe0b6eeab54355a2d538b060895d54c09",
     "source/server/internal/server/google_seven_app_acceptance_test.go": "74ec1b27faa33e24bd1e111c798461c485c3dc1bab1641da269d0c935d33e5d3",
     "verification/google-workspace-private/seven_app_acceptance_fixture.py": "b30e579a527fd414e514ed03470af408813d983758c0e466b1e3b97dfa48ee5a"
+  },
+  "installed20_sha256": {
+    "verification/google-workspace-package/twenty_bundle.py": "4bc8db6c0d136cb2975c0bdb36aa267b261f2e8a0554d8e3f9902b56d7c25b39",
+    "verification/google-workspace-package/twenty_draft_oracle.py": "ea8f07c64142ebe3591dbc18c9490b66254cdddcfab50bdc80fdb9f875992b63",
+    "verification/google-workspace-package/twenty_host.py": "4cef32dc3ddac90b84ad6006c75c6331b75d0773bb2cd5f20997261fed8f2fcd"
+  },
+  "historical_runtime_commit": "5b50eaccb8c2fa16ef03988cd2e07899d258f9e6",
+  "calendar_events_checkpoint": {
+    "source_commit": "f92d5f5af871cfa985d5099e02c689b8e929b936",
+    "host_commit": "c4765724e5b0cce39aeb5804f271cbf40f71a36c",
+    "host_execution": {
+      "race": "reported pass",
+      "cases": 2,
+      "skipped": false
+    }
+  },
+  "sheets_read_checkpoint": {
+    "source_commit": "fdd307bdfa64bc33824fe03fbdbe6c0e5ea85e58",
+    "host_commit": "810a78f795a3e52d90121c0973e39b92e890b4d7",
+    "source_execution": {
+      "reported_passed": 781,
+      "focused_passed": 55
+    },
+    "host_execution": {
+      "normal": "reported pass",
+      "race": "reported pass",
+      "cases": 6
+    },
+    "installed_fixture": false,
+    "live_https": false
+  },
+  "list_tasks_checkpoint": {
+    "source_commit": "5f525f34d3817a0086b165536bc645f1fd80a404",
+    "host_commit": "ae56b1c303b480a055d3a0edac002d3b4973fba1",
+    "source_execution": {
+      "reported_collected": 834,
+      "reported_passed": 834,
+      "timezone_runs": 2,
+      "blocked_guard_events": 0
+    },
+    "host_execution": {
+      "normal": "reported pass",
+      "race": "reported pass",
+      "cases": 9,
+      "skipped": false,
+      "race_warnings": false
+    },
+    "independent_host_review": {
+      "kind": "retained stage and logs",
+      "host_rerun": false
+    },
+    "installed_status": "pending",
+    "live_https": false
+  },
+  "calendar_events_source_sha256": {
+    "source/server/integrations/google_workspace/patches/calendar_events.patch": "df47c4701375f2f896e7577da0f69df4b74c1900cee00526d7968079d175d7d9",
+    "source/server/integrations/google_workspace/policy_calendar_events.py": "326d10d3a796984d266c67e39fd6f2f294b5e4a847ed30abbe683dd7c141e6ef",
+    "source/server/integrations/google_workspace/upstream_test_get_events.py": "17b3b0820efcbe2832005d11c49f48eaddf26ddcee4ba177c76cf5ddba0fab8f",
+    "source/server/integrations/google_workspace/upstream_prepare.py": "1ae51996924be30b35fce4e135bcc68031428776e30414143f15c3332fbce2e0",
+    "source/server/integrations/google_workspace/upstream_strict.py": "a187e0988b34268cdb5a2b44035ebc79decc9d1a37bc691a7e224a6dbadfbae6",
+    "source/server/integrations/google_workspace/upstream_test_prepare.py": "dde1512595ae0b7cc924f473109f49c54f0aa08d1a6d52882f715dea19c8ab89",
+    "source/server/integrations/google_workspace/workspace_app.py": "a243776df56bcbe55c9225ed8f8dccb34f0ad61bd602c31d25248a63dd115405"
+  },
+  "calendar_events_host_sha256": {
+    "source/server/internal/server/google_calendar_events_acceptance_test.go": "8dfc7d21f914335a2e968ba9556ed2ccabf8d26dcddaaf2271fcc8c1b50ae939",
+    "source/server/internal/server/google_seven_app_acceptance_test.go": "093f06d63d7840f5553b425f9a6e03f52900a787d669bda6239954f7b9c32215",
+    "verification/google-workspace-private/seven_app_acceptance_fixture.py": "ab5b509b31242e20e088337b3c1117eab8b5edd9b38be3d88a124c9a27280408"
+  },
+  "installed21_sha256": {
+    "verification/google-workspace-package/installed21.md": "88bc0005758409b81fee140de40c4f0430af416d42ded331d64b6e8145272f3f",
+    "verification/google-workspace-package/twenty_one_bundle.py": "d0e09794acd199ad3b965df2b7e5d825b3ab6050f99461ffa18d83a832f3fd0b",
+    "verification/google-workspace-package/twenty_one_host.py": "0e6fc879a87f67066b2db647e1bdcf8b6f057882bf70220fa5493ed4ea60fe77"
+  },
+  "sheets_read_source_sha256": {
+    "source/server/integrations/google_workspace/patches/sheets_read.patch": "971a8c61cf13ab76717c8397670ef40cf8cf1e7fdb0babb60d912aa1697509c0",
+    "source/server/integrations/google_workspace/policy_sheets_read.py": "d33ebc79eb81bd97015110bea00af81974d7bc588f576bed2c4aad7168e0fd14",
+    "source/server/integrations/google_workspace/upstream_test_sheets_read.py": "50aa8a60a656d2cde9ed11fb987f869eac78b4648171a6b2929a409ff3169040",
+    "source/server/integrations/google_workspace/upstream_prepare.py": "e6dc2b7efe1b61a950033e0fa5412c9ced09fd1c8457c6e4938e88d46b915bb5",
+    "source/server/integrations/google_workspace/upstream_strict.py": "f5bde6b654c1586e300ce3fd01eef73ff13e8e58f7c160dd6f491711f955c50b",
+    "source/server/integrations/google_workspace/upstream_test_launcher.py": "d7f765416549a82eb4cca70fb1242f80d6dc79f5b7c54ed8167c47172fef1ecd",
+    "source/server/integrations/google_workspace/upstream_test_prepare.py": "4c3aef2cd3ab6c305e62a1403892ed759e9ace25b4e7647c9c7ecf095d73a1c6",
+    "source/server/integrations/google_workspace/upstream_test_seven_app.py": "7887ebe4a5acd191aad7d35c0233a70f2a7e265d6a2bd4cb9bfb11a8a35ac9d8",
+    "source/server/integrations/google_workspace/workspace_app.py": "e1a3f2400bd55035f3389f5ede6c7357c2288492291cffe59c8838ead83f7d45"
+  },
+  "sheets_read_host_sha256": {
+    "verification/google-workspace-private/sheets_read_acceptance_fixture.py": "204ef628565f50151c174170e6a5fa6f2e908bfd43c4eeeb8e2649f89709edd5",
+    "verification/google-workspace-private/sheets-read-host-acceptance.md": "0b554a33f05a0f4ef5112183583b85be85a7b83dc8b60516eb6e8f90e10b3601",
+    "source/server/internal/server/google_sheets_read_acceptance_test.go": "3bde3509e7b6223b1a22233f818f8d04ab7e39fef99cf365cca714557c25658b"
+  },
+  "list_tasks_host_sha256": {
+    "verification/google-workspace-private/list_tasks_acceptance_fixture.py": "828dc7d639650313dae0943bac5c08091872dacbc7c614887ccac91e0bc6f883",
+    "verification/google-workspace-private/list-tasks-host-acceptance.md": "3c080769c6a32e562e15ac5901f9741bda10f47f8407fb779c37a78c98a36ba7",
+    "source/server/internal/server/google_list_tasks_acceptance_test.go": "288d12c5f8cf047b1badd63f6560d57d870fcf87a16aba828c8a9c77cff2d818"
+  },
+  "list_tasks_source_sha256": {
+    "source/server/integrations/google_workspace/patches/tasks_page.patch": "a4bfe5d8beccd37420ad5727ca08cb2e747e4c0eb342a17bfef10deca48e8493",
+    "source/server/integrations/google_workspace/policy_tasks_page.py": "aed5598b9e67cd0bbae212c4501d32f584263653a5cd1b1ba81abb72f7e93c33",
+    "source/server/integrations/google_workspace/upstream_test_list_tasks.py": "2cd3aaceda275480d4c27421a66c3387547f04f182ec848cd60acd94a31c9d83",
+    "source/server/integrations/google_workspace/upstream_prepare.py": "92b58820a96cad00245f2eb37dfaea2c0c39418dccd10aa135d45213f1bb3c43",
+    "source/server/integrations/google_workspace/upstream_run_offline.sh": "d7c2d830bd7b91f04d96ffd1983e9513946ca4b7bb54858f29be821760f1dff8",
+    "source/server/integrations/google_workspace/upstream_strict.py": "f9c9d26c59d3bf42026edb095739d8f0f2e70963e5bcbd09802c0f768426519b",
+    "source/server/integrations/google_workspace/upstream_test_launcher.py": "31314b3ce0b0b7a80177c9c4ab5fc177bd38faa50491c24a3fbb5fcf8595943a",
+    "source/server/integrations/google_workspace/upstream_test_prepare.py": "bf7b2ff4ec913b54450ab280dddc842e066e985a1cd4a944c62f3ca966b3b1f3",
+    "source/server/integrations/google_workspace/workspace_app.py": "7df587830095df1ac8834f505058582255ecb505f73b60f59b381de74dc38fce"
   }
 }
