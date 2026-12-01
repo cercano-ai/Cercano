@@ -1,0 +1,22 @@
+# Phase 4: foreground session route writes
+
+## Production paths
+
+- `ProcessRequest` and `StreamProcessRequest` admit scoped foreground turns in coexistence. `beginForegroundTurn` binds the retained owner's capability and supplies `ForegroundAccounting`: `BeginWrite` registers on the existing `OperationScope`, and `Fail` reports an accounted failure to the response gate. In-process tools inherit the turn context. The agent capability adapter passes that context and the conversation ID to `session_model`, which calls the `s.sessionModel` control registered by `InstallCapabilities`. Route changes affect later turns, not the route already selected for the current turn.
+- The worker stream host also calls the same control, using the active turn context and rejecting mismatched conversation IDs before invoking it. Prepared workers acquire their own authority through `BeginRetainedWork`; the legacy failure recorder installed there deliberately clears inherited foreground accounting. That path still uses `SetChatRoute` and reports `MutationError` before returning to the worker stream. Its scope migration belongs to Phase 5.
+- Direct `SessionModel` is a separate user-control RPC. It calls `EnsureConversation` for SET/TIER and then invokes the control with the incoming context. It does not establish scoped retained admission or bind ownership here; this patch does not grant either or change RPC behavior. The standalone `hostsvc/tools.InvokeCapability` constructs its call without a conversation ID, so the `session_model` capability refuses it before reaching the control.
+
+## Accounting and authority
+
+TIER resolves to SET; both SET and CLEAR use the same helper. Validation and route resolution precede SET registration, and status/catalog reads do not register writes. When a scope exists, register once before storage entry, then record the existing SQLite `SetChatRouteResult`. Preserve the storage error itself; a legacy store exposing only the error API cannot prove a scoped outcome, even with a nil error. Record a proven non-entry as abandonment, leave an entered rollback pending under the existing fail-closed route policy, and keep unknown results unresolved. The existing accounted response gate does not register a second write. Neither the accounting nor the subsequent status read changes or substitutes for SQLite's store/owner/epoch checks or resolves an unknown outcome.
+
+## Regression and limits
+
+`TestPhase4SessionModelScopedRouteDrain` uses the production route callback, foreground admission, and real SQLite with separate observer/resume connections. SET and CLEAR both cover successful response, simulated response loss after a successful callback, lost storage acknowledgement after SQLite commit, and an independent unknown write. It verifies registration while acknowledgement is held, unchanged error identity, exact owner's drain or retention, fresh-owner resume after actual teardown, and stale-owner storage refusal without changing the route. The test does not inject a real transport failure or run model inference. Against the pre-conversion `session_model.go` (Go overlay), both independent-unknown subtests failed: the independent obligation was still unknown, but `UnreportedWrites` was 0 instead of 1 while the route acknowledgement was held. The existing prepared-worker lost-response probe verifies that non-scoped failure reporting still happens before delivery; it is not a process-launch test.
+
+Cross-file follow-ups, not changed here:
+
+- Direct user-control coexistence integration needs deliberate retained admission for mutations and scoped accounting for the SET/TIER `EnsureConversation` prerequisite, keeping reads and non-coexistence behavior separate.
+- An already-absent CLEAR can return zero affected rows with no SQL error. The shared generic DML evidence treats that as unknown; scoped CLEAR therefore fails closed instead of claiming a successful no-op. An authoritative no-op must be proven at the route storage boundary after exact-owner authorization, not inferred by a later status read or by weakening the scope policy.
+- The scoped lifecycle matrix does not yet exercise known no-op, cancellation, or rollback through the live tool/transport path. Existing tests cover storage boundaries and the prepared-worker error path separately. Prepared authority and descendant completion remain Phase 5 work.
+- This route change does not settle the separate foreground required-handoff policy for encoding failure or refused scheduling.

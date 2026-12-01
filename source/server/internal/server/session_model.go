@@ -81,10 +81,7 @@ func (s *Server) sessionModel(ctx context.Context, convID string, req chatroute.
 		if _, err := resolver.ResolveChatRoute(ctx, route); err != nil {
 			return chatroute.Status{}, err
 		}
-		if err := store.SetChatRoute(ctx, convID, &route); err != nil {
-			if conversation.IsMutationFailure(err) {
-				persistsvc.ReportWriteFailure(ctx, err)
-			}
+		if err := writeSessionChatRoute(ctx, store, convID, &route); err != nil {
 			return chatroute.Status{}, err
 		}
 	case "clear", "status":
@@ -92,10 +89,7 @@ func (s *Server) sessionModel(ctx context.Context, convID string, req chatroute.
 			return chatroute.Status{}, fmt.Errorf("profile/model are only valid for set")
 		}
 		if req.Action == "clear" {
-			if err := store.SetChatRoute(ctx, convID, nil); err != nil {
-				if conversation.IsMutationFailure(err) {
-					persistsvc.ReportWriteFailure(ctx, err)
-				}
+			if err := writeSessionChatRoute(ctx, store, convID, nil); err != nil {
 				return chatroute.Status{}, err
 			}
 		}
@@ -122,6 +116,53 @@ func (s *Server) sessionModel(ctx context.Context, convID string, req chatroute.
 		result.Profiles = append(result.Profiles, chatroute.Profile{Name: p.Name, Provider: p.Provider, Model: cfg.ModelProfiles.ResolveCloudModelForTier(p, cfg.TaskAssignment(config.TaskChat).Quality.CapabilityTier())})
 	}
 	return result, nil
+}
+
+func writeSessionChatRoute(ctx context.Context, store chatroute.Store, id string, route *chatroute.Route) error {
+	a := conversation.ForegroundAccount(ctx)
+	if a == nil {
+		// Prepared workers still use the non-scoped failure recorder. Leave
+		// its mutation-error classification intact until their Phase 5 migration.
+		err := store.SetChatRoute(ctx, id, route)
+		if conversation.IsMutationFailure(err) {
+			persistsvc.ReportWriteFailure(ctx, err)
+		}
+		return err
+	}
+
+	// A refusal before entry was never a route write. Once an attempt enters
+	// storage, retain the existing fail-closed policy for a failed mutation.
+	const policy = conversation.AbandonBeforeEntry
+	record, err := a.BeginWrite(policy)
+	if err != nil {
+		a.Fail(err)
+		return err
+	}
+	var result conversation.StorageResult
+	if v, ok := store.(interface {
+		SetChatRouteResult(context.Context, string, *chatroute.Route) conversation.StorageResult
+	}); ok {
+		result = v.SetChatRouteResult(ctx, id, route)
+	} else {
+		result = conversation.NewStorageResult(conversation.OutcomeUnknown, store.SetChatRoute(ctx, id, route))
+	}
+	if recordErr := record(result); recordErr != nil {
+		a.Fail(recordErr)
+		if result.Err != nil {
+			return result.Err
+		}
+		return recordErr
+	}
+	disposition := policy.Disposition(result)
+	err = result.Err
+	if err == nil && (disposition == conversation.WriteUncertain || disposition == conversation.WritePending) {
+		err = fmt.Errorf("session model route write is not confirmed")
+	}
+	if err != nil && disposition != conversation.WriteAbandoned {
+		// Gate dependent success without creating another write obligation.
+		a.Fail(err)
+	}
+	return err
 }
 
 // SessionModel is a direct user control, usable even when the selected model is
