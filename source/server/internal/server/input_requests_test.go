@@ -55,6 +55,43 @@ func TestProseRequestIdentityAndRetries(t *testing.T) {
 	}
 }
 
+func TestProseClosureUsesCurrentHumanTurnAndOwningChat(t *testing.T) {
+	s, store := newServerWithStore(t)
+	const owner, other, id = "main", "other", "release"
+	if err := store.EnsureConversation(t.Context(), owner, t.TempDir(), "test-model"); err != nil {
+		t.Fatal(err)
+	}
+	s.inputRequests.open(owner, id, "", "Which release?", proseRequest)
+	s.inputRequests.open(other, "foreign", "", "Which environment?", proseRequest)
+	ctx, gen, end := s.beginTurn(t.Context(), owner)
+	defer end()
+	resolve := agenttools.InputOperation{
+		Name: agenttools.ResolveUserInput, Conversation: owner, RequestID: id, ReplyQuote: "Release 2.1",
+	}
+	noHuman, _ := s.turnInputRequests(owner, gen, 1, "") // host continuation
+	if _, err := noHuman(ctx, resolve); err == nil {
+		t.Fatal("host continuation resolved a question without a human reply")
+	}
+	human, _ := s.turnInputRequests(owner, gen, 2, "Release 2.1")
+	foreign := agenttools.InputOperation{Name: agenttools.WithdrawUserInput, Conversation: owner, RequestID: "foreign"}
+	if _, err := human(ctx, foreign); err == nil {
+		t.Fatal("withdrew another chat's request")
+	}
+	foreign.Conversation, foreign.RequestID = other, id
+	if _, err := human(ctx, foreign); err == nil {
+		t.Fatal("accepted withdrawal attributed to a different chat")
+	}
+	if pending := s.inputRequests.openProse(owner); len(pending) != 1 || pending[0].Id != id {
+		t.Fatalf("rejected closures changed open requests: %v", pending)
+	}
+	if _, err := human(ctx, resolve); err != nil {
+		t.Fatalf("current human reply did not resolve the request: %v", err)
+	}
+	if pending := s.inputRequests.openProse(other); len(pending) != 1 || pending[0].Id != "foreign" {
+		t.Fatalf("closure affected another chat: %v", pending)
+	}
+}
+
 func TestInputRequestsProcessScope(t *testing.T) {
 	var h inputRequests
 	a, end := h.subscribe("main")

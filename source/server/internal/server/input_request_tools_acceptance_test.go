@@ -199,9 +199,9 @@ func TestInputRequestAcceptanceWithRealTools(t *testing.T) {
 	first = attachForInputAcceptance(t, ctx, taskObserverClient(t, s), main)
 	expectInputAcceptanceState(t, ctx, first, state(true, "", windowReq))
 
-	mainModel.responses <- resolve(windowReq.Id, "Use the evening window")
-	mainModel.responses <- text("The evening window is noted.")
-	completeInputAcceptanceTurn(t, ctx, b, main, "Use the evening window")
+	mainModel.responses <- tool(agenttools.WithdrawUserInput, "withdraw-window", map[string]string{"request_id": windowReq.Id})
+	mainModel.responses <- text("No deployment window is needed now.")
+	completeInputAcceptanceTurn(t, ctx, b, main, "The deployment was canceled.")
 	both(state(false, windowReq.Id))
 	expectInputAcceptanceState(t, ctx, attachForInputAcceptance(t, ctx, b, main), state(true, ""))
 	expectInputAcceptanceState(t, ctx, attachForInputAcceptance(t, ctx, b, task.ChildID), &proto.InputRequestState{ConversationId: task.ChildID, Snapshot: true})
