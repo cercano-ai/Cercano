@@ -10,6 +10,8 @@ service Agent {
   rpc LifecycleResume (LifecycleControlRequest) returns (LifecycleControlResponse) {}
   rpc LifecycleAcquire (LifecycleControlRequest) returns (LifecycleControlResponse) {}
   rpc LifecycleRelease (LifecycleControlRequest) returns (LifecycleControlResponse) {}
+  // Read-only, process-local evidence for one exact source terminal close.
+  rpc ObserveTerminalClose (ObserveTerminalCloseRequest) returns (ObserveTerminalCloseResponse) {}
   rpc LifecyclePrepare (LifecycleControlRequest) returns (LifecycleControlResponse) {}
   rpc LifecycleValidateReceipt (LifecycleControlRequest) returns (LifecycleControlResponse) {}
   rpc LifecycleRelinquish (LifecycleControlRequest) returns (LifecycleControlResponse) {}
@@ -2913,4 +2915,21 @@ message WorkerInputResponse {
   uint64 id = 1;
   string result = 2;
   string error = 3;
+}
+
+
+message ObserveTerminalCloseRequest {
+  LifecycleIdentity target = 1;
+  LifecycleOwner owner = 2;
+}
+
+enum TerminalCloseState {
+  TERMINAL_CLOSE_STATE_NO_EVIDENCE = 0;
+  TERMINAL_CLOSE_STATE_PENDING = 1;
+  TERMINAL_CLOSE_STATE_BLOCKED = 2;
+  TERMINAL_CLOSE_STATE_COMPLETE = 3;
+}
+
+message ObserveTerminalCloseResponse {
+  TerminalCloseState state = 1;
 }

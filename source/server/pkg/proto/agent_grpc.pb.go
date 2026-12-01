@@ -22,6 +22,7 @@ const (
 	Agent_LifecycleResume_FullMethodName                       = "/agent.Agent/LifecycleResume"
 	Agent_LifecycleAcquire_FullMethodName                      = "/agent.Agent/LifecycleAcquire"
 	Agent_LifecycleRelease_FullMethodName                      = "/agent.Agent/LifecycleRelease"
+	Agent_ObserveTerminalClose_FullMethodName                  = "/agent.Agent/ObserveTerminalClose"
 	Agent_LifecyclePrepare_FullMethodName                      = "/agent.Agent/LifecyclePrepare"
 	Agent_LifecycleValidateReceipt_FullMethodName              = "/agent.Agent/LifecycleValidateReceipt"
 	Agent_LifecycleRelinquish_FullMethodName                   = "/agent.Agent/LifecycleRelinquish"
@@ -125,6 +126,8 @@ type AgentClient interface {
 	LifecycleResume(ctx context.Context, in *LifecycleControlRequest, opts ...grpc.CallOption) (*LifecycleControlResponse, error)
 	LifecycleAcquire(ctx context.Context, in *LifecycleControlRequest, opts ...grpc.CallOption) (*LifecycleControlResponse, error)
 	LifecycleRelease(ctx context.Context, in *LifecycleControlRequest, opts ...grpc.CallOption) (*LifecycleControlResponse, error)
+	// Read-only, process-local evidence for one exact source terminal close.
+	ObserveTerminalClose(ctx context.Context, in *ObserveTerminalCloseRequest, opts ...grpc.CallOption) (*ObserveTerminalCloseResponse, error)
 	LifecyclePrepare(ctx context.Context, in *LifecycleControlRequest, opts ...grpc.CallOption) (*LifecycleControlResponse, error)
 	LifecycleValidateReceipt(ctx context.Context, in *LifecycleControlRequest, opts ...grpc.CallOption) (*LifecycleControlResponse, error)
 	LifecycleRelinquish(ctx context.Context, in *LifecycleControlRequest, opts ...grpc.CallOption) (*LifecycleControlResponse, error)
@@ -413,6 +416,16 @@ func (c *agentClient) LifecycleRelease(ctx context.Context, in *LifecycleControl
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(LifecycleControlResponse)
 	err := c.cc.Invoke(ctx, Agent_LifecycleRelease_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentClient) ObserveTerminalClose(ctx context.Context, in *ObserveTerminalCloseRequest, opts ...grpc.CallOption) (*ObserveTerminalCloseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ObserveTerminalCloseResponse)
+	err := c.cc.Invoke(ctx, Agent_ObserveTerminalClose_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1456,6 +1469,8 @@ type AgentServer interface {
 	LifecycleResume(context.Context, *LifecycleControlRequest) (*LifecycleControlResponse, error)
 	LifecycleAcquire(context.Context, *LifecycleControlRequest) (*LifecycleControlResponse, error)
 	LifecycleRelease(context.Context, *LifecycleControlRequest) (*LifecycleControlResponse, error)
+	// Read-only, process-local evidence for one exact source terminal close.
+	ObserveTerminalClose(context.Context, *ObserveTerminalCloseRequest) (*ObserveTerminalCloseResponse, error)
 	LifecyclePrepare(context.Context, *LifecycleControlRequest) (*LifecycleControlResponse, error)
 	LifecycleValidateReceipt(context.Context, *LifecycleControlRequest) (*LifecycleControlResponse, error)
 	LifecycleRelinquish(context.Context, *LifecycleControlRequest) (*LifecycleControlResponse, error)
@@ -1728,6 +1743,9 @@ func (UnimplementedAgentServer) LifecycleAcquire(context.Context, *LifecycleCont
 }
 func (UnimplementedAgentServer) LifecycleRelease(context.Context, *LifecycleControlRequest) (*LifecycleControlResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method LifecycleRelease not implemented")
+}
+func (UnimplementedAgentServer) ObserveTerminalClose(context.Context, *ObserveTerminalCloseRequest) (*ObserveTerminalCloseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ObserveTerminalClose not implemented")
 }
 func (UnimplementedAgentServer) LifecyclePrepare(context.Context, *LifecycleControlRequest) (*LifecycleControlResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method LifecyclePrepare not implemented")
@@ -2073,6 +2091,24 @@ func _Agent_LifecycleRelease_Handler(srv interface{}, ctx context.Context, dec f
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AgentServer).LifecycleRelease(ctx, req.(*LifecycleControlRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Agent_ObserveTerminalClose_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ObserveTerminalCloseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).ObserveTerminalClose(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_ObserveTerminalClose_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).ObserveTerminalClose(ctx, req.(*ObserveTerminalCloseRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -3642,6 +3678,10 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "LifecycleRelease",
 			Handler:    _Agent_LifecycleRelease_Handler,
+		},
+		{
+			MethodName: "ObserveTerminalClose",
+			Handler:    _Agent_ObserveTerminalClose_Handler,
 		},
 		{
 			MethodName: "LifecyclePrepare",

@@ -55,6 +55,7 @@ type CoexistenceOptions struct {
 }
 
 type coexistenceLifecycle struct {
+	terminalCloses       terminalCloseHistory
 	observationMu        sync.Mutex
 	observations         int
 	recoveryObservations int
@@ -449,6 +450,7 @@ func (s *Server) relinquishLocked(ctx context.Context, o broker.Owner, requester
 			_ = ticket.Complete()
 			return err
 		}
+		l.terminalCloses.begin(o, closure)
 		// Stop only this epoch's background compactions. Their tickets still
 		// participate in the drain until callbacks and any writes actually exit.
 		if p := s.preparedScheduling; p != nil && p.compaction != nil {
@@ -460,18 +462,34 @@ func (s *Server) relinquishLocked(ctx context.Context, o broker.Owner, requester
 			l.closures = make(map[broker.Owner]*relinquishReservation)
 		}
 		l.closures[o] = r
-		if closure.Drained() {
-			return l.commitRelinquishLocked(ctx, o, r, nil)
+		commit := func(ctx context.Context) error {
+			// From here the drain has joined. Observe pending across durable
+			// release, unlock, cleanup and host-ticket completion.
+			l.terminalCloses.update(o, terminalPending)
+			err := l.commitRelinquishLocked(ctx, o, r, nil)
+			if err != nil {
+				l.terminalCloses.update(o, terminalBlocked)
+			} else {
+				l.terminalCloses.update(o, terminalComplete)
+			}
+			return err
 		}
-		return closure.WhenDrained(func() {
+		if closure.Drained() {
+			return commit(ctx)
+		}
+		err = closure.WhenDrained(func() {
 			l.mu.Lock()
 			defer l.mu.Unlock()
 			// The request/transport lifetime must not cancel retained writeback.
 			// commitRelinquishLocked retains unresolved blockers on every failure.
-			if err := l.commitRelinquishLocked(context.Background(), o, r, nil); err != nil {
+			if err := commit(context.Background()); err != nil {
 				s.logLifecycleRefusalLocked(l, &pb.LifecycleControlRequest{Owner: wireOwner(o)}, "terminal_release", "source", "commit", "async_terminal_drain", err)
 			}
 		})
+		if err != nil {
+			l.terminalCloses.update(o, terminalBlocked)
+		}
+		return err
 	}
 	r, e := l.reserveRelinquishLocked(o, requester, terminal)
 	if e != nil {
