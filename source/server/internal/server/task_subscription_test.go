@@ -430,7 +430,11 @@ func TestTaskSubscriptionBudgetReviewStatus(t *testing.T) {
 // model-driven follow-up turn.
 func TestLandingSuiteDeliveryOverClient(t *testing.T) {
 	s, _ := newServerWithStore(t)
-	seedObservedTask(t, s, "owner", "suite_probe", "child")
+	seedObservedTask(t, s, "owner", "outer", "delegate")
+	if err := s.persistSvc.Store().EnsureSubagentConversation(t.Context(), "nested", "delegate", "", "sync", nil); err != nil {
+		t.Fatal(err)
+	}
+	seedObservedTask(t, s, "nested", "suite_probe", "child")
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	client := taskObserverClient(t, s)
@@ -439,16 +443,16 @@ func TestLandingSuiteDeliveryOverClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	const diagnostic = "Full suite failed at abc: --- FAIL: TestFixture; log: abc.log"
-	terminal := conversation.TaskRecord{ParentID: "owner", ChildID: "child", ID: "suite_probe", Status: "failed", Error: diagnostic}
+	terminal := conversation.TaskRecord{ParentID: "nested", ChildID: "child", ID: "suite_probe", Status: "failed", Error: diagnostic}
 	for update := range updates {
 		if update.Err != nil {
 			t.Fatal(update.Err)
 		}
 		task := update.Event.GetTask()
-		if task == nil {
+		if task == nil || task.TaskId == "outer" {
 			continue
 		}
-		if task.ChildId != "child" || task.ParentId != "owner" || task.TaskId != terminal.ID {
+		if task.ChildId != "child" || task.ParentId != "nested" || task.TaskId != terminal.ID {
 			t.Fatal(task)
 		}
 		if task.Status == "running" {
@@ -460,13 +464,19 @@ func TestLandingSuiteDeliveryOverClient(t *testing.T) {
 		if task.Status != "failed" || task.Error != diagnostic {
 			t.Fatal(task)
 		}
-		tabs, err := client.ListSubAgents(ctx, "owner")
-		if err != nil || len(tabs) != 1 || tabs[0].TaskID != terminal.ID || tabs[0].ID != "child" {
-			t.Fatalf("resume tabs: %+v %v", tabs, err)
+		tabs, err := client.ListSubAgents(ctx, "nested")
+		if err != nil || len(tabs) != 0 {
+			t.Errorf("resume tabs: %+v %v", tabs, err)
 		}
 		turns, err := client.ResumeConversation(ctx, "owner")
 		if err != nil || len(turns) != 1 || turns[0].Content != diagnostic {
 			t.Fatalf("resume transcript: %+v %v", turns, err)
+		}
+		for _, id := range []string{"owner", "delegate", "nested", "foreign"} {
+			history, err := s.persistSvc.Store().(conversation.HistoryReader).ReadHistory(ctx, id, conversation.HistoryQuery{TurnID: terminal.ID, Limit: 2})
+			if err != nil || (id == "owner" && (len(history) != 1 || history[0].Content != diagnostic)) || (id != "owner" && len(history) != 0) {
+				t.Fatalf("history %s: %+v %v", id, history, err)
+			}
 		}
 		return
 	}

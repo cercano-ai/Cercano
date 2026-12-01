@@ -44,6 +44,7 @@ const (
 
 // Entry is one item in the scrollback. Stored raw; re-wrapped on every render.
 type Entry struct {
+	turnID         string // durable identity for subscription/history deduplication
 	TaskActivity   bool   // routine host task polling progress
 	Bookkeeping    bool   // host-authored metadata; retained for debug, not ordinary prose
 	inputRequestID string // attachment notice, not a durable transcript event
@@ -231,10 +232,11 @@ type Model struct {
 
 	recap string // living one-line work summary; shown in the chat footer
 
-	resumeGen         int
-	resumeHydrating   bool
-	resumeBackfilling bool
-	resumeTurns       []agentclient.PersistedTurn
+	resumeGen           int
+	resumeHydrating     bool
+	resumeBackfilling   bool
+	pendingSuiteReports []*Entry
+	resumeTurns         []agentclient.PersistedTurn
 
 	// taskPane is the V1 task drawer: a right-side collapsible pane. It is only a
 	// shell for now; TaskChange consumption fills it in later. Kept as layout
@@ -4193,7 +4195,7 @@ func resumeEntries(turns []agentclient.PersistedTurn, frozenThrough int64) []*En
 		case "assistant":
 			role = RoleAssistant
 		}
-		entries = append(entries, &Entry{Role: role, Content: t.Content, Bookkeeping: t.Role == "system" && (strings.HasPrefix(t.Content, "<host:task-completions>\n") || strings.HasPrefix(t.Content, "<host:autonomous-continuation"))})
+		entries = append(entries, &Entry{turnID: t.ID, Role: role, Content: t.Content, Bookkeeping: t.Role == "system" && (strings.HasPrefix(t.Content, "<host:task-completions>\n") || strings.HasPrefix(t.Content, "<host:autonomous-continuation"))})
 	}
 	// All turns were frozen — no live tail. The divider belongs at the end so
 	// the user's next prompt lands clearly below the freeze line.
@@ -4259,6 +4261,9 @@ func (m *Model) restoreSubAgentTabs(ctx context.Context, conversationID string) 
 	// a previously-active conversation linger in the strip.
 	m.dropSubAgentTabs()
 	for _, child := range children {
+		if terminalSuite(child.TaskID, child.TaskStatus) {
+			continue
+		}
 		turns, terr := m.agent.ResumeConversation(ctx, child.ID)
 		if terr != nil {
 			continue
@@ -4321,6 +4326,7 @@ func (m Model) beginAttachedResume(conversationID string) (Model, tea.Cmd) {
 	m.resumeHydrating = true
 	m.resumeBackfilling = true
 	m.resumeTurns = nil
+	m.pendingSuiteReports = nil
 	m.convID = conversationID
 	if m.convRef != nil {
 		m.convRef.id = conversationID
@@ -4353,6 +4359,10 @@ func (m Model) applyProgressiveResumeEvent(msg resumeViewportStreamMsg) (Model, 
 	if msg.err != nil {
 		m.resumeHydrating = false
 		m.resumeBackfilling = false
+		for _, e := range m.pendingSuiteReports {
+			m.showSuiteReport(e)
+		}
+		m.pendingSuiteReports = nil
 		m.errMsg = "resume failed"
 		m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: "resume failed: " + msg.err.Error()})
 		m.refreshViewport()
@@ -4381,6 +4391,10 @@ func (m Model) applyProgressiveResumeEvent(msg resumeViewportStreamMsg) (Model, 
 		m.mainChat().PrependProgressiveEntries(resumeEntries(older, msg.frozenThrough))
 	case agentclient.ResumeViewportEventBackfillComplete:
 		m.resumeBackfilling = false
+		for _, e := range m.pendingSuiteReports {
+			m.showSuiteReport(e)
+		}
+		m.pendingSuiteReports = nil
 		m.mainChat().CompleteProgressiveLoad()
 		m.hydrateTaskPaneFromResumedTurns(m.resumeTurns)
 		m.inputHistory = resumeInputHistory(m.resumeTurns)

@@ -85,26 +85,18 @@ func (m *Model) applyTaskSubscription(msg taskSubscriptionMsg) tea.Cmd {
 		return msg.next
 	}
 	m.ensureChatTabs()
-	if task := event.GetTask(); task != nil && task.Status == "failed" && strings.HasPrefix(task.TaskId, "suite_") && task.Error != "" {
-		// The host already persisted this exact message with the terminal outcome.
-		var chat *chatView
-		if task.ParentId == m.convID {
-			chat = m.mainChat()
-		} else if parent := m.chatTabs.tabs[task.ParentId]; parent != nil {
-			chat = &parent.view
-		}
-		if chat != nil {
-			seen := false
-			for _, entry := range chat.entries {
-				if entry.Content == task.Error && entry.Role == RoleAssistant {
-					seen = true
-					break
-				}
-			}
-			if !seen {
-				chat.AppendEntry(&Entry{Role: RoleAssistant, Content: task.Error})
+	if task := event.GetTask(); task != nil && terminalSuite(task.TaskId, task.Status) {
+		if task.Status == "failed" && task.Error != "" {
+			// The root-scoped subscription mirrors the durable turn (ID = task ID).
+			e := &Entry{Role: RoleAssistant, Content: task.Error, turnID: task.TaskId}
+			if m.resumeBackfilling {
+				m.pendingSuiteReports = append(m.pendingSuiteReports, e)
+			} else {
+				m.showSuiteReport(e)
 			}
 		}
+		m.removeSubAgentTab(task.ChildId, mainChatTabID)
+		return msg.next
 	}
 	if task := event.GetTask(); task != nil && !m.chatTabs.closed[task.ChildId] {
 		title := ""
@@ -262,4 +254,25 @@ func applyTaskDispatchStartCard(tab *chatTab, childID, payload string) {
 	if card.ConvID == "" {
 		card.ConvID = childID
 	}
+}
+
+func terminalSuite(id, status string) bool {
+	if !strings.HasPrefix(id, "suite_") {
+		return false
+	}
+	switch status {
+	case "completed", "failed", "interrupted", "stopped":
+		return true
+	}
+	return false
+}
+
+func (m *Model) showSuiteReport(report *Entry) {
+	chat := m.mainChat()
+	for _, e := range chat.entries {
+		if e.turnID == report.turnID {
+			return
+		}
+	}
+	chat.AppendEntry(report)
 }

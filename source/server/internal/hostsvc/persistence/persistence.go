@@ -953,6 +953,9 @@ func (x *svc) ListSubAgents(ctx context.Context, req *proto.ListSubAgentsRequest
 		if taskStore != nil {
 			task, err := taskStore.GetTaskByChild(ctx, c.ParentID, c.ID)
 			if err == nil {
+				if strings.HasPrefix(task.ID, "suite_") && task.Terminal() {
+					continue
+				}
 				sa.TaskId = task.ID
 				sa.TaskStatus = task.Status
 			}

@@ -25,10 +25,17 @@ const TaskSubscriptionPageSize = 128
 
 // Observation alone follows the root's durable task tree. This is not used by
 // task control: Inspect/Wait/Stop retain immediate-parent authorization.
-const taskObservationTree = `WITH RECURSIVE tree AS (
- SELECT id,parent_id,status,task,child_id,error,id AS path FROM delegated_tasks WHERE parent_id=?
+const taskObservationTree = `WITH RECURSIVE descendants(id) AS (
+ SELECT ?1 UNION SELECT c.id FROM conversations c JOIN descendants d ON c.parent_id=d.id
+), tasks AS (
+ SELECT id,parent_id,status,task,child_id,error,id AS path FROM delegated_tasks WHERE parent_id=?1
  UNION ALL
- SELECT t.id,t.parent_id,t.status,t.task,t.child_id,t.error,p.path || '/' || t.id FROM delegated_tasks t JOIN tree p ON t.parent_id=p.child_id
+ SELECT t.id,t.parent_id,t.status,t.task,t.child_id,t.error,p.path || '/' || t.id FROM delegated_tasks t JOIN tasks p ON t.parent_id=p.child_id
+), tree AS (
+ SELECT * FROM tasks UNION ALL
+ -- A synchronous delegate has a child conversation but no delegated task row.
+ SELECT t.id,t.parent_id,t.status,t.task,t.child_id,t.error,t.id FROM delegated_tasks t
+ JOIN descendants d ON d.id=t.parent_id WHERE t.id GLOB 'suite_*' AND NOT EXISTS (SELECT 1 FROM tasks WHERE tasks.id=t.id)
 )`
 
 func (s *sqliteStore) TaskSnapshotPage(ctx context.Context, parent, after string) ([]TaskObservation, error) {
@@ -36,7 +43,7 @@ func (s *sqliteStore) TaskSnapshotPage(ctx context.Context, parent, after string
  SELECT id,parent_id,status,task,child_id,error,
  CASE WHEN status='failed' THEN (SELECT d.pause_json FROM delegated_tasks d WHERE d.id=t.id) ELSE '' END
  FROM tree t WHERE path>COALESCE((SELECT path FROM tree WHERE id=?),'')
- AND NOT EXISTS(SELECT 1 FROM conversations c WHERE c.id=t.child_id AND c.dismissed=1)
+ AND ((id GLOB 'suite_*' AND status='failed') OR NOT EXISTS(SELECT 1 FROM conversations c WHERE c.id=t.child_id AND c.dismissed=1))
  ORDER BY path LIMIT ?`, parent, after, TaskSubscriptionPageSize)
 	if err != nil {
 		return nil, err

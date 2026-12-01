@@ -172,21 +172,23 @@ func TestLandingSuiteTabAndOriginatingChat(t *testing.T) {
 	m := New(nil, false)
 	m.convID = "owner"
 	m.ensureTaskSubscription()
-	task := &proto.TaskLifecycleSnapshot{TaskId: "suite_123", ChildId: "child", ParentId: "owner", Task: "Full suite at abc", Status: "running"}
+	task := &proto.TaskLifecycleSnapshot{TaskId: "suite_123", ChildId: "child", ParentId: "delegate", Task: "Full suite at abc", Status: "running"}
 	deliver := func() {
 		m.applyTaskSubscription(taskSubscriptionMsg{parent: m.convID, generation: m.taskSubscriptionGeneration, update: agentclient.TaskUpdate{Event: &proto.TaskSubscriptionEvent{Payload: &proto.TaskSubscriptionEvent_Task{Task: task}}}})
 	}
+	m.ensureSubAgentTab("delegate", "owner", "ordinary", nil)
 	deliver()
 	tab := m.chatTabs.tabs["child"]
 	if tab == nil || tab.done || tab.taskID != task.TaskId {
 		t.Fatal("no live suite tab")
 	}
+	m.chatTabs.active = "child"
 	task.Status = "failed"
 	task.Error = "Full suite failed at abc: --- FAIL: TestExample; log: abc.log"
 	deliver()
 	deliver()
-	if !tab.done || !tab.errored {
-		t.Fatal("failure tab not retained")
+	if m.chatTabs.tabs["child"] != nil || m.chatTabs.active != mainChatTabID {
+		t.Error("terminal suite tab not closed to main")
 	}
 	n := 0
 	for _, e := range m.mainChat().entries {
@@ -196,5 +198,48 @@ func TestLandingSuiteTabAndOriginatingChat(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("got %d parent reports after replay", n)
+	}
+}
+
+func TestSuiteTerminalReplay(t *testing.T) {
+	for _, status := range []string{"completed", "stopped", "interrupted", "failed"} {
+		t.Run(status, func(t *testing.T) {
+			m := New(nil, false)
+			m.convID = "root"
+			m.ensureTaskSubscription()
+			m.resumeBackfilling = true
+			task := &proto.TaskLifecycleSnapshot{TaskId: "suite_probe", ChildId: "child", ParentId: "nested", Status: "running"}
+			deliver := func() {
+				m.applyTaskSubscription(taskSubscriptionMsg{parent: m.convID, generation: m.taskSubscriptionGeneration, update: agentclient.TaskUpdate{Event: &proto.TaskSubscriptionEvent{Payload: &proto.TaskSubscriptionEvent_Task{Task: task}}}})
+			}
+			deliver()
+			if m.chatTabs.tabs["child"] == nil {
+				t.Fatal("active suite missing")
+			}
+			task.Status = status
+			task.Error = "diagnostic"
+			deliver()
+			deliver()
+			var turns []agentclient.PersistedTurn
+			if status == "failed" {
+				turns = []agentclient.PersistedTurn{{ID: task.TaskId, Role: "assistant", Content: task.Error}}
+			}
+			for _, kind := range []agentclient.ResumeViewportEventKind{agentclient.ResumeViewportEventTail, agentclient.ResumeViewportEventBackfillComplete} {
+				m, _ = m.applyProgressiveResumeEvent(resumeViewportStreamMsg{gen: m.resumeGen, event: agentclient.ResumeViewportEvent{Kind: kind, Turns: turns}})
+			}
+			deliver()
+			if m.chatTabs.tabs["child"] != nil {
+				t.Fatal("terminal suite resurrected")
+			}
+			n := 0
+			for _, e := range m.mainChat().entries {
+				if e.Content == task.Error {
+					n++
+				}
+			}
+			if n != len(turns) {
+				t.Fatalf("main chat reports=%d, want %d", n, len(turns))
+			}
+		})
 	}
 }

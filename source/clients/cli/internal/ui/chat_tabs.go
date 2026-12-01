@@ -309,15 +309,26 @@ func (m *Model) closeSubAgentTab(id string) bool {
 		return false
 	}
 	fallback := mainChatTabID
-	order := make([]string, 0, len(m.chatTabs.order))
 	for i, oid := range m.chatTabs.order {
-		if oid == id {
-			if i > 0 {
-				fallback = m.chatTabs.order[i-1]
-			}
-			continue
+		if oid == id && i > 0 {
+			fallback = m.chatTabs.order[i-1]
+			break
 		}
-		order = append(order, oid)
+	}
+	m.removeSubAgentTab(id, fallback)
+	return true
+}
+
+// Removal is local: terminal suite visibility derives from task status, not dismissal.
+func (m *Model) removeSubAgentTab(id, fallback string) {
+	if id == "" || id == mainChatTabID {
+		return
+	}
+	order := m.chatTabs.order[:0]
+	for _, oid := range m.chatTabs.order {
+		if oid != id {
+			order = append(order, oid)
+		}
 	}
 	m.chatTabs.order = order
 	delete(m.chatTabs.tabs, id)
@@ -329,7 +340,6 @@ func (m *Model) closeSubAgentTab(id string) bool {
 		m.chatTabs.focused = false
 	}
 	m.activeChat().rebuild()
-	return true
 }
 
 // cleanupFinishedSubAgentTabs prunes every finished (done, including errored)

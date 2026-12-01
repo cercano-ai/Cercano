@@ -292,6 +292,12 @@ func (m *Manager) runWithSuite(ctx context.Context, t conversation.TaskRecord, s
 			result.OutputTokens = max(result.OutputTokens, partial.OutputTokens)
 		}
 	}
+	if spec.SuiteSHA != "" && runErr != nil {
+		var reported *suiteFailure
+		if !errors.As(runErr, &reported) {
+			runErr = suite.setupFailure(spec.SuiteSHA, runErr)
+		}
+	}
 	m.finish(ctx, t, e, result, runErr)
 }
 func (m *Manager) finish(ctx context.Context, t conversation.TaskRecord, e *execution, result dispatch.Result, runErr error) {

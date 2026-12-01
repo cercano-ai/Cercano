@@ -117,7 +117,10 @@ is unchanged. Without the opt-in pair (`focused_command` and `managed_suite: tru
 chat-bound task service; an unbound invocation cannot move trunk.
 
 After fast-forward, the host launches an independent full-suite task owned by
-the landing chat. Its subagent tab follows normal task lifecycle. Git and Python 3
+the landing chat. Its Full suite tab exists only while active. Any terminal outcome closes it
+(returning to main if selected); replay and resume do not reopen it. Success is
+quiet. A failed suite adds one durable message to the initiating main chat, even
+when a delegate ran the land. Git and Python 3
 must be on PATH. The host invokes `scripts/local-land.py` directly in a temporary
 detached worktree of the exact landed commit, without a model or desktop alerts.
 Linked worktrees share a verification lock and latest-commit ref: a running check

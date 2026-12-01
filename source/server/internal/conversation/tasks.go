@@ -194,6 +194,17 @@ func (s *sqliteStore) FinishTask(ctx context.Context, t TaskRecord) (bool, error
 	return outcome.Applied, err
 }
 
+// Preserve the launch root capability separately from worker write authority.
+// Only the verifier failure transaction consumes it; ordinary writes remain fenced.
+type suiteReportOwnerKey struct{}
+
+func WithSuiteReportOwner(ctx context.Context, owner *Ownership) context.Context {
+	if ctx.Value(suiteReportOwnerKey{}) != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, suiteReportOwnerKey{}, owner)
+}
+
 func (s *sqliteStore) FinishTaskWithOutcome(ctx context.Context, t TaskRecord) (TaskFinishOutcome, error) {
 	empty := TaskFinishOutcome{}
 	if !t.Terminal() {
@@ -205,6 +216,11 @@ func (s *sqliteStore) FinishTaskWithOutcome(ctx context.Context, t TaskRecord) (
 	}
 	if !json.Valid([]byte(resultJSON)) {
 		return empty, fmt.Errorf("invalid task result JSON")
+	}
+	suiteFailure := strings.HasPrefix(t.ID, "suite_") && t.Status == "failed"
+	if root, ok := ctx.Value(suiteReportOwnerKey{}).(*Ownership); suiteFailure && ok && root.conversation != t.ParentID {
+		caps, _ := ctx.Value(ownershipContextKey{}).([]*Ownership)
+		ctx = WithOwnership(ctx, append(append([]*Ownership(nil), caps...), root)...)
 	}
 	tx, err := s.beginOwned(ctx, nil, t.ParentID)
 	if err != nil {
@@ -233,12 +249,19 @@ func (s *sqliteStore) FinishTaskWithOutcome(ctx context.Context, t TaskRecord) (
 		}
 		outcome.Applied = n == 1
 		// The deterministic verifier reports directly; do not schedule a model follow-up.
-		if outcome.Applied && strings.HasPrefix(t.ID, "suite_") && t.Status == "failed" {
+		if outcome.Applied && suiteFailure {
+			var root string
+			err := tx.QueryRowContext(ctx, `WITH RECURSIVE ancestors(id,parent_id) AS (
+ SELECT id,parent_id FROM conversations WHERE id=? UNION SELECT c.id,c.parent_id FROM conversations c JOIN ancestors a ON c.id=a.parent_id
+ ) SELECT id FROM ancestors WHERE parent_id=''`, t.ParentID).Scan(&root)
+			if err != nil {
+				return empty, fmt.Errorf("resolve suite report destination: %w", err)
+			}
 			now := time.Now().Unix()
-			if _, err = tx.ExecContext(ctx, `INSERT INTO turns(id,conversation_id,role,content,created_at) VALUES(?,?,'assistant',?,?)`, t.ID, t.ParentID, t.Error, now); err != nil {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO turns(id,conversation_id,role,content,created_at) VALUES(?,?,'assistant',?,?)`, t.ID, root, t.Error, now); err != nil {
 				return empty, mutationError(err)
 			}
-			if _, err = tx.ExecContext(ctx, "UPDATE conversations SET last_turn_at=? WHERE id=?", now, t.ParentID); err != nil {
+			if _, err = tx.ExecContext(ctx, "UPDATE conversations SET last_turn_at=? WHERE id=?", now, root); err != nil {
 				return empty, mutationError(err)
 			}
 		}

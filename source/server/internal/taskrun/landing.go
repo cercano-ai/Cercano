@@ -27,7 +27,7 @@ type landing struct{ common, sha string }
 func gitOutput(ctx context.Context, args ...string) (string, error) {
 	out, err := exec.CommandContext(ctx, "git", args...).CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", args[0], err, out)
+		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, out)
 	}
 	return strings.TrimSpace(string(out)), nil
 }
@@ -86,7 +86,7 @@ func (l landing) verify(ctx context.Context) (string, error) {
 	defer log.Close()
 	failure := func(err error) (string, error) {
 		fmt.Fprintln(log, err)
-		return "", fmt.Errorf("Full suite failed at %s: %s; log: %s", l.sha, failureLine(log, err), log.Name())
+		return "", &suiteFailure{l.sha, failureLine(log, err), log.Name()}
 	}
 	tmp, err := os.MkdirTemp("", "cercano-suite-")
 	if err != nil {
@@ -114,7 +114,7 @@ func (l landing) verify(ctx context.Context) (string, error) {
 		return failure(err)
 	}
 	if res.ExitCode != 0 {
-		return failure(fmt.Errorf("exit status %d", res.ExitCode))
+		return failure(fmt.Errorf("scripts/local-land.py: exit status %d", res.ExitCode))
 	}
 	return "Passed at " + l.sha + "; log: " + log.Name(), nil
 }
@@ -133,4 +133,31 @@ func failureLine(log *os.File, fallback error) string {
 		}
 	}
 	return detail
+}
+
+// Setup can fail before the verification command creates its normal log.
+type suiteFailure struct{ sha, detail, log string }
+
+func (f *suiteFailure) Error() string {
+	return fmt.Sprintf("Full suite failed at %s: %s; log: %s", f.sha, f.detail, f.log)
+}
+
+func (l landing) setupFailure(sha string, cause error) error {
+	dir := ""
+	if l.common != "" {
+		dir = l.path("")
+	}
+	log, err := os.CreateTemp(dir, "suite-setup-*.log")
+	if err != nil && dir != "" {
+		log, err = os.CreateTemp("", "suite-setup-*.log")
+	}
+	path := ""
+	if err != nil {
+		path = "unavailable: " + err.Error()
+	} else {
+		fmt.Fprintln(log, cause)
+		log.Close()
+		path = log.Name()
+	}
+	return &suiteFailure{sha, "scripts/local-land.py setup: " + cause.Error(), path}
 }

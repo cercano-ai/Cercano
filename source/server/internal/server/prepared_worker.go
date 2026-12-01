@@ -348,6 +348,7 @@ func (s *Server) beginPreparedDispatch(ctx context.Context, parent, child string
 		return nil, nil, err
 	}
 	ctx = conversation.WithOwnership(ctx, cap, owned)
+	ctx = conversation.WithSuiteReportOwner(ctx, cap)
 	ctx = WithPreparedTaskOwnership(ctx, childOwner, owned)
 	scope := &preparedDispatchScope{owner: childOwner}
 	ctx = context.WithValue(ctx, preparedDispatchKey{}, scope)
