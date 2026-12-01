@@ -43,3 +43,37 @@ Validation (from `source/server`, disposable fixtures):
 
 - `go test -race ./internal/conversation ./internal/compactiongen ./internal/hostsvc/persistence ./internal/broker -count=1 -timeout=180s` passed. Includes commit-then-lost-ack through the concrete SQLite store and owned scheduler (one commit, no replay), including cancellation and a separately reported failed usage write/join. Controls include a prior identical candidate, changed epoch, changed candidate, missing row, invalid schema, unsupported JSON and a joined commit error.
 - `go test ./internal/server -run '^TestCompactionTerminalDrainResume$' -count=1 -timeout=90s` passed, including the still-fenced postcommit wrapper. This terminal test is not the positive commit-hook fixture.
+
+### Terminal integration for `1545cbf0dc03`
+
+`TestVerifiedCheckpointTerminalResume` holds the acknowledgement after the real
+SQLite commit, starts terminal release, then lets the prepared owned scheduler
+finish. The clean case waits for A's retained entry to disappear, not merely
+for the RPC or ticket to finish. B reads the saved checkpoint, resumes the same
+12 turns under a new durable epoch, and an append through A's old binding fails.
+The negative controls lose a separate `PersistTurn` acknowledgement on the
+foreground ticket before scheduling or after the verifier joins. The extra turn
+is durable in both cases, but completion is busy, A remains owned and B cannot
+resume. Reading the rows is a test assertion, not a recovery mechanism.
+
+Review: the fresh nonce is inserted in the candidate before the fenced upsert;
+a prior byte-identical input gets a different nonce. Writer-slot checkout waits
+for local transaction cleanup; it is **not** a lock across verification. A new
+read-only transaction checks the declaration, exact candidate and active epoch
+in one snapshot. Replacement before that snapshot defeats the match; replacement
+after it does not negate the observed commit. This is evidence of one historical
+write, not authority to write again or proof that nothing else is pending. No
+verification defect was demonstrated and no production code changed.
+
+Focused commands (from `source/server`, each passed on the working tree and on
+a disposable export of `1545cbf0dc03` plus only the new test):
+
+```sh
+controls='^(TestVerifiedCheckpointTerminalResume|TestExactCompactionCheckpoint|TestCheckpointVerificationRefusals|TestOwnedVerifiedCheckpoint|TestCompactionTerminalDrainResume)$'
+go test ./internal/conversation ./internal/server -run "$controls" -count=3 -timeout=120s
+go test -race ./internal/conversation ./internal/server -run "$controls" -count=3 -timeout=120s
+```
+
+These are in-process prepared-server and storage controls with synthetic inference
+and direct lifecycle handlers, not installed-client, authenticated transport,
+task-write, stuck-provider, or crash-recovery qualification.
