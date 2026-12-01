@@ -14,6 +14,7 @@ import (
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
 	toolssvc "cercano/source/server/internal/hostsvc/tools"
 	"cercano/source/server/internal/inference"
+	"cercano/source/server/internal/runner"
 	"cercano/source/server/internal/worker"
 )
 
@@ -67,17 +68,25 @@ func (s *Server) configureLifecycleWorker(policy worker.SpawnPolicy) error {
 			return s.setSessionProfile(id, name)
 		},
 		func() inference.Provider { return s.OpenLLMProvider() }, s.openModels.Model, s.turnModelEvidence, s.restartRuntimeTool)
+	s.installPreparedWorkerCallbacks(r)
+	if tools, ok := s.toolSvc.(*toolssvc.Service); ok {
+		tools.SetDispatchScope(s.beginPreparedDispatch)
+	} else {
+		return fmt.Errorf("prepared dispatch requires scoped tool service")
+	}
+	s.workerRunner = r
+	s.configureWorkerAccounting()
+	return s.ConfigureBudgetReviews()
+}
+
+func (s *Server) installPreparedWorkerCallbacks(r runner.TurnRunner) {
 	r.(worker.TurnAuthoritySetter).SetTurnAuthority(func(ctx context.Context, id string) (worker.TurnAuthority, error) {
 		cap, err := s.resolvePreparedTaskOwner(ctx, id)
 		if err != nil {
 			return nil, err
 		}
 		owner := ownerOf(cap)
-		workctx, ticket, err := s.BeginRetainedWork(ctx, owner, broker.PersistenceWork)
-		if err != nil {
-			return nil, err
-		}
-		return &preparedWorkerAuthority{server: s, ctx: workctx, id: id, ticket: ticket}, nil
+		return s.beginPreparedWorker(ctx, owner)
 	})
 	// Same live host bridges as SelectExecutionMode, applied directly to the
 	// pinned runner. No legacy runner replacement or global context mutation.
@@ -126,19 +135,42 @@ func (s *Server) configureLifecycleWorker(policy worker.SpawnPolicy) error {
 			return err
 		})
 	}
-	r.(worker.TasksSetter).SetTasks(serverTasks{s})
+	r.(worker.TasksSetter).SetTasks(preparedWorkerTasks{serverTasks{s}})
 	r.(worker.SessionModelSetter).SetSessionModel(s.sessionModel)
-	if tools, ok := s.toolSvc.(*toolssvc.Service); ok {
-		tools.SetDispatchScope(s.beginPreparedDispatch)
-	} else {
-		return fmt.Errorf("prepared dispatch requires scoped tool service")
+}
+
+// beginPreparedWorker uses the retained capability, but not its legacy write latch.
+func (s *Server) beginPreparedWorker(ctx context.Context, owner broker.Owner) (*preparedWorkerAuthority, error) {
+	l, err := s.lifecycle()
+	if err != nil {
+		return nil, err
 	}
-	s.workerRunner = r
-	s.configureWorkerAccounting()
-	return s.ConfigureBudgetReviews()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	ctx, ticket, err := s.admitRetainedLocked(ctx, owner, broker.PersistenceWork, l)
+	if err != nil {
+		return nil, err
+	}
+	scope, err := ticket.OperationScope()
+	if err != nil {
+		_ = ticket.Complete()
+		return nil, err
+	}
+	cleanup, err := scope.RegisterJoin(broker.JoinCleanup)
+	if err != nil {
+		_ = scope.Finalize(err)
+		return nil, err
+	}
+	metadata := persistenceMetadata(ctx)
+	ctx = broker.WithFailureRecorder(ctx, ticket.RecordFailure)
+	ctx = persistsvc.WithWriteFailureCause(ctx, func(_ error, _ broker.FailureCause) { s.logPersistenceFailure("retained_write", metadata) })
+	ctx = bindScopedAccounting(ctx, ticket, scope)
+	return &preparedWorkerAuthority{server: s, ctx: ctx, id: owner.Conversation, ticket: ticket, scope: scope, cleanup: cleanup}, nil
 }
 
 type preparedWorkerAuthority struct {
+	scope       *broker.OperationScope
+	cleanup     *broker.ScopeJoin
 	server      *Server
 	ctx         context.Context
 	id          string
@@ -216,22 +248,27 @@ func (a *preparedWorkerAuthority) Close(err error) {
 		a.mu.Unlock()
 		// Execution has joined, regardless of its result. Only observed durable
 		// uncertainty and explicitly marked callback cleanup failures retain work.
-		runErr := persistsvc.WriteFailure(a.ctx)
+		var runErr error
 		var cleanup *worker.CallbackCleanupError
 		if errors.As(err, &cleanup) {
 			runErr = errors.Join(runErr, cleanup)
 			a.server.logPersistenceFailure("worker_callback_cleanup", persistenceMetadata(a.ctx))
 		}
+		// Seal first: no later registration may race the decision to release a
+		// descendant. The cleanup join still holds the root ticket throughout.
+		_ = a.scope.Finalize(err)
+		descendantErr := runErr
+		if len(completions) != 0 && !a.cleanup.SoleRemaining() {
+			descendantErr = errors.Join(descendantErr, broker.ErrAdmissionBusy)
+		}
 		var closeErr error
 		for i := len(completions) - 1; i >= 0; i-- {
-			closeErr = errors.Join(closeErr, completions[i](runErr))
+			closeErr = errors.Join(closeErr, completions[i](descendantErr))
 		}
-		if runErr != nil || closeErr != nil {
+		if runErr != nil || closeErr != nil || persistsvc.WriteFailure(a.ctx) != nil {
 			a.server.logPersistenceFailure("worker_close", persistenceMetadata(a.ctx))
-			_ = a.ticket.PersistenceFailed(broker.CauseCleanup)
-			return
 		}
-		_ = a.ticket.Complete()
+		_ = a.cleanup.Joined(errors.Join(runErr, closeErr))
 	})
 }
 

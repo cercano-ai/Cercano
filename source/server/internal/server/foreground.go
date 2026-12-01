@@ -80,6 +80,10 @@ func (s *Server) admitForeground(ctx context.Context, id string, scoped bool) (c
 	if !scoped {
 		return ctx, w, nil
 	}
+	return bindScopedAccounting(ctx, ticket, scope), w, nil
+}
+
+func bindScopedAccounting(ctx context.Context, ticket *broker.WorkTicket, scope *broker.OperationScope) context.Context {
 	gateCtx := ctx
 	join := func(kind broker.JoinKind) (func(), error) {
 		j, err := scope.RegisterJoin(kind)
@@ -90,7 +94,7 @@ func (s *Server) admitForeground(ctx context.Context, id string, scoped bool) (c
 		}
 		return func() { _ = j.Joined(nil) }, nil
 	}
-	ctx = conversation.WithForegroundAccounting(ctx, &conversation.ForegroundAccounting{
+	return conversation.WithForegroundAccounting(ctx, &conversation.ForegroundAccounting{
 		Fail: func(err error) { persistsvc.ReportAccountedFailure(gateCtx, err) },
 		BeginWrite: func(p conversation.WritePolicy) (func(conversation.StorageResult) error, error) {
 			w, e := scope.RegisterWrite(p)
@@ -104,7 +108,6 @@ func (s *Server) admitForeground(ctx context.Context, id string, scoped bool) (c
 		},
 		BeginCallback: func() (func(), error) { return join(broker.JoinCallback) },
 		BeginRequired: func() (func(), error) { return join(broker.JoinRequiredHandoff) }})
-	return ctx, w, nil
 }
 func (w *foregroundWork) checkUnsavedAssistant() error {
 	if w != nil && w.unsavedAssistant.Load() {

@@ -51,11 +51,11 @@ func TestWorkerPersistenceTerminalDrain(t *testing.T) {
 			defer attachment.Detach()
 			ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(agentclient.PinnedHostMetadata, owner.Host, agentclient.PinnedConversationMetadata, owner.Conversation, agentclient.PinnedEpochMetadata, owner.Epoch, agentclient.PinnedTerminalMetadata, "pane"))
 			ctx = peer.NewContext(ctx, &peer.Peer{Addr: &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 1234}})
-			workctx, ticket, err := s.BeginRetainedWork(ctx, owner, broker.PersistenceWork)
+			a, err := s.beginPreparedWorker(ctx, owner)
 			if err != nil {
 				t.Fatal(err)
 			}
-			a := &preparedWorkerAuthority{server: s, ctx: workctx, id: owner.Conversation, ticket: ticket}
+			workctx := a.ctx
 			secret := errors.New("SECRET prompt /private/path credential receipt")
 			outcome := secret
 			if mode == "cancel" || mode == "canceled-write" || mode == "session-canceled-write" {
@@ -137,7 +137,7 @@ func TestWorkerPersistenceTerminalDrain(t *testing.T) {
 			uncertain := mode == "task-insert" || mode == "write" || mode == "canceled-write" || mode == "descendant-write" || mode == "callback" || mode == "session-set" || mode == "session-clear" || mode == "session-canceled-write"
 			if uncertain {
 				snap := l.snapshotBlockers(owner)
-				if !snap.Admission.Closed || !snap.Admission.Draining || snap.Admission.UnresolvedWork == 0 {
+				if !snap.Admission.Closed || !snap.Admission.Draining || (snap.Admission.UnresolvedWork == 0 && !(mode == "callback" && a.ticket.Diagnostic().Scope.JoinFailures == 1)) {
 					t.Fatalf("lost blocker: %+v", snap)
 				}
 				if _, err := l.admission.AttachTerminal(owner, "new"); !errors.Is(err, broker.ErrAdmissionClosed) {

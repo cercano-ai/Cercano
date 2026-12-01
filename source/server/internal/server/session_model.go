@@ -121,8 +121,7 @@ func (s *Server) sessionModel(ctx context.Context, convID string, req chatroute.
 func writeSessionChatRoute(ctx context.Context, store chatroute.Store, id string, route *chatroute.Route) error {
 	a := conversation.ForegroundAccount(ctx)
 	if a == nil {
-		// Prepared workers still use the non-scoped failure recorder. Leave
-		// its mutation-error classification intact until their Phase 5 migration.
+		// Non-scoped callers retain the mutation-error recorder.
 		err := store.SetChatRoute(ctx, id, route)
 		if conversation.IsMutationFailure(err) {
 			persistsvc.ReportWriteFailure(ctx, err)

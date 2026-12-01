@@ -25,13 +25,25 @@ func (x serverTasks) manager() (*taskrun.Manager, error) {
 	return x.s.taskManager, nil
 }
 func (x serverTasks) Launch(ctx context.Context, spec dispatch.Spec) (conversation.TaskRecord, error) {
+	return x.launch(ctx, spec, false)
+}
+
+// A worker can lose the callback response after an attempted mutation. Its
+// fence is independent of settlement of the task manager's insertion ticket.
+type preparedWorkerTasks struct{ serverTasks }
+
+func (x preparedWorkerTasks) Launch(ctx context.Context, spec dispatch.Spec) (conversation.TaskRecord, error) {
+	return x.launch(ctx, spec, true)
+}
+
+func (x serverTasks) launch(ctx context.Context, spec dispatch.Spec, workerCallback bool) (conversation.TaskRecord, error) {
 	m, err := x.manager()
 	if err != nil {
 		return conversation.TaskRecord{}, err
 	}
 	task, accounted, err := m.LaunchWithAccounting(ctx, spec)
 	if conversation.IsMutationFailure(err) {
-		if accounted {
+		if accounted && !workerCallback {
 			persistsvc.ReportAccountedFailure(ctx, err)
 		} else {
 			persistsvc.ReportWriteFailure(ctx, err)

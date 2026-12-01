@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/failurelog"
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
 	"cercano/source/server/internal/runner"
@@ -60,7 +59,7 @@ func TestPersistenceDiagnosticOriginalAdmission(t *testing.T) {
 			if operation != "" {
 				ctx = usage.WithAttempts(ctx, func(usage.AttemptObservation) bool { return true }, usage.Attribution{OperationID: operation})
 			}
-			ctx, ticket, err := s.BeginRetainedWork(ctx, owner, broker.PersistenceWork)
+			a, err := s.beginPreparedWorker(ctx, owner)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -71,7 +70,7 @@ func TestPersistenceDiagnosticOriginalAdmission(t *testing.T) {
 			if other.Epoch == owner.Epoch {
 				t.Fatal("fixture epochs must differ")
 			}
-			a := &preparedWorkerAuthority{server: s, ctx: ctx, id: owner.Conversation, ticket: ticket}
+			ctx = a.ctx
 			var normal bytes.Buffer
 			old := log.Writer()
 			log.SetOutput(&normal)

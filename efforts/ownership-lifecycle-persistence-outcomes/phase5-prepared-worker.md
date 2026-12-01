@@ -1,0 +1,11 @@
+# Phase 5 checkpoint: prepared worker turns
+
+Prepared turn admission shares the exact-owner/readiness check, not the retained-write latch. Its response gate records errors; its operation scope owns write disposition. The independently admitted task insert does not discharge the prepared callback's existing mutation-failure fence. Ordinary model or transport errors are execution results, not failed joins.
+
+The host still fences and waits for callbacks before closing turn authority. Close seals registration with a cleanup join held, checks for other obligations, and completes acquired descendants bottom-up before settling cleanup. Descendant tickets keep the existing conservative acquisition, producer-join and durable-release protocol: they also serve in-process dispatch and are not converted into new authority. No change to host authority, retirement, kill or Wait.
+
+Regression evidence: the disposable root lost-ack/child-close probe released the child without the sealed-scope guard. `TestPreparedWorkerRealMutationLostResponse` covers that fence and actual callback SQL failures. `TestPreparedWorkerNestedStream` runs the installed callbacks over worker transport with and without an independent unresolved ticket. `TestProcessCloseInstalledCallbacks` covers process close and replacement resume; its route-write-failure case retains a required write after rollback, not an unknown commit. Durable owner and replacement exclusion assertions still apply.
+
+Validation: the process-close suite and the focused prepared worker, auxiliary join, cutover, terminal drain, diagnostic, operation-scope, retirement and reaping selections passed under `-race`. Full `-race ./internal/broker ./internal/server ./internal/worker` passed broker but failed `TestIntentionalQuitCancelsCompaction/active-provider`, `TestIntentionalShutdownStuckCompaction` and `TestSubscriptionVisionSurvivesWorkerSnapshot`. All three also failed in a disposable clean archive of parent 460deb95b (release deadline, shutdown waiting for inference, automatic worker target respectively).
+
+Remaining: stuck-provider reopen and late-result isolation, broader recap/compaction producer conversion and inventory, green full package suites and independent boundary review. This checkpoint does not close Phase 5 as a whole.

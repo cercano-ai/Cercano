@@ -333,7 +333,13 @@ func TestProcessCloseHostProbe(t *testing.T) {
 	}
 	if strings.HasSuffix(os.Getenv("CERCANO_CLOSE_PROBE_MODE"), "write-failure") {
 		snap := s.coexistence.admission.Snapshot(owner)
-		if snap.UnresolvedWork == 0 {
+		blocked := snap.UnresolvedWork != 0
+		if mode == "route-write-failure" {
+			// The route transaction proved rollback. Its required write is
+			// still pending, not an unknown commit or a legacy ticket latch.
+			blocked = len(snap.Tickets) == 1 && snap.Tickets[0].Scope.Sealed && snap.Tickets[0].Scope.RequiredWritesPending == 1
+		}
+		if !blocked {
 			response, _ := os.ReadFile(filepath.Join(root, "callback-returned"))
 			t.Logf("response: %s", response)
 			t.Fatalf("production callback lost mutation uncertainty: %+v", snap)

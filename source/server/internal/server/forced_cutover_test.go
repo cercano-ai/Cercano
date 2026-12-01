@@ -152,11 +152,11 @@ func TestForcedCutoverWorkerCancellationAccounting(t *testing.T) {
 	for _, mode := range []string{"cancelled", "write-failure", "callback-failure"} {
 		t.Run(mode, func(t *testing.T) {
 			s, ctx, owner, _ := preparedWakeFixture(t)
-			workctx, ticket, err := s.BeginRetainedWork(ctx, owner, broker.PersistenceWork)
+			authority, err := s.beginPreparedWorker(ctx, owner)
 			if err != nil {
 				t.Fatal(err)
 			}
-			authority := &preparedWorkerAuthority{server: s, ctx: workctx, id: owner.Conversation, ticket: ticket}
+			workctx := authority.ctx
 			var outcome error = context.Canceled
 			if mode == "write-failure" {
 				persistsvc.ReportWriteFailure(workctx, errors.New("uncertain write"))

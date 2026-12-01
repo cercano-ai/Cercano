@@ -144,6 +144,17 @@ func (s *OperationScope) RegisterJoin(kind JoinKind) (*ScopeJoin, error) {
 	return j, nil
 }
 
+// SoleRemaining reports whether this live join is the last obligation of a
+// sealed scope. Used after producer return, before releasing dependencies
+// owned by the cleanup join. This neither settles work nor grants authority.
+func (j *ScopeJoin) SoleRemaining() bool {
+	s := j.scope
+	s.ticket.a.mu.Lock()
+	defer s.ticket.a.mu.Unlock()
+	failed, present := s.joins[j]
+	return s.activeLocked() && s.sealed && present && !failed && len(s.joins) == 1 && len(s.writes) == 0 && !s.ticket.unresolved
+}
+
 // Joined reports actual completion of this lifetime obligation. Pass a join
 // or cleanup failure here, never the ordinary execution error of joined work.
 // A failure retains the blocker; there is no implicit cleanup reconciliation.

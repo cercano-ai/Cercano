@@ -65,13 +65,16 @@ func (p *mutationLostResponsePeer) RunTurn(stream pb.Worker_RunTurnServer) error
 // configureLifecycleWorker; this does NOT exercise its process-spawning wiring.
 func TestPreparedWorkerRealMutationLostResponse(t *testing.T) {
 	for _, kind := range []string{"session", "task", "autonomy", "dispatch"} {
-		for _, mode := range []string{"write-failure", "success", "validation", "read-rejection"} {
+		for _, mode := range []string{"write-failure", "success", "validation", "read-rejection", "independent-write"} {
 			// Task has no read-only launch operation;
 			// ledger/evidence validation has a distinct (broader) production error policy.
+			if mode == "independent-write" && kind != "session" && kind != "dispatch" {
+				continue
+			}
 			if kind == "task" && mode == "read-rejection" {
 				continue
 			}
-			if (kind == "autonomy" || kind == "dispatch") && mode != "write-failure" && mode != "success" {
+			if (kind == "autonomy" || kind == "dispatch") && mode != "write-failure" && mode != "success" && mode != "independent-write" {
 				continue
 			}
 			for _, canceled := range []bool{false, true} {
@@ -97,7 +100,7 @@ func TestPreparedWorkerRealMutationLostResponse(t *testing.T) {
 							t.Fatal(err)
 						}
 						action := "clear"
-						if mode == "validation" {
+						if mode == "validation" || mode == "independent-write" {
 							action = "invalid"
 						}
 						if mode == "read-rejection" {
@@ -152,23 +155,26 @@ func TestPreparedWorkerRealMutationLostResponse(t *testing.T) {
 					r := worker.NewWorkerRunnerWithDial(s.persistSvc, s.cfgSvc, s.permBroker, dial)
 					var authority *preparedWorkerAuthority
 					r.(worker.TurnAuthoritySetter).SetTurnAuthority(func(c context.Context, id string) (worker.TurnAuthority, error) {
-						work, ticket, err := s.BeginRetainedWork(c, owner, broker.PersistenceWork)
+						var err error
+						authority, err = s.beginPreparedWorker(c, owner)
 						if err != nil {
 							return nil, err
 						}
-						authority = &preparedWorkerAuthority{server: s, ctx: work, id: id, ticket: ticket}
+						if mode == "independent-write" {
+							persistsvc.ReportWriteFailure(authority.ctx, errors.New("separate write lost acknowledgement"))
+						}
 						return authority, nil
 					})
 					// Observe evidence BEFORE letting the peer drop the response. No test-created
 					// MutationError or synthetic ReportWriteFailure is used for session/task.
 					observe := func(c context.Context, err error) {
-						if (err != nil) != (mode != "success") {
+						if (err != nil) != (mode != "success" && !(mode == "independent-write" && kind == "dispatch")) {
 							t.Errorf("callback error=%v, mode=%s", err, mode)
 						}
 						if mode == "write-failure" && (err == nil || !strings.Contains(err.Error(), "injected real mutation failure")) {
 							t.Errorf("did not reach injected SQL failure: %v", err)
 						}
-						if (persistsvc.WriteFailure(c) != nil) != (mode == "write-failure") {
+						if (persistsvc.WriteFailure(c) != nil) != (mode == "write-failure" || (mode == "independent-write" && kind == "session")) {
 							t.Errorf("evidence before response loss=%v", persistsvc.WriteFailure(c))
 						}
 						if kind == "task" && mode == "success" {
@@ -189,7 +195,7 @@ func TestPreparedWorkerRealMutationLostResponse(t *testing.T) {
 						observe(c, err)
 						return out, err
 					})
-					r.(worker.TasksSetter).SetTasks(mutationObservedTasks{serverTasks: serverTasks{s}, observe: observe})
+					r.(worker.TasksSetter).SetTasks(mutationObservedTasks{preparedWorkerTasks: preparedWorkerTasks{serverTasks{s}}, observe: observe})
 					ledger := worker.HostAutonomyLedger(s.persistSvc.Store())
 					r.(worker.AutonomyLedgerSetter).SetAutonomyLedger(func(c context.Context, op, raw, id string) (string, bool, error) {
 						out, found, err := ledger(c, op, raw, id)
@@ -219,8 +225,8 @@ func TestPreparedWorkerRealMutationLostResponse(t *testing.T) {
 					}
 					authority.Close(nil) // cannot erase a failure on repeated close
 					snap := s.coexistence.admission.Snapshot(owner)
-					if mode != "write-failure" {
-						if snap.UnresolvedWork != 0 {
+					if mode != "write-failure" && mode != "independent-write" {
+						if len(snap.Tickets) != 0 && kind != "task" || snap.UnresolvedWork != 0 {
 							t.Fatalf("false uncertain ticket: %+v", snap)
 						}
 						return
@@ -229,7 +235,22 @@ func TestPreparedWorkerRealMutationLostResponse(t *testing.T) {
 					if kind == "dispatch" {
 						wantUnresolved = 2
 					} // root plus ensured descendant
-					if snap.UnresolvedWork != wantUnresolved || snap.Work[broker.PersistenceWork] != wantUnresolved {
+					root := authority.ticket.Diagnostic()
+					blocked := root.Unresolved && root.Scope.UnknownWrites == 1
+					if kind == "session" && mode == "write-failure" {
+						blocked = root.Scope.RequiredWritesPending == 1
+					}
+					if kind == "dispatch" {
+						blocked = root.Scope.JoinFailures == 1 && snap.UnresolvedWork == 1
+						if mode == "independent-write" {
+							child, e := conversation.ReadOwnership(ctx, s.coexistence.store, "evidence-child")
+							if e != nil || child.State != "owned" {
+								t.Fatalf("root uncertainty released descendant: %+v %v", child, e)
+							}
+							blocked = root.Scope.JoinFailures == 1 && root.Scope.UnknownWrites == 1 && snap.UnresolvedWork == 2
+						}
+					}
+					if !root.Scope.Sealed || !blocked || snap.Work[broker.PersistenceWork] != wantUnresolved {
 						t.Fatalf("missing unresolved persistence ticket: %+v", snap)
 					}
 					attachment, err := s.coexistence.admission.AttachTerminal(owner, "mutation-terminal")
@@ -247,7 +268,7 @@ func TestPreparedWorkerRealMutationLostResponse(t *testing.T) {
 					if err := s.ReleaseRetained(ctx, owner, nil); !errors.Is(err, broker.ErrAdmissionBusy) && !errors.Is(err, broker.ErrAdmissionClosed) {
 						t.Fatalf("release=%v", err)
 					}
-					if after := s.coexistence.admission.Snapshot(owner); after.UnresolvedWork != wantUnresolved {
+					if after := s.coexistence.admission.Snapshot(owner); after.Work[broker.PersistenceWork] != wantUnresolved || after.UnresolvedWork != snap.UnresolvedWork {
 						t.Fatalf("terminal drain discarded tickets: %+v", after)
 					}
 					state, err := conversation.ReadOwnership(ctx, s.coexistence.store, owner.Conversation)
@@ -268,12 +289,12 @@ func TestPreparedWorkerRealMutationLostResponse(t *testing.T) {
 }
 
 type mutationObservedTasks struct {
-	serverTasks
+	preparedWorkerTasks
 	observe func(context.Context, error)
 }
 
 func (x mutationObservedTasks) Launch(ctx context.Context, spec dispatch.Spec) (conversation.TaskRecord, error) {
-	out, err := x.serverTasks.Launch(ctx, spec)
+	out, err := x.preparedWorkerTasks.Launch(ctx, spec)
 	x.observe(ctx, err)
 	return out, err
 }

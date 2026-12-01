@@ -27,6 +27,22 @@ func (s *Server) BeginRetainedWork(ctx context.Context, owner broker.Owner, kind
 
 // Caller holds the lifecycle lock, including terminal enrollment/revocation.
 func (s *Server) beginRetainedWorkLocked(ctx context.Context, owner broker.Owner, kind broker.WorkKind, l *coexistenceLifecycle) (context.Context, *broker.WorkTicket, error) {
+	ctx, ticket, err := s.admitRetainedLocked(ctx, owner, kind, l)
+	if err != nil {
+		return nil, nil, err
+	}
+	metadata := persistenceMetadata(ctx)
+	ctx = persistsvc.WithWriteFailureCause(ctx, func(_ error, cause broker.FailureCause) {
+		// Accounting changes kind without releasing the live work blocker.
+		s.logPersistenceFailure("retained_write", metadata)
+		_ = ticket.Advance(broker.PersistenceWork)
+		_ = ticket.PersistenceFailed(cause)
+	})
+	return ctx, ticket, nil
+}
+
+// Admit the exact identity without choosing a completion policy.
+func (s *Server) admitRetainedLocked(ctx context.Context, owner broker.Owner, kind broker.WorkKind, l *coexistenceLifecycle) (context.Context, *broker.WorkTicket, error) {
 	o := l.owners[owner.Conversation]
 	if o == nil || ownerOf(o) != owner {
 		return nil, nil, broker.ErrAdmissionStale
@@ -45,12 +61,6 @@ func (s *Server) beginRetainedWorkLocked(ctx context.Context, owner broker.Owner
 	ctx = WithPreparedTaskOwnership(ctx, owner, o)
 	metadata := persistenceMetadata(ctx)
 	ticket.SetDiagnosticOperation(metadata.operationID)
-	ctx = persistsvc.WithWriteFailureCause(ctx, func(_ error, cause broker.FailureCause) {
-		// Accounting changes kind without releasing the live work blocker.
-		s.logPersistenceFailure("retained_write", metadata)
-		_ = ticket.Advance(broker.PersistenceWork)
-		_ = ticket.PersistenceFailed(cause)
-	})
 	return ctx, ticket, nil
 }
 

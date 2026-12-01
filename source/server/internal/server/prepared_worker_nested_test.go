@@ -64,51 +64,58 @@ func (fake *preparedNestedStream) RunTurn(stream proto.Worker_RunTurnServer) err
 	return stream.Send(&proto.WorkerToHost{Msg: &proto.WorkerToHost_Done{Done: &proto.TurnDone{}}})
 }
 func TestPreparedWorkerNestedStream(t *testing.T) {
-	s, ctx, owner, _ := preparedWakeFixture(t)
-	lis := bufconn.Listen(1 << 20)
-	defer lis.Close()
-	srv := grpc.NewServer()
-	proto.RegisterWorkerServer(srv, &preparedNestedStream{})
-	go srv.Serve(lis)
-	defer srv.Stop()
-	dial := func(context.Context) (*grpc.ClientConn, error) {
-		return grpc.NewClient("passthrough:///nested", grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	}
-	r := worker.NewWorkerRunnerWithDial(s.persistSvc, s.cfgSvc, s.permBroker, dial)
-	r.(worker.TurnAuthoritySetter).SetTurnAuthority(func(ctx context.Context, id string) (worker.TurnAuthority, error) {
-		workctx, ticket, err := s.BeginRetainedWork(ctx, owner, broker.PersistenceWork)
-		if err != nil {
-			return nil, err
-		}
-		return &preparedWorkerAuthority{server: s, ctx: workctx, id: id, ticket: ticket}, nil
-	})
-	r.(worker.DispatchEventSinkSetter).SetDispatchEventSink(func(ctx context.Context, ev conversation.DispatchEvent) error {
-		if _, err := s.resolvePreparedTaskOwner(ctx, ev.ConversationID); err != nil {
-			return err
-		}
-		return worker.HostDispatchEventSink(s.persistSvc.Store().(conversation.DispatchEventStore))(ctx, ev)
-	})
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if _, err := r.RunTurn(ctx, runner.Request{ConversationID: owner.Conversation, Input: "fake"}, nil, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{"worker-child", "worker-grandchild", "worker-sibling"} {
-		state, err := conversation.ReadOwnership(ctx, s.coexistence.store, id)
-		if err != nil || state.State != "released" {
-			t.Fatalf("%s ownership=%+v err=%v", id, state, err)
-		}
-		turns, err := s.coexistence.store.GetTurns(ctx, id)
-		if err != nil || len(turns) != 1 {
-			t.Fatalf("%s turns=%v err=%v", id, turns, err)
-		}
-		rows, err := s.coexistence.store.(conversation.DispatchEventStore).ListDispatchEvents(ctx, id)
-		if err != nil || len(rows) != 1 {
-			t.Fatalf("%s evidence=%v err=%v", id, rows, err)
-		}
-	}
-	if err := s.ReleaseRetained(ctx, owner, nil); err != nil {
-		t.Fatal(err)
+	for _, independent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("independent-write=%t", independent), func(t *testing.T) {
+			s, ctx, owner, _ := preparedWakeFixture(t)
+			lis := bufconn.Listen(1 << 20)
+			defer lis.Close()
+			srv := grpc.NewServer()
+			proto.RegisterWorkerServer(srv, &preparedNestedStream{})
+			go srv.Serve(lis)
+			defer srv.Stop()
+			dial := func(context.Context) (*grpc.ClientConn, error) {
+				return grpc.NewClient("passthrough:///nested", grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }), grpc.WithTransportCredentials(insecure.NewCredentials()))
+			}
+			r := worker.NewWorkerRunnerWithDial(s.persistSvc, s.cfgSvc, s.permBroker, dial)
+			s.installPreparedWorkerCallbacks(r)
+			if independent {
+				work, ticket, err := s.BeginRetainedWork(ctx, owner, broker.PersistenceWork)
+				if err != nil {
+					t.Fatal(err)
+				}
+				persistsvc.ReportWriteFailure(work, errors.New("independent write acknowledgement lost"))
+				if err := ticket.Complete(); !errors.Is(err, broker.ErrAdmissionBusy) {
+					t.Fatalf("unconfirmed write completed: %v", err)
+				}
+			}
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			if _, err := r.RunTurn(ctx, runner.Request{ConversationID: owner.Conversation, Input: "fake"}, nil, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range []string{"worker-child", "worker-grandchild", "worker-sibling"} {
+				state, err := conversation.ReadOwnership(ctx, s.coexistence.store, id)
+				if err != nil || state.State != "released" {
+					t.Fatalf("%s ownership=%+v err=%v", id, state, err)
+				}
+				turns, err := s.coexistence.store.GetTurns(ctx, id)
+				if err != nil || len(turns) != 1 {
+					t.Fatalf("%s turns=%v err=%v", id, turns, err)
+				}
+				rows, err := s.coexistence.store.(conversation.DispatchEventStore).ListDispatchEvents(ctx, id)
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("%s evidence=%v err=%v", id, rows, err)
+				}
+			}
+			err := s.ReleaseRetained(ctx, owner, nil)
+			if independent {
+				if !errors.Is(err, broker.ErrAdmissionBusy) || s.coexistence.admission.Snapshot(owner).UnresolvedWork != 1 {
+					t.Fatalf("independent write fence: %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
@@ -116,11 +123,11 @@ func TestPreparedWorkerDescendantAuthorityIsolation(t *testing.T) {
 	for _, failed := range []bool{false, true} {
 		t.Run(fmt.Sprint(failed), func(t *testing.T) {
 			s, ctx, owner, _ := preparedWakeFixture(t)
-			workctx, ticket, err := s.BeginRetainedWork(ctx, owner, broker.PersistenceWork)
+			a, err := s.beginPreparedWorker(ctx, owner)
 			if err != nil {
 				t.Fatal(err)
 			}
-			a := &preparedWorkerAuthority{server: s, ctx: workctx, id: owner.Conversation, ticket: ticket}
+			workctx := a.ctx
 			if err := a.Ensure(context.Background(), "foreign", owner.Conversation, "", "", nil); err == nil {
 				t.Fatal("ambient authority accepted")
 			}
@@ -188,11 +195,11 @@ func TestPreparedWorkerCloseWaitsForHostCallbacks(t *testing.T) {
 	}
 	r := worker.NewWorkerRunnerWithDial(s.persistSvc, s.cfgSvc, s.permBroker, dial)
 	r.(worker.TurnAuthoritySetter).SetTurnAuthority(func(ctx context.Context, id string) (worker.TurnAuthority, error) {
-		workctx, ticket, err := s.BeginRetainedWork(ctx, owner, broker.PersistenceWork)
+		a, err := s.beginPreparedWorker(ctx, owner)
 		if err != nil {
 			return nil, err
 		}
-		return &preparedWorkerAuthority{server: s, ctx: workctx, id: id, ticket: ticket}, nil
+		return a, nil
 	})
 	r.(worker.DispatchEventSinkSetter).SetDispatchEventSink(func(ctx context.Context, ev conversation.DispatchEvent) error {
 		if _, err := s.resolvePreparedTaskOwner(ctx, ev.ConversationID); err != nil {
@@ -241,11 +248,10 @@ func TestPreparedWorkerFailedDescendantAcquisition(t *testing.T) {
 	for _, mode := range []string{"uncertain-commit", "registration"} {
 		t.Run(mode, func(t *testing.T) {
 			s, ctx, owner, _ := preparedWakeFixture(t)
-			workctx, ticket, err := s.BeginRetainedWork(ctx, owner, broker.PersistenceWork)
+			a, err := s.beginPreparedWorker(ctx, owner)
 			if err != nil {
 				t.Fatal(err)
 			}
-			a := &preparedWorkerAuthority{server: s, ctx: workctx, id: owner.Conversation, ticket: ticket}
 			if err := a.Ensure(ctx, "acquire-child", owner.Conversation, "", "", nil); err != nil {
 				t.Fatal(err)
 			}

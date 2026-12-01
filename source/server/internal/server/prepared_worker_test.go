@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 
@@ -84,11 +83,11 @@ func TestPreparedWorkerAuthorityConservativeCompletion(t *testing.T) {
 	for _, mode := range []string{"success", "turn-error", "canceled", "deadline", "wrapped-canceled", "joined-canceled", "write-error", "canceled-write", "callback-error"} {
 		t.Run(mode, func(t *testing.T) {
 			s, ctx, owner, _ := preparedWakeFixture(t)
-			workctx, ticket, err := s.BeginRetainedWork(ctx, owner, broker.PersistenceWork)
+			a, err := s.beginPreparedWorker(ctx, owner)
 			if err != nil {
 				t.Fatal(err)
 			}
-			a := &preparedWorkerAuthority{server: s, ctx: workctx, id: owner.Conversation, ticket: ticket}
+			workctx := a.ctx
 			if _, err := a.Context(context.Background(), owner.Conversation); !errors.Is(err, broker.ErrAdmissionStale) {
 				t.Fatalf("ambient context authorized: %v", err)
 			}
@@ -127,12 +126,12 @@ func TestPreparedWorkerAuthorityConservativeCompletion(t *testing.T) {
 			}
 			a.Close(turnErr)
 			if uncertain {
-				d := ticket.Diagnostic()
-				origin := "server/retained_work.go:"
+				d := a.ticket.Diagnostic()
+				retained := d.Unresolved && d.Scope.UnknownWrites == 1 && d.FirstUnresolvedSource != ""
 				if mode == "callback-error" {
-					origin = "server/prepared_worker.go:"
+					retained = d.Scope.JoinFailures == 1 && !d.Unresolved
 				}
-				if d.ID == "" || d.OriginalOwner != owner || !d.Unresolved || !strings.HasPrefix(d.FirstUnresolvedSource, origin) {
+				if d.ID == "" || d.OriginalOwner != owner || !d.Scope.Sealed || !retained {
 					t.Fatalf("missing failure provenance: %+v", d)
 				}
 			}
