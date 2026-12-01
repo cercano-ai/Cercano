@@ -17,24 +17,33 @@ import (
 	"cercano/source/server/internal/llm"
 	"cercano/source/server/internal/recap"
 	"cercano/source/server/pkg/agentclient"
+	pb "cercano/source/server/pkg/proto"
 )
 
 // Start at the same pinned-client release used by the CLI's intentional close,
 // not at generator shutdown, transport disconnect, or a synthetic attachment.
 func TestIntentionalQuitCancelsCompaction(t *testing.T) {
 	t.Run("active-provider", func(t *testing.T) {
-		type siblingKey struct{}
+		// The sibling enters first; do not require a detached provider to inherit
+		// arbitrary values (especially ownership) from the scheduling context.
+		var first atomic.Bool
 		entered := make(chan struct{})
 		canceled := make(chan error, 1)
 		allowReturn := make(chan struct{})
+		returned := make(chan struct{})
+		stopSibling := make(chan struct{})
 		siblingCtx := make(chan context.Context, 1)
 		teardown := make(chan struct{})
 		s, owned, owner := quitCompactionFixture(t, 0, func(run context.Context, _ []llm.Message) (compaction.StructuredSummary, error) {
-			if run.Value(siblingKey{}) != nil {
+			if first.CompareAndSwap(false, true) {
 				siblingCtx <- run
-				<-teardown
+				select {
+				case <-teardown:
+				case <-stopSibling:
+				}
 				return compaction.StructuredSummary{}, context.Canceled
 			}
+			defer close(returned)
 			close(entered)
 			select {
 			case <-run.Done():
@@ -46,7 +55,7 @@ func TestIntentionalQuitCancelsCompaction(t *testing.T) {
 			case <-allowReturn:
 			case <-teardown:
 			}
-			return compaction.StructuredSummary{}, run.Err()
+			return compaction.StructuredSummary{Goal: "stale A result"}, nil
 		})
 		defer close(teardown)
 		ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
@@ -74,7 +83,7 @@ func TestIntentionalQuitCancelsCompaction(t *testing.T) {
 		if err := ticket.Complete(); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.agent.ScheduleCompactionContext(context.WithValue(seed, siblingKey{}, true), sibling.Conversation); err != nil {
+		if err := s.agent.ScheduleCompactionContext(seed, sibling.Conversation); err != nil {
 			t.Fatal(err)
 		}
 		var unrelated context.Context
@@ -101,12 +110,6 @@ func TestIntentionalQuitCancelsCompaction(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatalf("intentional release did not cancel active provider before it was allowed to return (draining=%v)", s.coexistence.admission.Snapshot(owner).Draining)
 		}
-		// Cancellation is not completion. The provider is still inside the call.
-		row, err := conversation.ReadOwnership(ctx, s.coexistence.store, owner.Conversation)
-		if err != nil || row.State != "owned" || row.Owner != owner.Host || row.Epoch != owner.Epoch {
-			t.Fatalf("ownership changed before canceled provider returned: %+v, %v", row, err)
-		}
-		close(allowReturn)
 		select {
 		case err := <-closeRPC:
 			if err != nil {
@@ -115,13 +118,32 @@ func TestIntentionalQuitCancelsCompaction(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("intentional release did not return:", ctx.Err())
 		}
-		resumeQuitCompaction(t, s, owner)
+		b := resumeQuitCompaction(t, s, owner)
 		if err := unrelated.Err(); err != nil {
 			t.Fatalf("quit canceled unrelated conversation's active provider: %v", err)
 		}
-		row, err = conversation.ReadOwnership(ctx, s.coexistence.store, sibling.Conversation)
+		row, err := conversation.ReadOwnership(ctx, s.coexistence.store, sibling.Conversation)
 		if err != nil || row.State != "owned" || row.Owner != sibling.Host || row.Epoch != sibling.Epoch {
 			t.Fatalf("quit affected unrelated ownership: %+v, %v", row, err)
+		}
+		cap := b.coexistence.owners[owner.Conversation]
+		fresh := conversation.WithOwnership(ctx, cap)
+		want := conversation.Compaction{ConversationID: owner.Conversation, FrozenThrough: 107, ConsolidatedJSON: `{"goal":"B checkpoint"}`}
+		if err := b.coexistence.store.SaveCompaction(fresh, want); err != nil {
+			t.Fatal("B write before A returned:", err)
+		}
+		before, err := b.coexistence.store.GetCompaction(fresh, owner.Conversation)
+		if err != nil || before.ConsolidatedJSON != want.ConsolidatedJSON {
+			t.Fatalf("B checkpoint: %+v, %v", before, err)
+		}
+		close(allowReturn)
+		<-returned
+		// Join any authority-bearing continuation before inspecting B's row.
+		close(stopSibling)
+		s.preparedScheduling.close()
+		after, err := b.coexistence.store.GetCompaction(fresh, owner.Conversation)
+		if err != nil || after != before {
+			t.Fatalf("late A result changed B checkpoint: %+v, %v", after, err)
 		}
 	})
 
@@ -152,6 +174,49 @@ func TestIntentionalQuitCancelsCompaction(t *testing.T) {
 			t.Fatalf("pending compaction invoked provider %d times", n)
 		}
 	})
+}
+
+// Even a provider that observes cancellation can remain stuck returning a result.
+func TestIntentionalShutdownStuckCompaction(t *testing.T) {
+	entered, canceled, unblock := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	s, owned, owner := quitCompactionFixture(t, 0, func(ctx context.Context, _ []llm.Message) (compaction.StructuredSummary, error) {
+		close(entered)
+		<-ctx.Done()
+		close(canceled)
+		<-unblock
+		return compaction.StructuredSummary{Goal: "obsolete"}, nil
+	})
+	var shutdown chan struct{}
+	defer func() {
+		close(unblock)
+		if shutdown != nil {
+			<-shutdown // join the fixture shutdown before its store cleanup
+		}
+	}()
+	if err := s.agent.ScheduleCompactionContext(owned, owner.Conversation); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("provider did not enter")
+	}
+	done := make(chan error, 1)
+	shutdown = make(chan struct{})
+	go func() { defer close(shutdown); done <- s.Shutdown() }()
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("shutdown did not cancel provider")
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("shutdown waiting for canceled inference")
+	}
 }
 
 // A foreground turn admitted before quit may finish during the drain. Its
@@ -186,6 +251,10 @@ func quitCompactionFixture(t *testing.T, delay time.Duration, summarize func(con
 		g.SetEnabled(true)
 		return nil, g
 	})
+	// Shutdown must operate only on fixture resources, never a process signal
+	// or a runtime outside this test.
+	s.SetRuntimeManager(nil)
+	s.SetShutdownControl(func(bool) *pb.ShutdownAgentResponse { return &pb.ShutdownAgentResponse{} })
 	if err := tasks.HandleTaskNotification(owned, owner.Conversation, "one"); err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +296,7 @@ func attachQuitCompactionClient(t *testing.T, ctx context.Context, s *Server, ow
 	return client
 }
 
-func resumeQuitCompaction(t *testing.T, source *Server, old broker.Owner) {
+func resumeQuitCompaction(t *testing.T, source *Server, old broker.Owner) *Server {
 	t.Helper()
 	ctx, stop := context.WithTimeout(t.Context(), 2*time.Second)
 	defer stop()
@@ -265,4 +334,5 @@ func resumeQuitCompaction(t *testing.T, source *Server, old broker.Owner) {
 	if err != nil || !got.GetReady() || got.GetOwner().GetHost() != "B" || got.GetOwner().GetEpoch() == "" || got.GetOwner().GetEpoch() == old.Epoch {
 		t.Fatalf("fresh resume: %v, %v", got, err)
 	}
+	return destination
 }
