@@ -26,7 +26,7 @@ import (
 // Compare acquisition by an already-running destination with a foreground release
 // on the launching manager. Only the first notifier substitutes an old epoch.
 func TestStaleBudgetPickup(t *testing.T) {
-	for _, mode := range []string{"passive_retain", "foreground_release_control"} {
+	for _, mode := range []string{"passive_retain", "busy_retain", "foreground_release_control"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
@@ -161,14 +161,58 @@ func TestStaleBudgetPickup(t *testing.T) {
 				t.Fatal("stale callback consumed review")
 			}
 			t.Logf("stale rejected; saved %s/%s; no grant", wantTask, wantID)
-			if mode == "passive_retain" {
+			if mode != "foreground_release_control" {
 				if e := a.closeTaskManagerContext(ctx); e != nil {
 					t.Fatal(e)
 				}
 				if e := a.ReleaseRetained(ctx, current, nil); e != nil {
 					t.Fatal(e)
 				}
-				_, dest := retain(b)
+				sibling, e := b.Retain(ctx, "sibling")
+				if e != nil {
+					t.Fatal(e)
+				}
+				b.taskWakeWG.Wait()
+				if b.taskManager.PendingBudgetReviews("parent") || reviews.Load() != 0 {
+					t.Fatal("sibling retain picked up parent review")
+				}
+				if e := b.ReleaseRetained(ctx, sibling, nil); e != nil {
+					t.Fatal(e)
+				}
+				// Let a real destination foreground turn win the lease before the
+				// initial owned wake attempts delivery.
+				gate := make(chan struct{})
+				if mode == "busy_retain" {
+					b.SetBackgroundWorkAdmission(func(c context.Context) (context.Context, func(), error) {
+						if c.Value(ownedCompletionKey{}) != nil {
+							select {
+							case <-gate:
+							case <-ctx.Done():
+								return nil, nil, ctx.Err()
+							}
+						}
+						return c, func() {}, nil
+					})
+				}
+				owner, dest := retain(b)
+				if _, e := b.Retain(ctx, "parent"); !errors.Is(e, broker.ErrAdmissionBusy) {
+					t.Fatalf("duplicate retain: %v", e)
+				}
+				if mode == "busy_retain" {
+					bound := metadata.NewIncomingContext(ctx, metadata.Pairs("cercano-host-instance", owner.Host, "cercano-conversation-id", "parent", "cercano-ownership-epoch", owner.Epoch, "cercano-terminal-attachment", "busy"))
+					c, w, e := b.beginForeground(bound, "parent")
+					if e != nil {
+						t.Fatal(e)
+					}
+					defer w.finish()
+					_, release := b.foregroundAgentTurn(c, "parent", w)
+					close(gate)
+					b.taskWakeWG.Wait()
+					if reviews.Load() != 0 || !b.taskManager.PendingBudgetReviews("parent") || saved(b, dest) != wantID {
+						t.Fatal("busy wake consumed recovered request")
+					}
+					release()
+				}
 				b.taskWakeWG.Wait()
 				if reviews.Load() == 0 && saved(b, dest) != wantID {
 					t.Fatal("request changed on transfer")

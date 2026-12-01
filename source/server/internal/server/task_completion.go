@@ -439,6 +439,10 @@ func (s *Server) drainOwnedTaskWakes(owner broker.Owner) {
 	}
 }
 
+type safePauseListing interface {
+	ListSafePausedTasks(context.Context, string) ([]conversation.TaskRecord, error)
+}
+
 // EnableBudgetReviews is a trusted startup-only opt-in. It is deliberately not
 // exposed through model arguments or RPC configuration.
 func (s *Server) EnableBudgetReviews() error {
@@ -466,11 +470,15 @@ func (s *Server) EnableBudgetReviews() error {
 	}
 	// Discover only safe-paused rows, never running/claimed tasks. Reconstruct
 	// with current host services and policy, not a saved foreground context.
-	listing, ok := s.persistSvc.Store().(interface {
-		ListSafePausedTasks(context.Context, string) ([]conversation.TaskRecord, error)
-	})
+	listing, ok := s.persistSvc.Store().(safePauseListing)
 	if !ok {
 		return fmt.Errorf("budget pause recovery listing unavailable")
+	}
+	if s.coexistence != nil {
+		// Startup has no authority over shared-store parents. Discover their pauses
+		// on explicit acquisition, not via a conversation-ID-only wake.
+		s.retainedBudgetPauses = listing
+		return nil
 	}
 	tasks, err := listing.ListSafePausedTasks(context.Background(), "")
 	if err != nil {

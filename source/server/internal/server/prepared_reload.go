@@ -53,12 +53,43 @@ func (s *Server) stagePreparedReload(ctx context.Context, store conversation.Sto
 			break
 		}
 	}
-	if !fresh {
+	var paused bool
+	if listing := s.retainedBudgetPauses; listing != nil {
+		rows, err := listing.ListSafePausedTasks(ctx, owner.Conversation)
+		if err != nil {
+			return nil, err
+		}
+		paused = len(rows) != 0
+	}
+	if !fresh && !paused {
 		return nil, nil
 	}
 	return func(context.Context) error {
 		if !s.ensureTaskManager() {
 			return broker.ErrAdmissionClosed
+		}
+		if paused {
+			// Recover a waiter, not the child loop. The owned wake claims the
+			// review only after obtaining the parent turn (or on foreground release).
+			recovery := WithPreparedTaskOwnership(conversation.WithOwnership(context.Background(), cap), owner, cap)
+			if s.backgroundWorkAdmission != nil {
+				scoped, finish, err := s.backgroundWorkAdmission(recovery)
+				if err != nil {
+					return err
+				}
+				defer finish()
+				recovery = scoped
+			}
+			m := s.budgetReviewManager()
+			if m == nil {
+				return broker.ErrAdmissionClosed
+			}
+			if err := m.RecoverBudgetPauses(recovery, owner.Conversation); err != nil {
+				return err
+			}
+			if !fresh && !m.PendingBudgetReviews(owner.Conversation) {
+				return nil
+			}
 		}
 		return s.notifyOwnedTaskChange(ctx, owner, owner.Conversation)
 	}, nil

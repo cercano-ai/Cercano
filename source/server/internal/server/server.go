@@ -177,6 +177,7 @@ type Server struct {
 	watchdogAudits         []watchdog.AuditLogger
 	watchdogDeps           WatchdogDependencies
 	watchdog               *watchdog.Watchdog // protocol-supervision gate; nil = disabled (default)
+	retainedBudgetPauses   safePauseListing   // startup-only: prepared recovery waits for exact owner registration
 	budgetReviewWorkerMode atomic.Bool        // startup mode selection; launch eligibility reads atomically
 	// Two runners coexist so the front door can pick per turn. inProcessRunner is
 	// always built (NewServer / SetPermissions) and is the embedded runnersvc.Core
