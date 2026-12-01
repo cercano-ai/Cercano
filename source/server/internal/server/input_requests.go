@@ -40,7 +40,11 @@ func (r *inputRoom) publish(s *proto.InputRequestState) {
 	}
 }
 func (h *inputRequests) open(parent, id, source, question, kind string) bool {
-	if parent == "" || id == "" || question == "" {
+	return h.openRequest(parent, &proto.InputRequest{Id: id, Source: source, Question: question, Kind: kind})
+}
+func (h *inputRequests) openRequest(parent string, v *proto.InputRequest) bool {
+	id := v.Id
+	if parent == "" || id == "" || v.Question == "" {
 		return false
 	}
 	h.mu.Lock()
@@ -49,7 +53,7 @@ func (h *inputRequests) open(parent, id, source, question, kind string) bool {
 	if _, ok := r.entries[id]; ok {
 		return false
 	}
-	v := &proto.InputRequest{Id: id, Source: source, Question: question, Kind: kind}
+
 	r.entries[id] = v
 	r.publish(&proto.InputRequestState{ConversationId: parent, Opened: []*proto.InputRequest{v}})
 	return true

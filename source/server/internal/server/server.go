@@ -4104,13 +4104,14 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			}
 		}()
 		d, err := s.waitPermission(ctx, convID, toolUseID, func() error {
-			removePrompt := s.pendingPrompts.publish(convID, prompt)
 			id := fmt.Sprintf("permission-%d-%s", turnGen, conversation.NewID())
 			owner, source := s.inputOwner(ctx, convID)
 			if source == "" {
 				source = name
 			}
-			s.inputRequests.open(owner, id, source, "Allow "+name+"?", "permission")
+			prompt.InputRequestId = id
+			removePrompt := s.pendingPrompts.publish(convID, prompt)
+			s.inputRequests.openRequest(owner, &proto.InputRequest{Id: id, Source: source, Question: "Allow " + name + "?", Kind: "permission", DecisionConversationId: convID, Permission: prompt})
 			forget = func() { removePrompt(); s.inputRequests.close(owner, id, "permission") }
 			return stream.Send(&proto.StreamProcessResponse{Payload: &proto.StreamProcessResponse_PermissionRequired{PermissionRequired: prompt}})
 		})

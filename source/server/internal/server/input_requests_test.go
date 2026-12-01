@@ -73,6 +73,12 @@ func TestProseClosureUsesCurrentHumanTurnAndOwningChat(t *testing.T) {
 		t.Fatal("host continuation resolved a question without a human reply")
 	}
 	human, _ := s.turnInputRequests(owner, gen, 2, "Release 2.1")
+	s.inputRequests.open(owner, "approval", "", "Allow tool?", "permission")
+	approval := resolve
+	approval.RequestID = "approval"
+	if _, err := human(ctx, approval); err == nil || !s.inputRequests.close(owner, "approval", "permission") {
+		t.Fatal("prose resolution consumed a permission decision")
+	}
 	foreign := agenttools.InputOperation{Name: agenttools.WithdrawUserInput, Conversation: owner, RequestID: "foreign"}
 	if _, err := human(ctx, foreign); err == nil {
 		t.Fatal("withdrew another chat's request")

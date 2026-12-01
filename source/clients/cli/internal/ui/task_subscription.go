@@ -25,8 +25,9 @@ func (m *Model) ensureTaskSubscription() tea.Cmd {
 		m.taskSubscriptionCancel = nil
 	}
 	m.taskAttachmentDeclined = false
-	m.openInputRequests = nil
-	m.inputRequestSnapshot = false
+	if m.taskSubscriptionParent != "" || m.taskSubscriptionClient != nil {
+		m.resetInputAttachment()
+	}
 	if m.taskSubscriptionParent != m.convID {
 		m.clearInputRequestNotices()
 	}

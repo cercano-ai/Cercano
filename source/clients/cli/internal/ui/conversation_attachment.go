@@ -81,8 +81,7 @@ func (m *Model) applyConversationAttachment(msg conversationAttachmentMsg) tea.C
 		return tea.Batch(msg.next, subscribeTasksCmd(m.taskSubscriptionContext, m.agent, msg.parent, msg.generation))
 	}
 	if msg.update.Err != nil {
-		m.openInputRequests = nil
-		m.inputRequestSnapshot = false
+		m.resetInputAttachment()
 		if target := agentclient.TakeoverTarget(msg.update.Err); target != "" {
 			client, parent, generation := m.agent, m.convID, m.taskSubscriptionGeneration
 			decline := func(m Model) (Model, tea.Cmd) {
@@ -173,7 +172,7 @@ func (m *Model) applyConversationAttachment(msg conversationAttachmentMsg) tea.C
 			return msg.next
 		}
 		m.backgroundPrompts[key] = true
-		m.enqueueConfirmation(toolConfirm(&pendingToolCall{Background: true, ToolUseID: permission.id, Name: permission.name, Args: permission.argsJSON, Permission: permission.tier, Destructive: permission.destructive}))
+		m.enqueueInputConfirm(permission.inputID, toolConfirm(&pendingToolCall{Disclosure: permission.disclosure, Background: true, ToolUseID: permission.id, Name: permission.name, Args: permission.argsJSON, Permission: permission.tier, Destructive: permission.destructive}))
 		return msg.next
 	}
 	if response.EventSequence == 0 {

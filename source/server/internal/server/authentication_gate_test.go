@@ -138,3 +138,20 @@ func TestAuthenticationFallbackRejectsChangedRouting(t *testing.T) {
 		t.Fatalf("stale route gate left waiting: %+v", result)
 	}
 }
+
+func TestAuthenticationSnapshotAnswersLiveWaiter(t *testing.T) {
+	s := &Server{cfgSvc: cfgsvc.New("", config.Defaults(), secrets.NewMemory())}
+	gate, done, _ := beginGate(t, s, "owner", "work")
+	ch, detach := s.inputRequests.subscribe("owner")
+	defer detach()
+	r := (<-ch).Opened[0].GetAuthentication()
+	if r.GetRequestId() != gate.RequestID || r.GetProfileName() != "work" || !r.GetRetrySafe() {
+		t.Fatalf("snapshot missing live gate: %v", r)
+	}
+	if _, err := s.ResolveAuthentication(t.Context(), &proto.AuthenticationDecisionRequest{ConversationId: r.ConversationId, RequestId: r.RequestId, Decision: "fallback"}); err != nil {
+		t.Fatal(err)
+	}
+	if (<-done).choice != llm.AuthFallback || (<-ch).ClosedId != "authentication-"+gate.RequestID {
+		t.Fatal("wrong resolution")
+	}
+}

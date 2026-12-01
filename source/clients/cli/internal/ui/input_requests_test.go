@@ -217,3 +217,59 @@ func (m *inputRequestTerminalModel) ensureAnimTickIfPulsing() tea.Cmd {
 	}
 	return nil
 }
+
+func TestStructuredSnapshotMainChat(t *testing.T) {
+	m := inputRequestTestModel(t)
+	m.ensureSubAgentTab("child", "", "tests", nil)
+	m.switchChatTab("child")
+	p := &proto.InputRequest{Id: "p", Kind: "permission", DecisionConversationId: "child", Permission: &proto.PermissionRequired{InputRequestId: "p", ToolUseId: "use", ToolName: "write", Disclosure: "exact invocation"}}
+	a := &proto.InputRequest{Id: "authentication-id", Kind: "authentication", Authentication: &proto.AuthenticationRequired{ConversationId: "child", RequestId: "id", Provider: "anthropic", ProfileName: "work"}}
+	state := &proto.InputRequestState{ConversationId: "main", Snapshot: true, Opened: []*proto.InputRequest{p, a}}
+	m.applyInputRequests(state)
+	m.applyInputRequests(state)
+	if m.pendingConfirm == nil || m.pendingConfirm.tool == nil || m.pendingConfirm.tool.Disclosure != "exact invocation" || len(m.confirmQueue) != 1 {
+		t.Fatal("missing or duplicated permission/login controls")
+	}
+	m = send(t, m, tea.KeyPressMsg{Code: 'y', Text: "y"})
+	if m.pendingConfirm.tool == nil {
+		t.Fatal("task tab answered main decision")
+	}
+	m.applyInputRequests(&proto.InputRequestState{ConversationId: "main", ClosedId: "p"})
+	if m.pendingConfirm == nil || m.pendingConfirm.auth.ConversationID != "child" {
+		t.Fatal("lost origin or queued login")
+	}
+	m.applyInputRequests(&proto.InputRequestState{ConversationId: "main", Snapshot: true})
+	if m.pendingConfirm != nil {
+		t.Fatal("dead gate survived snapshot")
+	}
+}
+
+func TestInputDecisionCloseBeatsDelayedStream(t *testing.T) {
+	m := inputRequestTestModel(t)
+	a := agentclient.AuthenticationRequired{RequestID: "id", Profile: "work", ConversationID: "main"}
+	m.applyInputRequests(&proto.InputRequestState{ConversationId: "main", Snapshot: true})
+	m, _ = m.receiveAuthentication(a)
+	m.applyInputRequests(&proto.InputRequestState{ConversationId: "main", ClosedId: "unrelated"})
+	if m.pendingConfirm == nil {
+		t.Fatal("unrelated change removed stream decision before its open arrived")
+	}
+	m.applyInputRequests(&proto.InputRequestState{ConversationId: "main", ClosedId: "authentication-id"})
+	m, _ = m.receiveAuthentication(a)
+	if m.pendingConfirm != nil {
+		t.Fatal("late stream reopened closed decision")
+	}
+}
+
+func TestReconnectRestoresUnacknowledgedDecision(t *testing.T) {
+	m := inputRequestTestModel(t)
+	s := &proto.InputRequestState{ConversationId: "main", Snapshot: true, Opened: []*proto.InputRequest{{Id: "authentication-id", Kind: "authentication", Authentication: &proto.AuthenticationRequired{RequestId: "id", ConversationId: "main", ProfileName: "work"}}}}
+	m.applyInputRequests(s)
+	if m.pendingConfirm == nil {
+		t.Fatal("missing gate")
+	}
+	m.pendingConfirm = nil // user answered locally but the RPC never reached its authority
+	m.applyInputRequests(s)
+	if m.pendingConfirm == nil || m.pendingConfirm.inputID != "authentication-id" {
+		t.Fatal("reconnect hid a still-live gate")
+	}
+}

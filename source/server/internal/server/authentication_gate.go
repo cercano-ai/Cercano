@@ -40,7 +40,7 @@ func (s *Server) authenticationRequester(conversation string, sink runner.EventS
 			source = challenge.Provider
 		}
 		requestID := "authentication-" + id
-		s.inputRequests.open(owner, requestID, source, "Authentication required for "+challenge.Provider, "authentication")
+		s.inputRequests.openRequest(owner, &proto.InputRequest{Id: requestID, Source: source, Question: "Authentication required for " + challenge.Provider, Kind: "authentication", Authentication: &proto.AuthenticationRequired{ConversationId: conversation, RequestId: id, Provider: challenge.Provider, ProfileName: challenge.Profile, Reason: challenge.Reason, Fallback: challenge.Fallback, RetrySafe: challenge.RetrySafe}})
 		defer s.inputRequests.close(owner, requestID, "authentication")
 		sink.Emit(runner.Event{Kind: runner.EventAuthentication, Authentication: &runner.Authentication{ConversationID: conversation, RequestID: id, Challenge: challenge}})
 		finish := func(choice llm.AuthDecision) (llm.AuthDecision, error) {

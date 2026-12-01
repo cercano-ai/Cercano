@@ -62,6 +62,7 @@ type toolEntryExecCompleteMsg struct {
 // permissionRequiredMsg is host-routed (raises the confirm gate); it is NOT a
 // chatView.Apply event.
 type permissionRequiredMsg struct {
+	inputID                  string
 	id, name, argsJSON, tier string
 	disclosure               string
 	destructive              bool

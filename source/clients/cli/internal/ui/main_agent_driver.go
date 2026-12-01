@@ -99,7 +99,7 @@ func streamMsgToEvent(sm agentclient.StreamMsg) tea.Msg {
 			model:  sm.Model,
 		}
 	case agentclient.TypePermissionRequired:
-		return permissionRequiredMsg{
+		return permissionRequiredMsg{inputID: sm.InputRequestID,
 			id:          sm.ToolUseID,
 			name:        sm.ToolName,
 			argsJSON:    sm.ArgsJSON,

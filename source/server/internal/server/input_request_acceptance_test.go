@@ -238,3 +238,46 @@ func TestInputRequestAcceptanceColdRestart(t *testing.T) {
 		}
 	})
 }
+
+// Attach after registration, without consuming the permission's original turn frame.
+func TestPermissionDecisionFromFreshAttachment(t *testing.T) {
+	s, _ := newServerWithStore(t)
+	const owner = "main"
+	gated := &gatedExecTool{}
+	registry := agenttools.NewRegistry()
+	registry.MustRegister(gated)
+	s.SetToolRegistry(registry)
+	s.SetPermissions(agent.NewStaticPermissionStore(agent.ModePermissive), agent.NewPendingDecisions())
+	s.SetCloudLLMProvider(&scriptedProvider{caps: inferenceCapabilities(), scripts: [][]llm.Block{{{Type: llm.BlockToolUse, ToolUseID: "use", ToolName: gated.Name(), ToolInput: json.RawMessage(`{}`)}}, {{Type: llm.BlockText, Text: "Done"}}}})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	client := taskObserverClient(t, s)
+	ready := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = s.streamProcessRequestWithToolLoop(&proto.ProcessRequestRequest{ConversationId: owner, Input: "work"}, &immediatePermissionStream{ctx: ctx, reply: func(*proto.PermissionRequired) { close(ready) }})
+	}()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	updates := attachForInputAcceptance(t, ctx, client, owner)
+	state := nextInputAcceptanceUpdate(t, ctx, updates).InputRequests
+	if !state.GetSnapshot() || len(state.Opened) != 1 {
+		t.Fatalf("snapshot: %v", state)
+	}
+	r := state.Opened[0]
+	if r.GetPermission().GetToolUseId() != "use" || r.Id != r.Permission.InputRequestId || r.DecisionConversationId != owner {
+		t.Fatalf("wrong gate: %v", r)
+	}
+	if err := client.DenyToolCall(ctx, r.DecisionConversationId, r.Permission.ToolUseId); err != nil {
+		t.Fatal(err)
+	}
+	expectInputAcceptanceState(t, ctx, updates, &proto.InputRequestState{ConversationId: owner, ClosedId: r.Id})
+	if err := client.AllowToolCall(ctx, owner, "use"); err == nil {
+		t.Fatal("decision reused")
+	}
+}

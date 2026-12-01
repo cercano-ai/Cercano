@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"cercano/source/clients/cli/internal/theme"
+	"cercano/source/server/pkg/agentclient"
 	"cercano/source/server/pkg/proto"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -39,6 +40,19 @@ func (m *Model) applyInputRequests(state *proto.InputRequestState) {
 			continue
 		}
 		m.openInputRequests[id] = true
+		present := m.composeToolUseID != "" && m.composeInputID == id
+		for _, c := range append([]*confirmRequest{m.pendingConfirm}, m.confirmQueue...) {
+			if c != nil && c.inputID == id {
+				present = true
+				c.stale = false
+			}
+		}
+		// A local hotkey is not a server acknowledgement. Restore the control
+		// if a fresh snapshot still lists it after an interrupted decision RPC.
+		if state.Snapshot && !present {
+			delete(m.deliveredInputs, id)
+		}
+		m.presentInput(request)
 		// An attachment reconnect can repeat an open request in its snapshot.
 		// Deduplicate the notice by identity, never by matching transcript prose.
 		found := false
@@ -62,6 +76,15 @@ func (m *Model) applyInputRequests(state *proto.InputRequestState) {
 		added = true
 	}
 	delete(m.openInputRequests, state.GetClosedId())
+	if id := state.GetClosedId(); id != "" {
+		if m.deliveredInputs == nil {
+			m.deliveredInputs = map[string]bool{}
+		}
+		m.deliveredInputs[id] = true // Suppress a slower copy from the turn stream.
+	}
+	m.pruneInputConfirms(func(id string) bool {
+		return id == state.GetClosedId() || state.GetSnapshot() && !m.openInputRequests[id]
+	})
 	if added && m.activeChat() == main {
 		m.refreshViewport()
 	}
@@ -112,4 +135,63 @@ func (m Model) inputRequestTabStyle() *lipgloss.Style {
 	fg := theme.ContrastText(bg, m.palette.Bright, m.palette.BgDeep)
 	style := lipgloss.NewStyle().Foreground(fg).Background(bg)
 	return &style
+}
+
+// Both the turn stream and the live attachment can deliver the same waiter.
+func (m *Model) enqueueInputConfirm(id string, c *confirmRequest) {
+	if id != "" {
+		if m.deliveredInputs[id] {
+			return
+		}
+		if m.deliveredInputs == nil {
+			m.deliveredInputs = map[string]bool{}
+		}
+		m.deliveredInputs[id] = true
+		c.inputID = id
+	}
+	m.enqueueConfirmation(c)
+}
+func (m *Model) presentInput(r *proto.InputRequest) {
+	switch r.Kind {
+	case "permission":
+		p := r.Permission
+		if p.GetToolUseId() == "" || r.DecisionConversationId == "" || p.InputRequestId != r.Id {
+			return
+		}
+		m.enqueueInputConfirm(r.Id, toolConfirm(&pendingToolCall{decisionConversation: r.DecisionConversationId, Background: p.BackgroundTurn || r.DecisionConversationId != m.convID, ToolUseID: p.ToolUseId, Name: p.ToolName, Args: p.ArgsJson, Permission: p.Tier, Disclosure: p.Disclosure, Destructive: p.Destructive}))
+	case "authentication":
+		a := r.Authentication
+		if a.GetProfileName() == "" || a.ConversationId == "" || a.RequestId == "" {
+			return
+		}
+		m.enqueueInputConfirm(r.Id, authenticationConfirm(agentclient.AuthenticationRequired{ConversationID: a.ConversationId, RequestID: a.RequestId, Provider: a.Provider, Profile: a.ProfileName, Reason: a.Reason, Fallback: a.Fallback, RetrySafe: a.RetrySafe}))
+	}
+}
+func (m *Model) pruneInputConfirms(closed func(string) bool) {
+	dead := func(c *confirmRequest) bool { return c != nil && c.inputID != "" && closed(c.inputID) }
+	if dead(m.pendingConfirm) {
+		m.pendingConfirm = nil
+	}
+	q := m.confirmQueue[:0]
+	for _, c := range m.confirmQueue {
+		if !dead(c) {
+			q = append(q, c)
+		}
+	}
+	m.confirmQueue = q
+	if m.authLogin != nil && dead(m.authLogin.gate) {
+		m.removeAuthentication(m.authLogin.gate.auth.ConversationID, m.authLogin.gate.auth.RequestID)
+	}
+	if m.composeInputID != "" && closed(m.composeInputID) {
+		m.composeToolUseID = ""
+		m.composeInputID = ""
+		m.composeConversation = ""
+	}
+	m.advanceConfirmation()
+}
+func (m *Model) resetInputAttachment() {
+	m.openInputRequests = nil
+	m.inputRequestSnapshot = false
+	m.pruneInputConfirms(func(string) bool { return true })
+	m.deliveredInputs = nil
 }

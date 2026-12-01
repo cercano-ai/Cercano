@@ -82,7 +82,7 @@ func (m Model) receiveAuthentication(req agentclient.AuthenticationRequired) (Mo
 		}
 	}
 	c := authenticationConfirm(req)
-	m.enqueueConfirmation(c)
+	m.enqueueInputConfirm("authentication-"+req.RequestID, c)
 	return m, nil
 }
 func authenticationConfirm(req agentclient.AuthenticationRequired) *confirmRequest {
@@ -295,6 +295,9 @@ func (m *Model) markAuthenticationStale() {
 		m.chatgptLoginModal = nil
 	}
 	for _, c := range append([]*confirmRequest{m.pendingConfirm}, m.confirmQueue...) {
+		if c != nil && m.openInputRequests[c.inputID] {
+			continue
+		}
 		if c != nil && c.tool != nil {
 			c.stale = true
 		}

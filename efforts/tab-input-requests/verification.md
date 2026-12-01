@@ -18,3 +18,23 @@ Built `./internal/ui` with `go test -c` and ran `TestInputRequestTerminalHarness
 - All 24 captures showed the same plain tab row, `│ main │ release tests ✕ │`. The labels started at columns 3 and 10 (one-based); neither width nor the child error marker changed. The harness exited with status 0.
 
 This check did not cover other themes or terminal color configurations.
+
+## Structured decisions: main chat and reconnect
+
+| Source | When it is actionable | Who can answer; when it closes |
+|---|---|---|
+| Tool permission (including scoped/background work) | `server.go` publishes the structured request after the permission waiter registers. The containing chat receives the control, tool arguments and disclosure; the decision retains the originating conversation and tool-use ID. | Existing allow/deny RPCs and broker checks, including existing persistence and redirect rules. Exiting the wait, including cancellation, removes the request. |
+| Sign-in challenge | `authentication_gate.go` publishes the challenge while its conversation/request waiter is registered. A fresh attachment includes the profile and permitted fallback details. | Credential-service login completion, or the existing cancel/fallback decision. Routing, retry safety and single-use checks remain server-side. Wait exit removes the gate. |
+| Task-budget review | A child reaching its allowance pauses for its **immediate parent**, not the human. `taskrun/budget_review.go` explicitly says not to ask the human. | Scoped `budget_decide` and the host ledger retain the decision and ceiling; denial/termination is task state. No human approval control or new grant. |
+| Optional rollover, takeover, local `/tool` and prose | Rollover is an optional offer, takeover is connection admission, and a locally initiated tool confirmation is not a registered agent waiter. They retain their own UI paths. `ask_user` is a nonblocking question. | No synthetic waiter for these paths. Prose operations can close only a prose-kind request, never a permission. |
+
+The snapshot is process-local display state, not a grant or persisted transcript. It restores a live control even if a previous answer never reached the server. Explicit close removes only the matching control and suppresses a delayed stream copy. A replacement snapshot removes missing controls. No timer or new decision authority was added.
+
+**Red-to-green evidence.** Before the fixes the sign-in snapshot lacked its authentication payload; an unrelated close could remove a stream-delivered decision before its open arrived; reconnect could suppress a still-open decision after local dismissal. Regression cases: `TestAuthenticationSnapshotAnswersLiveWaiter`, `TestInputDecisionCloseBeatsDelayedStream`, `TestReconnectRestoresUnacknowledgedDecision`. `TestStructuredSnapshotMainChat` checks main-only interaction, queueing and disclosure. `TestPermissionDecisionFromFreshAttachment` denies a real waiter using the attachment alone and checks closure and single use. `TestInputRequestAcceptanceColdRestart` uses fresh test server instances, not a live service restart. `TestProseClosureUsesCurrentHumanTurnAndOwningChat` rejects a permission ID even with a valid human reply.
+
+Final runs (all passed; no live restart):
+
+- `source/server`: `go test -count=1 ./internal/server ./internal/taskrun ./pkg/agentclient`
+- `source/server`: `go test -race -count=1 ./internal/server ./internal/taskrun ./pkg/agentclient -run 'InputRequest|PermissionDecisionFromFresh|AuthenticationSnapshot|BudgetReview|ProseClosure'`
+- `source/clients/cli`: `go test -count=1 ./internal/ui`
+- `source/clients/cli`: `go test -race -count=1 ./internal/ui -run 'StructuredSnapshot|InputDecision|ReconnectRestores|PermissionDecision|AuthenticationReconnect'`

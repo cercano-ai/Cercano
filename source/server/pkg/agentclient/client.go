@@ -2159,6 +2159,7 @@ func parseRuntimeTime(value string) time.Time {
 
 // StreamMsg is a typed event produced by a streaming chat turn.
 type StreamMsg struct {
+	InputRequestID string
 	Authentication *AuthenticationRequired
 	Type           StreamMsgType
 	Token          string             // for TypeToken
@@ -2979,7 +2980,7 @@ func decodeStreamResponse(msg *proto.StreamProcessResponse) *StreamMsg {
 	}
 	if pr := msg.GetPermissionRequired(); pr != nil {
 		return &StreamMsg{
-			Type:        TypePermissionRequired,
+			Type: TypePermissionRequired, InputRequestID: pr.GetInputRequestId(),
 			ToolUseID:   pr.GetToolUseId(),
 			ToolName:    pr.GetToolName(),
 			ArgsJSON:    pr.GetArgsJson(),

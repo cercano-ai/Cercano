@@ -304,7 +304,9 @@ type Model struct {
 	// keys flow to the input, and enter sends the text as a FollowUp denial
 	// (server records it as the tool_result and continues the turn). esc/ctrl+c
 	// cancels with a plain deny.
-	composeToolUseID string
+	composeToolUseID                    string
+	composeConversation, composeInputID string
+	deliveredInputs                     map[string]bool
 
 	// permissionMode caches the agent's current session permission mode
 	// ("strict" | "permissive" | "bypass") so the status bar can render a
@@ -374,7 +376,8 @@ type Model struct {
 
 // pendingToolCall is a queued tool invocation awaiting user confirmation.
 type pendingToolCall struct {
-	Background bool // approval belongs to a host-generated turn, not lastSubmittedPrompt
+	decisionConversation string
+	Background           bool // approval belongs to a host-generated turn, not lastSubmittedPrompt
 	// ToolUseID identifies the paused server-side tool call. Set when the
 	// confirm prompt is raised by a PermissionRequired streaming event;
 	// empty for legacy local-/tool invocations that route directly through
@@ -392,6 +395,7 @@ type pendingToolCall struct {
 // model routes y / n / esc (and optional extra keys) to it. onYes/onNo
 // resolve and should clear m.pendingConfirm; extras run without resolving.
 type confirmRequest struct {
+	inputID string
 	auth    *agentclient.AuthenticationRequired
 	tool    *pendingToolCall
 	title   string
@@ -1519,10 +1523,10 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 		// Config owns keyboard input while open. Keep background confirmations
 		// pending until it closes, then resume their normal hotkeys. Continue
 		// through the existing global shortcuts and content-page routing below.
-		if m.configSurface == nil && m.pendingConfirm != nil && m.pendingConfirm.auth != nil && msg.String() == "ctrl+c" {
+		if m.configSurface == nil && m.pendingConfirm != nil && (m.pendingConfirm.inputID == "" || m.activeChat() == m.mainChat()) && m.pendingConfirm.auth != nil && msg.String() == "ctrl+c" {
 			return m.cancelAuthentication(m.pendingConfirm)
 		}
-		if m.configSurface == nil && m.pendingConfirm != nil {
+		if m.configSurface == nil && m.pendingConfirm != nil && (m.pendingConfirm.inputID == "" || m.activeChat() == m.mainChat()) {
 			next, cmd := m.handlePendingConfirmKey(msg)
 			return next, cmd
 		}
@@ -1531,14 +1535,17 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 		// user types a redirect. Enter sends it (server records it as the tool
 		// result and continues the turn); esc/ctrl+c cancels with a plain deny. Any
 		// other key falls through to the normal input path so the text is typed.
-		if m.composeToolUseID != "" {
+		if m.composeToolUseID != "" && (m.composeInputID == "" || m.activeChat() == m.mainChat()) {
 			switch keyStr {
 			case "enter":
 				text := strings.TrimSpace(m.input.Value())
 				if text == "" {
 					return m, nil
 				}
-				id, convID, ag := m.composeToolUseID, m.convID, m.agent
+				id, convID, ag := m.composeToolUseID, m.composeConversation, m.agent
+				if convID == "" {
+					convID = m.convID
+				}
 				m.composeToolUseID = ""
 				m.input.SetValue("")
 				m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: m.styles.Muted.Render("↳ redirected: " + text)})
@@ -1548,7 +1555,10 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 				}
 				return m, nil
 			case "esc", "ctrl+c":
-				id, convID, ag := m.composeToolUseID, m.convID, m.agent
+				id, convID, ag := m.composeToolUseID, m.composeConversation, m.agent
+				if convID == "" {
+					convID = m.convID
+				}
 				m.composeToolUseID = ""
 				m.input.SetValue("")
 				m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: m.styles.Muted.Render("canceled.")})
@@ -2101,7 +2111,7 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 				Destructive: ev.destructive,
 				Disclosure:  ev.disclosure,
 			}
-			m.enqueueConfirmation(toolConfirm(tc))
+			m.enqueueInputConfirm(ev.inputID, toolConfirm(tc))
 		case rolloverOfferedMsg:
 			m.enqueueConfirmation(m.rolloverConfirm(ev))
 		case chatErrorMsg:
@@ -2770,7 +2780,7 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 				m.chatgptLoginModal = nil
 			}
 			for _, c := range append([]*confirmRequest{m.pendingConfirm}, m.confirmQueue...) {
-				if c != nil && c.auth != nil {
+				if c != nil && c.auth != nil && !m.openInputRequests[c.inputID] {
 					c.stale = true
 				}
 			}
@@ -2832,7 +2842,7 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 				// an unrelated foreground prompt.
 				m.pendingConfirm.stale = false
 				m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: "Background approval still addresses the original tool request. If the agent restarted, it will reject the expired request; no work will be rerun."})
-			} else if m.pendingConfirm != nil && (m.pendingConfirm.tool != nil || m.pendingConfirm.auth != nil) {
+			} else if m.pendingConfirm != nil && !m.openInputRequests[m.pendingConfirm.inputID] && (m.pendingConfirm.tool != nil || m.pendingConfirm.auth != nil) {
 				m.pendingConfirm.stale = true
 				notice := "↻ the pending tool decision was lost when the agent restarted — press [y] to re-run that request, [n] to drop it, or type a new message and press Enter."
 				if m.pendingConfirm.auth != nil {
@@ -5056,6 +5066,9 @@ func (m Model) steerPendingConfirm(text string) (Model, tea.Cmd) {
 	}
 	m.pendingConfirm = nil
 	convID, ag := m.convID, m.agent
+	if c.tool != nil && c.tool.decisionConversation != "" {
+		convID = c.tool.decisionConversation
+	}
 	m.input.SetValue("")
 	m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: m.styles.Muted.Render("↳ steer: " + text)})
 	m.refreshViewport()
@@ -5172,7 +5185,7 @@ func toolConfirm(tc *pendingToolCall) *confirmRequest {
 		onYes: func(m Model) (Model, tea.Cmd) {
 			m.pendingConfirm = nil
 			if tc.ToolUseID != "" {
-				return m, permissionDecisionCmd(m.agent, m.convID, tc.ToolUseID, m.taskSubscriptionGeneration, true, false)
+				return m, permissionDecisionForCmd(m.agent, m.convID, tc.decisionConversation, tc.ToolUseID, m.taskSubscriptionGeneration, true, false)
 			}
 			m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: m.styles.Accent.Render("✓ approved — running…")})
 			m.refreshViewport()
@@ -5181,7 +5194,7 @@ func toolConfirm(tc *pendingToolCall) *confirmRequest {
 		onNo: func(m Model) (Model, tea.Cmd) {
 			m.pendingConfirm = nil
 			if tc.ToolUseID != "" {
-				return m, permissionDecisionCmd(m.agent, m.convID, tc.ToolUseID, m.taskSubscriptionGeneration, false, false)
+				return m, permissionDecisionForCmd(m.agent, m.convID, tc.decisionConversation, tc.ToolUseID, m.taskSubscriptionGeneration, false, false)
 			}
 			m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: m.styles.Muted.Render("canceled.")})
 			m.refreshViewport()
@@ -5201,6 +5214,8 @@ func toolConfirm(tc *pendingToolCall) *confirmRequest {
 		enterCompose := func(m Model) (Model, tea.Cmd) {
 			m.pendingConfirm = nil
 			m.composeToolUseID = tc.ToolUseID
+			m.composeConversation = tc.decisionConversation
+			m.composeInputID = cr.inputID
 			m.input.SetValue("")
 			m.mainChat().AppendEntry(&Entry{Role: RoleSystem,
 				Content: m.styles.Muted.Render("↳ chat about this — type your redirect and press enter (esc cancels)")})
@@ -5215,7 +5230,7 @@ func toolConfirm(tc *pendingToolCall) *confirmRequest {
 	if strings.HasPrefix(tc.Name, "mcp__") {
 		cr.extras["a"] = func(m Model) (Model, tea.Cmd) {
 			m.pendingConfirm = nil
-			return m, permissionDecisionCmd(m.agent, m.convID, tc.ToolUseID, m.taskSubscriptionGeneration, true, true)
+			return m, permissionDecisionForCmd(m.agent, m.convID, tc.decisionConversation, tc.ToolUseID, m.taskSubscriptionGeneration, true, true)
 		}
 	}
 	return cr

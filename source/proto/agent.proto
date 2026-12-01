@@ -1509,6 +1509,7 @@ message ToolExecComplete {
   int32 start_line = 5;
 }
 message PermissionRequired {
+  string input_request_id = 23;
   string disclosure = 6; // canonical display-only risk and exact invocation details
   string turn_epoch = 20;
   uint64 turn_generation = 21;
@@ -2880,6 +2881,10 @@ message LifecycleOriginalRecovery {
 
 // Live state only; never part of turn replay or persisted history.
 message InputRequest {
+  // Presentation of an existing live waiter; decisions still use its original RPC.
+  string decision_conversation_id = 5;
+  PermissionRequired permission = 6;
+  AuthenticationRequired authentication = 7;
   string id = 1;
   string source = 2;
   string question = 3;
