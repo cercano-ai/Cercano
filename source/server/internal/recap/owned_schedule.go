@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"cercano/source/server/internal/broker"
+	"cercano/source/server/internal/conversation"
 )
 
 // BeginOwnedWork must validate the exact identity and return its store-bound
@@ -53,7 +54,8 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 	}
 	ctx, release, ok := g.startWork(parent)
 	if !ok {
-		return nil, context.Canceled
+		// Fenced or closed before registration: no ticket, timer, or callback.
+		return nil, conversation.NewRecapAdmissionRefusal()
 	}
 	ctx, ticket, err := begin(ctx, owner, broker.CallbackWork)
 	if err != nil {

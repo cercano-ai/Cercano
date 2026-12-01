@@ -73,16 +73,25 @@ func ForegroundDevWorkDir(ctx context.Context, s Store, id, dir string) error {
 	})
 }
 func ForegroundAppend(ctx context.Context, s Store, t Turn, allowCanceledInput bool) error {
+	_, err := ForegroundAppendWithCommit(ctx, s, t, allowCanceledInput)
+	return err
+}
+
+// ForegroundAppendWithCommit reports positive commit evidence from an accounted
+// append. The unaccounted legacy path does not supply evidence.
+func ForegroundAppendWithCommit(ctx context.Context, s Store, t Turn, allowCanceledInput bool) (committed bool, err error) {
 	policy := RequireWrite
 	if allowCanceledInput {
 		policy = AbandonCanceledInput
 	}
 	legacy := func() error { return s.Append(ctx, t) }
-	return foregroundWrite(ctx, policy, legacy, func() StorageResult {
+	err = foregroundWrite(ctx, policy, legacy, func() StorageResult {
 		if v, ok := s.(interface {
 			AppendResult(context.Context, Turn) StorageResult
 		}); ok {
-			return v.AppendResult(ctx, t)
+			r := v.AppendResult(ctx, t)
+			committed = r.Evidence() == OutcomeCommitted
+			return r
 		}
 		err := legacy()
 		if e, ok := err.(*TurnWriteRefused); ok && e != nil {
@@ -90,6 +99,7 @@ func ForegroundAppend(ctx context.Context, s Store, t Turn, allowCanceledInput b
 		}
 		return NewStorageResult(OutcomeUnknown, err)
 	})
+	return committed && err == nil, err
 }
 
 // ForegroundRequired keeps a failed required handoff distinct from an unknown write.

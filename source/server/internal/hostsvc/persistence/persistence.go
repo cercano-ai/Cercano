@@ -593,12 +593,13 @@ func (x *svc) PersistTurn(ctx context.Context, convID string, m llm.Message) {
 		}
 	}
 	role := string(m.Role)
-	if err := conversation.ForegroundAppend(ctx, store, conversation.Turn{
+	replyCommitted, err := conversation.ForegroundAppendWithCommit(ctx, store, conversation.Turn{
 		ConversationID: convID,
 		Role:           role,
 		Content:        text,
 		BlocksJSON:     string(blocksJSON),
-	}, m.Role == llm.RoleUser); err != nil {
+	}, m.Role == llm.RoleUser)
+	if err != nil {
 		// Only a user input refused before Append entered its transaction is
 		// benign. Do not clear independent write failures or infer safety from
 		// errors.Is(context.Canceled), wrappers, or assistant write failures.
@@ -611,7 +612,7 @@ func (x *svc) PersistTurn(ctx context.Context, convID string, m llm.Message) {
 	}
 	if m.Role == llm.RoleAssistant {
 		if owned, ok := x.convAgent.(ownedSchedulingAgent); ok {
-			if err := owned.SchedulePersistedAssistant(ctx, convID); err != nil {
+			if err := owned.SchedulePersistedAssistant(ctx, convID, replyCommitted); err != nil {
 				ReportAccountedFailure(ctx, err, broker.CauseScheduling)
 			}
 		}
@@ -1705,7 +1706,7 @@ func (x *svc) sharedWritesFrozen() bool {
 // only conversation producer admission is enabled by this explicit injection.
 type ownedSchedulingAgent interface {
 	HasOwnedScheduling() bool
-	SchedulePersistedAssistant(context.Context, string) error
+	SchedulePersistedAssistant(context.Context, string, bool) error
 	ScheduleCompactionContext(context.Context, string) error
 }
 

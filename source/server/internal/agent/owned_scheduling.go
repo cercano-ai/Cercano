@@ -1,8 +1,9 @@
 package agent
 
 import (
-	"cercano/source/server/internal/conversation"
 	"context"
+
+	"cercano/source/server/internal/conversation"
 )
 
 // OwnedScheduling is opt-in, installed before a prepared agent is exposed.
@@ -35,11 +36,20 @@ func (a *Agent) ScheduleCompactionContext(ctx context.Context, id string) error 
 
 // SchedulePersistedAssistant is deliberately a legacy no-op: legacy persistence
 // callers already schedule after their turn and must not acquire new behavior.
-func (a *Agent) SchedulePersistedAssistant(ctx context.Context, id string) error {
+func (a *Agent) SchedulePersistedAssistant(ctx context.Context, id string, replyCommitted bool) error {
 	if !a.HasOwnedScheduling() {
 		return nil
 	}
-	if err := a.ScheduleRecapContext(ctx, id); err != nil {
+	// Only this post-append handoff may be settled by definite non-admission.
+	// Classify inside the handoff, before a failure can be recorded. Compaction
+	// remains a separate required handoff even when recap was not admitted.
+	if err := conversation.ForegroundRequired(ctx, func() error {
+		err := a.ownedScheduling.Recap(ctx, id)
+		if replyCommitted && conversation.IsRecapAdmissionRefusal(err) {
+			return nil // No accepted job to join and no retry obligation.
+		}
+		return err
+	}); err != nil {
 		return err
 	}
 	return a.ScheduleCompactionContext(ctx, id)

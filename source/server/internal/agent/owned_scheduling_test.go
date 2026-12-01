@@ -2,8 +2,56 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"testing"
+
+	"cercano/source/server/internal/conversation"
 )
+
+func TestPostAppendRecapRefusalRequiresBothProofs(t *testing.T) {
+	refusal := conversation.NewRecapAdmissionRefusal()
+	for _, tc := range []struct {
+		name       string
+		committed  bool
+		postAppend bool
+		err        error
+		wantSkip   bool
+	}{
+		{"committed-and-refused", true, true, refusal, true},
+		{"commit-unproven", false, true, refusal, false},
+		{"ambiguous-cancellation", true, true, context.Canceled, false},
+		{"wrapped-refusal", true, true, fmt.Errorf("ambiguous: %w", refusal), false},
+		{"not-post-append", true, false, refusal, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var recapCalls, compactionCalls, completed, failed int
+			a := NewAgent(nil, nil, WithOwnedScheduling(&OwnedScheduling{
+				Recap:      func(context.Context, string) error { recapCalls++; return tc.err },
+				Compaction: func(context.Context, string) error { compactionCalls++; return nil },
+			}))
+			ctx := conversation.WithForegroundAccounting(t.Context(), &conversation.ForegroundAccounting{
+				BeginRequired: func() (func(), error) { return func() { completed++ }, nil },
+				Fail:          func(error) { failed++ },
+			})
+			var err error
+			if tc.postAppend {
+				err = a.SchedulePersistedAssistant(ctx, "chat", tc.committed)
+			} else {
+				err = a.ScheduleRecapContext(ctx, "chat")
+			}
+			if recapCalls != 1 {
+				t.Fatalf("recap scheduled %d times", recapCalls)
+			}
+			if tc.wantSkip {
+				if err != nil || failed != 0 || completed != 2 || compactionCalls != 1 {
+					t.Fatalf("skip: err=%v failed=%d completed=%d compaction=%d", err, failed, completed, compactionCalls)
+				}
+			} else if err != tc.err || failed != 1 || completed != 0 || compactionCalls != 0 {
+				t.Fatalf("block: err=%v failed=%d completed=%d compaction=%d", err, failed, completed, compactionCalls)
+			}
+		})
+	}
+}
 
 type legacySchedulingProbe struct{ ids []string }
 
@@ -17,7 +65,7 @@ func TestLegacyContextSchedulingPreservesBehavior(t *testing.T) {
 	if a.HasOwnedScheduling() {
 		t.Fatal("legacy acquired owned scheduling")
 	}
-	if err := a.SchedulePersistedAssistant(context.Background(), "not-scheduled"); err != nil {
+	if err := a.SchedulePersistedAssistant(context.Background(), "not-scheduled", false); err != nil {
 		t.Fatal(err)
 	}
 	if len(r.ids)+len(c.ids) != 0 {
