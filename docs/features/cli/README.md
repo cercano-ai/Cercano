@@ -180,9 +180,11 @@ Each request is tracked separately. When the agent closes one, any others
 remain open. Reconnecting to the same agent restores its current open requests;
 restarting the agent does not restore actionable requests from chat history.
 The pulse responds only to structured input-request state, not to question
-marks or ordinary assistant messages. Prose request creation and resolution
-aren't wired to the assistant yet, and tool approvals still use their separate
-confirmation prompt.
+marks or ordinary assistant messages. Reply in the main chat and make clear
+which question you're answering; the main assistant closes that specific
+request, not every open question. You don't need to type a request ID or run a
+command. Tool approvals still use their separate confirmation prompt; a prose
+reply cannot approve a tool.
 
 ## Implementation map and historical designs
 

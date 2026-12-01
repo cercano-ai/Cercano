@@ -386,12 +386,19 @@ then ordered changes. This state is independent of the turn cursor and is not
 stored in SQLite. Reconnecting to the same agent recovers its current snapshot;
 a fresh agent starts with no open requests even when the transcript is resumed.
 
-Request IDs identify individual questions. An ordinary user message, continued
-assistant work, or completion of a delegated task does not by itself close a
-request. Ordinary questions in assistant text do not register requests either.
-The attachment protocol and CLI rendering are in place, but the model-facing
-`ask_user` and per-question resolution/withdrawal operations are not yet wired.
-There is no user command to close a prose request by ID in this build.
+Use the model-only `ask_user` tool with `question` when you need an answer,
+not for an optional offer. It posts once in the owning main chat, identifies
+its originating task when asked by a linked child, and returns a request ID
+without waiting. Don't repeat the posted question in assistant prose. Continue
+any independent work; task completion does not close the request.
+
+The current main assistant sees open prose requests and their IDs. To close a
+request that was open at the start of the turn, call `resolve_user_input` with
+its `request_id` and a nonempty `reply_quote` copied verbatim from the current
+human message that answers it. For a question that is no longer needed, call
+`withdraw_user_input` with its `request_id`; withdrawal does not mean the user
+answered. A linked child can ask but cannot close a request. Ordinary assistant
+text doesn't create requests, and unrelated human messages don't close them.
 
 Tool approvals still use the separate permission protocol above. An attachment
 can receive a still-live approval, but a cancelled waiter or one lost on agent

@@ -3,7 +3,6 @@ package ui
 import (
 	"os"
 	"slices"
-
 	"strings"
 	"testing"
 	"time"
@@ -147,6 +146,30 @@ func TestInputRequestPulseControlledTicks(t *testing.T) {
 	}
 }
 
+func TestInputRequestReplyTargetsMainWhileViewingChild(t *testing.T) {
+	m := inputRequestTestModel(t)
+	m.ensureSubAgentTab("child", "", "tests", nil)
+	m.switchChatTab("child")
+	m = send(t, m, inputRequestUpdate(m, &proto.InputRequestState{ConversationId: "main", Snapshot: true, Opened: []*proto.InputRequest{{Id: "a", Question: "Which release?"}}}))
+	m.input.SetValue("Use release 2.1")
+	m = send(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	countReply := func(entries []*Entry) int {
+		n := 0
+		for _, entry := range entries {
+			if entry.Role == RoleUser && entry.Content == "Use release 2.1" {
+				n++
+			}
+		}
+		return n
+	}
+	if m.chatTabs.active != "child" || countReply(m.activeChat().Entries()) != 0 || countReply(m.mainChat().Entries()) != 1 {
+		t.Fatal("reply must target main chat without interacting with the selected child")
+	}
+	if !m.openInputRequests["a"] || !m.pulseMainTab() {
+		t.Fatal("sending a reply must not acknowledge a request locally")
+	}
+}
+
 // This harness uses the real Bubble Tea renderer and UI reducer, but no agent
 // and no startup commands. Run its test binary in a terminal with the opt-in
 // environment variable; 1 and 2 select main and child, q exits.
@@ -168,7 +191,7 @@ func TestInputRequestTerminalHarness(t *testing.T) {
 
 type inputRequestTerminalModel struct{ Model }
 
-func (inputRequestTerminalModel) Init() tea.Cmd { return nil }
+func (m inputRequestTerminalModel) Init() tea.Cmd { return m.ensureAnimTickIfPulsing() }
 
 func (m inputRequestTerminalModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
