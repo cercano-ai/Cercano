@@ -276,12 +276,18 @@ func (w *WriteAttempt) Record(result conversation.StorageResult) error {
 		s.writes[w] = writeState{reported: true, evidence: conversation.OutcomeUnknown}
 		s.unknown++
 		if s.unknown == 1 {
+			cause := CauseUnknown
+			// Only the input append registers this policy. It identifies the
+			// operation, not what happened to the write in storage.
+			if w.policy == conversation.AbandonCanceledInput {
+				cause = CauseTurnWrite
+			}
 			if s.ticket.diagnostic.FirstUnresolvedReason == "" {
-				s.ticket.diagnostic.FirstUnresolvedReason = CauseUnknown
+				s.ticket.diagnostic.FirstUnresolvedReason = cause
 				s.ticket.diagnostic.FirstUnresolvedSource = diagnosticCallsite(1)
 			}
 			if s.ticket.diagnostic.FirstFailure.At.IsZero() {
-				s.ticket.diagnostic.FirstFailure = FailureDiagnostic{At: time.Now().UTC(), Phase: PhaseUnknown, Category: CauseUnknown, Mutation: MutationUnknown}
+				s.ticket.diagnostic.FirstFailure = FailureDiagnostic{At: time.Now().UTC(), Phase: PhaseUnknown, Category: cause, Mutation: MutationUnknown}
 			}
 			event = a.ticketEventLocked(s.ticket, "scope_persistence_unresolved")
 		}
