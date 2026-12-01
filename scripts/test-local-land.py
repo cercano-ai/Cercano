@@ -23,7 +23,7 @@ from pathlib import Path
 module = str(Path.cwd().relative_to(os.environ['ROOT']))
 log = Path(os.environ['LOG'])
 with log.open('a') as f:
-    print(json.dumps([module, *sys.argv[1:]]), file=f)
+    print(json.dumps([[module, *sys.argv[1:]], os.environ.get('GORACE')]), file=f)
 if len(log.read_text().splitlines()) == int(os.environ['FAIL_AT']):
     sys.exit(37)
 if sys.argv[1:] == ['list', './...']:
@@ -33,7 +33,7 @@ if sys.argv[1:] == ['list', './...']:
 
 
 class GateTest(unittest.TestCase):
-    def run_gate(self, fail_at=0, inventory=INVENTORY):
+    def run_gate(self, fail_at=0, inventory=INVENTORY, gorace=None):
         with tempfile.TemporaryDirectory() as tmp:
             go = Path(tmp, 'go')
             go.write_text(FAKE_GO)
@@ -42,16 +42,21 @@ class GateTest(unittest.TestCase):
             command, = [s.split(':', 1)[1].strip() for s in
                         (ROOT / '.cercano/gitflow.yaml').read_text().splitlines()
                         if s.startswith('test_command:')]
-            result = subprocess.run(['sh', '-c', command], cwd=ROOT, env={
-                **os.environ, 'PATH': tmp + os.pathsep + os.environ['PATH'],
-                'PACKAGES': json.dumps(inventory), 'FAIL_AT': str(fail_at),
-                'LOG': str(log), 'ROOT': str(ROOT),
-            }, capture_output=True, text=True)
+            env = {**os.environ, 'PATH': tmp + os.pathsep + os.environ['PATH'],
+                   'PACKAGES': json.dumps(inventory), 'FAIL_AT': str(fail_at),
+                   'LOG': str(log), 'ROOT': str(ROOT)}
+            if gorace is None:
+                env.pop('GORACE', None)
+            else:
+                env['GORACE'] = gorace
+            result = subprocess.run(['sh', '-c', command], cwd=ROOT, env=env,
+                                    capture_output=True, text=True)
             return result, [json.loads(line) for line in log.read_text().splitlines()]
 
     def test_partition_build_and_fail_fast(self):
-        result, calls = self.run_gate()
+        result, records = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [call for call, _ in records]
         self.assertEqual(calls[-1], [SERVER, 'build', '-o', 'bin/cercano', './cmd/cercano/'])
         self.assertEqual([c for c in calls if c[1] == 'list'],
                          [[m, 'list', './...'] for m in INVENTORY])
@@ -75,13 +80,31 @@ class GateTest(unittest.TestCase):
             with self.subTest(failure_at=n):
                 result, failed = self.run_gate(n)
                 self.assertEqual(result.returncode, 37, result.stderr)
-                self.assertEqual(failed, calls[:n])
+                self.assertEqual(failed, records[:n])
+
+    def test_gorace_only_changes_for_race_tests(self):
+        custom = "history_size=4:log_path='/tmp/race reports' atexit_sleep_ms=250"
+        for inherited, race_value in (
+            (None, 'atexit_sleep_ms=0'),
+            ('', 'atexit_sleep_ms=0'),
+            (custom, custom + ' atexit_sleep_ms=0'),
+        ):
+            with self.subTest(gorace=inherited):
+                result, records = self.run_gate(gorace=inherited)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                race = []
+                for call, value in records:
+                    if call[1] == 'test' and '-race' in call[2:]:
+                        race.append(value)
+                    else:
+                        self.assertEqual(value, inherited, call)
+                self.assertEqual(race, [race_value])
 
     def test_missing_race_package_is_red(self):
-        result, calls = self.run_gate(inventory={SERVER: RACE[:-1]})
+        result, records = self.run_gate(inventory={SERVER: RACE[:-1]})
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('taskrun', result.stderr)
-        self.assertEqual(calls, [[SERVER, 'list', './...']])
+        self.assertEqual(records, [[[SERVER, 'list', './...'], None]])
 
 
 if __name__ == '__main__':

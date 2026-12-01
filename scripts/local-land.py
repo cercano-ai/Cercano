@@ -1,5 +1,6 @@
 """Run the local git_land gate, without reusing unaudited test results."""
 
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -38,7 +39,12 @@ def test_module(module):
 def main():
     for module in (SERVER, CLI):
         test_module(module)
-    subprocess.run(['go', 'test', '-timeout=20m', '-race', '-count=1', *sorted(RACE)], cwd=ROOT / SERVER, check=True)
+    # The race runtime uses the last value; append without parsing inherited options.
+    race_env = os.environ.copy()
+    gorace = race_env.get('GORACE')
+    race_env['GORACE'] = (f'{gorace} ' if gorace else '') + 'atexit_sleep_ms=0'
+    subprocess.run(['go', 'test', '-timeout=20m', '-race', '-count=1', *sorted(RACE)],
+                   cwd=ROOT / SERVER, check=True, env=race_env)
     subprocess.run(['go', 'build', '-o', 'bin/cercano', './cmd/cercano/'], cwd=ROOT / SERVER, check=True)
 
 
