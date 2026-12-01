@@ -841,6 +841,7 @@ func (c *Core) runLoop(
 	tightContextFallback bool,
 ) (agent.ToolLoopResult, error) {
 	ctx = llm.WithAuthRecovery(ctx, req.AuthRecovery)
+	ctx = agenttools.WithInputHandler(ctx, req.InputRequests)
 	maxIterations := 0
 	contextWindow := 0
 	contextWindowKnown := false
@@ -874,7 +875,7 @@ func (c *Core) runLoop(
 		Images:               req.Images,
 		Model:                model,
 		Tier:                 tier,
-		System:               BuildSystemPrompt(c.d, req.WorkDir, profile) + managedsettings.SkillPrompt(ctx) + budgetReviewInstructions(req),
+		System:               BuildSystemPrompt(c.d, req.WorkDir, profile) + managedsettings.SkillPrompt(ctx) + budgetReviewInstructions(req) + req.InputRequestContext,
 		PreauthorizedTools:   budgetReviewPreauthorization(req),
 		WorkDir:              req.WorkDir,
 		ConversationID:       req.ConversationID,

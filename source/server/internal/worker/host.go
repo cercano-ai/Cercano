@@ -669,6 +669,7 @@ func (w *workerRunner) RunTurn(
 		ConversationId:         req.ConversationID,
 		Input:                  req.Input,
 		InputRole:              req.InputRole,
+		InputRequestContext:    req.InputRequestContext,
 		Images:                 protoImages,
 		WorkDir:                req.WorkDir,
 		DebugMode:              req.DebugMode,
@@ -1161,6 +1162,13 @@ func (w *workerRunner) RunTurn(
 				}
 			})
 
+		case *proto.WorkerToHost_InputOperation:
+			request := m.InputOperation
+			descendant := dispatchScope[request.GetOrigin()]
+			spawnCallback(func() {
+				response := handleInputOperation(ctx, req.InputRequests, req.ConversationID, descendant, request)
+				_ = safeSend(&proto.HostToWorker{Msg: &proto.HostToWorker_InputResponse{InputResponse: response}})
+			})
 		case *proto.WorkerToHost_HistoryRequest:
 			request := m.HistoryRequest
 			spawnCallback(func() {

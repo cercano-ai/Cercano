@@ -1840,6 +1840,7 @@ message HostToWorker {
     WorkerModelAuthorizationResponse model_authorization_response = 14;
     TaskControlResponse task_control_response = 15;
     ConversationHistoryResponse history_response = 16;
+    WorkerInputResponse input_response = 17;
   }
 }
 
@@ -1876,6 +1877,7 @@ message WorkerToHost {
     WorkerModelAuthorizationRequest model_authorization_request = 17;
     TaskControlRequest task_control_request = 18;
     ConversationHistoryRequest history_request = 19;
+    WorkerInputOperation input_operation = 20;
   }
 }
 
@@ -1913,6 +1915,7 @@ message StartTurn {
   bool enterprise_managed = 16; // must agree with RunManagedTurn
   bytes enterprise_settings_json = 17; // pinned policy/defaults and complete skills, never credentials
   string model_override = 18; // explicit request intent, never permission to exceed policy
+  string input_request_context = 19;
 }
 
 // Only physical route metadata crosses this authorization boundary. No prompt,
@@ -2887,4 +2890,20 @@ message InputRequestState {
   bool snapshot = 2;
   repeated InputRequest opened = 3;
   string closed_id = 4;
+}
+
+// Internal worker operations; the host scopes and acknowledges each mutation.
+message WorkerInputOperation {
+  uint64 id = 1;
+  string name = 2;
+  string origin = 3;
+  string call_id = 4;
+  string question = 5;
+  string request_id = 6;
+  string reply_quote = 7;
+}
+message WorkerInputResponse {
+  uint64 id = 1;
+  string result = 2;
+  string error = 3;
 }

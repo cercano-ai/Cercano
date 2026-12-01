@@ -15,6 +15,7 @@ const enableToolsName = "enable_tools"
 var enableToolsSchema = json.RawMessage(`{"type":"object","properties":{"tools":{"type":"array","items":{"type":"string"},"description":"Tool names to enable for later calls in this turn."}},"required":["tools"],"additionalProperties":false}`)
 
 var compactFallbackTools = map[string]bool{
+	"ask_user": true, "resolve_user_input": true, "withdraw_user_input": true,
 	// Read/search/inspection.
 	"Read": true, "Grep": true, "Glob": true, "LS": true, "ViewImage": true,
 	"stat_file": true, "inspect_image": true, "fetch": true,

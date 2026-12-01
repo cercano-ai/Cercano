@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"cercano/source/server/internal/agenttools"
 	"cercano/source/server/internal/capabilities"
 	"cercano/source/server/internal/capabilities/agentadapter"
 	"cercano/source/server/internal/capabilities/builtins"
@@ -79,12 +80,13 @@ func NewEngine(d EngineDeps) *dispatch.Engine {
 // but they are populated to keep the host and worker Services identical, so a
 // future capability that reads them cannot silently diverge between the two.
 type CapDeps struct {
-	History   conversation.HistoryReader
-	Tasks     capabilities.Tasks
-	Cloud     inference.Provider
-	Open      inference.Provider
-	Config    *config.Config
-	CtxLoader *projectctx.Loader
+	InputRequests agenttools.InputHandler
+	History       conversation.HistoryReader
+	Tasks         capabilities.Tasks
+	Cloud         inference.Provider
+	Open          inference.Provider
+	Config        *config.Config
+	CtxLoader     *projectctx.Loader
 	// Autonomy is the narrow durable-ledger seam the autonomous-mode builtins
 	// (entry, capture_decision, exit) read and write. The host wires its
 	// conversation store directly; the crash-isolated worker wires a
@@ -180,5 +182,7 @@ func InstallCapabilities(svc tools.Catalog, d CapDeps) {
 	})
 	builtins.Register(capReg)
 	svc.SetCapRegistry(capReg)
-	svc.SetRegistry(agentadapter.BuildAgentRegistry(capReg, builtins.AgentAliases(), builtins.CapabilitySynonyms()))
+	reg := agentadapter.BuildAgentRegistry(capReg, builtins.AgentAliases(), builtins.CapabilitySynonyms())
+	agenttools.RegisterInputTools(reg, d.InputRequests)
+	svc.SetRegistry(reg)
 }

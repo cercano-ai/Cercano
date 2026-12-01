@@ -69,11 +69,13 @@ type Request struct {
 	// It takes precedence over the session ChatRoute for the model only, per the
 	// existing contract, and is rejected (never silently remapped) when policy
 	// forbids it.
-	ModelOverride  string
-	DebugMode      bool
-	AuthRecovery   llm.AuthRequester
-	ConversationID string
-	Input          string
+	ModelOverride       string
+	DebugMode           bool
+	AuthRecovery        llm.AuthRequester
+	InputRequests       agenttools.InputHandler `json:"-"`
+	InputRequestContext string
+	ConversationID      string
+	Input               string
 	// InputRole records the input's author for persistence and history
 	// assembly: llm.RoleUser (default, human input) or llm.RoleSystem
 	// (host-generated autonomous continuation — host-authored, never

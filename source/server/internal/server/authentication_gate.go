@@ -35,6 +35,13 @@ func (s *Server) authenticationRequester(conversation string, sink runner.EventS
 		completedLogin := s.cfgSvc.Credentials().WatchLogin(challenge.Profile, challenge.Provider)
 		s.authenticationWaiters.Store(key, waiter)
 		defer s.authenticationWaiters.Delete(key)
+		owner, source := s.inputOwner(ctx, conversation)
+		if source == "" {
+			source = challenge.Provider
+		}
+		requestID := "authentication-" + id
+		s.inputRequests.open(owner, requestID, source, "Authentication required for "+challenge.Provider, "authentication")
+		defer s.inputRequests.close(owner, requestID, "authentication")
 		sink.Emit(runner.Event{Kind: runner.EventAuthentication, Authentication: &runner.Authentication{ConversationID: conversation, RequestID: id, Challenge: challenge}})
 		finish := func(choice llm.AuthDecision) (llm.AuthDecision, error) {
 			if err := ctx.Err(); err != nil {

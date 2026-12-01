@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"cercano/source/server/internal/agenttools"
 	"cercano/source/server/internal/conversation"
 	"cercano/source/server/internal/llm"
 )
@@ -433,6 +434,10 @@ func sanitizeBlocksWithReasoning(blocks []llm.Block, keepReasoning bool) []llm.B
 	for i := range out {
 		b := &out[i]
 		switch b.Type {
+		case llm.BlockToolUse:
+			if agenttools.IsInputOperation(b.ToolName) {
+				b.ToolInput = json.RawMessage(`{}`)
+			}
 		case llm.BlockImage:
 			b.Text = imageOmissionMarker(*b)
 			b.ImageData = ""

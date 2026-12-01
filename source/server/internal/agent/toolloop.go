@@ -626,7 +626,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 	appendTurn := func(m llm.Message) {
 		hist = append(hist, m)
 		if in.OnTurnComplete != nil {
-			in.OnTurnComplete(m)
+			in.OnTurnComplete(redactInputOperationArgs(m))
 		}
 	}
 	// appendModelTurn records only the next model's view of history. It is used
@@ -635,7 +635,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 	appendModelTurn := func(m llm.Message) { hist = append(hist, m) }
 	persistTurn := func(m llm.Message) {
 		if in.OnTurnComplete != nil {
-			in.OnTurnComplete(m)
+			in.OnTurnComplete(redactInputOperationArgs(m))
 		}
 	}
 
@@ -1093,7 +1093,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 		}
 		for _, tc := range toolCalls {
 			emit(LoopEvent{Kind: LoopToolUseStart, ToolUseID: tc.ToolUseID, ToolName: tc.ToolName})
-			emit(LoopEvent{Kind: LoopToolUseStop, ToolUseID: tc.ToolUseID, ToolName: tc.ToolName, ArgsJSON: string(tc.ToolInput)})
+			emit(LoopEvent{Kind: LoopToolUseStop, ToolUseID: tc.ToolUseID, ToolName: tc.ToolName, ArgsJSON: visibleToolArgs(tc)})
 		}
 
 		results := append([]llm.Block(nil), priorResults...)
@@ -1231,7 +1231,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 				})
 
 				emit(LoopEvent{Kind: LoopToolExecStart, ToolUseID: pc.block.ToolUseID, ToolName: pc.block.ToolName})
-				res, err := pc.tool.Execute(execCtx, pc.block.ToolInput)
+				res, err := pc.tool.Execute(agenttools.WithInputCallID(execCtx, pc.block.ToolUseID), pc.block.ToolInput)
 				out := llm.Block{Type: llm.BlockToolResult, ToolUseRef: pc.block.ToolUseID}
 				var blocks []llm.Block
 				if err != nil {
@@ -1468,7 +1468,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 				pc.block.ToolInput = approvedArgs
 			}
 			emit(LoopEvent{Kind: LoopToolExecStart, ToolUseID: pc.block.ToolUseID, ToolName: pc.block.ToolName})
-			res, err := pc.tool.Execute(execCtx, pc.block.ToolInput)
+			res, err := pc.tool.Execute(agenttools.WithInputCallID(execCtx, pc.block.ToolUseID), pc.block.ToolInput)
 			out := llm.Block{Type: llm.BlockToolResult, ToolUseRef: pc.block.ToolUseID}
 			if err != nil {
 				out.Content = err.Error()
@@ -1763,4 +1763,28 @@ func (in ToolLoopInput) flattenToolResults() bool {
 		return in.FlattenToolResultsFor()
 	}
 	return in.FlattenToolResults
+}
+
+// Request text is published only by the live request registry, not by tool
+// argument history or a second visible tool-argument event.
+func visibleToolArgs(b llm.Block) string {
+	if agenttools.IsInputOperation(b.ToolName) {
+		return "{}"
+	}
+	return string(b.ToolInput)
+}
+func redactInputOperationArgs(m llm.Message) llm.Message {
+	for i, b := range m.Blocks {
+		if b.Type != llm.BlockToolUse || !agenttools.IsInputOperation(b.ToolName) {
+			continue
+		}
+		m.Blocks = append([]llm.Block(nil), m.Blocks...)
+		for j := i; j < len(m.Blocks); j++ {
+			if m.Blocks[j].Type == llm.BlockToolUse && agenttools.IsInputOperation(m.Blocks[j].ToolName) {
+				m.Blocks[j].ToolInput = json.RawMessage(`{}`)
+			}
+		}
+		break
+	}
+	return m
 }

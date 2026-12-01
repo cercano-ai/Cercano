@@ -231,6 +231,7 @@ func (w *WorkerServer) runTurn(stream proto.Worker_RunTurnServer, authRecovery, 
 	// acknowledgment. Built before buildDeps so the tool stack can wire it,
 	// same as credSource.
 	autonomyLedger := newStreamAutonomyLedger(sndr)
+	inputs := &streamInputs{sndr: sndr}
 	historyReader := newStreamHistory(sndr, start.GetConversationId())
 
 	// MCP proxy: host-side MCP tools advertised in StartTurn become worker-side
@@ -257,6 +258,8 @@ func (w *WorkerServer) runTurn(stream proto.Worker_RunTurnServer, authRecovery, 
 				return // stream closed or host hung up
 			}
 			switch {
+			case msg.GetInputResponse() != nil:
+				inputs.deliver(msg.GetInputResponse())
 			case msg.GetHistoryResponse() != nil:
 				historyReader.deliver(msg.GetHistoryResponse())
 			case msg.GetRuntimeResponse() != nil:
@@ -380,10 +383,12 @@ func (w *WorkerServer) runTurn(stream proto.Worker_RunTurnServer, authRecovery, 
 		Input:          start.GetInput(),
 		// Input author for persistence (host-generated continuations persist
 		// as system role). Empty means human input; the runner defaults it.
-		InputRole: start.GetInputRole(),
-		WorkDir:   start.GetWorkDir(),
-		DebugMode: start.GetDebugMode(),
-		Gen:       start.GetGen(),
+		InputRole:           start.GetInputRole(),
+		InputRequests:       inputs.call,
+		InputRequestContext: start.GetInputRequestContext(),
+		WorkDir:             start.GetWorkDir(),
+		DebugMode:           start.GetDebugMode(),
+		Gen:                 start.GetGen(),
 	}
 	if route := start.GetChatRoute(); route != nil {
 		req.ChatRoute = &chatroute.Route{Profile: route.GetProfile(), Model: route.GetModel()}

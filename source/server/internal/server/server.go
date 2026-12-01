@@ -340,13 +340,14 @@ func (s *Server) ToolRegistry() *agenttools.Registry { return s.toolSvc.Registry
 func (s *Server) InstallCapabilities() {
 	cfgSnapshot := s.cfgSvc.Get()
 	toolstack.InstallCapabilities(s.toolSvc, toolstack.CapDeps{
-		Tasks:     serverTasks{s},
-		Cloud:     s.providerSvc.Cloud(),
-		Open:      s.providerSvc.Open(),
-		Config:    &cfgSnapshot,
-		Autonomy:  s.persistSvc.Store(),
-		History:   s.persistSvc.Store(),
-		CtxLoader: s.persistSvc.ContextLoader(),
+		InputRequests: s.detachedAskUser,
+		Tasks:         serverTasks{s},
+		Cloud:         s.providerSvc.Cloud(),
+		Open:          s.providerSvc.Open(),
+		Config:        &cfgSnapshot,
+		Autonomy:      s.persistSvc.Store(),
+		History:       s.persistSvc.Store(),
+		CtxLoader:     s.persistSvc.ContextLoader(),
 		// suggest_plan enters planning mode via the profile broker once the user
 		// approves the suggestion at the confirm gate.
 		EnterProfile: func(convID, name string) error {
@@ -4103,7 +4104,14 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			}
 		}()
 		d, err := s.waitPermission(ctx, convID, toolUseID, func() error {
-			forget = s.pendingPrompts.publish(convID, prompt)
+			removePrompt := s.pendingPrompts.publish(convID, prompt)
+			id := fmt.Sprintf("permission-%d-%s", turnGen, conversation.NewID())
+			owner, source := s.inputOwner(ctx, convID)
+			if source == "" {
+				source = name
+			}
+			s.inputRequests.open(owner, id, source, "Allow "+name+"?", "permission")
+			forget = func() { removePrompt(); s.inputRequests.close(owner, id, "permission") }
 			return stream.Send(&proto.StreamProcessResponse{Payload: &proto.StreamProcessResponse_PermissionRequired{PermissionRequired: prompt}})
 		})
 		if err != nil {
@@ -4221,6 +4229,11 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			// fail the turn with the policy's denial, never a silent fallback.
 			ModelOverride: req.GetModelOverride(),
 		}
+		human := ""
+		if inputRole == string(llm.RoleUser) {
+			human = input
+		}
+		runReq.InputRequests, runReq.InputRequestContext = s.turnInputRequests(convID, turnGen, turn, human)
 		if reserved != nil {
 			runReq.BudgetReview = reserved.review
 		}
