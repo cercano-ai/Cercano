@@ -24,6 +24,8 @@ type inputAcceptanceModel struct {
 	// The detached child reports when it has consumed the real tool result
 	// and can advance to its next model response without a human answer.
 	questionRecorded chan string
+	// Capture the system context of a later human turn, not of the original ask.
+	laterTurnContext chan string
 }
 
 func (m *inputAcceptanceModel) StreamChat(ctx context.Context, req llm.ChatRequest) (llm.StreamReader, error) {
@@ -31,6 +33,12 @@ func (m *inputAcceptanceModel) StreamChat(ctx context.Context, req llm.ChatReque
 	// not consume a response scripted for a human turn.
 	if n := len(req.Messages); n > 0 {
 		for _, block := range req.Messages[n-1].Blocks {
+			if m.laterTurnContext != nil && block.Text == "The build logs were uploaded." {
+				select {
+				case m.laterTurnContext <- req.System:
+				default:
+				}
+			}
 			if m.questionRecorded != nil && block.Type == llm.BlockToolResult && block.ToolUseRef == "child-ask" {
 				select {
 				case m.questionRecorded <- block.Content:
@@ -62,6 +70,7 @@ func TestInputRequestAcceptanceWithRealTools(t *testing.T) {
 		return &inputAcceptanceModel{scriptedProvider: scriptedProvider{caps: inferenceCapabilities()}, responses: make(chan []llm.Block, 4)}
 	}
 	mainModel, childModel := newModel(), newModel()
+	mainModel.laterTurnContext = make(chan string, 1)
 	childModel.questionRecorded = make(chan string, 1)
 	s.SetCloudLLMProvider(mainModel)
 	s.SetPermissions(agent.NewStaticPermissionStore(agent.ModePermissive), agent.NewPendingDecisions())
@@ -166,6 +175,16 @@ func TestInputRequestAcceptanceWithRealTools(t *testing.T) {
 	mainModel.responses <- resolve(releaseReq.Id, "Use release 2.1")
 	mainModel.responses <- text("Acknowledged the unrelated update.")
 	completeInputAcceptanceTurn(t, ctx, a, main, "The build logs were uploaded.")
+	select {
+	case prompt := <-mainModel.laterTurnContext:
+		for _, req := range []*proto.InputRequest{releaseReq, windowReq} {
+			if !strings.Contains(prompt, req.Id) || !strings.Contains(prompt, req.Question) {
+				t.Fatalf("later main turn is missing open request %s", req.Id)
+			}
+		}
+	default:
+		t.Fatal("did not capture the later main turn's model context")
+	}
 	open := []*proto.InputRequest{releaseReq, windowReq}
 	if open[0].Id > open[1].Id {
 		open[0], open[1] = open[1], open[0]

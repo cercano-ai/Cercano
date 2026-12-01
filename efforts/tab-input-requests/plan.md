@@ -13,7 +13,7 @@ Objective: give attached clients the same authoritative view of actionable reque
 
 Objective: publish questions when asked, not when a turn ends. Files: source/server/internal/agent/{toolloop.go,pending.go}, tool registration and model instructions, and source/server/internal/server prompt and task handlers. Tests: nonblocking questions, child attribution, selective resolution, and approval validity.
 
-- [~] Add a nonblocking ask_user operation. Route the question to the owning main chat, including its task of origin, exactly once. Return to the caller so independent work can proceed. Make the open questions and their IDs available to the main assistant across turns.
+- [x] Add a nonblocking ask_user operation. Route the question to the owning main chat, including its task of origin, exactly once. Return to the caller so independent work can proceed. Make the open questions and their IDs available to the main assistant across turns.
 - [~] Provide scoped operations to resolve a prose request from a relevant human reply or withdraw it when obsolete. Do not treat host messages, focus, task retirement, or the next arbitrary reply as answers. Test two simultaneous questions and an unrelated reply.
 - [~] Inventory actionable decision and permission prompts; connect their actual registration, response, cancellation, and expiry paths to request state. Present and answer them in the main chat through existing permission checks. Verify that reconnect to a live waiter works and that restarting the server never resurrects a dead waiter. Prose resolution must not approve tools.
 
