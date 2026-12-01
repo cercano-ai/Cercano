@@ -167,3 +167,34 @@ func TestTaskSubscriptionSafePausedLifecycle(t *testing.T) {
 		})
 	}
 }
+
+func TestLandingSuiteTabAndOriginatingChat(t *testing.T) {
+	m := New(nil, false)
+	m.convID = "owner"
+	m.ensureTaskSubscription()
+	task := &proto.TaskLifecycleSnapshot{TaskId: "suite_123", ChildId: "child", ParentId: "owner", Task: "Full suite at abc", Status: "running"}
+	deliver := func() {
+		m.applyTaskSubscription(taskSubscriptionMsg{parent: m.convID, generation: m.taskSubscriptionGeneration, update: agentclient.TaskUpdate{Event: &proto.TaskSubscriptionEvent{Payload: &proto.TaskSubscriptionEvent_Task{Task: task}}}})
+	}
+	deliver()
+	tab := m.chatTabs.tabs["child"]
+	if tab == nil || tab.done || tab.taskID != task.TaskId {
+		t.Fatal("no live suite tab")
+	}
+	task.Status = "failed"
+	task.Error = "Full suite failed at abc: --- FAIL: TestExample; log: abc.log"
+	deliver()
+	deliver()
+	if !tab.done || !tab.errored {
+		t.Fatal("failure tab not retained")
+	}
+	n := 0
+	for _, e := range m.mainChat().entries {
+		if e.Content == task.Error {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("got %d parent reports after replay", n)
+	}
+}

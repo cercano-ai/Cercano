@@ -36,6 +36,7 @@ type execution struct {
 	owner      broker.Owner
 }
 type Manager struct {
+	suiteScope       func(context.Context, string, string) (context.Context, func(error) error, error)
 	extensions       bool
 	budgetEligible   BudgetReviewEligibility
 	budgetMultiplier int64
@@ -62,6 +63,11 @@ type Manager struct {
 	// Notify is nonblocking host scheduling, not a turn-scoped progress callback.
 	notify      func(string)
 	notifyOwned OwnedCompletion
+}
+
+// SetSuiteScope configures child conversation ownership before publishing a prepared manager.
+func (m *Manager) SetSuiteScope(begin func(context.Context, string, string) (context.Context, func(error) error, error)) {
+	m.suiteScope = begin
 }
 
 // New reconciles prior unfinished executions exactly once per host lifetime.
@@ -147,6 +153,10 @@ func (m *Manager) Launch(ctx context.Context, spec dispatch.Spec) (conversation.
 	}
 	now := time.Now()
 	t := conversation.TaskRecord{ID: "task_" + hex.EncodeToString(entropy[:]), ParentID: spec.ConversationID, Status: "accepted", ChildID: conversation.NewID(), Task: spec.Task, WorkDir: spec.WorkDir, CreatedAt: now, UpdatedAt: now}
+	var suite landing
+	if spec.SuiteSHA != "" {
+		t.ID = "suite_" + hex.EncodeToString(entropy[:])
+	}
 	var ticket *broker.WorkTicket
 	var identity broker.Owner
 	if m.admission != nil {
@@ -189,6 +199,10 @@ func (m *Manager) Launch(ctx context.Context, spec dispatch.Spec) (conversation.
 		}
 		return conversation.TaskRecord{}, err
 	}
+	var registrationErr error
+	if spec.SuiteSHA != "" {
+		suite, registrationErr = registerLanding(ctx, spec.WorkDir, spec.SuiteSHA)
+	}
 	// Preserve policy/context values, not the launching turn's cancellation or
 	// deadline. The manager provides the only execution lifetime here.
 	child, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -207,10 +221,18 @@ func (m *Manager) Launch(ctx context.Context, spec dispatch.Spec) (conversation.
 	}
 	spec.Emit = nil // main-turn callbacks must never escape into independent work
 	m.wg.Add(1)
-	go func() { defer m.wg.Done(); defer stopHost(); defer cancel(); m.run(child, t, spec, e) }()
+	go func() {
+		defer m.wg.Done()
+		defer stopHost()
+		defer cancel()
+		m.runWithSuite(child, t, spec, e, suite, registrationErr)
+	}()
 	return t, nil
 }
 func (m *Manager) run(ctx context.Context, t conversation.TaskRecord, spec dispatch.Spec, e *execution) {
+	m.runWithSuite(ctx, t, spec, e, landing{}, nil)
+}
+func (m *Manager) runWithSuite(ctx context.Context, t conversation.TaskRecord, spec dispatch.Spec, e *execution, suite landing, registrationErr error) {
 	if e.ticket != nil {
 		_ = e.ticket.Advance(broker.TaskExecutionWork)
 	}
@@ -227,6 +249,31 @@ func (m *Manager) run(ctx context.Context, t conversation.TaskRecord, spec dispa
 				runErr = err
 				return
 			}
+		}
+		if spec.SuiteSHA != "" {
+			if registrationErr != nil {
+				runErr = fmt.Errorf("full suite at %s: %w", spec.SuiteSHA, registrationErr)
+				return
+			}
+			if store, ok := m.store.(conversation.Store); ok {
+				childCtx := ctx
+				var complete func(error) error
+				if m.suiteScope != nil {
+					childCtx, complete, runErr = m.suiteScope(ctx, t.ParentID, t.ChildID)
+					if runErr != nil {
+						return
+					}
+				}
+				runErr = store.EnsureSubagentConversation(childCtx, t.ChildID, t.ParentID, t.WorkDir, "", nil)
+				if complete != nil {
+					runErr = errors.Join(runErr, complete(runErr))
+				}
+				if runErr != nil {
+					return
+				}
+			}
+			result.Text, runErr = suite.run(ctx)
+			return
 		}
 		result, runErr = m.execute(ctx, spec)
 	}()

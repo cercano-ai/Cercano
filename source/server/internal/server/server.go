@@ -688,6 +688,9 @@ func (s *Server) ensureTaskManager() bool {
 		log.Printf("[taskrun] manager unavailable: %v", err)
 		return false
 	}
+	if s.coexistence != nil {
+		m.SetSuiteScope(s.beginPreparedDispatch)
+	}
 	// Publish the manager and its wake lifetime together under taskRunMu. A
 	// completion must never observe a live manager without a wake context.
 	s.taskWakeCtx, s.taskWakeCancel = context.WithCancel(context.Background())

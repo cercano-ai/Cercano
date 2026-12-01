@@ -56,6 +56,7 @@ type BudgetContinuation struct{ Iterations, Tokens int }
 type BudgetPauseHandler func(context.Context, BudgetPause) (BudgetContinuation, error)
 
 type Spec struct {
+	SuiteSHA    string // Native post-land verification; never sent to an inference executor.
 	BudgetPause BudgetPauseHandler
 	Restart     *RestartContinuation
 

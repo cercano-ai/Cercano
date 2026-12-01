@@ -29,6 +29,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"sync"
 	"time"
@@ -58,6 +59,8 @@ type Options struct {
 	MaxOutputBytes int
 	// Args is the argv; Args[0] is the executable. Required.
 	Args []string
+	// OutputFile streams combined output to disk instead of retaining it in memory.
+	OutputFile *os.File
 	// Dir is the working directory; empty means the current process's.
 	Dir string
 	// Env is the complete environment. Nil inherits the parent's.
@@ -137,6 +140,10 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	stdout, stderr := syncBuffer{limit: opts.MaxOutputBytes}, syncBuffer{limit: opts.MaxOutputBytes}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	if opts.OutputFile != nil {
+		cmd.Stdout = opts.OutputFile
+		cmd.Stderr = opts.OutputFile
+	}
 
 	startedAt := time.Now()
 	err := cmd.Run()

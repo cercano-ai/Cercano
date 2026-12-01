@@ -163,7 +163,7 @@ func recoverDeadOwner(ctx context.Context, store Store, conversationID string, e
 			}
 			continue
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE delegated_tasks SET status='interrupted',error=CASE WHEN error='' THEN 'Owning server exited; external effects may be incomplete. Not replayed.' ELSE error END,notification_pending=1,wake_claimed=1,updated_at=? WHERE parent_id=? AND status IN ('accepted','running')`, time.Now().UnixMilli(), id)
+		_, err = tx.ExecContext(ctx, `UPDATE delegated_tasks SET status='interrupted',error=CASE WHEN error='' THEN 'Owning server exited; external effects may be incomplete. Not replayed.' ELSE error END,notification_pending=(id NOT GLOB 'suite_*'),wake_claimed=1,updated_at=? WHERE parent_id=? AND status IN ('accepted','running')`, time.Now().UnixMilli(), id)
 		if err != nil {
 			return nil, err
 		}

@@ -37,6 +37,9 @@ func handleTaskControl(ctx context.Context, tasks capabilities.Tasks, parent str
 	var result any
 	var err error
 	switch request.GetOperation() {
+	case "verify_landing":
+		sha := request.GetTask()
+		result, err = tasks.Launch(ctx, dispatch.Spec{ConversationID: parent, WorkDir: request.GetWorkDir(), SuiteSHA: sha, Task: "Full suite at " + sha})
 	case "launch":
 		taskClass := config.Task(request.GetRoutingTask())
 		if taskClass == "" {
@@ -154,6 +157,10 @@ func (p *streamTasks) deliver(response *proto.TaskControlResponse) {
 	}
 }
 func (p *streamTasks) Launch(ctx context.Context, spec dispatch.Spec) (record conversation.TaskRecord, err error) {
+	if spec.SuiteSHA != "" {
+		err = p.call(ctx, spec.ConversationID, &proto.TaskControlRequest{Operation: "verify_landing", Task: spec.SuiteSHA, WorkDir: spec.WorkDir}, &record)
+		return
+	}
 	err = p.call(ctx, spec.ConversationID, &proto.TaskControlRequest{Operation: "launch", Task: spec.Task, Tools: spec.Tools, WorkDir: spec.WorkDir, RoutingTask: string(spec.RoutingTask), Tier: string(spec.Tier), ReadOnly: spec.ReadOnly}, &record)
 	return
 }

@@ -112,39 +112,21 @@ changed host Go packages fresh. Selection compares reconciled HEAD with trunk,
 including both sides of renames, and maps changed files (including fixtures) to
 the nearest remaining package. Module manifest changes test the whole affected
 module. Changes outside those packages still require the build. Conflict review
-is unchanged. Repositories without **both** opt-in commands keep the blocking
-`test_command` behavior; specifying only one opt-in command is an error.
+is unchanged. Without the opt-in pair (`focused_command` and `managed_suite: true`),
+`git_land` retains its blocking `test_command` gate. Managed landing requires a
+chat-bound task service; an unbound invocation cannot move trunk.
 
-After fast-forward, `enqueue_command` receives `CERCANO_LANDED_SHA`. Cercano’s
-POSIX worker runs `python3 scripts/local-land.py` from a temporary detached
-worktree at that commit. All linked worktrees share a queue: a running suite
-finishes, and only the newest pending landing runs next. A full-suite failure
-does not roll back trunk. CI runs independently, not from this queue.
-
-From the worktree root, inspect the queue and a commit’s result with:
-
-```bash
-python3 scripts/local-land-queue.py status main  # or a SHA; defaults to HEAD
-```
-
-Success is quiet. On macOS only, after recording a full-check failure, the
-queue worker attempts a desktop notification via `/usr/bin/osascript`. The
-alert includes only the commit SHA and local log path, not source or log
-contents. Delivery is best-effort: it needs a graphical session that allows
-notifications, and macOS settings can suppress it. The attempt times out after
-five seconds; delivery errors do not change the recorded result or stop the
-queue. Set `CERCANO_LOCAL_LAND_NOTIFY=0` in the enqueue environment to disable
-alerts for the worker it starts. Other POSIX hosts use status and logs only.
-
-Use `status` as the authoritative fallback regardless of alert delivery. It
-shows the running/pending SHAs and the last failure’s log path, even after a
-subsequent pass. Exit 0 means the requested SHA passed, 1 means failed, and 2
-means not started or incomplete (including an interrupted worker). Per-SHA
-logs/results live in `local-land/` under the common Git dir.
-If enqueue fails *after* trunk moves, `git_land` warns rather than claiming the
-suite ran. To retry the current landing after an interruption, run
-`CERCANO_LANDED_SHA=$(git rev-parse main) python3 scripts/local-land-queue.py enqueue`.
-To run the original full gate directly, use `python3 scripts/local-land.py`.
+After fast-forward, the host launches an independent full-suite task owned by
+the landing chat. Its subagent tab follows normal task lifecycle. Git and Python 3
+must be on PATH. The host invokes `scripts/local-land.py` directly in a temporary
+detached worktree of the exact landed commit, without a model or desktop alerts.
+Linked worktrees share a verification lock and latest-commit ref: a running check
+finishes, and superseded pending commits skip execution. Failures do not revert
+trunk. Inspect the originating conversation for the SHA, first reported failing Go
+test (or package/exit error), and the full log under the common Git directory’s
+`local-land/`. Task outcomes and chat history persist. Host interruption follows
+normal task recovery (interrupted, not automatically replayed). To retry manually,
+check out the SHA in an isolated worktree and run `python3 scripts/local-land.py`.
 
 The script discovers the current host’s packages with `go list ./...` in each
 module. Every package gets its ordinary test run. Only exact entries in

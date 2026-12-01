@@ -70,6 +70,9 @@ func (gitLandCap) Execute(ctx context.Context, call *capabilities.Call) (*capabi
 		return nil, fmt.Errorf("git_land: %w", err)
 	}
 
+	if cfg.ManagedSuite && (call.ConversationID == "" || call.Svc.Tasks == nil) {
+		return nil, fmt.Errorf("git_land: managed suite requires a chat-bound task service; trunk not moved")
+	}
 	feature := a.Feature
 	if feature == "" {
 		feature, err = r.CurrentBranch(ctx)
@@ -110,7 +113,7 @@ func (gitLandCap) Execute(ctx context.Context, call *capabilities.Call) (*capabi
 		}
 
 		// Clean reconcile — skip review gate entirely; go straight to test + finalize.
-		return runTestAndFinalize(ctx, r, cfg, feature, trunk, "")
+		return runTestAndFinalize(ctx, call, r, cfg, feature, trunk, "")
 	}
 
 	// 3. Continue path: capture the pre-resolution conflict set AND the pre-continue
@@ -142,7 +145,7 @@ func (gitLandCap) Execute(ctx context.Context, call *capabilities.Call) (*capabi
 
 // runTestAndFinalize runs the test gate and finalizes. No review gate (clean path).
 func runTestAndFinalize(
-	ctx context.Context,
+	ctx context.Context, call *capabilities.Call,
 	r *gitflow.Repo,
 	cfg gitflow.Config,
 	feature, trunk string,
@@ -153,7 +156,7 @@ func runTestAndFinalize(
 		return stop, nil
 	}
 
-	return finishLand(ctx, r, cfg, feature, trunk, sha, noTestNote, verdictNote)
+	return finishLand(ctx, call, r, cfg, feature, trunk, sha, noTestNote, verdictNote)
 }
 
 // runTestAndReviewAndFinalize is the continue path: test gate, review gate, finalize.
@@ -216,10 +219,10 @@ func runTestAndReviewAndFinalize(
 	}
 
 	// 6. Finalize.
-	return finishLand(ctx, r, cfg, feature, trunk, sha, noTestNote, verdictNote)
+	return finishLand(ctx, call, r, cfg, feature, trunk, sha, noTestNote, verdictNote)
 }
 
-func finishLand(ctx context.Context, r *gitflow.Repo, cfg gitflow.Config, feature, trunk, sha, noTestNote, verdictNote string) (*capabilities.Result, error) {
+func finishLand(ctx context.Context, call *capabilities.Call, r *gitflow.Repo, cfg gitflow.Config, feature, trunk, sha, noTestNote, verdictNote string) (*capabilities.Result, error) {
 	target := feature
 	if sha != "" {
 		target = sha
@@ -227,11 +230,12 @@ func finishLand(ctx context.Context, r *gitflow.Repo, cfg gitflow.Config, featur
 	if err := r.Finalize(ctx, target, trunk); err != nil {
 		return nil, fmt.Errorf("git_land: %w", err)
 	}
-	if cfg.EnqueueCommand != "" {
-		out, err := r.RunTests(context.WithoutCancel(ctx), cfg.EnqueueCommand, "CERCANO_LANDED_SHA="+sha)
+	if cfg.ManagedSuite {
+		task, err := call.Svc.Tasks.Launch(context.WithoutCancel(ctx), dispatch.Spec{SuiteSHA: sha, WorkDir: r.Dir, ConversationID: call.ConversationID, Task: "Full suite at " + sha})
 		if err != nil {
-			return capabilities.NewTextResult(fmt.Sprintf("landed %s → %s at %s; WARNING: could not confirm full suite queued: %v\n%s", feature, trunk, sha, err, out)), nil
+			return capabilities.NewTextResult(fmt.Sprintf("landed %s → %s at %s; WARNING: could not confirm full suite queued: %v", feature, trunk, sha, err)), nil
 		}
+		verdictNote += " (full suite task " + task.ID + ")"
 	}
 	return capabilities.NewTextResult(fmt.Sprintf(
 		"landed %s → %s%s%s. ready to push: `git push origin %s` (not pushed).",

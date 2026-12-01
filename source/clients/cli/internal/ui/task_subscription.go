@@ -85,8 +85,33 @@ func (m *Model) applyTaskSubscription(msg taskSubscriptionMsg) tea.Cmd {
 		return msg.next
 	}
 	m.ensureChatTabs()
+	if task := event.GetTask(); task != nil && task.Status == "failed" && strings.HasPrefix(task.TaskId, "suite_") && task.Error != "" {
+		// The host already persisted this exact message with the terminal outcome.
+		var chat *chatView
+		if task.ParentId == m.convID {
+			chat = m.mainChat()
+		} else if parent := m.chatTabs.tabs[task.ParentId]; parent != nil {
+			chat = &parent.view
+		}
+		if chat != nil {
+			seen := false
+			for _, entry := range chat.entries {
+				if entry.Content == task.Error && entry.Role == RoleAssistant {
+					seen = true
+					break
+				}
+			}
+			if !seen {
+				chat.AppendEntry(&Entry{Role: RoleAssistant, Content: task.Error})
+			}
+		}
+	}
 	if task := event.GetTask(); task != nil && !m.chatTabs.closed[task.ChildId] {
-		m.ensureSubAgentTab(task.ChildId, task.ParentId, "", nil)
+		title := ""
+		if strings.HasPrefix(task.TaskId, "suite_") {
+			title = "Full suite"
+		}
+		m.ensureSubAgentTab(task.ChildId, task.ParentId, title, nil)
 		tab := m.chatTabs.tabs[task.ChildId]
 		fresh := false
 		if _, seen := m.taskProgressSequences[task.TaskId]; !seen {

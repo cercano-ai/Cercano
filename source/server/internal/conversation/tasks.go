@@ -223,7 +223,7 @@ func (s *sqliteStore) FinishTaskWithOutcome(ctx context.Context, t TaskRecord) (
 		// No UPDATE, result replacement, notification rearming, or claim reset.
 		outcome.AlreadyTerminal = true
 	} else {
-		result, err := tx.ExecContext(ctx, `UPDATE delegated_tasks SET status=?,child_id=?,result_json=CASE WHEN ?='stopped' AND ?=1 AND pause_json<>'' THEN result_json ELSE ? END,error=?,updated_at=?,notification_pending=1,wake_claimed=0 WHERE parent_id=? AND id=? AND (status IN ('accepted','running') OR (status='safe_paused' AND ?='stopped'))`, t.Status, t.ChildID, t.Status, len(t.ResultJSON) == 0, resultJSON, t.Error, time.Now().UnixMilli(), t.ParentID, t.ID, t.Status)
+		result, err := tx.ExecContext(ctx, `UPDATE delegated_tasks SET status=?,child_id=?,result_json=CASE WHEN ?='stopped' AND ?=1 AND pause_json<>'' THEN result_json ELSE ? END,error=?,updated_at=?,notification_pending=?,wake_claimed=0 WHERE parent_id=? AND id=? AND (status IN ('accepted','running') OR (status='safe_paused' AND ?='stopped'))`, t.Status, t.ChildID, t.Status, len(t.ResultJSON) == 0, resultJSON, t.Error, time.Now().UnixMilli(), !strings.HasPrefix(t.ID, "suite_"), t.ParentID, t.ID, t.Status)
 		if err != nil {
 			return empty, mutationError(err)
 		}
@@ -232,6 +232,16 @@ func (s *sqliteStore) FinishTaskWithOutcome(ctx context.Context, t TaskRecord) (
 			return empty, mutationError(err)
 		}
 		outcome.Applied = n == 1
+		// The deterministic verifier reports directly; do not schedule a model follow-up.
+		if outcome.Applied && strings.HasPrefix(t.ID, "suite_") && t.Status == "failed" {
+			now := time.Now().Unix()
+			if _, err = tx.ExecContext(ctx, `INSERT INTO turns(id,conversation_id,role,content,created_at) VALUES(?,?,'assistant',?,?)`, t.ID, t.ParentID, t.Error, now); err != nil {
+				return empty, mutationError(err)
+			}
+			if _, err = tx.ExecContext(ctx, "UPDATE conversations SET last_turn_at=? WHERE id=?", now, t.ParentID); err != nil {
+				return empty, mutationError(err)
+			}
+		}
 	}
 	// Even an otherwise proven no-op must not disguise an unknown commit result.
 	if err := tx.Commit(); err != nil {
@@ -245,7 +255,7 @@ func (s *sqliteStore) ReconcileTasks(ctx context.Context) error {
 	if s.coexistencePath != "" {
 		return fmt.Errorf("coexistence forbids global ReconcileTasks; use prepared tasks and explicit ownership")
 	}
-	_, err := s.execOwned(ctx, `UPDATE delegated_tasks SET status='interrupted',error='Agent restarted; unfinished execution was not replayed. Inspect partial work before retrying.',updated_at=?,notification_pending=1,wake_claimed=0 WHERE status IN ('accepted','running')`, time.Now().UnixMilli())
+	_, err := s.execOwned(ctx, `UPDATE delegated_tasks SET status='interrupted',error='Agent restarted; unfinished execution was not replayed. Inspect partial work before retrying.',updated_at=?,notification_pending=(id NOT GLOB 'suite_*'),wake_claimed=0 WHERE status IN ('accepted','running')`, time.Now().UnixMilli())
 	return err
 }
 

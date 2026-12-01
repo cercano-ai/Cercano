@@ -399,3 +399,51 @@ func TestTaskSubscriptionExplicitBudgetDenial(t *testing.T) {
 		})
 	}
 }
+
+// Exercise the two client transports used by attached and resumed chats. The
+// terminal transition must expose the same diagnostic through both, without a
+// model-driven follow-up turn.
+func TestLandingSuiteDeliveryOverClient(t *testing.T) {
+	s, _ := newServerWithStore(t)
+	seedObservedTask(t, s, "owner", "suite_probe", "child")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client := taskObserverClient(t, s)
+	updates, err := client.SubscribeTasks(ctx, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const diagnostic = "Full suite failed at abc: --- FAIL: TestFixture; log: abc.log"
+	terminal := conversation.TaskRecord{ParentID: "owner", ChildID: "child", ID: "suite_probe", Status: "failed", Error: diagnostic}
+	for update := range updates {
+		if update.Err != nil {
+			t.Fatal(update.Err)
+		}
+		task := update.Event.GetTask()
+		if task == nil {
+			continue
+		}
+		if task.ChildId != "child" || task.ParentId != "owner" || task.TaskId != terminal.ID {
+			t.Fatal(task)
+		}
+		if task.Status == "running" {
+			if _, err := s.persistSvc.Store().(conversation.TaskStore).FinishTask(ctx, terminal); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if task.Status != "failed" || task.Error != diagnostic {
+			t.Fatal(task)
+		}
+		tabs, err := client.ListSubAgents(ctx, "owner")
+		if err != nil || len(tabs) != 1 || tabs[0].TaskID != terminal.ID || tabs[0].ID != "child" {
+			t.Fatalf("resume tabs: %+v %v", tabs, err)
+		}
+		turns, err := client.ResumeConversation(ctx, "owner")
+		if err != nil || len(turns) != 1 || turns[0].Content != diagnostic {
+			t.Fatalf("resume transcript: %+v %v", turns, err)
+		}
+		return
+	}
+	t.Fatal("subscription ended before failure")
+}

@@ -16,7 +16,7 @@ type Config struct {
 	Trunk          string            `yaml:"trunk"`
 	TestCommand    string            `yaml:"test_command"`
 	FocusedCommand string            `yaml:"focused_command"`
-	EnqueueCommand string            `yaml:"enqueue_command"`
+	ManagedSuite   bool              `yaml:"managed_suite"`
 	SensitivePaths []string          `yaml:"sensitive_paths"`
 	ReviewFloor    int               `yaml:"review_floor"` // hand-edited file count that forces review; default 5
 	Regen          map[string]string `yaml:"regen"`        // path-glob -> regen command
@@ -53,8 +53,8 @@ func Resolve(ctx context.Context, r *Repo, override Config) (Config, error) {
 	if override.FocusedCommand != "" {
 		out.FocusedCommand = override.FocusedCommand
 	}
-	if override.EnqueueCommand != "" {
-		out.EnqueueCommand = override.EnqueueCommand
+	if override.ManagedSuite {
+		out.ManagedSuite = true
 	}
 	if len(override.SensitivePaths) > 0 {
 		out.SensitivePaths = override.SensitivePaths
@@ -66,8 +66,8 @@ func Resolve(ctx context.Context, r *Repo, override Config) (Config, error) {
 		out.Regen = override.Regen
 	}
 
-	if (out.FocusedCommand == "") != (out.EnqueueCommand == "") {
-		return Config{}, fmt.Errorf("gitflow: focused_command and enqueue_command must be configured together")
+	if (out.FocusedCommand == "") != !out.ManagedSuite {
+		return Config{}, fmt.Errorf("gitflow: focused_command and managed_suite must be configured together")
 	}
 
 	// Auto-detect trunk from remote HEAD if still unset.

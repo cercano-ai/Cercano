@@ -1,12 +1,13 @@
 package builtins
 
 import (
+	"cercano/source/server/internal/conversation"
+	"cercano/source/server/internal/taskrun"
 	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -255,11 +256,20 @@ func TestGitLandDescriptionPostLandCleanup(t *testing.T) {
 	}
 }
 
-// Exercise the production capability, enqueue hook, detached worker, and CLI.
+// Exercise the production landing capability, durable native task and isolated suite.
 func TestGitLandFullSuiteQueue(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX opt-in worker")
+	ctx := context.Background()
+	store, err := conversation.Open(filepath.Join(t.TempDir(), "suite.db"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer store.Close()
+	manager, err := taskrun.New(store.(conversation.TaskStore), func(context.Context, dispatch.Spec) (dispatch.Result, error) { panic("unexpected inference dispatch") }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close(ctx)
+	parent := "A"
 	dir := tempGitRepo(t)
 	write := func(name, text string) {
 		t.Helper()
@@ -279,16 +289,9 @@ func TestGitLandFullSuiteQueue(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	queue := "scripts/local-land-queue.py"
-	code, err := os.ReadFile(filepath.Join("../../../../..", queue))
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(queue, string(code))
-	write(".cercano/gitflow.yaml", "trunk: main\nfocused_command: test -n \"$CERCANO_LAND_BASE\" && test ! -f reject\nenqueue_command: python3 scripts/local-land-queue.py enqueue\n")
+	write(".cercano/gitflow.yaml", "trunk: main\nfocused_command: test -n \"$CERCANO_LAND_BASE\" && test ! -f reject\nmanaged_suite: true\n")
 	signals := t.TempDir()
 	t.Setenv("LAND_SIGNALS", signals)
-	t.Setenv("CERCANO_LOCAL_LAND_NOTIFY", "0") // Do not alert on the fixture's intentional failure.
 	write("scripts/local-land.py", `import os, subprocess, sys, time
 from pathlib import Path
 s = Path(os.environ['LAND_SIGNALS'])
@@ -302,6 +305,7 @@ if label == 'A':
         time.sleep(.05)
     else: sys.exit(9)
 assert Path('label').read_text() == label
+if label == 'C': print('--- FAIL: TestFixture (0.01s)')
 sys.exit(7 if label == 'C' else 0)
 `)
 	git("add", ".")
@@ -314,22 +318,16 @@ sys.exit(7 if label == 'C' else 0)
 	args, _ := json.Marshal(map[string]string{"feature": "topic", "cwd": dir})
 	land := func() string {
 		t.Helper()
-		res, err := GitLand().Execute(context.Background(), &capabilities.Call{Args: args, WorkDir: dir})
+		if err := store.EnsureConversation(ctx, parent, dir, ""); err != nil {
+			t.Fatal(err)
+		}
+		res, err := GitLand().Execute(context.Background(), &capabilities.Call{Args: args, WorkDir: dir, ConversationID: parent, Svc: capabilities.Services{Tasks: manager}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return res.Text
 	}
-	status := func(rev string) (string, int) {
-		c := exec.Command("python3", queue, "status", rev)
-		c.Dir = dir
-		out, _ := c.CombinedOutput()
-		return string(out), c.ProcessState.ExitCode()
-	}
 	if msg := land(); !strings.Contains(msg, "not landing") || git("rev-parse", "main") != base {
-		t.Fatal(msg)
-	}
-	if msg, rc := status("main"); rc != 2 || !strings.Contains(msg, "Not started") {
 		t.Fatal(msg)
 	}
 	git("rm", "reject")
@@ -342,11 +340,11 @@ sys.exit(7 if label == 'C' else 0)
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
-		msg, _ := status("main")
-		t.Fatalf("timed out: %s", msg)
+		t.Fatal("timed out")
 	}
 	shas := map[string]string{}
 	for _, label := range []string{"A", "B", "C"} {
+		parent = label
 		git("checkout", "topic")
 		write("label", label)
 		git("add", ".")
@@ -359,21 +357,33 @@ sys.exit(7 if label == 'C' else 0)
 			wait(func() bool { b, _ := os.ReadFile(filepath.Join(signals, label)); return string(b) == shas[label] })
 		}
 	}
-	if msg, rc := status("main"); rc != 2 || !strings.Contains(msg, "pending: "+shas["C"]) {
-		t.Fatal(msg)
-	}
 	if err := os.WriteFile(filepath.Join(signals, "release"), nil, 0644); err != nil {
 		t.Fatal(err)
 	}
-	wait(func() bool {
-		msg, rc := status("main")
-		return rc == 1 && strings.Contains(msg, "FAILED") && strings.Contains(msg, shas["C"]+".log")
-	})
-	if msg, rc := status(shas["A"]); rc != 0 {
-		t.Fatal(msg)
-	}
-	if msg, rc := status(shas["B"]); rc != 2 {
-		t.Fatal(msg)
+	for _, label := range []string{"A", "B", "C"} {
+		tasks, err := manager.List(ctx, label, 10)
+		if err != nil || len(tasks) != 1 {
+			t.Fatalf("%s tasks: %v %v", label, tasks, err)
+		}
+		task, err := manager.Wait(ctx, label, tasks[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		turns, err := store.GetTurns(ctx, label)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if label == "C" {
+			if task.Status != "failed" || len(turns) != 1 || turns[0].Content != task.Error || !strings.Contains(task.Error, "TestFixture") || !strings.Contains(task.Error, shas[label]) {
+				t.Fatalf("bad report: %+v %+v", task, turns)
+			}
+			_, path, _ := strings.Cut(task.Error, "; log: ")
+			if _, err := os.Stat(path); err != nil {
+				t.Fatal(err)
+			}
+		} else if task.Status != "completed" || len(turns) != 0 {
+			t.Fatalf("unexpected outcome %v %v", task, turns)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(signals, "B")); !os.IsNotExist(err) {
 		t.Fatal("superseded B ran")
