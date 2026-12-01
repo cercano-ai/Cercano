@@ -6,7 +6,18 @@ Implement the approved spec.md without reopening Cercano's exclusive OAuth owner
 
 The revised spec is approved. Broad end-user read/write direction is settled; do not ask the user to select that direction again. Phases 1–5 below retain historical bounded sample milestones, not completion of the broad product. The older Phase 3 blocked upstream item is superseded for implementation sequencing by Phases 6–9: extend the reviewed strict resource-only adaptation, not unchanged upstream external-token startup. Live scope approval does not block mock-backed implementation. The representative inventory must become a complete disposition map; new tools remain unsupported until their strict paths and tests pass.
 
-Execute Phases 6–9 autonomously in the existing feature worktree, checkpointing reviewed slices. Do not enable real account access, invent registration, install system-wide dependencies, push, land, or release. Stop for a consequential new design choice or required external permission. Reverify affected tests rather than recycling historical results. Shared prepared Python runtime operations must remain sequential. The unchanged upstream wheel has bounded packaging evidence; strict-adapter packaging is still pending.
+Execute Phases 6–9 autonomously in the existing feature worktree, checkpointing reviewed slices. Do not enable real account access, invent registration, install system-wide dependencies, push, land, or release. Stop for a consequential new design choice or required external permission. Reverify affected tests rather than recycling historical results. Shared prepared Python runtime operations must remain sequential. The unchanged upstream wheel and the strict adapter have separate packaging evidence. See the current checkpoint below for the tested adapter inventory; neither artifact has release approval.
+
+## Current engineering checkpoint (2026-12-01)
+
+50 of 80 checklist items are marked done, including nested items. This count is not a release-readiness estimate.
+
+| Phase | Evidence and remaining work |
+|---|---|
+| 6–7: Coverage and implementation | The [support ledger](../../verification/google-workspace-policy/support-ledger.json) accounts for all 118 upstream tool IDs: 24 constrained offline implementations, 60 deferred across the seven target apps, 33 deferred in other services, and one excluded authentication tool. The newest accepted operation creates an individual task with a title only. Applying or removing a Gmail label on an individual message is under development and is not counted. |
+| 8: Host acceptance | At `3fc8160dfcf7`, `TestGoogleExpandedCatalogLifecycle` discovers the exact 24-tool catalog. It invokes two tools: Tasks create and Calendar list. A refresh changes the credential revision and fences both old handles; explicit reconnect and startup restore the read, and disconnect fences the replacement handles. Independent source review corroborated retained normal and race passes. This sequential test does not establish all-tool dispatch, reduced-grant behavior, or interruption of an in-flight call. The broader lifecycle task stays open. |
+| 9: Installed package | `installed21` remains the last independently reviewed installed fixture. The opt-in Darwin/arm64 `installed22` fixture adds Sheets range reading. Retained runs report package checks, shell discovery without dispatch, and separate direct calls with synthetic HTTPS. A fresh run did not pass its final workspace comparison. Reconcile the discrepancy and finish independent review before advancing the accepted count; do not infer installed coverage for Tasks listing or individual task creation. |
+| 10: Live use and release | No live account access, production activation, push, landing, or release is authorized. The offline counts above are not a live support matrix. |
 
 ## Historical bounded execution boundary (2026-11-28)
 
@@ -231,7 +242,7 @@ Objective: join the expanded tools to real client, lifecycle, registry and agent
 
 - [~] Extend actual strict-factory integration to representative supported reads and writes across all seven target apps, without replacing the upstream tool implementation.
 - [x] Demonstrate permission denial produces no resource action and approval permits the intended single action; test sends/shares/deletes/overwrites only against synthetic resources.
-- [ ] Exercise grant insufficiency, refresh/revision changes, reconnect/disconnect, child exit, startup cancellation and stale handles across the expanded catalog with no mutation replay.
+- [~] Exercise grant insufficiency, refresh/revision changes, reconnect/disconnect, child exit, startup cancellation and stale handles across the expanded catalog with no mutation replay.
 - [ ] Recheck secret redaction, truthful account/tool readiness, subprocess MCP compatibility, and interface compatibility at affected boundaries.
 - [ ] Run maintained strict/preparation/cold tests and opted-in integration sequentially, plus affected Go normal/race suites and vet; record exact commands and skips.
 - [ ] Independently review security and correctness, reproduce defects before fixes, and checkpoint regressions.
@@ -244,7 +255,7 @@ Objective: deliver an isolated installable strict runtime and trusted startup pa
 - [x] Inspect existing release/runtime packaging conventions and identify the bounded strict-adapter artifact layout and dependency provenance requirements.
 - [~] Build and validate a pinned strict runtime artifact containing reviewed patches, adapter, policy resources, and entry point; keep unchanged-upstream wheel evidence separate.
 - [ ] Install into an isolated environment and verify startup and resource loading without source-checkout or scratch-path dependence.
-- [~] Wire trusted packaged runtime resolution and explicit supported policy into application composition while preserving setup-required/default-disabled live behavior.
+- [x] Wire trusted packaged runtime resolution and explicit supported policy into application composition while preserving setup-required/default-disabled live behavior.
 - [~] Exercise installed private-host startup, discovery, representative reads/writes, cancellation, owner exit, and cleanup with synthetic credentials/resources only.
 - [ ] Review artifact provenance, dependency/license/maintenance records, and platform behavior; report unavailable native/runtime checks as gaps, not cross-compile successes.
 - [ ] Update setup, support inventory, limitations and release-readiness records; checkpoint reviewed offline deliverables and report remaining Phase 10 gates.
