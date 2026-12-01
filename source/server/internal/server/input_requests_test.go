@@ -1,6 +1,59 @@
 package server
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"cercano/source/server/internal/agenttools"
+)
+
+func TestProseRequestIdentityAndRetries(t *testing.T) {
+	s := &Server{}
+	const owner = "main"
+	op := agenttools.InputOperation{Conversation: owner, CallID: "provider-call", Question: "Which release?"}
+	updates, disconnect := s.inputRequests.subscribe(owner)
+	defer disconnect()
+	<-updates // initial snapshot
+	ask := func(execution string) string {
+		t.Helper()
+		result, err := s.askUser(t.Context(), op, execution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	first := ask("1/1")
+	opened := <-updates
+	if len(opened.Opened) != 1 || opened.ConversationId != owner {
+		t.Fatalf("bad open: %v", opened)
+	}
+	req := opened.Opened[0]
+	if req.Question != op.Question || req.Kind != proseRequest || !strings.Contains(first, req.Id) || req.Id == "" {
+		t.Fatalf("bad request identity: %v, %q", req, first)
+	}
+	op.Question = "A changed retry must not replace the visible question"
+	if retry := ask("1/1"); retry != first {
+		t.Fatalf("retry changed identity: %q != %q", retry, first)
+	}
+	if pending := s.inputRequests.openProse(owner); len(pending) != 1 || pending[0].Question != req.Question {
+		t.Fatalf("retry changed open requests: %v", pending)
+	}
+	if !s.inputRequests.close(owner, req.Id, proseRequest) {
+		t.Fatal("failed to close request")
+	}
+	if closed := <-updates; closed.ClosedId != req.Id {
+		t.Fatalf("unexpected update (duplicate open or wrong close): %v", closed)
+	}
+	if retry := ask("1/1"); retry != first || len(s.inputRequests.openProse(owner)) != 0 {
+		t.Fatalf("retry after close reopened the request: %q", retry)
+	}
+	if next := ask("1/2"); next == first {
+		t.Fatalf("different execution reused the same request: %q", next)
+	}
+	if next := <-updates; len(next.Opened) != 1 || next.Opened[0].Id == req.Id {
+		t.Fatalf("unexpected update after retry: %v", next)
+	}
+}
 
 func TestInputRequestsProcessScope(t *testing.T) {
 	var h inputRequests
