@@ -32,8 +32,7 @@ func (s *sqliteStore) SetChatRouteResult(ctx context.Context, id string, route *
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if route == nil {
-		_, write := s.execTargetResult(ctx, id, `DELETE FROM conversation_chat_routes WHERE conversation_id=?`, id)
-		return write
+		return s.clearChatRouteResult(ctx, id)
 	}
 	var exists int
 	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM conversations WHERE id=?`, id).Scan(&exists); err != nil {
@@ -43,6 +42,40 @@ func (s *sqliteStore) SetChatRouteResult(ctx context.Context, id string, route *
 		return notEntered(fmt.Errorf("profile and model required"))
 	}
 	_, write := s.execTargetResult(ctx, id, `INSERT INTO conversation_chat_routes (conversation_id, profile, model) VALUES (?, ?, ?) ON CONFLICT(conversation_id) DO UPDATE SET profile=excluded.profile, model=excluded.model`, id, route.Profile, route.Model)
+	return write
+}
+
+// Only CLEAR can prove this particular no-op: its exact target was authorized
+// and the override was already absent in the same SQLite write transaction.
+func (s *sqliteStore) clearChatRouteResult(ctx context.Context, id string) StorageResult {
+	const deleteRoute = `DELETE FROM conversation_chat_routes WHERE conversation_id=?`
+	if s.coexistencePath == "" {
+		_, write := s.execTargetResult(ctx, id, deleteRoute, id)
+		return write
+	}
+	tx, err := s.beginOwned(ctx, nil, id)
+	if err != nil {
+		return notEntered(err)
+	}
+	defer tx.Rollback()
+	absent := verifiedPredicate(ctx, tx, `SELECT NOT EXISTS (SELECT 1 FROM conversation_chat_routes WHERE conversation_id=?)`, id)
+	res, err := tx.ExecContext(ctx, deleteRoute, id)
+	if err != nil {
+		return abortMutation(ctx, tx, mutationError(err))
+	}
+	proof := OutcomeUnknown
+	if n, err := res.RowsAffected(); err == nil {
+		switch {
+		case n > 0:
+			proof = OutcomeCommitted
+		case n == 0 && absent:
+			proof = OutcomeNoOp
+		}
+	}
+	write := commitMutation(ctx, tx, proof)
+	if write.Err != nil {
+		write.Err = &MutationError{Err: write.Err}
+	}
 	return write
 }
 

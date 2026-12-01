@@ -253,7 +253,7 @@ func TestSQLiteBoundaryCallbacks(t *testing.T) {
 	checkBoundary(t, s.SetChatRouteResult(ctx, "missing", route), OutcomeNotEntered, true)
 	checkBoundary(t, s.SetChatRouteResult(ctx, "c", route), OutcomeCommitted, false)
 	checkBoundary(t, s.SetChatRouteResult(ctx, "c", nil), OutcomeCommitted, false)
-	checkBoundary(t, s.SetChatRouteResult(ctx, "c", nil), OutcomeUnknown, false)
+	checkBoundary(t, s.SetChatRouteResult(ctx, "c", nil), OutcomeNoOp, false)
 	run, r := s.CreateAutonomyRunResult(ctx, AutonomyRun{ConversationID: "c"})
 	checkBoundary(t, r, OutcomeCommitted, false)
 	checkBoundary(t, s.UpdateAutonomyRunResult(ctx, run), OutcomeCommitted, false)
