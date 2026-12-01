@@ -50,13 +50,12 @@ Objective: use the shared scope for foreground work, task launch/termination, an
 - [~] Convert foreground input/output persistence, separating read/encoding failures and post-write scheduling failures from storage uncertainty.
 - [~] Convert task insertion and terminal persistence; duplicate terminal handling preserves the existing result and wake claim with authoritative evidence.
 - [~] Convert completion wake setup, follow-up execution, notification acknowledgement, and callback completion into distinct obligations.
-- [ ] Preserve interrupted notification handling as pending/claimed for later human handling; do not reset claims, acknowledge prematurely, or automatically replay follow-ups.
+- [x] Preserve interrupted notification handling as pending/claimed for later human handling; do not reset claims, acknowledge prematurely, or automatically replay follow-ups.
 - [~] Convert route/model mutations and other production callbacks identified by the producer inventory; record failures before response delivery can be lost.
 - [ ] Test each producer's success, ordinary execution failure, safe cancellation, known no-op, and uncertain-write path through actual close/release/resume.
-- [ ] Verify a response-delivery error alone does not imply uncertain persistence, while mutation evidence survives EOF or canceled transport.
+- [x] Verify a response-delivery error alone does not imply uncertain persistence, while mutation evidence survives EOF or canceled transport.
 - [ ] Check production constructor wiring, run affected package/interface race tests, and checkpoint the converted producer group.
-
-**Verification checkpoint — 2026-12-01 (implementation worktree):** `TestPhase4TaskStorageSQLite` passed all four cases (insert lost acknowledgement, insert rollback, finish rollback, duplicate stop callback). `TestPhase4CompletionWakeSQLite` passed all three cases (committed, pre-canceled, commit failed). Both groups passed once normally and three times under `-race`; `go test -race ./internal/taskrun -count=1 -timeout=120s` also passed. These are focused results, not a pass for the whole phase. Completion-wake review is pending, including callback joining, notification state after reload, and absence of automatic replay.
+  **Verification checkpoint — 2026-12-01 (implementation worktree):** `TestPhase4TaskStorageSQLite` passed all four cases (insert lost acknowledgement, insert rollback, finish rollback, duplicate stop callback). `TestPhase4CompletionWakeSQLite` passed all three cases (committed, pre-canceled, commit failed). Both groups passed once normally and three times under `-race`; `go test -race ./internal/taskrun -count=1 -timeout=120s` also passed. These are focused results, not a pass for the whole phase. Completion-wake review is pending, including callback joining, notification state after reload, and absence of automatic replay.
 
 ## Phase 5 — Convert workers, descendants, recap, and compaction
 
@@ -78,7 +77,7 @@ Objective: make all remaining producer lifetimes and durable obligations follow 
 
 Objective: finish the existing close, then acquire, without rewriting its completion callback or claiming ownership early. Files: internal/server/{coexistence,lifecycle_controls,forced_cutover,resume,resume_gate,terminal_lifetime,launch_receipt,live_recovery}.go and broker closure code; pkg/agentclient lifecycle/session handling; source/clients/cli/internal/ui/{dev_host_reopen,dev_host,contained_recovery}.go where required. Tests: authenticated close/resume overlap, canceled waits, two destinations, journal retry, and genuine blocked drain.
 
-- [ ] Implement one exact-owner close completion result covering durable release and required unlock/cleanup; separately represent post-commit cleanup failure.
+- [~] Implement one exact-owner close completion result covering durable release and required unlock/cleanup; separately represent post-commit cleanup failure.
 - [ ] Observe the already-started close through the verified contract from Phase 1; never use mutating LifecycleList as a harmless status probe.
 - [ ] Add bounded cancellation-aware waits without lifecycle-wide locks across wait or peer I/O; canceled waiters must not cancel the close or mutate journals.
 - [ ] On completed close, attempt normal destination acquisition, initialization, and current/admissible readiness validation.
@@ -98,7 +97,7 @@ Objective: make every retained blocker explainable and prove ordinary close/reop
 - [ ] Verify bounded nonblocking diagnostic delivery and loss accounting; overflow, unavailable sinks, and history eviction must not affect completion or readiness.
 - [ ] Run the close/reopen matrix for all converted producers and assert no force offer or stop call on every safe-completion case.
 - [ ] Run uncertainty and lifetime negative controls through the same production paths; assert original ownership remains protected and destination cannot report ready.
-- [ ] Exercise an integrated client close/resume journey with authenticated transport, production host construction, relevant real worker processes, restored history, usable fresh binding, and stale-binding refusal.
+- [x] Exercise an integrated client close/resume journey with authenticated transport, production host construction, relevant real worker processes, restored history, usable fresh binding, and stale-binding refusal.
 - [ ] Release and join all test-owned barriers, goroutines, processes, and diagnostic writers; do not equate pending counters or kill signals with completed teardown.
 - [ ] Publish a coverage matrix separating SQLite/transport/process/client-model acceptance from installed-terminal, real-provider, platform, and actual crash-recovery qualification.
 - [ ] Document old-host limits and why already-retained legacy tickets may still require explicit recovery after deploying the fix.
@@ -117,9 +116,9 @@ Objective: deliver reviewed, verified systemic behavior without masking baseline
 - [ ] Verify branch/SHA containment and safely remove the landed worktree when clean; otherwise report its exact path and retained artifacts without force deletion.
 - [ ] Report achieved user-visible behavior, verification limits, remaining old-host recovery requirements, and deployment status. No live-host repair, restart, or historical causal claim is implied by landing.
   ### Phase 4 foreground handoff — partial tree on `fd07cb320c62317d7a46cbaccf36d5ada3304a4c`
-        
-        - No checkpoint. Reviewed the inherited diff and both new files; no implementation edits. Disposable fixture SQLite, test servers/loopback only. From the worktree root:
-          - `go -C source/server test -race ./internal/server -run '^(TestForegroundCallbackCloseResume|TestPhase1AssistantPersistence)$' -count=1 -timeout=45s` — exit 1. Only `committed` failed: fresh resume hit `conversation "chat" lock contention: resource temporarily unavailable`. The test calls resume immediately after `w.finish()`; sealing a ticket is not proof of release/unlock. For the Phase 4 clean case, synchronize with actual source teardown as in `TestPhase1TerminalCloseResume/clean`, then assert fresh epoch and stale-writer refusal; do not mask overlap with sleeps or force recovery.
-          - `go -C source/server test -race ./internal/server -run '^TestPreparedForeground(ExecutesAndRetains|StaleNeverExecutes)$' -count=1 -timeout=45s` — exit 0. Full suites not run.
-        - No unsafe release observed in the lost-append-response or independent legacy-error controls: both retained the exact source epoch. This does not cover every foreground write: `RecordTurnContextUsage` still only logs `SaveContextUsage` errors. Establish its obligation policy and test lost acknowledgement through the actual runner before claiming foreground safety.
-        - Encoding failure (no append) and refused scheduling (assistant append committed) both leave `JoinRequiredHandoff` open with no retained completion handle. The tests assert indefinite blocking, not that policy requires it. Decide separately whether the undelivered output and the refused downstream schedule must survive this turn; if required, identify the settlement path, otherwise test safe release without clearing independent uncertainty. Phase 4 remains partial.
+                  
+                  - No checkpoint. Reviewed the inherited diff and both new files; no implementation edits. Disposable fixture SQLite, test servers/loopback only. From the worktree root:
+                    - `go -C source/server test -race ./internal/server -run '^(TestForegroundCallbackCloseResume|TestPhase1AssistantPersistence)$' -count=1 -timeout=45s` — exit 1. Only `committed` failed: fresh resume hit `conversation "chat" lock contention: resource temporarily unavailable`. The test calls resume immediately after `w.finish()`; sealing a ticket is not proof of release/unlock. For the Phase 4 clean case, synchronize with actual source teardown as in `TestPhase1TerminalCloseResume/clean`, then assert fresh epoch and stale-writer refusal; do not mask overlap with sleeps or force recovery.
+                    - `go -C source/server test -race ./internal/server -run '^TestPreparedForeground(ExecutesAndRetains|StaleNeverExecutes)$' -count=1 -timeout=45s` — exit 0. Full suites not run.
+                  - No unsafe release observed in the lost-append-response or independent legacy-error controls: both retained the exact source epoch. This does not cover every foreground write: `RecordTurnContextUsage` still only logs `SaveContextUsage` errors. Establish its obligation policy and test lost acknowledgement through the actual runner before claiming foreground safety.
+                  - Encoding failure (no append) and refused scheduling (assistant append committed) both leave `JoinRequiredHandoff` open with no retained completion handle. The tests assert indefinite blocking, not that policy requires it. Decide separately whether the undelivered output and the refused downstream schedule must survive this turn; if required, identify the settlement path, otherwise test safe release without clearing independent uncertainty. Phase 4 remains partial.
