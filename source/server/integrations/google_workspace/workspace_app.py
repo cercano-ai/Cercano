@@ -127,6 +127,11 @@ def create_private_workspace_app(policy):
             tool.parameters = sheets.public_schema()
             tool.description = ('Add one new sheet with an explicit title to the supplied '
                 'spreadsheet. Copying, duplication and insertion at a chosen index are unavailable.')
+        from . import policy_sheets_read as sheet_read
+        if name == sheet_read.TOOL:
+            tool.parameters = sheet_read.public_schema()
+            tool.description = ('Read formatted cell values from one explicit bounded sheet rectangle. '
+                                'May fetch masked error diagnostics; no metadata or formula options.')
         from . import policy_gmail_draft as draft
         if name == draft.TOOL:
             tool.parameters = draft.public_schema()

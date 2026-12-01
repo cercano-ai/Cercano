@@ -164,11 +164,12 @@ def test_exact_eleven_tuple_ceiling():
     assert s.ToolSetPolicy((s.draft.TOOL,)).scopes == s.draft.SCOPES
     assert len(full_catalog) == 18
     assert len(full_catalog - {'gdocs.docs_tools.find_and_replace_doc', s.draft.TOOL}) == 16
-    removed = 'gsheets.sheets_tools.read_sheet_values'
-    with pytest.raises(a.AdmissionDenied):
-        s.ToolSetPolicy((removed,))
+    # Sheets read is separately opt-in, not a new single-operation descriptor.
+    sheet_read = 'gsheets.sheets_tools.read_sheet_values'
+    assert sheet_read not in full_catalog
+    assert s.ToolSetPolicy((sheet_read,)).scopes == s.sheet_read.SCOPES
     with pytest.raises(s.single.Rejected):
-        s.single.public_schema(removed)
+        s.single.public_schema(sheet_read)
 
 @pytest.mark.parametrize('tool,args,method,path',CASES)
 @pytest.mark.parametrize('status',[401,403,http.client.BadStatusLine('drop'),ssl.SSLError('synthetic TLS failure')])

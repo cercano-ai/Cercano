@@ -6,7 +6,7 @@ Callable metadata is not a provenance check: builder/discovery/module integrity
 and in-process Python are trusted. This wrapper is not a monkeypatch sandbox.
 """
 import asyncio
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -21,6 +21,7 @@ from . import private_admission as admission
 from . import policy_single_operation as single
 from . import policy_drive_metadata as drive
 from . import policy_sheets_add as sheets
+from . import policy_sheets_read as sheet_read
 from . import policy_tasks_calendar as taskcal
 from . import policy_gmail_draft as draft
 from . import policy_calendar_events as events
@@ -39,7 +40,7 @@ def _worker_close(selected):
 # Step provenance, confirmed wire success and pre-close revocation are opt-in
 # for these plans. The legacy and existing single-operation paths stay unchanged.
 def _step_bound(frame):
-    return type(frame.selected) in (drive.Selected, sheets.Selected, draft.Selected) or frame.spec.tool in _BOUNDED_GET
+    return type(frame.selected) in (drive.Selected, sheets.Selected, sheet_read.Selected, draft.Selected) or frame.spec.tool in _BOUNDED_GET
 
 # Explicit reviewed ceiling: descriptors are mechanics, never automatic authority.
 _SINGLE_NAMES = (
@@ -64,6 +65,8 @@ def _validators(selected):
         return drive
     if type(selected) is sheets.Selected:
         return sheets
+    if type(selected) is sheet_read.Selected:
+        return sheet_read
     if type(selected) is draft.Selected:
         return draft
     if type(selected) is single.Selected:
@@ -127,7 +130,7 @@ class ToolSetPolicy:
 
     def __post_init__(self):
         if (type(self.tools) is not tuple or not self.tools
-                or any(type(t) is not str or t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL, draft.TOOL, events.TOOL) for t in self.tools)
+                or any(type(t) is not str or t not in (*_RUNTIME, *_SINGLE, drive.TOOL, sheets.TOOL, sheet_read.TOOL, draft.TOOL, events.TOOL) for t in self.tools)
                 or len(set(self.tools)) != len(self.tools)):
             raise admission.AdmissionDenied()
 
@@ -135,6 +138,7 @@ class ToolSetPolicy:
     def scopes(self):
         return frozenset(scope for t in self.tools for scope in (
             drive.SCOPES if t == drive.TOOL else sheets.SCOPES if t == sheets.TOOL else
+            sheet_read.SCOPES if t == sheet_read.TOOL else
             draft.SCOPES if t == draft.TOOL else (events.READONLY,) if t == events.TOOL else
             _SINGLE[t].scopes if t in _SINGLE else
             ('https://www.googleapis.com/auth/' + _RUNTIME[t][3],)))
@@ -178,6 +182,10 @@ def check_destination(method, url):
         step = _http_step(frame)
         if type(frame.selected) is draft.Selected:
             _checked(draft.validate_destination, frame.selected, step.operation, method, url)
+            return
+        if type(frame.selected) is sheet_read.Selected:
+            _checked(sheet_read.validate_http, frame.selected, step.operation,
+                     method, url, None, detail=frame.progress.sheet_detail)
             return
         validators = _validators(frame.selected)
         # Gate credentials on the immutable selection, not on a body dictionary
@@ -279,6 +287,9 @@ def authorized_http(credentials):
     if type(validate_policy(_policy.get())) in (TasksCreatePolicy, ToolSetPolicy):
         frame = _write_frame()
         raw_limit, _ = _BOUNDED_GET.get(frame.spec.tool, (None, None))
+        read_sheet = type(frame.selected) is sheet_read.Selected
+        if read_sheet:
+            raw_limit = sheet_read.RAW_LIMIT
 
         class SingleAttemptHttp(httplib2.Http):
             def request(self, uri, method='GET', body=None, headers=None,
@@ -307,6 +318,11 @@ def authorized_http(credentials):
                 if type(frame.selected) is draft.Selected:
                     _checked(draft.validate_wire, frame.selected, step.operation, method, uri,
                              decoded, step.budget.body)
+                elif read_sheet:
+                    if connection_type is not None:
+                        raise admission.AdmissionDenied()
+                    _checked(sheet_read.validate_http, frame.selected, step.operation,
+                             method, uri, decoded, detail=frame.progress.sheet_detail)
                 else:
                     _checked(_validators(frame.selected).validate_http, frame.selected,
                              step.operation, method, uri, decoded)
@@ -340,16 +356,19 @@ def authorized_http(credentials):
                 conn.request(method, request_uri, body, headers)
                 response = conn.getresponse()
                 if raw_limit is not None:
-                    # A cancelled Calendar worker must not start reading a response
-                    # that arrived after revocation.
-                    if type(frame.selected) is events.Selected:
+                    # Do not start reading a late response after revocation.
+                    if read_sheet or type(frame.selected) is events.Selected:
                         _check_step(frame, step)
                     # Do not hand encoded data to httplib2's decompressor or
                     # error responses to discovery. Read one sentinel byte,
                     # rejecting oversize content rather than rendering a prefix.
                     metadata = httplib2.Response(response)
                     encoding = metadata.get('content-encoding', 'identity')
-                    if (encoding.lower().strip() != 'identity' or metadata.status != 200
+                    # Exact 200 for data, but bounded JSON 4xx/5xx can reach
+                    # the existing upstream HTTP diagnostics. Never hand a
+                    # 3xx (or partial response) back to httplib2.
+                    if (encoding.lower().strip() != 'identity' or (metadata.status != 200 and not
+                            (read_sheet and 400 <= metadata.status <= 599))
                             or 'content-range' in metadata):
                         raise admission.AdmissionDenied()
                     content = response.read(raw_limit + 1)
@@ -357,7 +376,13 @@ def authorized_http(credentials):
                     if (len(content) > raw_limit
                             or (length is not None and length.strip() != str(len(content)))):
                         raise admission.AdmissionDenied()
-                    step.budget.success_status = True
+                    if read_sheet:
+                        try:
+                            _checked(sheet_read.check_json, content)
+                        except (ValueError, RecursionError):
+                            raise admission.AdmissionDenied() from None
+                        _check_step(frame, step)
+                    step.budget.success_status = metadata.status == 200
                     return metadata, content
                 content = (response.read(8 * 1024 * 1024 + 1)
                            if type(frame.selected) is single.Selected or _step_bound(frame)
@@ -412,6 +437,9 @@ class _Step:
 class _Progress:
     active: bool = True
     index: int = 0
+    sheet_detail: str | None = None
+    sheet_denied: bool = False
+    sheet_http_error: Exception | None = None
 
 
 @dataclass(frozen=True)
@@ -504,10 +532,10 @@ def _public_signature(func, spec):
         return signature.replace(parameters=[signature.parameters[name].replace(
             kind=inspect.Parameter.KEYWORD_ONLY, default=inspect.Parameter.empty,
             annotation=bool if name == 'include_signature' else str) for name in draft.PARAMETERS])
-    if spec.tool == sheets.TOOL:
+    if spec.tool in (sheets.TOOL, sheet_read.TOOL):
         # The upstream title is optional only in the broader tool. Make it
         # required here; even explicit null for any excluded field is rejected.
-        allowed = ('spreadsheet_id', 'sheet_name')
+        allowed = ('spreadsheet_id', 'range_name' if spec.tool == sheet_read.TOOL else 'sheet_name')
         if any(name not in signature.parameters or signature.parameters[name].kind
                is not inspect.Parameter.POSITIONAL_OR_KEYWORD for name in allowed):
             raise admission.AdmissionDenied()
@@ -567,19 +595,61 @@ def _push_worker_close(stack, close):
     stack.push(finish)
 
 
+def _guard_sheet(frame, function):
+    """A denied facade access is sticky even if upstream catches the exception."""
+    if type(frame.selected) is not sheet_read.Selected:
+        return function
+
+    @wraps(function)
+    def guarded(*args, **kwargs):
+        try:
+            if frame.progress.sheet_denied:
+                raise admission.AdmissionDenied()
+            return function(*args, **kwargs)
+        except admission.AdmissionDenied:
+            frame.progress.sheet_denied = True
+            raise
+    return guarded
+
+
 class _CreateService:
     """Finite step-bound facade over actual discovery, never a generic proxy."""
     def __init__(self, service, frame):
         self.__service, self.__frame = service, frame
-        self.__worker_cleanup = threading.Lock() if _worker_close(frame.selected) else None
+        worker_cleanup = _worker_close(frame.selected) or type(frame.selected) is sheet_read.Selected
+        self.__worker_cleanup = threading.Lock() if worker_cleanup else None
+        self.__sheet_busy = False
         self.__worker_close = service.close if self.__worker_cleanup is not None else None
 
     def __take_worker_close(self):
         # The caller and the worker compete for the same close callback. The
         # winner owns disposal; this lock is never held during I/O or close.
         with self.__worker_cleanup:
+            if self.__sheet_busy:
+                return None
             close, self.__worker_close = self.__worker_close, None
         return close
+
+    @contextmanager
+    def __sheet_lease(self, step):
+        # Either step may use a different executor thread. While discovery is
+        # executing, only that worker can dispose; idle ownership returns to
+        # the caller between steps. Never hold the lock during I/O or close.
+        frame = self.__frame
+        with self.__worker_cleanup:
+            _check_step(frame, step)
+            if self.__sheet_busy or self.__worker_close is None:
+                raise admission.AdmissionDenied()
+            self.__sheet_busy = True
+        with ExitStack() as cleanup:
+            try:
+                yield
+            finally:
+                with self.__worker_cleanup:
+                    self.__sheet_busy = False
+                    if not frame.active:
+                        close, self.__worker_close = self.__worker_close, None
+                        _push_worker_close(cleanup, close)
 
     def close(self):
         if self.__worker_cleanup is None:
@@ -588,7 +658,13 @@ class _CreateService:
             close()
 
     def __getattr__(self, name):
+        return _guard_sheet(self.__frame, self.__lookup)(name)
+
+    def __lookup(self, name):
         frame = _write_frame(self.__frame)
+
+        def guard(function):
+            return _guard_sheet(frame, function)
         step = frame.step
         def check():
             _check_step(frame, step)
@@ -597,19 +673,24 @@ class _CreateService:
         if name == 'insert' and type(_policy.get()) is TasksCreatePolicy:
             return self.tasklists().insert
         if name != path[0]:
+            if type(frame.selected) is sheet_read.Selected:
+                raise admission.AdmissionDenied()
             raise AttributeError(name)
         discovery = self.__service
         take_worker_close = self.__take_worker_close
+        sheet_lease = self.__sheet_lease
 
         def finite_collection(current, remaining):
             # Keep the raw discovery collection and its path out of the facade's
             # attributes. The only public handles are bound to this exact step.
             class FiniteCollection:
+                @guard
                 def __getattr__(self, name):
                     check()
                     if remaining:
                         if name != remaining[0]:
                             raise admission.AdmissionDenied()
+                        @guard
                         def collection(*args, **kwargs):
                             check()
                             if args or kwargs:
@@ -620,11 +701,14 @@ class _CreateService:
                         raise admission.AdmissionDenied()
                     return call
 
+            @guard
             def call(**kwargs):
                 check()
                 validated = _checked(_validators(frame.selected).validate_call, frame.selected,
                     step.operation, kwargs, service=service,
-                    version=frame.spec.bindings[0].version)
+                    version=frame.spec.bindings[0].version,
+                    **({'detail': frame.progress.sheet_detail}
+                       if type(frame.selected) is sheet_read.Selected else {}))
                 with step.budget.lock:
                     check()
                     if step.budget.operation_used:
@@ -636,6 +720,7 @@ class _CreateService:
                         step.budget.body = kwargs.get('body')
                 request = getattr(current, method)(**kwargs)
                 class ExecuteOnly:
+                    @guard
                     def execute(self, *args, **kwargs):
                         check()
                         if args or (kwargs and not (set(kwargs) == {'num_retries'}
@@ -658,21 +743,42 @@ class _CreateService:
                                     raise admission.AdmissionDenied()
                                 _push_worker_close(cleanup, close)
                                 check()
+                            elif type(frame.selected) is sheet_read.Selected:
+                                cleanup.enter_context(sheet_lease(step))
                             current = _execute_step.set(step)
                             try:
                                 result = request.execute(num_retries=0)
+                            except Exception as error:
+                                if type(frame.selected) is sheet_read.Selected and step.operation == sheet_read.DETAIL:
+                                    from googleapiclient.errors import HttpError
+                                    if isinstance(error, HttpError):
+                                        # Upstream logs and swallows detail failures. Pass a bounded
+                                        # API error to its outer HTTP diagnostic wrapper instead.
+                                        frame.progress.sheet_http_error = error
+                                raise
                             finally:
                                 _execute_step.reset(current)
                             if type(frame.selected) is events.Selected:
                                 _checked(events.validate_response, frame.selected, result)
                             if type(frame.selected) is drive.Selected:
                                 _checked(drive.validate_response, step.operation, result)
+                            detail = None
+                            if type(frame.selected) is sheet_read.Selected:
+                                if step.operation == sheet_read.VALUES:
+                                    detail = _checked(sheet_read.validate_values, frame.selected, result)
+                                else:
+                                    _checked(sheet_read.validate_detail, frame.progress.sheet_detail, result)
                             with step.budget.lock:
                                 check()
                                 if not (step.budget.sent and step.budget.wire_sent
                                         and step.budget.success_status):
                                     raise admission.AdmissionDenied()
-                                frame.progress.index += 1
+                                if step.operation == sheet_read.VALUES and type(frame.selected) is sheet_read.Selected:
+                                    frame.progress.sheet_detail = detail
+                                    # No error token: retire the unused detail step.
+                                    frame.progress.index += 1 if detail is not None else 2
+                                else:
+                                    frame.progress.index += 1
                             return result
                 return ExecuteOnly()
             return FiniteCollection()
@@ -707,7 +813,7 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
                 service = build_google_service(binding.service, binding.version,
                                                RequestCredentials())
                 exposed = _CreateService(service, frame) if selected is not None else service
-                if _worker_close(selected):
+                if _worker_close(selected) or type(selected) is sheet_read.Selected:
                     _push_worker_close(cleanup, exposed.close)
                 else:
                     cleanup.callback(service.close)
@@ -722,8 +828,15 @@ async def _invoke(func, spec, args, kwargs, *, selected=None):
                         raise admission.AdmissionDenied()
                     private['from_email'] = selected.identity
                 result = await func(**services, **private, **bound.arguments)
+                if type(selected) is sheet_read.Selected:
+                    if frame.progress.sheet_denied:
+                        raise admission.AdmissionDenied()
+                    if frame.progress.sheet_http_error is not None:
+                        raise frame.progress.sheet_http_error
                 if _step_bound(frame) and frame.index != len(frame.plan):
                     raise admission.AdmissionDenied()
+                if type(selected) is sheet_read.Selected:
+                    _checked(sheet_read.validate_rendered, result)
                 if spec.tool in _BOUNDED_GET:
                     _, rendered_limit = _BOUNDED_GET[spec.tool]
                     try:
@@ -817,22 +930,23 @@ def single_service(func, service_type, scopes, version):
             return await _invoke(func, spec, args, kwargs, selected=selected)
         dispatch.__signature__ = public
         return dispatch
-    if tool_name == sheets.TOOL:
+    if tool_name in (sheets.TOOL, sheet_read.TOOL):
+        selected_policy = sheet_read if tool_name == sheet_read.TOOL else sheets
         spec = _InvocationSpec(tool_name, (_ServiceBinding(
-            'service', sheets.SERVICE, sheets.VERSION, sheets.SCOPES),))
+            'service', selected_policy.SERVICE, selected_policy.VERSION, selected_policy.SCOPES),))
         public = _public_signature(func, spec)
         @wraps(func)
         async def dispatch(*args, **kwargs):
             policy = validate_policy(_policy.get())
             if (type(policy) is not ToolSetPolicy or tool_name not in policy.tools
-                    or service_type != sheets.SERVICE or type(scopes) is not str
-                    or scopes != sheets.DECORATOR_SCOPE or version not in (None, sheets.VERSION)):
+                    or service_type != selected_policy.SERVICE or type(scopes) is not str
+                    or scopes != selected_policy.DECORATOR_SCOPE or version not in (None, selected_policy.VERSION)):
                 raise admission.AdmissionDenied()
             try:
                 arguments = dict(public.bind(*args, **kwargs).arguments)
             except TypeError:
                 raise admission.AdmissionDenied() from None
-            selected = _checked(sheets.preflight, arguments,
+            selected = _checked(selected_policy.preflight, arguments,
                 admission._current().admission.granted_scopes, policy.scopes)
             return await _invoke(func, spec, args, kwargs, selected=selected)
         dispatch.__signature__ = public
