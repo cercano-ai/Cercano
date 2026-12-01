@@ -101,7 +101,7 @@ func (m *Model) applyTaskSubscription(msg taskSubscriptionMsg) tea.Cmd {
 	if task := event.GetTask(); task != nil && !m.chatTabs.closed[task.ChildId] {
 		title := ""
 		if strings.HasPrefix(task.TaskId, "suite_") {
-			title = "Full suite"
+			title = "Full Test Suite"
 		}
 		m.ensureSubAgentTab(task.ChildId, task.ParentId, title, nil)
 		tab := m.chatTabs.tabs[task.ChildId]

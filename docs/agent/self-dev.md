@@ -117,7 +117,7 @@ is unchanged. Without the opt-in pair (`focused_command` and `managed_suite: tru
 chat-bound task service; an unbound invocation cannot move trunk.
 
 After fast-forward, the host launches an independent full-suite task owned by
-the landing chat. Its Full suite tab exists only while active. Any terminal outcome closes it
+the landing chat. Its **Full Test Suite** tab exists only while active. Any terminal outcome closes it
 (returning to main if selected); replay and resume do not reopen it. Success is
 quiet. A failed suite adds one durable message to the initiating main chat, even
 when a delegate ran the land. Git and Python 3

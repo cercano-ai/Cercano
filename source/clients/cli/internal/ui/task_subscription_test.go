@@ -182,6 +182,9 @@ func TestLandingSuiteTabAndOriginatingChat(t *testing.T) {
 	if tab == nil || tab.done || tab.taskID != task.TaskId {
 		t.Fatal("no live suite tab")
 	}
+	if want := "Full Test Suite"; tab.title != want {
+		t.Fatalf("suite tab title = %q, want %q", tab.title, want)
+	}
 	m.chatTabs.active = "child"
 	task.Status = "failed"
 	task.Error = "Full suite failed at abc: --- FAIL: TestExample; log: abc.log"
