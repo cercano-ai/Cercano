@@ -260,6 +260,9 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 			pass.quitBeforeWrite = true
 			return err
 		}
+		if pass != nil {
+			pass.initialReadFailed = true
+		}
 		reportCompactionFailure(ctx, broker.PhaseReadTurns, broker.MutationNeverEntered)
 		g.logf("[compaction] pass FAILED %s: %v\n", conversationID, err)
 		return err
@@ -273,6 +276,9 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 		if pass.quitting() && err == context.Canceled {
 			pass.quitBeforeWrite = true
 			return err
+		}
+		if pass != nil {
+			pass.initialReadFailed = true
 		}
 		reportCompactionFailure(ctx, broker.PhaseReadState, broker.MutationNeverEntered)
 		g.logf("[compaction] pass FAILED %s: %v\n", conversationID, err)

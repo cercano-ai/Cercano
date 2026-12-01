@@ -14,13 +14,13 @@ import (
 )
 
 func TestOwnedInferenceOutcome(t *testing.T) {
-	for _, mode := range []string{"cancel", "provider", "reported_write", "partial_save_error", "validation", "read_error", "success"} {
+	for _, mode := range []string{"cancel", "provider", "reported_write", "partial_save_error", "validation", "read_error", "read_with_reported_write", "success"} {
 		t.Run(mode, func(t *testing.T) {
 			o, a, begin := regressionAdmission(t)
 			sentinel := errors.New("write uncertain")
 			fs := &fakeStore{turns: bigTurns(12, 1000)}
-			if mode == "read_error" {
-				fs.turnsErr = sentinel
+			if mode == "read_error" || mode == "read_with_reported_write" {
+				fs.turnsErr = errors.New("initial read failed")
 			}
 			store := failingCompactionStore{fs, func() error {
 				if mode == "partial_save_error" {
@@ -50,7 +50,7 @@ func TestOwnedInferenceOutcome(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			ctx = WithPersistenceOutcome(ctx, func() error {
-				if mode == "reported_write" {
+				if mode == "reported_write" || mode == "read_with_reported_write" {
 					return sentinel
 				}
 				return nil
@@ -67,7 +67,7 @@ func TestOwnedInferenceOutcome(t *testing.T) {
 				case <-ctx.Done():
 					t.Fatal(ctx.Err())
 				}
-				fenced := mode == "reported_write" || mode == "partial_save_error" || mode == "validation" || mode == "read_error"
+				fenced := mode == "reported_write" || mode == "partial_save_error" || mode == "validation" || mode == "read_with_reported_write"
 				if fenced != (w.JoinErr != nil) {
 					t.Fatalf("join outcome disagrees with persistence fence: mode=%s join=%v execution=%v", mode, w.JoinErr, w.Err)
 				}
@@ -84,12 +84,15 @@ func TestOwnedInferenceOutcome(t *testing.T) {
 				if mode == "success" && w.Err != nil {
 					t.Fatal(w.Err)
 				}
-				if fenced {
+				if mode == "read_with_reported_write" && (!errors.Is(w.JoinErr, sentinel) || !errors.Is(w.Err, fs.turnsErr)) {
+					t.Fatalf("lost read or write error: %v / %v", w.Err, w.JoinErr)
+				}
+				if fenced || mode == "read_error" {
 					d := w.Ticket.Diagnostic()
 					if d.FirstFailure.AuxiliaryOperationID != "" {
 						t.Fatal("invented auxiliary operation ID")
 					}
-					phase := map[string]broker.FailurePhase{"reported_write": broker.PhaseInference, "partial_save_error": broker.PhaseSave, "validation": broker.PhaseAdvance, "read_error": broker.PhaseReadTurns}[mode]
+					phase := map[string]broker.FailurePhase{"reported_write": broker.PhaseInference, "partial_save_error": broker.PhaseSave, "validation": broker.PhaseAdvance, "read_error": broker.PhaseReadTurns, "read_with_reported_write": broker.PhaseReadTurns}[mode]
 					mutation := broker.MutationNeverEntered
 					if mode == "partial_save_error" {
 						mutation = broker.MutationAttemptedUncertain

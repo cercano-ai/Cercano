@@ -74,7 +74,7 @@ func TestPhase4PostAppendRecapRefusal(t *testing.T) {
 			// Retain the bounded persistence callback even if terminal close cancels
 			// the foreground transport. Keep the test deadline for all explicit waits.
 			ctx = context.WithoutCancel(ctx)
-			if mode != "accepted" {
+			if mode != "accepted" && mode != "compaction-refused" {
 				h.closeTerminal(t)
 			}
 			if mode == "independent-unknown" {
@@ -84,6 +84,10 @@ func TestPhase4PostAppendRecapRefusal(t *testing.T) {
 			h.a.persistTurn(ctx, h.old.Conversation, llm.Message{Role: llm.RoleAssistant, Blocks: []llm.Block{{Type: llm.BlockText, Text: reply}}})
 			if mode == "accepted" {
 				phase1Wait(t, h.ctx, entered, "accepted recap reached writeback")
+			}
+			// Quit suppresses new compaction. Exercise the independent scheduler
+			// refusal while it is still required, then close with the ticket held.
+			if mode == "accepted" || mode == "compaction-refused" {
 				h.closeTerminal(t)
 			}
 			gate := w.check()

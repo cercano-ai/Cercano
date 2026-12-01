@@ -283,9 +283,12 @@ func TestPhase1OwnedInitialRead(t *testing.T) {
 			if err := st.Store.Append(h.stale, conversation.Turn{ConversationID: h.old.Conversation, Role: "user", Content: "seed"}); err != nil {
 				t.Fatal(err)
 			}
+			cleanup := make(chan struct{})
+			h.a.coexistence.options.Cleanup = func(context.Context, broker.Owner) error { close(cleanup); return nil }
 			h.serve(t)
 			var done <-chan struct{}
-			var joined func() error
+			var outcome func() (error, error)
+			var ticket *broker.WorkTicket
 			if tc.producer == "recap" {
 				g := recap.New(st, nil, 0, 10)
 				defer func() { _ = g.Close(context.Background()) }()
@@ -293,7 +296,8 @@ func TestPhase1OwnedInitialRead(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				done, joined = work.Done, func() error { return work.JoinErr }
+				done, ticket = work.Done, work.Ticket
+				outcome = func() (error, error) { return work.Err, work.JoinErr }
 			} else {
 				g := compactiongen.New(st, nil, compactor.Config{}, regenerationTestTokenizer{}, 0)
 				g.SetEnabled(true)
@@ -302,32 +306,38 @@ func TestPhase1OwnedInitialRead(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				done, joined = work.Done, func() error { return work.JoinErr }
+				done, ticket = work.Done, work.Ticket
+				outcome = func() (error, error) { return work.Err, work.JoinErr }
 			}
 			defer finishRead()
 			phase1Wait(t, h.ctx, st.entered, "read entry")
 			h.closeTerminal(t)
 			h.durable(t, "owned", h.old.Host, h.old.Epoch)
+			pending := h.a.coexistence.admission.Snapshot(h.old)
+			if !pending.Draining || pending.UnresolvedWork != 0 || len(pending.Tickets) != 1 || pending.Tickets[0].OriginalOwner != h.old {
+				t.Fatalf("read must remain joined to exact owner: %+v", pending)
+			}
 			finishRead()
 			phase1Wait(t, h.ctx, done, "producer join")
-			if err := joined(); !errors.Is(err, phase1ReadErr) {
-				t.Fatalf("join did not retain read error: %v", err)
-			}
-			snap := h.a.coexistence.admission.Snapshot(h.old)
-			if !snap.Draining || snap.UnresolvedWork != 1 || len(snap.Tickets) != 1 || snap.Tickets[0].OriginalOwner != h.old || snap.Tickets[0].FirstUnresolvedReason != broker.CauseExecution {
-				t.Fatalf("read blocker: %+v", snap)
+			execErr, joinErr := outcome()
+			if !errors.Is(execErr, phase1ReadErr) || joinErr != nil {
+				t.Fatalf("read execution=%v, join=%v", execErr, joinErr)
 			}
 			if tc.producer == "compaction" {
 				phase := broker.PhaseReadTurns
 				if tc.phase == "state" {
 					phase = broker.PhaseReadState
 				}
-				d := snap.Tickets[0].FirstFailure
+				d := ticket.Diagnostic().FirstFailure
 				if d.Phase != phase || d.Mutation != broker.MutationNeverEntered {
 					t.Fatalf("read diagnostic: %+v", d)
 				}
 			}
-			h.resume(t, true)
+			phase1Wait(t, h.ctx, cleanup, "release cleanup")
+			h.a.coexistence.mu.Lock()
+			h.a.coexistence.mu.Unlock()
+			h.durable(t, "released", h.old.Host, h.old.Epoch)
+			h.resume(t, false) // Includes stale-owner refusal and a fresh append.
 		})
 	}
 }

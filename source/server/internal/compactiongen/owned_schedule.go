@@ -49,6 +49,8 @@ type ownedPass struct {
 	retry           bool
 	run             *ownedRun
 	quitBeforeWrite bool
+	// GetTurns or GetCompaction returned before inference, save or usage.
+	initialReadFailed bool
 	// Set only after Advance returns a summarizer error without reaching writeback.
 	inferenceOnlyFailure bool
 	// Registration refused before any execution or persistence callback.
@@ -166,7 +168,7 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 				work.Err = err
 				// An error may follow a partially successful write. Keep the blocker until
 				// an explicit reconciler establishes the durable outcome; never replay it.
-				if (!pass.inferenceOnlyFailure && !pass.executionRefused && !pass.writeRefused && !pass.quitBeforeWrite && !pass.verifiedCheckpoint) || writeErr != nil {
+				if (!pass.initialReadFailed && !pass.inferenceOnlyFailure && !pass.executionRefused && !pass.writeRefused && !pass.quitBeforeWrite && !pass.verifiedCheckpoint) || writeErr != nil {
 					cause := broker.CauseExecution
 					if writeErr != nil {
 						cause = broker.CauseWrite
