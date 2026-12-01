@@ -42,6 +42,7 @@ func TestPermissionReplyDuringPromptDelivery(t *testing.T) {
 	defer cancel()
 	replies := make(chan bool, 1)
 	stream := &immediatePermissionStream{ctx: ctx, reply: func(prompt *proto.PermissionRequired) {
+		checkLiveNotice(t, srv, "immediate-owner", "permission", true)
 		accepted := srv.permBroker.Resolve("immediate-owner", prompt.ToolUseId, agent.Decision{Allow: true})
 		replies <- accepted
 		if !accepted {
@@ -60,6 +61,7 @@ func TestPermissionReplyDuringPromptDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkLiveNotice(t, srv, "immediate-owner", "permission", false)
 	if gated.execCount() != 1 {
 		t.Fatalf("executions=%d", gated.execCount())
 	}

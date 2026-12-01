@@ -46,6 +46,7 @@ func beginGate(t *testing.T, s *Server, conversation, profile string) (*runner.A
 func TestAuthenticationGateOwnershipAndSingleUse(t *testing.T) {
 	s := &Server{cfgSvc: cfgsvc.New("", config.Defaults(), secrets.NewMemory())}
 	gate, done, _ := beginGate(t, s, "owner", "work")
+	checkLiveNotice(t, s, "owner", "authentication", true)
 	request := &proto.AuthenticationDecisionRequest{ConversationId: "wrong", RequestId: gate.RequestID, Decision: "fallback"}
 	if _, err := s.ResolveAuthentication(context.Background(), request); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("wrong conversation accepted: %v", err)
@@ -62,6 +63,7 @@ func TestAuthenticationGateOwnershipAndSingleUse(t *testing.T) {
 	if result := <-done; result.err != nil || result.choice != llm.AuthFallback {
 		t.Fatalf("result=%+v", result)
 	}
+	checkLiveNotice(t, s, "owner", "authentication", false)
 	if _, err := s.ResolveAuthentication(context.Background(), request); status.Code(err) != codes.FailedPrecondition {
 		t.Fatal("duplicate response accepted")
 	}
@@ -76,6 +78,8 @@ func TestOneLoginWakesConcurrentRequestsWithoutRevivingCanceledOnes(t *testing.T
 	if result := <-first; result.err == nil {
 		t.Fatal("canceled request remained active")
 	}
+	checkLiveNotice(t, s, "first", "authentication", false)
+	checkLiveNotice(t, s, "second", "authentication", true)
 	login, err := s.cfgSvc.Credentials().BeginLogin(context.Background(), "work", "anthropic")
 	if err != nil {
 		t.Fatal(err)
