@@ -1,1 +1,3 @@
 test_command: python3 scripts/local-land.py
+focused_command: python3 scripts/local-land-focused.py
+enqueue_command: python3 scripts/local-land-queue.py enqueue

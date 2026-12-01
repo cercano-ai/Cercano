@@ -29,6 +29,15 @@ jobs:
       - name: Run tests
         run: go test ./...
 
+      - name: Local gate selection tests
+        working-directory: .
+        run: |
+          python3 scripts/test-local-land-focused.py
+          python3 scripts/test-local-land.py
+
+      - name: Local landing race packages
+        run: go test -race -count=1 -timeout=20m ./internal/broker ./internal/failurelog ./internal/server ./internal/compactiongen ./internal/recap ./internal/hostsvc/persistence ./internal/taskrun
+
       - name: Launcher fixture suites
         run: |
           python3 scripts/test_launcher_compatibility.py

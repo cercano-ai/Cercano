@@ -148,18 +148,12 @@ func runTestAndFinalize(
 	feature, trunk string,
 	verdictNote string,
 ) (*capabilities.Result, error) {
-	noTestNote, stop := testGate(ctx, r, cfg)
+	sha, noTestNote, stop := testGate(ctx, r, cfg)
 	if stop != nil {
 		return stop, nil
 	}
 
-	if err := r.Finalize(ctx, feature, trunk); err != nil {
-		return nil, fmt.Errorf("git_land: %w", err)
-	}
-	return capabilities.NewTextResult(fmt.Sprintf(
-		"landed %s → %s%s%s. ready to push: `git push origin %s` (not pushed).",
-		feature, trunk, noTestNote, verdictNote, trunk,
-	)), nil
+	return finishLand(ctx, r, cfg, feature, trunk, sha, noTestNote, verdictNote)
 }
 
 // runTestAndReviewAndFinalize is the continue path: test gate, review gate, finalize.
@@ -173,7 +167,7 @@ func runTestAndReviewAndFinalize(
 	preHEAD string,
 ) (*capabilities.Result, error) {
 	// 4. Test gate.
-	noTestNote, stop := testGate(ctx, r, cfg)
+	sha, noTestNote, stop := testGate(ctx, r, cfg)
 	if stop != nil {
 		return stop, nil
 	}
@@ -222,8 +216,22 @@ func runTestAndReviewAndFinalize(
 	}
 
 	// 6. Finalize.
-	if err := r.Finalize(ctx, feature, trunk); err != nil {
+	return finishLand(ctx, r, cfg, feature, trunk, sha, noTestNote, verdictNote)
+}
+
+func finishLand(ctx context.Context, r *gitflow.Repo, cfg gitflow.Config, feature, trunk, sha, noTestNote, verdictNote string) (*capabilities.Result, error) {
+	target := feature
+	if sha != "" {
+		target = sha
+	}
+	if err := r.Finalize(ctx, target, trunk); err != nil {
 		return nil, fmt.Errorf("git_land: %w", err)
+	}
+	if cfg.EnqueueCommand != "" {
+		out, err := r.RunTests(context.WithoutCancel(ctx), cfg.EnqueueCommand, "CERCANO_LANDED_SHA="+sha)
+		if err != nil {
+			return capabilities.NewTextResult(fmt.Sprintf("landed %s → %s at %s; WARNING: could not confirm full suite queued: %v\n%s", feature, trunk, sha, err, out)), nil
+		}
 	}
 	return capabilities.NewTextResult(fmt.Sprintf(
 		"landed %s → %s%s%s. ready to push: `git push origin %s` (not pushed).",
@@ -231,17 +239,32 @@ func runTestAndReviewAndFinalize(
 	)), nil
 }
 
-// testGate runs cfg.TestCommand if set. Returns (noTestNote, earlyStop).
+// testGate returns the pinned opt-in target, an optional landing note, and an early stop.
 // earlyStop is non-nil when the test gate failed and Execute must return it.
-func testGate(ctx context.Context, r *gitflow.Repo, cfg gitflow.Config) (string, *capabilities.Result) {
+func testGate(ctx context.Context, r *gitflow.Repo, cfg gitflow.Config) (string, string, *capabilities.Result) {
+	sha := ""
+	var env []string
+	if cfg.FocusedCommand != "" {
+		var err error
+		sha, err = r.RevParse(ctx, "HEAD")
+		if err != nil {
+			return "", "", capabilities.NewTextResult(err.Error())
+		}
+		base, err := r.RevParse(ctx, cfg.Trunk)
+		if err != nil {
+			return "", "", capabilities.NewTextResult(err.Error())
+		}
+		cfg.TestCommand = cfg.FocusedCommand
+		env = []string{"CERCANO_LAND_BASE=" + base}
+	}
 	if cfg.TestCommand == "" {
-		return " (landed without a test gate — none configured)", nil
+		return "", " (landed without a test gate — none configured)", nil
 	}
-	out, err := r.RunTests(ctx, cfg.TestCommand)
+	out, err := r.RunTests(ctx, cfg.TestCommand, env...)
 	if err != nil {
-		return "", capabilities.NewTextResult(fmt.Sprintf("test gate failed, not landing:\n%s", out))
+		return "", "", capabilities.NewTextResult(fmt.Sprintf("test gate failed, not landing:\n%s", out))
 	}
-	return "", nil
+	return sha, "", nil
 }
 
 // buildLandConflictMessage formats the initial conflict result for a fresh Land.

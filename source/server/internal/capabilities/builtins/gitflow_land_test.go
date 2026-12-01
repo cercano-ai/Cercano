@@ -6,8 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"cercano/source/server/internal/capabilities"
 	"cercano/source/server/internal/dispatch"
@@ -250,5 +252,133 @@ func TestGitLandDescriptionPostLandCleanup(t *testing.T) {
 		if !strings.Contains(GitLand().Description(), want) {
 			t.Errorf("git_land description missing %q", want)
 		}
+	}
+}
+
+// Exercise the production capability, enqueue hook, detached worker, and CLI.
+func TestGitLandFullSuiteQueue(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX opt-in worker")
+	}
+	dir := tempGitRepo(t)
+	write := func(name, text string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %s", args, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	queue := "scripts/local-land-queue.py"
+	code, err := os.ReadFile(filepath.Join("../../../../..", queue))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(queue, string(code))
+	write(".cercano/gitflow.yaml", "trunk: main\nfocused_command: test -n \"$CERCANO_LAND_BASE\" && test ! -f reject\nenqueue_command: python3 scripts/local-land-queue.py enqueue\n")
+	signals := t.TempDir()
+	t.Setenv("LAND_SIGNALS", signals)
+	write("scripts/local-land.py", `import os, subprocess, sys, time
+from pathlib import Path
+s = Path(os.environ['LAND_SIGNALS'])
+label = Path('label').read_text()
+sha = subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+assert subprocess.run(['git','symbolic-ref','-q','HEAD']).returncode == 1
+(s / label).write_text(sha)
+if label == 'A':
+    for n in range(600):
+        if (s / 'release').exists(): break
+        time.sleep(.05)
+    else: sys.exit(9)
+assert Path('label').read_text() == label
+sys.exit(7 if label == 'C' else 0)
+`)
+	git("add", ".")
+	git("commit", "-m", "config")
+	base := git("rev-parse", "main")
+	git("checkout", "-b", "topic")
+	write("reject", "x")
+	git("add", ".")
+	git("commit", "-m", "reject")
+	args, _ := json.Marshal(map[string]string{"feature": "topic", "cwd": dir})
+	land := func() string {
+		t.Helper()
+		res, err := GitLand().Execute(context.Background(), &capabilities.Call{Args: args, WorkDir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Text
+	}
+	status := func(rev string) (string, int) {
+		c := exec.Command("python3", queue, "status", rev)
+		c.Dir = dir
+		out, _ := c.CombinedOutput()
+		return string(out), c.ProcessState.ExitCode()
+	}
+	if msg := land(); !strings.Contains(msg, "not landing") || git("rev-parse", "main") != base {
+		t.Fatal(msg)
+	}
+	if msg, rc := status("main"); rc != 2 || !strings.Contains(msg, "Not started") {
+		t.Fatal(msg)
+	}
+	git("rm", "reject")
+	wait := func(check func() bool) {
+		t.Helper()
+		until := time.Now().Add(15 * time.Second)
+		for time.Now().Before(until) {
+			if check() {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		msg, _ := status("main")
+		t.Fatalf("timed out: %s", msg)
+	}
+	shas := map[string]string{}
+	for _, label := range []string{"A", "B", "C"} {
+		git("checkout", "topic")
+		write("label", label)
+		git("add", ".")
+		git("commit", "-m", label)
+		shas[label] = git("rev-parse", "HEAD")
+		if msg := land(); !strings.Contains(msg, "ready to push") || git("rev-parse", "main") != shas[label] {
+			t.Fatal(msg)
+		}
+		if label == "A" {
+			wait(func() bool { b, _ := os.ReadFile(filepath.Join(signals, label)); return string(b) == shas[label] })
+		}
+	}
+	if msg, rc := status("main"); rc != 2 || !strings.Contains(msg, "pending: "+shas["C"]) {
+		t.Fatal(msg)
+	}
+	if err := os.WriteFile(filepath.Join(signals, "release"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	wait(func() bool {
+		msg, rc := status("main")
+		return rc == 1 && strings.Contains(msg, "FAILED") && strings.Contains(msg, shas["C"]+".log")
+	})
+	if msg, rc := status(shas["A"]); rc != 0 {
+		t.Fatal(msg)
+	}
+	if msg, rc := status(shas["B"]); rc != 2 {
+		t.Fatal(msg)
+	}
+	if _, err := os.Stat(filepath.Join(signals, "B")); !os.IsNotExist(err) {
+		t.Fatal("superseded B ran")
+	}
+	b, err := os.ReadFile(filepath.Join(signals, "C"))
+	if err != nil || string(b) != shas["C"] {
+		t.Fatal("C did not run on landed SHA")
 	}
 }

@@ -106,10 +106,35 @@ version ldflags reports `dev` and does not run this signing helper.
 
 ### Local landing gate
 
-From the **worktree root**, run `python3 scripts/local-land.py`. This is the
-`test_command` in `.cercano/gitflow.yaml`: `git_land` runs that scalar via
-`sh -c` in the repo directory and stops on a nonzero exit. The full-fresh
-module commands above remain useful for debugging. CI is separate.
+Cercano opts into two-phase local verification. Before `git_land` moves trunk,
+`focused_command` builds the production server in a temporary directory and tests
+changed host Go packages fresh. Selection compares reconciled HEAD with trunk,
+including both sides of renames, and maps changed files (including fixtures) to
+the nearest remaining package. Module manifest changes test the whole affected
+module. Changes outside those packages still require the build. Conflict review
+is unchanged. Repositories without **both** opt-in commands keep the blocking
+`test_command` behavior; specifying only one opt-in command is an error.
+
+After fast-forward, `enqueue_command` receives `CERCANO_LANDED_SHA`. Cercano’s
+POSIX worker runs `python3 scripts/local-land.py` from a temporary detached
+worktree at that commit. All linked worktrees share a queue: a running suite
+finishes, and only the newest pending landing runs next. A full-suite failure
+does not roll back trunk. CI runs independently, not from this queue.
+
+From the worktree root, inspect the queue and a commit’s result with:
+
+```bash
+python3 scripts/local-land-queue.py status main  # or a SHA; defaults to HEAD
+```
+
+Success is quiet. Status shows the running/pending SHAs and the last failure’s
+log path, even after a subsequent pass. Exit 0 means the requested SHA passed,
+1 means failed, and 2 means not started or incomplete (including an interrupted
+worker). Per-SHA logs/results live in `local-land/` under the common Git dir.
+If enqueue fails *after* trunk moves, `git_land` warns rather than claiming the
+suite ran. To retry the current landing after an interruption, run
+`CERCANO_LANDED_SHA=$(git rev-parse main) python3 scripts/local-land-queue.py enqueue`.
+To run the original full gate directly, use `python3 scripts/local-land.py`.
 
 The script discovers the current host’s packages with `go list ./...` in each
 module. Every package gets its ordinary test run. Only exact entries in

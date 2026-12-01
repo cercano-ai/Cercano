@@ -216,11 +216,12 @@ const TestGateTimeout = 30 * time.Minute
 // RunTests runs testCommand via `sh -c` in the repo dir; non-zero exit is an error.
 // The command runs in its own process group, so a timeout reaps any helper
 // processes the suite spawned rather than leaving them behind.
-func (r *Repo) RunTests(ctx context.Context, testCommand string) (string, error) {
+func (r *Repo) RunTests(ctx context.Context, testCommand string, env ...string) (string, error) {
 	res, err := procx.Run(ctx, procx.Options{
 		Args:    []string{"sh", "-c", testCommand},
 		Dir:     r.Dir,
 		Timeout: TestGateTimeout,
+		Env:     append(os.Environ(), env...),
 	})
 	out := strings.TrimSpace(string(res.Combined()))
 	if err != nil {
