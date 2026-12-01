@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/conversation"
 	pb "cercano/source/server/pkg/proto"
 	"context"
@@ -36,9 +37,9 @@ func (s *Server) LifecycleRecover(ctx context.Context, r *pb.LifecycleRecoverReq
 	if r.Confirm && expected != nil && v.Owner == l.options.Host {
 		before := conversation.OwnershipState{Owner: expected.Host, Epoch: expected.Epoch, State: "owned"}
 		epoch, e := conversation.HandoverResult(ctx, l.store, r.Conversation, l.options.Host, conversation.RecoveryID(r.Conversation, before, l.options.Host))
-		cap := l.owners[r.Conversation]
-		if e == nil && cap != nil && epoch == v.Epoch && l.ready[ownerOf(cap)] {
-			return &pb.LifecycleControlResponse{Identity: l.controlIdentity(), Owner: &pb.LifecycleOwner{Conversation: r.Conversation, Host: v.Owner, Epoch: v.Epoch}, Ready: true}, nil
+		owner := broker.Owner{Conversation: r.Conversation, Host: v.Owner, Epoch: v.Epoch}
+		if e == nil && epoch == v.Epoch && l.readyOwnedLocked(owner, v) {
+			return &pb.LifecycleControlResponse{Identity: l.controlIdentity(), Owner: wireOwner(owner), Ready: true}, nil
 		}
 		return nil, status.Error(codes.FailedPrecondition, "recovery outcome not ready; no new epoch acquired")
 	}

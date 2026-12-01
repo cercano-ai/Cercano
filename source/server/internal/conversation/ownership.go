@@ -40,6 +40,11 @@ func (o *Ownership) ConversationID() string { return o.conversation }
 func (o *Ownership) HostInstance() string   { return o.owner }
 func (o *Ownership) Epoch() string          { return o.epoch }
 
+// UsableFor reports local capability usability, not durable ownership or admission.
+func (o *Ownership) UsableFor(store Store) bool {
+	return o != nil && o.store == store && o.usable.Load()
+}
+
 type ownershipContextKey struct{}
 
 // WithOwnership supplies the complete capability set for a short store call.

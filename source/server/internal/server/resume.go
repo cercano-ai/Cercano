@@ -191,6 +191,9 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 	if r.GetConfirmLegacyStop() {
 		return nil, refusal(status.Error(codes.FailedPrecondition, "legacy stop confirmation is no longer supported; upgrade your client and reopen the conversation for fresh recovery confirmation; no stop authorized"))
 	}
+	if r.LaunchOperation != "" || r.LaunchAction != "" {
+		return nil, refusal(status.Error(codes.InvalidArgument, "launch controls are not valid on resume"))
+	}
 	stage = "validate_conversation"
 	id := r.GetOwner().GetConversation()
 	if id == "" {
@@ -207,6 +210,8 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 		if finalErr == nil && result.GetReady() {
 			if _, e := l.reconcileRecoveredResume(ctx, id); e != nil {
 				result, finalErr = nil, e
+			} else if e := l.checkResumeReady(ctx, id, result); e != nil {
+				result, finalErr = nil, e
 			}
 		}
 	}()
@@ -219,6 +224,10 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 			return nil, status.Error(codes.FailedPrecondition, "recovery confirmation no longer matches current ownership")
 		}
 		return recovered, e
+	}
+	// Repeat Acquire authorization but never forward commands from the shared wire envelope.
+	acquire := func(ctx context.Context) (*pb.LifecycleControlResponse, error) {
+		return s.LifecycleAcquire(ctx, &pb.LifecycleControlRequest{Target: r.Target, Owner: &pb.LifecycleOwner{Conversation: id}})
 	}
 	// Try ordinary acquisition, exact reservation claims and supported cooperation
 	// first. Historical journals are not an ownership-discovery prerequisite.
@@ -246,7 +255,7 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 			return refusal(err)
 		}
 		stage = "acquire"
-		acquired, acquireErr := s.LifecycleAcquire(ctx, r)
+		acquired, acquireErr := acquire(ctx)
 		if acquireErr == nil {
 			acquired.Ready = true
 			acquired.CurrentOwner = true
@@ -401,11 +410,11 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 			if complete {
 				stage = "acquire_after_close"
 				// Never switch to cooperation or recovery if a competitor won.
-				acquired, e := s.LifecycleAcquire(ctx, &pb.LifecycleControlRequest{Target: r.Target, Owner: &pb.LifecycleOwner{Conversation: id}})
+				acquired, e := acquire(ctx)
 				if e != nil {
 					return nil, refusal(e)
 				}
-				if e = l.checkResumeReady(ctx, acquired); e != nil {
+				if e = l.checkResumeReady(ctx, id, acquired); e != nil {
 					return nil, refusal(e)
 				}
 				acquired.Ready, acquired.CurrentOwner = true, true
@@ -571,7 +580,7 @@ type resumeDiscoveryEligible struct{ error }
 func (s *Server) resumeClaim(ctx context.Context, r *pb.LifecycleControlRequest) (*pb.LifecycleControlResponse, error) {
 	response, err := s.LifecycleClaim(ctx, r)
 	if err == nil {
-		if e := s.coexistence.checkResumeReady(ctx, response); e != nil {
+		if e := s.coexistence.checkResumeReady(ctx, r.GetOwner().GetConversation(), response); e != nil {
 			return nil, e
 		}
 		response.Ready = true
@@ -580,15 +589,15 @@ func (s *Server) resumeClaim(ctx context.Context, r *pb.LifecycleControlRequest)
 	return response, err
 }
 
-func (l *coexistenceLifecycle) checkResumeReady(ctx context.Context, response *pb.LifecycleControlResponse) error {
+func (l *coexistenceLifecycle) checkResumeReady(ctx context.Context, id string, response *pb.LifecycleControlResponse) error {
 	l.mu.Lock()
-	ready := l.currentAndAdmissibleLocked(controlOwner(&pb.LifecycleControlRequest{Owner: response.Owner}))
-	l.mu.Unlock()
-	v, e := conversation.ReadOwnership(ctx, l.store, response.GetOwner().GetConversation())
+	defer l.mu.Unlock()
+	v, e := conversation.ReadOwnership(ctx, l.store, id)
 	if e != nil {
 		return e
 	}
-	if !ready || v.State != "owned" || v.Owner != response.GetOwner().GetHost() || v.Epoch != response.GetOwner().GetEpoch() {
+	owner := controlOwner(&pb.LifecycleControlRequest{Owner: response.GetOwner()})
+	if owner.Conversation != id || !l.readyOwnedLocked(owner, v) {
 		return status.Error(codes.FailedPrecondition, "resume owner is not the ready current epoch")
 	}
 	return nil

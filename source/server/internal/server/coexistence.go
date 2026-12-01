@@ -286,6 +286,13 @@ func (l *coexistenceLifecycle) currentAndAdmissibleLocked(o broker.Owner) bool {
 	return open
 }
 
+// readyOwnedLocked binds a readiness response to both the durable row and the
+// usable capability at this destination. A historical receipt is not authority.
+func (l *coexistenceLifecycle) readyOwnedLocked(owner broker.Owner, v conversation.OwnershipState) bool {
+	return v.State == "owned" && owner.Host == l.options.Host && v.Owner == owner.Host && v.Epoch == owner.Epoch &&
+		l.owners[owner.Conversation].UsableFor(l.store) && l.currentAndAdmissibleLocked(owner)
+}
+
 // AttachRetained never acquires, launches, or resumes. Detach the returned handle
 // for transport cleanup; ownership survives disconnect.
 func (s *Server) AttachRetained(o broker.Owner) (*broker.Attachment, error) {
