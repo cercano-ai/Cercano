@@ -13,8 +13,11 @@ import (
 	"cercano/source/server/pkg/devhostauth"
 	"cercano/source/server/pkg/proto"
 	tea "charm.land/bubbletea/v2"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 	gproto "google.golang.org/protobuf/proto"
 )
 
@@ -227,6 +230,18 @@ func (m Model) runDevHost(line string) (tea.Model, tea.Cmd) {
 		return result
 	}
 }
+func reopenFailureNotice(err error) string {
+	const prefix = "Could not reopen conversation: "
+	if st := status.Convert(err); st.Code() == codes.DeadlineExceeded {
+		for _, detail := range st.Details() {
+			if info, ok := detail.(*errdetails.ErrorInfo); ok && info.GetDomain() == proto.OwnershipStatusDomain && info.GetReason() == proto.TerminalClosePendingReason {
+				return prefix + "the previous host was still closing at the last check. Wait for it to finish, then retry reopening."
+			}
+		}
+	}
+	return prefix + fmt.Sprint(err)
+}
+
 func (m Model) applyDevHost(r devHostResult) (tea.Model, tea.Cmd) {
 	if m.devHost == nil {
 		if r.client != nil {
@@ -279,7 +294,7 @@ func (m Model) applyDevHost(r devHostResult) (tea.Model, tea.Cmd) {
 		return n, tea.Batch(n.Init(), func() tea.Msg { return tea.WindowSizeMsg{Width: m.width, Height: m.height} })
 	}
 	if r.action == "reopen" {
-		m.mainChat().AppendNotice(&Entry{Role: RoleSystem, Content: "Could not reopen conversation: " + fmt.Sprint(r.err)})
+		m.mainChat().AppendNotice(&Entry{Role: RoleSystem, Content: reopenFailureNotice(r.err)})
 		m.refreshViewport()
 		return m, nil
 	}

@@ -9,6 +9,7 @@ import (
 
 	"cercano/source/server/internal/broker"
 	pb "cercano/source/server/pkg/proto"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -144,6 +145,19 @@ func TestResumeTerminalCloseOverlap(t *testing.T) {
 				}
 				if status.Code(v.e) != want || v.r != nil {
 					t.Fatalf("unexpected wait outcome: %+v", v)
+				}
+				st := status.Convert(v.e)
+				details := st.Details()
+				if mode == "timeout" {
+					if len(details) != 1 {
+						t.Fatalf("expected one pending-close detail: %v", st.Proto())
+					}
+					info, ok := details[0].(*errdetails.ErrorInfo)
+					if !ok || info.GetDomain() != "ownership.cercano.ai" || info.GetReason() != "TERMINAL_CLOSE_PENDING" || len(info.GetMetadata()) != 0 {
+						t.Fatalf("unexpected pending-close detail: %v", details[0])
+					}
+				} else if len(details) != 0 {
+					t.Fatalf("unexpected detail for %s: %v", mode, st.Proto())
 				}
 				h.durable(t, "owned", h.old.Host, h.old.Epoch)
 			} else {

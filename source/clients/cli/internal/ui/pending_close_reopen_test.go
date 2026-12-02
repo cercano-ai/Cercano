@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 
 	"cercano/source/server/pkg/devhostauth"
 	pb "cercano/source/server/pkg/proto"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -25,9 +27,9 @@ import (
 // This does not test how the source produces PENDING (covered by server tests).
 type reopenClosePeer struct {
 	pb.UnimplementedAgentServer
-	source       DevHostSelection
-	pending      bool
-	observations chan struct{}
+	source           DevHostSelection
+	observationError error
+	observations     chan struct{}
 }
 
 func (p *reopenClosePeer) GetDevelopmentHostIdentity(context.Context, *pb.GetDevelopmentHostIdentityRequest) (*pb.GetDevelopmentHostIdentityResponse, error) {
@@ -44,8 +46,8 @@ func (p *reopenClosePeer) ObserveTerminalClose(_ context.Context, req *pb.Observ
 	case p.observations <- struct{}{}:
 	default:
 	}
-	if !p.pending {
-		return nil, status.FromContextError(context.DeadlineExceeded).Err()
+	if p.observationError != nil {
+		return nil, p.observationError
 	}
 	return &pb.ObserveTerminalCloseResponse{State: pb.TerminalCloseState_TERMINAL_CLOSE_STATE_PENDING}, nil
 }
@@ -111,12 +113,23 @@ func TestReopenTerminalCloseDeadline(t *testing.T) {
 	check(os.MkdirAll(dir, 0700))
 	record := filepath.Join(dir, "cli-close-peer.json")
 
+	deadline := status.FromContextError(context.DeadlineExceeded)
+	withInfo := func(st *status.Status, domain, reason string) *status.Status {
+		detailed, err := st.WithDetails(&errdetails.ErrorInfo{Domain: domain, Reason: reason})
+		check(err)
+		return detailed
+	}
+	const domain, reason = "ownership.cercano.ai", "TERMINAL_CLOSE_PENDING"
 	for _, tc := range []struct {
-		name            string
-		pending         bool
-		minObservations int
+		name       string
+		pending    bool
+		wantStatus *status.Status
 	}{
-		{"pending", true, 2}, {"generic-observation-deadline", false, 1},
+		{"pending", true, withInfo(deadline, domain, reason)},
+		{"generic-observation-deadline", false, deadline},
+		{"wrong-domain", false, withInfo(deadline, "other.cercano.ai", reason)},
+		{"wrong-reason", false, withInfo(deadline, domain, "OTHER_REASON")},
+		{"wrong-code", false, withInfo(status.New(codes.FailedPrecondition, "fixture refusal"), domain, reason)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			check := func(err error) {
@@ -127,7 +140,13 @@ func TestReopenTerminalCloseDeadline(t *testing.T) {
 			}
 			lis, err := net.Listen("tcp", "127.0.0.1:0")
 			check(err)
-			peer := &reopenClosePeer{source: source, pending: tc.pending, observations: make(chan struct{}, tc.minObservations)}
+			peer := &reopenClosePeer{source: source, observationError: tc.wantStatus.Err()}
+			minObservations := 1
+			if tc.pending {
+				peer.observationError = nil
+				minObservations = 2
+			}
+			peer.observations = make(chan struct{}, minObservations)
 			g := grpc.NewServer(auth.ServerOptions()...)
 			pb.RegisterAgentServer(g, peer)
 			served := make(chan struct{})
@@ -164,10 +183,10 @@ func TestReopenTerminalCloseDeadline(t *testing.T) {
 			if r.client != nil {
 				defer r.client.Close()
 			}
-			if r.action != "reopen" || r.client != nil || r.selection != nil || !proto.Equal(status.Convert(r.err).Proto(), status.FromContextError(context.DeadlineExceeded).Proto()) {
-				t.Fatalf("expected plain deadline without replacement selection: %+v", r)
+			if r.action != "reopen" || r.client != nil || r.selection != nil || !proto.Equal(status.Convert(r.err).Proto(), tc.wantStatus.Proto()) {
+				t.Fatalf("expected %v without replacement selection, got %v", tc.wantStatus.Proto(), status.Convert(r.err).Proto())
 			}
-			if len(peer.observations) != tc.minObservations {
+			if len(peer.observations) != minObservations {
 				t.Fatal("did not reach exact authenticated source observation")
 			}
 			next, follow := opening.(Model).Update(msg)
@@ -179,8 +198,15 @@ func TestReopenTerminalCloseDeadline(t *testing.T) {
 				t.Fatal("failed reopen scheduled work, stayed busy, or offered confirmation")
 			}
 			entries := after.mainChat().Entries()
-			if len(entries) != n+1 || entries[n-1] != entry || entry.Content != "existing chat" || entries[n].Content != "Could not reopen conversation: rpc error: code = DeadlineExceeded desc = context deadline exceeded" {
-				t.Fatalf("expected old chat followed by an unclassified deadline notice, got %v entries", len(entries))
+			if len(entries) != n+1 || entries[n-1] != entry || entry.Content != "existing chat" {
+				t.Fatal("expected old chat followed by exactly one notice")
+			}
+			wantNotice := "Could not reopen conversation: " + fmt.Sprint(tc.wantStatus.Err())
+			if tc.pending {
+				wantNotice = "Could not reopen conversation: the previous host was still closing at the last check. Wait for it to finish, then retry reopening."
+			}
+			if got := entries[n].Content; got != wantNotice {
+				t.Errorf("notice = %q, want %q", got, wantNotice)
 			}
 		})
 	}

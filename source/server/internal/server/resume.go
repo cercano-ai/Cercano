@@ -19,6 +19,7 @@ import (
 	"cercano/source/server/internal/conversation"
 	"cercano/source/server/internal/recoveryguard"
 	pb "cercano/source/server/pkg/proto"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -139,8 +140,21 @@ func waitTerminalClose(ctx context.Context, client pb.AgentClient, req *pb.Obser
 			pending = true
 			select {
 			case <-ctx.Done():
-				return false, status.FromContextError(ctx.Err()).Err()
 			case <-time.After(100 * time.Millisecond):
+			}
+			// Only classify expiration of our wait after PENDING. Errors from
+			// the observation RPC itself still pass through unchanged.
+			if err := ctx.Err(); err != nil {
+				st := status.FromContextError(err)
+				if st.Code() == codes.DeadlineExceeded {
+					if detailed, err := st.WithDetails(&errdetails.ErrorInfo{
+						Domain: pb.OwnershipStatusDomain,
+						Reason: pb.TerminalClosePendingReason,
+					}); err == nil {
+						st = detailed
+					}
+				}
+				return false, st.Err()
 			}
 		default:
 			return false, status.Error(codes.FailedPrecondition, "unknown terminal close state")
