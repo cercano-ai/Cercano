@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -221,14 +222,50 @@ func TestForcedCutoverCancelsAdmittedForegroundAndWaitsForWriteback(t *testing.T
 	}
 }
 
+// scopedCutoverControls runs the real force and destination preflight RPCs
+// without binding TCP sockets.
+func scopedCutoverControls(t *testing.T, a, b *Server) (pb.AgentClient, string) {
+	t.Helper()
+	// Loopback-shaped route keys satisfy lifecycle validation; only the dialer uses them.
+	const source = "127.0.0.1:19001"
+	const dest = "127.0.0.1:19002"
+	listeners := map[string]*bufconn.Listener{source: bufconn.Listen(1 << 20), dest: bufconn.Listen(1 << 20)}
+	servers := map[string]*Server{source: a, dest: b}
+	dial := func(ctx context.Context, endpoint string, target *pb.LifecycleIdentity) (*grpc.ClientConn, error) {
+		lis := listeners[endpoint]
+		if lis == nil || !proto.Equal(target, servers[endpoint].coexistence.controlIdentity()) {
+			return nil, errors.New("fixture route/identity mismatch")
+		}
+		return grpc.NewClient("passthrough:///scoped-cutover", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			return lis.DialContext(ctx)
+		}))
+	}
+	for endpoint, s := range servers {
+		s.coexistence.options.ControlAuthorize = func(context.Context) error { return nil }
+		s.coexistence.options.ControlDial = dial
+		lis := listeners[endpoint]
+		g := grpc.NewServer(grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+			return handler(recoveryFixturePeer(ctx), req)
+		}))
+		pb.RegisterAgentServer(g, s)
+		go g.Serve(lis)
+		t.Cleanup(func() { g.Stop(); lis.Close() })
+	}
+	c, err := dial(context.Background(), source, a.coexistence.controlIdentity())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return pb.NewAgentClient(c), dest
+}
+
 func TestForcedCutoverScopedObligations(t *testing.T) {
 	for _, mode := range []string{"not-entered", "rolled-back", "cleanup", "mixed-unknown"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			a, b, _ := lifecycleFixture(t)
-			ac, _ := serveCutoverFixture(t, a)
-			_, dest := serveCutoverFixture(t, b)
+			ac, dest := scopedCutoverControls(t, a, b)
 			must := func(err error) {
 				t.Helper()
 				if err != nil {
@@ -260,6 +297,9 @@ func TestForcedCutoverScopedObligations(t *testing.T) {
 			}
 			must(s.Finalize(nil))
 			_, err = ac.LifecycleForceRelinquish(ctx, &pb.LifecycleControlRequest{Target: a.coexistence.controlIdentity(), Source: a.coexistence.controlIdentity(), Destination: b.coexistence.controlIdentity(), DestinationEndpoint: dest, Owner: wireOwner(o), Management: true, HandoverId: "scope"})
+			if !a.forcedCutover(o) {
+				t.Fatalf("cutover returned before installing fence: %v", err)
+			}
 			assertReconnectRefused(t, a, o)
 			if _, claimErr := b.Retain(ctx, o.Conversation); claimErr == nil {
 				t.Fatal("destination acquired despite blocked closure")
