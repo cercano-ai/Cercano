@@ -93,6 +93,26 @@ func TestPreparedFailureLogConsumption(t *testing.T) {
 	}
 }
 
+// The deliberately non-private authority stays inside the private temp parent.
+func makePublicLogTestDir(t *testing.T, parent string) string {
+	t.Helper()
+	public := filepath.Join(parent, "public")
+	if err := os.Mkdir(public, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(public, 0755); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0755 {
+		t.Fatalf("public directory starting mode = %o, want 755", got)
+	}
+	return public
+}
+
 func TestPreparedFailureLogInvalidAuthority(t *testing.T) {
 	t.Setenv("CERCANO_DISABLE_CREDENTIALS", "1")
 	home := t.TempDir()
@@ -102,8 +122,7 @@ func TestPreparedFailureLogInvalidAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Chmod(dir, 0700)
-	public := filepath.Join(dir, "public")
-	os.Mkdir(public, 0755)
+	public := makePublicLogTestDir(t, dir)
 	target := filepath.Join(dir, "target")
 	os.WriteFile(target, []byte("untouched"), 0600)
 	link := filepath.Join(dir, "link")
@@ -169,8 +188,7 @@ func TestPreparedRoutingLogInvalidAuthority(t *testing.T) {
 	if err := os.Symlink(dir, alias); err != nil {
 		t.Fatal(err)
 	}
-	public := filepath.Join(dir, "public")
-	os.Mkdir(public, 0755)
+	public := makePublicLogTestDir(t, dir)
 	loose := filepath.Join(dir, "loose")
 	os.WriteFile(loose, nil, 0644)
 	os.Chmod(loose, 0644)

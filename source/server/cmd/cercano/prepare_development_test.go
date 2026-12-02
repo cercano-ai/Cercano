@@ -114,6 +114,16 @@ func prepareConfigFixture(t *testing.T) ([]byte, string) {
 
 func TestPrepareDevelopmentCarriesConfig(t *testing.T) {
 	original, source := prepareConfigFixture(t)
+	if err := os.Chmod(source, 0644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0644 {
+		t.Fatalf("original config starting mode = %o, want 644", got)
+	}
 	legacy := filepath.Join(filepath.Dir(source), "conversations.db")
 	sentinel := []byte("synthetic legacy database -- never import")
 	if err := os.WriteFile(legacy, sentinel, 0600); err != nil {

@@ -76,10 +76,28 @@ func TestWriteFileCapability_Overwrite(t *testing.T) {
 	}
 }
 
+func writeModeTestLauncher(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "launcher.sh")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\necho old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Set the starting mode independently of the process umask.
+	if err := os.Chmod(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o755 {
+		t.Fatalf("launcher starting mode = %o, want 755", got)
+	}
+	return p
+}
+
 func TestWriteFileCapability_OverwritePreservesMode(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "launcher.sh")
-	os.WriteFile(p, []byte("#!/bin/sh\necho old\n"), 0o755)
+	p := writeModeTestLauncher(t)
 
 	args, _ := json.Marshal(map[string]any{"path": p, "content": "#!/bin/sh\necho new\n"})
 	if _, err := WriteFile().Execute(context.Background(), &capabilities.Call{Args: args}); err != nil {
@@ -112,9 +130,7 @@ func TestWriteFileCapability_NewFileDefaultMode(t *testing.T) {
 }
 
 func TestEditFileCapability_PreservesMode(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "launcher.sh")
-	os.WriteFile(p, []byte("#!/bin/sh\necho old\n"), 0o755)
+	p := writeModeTestLauncher(t)
 
 	args, _ := json.Marshal(map[string]any{"path": p, "old_string": "old", "new_string": "new"})
 	if _, err := EditFile().Execute(context.Background(), &capabilities.Call{Args: args}); err != nil {
