@@ -19,6 +19,19 @@ func TestEmbeddedBpeParses(t *testing.T) {
 	}
 }
 
+// TestParseTiktokenBpeAcceptsCRLF guards Windows builds: with
+// core.autocrlf=true the vendored table is checked out with CRLF endings,
+// which used to fail parsing and silently demote every count to char/4.
+func TestParseTiktokenBpeAcceptsCRLF(t *testing.T) {
+	ranks, err := parseTiktokenBpe("IQ== 0\r\nIg== 1\r\n")
+	if err != nil {
+		t.Fatalf("parse CRLF table: %v", err)
+	}
+	if ranks["!"] != 0 || ranks["\""] != 1 || len(ranks) != 2 {
+		t.Errorf("CRLF ranks = %v, want map[!:0 \":1]", ranks)
+	}
+}
+
 // TestEmbeddedLoaderRejectsUnknownEncoding pins the deliberate narrowness of
 // the loader: only cl100k_base is vendored, and asking for anything else must
 // error rather than get mis-decoded as cl100k.

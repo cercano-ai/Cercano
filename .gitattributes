@@ -1,0 +1,2 @@
+# Vendored data files are parsed byte-for-byte; never convert their line endings.
+*.tiktoken -text

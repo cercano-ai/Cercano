@@ -51,6 +51,9 @@ func (embeddedBpeLoader) LoadTiktokenBpe(tiktokenBpeFile string) (map[string]int
 func parseTiktokenBpe(contents string) (map[string]int, error) {
 	ranks := make(map[string]int, 100_256)
 	for i, line := range strings.Split(contents, "\n") {
+		// Tolerate CRLF: a checkout with core.autocrlf=true rewrites the
+		// vendored table's line endings, and "0\r" would fail Atoi.
+		line = strings.TrimSuffix(line, "\r")
 		if line == "" {
 			continue
 		}
