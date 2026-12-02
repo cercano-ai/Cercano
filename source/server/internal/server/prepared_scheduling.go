@@ -53,7 +53,7 @@ func (s *Server) installPreparedScheduling(a *agent.Agent, factory PreparedSched
 					return broker.ErrAdmissionClosed
 				}
 			}
-			work, err := persistsvc.ScheduleOwnedRecap(ctx, r, owner, s.BeginRetainedWork)
+			work, err := r.ScheduleScoped(ctx, owner, s.admitRecap, persistsvc.BindScopedRecap)
 			if err == nil && scope != nil {
 				scope.waits = append(scope.waits, func() error { <-work.Done; return work.JoinErr })
 			}
@@ -124,4 +124,15 @@ func (p *preparedScheduling) close() {
 	if p.compaction != nil {
 		_ = p.compaction.Close(context.Background())
 	}
+}
+
+// Unlike BeginRetainedWork this exact admission installs no legacy failure latch.
+func (s *Server) admitRecap(ctx context.Context, owner broker.Owner, kind broker.WorkKind) (context.Context, *broker.WorkTicket, error) {
+	l, err := s.lifecycle()
+	if err != nil {
+		return nil, nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return s.admitRetainedLocked(ctx, owner, kind, l)
 }

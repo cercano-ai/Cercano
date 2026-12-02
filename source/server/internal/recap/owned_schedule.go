@@ -49,6 +49,18 @@ func ownedPersistenceOutcome(ctx context.Context) error {
 // Unlike legacy debouncing, separate admissions are not coalesced: cancellation
 // and authority from different callers must never replace each other.
 func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, begin BeginOwnedWork) (*ScheduledWork, error) {
+	return g.scheduleOwned(parent, owner, begin, nil)
+}
+
+// ScheduleScoped retains the root until synchronous provider, store and callback return.
+// bind replaces inherited callback accounting with the exact admitted scope's reporter.
+func (g *Generator) ScheduleScoped(parent context.Context, owner broker.Owner, begin BeginOwnedWork, bind func(context.Context, func(error)) context.Context) (*ScheduledWork, error) {
+	if bind == nil {
+		return nil, errors.New("missing recap callback binding")
+	}
+	return g.scheduleOwned(parent, owner, begin, bind)
+}
+func (g *Generator) scheduleOwned(parent context.Context, owner broker.Owner, begin BeginOwnedWork, bind func(context.Context, func(error)) context.Context) (*ScheduledWork, error) {
 	if begin == nil || owner.Conversation == "" {
 		return nil, errors.New("owned recap requires exact admission")
 	}
@@ -66,6 +78,23 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 		release()
 		return nil, errors.New("invalid owned admission result")
 	}
+	var run *scopedRecap
+	if bind != nil {
+		scope, e := ticket.OperationScope()
+		if e != nil {
+			release()
+			_ = ticket.Complete()
+			return nil, e
+		}
+		root, e := scope.RegisterJoin(broker.JoinCallback)
+		if e != nil {
+			_ = scope.Finalize(e)
+			release()
+			return nil, e
+		}
+		run = &scopedRecap{scope: scope, root: root}
+		ctx = bind(broker.WithFailureRecorder(ctx, ticket.RecordFailure), run.unknown)
+	}
 	work := &ScheduledWork{Ticket: ticket, Done: make(chan struct{})}
 	go func() {
 		defer release()
@@ -73,10 +102,20 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 		defer func() {
 			if r := recover(); r != nil {
 				work.Err = fmt.Errorf("recap panic: %v", r)
-				_ = ticket.Advance(broker.PersistenceWork)
-				_ = ticket.PersistenceFailed(broker.CausePanic)
+				if run != nil {
+					run.blocked.Store(true)
+				} else {
+					_ = ticket.Advance(broker.PersistenceWork)
+					_ = ticket.PersistenceFailed(broker.CausePanic)
+				}
 			}
-			if err := ticket.Complete(); err != nil {
+			var err error
+			if run != nil {
+				err = run.finish(work.Err)
+			} else {
+				err = ticket.Complete()
+			}
+			if err != nil {
 				work.Err = errors.Join(work.Err, err)
 				work.JoinErr = work.Err
 			}
@@ -103,14 +142,16 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 		}
 		// PersistenceWork conservatively covers inference as well: no authority gap
 		// exists before either the store write or void usage callback can run.
-		err, initialReadFailed := g.runRecap(ctx, owner.Conversation, true)
+		err, initialReadFailed := g.run(ctx, owner.Conversation, true, run)
 		if initialReadFailed {
 			work.Err = err
 			// This producer reached neither inference nor writeback. Preserve
 			// independent persistence evidence, including any prior ticket latch.
 			if writeErr := ownedPersistenceOutcome(ctx); writeErr != nil {
 				work.Err = errors.Join(err, writeErr)
-				_ = ticket.PersistenceFailed(broker.CauseWrite)
+				if run == nil {
+					_ = ticket.PersistenceFailed(broker.CauseWrite)
+				}
 			}
 			return
 		}
@@ -124,7 +165,9 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 			work.Err = err
 			// An error may follow a partially successful write. Keep the blocker until
 			// an explicit reconciler establishes the durable outcome; never replay it.
-			_ = ticket.PersistenceFailed(broker.CauseExecution)
+			if run == nil {
+				_ = ticket.PersistenceFailed(broker.CauseExecution)
+			}
 			return
 		}
 		return

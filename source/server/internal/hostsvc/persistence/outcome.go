@@ -19,10 +19,12 @@ var errUnsavedAssistantToolInput = errors.New("assistant output was not saved (m
 
 type outcomeKey struct{}
 type writeOutcome struct {
-	mu     sync.Mutex
-	err    error
-	cause  broker.FailureCause
-	failed func(error, broker.FailureCause)
+	// For recap callbacks without a result seam, account each report, not just the first.
+	unknown func(error)
+	mu      sync.Mutex
+	err     error
+	cause   broker.FailureCause
+	failed  func(error, broker.FailureCause)
 }
 
 // WithWriteFailure records the first failed durable write and notifies the
@@ -68,6 +70,11 @@ func reportFailure(ctx context.Context, err error, cause ...broker.FailureCause)
 	o, _ := ctx.Value(outcomeKey{}).(*writeOutcome)
 	if o == nil {
 		return
+	}
+	if o.unknown != nil {
+		// Preserve the originating diagnostic before recording a generic unknown,
+		// including when an earlier report has already closed the publication gate.
+		defer o.unknown(err)
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()

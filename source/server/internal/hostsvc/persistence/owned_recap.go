@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"cercano/source/server/internal/broker"
+	"cercano/source/server/internal/conversation"
 	"cercano/source/server/internal/recap"
 )
 
@@ -30,4 +31,12 @@ func ScheduleOwnedRecap(ctx context.Context, g *recap.Generator, owner broker.Ow
 		ctx = recap.WithPersistenceOutcome(ctx, func() error { return WriteFailure(observed) })
 		return ctx, ticket, nil
 	})
+}
+
+// BindScopedRecap replaces inherited (possibly foreground or legacy) reporting.
+// The first error gates dependent publication; it does not settle the ticket.
+func BindScopedRecap(ctx context.Context, unknown func(error)) context.Context {
+	ctx = context.WithValue(conversation.WithForegroundAccounting(ctx, nil), outcomeKey{}, &writeOutcome{unknown: unknown})
+	gate := ctx
+	return recap.WithPersistenceOutcome(ctx, func() error { return WriteFailure(gate) })
 }

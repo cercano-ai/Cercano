@@ -119,6 +119,9 @@ func (g *Generator) regenerate(conversationID string) {
 // initialReadFailed is set only at the two read sites before inference or
 // recap/title writeback. It says nothing about independent persistence outcomes.
 func (g *Generator) runRecap(parent context.Context, conversationID string, strict bool) (err error, initialReadFailed bool) {
+	return g.run(parent, conversationID, strict, nil)
+}
+func (g *Generator) run(parent context.Context, conversationID string, strict bool, run *scopedRecap) (err error, initialReadFailed bool) {
 	ctx, cancel := context.WithTimeout(g.accountingContext(parent, conversationID), genTimeout)
 	defer cancel()
 
@@ -153,7 +156,18 @@ func (g *Generator) runRecap(parent context.Context, conversationID string, stri
 		fmt.Fprintf(os.Stderr, "[recap] complete returned no usable line for %s (raw %d bytes)\n", conversationID, len(out))
 		return err, false
 	}
-	err = g.store.UpdateRecap(ctx, conversationID, line)
+	if run == nil {
+		err = g.store.UpdateRecap(ctx, conversationID, line)
+	} else {
+		err = run.write(func() conversation.StorageResult {
+			if st, ok := g.store.(interface {
+				UpdateRecapResult(context.Context, string, string) conversation.StorageResult
+			}); ok {
+				return st.UpdateRecapResult(ctx, conversationID, line)
+			}
+			return conversation.NewStorageResult(conversation.OutcomeUnknown, g.store.UpdateRecap(ctx, conversationID, line))
+		})
+	}
 	if strict {
 		if err := errors.Join(err, ownedPersistenceOutcome(ctx)); err != nil {
 			return err, false
@@ -175,7 +189,18 @@ func (g *Generator) runRecap(parent context.Context, conversationID string, stri
 	if title == "" {
 		return err, false
 	}
-	err = g.store.SetGeneratedTitle(ctx, conversationID, title)
+	if run == nil {
+		err = g.store.SetGeneratedTitle(ctx, conversationID, title)
+	} else {
+		err = run.write(func() conversation.StorageResult {
+			if st, ok := g.store.(interface {
+				SetGeneratedTitleResult(context.Context, string, string) conversation.StorageResult
+			}); ok {
+				return st.SetGeneratedTitleResult(ctx, conversationID, title)
+			}
+			return conversation.NewStorageResult(conversation.OutcomeUnknown, g.store.SetGeneratedTitle(ctx, conversationID, title))
+		})
+	}
 	if strict {
 		return errors.Join(err, ownedPersistenceOutcome(ctx)), false
 	}
