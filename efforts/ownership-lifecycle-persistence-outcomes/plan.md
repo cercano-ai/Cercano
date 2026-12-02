@@ -2,6 +2,17 @@
 
 Implement the approved spec.md. Success means routine close and reopen without force recovery, not merely fewer error messages. Preserve genuine uncertainty and unfinished authority users. Work in an isolated feature worktree, checkpoint explicit effort files, never push or operate on live hosts/databases without separate authorization. Use disposable stores and test-owned processes. All tasks start pending; source-audit findings are not substitutes for failing probes. Record exact revisions, commands, exit codes, fixture boundaries, and skipped tests in effort verification notes during execution.
 
+### Execution status — 2026-12-02
+
+Phases 1–3 are complete. Phases 4–5 are the next implementation checkpoint: review the remaining producers against `producer-inventory.md`, reproduce any newly identified false blocker, and pair its correction with an independent uncertain-write control. Quit requests cancellation, but a summary provider that ignores cancellation can still hold authority until it returns. Do not count that case as a passing reopen.
+
+| Phase | Evidence so far | Still open |
+|---|---|---|
+| 4–5: producers | Six full package suites passed with `-race -count=1` on archived `e0ef4b3cfb1a`: broker, conversation, taskrun, hostsvc/persistence, recap, compactiongen. Individual exits: `/tmp/cercano-interim.SkpKKPg5/exits.tsv`. | Finish producer review and verify the combined changes. This run did not cover the full server or worker suite. |
+| 6: close observation | Focused tests cover waiting for an exact source epoch to close, refusing uncertain writes, and ordinary acquisition after completion. | Verify on the final candidate. Completion is permission to attempt acquisition, not a guarantee that this destination wins. |
+| 7: acceptance | Selected diagnostics passed normally and under race detection on `12f11e6a55c1`. The ordinary journey failed before close on credential attestation; fixture correction `f945179fa037` kept credentials disabled and preserved the client check. The explicit-bridge `/quit` and reopen test then passed without skips, normally and with client, bridge, and worker race-instrumented. See [verification and commands](phase7-diagnostic-verification.md). | Cross-check the remaining [coverage matrix](phase7-coverage-matrix.md). This journey uses the CLI model and synthetic inference; it is not installed-terminal, live-provider, or crash acceptance. |
+| 8: final review and gates | Interim results above apply only to their named revisions. | Independent review, full server and CLI tests, builds, and final checks on the same candidate before local landing. |
+
 ## Phase 1 — Establish the producer and lifecycle baseline
 
 Objective: make the acceptance matrix and actual production wiring executable before changing behavior. Files: internal/broker/admission.go, internal/server/{foreground,retained_work,prepared_worker,prepared_scheduling,task_completion,coexistence,forced_cutover,resume,terminal_lifetime}.go; internal/conversation mutation paths; internal/taskrun/manager.go; internal/{recap,compactiongen}/owned_schedule.go; existing lifecycle/worker tests. Paths are relative to source/server unless specified. Tests: minimal false-blocker reproductions and genuine-uncertainty controls using disposable SQLite, followed by production-wired close/resume fixtures.
