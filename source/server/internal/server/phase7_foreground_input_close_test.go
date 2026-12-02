@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"cercano/source/server/internal/agent"
 	"cercano/source/server/internal/agenttools"
@@ -26,14 +27,23 @@ import (
 )
 
 func TestPhase7ResumeDuringForegroundInputAppend(t *testing.T) {
-	for _, mode := range []string{"acknowledged", "lost-storage-ack"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		lost, early, rejectRelease bool
+	}{
+		{name: "acknowledged"},
+		{name: "lost-storage-ack", lost: true},
+		{name: "early-cleanup-acknowledged", early: true},
+		{name: "early-cleanup-lost-storage-ack", early: true, lost: true},
+		{name: "early-cleanup-rejected-release", early: true, rejectRelease: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("CERCANO_DISABLE_CREDENTIALS", "1")
 			for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
 				t.Setenv(key, t.TempDir())
 			}
 			h := newPhase1CloseHarness(t)
-			lost := mode == "lost-storage-ack"
+			lost := tc.lost
 			const input = "foreground input admitted before close"
 			gate, release := phase1Barrier()
 			committed := make(chan struct{}, 1)
@@ -70,13 +80,81 @@ func TestPhase7ResumeDuringForegroundInputAppend(t *testing.T) {
 				return runner.Result{FinalText: "fixture completion", Model: "fixture"}, nil
 			})
 			var cleanups atomic.Int32
+			cleanupEntered, cleanupReturned := make(chan struct{}), make(chan struct{})
+			cleanupGate, finishCleanup := phase1Barrier()
 			s.coexistence.options.Cleanup = func(_ context.Context, owner broker.Owner) error {
 				if owner != h.old {
 					t.Errorf("cleanup for wrong epoch: %+v", owner)
 				}
-				cleanups.Add(1)
+				if cleanups.Add(1) != 1 {
+					return errors.New("unexpected duplicate cleanup")
+				}
+				close(cleanupEntered)
+				defer close(cleanupReturned)
+				if tc.early {
+					<-cleanupGate
+				}
 				return nil
 			}
+			l := s.coexistence
+			earlyExit := false
+			// Register between backing-resource cleanup and the gRPC cleanups.
+			// Stop joins the handlers (including a release whose reply may not have
+			// arrived), but not the independently dispatched drain callback.
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				defer finishCleanup()
+				state := func() pb.TerminalCloseState { return l.terminalCloses.observe(h.old) }
+				checkOwner := func(want string) {
+					t.Helper()
+					row, err := conversation.ReadOwnership(ctx, h.b.coexistence.store, h.old.Conversation)
+					if err != nil || row.State != want || row.Owner != h.old.Host || row.Epoch != h.old.Epoch {
+						t.Errorf("cleanup: durable %s/%s/%s: %+v (%v)", want, h.old.Host, h.old.Epoch, row, err)
+					}
+				}
+				initial := state()
+				if lost || initial == terminalNoEvidence {
+					if earlyExit {
+						want := terminalNoEvidence
+						switch {
+						case lost:
+							want = terminalBlocked
+						case !tc.rejectRelease:
+							t.Error("accepted close had no drain evidence at teardown")
+						}
+						if initial != want || cleanups.Load() != 0 {
+							t.Errorf("cleanup without drain completion: state=%v, cleanups=%d; want %v and no cleanup", initial, cleanups.Load(), want)
+						}
+						checkOwner("owned")
+					}
+					return
+				}
+				if earlyExit && tc.rejectRelease {
+					t.Errorf("rejected release left drain evidence: %v", initial)
+				}
+				if earlyExit {
+					phase1Wait(t, ctx, cleanupEntered, "accepted drain reached its cleanup hook")
+					// Both transports are stopped and the durable release is visible,
+					// but the real drain callback is still inside the gated hook.
+					checkOwner("released")
+					if got := state(); got != terminalPending {
+						t.Errorf("held drain after transport stop and release: %v, want pending", got)
+					}
+				}
+				joinDrain := func() {
+					finishCleanup()
+					phase1Wait(t, ctx, cleanupReturned, "accepted drain ran its cleanup hook")
+					// The hook returns before the drain completes its host ticket and
+					// publishes COMPLETE. Join the callback's lifecycle critical section.
+					l.mu.Lock()
+					l.mu.Unlock()
+				}
+				joinDrain()
+				if got := state(); got != terminalComplete || cleanups.Load() != 1 {
+					t.Errorf("backing fixture teardown before accepted drain completed: state=%v, cleanups=%d", got, cleanups.Load())
+				}
+			})
 			pending := make(chan struct{})
 			var polls atomic.Int32
 			sourceID := s.coexistence.controlIdentity()
@@ -91,8 +169,8 @@ func TestPhase7ResumeDuringForegroundInputAppend(t *testing.T) {
 				}
 				out, err := next(ctx, req)
 				if r, ok := out.(*pb.ObserveTerminalCloseResponse); ok && err == nil && r.GetState() == terminalPending && polls.Add(1) == 2 {
-					// Two real pending replies ensure the destination acted on the first one
-					// and polled again while the acknowledgment was still withheld.
+					// Reaching the second PENDING response proves the destination
+					// retried after the first; delivery of the second is not required.
 					close(pending)
 				}
 				return out, err
@@ -128,6 +206,16 @@ func TestPhase7ResumeDuringForegroundInputAppend(t *testing.T) {
 				t.Fatal(err)
 			}
 			phase1Wait(t, ctx, committed, "foreground SQLite commit before acknowledgment")
+			if tc.rejectRelease {
+				// Omit the terminal binding so the real RPC fails before starting
+				// a drain, even though the append is still held.
+				reply, err := source.LifecycleRelease(ctx, &pb.LifecycleControlRequest{Target: sourceID, Source: sourceID, Owner: wireOwner(h.old)})
+				if reply != nil || status.Code(err) != codes.InvalidArgument {
+					t.Fatalf("expected pre-acceptance rejection: %v (%v)", reply, err)
+				}
+				earlyExit = true
+				return
+			}
 			h.closeTerminal(t)
 			req := resumeRequest(h.b, destEndpoint)
 			req.Requester = h.b.coexistence.controlIdentity()
@@ -168,6 +256,13 @@ func TestPhase7ResumeDuringForegroundInputAppend(t *testing.T) {
 			case got := <-done:
 				t.Fatalf("resume returned with acknowledgment withheld: %v (%v)", got.reply, got.err)
 			default:
+			}
+			if tc.early {
+				// Simulate a test returning with the append still held. The deferred
+				// cancel/join runs before opening the append gate, so resume cannot
+				// race this probe by acquiring a fresh owner after release.
+				earlyExit = true
+				return
 			}
 			release()
 			finals := 0
