@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"path/filepath"
@@ -30,14 +31,24 @@ func TestPhase7ResumeDuringForegroundInputAppend(t *testing.T) {
 	for _, tc := range []struct {
 		name                       string
 		lost, early, rejectRelease bool
+		expiredRead                bool
 	}{
 		{name: "acknowledged"},
 		{name: "lost-storage-ack", lost: true},
 		{name: "early-cleanup-acknowledged", early: true},
+		{name: "early-cleanup-expired-read", early: true, expiredRead: true},
 		{name: "early-cleanup-lost-storage-ack", early: true, lost: true},
 		{name: "early-cleanup-rejected-release", early: true, rejectRelease: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// The watchdog bounds the whole fixture, including transport stop and
+			// the safety join. Abort rather than unwind into backing-store cleanup
+			// if a worker does not stop; an assertion deadline cannot do that join.
+			name := t.Name()
+			watchdog := time.AfterFunc(30*time.Second, func() {
+				panic(name + ": fixture watchdog expired before safe teardown")
+			})
+			t.Cleanup(func() { watchdog.Stop() })
 			t.Setenv("CERCANO_DISABLE_CREDENTIALS", "1")
 			for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
 				t.Setenv(key, t.TempDir())
@@ -80,7 +91,8 @@ func TestPhase7ResumeDuringForegroundInputAppend(t *testing.T) {
 				return runner.Result{FinalText: "fixture completion", Model: "fixture"}, nil
 			})
 			var cleanups atomic.Int32
-			cleanupEntered, cleanupReturned := make(chan struct{}), make(chan struct{})
+			var holdCleanup atomic.Bool
+			cleanupEntered := make(chan struct{})
 			cleanupGate, finishCleanup := phase1Barrier()
 			s.coexistence.options.Cleanup = func(_ context.Context, owner broker.Owner) error {
 				if owner != h.old {
@@ -90,30 +102,71 @@ func TestPhase7ResumeDuringForegroundInputAppend(t *testing.T) {
 					return errors.New("unexpected duplicate cleanup")
 				}
 				close(cleanupEntered)
-				defer close(cleanupReturned)
-				if tc.early {
+				if holdCleanup.Load() {
 					<-cleanupGate
 				}
 				return nil
 			}
 			l := s.coexistence
 			earlyExit := false
-			// Register between backing-resource cleanup and the gRPC cleanups.
-			// Stop joins the handlers (including a release whose reply may not have
-			// arrived), but not the independently dispatched drain callback.
+			state := func() pb.TerminalCloseState { return l.terminalCloses.observe(h.old) }
+			// Unlike the public observation, the live entry distinguishes an
+			// unresolved producer from a callback that can still run. After the
+			// handlers stop, no fixture worker can reconcile a retained ticket.
+			drainState := func() (live, runnable bool) {
+				history := &l.terminalCloses
+				history.mu.Lock()
+				defer history.mu.Unlock()
+				drain, live := history.live[h.old]
+				if !live || drain == nil { // nil with a live entry means commit started
+					return live, live
+				}
+				status, err := drain.Status()
+				if err == nil && status.Tickets != 0 && (status.UncertainTickets != 0 || status.FailedJoins != 0 || status.FencedRequiredWrites != 0) {
+					return true, false
+				}
+				return true, true
+			}
+			// LIFO: stop both transports and join their handlers, run the
+			// diagnostic checks, then open the gate and join the independently
+			// dispatched drain before Shutdown or owner-map/store disposal.
+			// The join owns its lifetime separately from the diagnostic context:
+			// a phase1Wait Fatal must not bypass it.
+			t.Cleanup(func() {
+				initial := state()
+				live, runnable := drainState()
+				finishCleanup()
+				// Taking l.mu alone could overtake a dispatched callback that
+				// hasn't acquired it yet. Wait for the live entry to transition,
+				// including when commit fails before reaching the hook.
+				tick := time.NewTicker(time.Millisecond)
+				defer tick.Stop()
+				for ; runnable; _, runnable = drainState() {
+					<-tick.C
+				}
+				// Join the rest of the critical section, including error logging.
+				l.mu.Lock()
+				l.mu.Unlock()
+				if !lost && (live || initial != terminalNoEvidence) {
+					if got := state(); got != terminalComplete || cleanups.Load() != 1 {
+						t.Errorf("backing fixture teardown before accepted drain completed: state=%v, cleanups=%d", got, cleanups.Load())
+					}
+				}
+			})
 			t.Cleanup(func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
-				defer finishCleanup()
-				state := func() pb.TerminalCloseState { return l.terminalCloses.observe(h.old) }
-				checkOwner := func(want string) {
-					t.Helper()
-					row, err := conversation.ReadOwnership(ctx, h.b.coexistence.store, h.old.Conversation)
-					if err != nil || row.State != want || row.Owner != h.old.Host || row.Epoch != h.old.Epoch {
-						t.Errorf("cleanup: durable %s/%s/%s: %+v (%v)", want, h.old.Host, h.old.Epoch, row, err)
-					}
-				}
 				initial := state()
+				checkOwner := func(ctx context.Context, want string) error {
+					row, err := conversation.ReadOwnership(ctx, h.b.coexistence.store, h.old.Conversation)
+					if err != nil {
+						return fmt.Errorf("read durable owner at cleanup: %w", err)
+					}
+					if row.State != want || row.Owner != h.old.Host || row.Epoch != h.old.Epoch {
+						return fmt.Errorf("cleanup: durable %s/%s/%s: %+v", want, h.old.Host, h.old.Epoch, row)
+					}
+					return nil
+				}
 				if lost || initial == terminalNoEvidence {
 					if earlyExit {
 						want := terminalNoEvidence
@@ -126,7 +179,9 @@ func TestPhase7ResumeDuringForegroundInputAppend(t *testing.T) {
 						if initial != want || cleanups.Load() != 0 {
 							t.Errorf("cleanup without drain completion: state=%v, cleanups=%d; want %v and no cleanup", initial, cleanups.Load(), want)
 						}
-						checkOwner("owned")
+						if err := checkOwner(ctx, "owned"); err != nil {
+							t.Error(err)
+						}
 					}
 					return
 				}
@@ -137,22 +192,23 @@ func TestPhase7ResumeDuringForegroundInputAppend(t *testing.T) {
 					phase1Wait(t, ctx, cleanupEntered, "accepted drain reached its cleanup hook")
 					// Both transports are stopped and the durable release is visible,
 					// but the real drain callback is still inside the gated hook.
-					checkOwner("released")
-					if got := state(); got != terminalPending {
-						t.Errorf("held drain after transport stop and release: %v, want pending", got)
+					if err := checkOwner(ctx, "released"); err != nil {
+						t.Error(err)
 					}
-				}
-				joinDrain := func() {
-					finishCleanup()
-					phase1Wait(t, ctx, cleanupReturned, "accepted drain ran its cleanup hook")
-					// The hook returns before the drain completes its host ticket and
-					// publishes COMPLETE. Join the callback's lifecycle critical section.
-					l.mu.Lock()
-					l.mu.Unlock()
-				}
-				joinDrain()
-				if got := state(); got != terminalComplete || cleanups.Load() != 1 {
-					t.Errorf("backing fixture teardown before accepted drain completed: state=%v, cleanups=%d", got, cleanups.Load())
+					if got := state(); got != terminalPending {
+						t.Errorf("held drain after transport stop: %v, want pending", got)
+					}
+					if tc.expiredRead {
+						// Simulate the shared diagnostic budget being exhausted at
+						// the real ownership read while the hook is still gated.
+						// Leave diagnostics immediately; the other cleanup owns the join.
+						expired, stop := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+						defer stop()
+						if err := checkOwner(expired, "released"); !errors.Is(err, context.DeadlineExceeded) {
+							t.Fatalf("expired ownership read: %v, want deadline exceeded", err)
+						}
+						return
+					}
 				}
 			})
 			pending := make(chan struct{})
@@ -261,6 +317,10 @@ func TestPhase7ResumeDuringForegroundInputAppend(t *testing.T) {
 				// Simulate a test returning with the append still held. The deferred
 				// cancel/join runs before opening the append gate, so resume cannot
 				// race this probe by acquiring a fresh owner after release.
+				// Arm the cleanup gate only after release was acknowledged while
+				// the append was still held. On a release RPC error, do not risk
+				// blocking a synchronous release handler behind transport.Stop.
+				holdCleanup.Store(true)
 				earlyExit = true
 				return
 			}
