@@ -47,6 +47,9 @@ func (closeProbePeer) RunTurn(stream pb.Worker_RunTurnServer) error {
 	}
 	raw, _ := json.Marshal(conversation.AutonomyRun{ConversationID: "parent", State: "running"})
 	mode := os.Getenv("CERCANO_CLOSE_PROBE_MODE")
+	if mode == descendantCleanupMode {
+		return runCloseProbeDescendantPeer(stream)
+	}
 	if strings.HasPrefix(mode, "dispatch-") {
 		if mode == "dispatch-independent-unknown" && start.GetStart().GetInput() == "independent create" {
 			return runCloseProbeIndependentCreate(stream, raw)
@@ -196,7 +199,7 @@ func init() {
 // Each case runs in a disposable independent host process. A parent watchdog
 // bounds even a broken synchronous Shutdown/join (the regression under probe).
 func TestProcessCloseInstalledCallbacks(t *testing.T) {
-	for _, mode := range []string{"success", "write-failure", "update-success", "update-write-failure", "blocked-success", "blocked-completed", "blocked-execution-failure", "route-success", "route-write-failure", "ledger-read", "ledger-invalid", "ledger-read-unknown", "ledger-invalid-unknown", "dispatch-invalid", "dispatch-independent-unknown"} {
+	for _, mode := range []string{"success", "write-failure", "update-success", "update-write-failure", "blocked-success", "blocked-completed", "blocked-execution-failure", "route-success", "route-write-failure", "ledger-read", "ledger-invalid", "ledger-read-unknown", "ledger-invalid-unknown", "dispatch-invalid", "dispatch-independent-unknown", descendantCleanupMode} {
 		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
 			exe, err := os.Executable()
@@ -304,6 +307,10 @@ func TestProcessCloseHostProbe(t *testing.T) {
 	mode := os.Getenv("CERCANO_CLOSE_PROBE_MODE")
 	if strings.HasPrefix(mode, "ledger-") {
 		s.persistSvc = closeProbePersistence{Service: s.persistSvc, store: closeProbeLedgerStore{s.persistSvc.Store()}}
+	}
+	if mode == descendantCleanupMode {
+		probeCloseDescendantCleanup(t, ctx, s, owned, owner, policy)
+		return
 	}
 	dispatch := strings.HasPrefix(mode, "dispatch-")
 	var observed *closeProbeDispatchStore
