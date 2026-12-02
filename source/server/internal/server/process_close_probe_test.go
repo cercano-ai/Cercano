@@ -4,6 +4,7 @@ package server
 // the store, SQLite, or worker peer, not in a replacement host callback.
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -214,6 +215,48 @@ func TestProcessCloseInstalledCallbacks(t *testing.T) {
 		})
 	}
 }
+
+// Keep the portable short /tmp default. An isolated harness can instead
+// supply an existing private directory whose resolved path is socket-allowed.
+func newCloseProbeWorkerRoot() (string, error) {
+	const env = "CERCANO_CLOSE_PROBE_WORKER_BASE"
+	base := os.Getenv(env)
+	if base == "" {
+		return os.MkdirTemp("/tmp", "cp-")
+	}
+	if !filepath.IsAbs(base) {
+		return "", fmt.Errorf("%s must be an absolute path", env)
+	}
+	base, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", env, err)
+	}
+	info, err := os.Stat(base)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", env, err)
+	}
+	if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return "", fmt.Errorf("%s must be a private directory: %s", env, base)
+	}
+	// Four hex digits plus the separator fit where MkdirTemp's decimal
+	// suffix would exceed the worker budget. Reserve atomically; never reuse.
+	var suffix [2]byte
+	if len(filepath.Join(base, "0000")) > worker.MaxWorkerResourceRootBytes {
+		return "", fmt.Errorf("%s: resolved base %q leaves no room for a private host directory within the %d-byte worker resource root limit", env, base, worker.MaxWorkerResourceRootBytes)
+	}
+	for range 32 {
+		rand.Read(suffix[:])
+		dir := filepath.Join(base, fmt.Sprintf("%x", suffix))
+		if err := os.Mkdir(dir, 0700); !errors.Is(err, os.ErrExist) {
+			if err != nil {
+				return "", err
+			}
+			return dir, nil
+		}
+	}
+	return "", fmt.Errorf("%s: could not reserve a unique host directory in %s", env, base)
+}
+
 func TestProcessCloseHostProbe(t *testing.T) {
 	root := os.Getenv("CERCANO_CLOSE_PROBE_ROOT")
 	if root == "" {
@@ -230,10 +273,14 @@ func TestProcessCloseHostProbe(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	short, err := os.MkdirTemp("/tmp", "cp-")
+	resourceDir, err := newCloseProbeWorkerRoot()
 	must(err)
-	defer os.RemoveAll(short)
-	short, err = filepath.EvalSymlinks(short)
+	defer func() {
+		if err := os.RemoveAll(resourceDir); err != nil {
+			t.Errorf("remove worker resource directory: %v", err)
+		}
+	}()
+	short, err := filepath.EvalSymlinks(resourceDir)
 	must(err)
 	gen := filepath.Join(short, "gen")
 	must(os.Mkdir(gen, 0700))
@@ -330,7 +377,25 @@ func TestProcessCloseHostProbe(t *testing.T) {
 			t.Fatal("callback entry deadline")
 		}
 	} else {
-		wait(func() bool { _, err := os.Stat(filepath.Join(root, "callback-returned")); return err == nil })
+		marker := filepath.Join(root, "callback-returned")
+		ready := func() bool { _, err := os.Stat(marker); return err == nil }
+		early := done
+		for !ready() {
+			select {
+			case err := <-early:
+				// Check again in case the peer wrote the marker after the poll.
+				if err != nil && !ready() {
+					t.Fatalf("RunTurn failed before callback marker: %v", err)
+				}
+				// Preserve the outcome for the completion assertions. A normal
+				// return alone does not make the probe ready.
+				done <- err
+				early = nil
+			case <-ctx.Done():
+				t.Fatalf("waiting for callback marker: %v", ctx.Err())
+			case <-time.After(time.Millisecond):
+			}
+		}
 	}
 
 	pid, waitExit, err := s.workerRunner.(interface {
