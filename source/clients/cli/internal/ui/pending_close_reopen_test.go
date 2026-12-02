@@ -1,0 +1,187 @@
+package ui
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"cercano/source/server/pkg/devhostauth"
+	pb "cercano/source/server/pkg/proto"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+)
+
+// The ordinary bridge supplies the real destination coordinator and durable source
+// owner. Only the destination's authenticated read-only source observation is
+// scripted, so we can hold PENDING for the entire production preflight budget.
+// This does not test how the source produces PENDING (covered by server tests).
+type reopenClosePeer struct {
+	pb.UnimplementedAgentServer
+	source       DevHostSelection
+	pending      bool
+	observations chan struct{}
+}
+
+func (p *reopenClosePeer) GetDevelopmentHostIdentity(context.Context, *pb.GetDevelopmentHostIdentityRequest) (*pb.GetDevelopmentHostIdentityResponse, error) {
+	id := p.source.Identity
+	return &pb.GetDevelopmentHostIdentityResponse{HostInstance: id.Host, Build: id.Build, Contract: id.Contract, SchemaVersion: id.Schema}, nil
+}
+
+func (p *reopenClosePeer) ObserveTerminalClose(_ context.Context, req *pb.ObserveTerminalCloseRequest) (*pb.ObserveTerminalCloseResponse, error) {
+	want := &pb.LifecycleOwner{Host: p.source.Identity.Host, Conversation: p.source.Conversation, Epoch: p.source.Epoch}
+	if !proto.Equal(req.GetTarget(), p.source.Identity) || !proto.Equal(req.GetOwner(), want) {
+		return nil, status.Error(codes.InvalidArgument, "unexpected observation identity or owner")
+	}
+	select {
+	case p.observations <- struct{}{}:
+	default:
+	}
+	if !p.pending {
+		return nil, status.FromContextError(context.DeadlineExceeded).Err()
+	}
+	return &pb.ObserveTerminalCloseResponse{State: pb.TerminalCloseState_TERMINAL_CLOSE_STATE_PENDING}, nil
+}
+
+func TestReopenTerminalCloseDeadline(t *testing.T) {
+	binary := os.Getenv("CERCANO_RESUME_PROBE_BINARY")
+	if binary == "" {
+		t.Skip("requires explicit disposable server test binary")
+	}
+	isolateOrdinaryUI(t)
+	t.Setenv("CERCANO_DISABLE_CREDENTIALS", "1")
+	root := t.TempDir()
+	manifest := filepath.Join(root, "source.json")
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	bridge := exec.CommandContext(ctx, binary, "-test.run=^TestOrdinaryCloseJourneyBridge$", "-test.timeout=25s")
+	bridge.Env = []string{"HOME=" + root, "XDG_CONFIG_HOME=" + root, "TMPDIR=" + root, "PATH=/usr/bin:/bin", "CERCANO_DISABLE_CREDENTIALS=1", "CERCANO_ORDINARY_CLOSE_MANIFEST=" + manifest}
+	if base := os.Getenv("CERCANO_CLOSE_PROBE_WORKER_BASE"); base != "" {
+		bridge.Env = append(bridge.Env, "CERCANO_CLOSE_PROBE_WORKER_BASE="+base)
+	}
+	var log bytes.Buffer
+	bridge.Stdout, bridge.Stderr = &log, &log
+	in, err := bridge.StdinPipe()
+	check(err)
+	check(bridge.Start())
+	defer func() {
+		in.Close()
+		if err := bridge.Wait(); err != nil || t.Failed() {
+			t.Logf("disposable bridge: %v\n%s", err, log.String())
+			if err != nil {
+				t.Fail()
+			}
+		}
+	}()
+	for {
+		if _, err := os.Stat(manifest); err == nil {
+			break
+		} else if !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		check(ctx.Err())
+		time.Sleep(10 * time.Millisecond)
+	}
+	source, err := ReadDevHostSelection(manifest)
+	check(err)
+	old, err := source.Dial(ctx)
+	check(err)
+	defer old.Close()
+	dest, err := latestResumeSelection(source)
+	check(err)
+	if dest.Identity.Host == source.Identity.Host {
+		t.Fatal("expected distinct reopen destination")
+	}
+	auth, err := devhostauth.Load(source.Identity.Host, source.TokenFile)
+	check(err)
+	dir := filepath.Join(filepath.Dir(source.Identity.Store), "hosts")
+	check(os.MkdirAll(dir, 0700))
+	record := filepath.Join(dir, "cli-close-peer.json")
+
+	for _, tc := range []struct {
+		name            string
+		pending         bool
+		minObservations int
+	}{
+		{"pending", true, 2}, {"generic-observation-deadline", false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			lis, err := net.Listen("tcp", "127.0.0.1:0")
+			check(err)
+			peer := &reopenClosePeer{source: source, pending: tc.pending, observations: make(chan struct{}, tc.minObservations)}
+			g := grpc.NewServer(auth.ServerOptions()...)
+			pb.RegisterAgentServer(g, peer)
+			served := make(chan struct{})
+			go func() { defer close(served); _ = g.Serve(lis) }()
+			t.Cleanup(func() { g.Stop(); <-served })
+			advertised := source
+			advertised.Endpoint = lis.Addr().String()
+			data, err := json.Marshal(advertised)
+			check(err)
+			check(os.WriteFile(record, data, 0600))
+			t.Cleanup(func() {
+				if err := os.Remove(record); err != nil {
+					t.Error(err)
+				}
+			})
+
+			m := New(old, false).WithDevHost(source, "fixture")
+			// A different default generation forces the normal /resume dispatch to
+			// reopen even though the requested conversation is the current one.
+			m.devHost.defaultSelection = dest
+			chat := m.mainChat()
+			entry := &Entry{Role: RoleAssistant, Content: "existing chat"}
+			chat.AppendEntry(entry)
+			n := len(chat.Entries())
+			opening, command := m.runSlash("/resume " + source.Conversation)
+			if command == nil {
+				t.Fatal("no reopen command")
+			}
+			msg := command()
+			r, ok := msg.(devHostResult)
+			if !ok {
+				t.Fatalf("unexpected command result %T", msg)
+			}
+			if r.client != nil {
+				defer r.client.Close()
+			}
+			if r.action != "reopen" || r.client != nil || r.selection != nil || !proto.Equal(status.Convert(r.err).Proto(), status.FromContextError(context.DeadlineExceeded).Proto()) {
+				t.Fatalf("expected plain deadline without replacement selection: %+v", r)
+			}
+			if len(peer.observations) != tc.minObservations {
+				t.Fatal("did not reach exact authenticated source observation")
+			}
+			next, follow := opening.(Model).Update(msg)
+			after := next.(Model)
+			if after.devHost.selection != source || after.devHost.defaultSelection != dest || after.agent != old || after.convID != source.Conversation || after.convRef.id != source.Conversation || after.mainChat() != chat {
+				t.Fatal("failed reopen replaced source binding or chat")
+			}
+			if follow != nil || after.devHost.busy || after.pendingConfirm != nil || len(after.confirmQueue) != 0 {
+				t.Fatal("failed reopen scheduled work, stayed busy, or offered confirmation")
+			}
+			entries := after.mainChat().Entries()
+			if len(entries) != n+1 || entries[n-1] != entry || entry.Content != "existing chat" || entries[n].Content != "Could not reopen conversation: rpc error: code = DeadlineExceeded desc = context deadline exceeded" {
+				t.Fatalf("expected old chat followed by an unclassified deadline notice, got %v entries", len(entries))
+			}
+		})
+	}
+}
