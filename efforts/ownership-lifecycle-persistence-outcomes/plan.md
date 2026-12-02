@@ -113,6 +113,8 @@ Objective: make every retained blocker explainable and prove ordinary close/reop
 - [ ] Publish a coverage matrix separating SQLite/transport/process/client-model acceptance from installed-terminal, real-provider, platform, and actual crash-recovery qualification.
 - [x] Document old-host limits and why already-retained legacy tickets may still require explicit recovery after deploying the fix.
 
+Ordinary-close bridge sandbox follow-up: [bind reproduction and isolated normal/race verification](ordinary-close-bridge-isolation.md).
+
 ## Phase 8 — Independent review, exact-revision gates, and local landing
 
 Objective: deliver reviewed, verified systemic behavior without masking baseline failures or modifying live state. Files: final affected production/test files and effort verification notes. Tests: exact-revision full server and CLI suites, focused repeated race tests, affected package/integration race suites, production builds, and whitespace checks.

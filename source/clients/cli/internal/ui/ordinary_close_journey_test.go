@@ -32,6 +32,9 @@ func TestOrdinaryCloseJourney(t *testing.T) {
 	}
 	cmd := exec.Command(binary, "-test.run=^TestOrdinaryCloseJourneyBridge$", "-test.timeout=55s")
 	cmd.Env = []string{"HOME=" + root, "XDG_CONFIG_HOME=" + root, "TMPDIR=" + root, "PATH=/usr/bin:/bin", "CERCANO_DISABLE_CREDENTIALS=1", "CERCANO_ORDINARY_CLOSE_MANIFEST=" + manifest}
+	if base := os.Getenv("CERCANO_CLOSE_PROBE_WORKER_BASE"); base != "" {
+		cmd.Env = append(cmd.Env, "CERCANO_CLOSE_PROBE_WORKER_BASE="+base)
+	}
 	var log bytes.Buffer
 	cmd.Stdout = &log
 	cmd.Stderr = &log

@@ -27,6 +27,11 @@ import (
 
 func developmentProductionFixture(t *testing.T) (developmentHostOptions, *devhostauth.Auth) {
 	t.Helper()
+	return developmentProductionFixtureWithResources(t, "")
+}
+
+func developmentProductionFixtureWithResources(t *testing.T, resources string) (developmentHostOptions, *devhostauth.Auth) {
+	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -38,14 +43,16 @@ func developmentProductionFixture(t *testing.T) (developmentHostOptions, *devhos
 			t.Fatal(err)
 		}
 	}
-	resources, err := os.MkdirTemp("/tmp", "cdp-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(resources) })
-	resources, err = filepath.EvalSymlinks(resources)
-	if err != nil {
-		t.Fatal(err)
+	if resources == "" {
+		dir, err := os.MkdirTemp("/tmp", "cdp-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(dir) })
+		resources, err = filepath.EvalSymlinks(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := conversation.PrepareDevelopmentStore(context.Background(), filepath.Join(state, "conversations.db")); err != nil {
 		t.Fatal(err)
