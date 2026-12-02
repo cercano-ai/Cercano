@@ -123,15 +123,23 @@ func (s *Server) installPreparedWorkerCallbacks(r runner.TurnRunner) {
 		return ledger(ctx, op, raw, id)
 	})
 	if store, ok := s.persistSvc.Store().(conversation.DispatchEventStore); ok {
-		sink := worker.HostDispatchEventSink(store)
 		r.(worker.DispatchEventSinkSetter).SetDispatchEventSink(func(ctx context.Context, ev conversation.DispatchEvent) error {
 			if _, err := s.resolvePreparedTaskOwner(ctx, ev.ConversationID); err != nil {
 				return err
 			}
-			err := sink(ctx, ev)
-			if err != nil {
-				persistsvc.ReportWriteFailure(ctx, err, broker.CauseOwnerRegistration)
+			if writer, ok := store.(interface {
+				AppendDispatchEventResult(context.Context, conversation.DispatchEvent) conversation.StorageResult
+			}); ok {
+				result := writer.AppendDispatchEventResult(ctx, ev)
+				// Only this append's proof of pre-entry refusal can bypass
+				// generic write-failure accounting. Still reject the event.
+				if result.Evidence() != conversation.OutcomeNotEntered {
+					persistsvc.ReportWriteFailure(ctx, result.Err, broker.CauseOwnerRegistration)
+				}
+				return result.Err
 			}
+			err := store.AppendDispatchEvent(ctx, ev)
+			persistsvc.ReportWriteFailure(ctx, err, broker.CauseOwnerRegistration)
 			return err
 		})
 	}

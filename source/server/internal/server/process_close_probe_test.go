@@ -1,13 +1,14 @@
 package server
 
-// This probe deliberately uses the production callback installation. In contrast
-// to prepared_worker_mutation_test it never installs failure-evidence wrappers.
+// This probe uses production callback installation; fault injection is at
+// the store, SQLite, or worker peer, not in a replacement host callback.
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -39,11 +40,18 @@ import (
 type closeProbePeer struct{ pb.UnimplementedWorkerServer }
 
 func (closeProbePeer) RunTurn(stream pb.Worker_RunTurnServer) error {
-	if _, err := stream.Recv(); err != nil {
+	start, err := stream.Recv()
+	if err != nil {
 		return err
 	}
 	raw, _ := json.Marshal(conversation.AutonomyRun{ConversationID: "parent", State: "running"})
 	mode := os.Getenv("CERCANO_CLOSE_PROBE_MODE")
+	if strings.HasPrefix(mode, "dispatch-") {
+		if mode == "dispatch-independent-unknown" && start.GetStart().GetInput() == "independent create" {
+			return runCloseProbeIndependentCreate(stream, raw)
+		}
+		return runCloseProbeDispatch(stream)
+	}
 	op := "create"
 	if strings.HasPrefix(mode, "ledger-") {
 		if strings.HasSuffix(mode, "-unknown") {
@@ -116,6 +124,54 @@ func (closeProbePeer) RunTurn(stream pb.Worker_RunTurnServer) error {
 		}
 	}
 }
+
+// Hold the peer before dispatch so the authenticated terminal close runs with
+// an active prepared ticket. Dispatch errors retire the turn after sending the
+// sanitized response, so the host asserts the exact error instead of waiting
+// for the retiring peer to write a response marker.
+func runCloseProbeDispatch(stream pb.Worker_RunTurnServer) error {
+	root := os.Getenv("CERCANO_CLOSE_PROBE_ROOT")
+	if err := os.WriteFile(filepath.Join(root, "callback-returned"), nil, 0600); err != nil {
+		return err
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(root, "drop-response")); err == nil {
+			break
+		}
+		select {
+		case <-stream.Context().Done():
+			return stream.Context().Err()
+		case <-time.After(time.Millisecond):
+		}
+	}
+	const child = "dispatch-child"
+	if err := stream.Send(&pb.WorkerToHost{Msg: &pb.WorkerToHost_EnsureSubagent{EnsureSubagent: &pb.EnsureSubagentConversation{Id: child, ParentId: "parent"}}}); err != nil {
+		return err
+	}
+	if err := stream.Send(&pb.WorkerToHost{Msg: &pb.WorkerToHost_DispatchEvent{DispatchEvent: &pb.DispatchEventRequest{
+		Id: 1, ConversationId: child, Seq: 0, Kind: "probe", PayloadJson: `{}`,
+	}}}); err != nil {
+		return err
+	}
+	_, err := stream.Recv()
+	return err
+}
+
+// Use a separate prepared turn so the parent failure has its own sealed ticket.
+func runCloseProbeIndependentCreate(stream pb.Worker_RunTurnServer, raw []byte) error {
+	if err := stream.Send(&pb.WorkerToHost{Msg: &pb.WorkerToHost_AutonomyRequest{AutonomyRequest: &pb.AutonomyLedgerRequest{Id: 2, Op: "create", RunJson: raw}}}); err != nil {
+		return err
+	}
+	resp, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	if resp.GetAutonomyResponse().GetError() != "lost create acknowledgement" {
+		return fmt.Errorf("unexpected create response: %v", resp)
+	}
+	return stream.Send(&pb.WorkerToHost{Msg: &pb.WorkerToHost_Done{Done: &pb.TurnDone{}}})
+}
+
 func init() {
 	if os.Getenv("CERCANO_CLOSE_PROBE_WORKER") != "1" || len(os.Args) < 4 || os.Args[1] != "worker" {
 		return
@@ -139,7 +195,7 @@ func init() {
 // Each case runs in a disposable independent host process. A parent watchdog
 // bounds even a broken synchronous Shutdown/join (the regression under probe).
 func TestProcessCloseInstalledCallbacks(t *testing.T) {
-	for _, mode := range []string{"success", "write-failure", "update-success", "update-write-failure", "blocked-success", "blocked-completed", "blocked-execution-failure", "route-success", "route-write-failure", "ledger-read", "ledger-invalid", "ledger-read-unknown", "ledger-invalid-unknown"} {
+	for _, mode := range []string{"success", "write-failure", "update-success", "update-write-failure", "blocked-success", "blocked-completed", "blocked-execution-failure", "route-success", "route-write-failure", "ledger-read", "ledger-invalid", "ledger-read-unknown", "ledger-invalid-unknown", "dispatch-invalid", "dispatch-independent-unknown"} {
 		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
 			exe, err := os.Executable()
@@ -202,6 +258,14 @@ func TestProcessCloseHostProbe(t *testing.T) {
 	if strings.HasPrefix(mode, "ledger-") {
 		s.persistSvc = closeProbePersistence{Service: s.persistSvc, store: closeProbeLedgerStore{s.persistSvc.Store()}}
 	}
+	dispatch := strings.HasPrefix(mode, "dispatch-")
+	var observed *closeProbeDispatchStore
+	if dispatch {
+		st := s.persistSvc.Store()
+		events := st.(conversation.DispatchEventStore)
+		observed = &closeProbeDispatchStore{closeProbeLedgerStore: closeProbeLedgerStore{st}, DispatchEventStore: events}
+		s.persistSvc = closeProbePersistence{Service: s.persistSvc, store: observed}
+	}
 	must(s.ConfigurePreparedWorker(policy))
 	defer s.workerRunner.(interface{ CleanupOwnedWorkers() }).CleanupOwnedWorkers()
 	operation := "INSERT"
@@ -231,6 +295,16 @@ func TestProcessCloseHostProbe(t *testing.T) {
 		defer db.Close()
 		_, err = db.Exec(fmt.Sprintf(`CREATE TRIGGER injected BEFORE %s ON %s BEGIN SELECT RAISE(ABORT, 'real callback failure'); END`, operation, table))
 		must(err)
+	}
+	var independentTicket string
+	if mode == "dispatch-independent-unknown" {
+		_, err := s.workerRunner.RunTurn(owned, runner.Request{ConversationID: owner.Conversation, Input: "independent create"}, nil, nil, nil)
+		must(err)
+		snap := s.coexistence.admission.Snapshot(owner)
+		if snap.UnresolvedWork != 1 || len(snap.Tickets) != 1 || !snap.Tickets[0].Scope.Sealed || snap.Tickets[0].Scope.UnknownWrites != 1 {
+			t.Fatalf("independent create did not leave one sealed unknown: %+v", snap)
+		}
+		independentTicket = snap.Tickets[0].ID
 	}
 	turnCtx, cancelTurn := context.WithCancel(owned)
 	defer cancelTurn()
@@ -346,6 +420,14 @@ func TestProcessCloseHostProbe(t *testing.T) {
 	select {
 	case err := <-done:
 		t.Logf("worker outcome: %v", err)
+		if dispatch {
+			const want = "prepared worker evidence: dispatch event append failed"
+			// Unsafe retirement can close the transport before the rejection ack
+			// is sent. Either return is a failed turn, not a successful append.
+			if err == nil || (!errors.Is(err, io.EOF) && err.Error() != want) {
+				t.Fatalf("dispatch turn: %v, want %q or EOF during retirement", err, want)
+			}
+		}
 		if mode == "blocked-completed" && err != nil {
 			t.Fatalf("completed turn: %v", err)
 		}
@@ -362,21 +444,73 @@ func TestProcessCloseHostProbe(t *testing.T) {
 	if _, err := os.Stat(string(socket)); !os.IsNotExist(err) {
 		t.Fatalf("old worker socket remains: %v", err)
 	}
-	resumeProbe := func() {
+	resumeProbe := func(conflict bool) {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, exe, "-test.run=^TestProcessResumeProbe$", "-test.v")
-		cmd.Env = append(os.Environ(), "CERCANO_RESUME_PROBE_STORE="+s.coexistence.options.StorePath, "CERCANO_RESUME_PROBE_OLD="+owner.Epoch)
+		cmd.Env = append(os.Environ(), "CERCANO_RESUME_PROBE_STORE="+s.coexistence.options.StorePath, "CERCANO_RESUME_PROBE_OLD="+owner.Epoch, fmt.Sprintf("CERCANO_RESUME_PROBE_CONFLICT=%t", conflict))
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("replacement: %v: %s", err, out)
 		}
 		t.Logf("replacement: %s", out)
 	}
+	if dispatch {
+		db, err := sql.Open("sqlite", s.coexistence.options.StorePath)
+		must(err)
+		defer db.Close()
+		var count int
+		must(db.QueryRow(`SELECT COUNT(*) FROM dispatch_events`).Scan(&count))
+		if count != 0 {
+			t.Fatalf("dispatch rows = %d, want 0", count)
+		}
+		if mode == "dispatch-independent-unknown" {
+			must(db.QueryRow(`SELECT COUNT(*) FROM autonomy_runs WHERE conversation_id='parent'`).Scan(&count))
+			if count != 1 {
+				t.Fatalf("lost-ack creates = %d", count)
+			}
+		}
+		if observed.calls != 1 || observed.event.ConversationID != "dispatch-child" || observed.event.Seq != 0 || observed.result.Err == nil || observed.result.Evidence() != conversation.OutcomeNotEntered {
+			t.Fatalf("expected one SQLite pre-entry rejection of child append: %+v", observed)
+		}
+		child, err := conversation.ReadOwnership(ctx, s.coexistence.store, "dispatch-child")
+		must(err)
+		if child.State != "released" {
+			t.Fatalf("child retained after SQLite rejected append before mutation (zero dispatch rows): %+v; parent: %+v", child, s.coexistence.admission.Snapshot(owner))
+		}
+		wantUnknown := 0
+		if strings.HasSuffix(mode, "-unknown") {
+			wantUnknown = 1
+		}
+		snap := s.coexistence.admission.Snapshot(owner)
+		if snap.UnresolvedWork != 0 {
+			row, err := conversation.ReadOwnership(ctx, s.coexistence.store, owner.Conversation)
+			must(err)
+			if row.State != "owned" || row.Owner != owner.Host || row.Epoch != owner.Epoch {
+				t.Fatalf("dispatch blocker lost original authority: %+v", row)
+			}
+			resumeProbe(true)
+		}
+		if snap.UnresolvedHostWork != 0 || snap.UnresolvedWork != wantUnknown || len(snap.Tickets) != wantUnknown ||
+			(wantUnknown == 1 && (!snap.Tickets[0].Scope.Sealed || snap.Tickets[0].Scope.UnknownWrites != 1)) {
+			t.Fatalf("dispatch expected %d sealed unknown write(s): %+v", wantUnknown, snap)
+		}
+		if independentTicket != "" && snap.Tickets[0].ID != independentTicket {
+			t.Fatalf("lost independent create ticket %s: %+v", independentTicket, snap)
+		}
+		if wantUnknown == 0 {
+			wait(func() bool {
+				row, err := conversation.ReadOwnership(ctx, s.coexistence.store, owner.Conversation)
+				return err == nil && row.State == "released"
+			})
+			resumeProbe(false)
+		}
+		return
+	}
 	if strings.HasSuffix(mode, "write-failure") || strings.HasSuffix(mode, "-unknown") {
 		snap := s.coexistence.admission.Snapshot(owner)
 		blocked := snap.UnresolvedWork != 0
 		if strings.HasSuffix(mode, "-unknown") {
-			resumeProbe()
+			resumeProbe(true)
 			blocked = snap.UnresolvedWork == 1 && len(snap.Tickets) == 1 && snap.Tickets[0].Scope.UnknownWrites == 1 && snap.Tickets[0].Scope.Sealed
 			db, err := sql.Open("sqlite", s.coexistence.options.StorePath)
 			must(err)
@@ -436,7 +570,7 @@ func TestProcessCloseHostProbe(t *testing.T) {
 			row, err := conversation.ReadOwnership(ctx, s.coexistence.store, owner.Conversation)
 			return err == nil && row.State == "released"
 		})
-		resumeProbe()
+		resumeProbe(false)
 		messages, chatErr := pinned.StreamChatWithRecovery(ctx, owner.Conversation, "stale chat must not run", "")
 		if chatErr == nil {
 			for msg := range messages {
@@ -488,7 +622,7 @@ func TestProcessResumeProbe(t *testing.T) {
 	// than pre-acquiring ownership and thereby bypassing recovery selection.
 	s.coexistence.options.ControlAuthorize = func(context.Context) error { return nil } // disposable helper only
 	req := &pb.LifecycleControlRequest{Target: s.coexistence.controlIdentity(), Owner: &pb.LifecycleOwner{Conversation: "parent"}}
-	if strings.HasSuffix(os.Getenv("CERCANO_CLOSE_PROBE_MODE"), "-unknown") {
+	if os.Getenv("CERCANO_RESUME_PROBE_CONFLICT") == "true" {
 		// No cooperation or recovery adapter in this fixture. A still-owned row
 		// cannot yield ordinary ready; reaching resolver selection proves conflict.
 		req.DestinationEndpoint = "127.0.0.1:1"
@@ -604,4 +738,27 @@ func (s closeProbeLedgerStore) UpdateAutonomyRunResult(ctx context.Context, r co
 }
 func (s closeProbeLedgerStore) GetActiveAutonomyRun(context.Context, string) (conversation.AutonomyRun, error) {
 	return conversation.AutonomyRun{}, errors.New("injected active ledger read failure")
+}
+
+// Observe the actual SQLite result on either path, without injecting a dispatch
+// result or issuing a second append.
+type closeProbeDispatchStore struct {
+	closeProbeLedgerStore
+	conversation.DispatchEventStore
+	calls  int
+	event  conversation.DispatchEvent
+	result conversation.StorageResult
+}
+
+func (s *closeProbeDispatchStore) AppendDispatchEvent(ctx context.Context, ev conversation.DispatchEvent) error {
+	return s.AppendDispatchEventResult(ctx, ev).Err
+}
+
+func (s *closeProbeDispatchStore) AppendDispatchEventResult(ctx context.Context, ev conversation.DispatchEvent) conversation.StorageResult {
+	s.calls++
+	s.event = ev
+	s.result = s.DispatchEventStore.(interface {
+		AppendDispatchEventResult(context.Context, conversation.DispatchEvent) conversation.StorageResult
+	}).AppendDispatchEventResult(ctx, ev)
+	return s.result
 }
