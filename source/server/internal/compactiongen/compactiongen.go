@@ -352,8 +352,23 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 		if newState.ConversationID != owner.Conversation {
 			return errors.New("compaction candidate outside admitted conversation")
 		}
-		r := conversation.SaveOwnedCheckpoint(ctx, g.store, newState, owner.Host, owner.Epoch)
-		err = r.Err
+		var r conversation.StorageResult
+		save := func() conversation.StorageResult {
+			pass.checkpointEntered = true
+			r = conversation.SaveOwnedCheckpoint(ctx, g.store, newState, owner.Host, owner.Epoch)
+			if _, ok := r.Err.(*conversation.CompactionWriteRefused); ok {
+				r = conversation.NewStorageResult(conversation.OutcomeNotEntered, r.Err)
+			}
+			if pass.account != nil && r.Evidence() == conversation.OutcomeUnknown {
+				reportCompactionFailure(ctx, broker.PhaseSave, broker.MutationAttemptedUncertain)
+			}
+			return r
+		}
+		if pass.account != nil {
+			err = pass.account.write(conversation.AbandonRefusedCheckpoint, save)
+		} else {
+			err = save().Err
+		}
 		if err != nil && r.Evidence() == conversation.OutcomeCommitted {
 			// Stop this pass without replay. Keep the lost ack diagnostic;
 			// ScheduleOwned independently checks callback errors and joins.

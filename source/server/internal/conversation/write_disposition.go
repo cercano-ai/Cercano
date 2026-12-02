@@ -20,6 +20,8 @@ const (
 	AbandonIfNotApplied
 	// AbandonCanceledInput admits only the exact pre-transaction cancellation refusal.
 	AbandonCanceledInput
+	// AbandonRefusedCheckpoint preserves the exact owned-checkpoint refusal exception.
+	AbandonRefusedCheckpoint
 )
 
 // WriteDisposition describes the obligation after an attempt. It is independent
@@ -39,6 +41,9 @@ func (p WritePolicy) Disposition(r StorageResult) WriteDisposition {
 		return WriteFulfilled
 	case OutcomeNotEntered:
 		if refused, ok := r.Err.(*TurnWriteRefused); p == AbandonCanceledInput && ok && refused != nil {
+			return WriteAbandoned
+		}
+		if refused, ok := r.Err.(*CompactionWriteRefused); p == AbandonRefusedCheckpoint && ok && refused != nil {
 			return WriteAbandoned
 		}
 		if p == AbandonBeforeEntry || p == AbandonIfNotApplied {

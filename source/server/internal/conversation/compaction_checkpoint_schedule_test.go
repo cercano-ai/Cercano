@@ -20,6 +20,15 @@ import (
 )
 
 func TestOwnedVerifiedCheckpoint(t *testing.T) {
+	testVerifiedCheckpoint(t, false)
+}
+
+func TestScopedVerifiedCheckpoint(t *testing.T) {
+	testVerifiedCheckpoint(t, true)
+}
+
+func testVerifiedCheckpoint(t *testing.T, scoped bool) {
+	t.Helper()
 	for _, independent := range []bool{false, true} {
 		t.Run(fmt.Sprintf("independent=%v", independent), func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -58,11 +67,17 @@ func TestOwnedVerifiedCheckpoint(t *testing.T) {
 			must(a.RegisterOwner(o))
 			lost := errors.New("lost commit ack")
 			writes := 0
-			w, err := persistence.ScheduleOwnedCompaction(ctx, g, o, func(ctx context.Context, o broker.Owner, k broker.WorkKind) (context.Context, *broker.WorkTicket, error) {
+			begin := func(ctx context.Context, o broker.Owner, k broker.WorkKind) (context.Context, *broker.WorkTicket, error) {
 				ticket, err := a.AdmitWork(o, k)
 				ctx, cancelSave := context.WithCancel(conversation.WithOwnership(ctx, cap))
 				return conversation.WithLostCheckpointAckForTest(ctx, func() { writes++; cancelSave() }, lost), ticket, err
-			})
+			}
+			var w *compactiongen.ScheduledWork
+			if scoped {
+				w, err = g.ScheduleScoped(ctx, o, begin, persistence.BindScopedCompaction)
+			} else {
+				w, err = persistence.ScheduleOwnedCompaction(ctx, g, o, begin)
+			}
 			must(err)
 			select {
 			case <-w.Done:
@@ -71,6 +86,12 @@ func TestOwnedVerifiedCheckpoint(t *testing.T) {
 			}
 			if writes != 1 || !errors.Is(w.Err, lost) || (a.Snapshot(o).UnresolvedWork != 0) != independent || (w.JoinErr != nil) != independent {
 				t.Fatalf("writes=%d err=%v join=%v snapshot=%+v", writes, w.Err, w.JoinErr, a.Snapshot(o))
+			}
+			if scoped && independent {
+				tickets := a.Snapshot(o).Tickets
+				if len(tickets) != 1 || !tickets[0].Scope.Sealed || tickets[0].Scope.UnknownWrites != 1 {
+					t.Fatalf("one independent callback must survive checkpoint proof: %+v", tickets)
+				}
 			}
 			if independent && (extra == nil || !errors.Is(w.JoinErr, extra)) {
 				t.Fatalf("lost independent error: %v", w.JoinErr)

@@ -89,9 +89,9 @@ func (s *Server) installPreparedScheduling(a *agent.Agent, factory PreparedSched
 			if r := l.closures[owner]; r != nil && r.intentionalQuit {
 				return nil
 			}
-			work, err := persistsvc.ScheduleOwnedCompaction(ctx, c, owner, func(ctx context.Context, owner broker.Owner, kind broker.WorkKind) (context.Context, *broker.WorkTicket, error) {
-				return s.beginRetainedWorkLocked(ctx, owner, kind, l)
-			})
+			work, err := c.ScheduleScoped(ctx, owner, func(ctx context.Context, owner broker.Owner, kind broker.WorkKind) (context.Context, *broker.WorkTicket, error) {
+				return s.admitRetainedLocked(ctx, owner, kind, l)
+			}, persistsvc.BindScopedCompaction)
 			if err == nil && scope != nil {
 				scope.waits = append(scope.waits, func() error { <-work.Done; return work.JoinErr })
 			}

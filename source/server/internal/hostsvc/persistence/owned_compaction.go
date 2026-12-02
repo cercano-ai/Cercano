@@ -6,6 +6,7 @@ import (
 
 	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/compactiongen"
+	"cercano/source/server/internal/conversation"
 )
 
 // ScheduleOwnedCompaction is the opt-in producer bridge. The caller supplies
@@ -31,4 +32,13 @@ func ScheduleOwnedCompaction(ctx context.Context, g *compactiongen.Generator, ow
 		ctx = compactiongen.WithPersistenceOutcome(ctx, func() error { return WriteFailure(observed) })
 		return ctx, ticket, nil
 	})
+}
+
+type compactionUsageWriteKey struct{}
+
+// BindScopedCompaction isolates callback reporting from the caller's ticket.
+func BindScopedCompaction(ctx context.Context, unknown func(error), write compactiongen.ScopedWrite) context.Context {
+	ctx = context.WithValue(conversation.WithForegroundAccounting(ctx, nil), outcomeKey{}, &writeOutcome{unknown: unknown})
+	ctx = context.WithValue(ctx, compactionUsageWriteKey{}, write)
+	return compactiongen.WithPersistenceOutcome(ctx, func() error { return WriteFailure(ctx) })
 }

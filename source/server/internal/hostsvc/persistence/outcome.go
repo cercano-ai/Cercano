@@ -56,7 +56,7 @@ func ReportWriteFailure(ctx context.Context, err error, cause ...broker.FailureC
 			_ = record(conversation.NewStorageResult(conversation.OutcomeUnknown, err))
 		}
 	}
-	reportFailure(ctx, err, cause...)
+	reportFailure(ctx, true, err, cause...)
 }
 
 // ReportAccountedFailure gates the response without reclassifying a tracked operation.
@@ -64,14 +64,14 @@ func ReportAccountedFailure(ctx context.Context, err error, cause ...broker.Fail
 	if err == nil {
 		return
 	}
-	reportFailure(ctx, err, cause...)
+	reportFailure(ctx, true, err, cause...)
 }
-func reportFailure(ctx context.Context, err error, cause ...broker.FailureCause) {
+func reportFailure(ctx context.Context, untracked bool, err error, cause ...broker.FailureCause) {
 	o, _ := ctx.Value(outcomeKey{}).(*writeOutcome)
 	if o == nil {
 		return
 	}
-	if o.unknown != nil {
+	if untracked && o.unknown != nil {
 		// Preserve the originating diagnostic before recording a generic unknown,
 		// including when an earlier report has already closed the publication gate.
 		defer o.unknown(err)

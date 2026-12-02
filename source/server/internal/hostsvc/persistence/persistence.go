@@ -412,8 +412,24 @@ func (x *svc) recordCompactionContextUsage(ctx context.Context, convID string, s
 		Source:             contextUsageSourceCompaction,
 		ComputedAt:         time.Now(),
 	}
-	if err := store.SaveContextUsage(ctx, usage); err != nil {
+	var err error
+	if write, ok := ctx.Value(compactionUsageWriteKey{}).(compactiongen.ScopedWrite); ok {
+		err = write(conversation.RequireWrite, func() conversation.StorageResult {
+			r := contextUsageResult(ctx, store, usage)
+			if r.Err != nil {
+				reportFailure(ctx, false, r.Err, broker.CauseUsageWrite)
+			} else if r.Evidence() == conversation.OutcomeUnknown {
+				broker.ReportFailure(ctx, broker.FailureDiagnostic{Phase: broker.PhasePersistenceCallback, Category: broker.CauseUsageWrite, Mutation: broker.MutationUnknown})
+			}
+			return r
+		})
+		if err != nil {
+			reportFailure(ctx, false, err, broker.CauseUsageWrite)
+		}
+	} else if err = store.SaveContextUsage(ctx, usage); err != nil {
 		ReportWriteFailure(ctx, err, broker.CauseUsageWrite)
+	}
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "[compaction] cache context usage failed %s: %v\n", convID, err)
 	}
 }
@@ -470,6 +486,15 @@ func (x *svc) RecordTurnContextUsage(ctx context.Context, convID string, u TurnC
 	}
 }
 
+func contextUsageResult(ctx context.Context, store conversation.Store, u conversation.ContextUsage) conversation.StorageResult {
+	if s, ok := store.(interface {
+		SaveContextUsageResult(context.Context, conversation.ContextUsage) conversation.StorageResult
+	}); ok {
+		return s.SaveContextUsageResult(ctx, u)
+	}
+	return conversation.NewStorageResult(conversation.OutcomeUnknown, store.SaveContextUsage(ctx, u))
+}
+
 func saveTurnContextUsage(ctx context.Context, store conversation.Store, u conversation.ContextUsage) error {
 	a := conversation.ForegroundAccount(ctx)
 	if a == nil {
@@ -481,14 +506,7 @@ func saveTurnContextUsage(ctx context.Context, store conversation.Store, u conve
 	if err != nil {
 		return err
 	}
-	var result conversation.StorageResult
-	if s, ok := store.(interface {
-		SaveContextUsageResult(context.Context, conversation.ContextUsage) conversation.StorageResult
-	}); ok {
-		result = s.SaveContextUsageResult(ctx, u)
-	} else {
-		result = conversation.NewStorageResult(conversation.OutcomeUnknown, store.SaveContextUsage(ctx, u))
-	}
+	result := contextUsageResult(ctx, store, u)
 	if result.Evidence() == conversation.OutcomeUnknown {
 		// Attribute the blocker without gating the turn response or creating a
 		// second write obligation. An earlier failure keeps its provenance.

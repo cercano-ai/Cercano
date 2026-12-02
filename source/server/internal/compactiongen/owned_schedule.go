@@ -46,9 +46,11 @@ func (g *Generator) CancelOwned(owner broker.Owner) {
 }
 
 type ownedPass struct {
-	retry           bool
-	run             *ownedRun
-	quitBeforeWrite bool
+	account           *scopedCompaction
+	checkpointEntered bool
+	retry             bool
+	run               *ownedRun
+	quitBeforeWrite   bool
 	// GetTurns or GetCompaction returned before inference, save or usage.
 	initialReadFailed bool
 	// Set only after Advance returns a summarizer error without reaching writeback.
@@ -83,6 +85,19 @@ func (g *Generator) reschedule(ctx context.Context, id string) {
 // Unlike legacy debouncing, separate admissions are not coalesced: cancellation
 // and authority from different callers must never replace each other.
 func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, begin BeginOwnedWork) (*ScheduledWork, error) {
+	return g.scheduleOwned(parent, owner, begin, nil)
+}
+
+// ScheduleScoped retains the root until synchronous provider, store and callback return.
+// bind replaces inherited callback accounting with the exact admitted scope's reporter.
+func (g *Generator) ScheduleScoped(parent context.Context, owner broker.Owner, begin BeginOwnedWork, bind ScopedBinding) (*ScheduledWork, error) {
+	if bind == nil {
+		return nil, errors.New("missing compaction callback binding")
+	}
+	return g.scheduleOwned(parent, owner, begin, bind)
+}
+
+func (g *Generator) scheduleOwned(parent context.Context, owner broker.Owner, begin BeginOwnedWork, bind ScopedBinding) (*ScheduledWork, error) {
 	if begin == nil || owner.Conversation == "" {
 		return nil, errors.New("owned compaction requires exact admission")
 	}
@@ -120,6 +135,23 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 		return nil, errors.New("invalid owned admission result")
 	}
 	ctx = broker.WithFailureRecorder(ctx, ticket.RecordFailure)
+	var account *scopedCompaction
+	if bind != nil {
+		scope, e := ticket.OperationScope()
+		if e != nil {
+			release()
+			_ = ticket.Complete()
+			return nil, e
+		}
+		root, e := scope.RegisterJoin(broker.JoinCallback)
+		if e != nil {
+			_ = scope.Finalize(e)
+			release()
+			return nil, e
+		}
+		account = &scopedCompaction{scope: scope, root: root}
+		ctx = bind(ctx, account.unknown, account.write)
+	}
 	work := &ScheduledWork{Ticket: ticket, Done: make(chan struct{})}
 	go func() {
 		defer release()
@@ -127,10 +159,20 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 		defer func() {
 			if r := recover(); r != nil {
 				work.Err = fmt.Errorf("compaction panic: %v", r)
-				_ = ticket.Advance(broker.PersistenceWork)
-				_ = ticket.PersistenceFailed(broker.CausePanic)
+				if account != nil {
+					account.blocked.Store(true)
+				} else {
+					_ = ticket.Advance(broker.PersistenceWork)
+					_ = ticket.PersistenceFailed(broker.CausePanic)
+				}
 			}
-			if err := ticket.Complete(); err != nil {
+			var err error
+			if account != nil {
+				err = account.finish(work.Err)
+			} else {
+				err = ticket.Complete()
+			}
+			if err != nil {
 				work.Err = errors.Join(work.Err, err)
 				work.JoinErr = work.Err
 			}
@@ -160,7 +202,7 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 			}
 			// PersistenceWork conservatively covers inference as well: no authority gap
 			// exists before either the store write or void usage callback can run.
-			pass := &ownedPass{run: run}
+			pass := &ownedPass{run: run, account: account}
 			err := g.runCompaction(context.WithValue(ctx, ownedPassKey{}, pass), owner.Conversation)
 			writeErr := ownedPersistenceOutcome(ctx)
 			err = errors.Join(err, writeErr)
@@ -168,7 +210,14 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 				work.Err = err
 				// An error may follow a partially successful write. Keep the blocker until
 				// an explicit reconciler establishes the durable outcome; never replay it.
-				if (!pass.initialReadFailed && !pass.inferenceOnlyFailure && !pass.executionRefused && !pass.writeRefused && !pass.quitBeforeWrite && !pass.verifiedCheckpoint) || writeErr != nil {
+				unclassified := !pass.initialReadFailed && !pass.inferenceOnlyFailure && !pass.executionRefused && !pass.writeRefused && !pass.quitBeforeWrite && !pass.verifiedCheckpoint
+				if account != nil {
+					// Checkpoint and callback failures have their own obligations.
+					// Preserve the conservative hold on other unclassified failures.
+					if unclassified && !pass.checkpointEntered && writeErr == nil {
+						account.blocked.Store(true)
+					}
+				} else if unclassified || writeErr != nil {
 					cause := broker.CauseExecution
 					if writeErr != nil {
 						cause = broker.CauseWrite
