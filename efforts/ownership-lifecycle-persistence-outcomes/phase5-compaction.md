@@ -14,7 +14,9 @@ go test -race ./internal/compactiongen ./internal/hostsvc/persistence ./internal
 
 No production change: the current provider API does not guarantee that a still-running call has relinquished these capabilities. A safe split needs a provider boundary that acknowledges when no further physical attempts, callbacks, or host authority uses are possible, with only a private request and discardable result left outstanding. Cancellation and entry to writeback would then need a single ordering point: cancellation may abandon only that isolated computation; if writeback wins, join it and retain any independent uncertainty. Store epoch checks remain necessary but cannot substitute for joining an entered mutation. Do not infer recovery eligibility from provider cancellation or relax enterprise authorization to pass the fixture.
 
-### Scope decision: retain the wait for a running provider
+### Accepted scope, 2026-12-02: retain the wait for a running provider
+
+The user accepted two known failures for this effort: `TestIntentionalQuitCancelsCompaction/active-provider` (reopen before provider return) and `TestIntentionalShutdownStuckCompaction` (shutdown before provider return). Keep both tests enabled and report their actual results. This exception does not cover queued compaction, cooperative cancellation, or any other failure. It changes neither Force Resume eligibility nor the review and landing requirements.
 
 For this effort, intentional quit cancels the old provider call but does not release its authority until the call returns and its callbacks finish. A provider that ignores cancellation can therefore still block reopen. Isolating such a provider is separate work. The red stuck-provider probe above documents this limit; it is not a passing acceptance result. This decision does not waive the checks on entered writes or on any other outstanding work.
 
