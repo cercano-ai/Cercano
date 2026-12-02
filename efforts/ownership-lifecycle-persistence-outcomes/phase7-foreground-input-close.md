@@ -1,0 +1,12 @@
+# Phase 7 acceptance slice: foreground input acknowledgment during close
+
+`TestProductionResumeDuringTerminalDrain` exercises authenticated resume with a fixture-admitted persistence ticket. `TestPhase4ForegroundInputAppendAcknowledgement` exercises the real foreground input callback and tests close/resume after the callback resolves. Neither covers an authenticated destination already waiting on the exact source epoch while the foreground input write result is held.
+
+`TestPhase7ResumeDuringForegroundInputAppend` sends `StreamProcessRequest`, terminal `LifecycleRelease`, and destination `LifecycleResume` over test-owned loopback gRPC with disposable, per-host development authentication. It holds a real committed SQLite input append at the return boundary, before the foreground handler receives the result. Two real `PENDING` replies for the exact source identity and owner epoch gate release of that barrier; while held, the original owner remains durable, the row is independently visible, and resume has not returned.
+
+- **Acknowledged:** The foreground stream emits a final response, and the already-waiting resume acquires an ordinary fresh, ready destination epoch with the input present exactly once. The old source capability cannot append; a fresh destination capability can.
+- **Lost storage acknowledgment:** The same SQLite commit is reported as unknown. The stream ends with an error and no final response, and the already-waiting resume fails when pending becomes blocked, with no ready response. The original owner and single input row remain durable. The authenticated source remains reachable and reports `BLOCKED`; source cleanup, recovery discovery, and the fixture stop hook are forbidden on this path.
+
+Coverage is limited to in-process server instances, temporary SQLite, explicit terminal release, and the production foreground user-persistence callback invoked by a synthetic runner. Only the append result is fault-injected; this is not a test of dropped gRPC delivery or an actual SQLite commit failure. It does not cover production launcher or CLI/TUI attachment behavior, installed processes, transport disconnect, task completion or descendant joins, recovery/stop execution, model inference, provider isolation, or live services. Application credentials are disabled; only fixture RPC tokens are used.
+
+Focused verification (normal and `-race`, three runs each): `./internal/server` and `./cmd/cercano`, selecting this test and the two cited predecessors with credentials disabled and `GOPROXY=off GOSUMDB=off`.
