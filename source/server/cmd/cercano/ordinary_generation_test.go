@@ -19,6 +19,7 @@ import (
 	"cercano/source/server/internal/watchdog"
 	"cercano/source/server/pkg/config"
 	"cercano/source/server/pkg/devhostauth"
+	pb "cercano/source/server/pkg/proto"
 )
 
 // Real ordinary entrypoint and all ordinary services. Only external backends
@@ -56,9 +57,22 @@ func startOrdinaryGenerationObserved(t *testing.T, observe func(*server.Server, 
 
 func startOrdinaryGenerationFixture(t *testing.T, o developmentHostOptions, auth *devhostauth.Auth, observe func(*server.Server, developmentHostOptions, string, func()), bindingObservers ...func(*ordinaryGenerationBinding)) *server.Server {
 	t.Helper()
+	return startOrdinaryGenerationFixtureWithPolicy(t, o, auth, false, observe, bindingObservers...)
+}
+
+func startOrdinaryGenerationFixtureWithPolicy(t *testing.T, o developmentHostOptions, auth *devhostauth.Auth, credentialsDisabled bool, observe func(*server.Server, developmentHostOptions, string, func()), bindingObservers ...func(*ordinaryGenerationBinding)) *server.Server {
+	t.Helper()
 	t.Setenv("HOME", o.State)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(o.State, "xdg"))
-	t.Setenv("CERCANO_DISABLE_CREDENTIALS", "0")
+	if credentialsDisabled {
+		// Ordinary startup tolerates disabled credentials and leaves cloud absent;
+		// unlike prepared startup, it does not need a construction-time override.
+		if secrets.CheckAllowed() == nil {
+			t.Fatal("ordinary close journey requires disabled credentials at construction")
+		}
+	} else {
+		t.Setenv("CERCANO_DISABLE_CREDENTIALS", "0")
+	}
 	a := o.startupAdmission
 	a.generation = &ordinaryGenerationBinding{options: o, auth: auth}
 	cfg, err := config.Load(a.paths.config)
@@ -108,8 +122,17 @@ func startOrdinaryGenerationFixture(t *testing.T, o developmentHostOptions, auth
 		if s.GenerationStore() == nil || reflect.ValueOf(s).Elem().FieldByName("workerRunner").IsNil() != (cfg.ExecutionMode == "in_process") {
 			t.Fatal("ordinary generation installer absent")
 		}
+		if credentialsDisabled {
+			policy, err := s.GetCredentialPolicy(t.Context(), &pb.GetCredentialPolicyRequest{})
+			if err != nil || !policy.GetCredentialsDisabled() {
+				t.Fatalf("ordinary close journey must attest disabled credentials before serving: %v (%v)", policy, err)
+			}
+		}
 	}
 	credentials := productionCredentialDependencies{openSecrets: func() (secrets.Store, error) { return secrets.NewMemory(), nil }}
+	if credentialsDisabled {
+		credentials.openSecrets = func() (secrets.Store, error) { panic("disabled journey opened credential store") }
+	}
 	address, cleanup, err := startGRPCServerWithLifecycle(cfg, "127.0.0.1:0", nil, credentials, a, runtimes, catalogs, productionAccountingDefaults(), deps)
 	if cleanup != nil {
 		t.Cleanup(func() {

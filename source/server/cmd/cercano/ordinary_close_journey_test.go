@@ -109,7 +109,7 @@ func TestOrdinaryCloseJourneyBridge(t *testing.T) {
 	check(err)
 	check(closeErr)
 	start := func(opts developmentHostOptions, a *devhostauth.Auth) (sel launchSelection) {
-		startOrdinaryGenerationFixture(t, opts, a, func(_ *server.Server, _ developmentHostOptions, ep string, _ func()) {
+		startOrdinaryGenerationFixtureWithPolicy(t, opts, a, true, func(_ *server.Server, _ developmentHostOptions, ep string, _ func()) {
 			sel = launchSelection{Endpoint: ep, TokenFile: opts.TokenFile, Identity: opts.Identity}
 		})
 		return

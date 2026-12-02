@@ -50,4 +50,27 @@ go -C "$C" test -v ./internal/ui -run '^(TestOrdinaryCloseJourney|TestCloseSessi
 - No exhaustive close/reopen and uncertainty/lifetime matrix for all converted producers, including an assertion of no force offer or stop call for every safe case. Per-producer attribution and privacy across the full matrix, cancellation-ignoring providers, and end-to-end progress through diagnostic eviction or sink failure remain unqualified. Selected barrier and process cleanup checks do not certify every test-owned resource has joined in the missing journey.
 - Historical matrix and ordinary-close notes are interim evidence, not a substitute for a green exact-checkpoint run under these constraints. No full normal/race/build gates, installed-terminal or real-provider qualification, other platforms, or actual commit/unlock crash recovery were attempted. An old host without exact-epoch observation, a timeout, or a missing process supplies no release evidence; existing journals still need exact receipt reconciliation and already-retained legacy tickets may require explicit recovery.
 
-Only this verification note is checkpointed; no implementation or plan edits, landing, or push.
+The original diagnostic checkpoint contained only this note; it did not change implementation or plans.
+
+## Ordinary close journey fixture follow-up
+
+Ran from the execution workspace based on `8c4d97a2d7cea3e3f9641fd6171a8bf0797d0408` (Go `go1.26.3 darwin/arm64`), not from the archived checkpoint above. With the unchanged bridge compiled and passed explicitly to the CLI, `TestOrdinaryCloseJourney` reproduced `agent credential isolation required: agent did not attest disabled credentials` at line 67 (CLI exit 1; bridge build exit 0).
+
+The native recovery destination constructs its prepared graph with fake memory credentials and restores the disabled policy before registering/serving RPCs. The ordinary graph does not require a credential store at construction, so this journey now preserves the harness's disabled policy throughout construction and serving. Its injected credential opener traps any call, and the existing before-serve wiring hook checks the real `GetCredentialPolicy` on both graphs. The CLI still checks attestation across the authenticated transport. Other users of the shared test helper keep the previous memory-store behavior.
+
+Commands from the repository root (`R=/private/tmp/cj7.vu4KDf`; `G=/opt/homebrew/bin/go`). `"$R/run"` applied `sandbox-exec` and `env -i`, private `HOME`, `TMPDIR`, XDG directories and `GOCACHE` under `$R`, `CERCANO_DISABLE_CREDENTIALS=1`, `GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOVCS='*:off'`, and disabled global/system Git config and prompts. The sandbox restricted real-home tree access to workspace and module-cache reads, denied security-service lookups, and restricted IP transport to loopback. Only test-owned listeners and synthetic dependencies were used. Logs are under `$R/logs`.
+
+```sh
+# Before the fixture edit:
+"$R/run" "$G" -C source/server test -c -o "$R/host-before" ./cmd/cercano
+"$R/run" /usr/bin/env CERCANO_RESUME_PROBE_BINARY="$R/host-before" "$G" -C source/clients/cli test -v ./internal/ui -run '^TestOrdinaryCloseJourney$' -count=1 -timeout=120s
+
+# After the fixture edit (Bash):
+for mode in normal race; do
+  flags=(); if [[ "$mode" == race ]]; then flags=(-race); fi
+  "$R/run" "$G" -C source/server test "${flags[@]}" -c -o "$R/host-$mode" ./cmd/cercano
+  "$R/run" /usr/bin/env CERCANO_RESUME_PROBE_BINARY="$R/host-$mode" "$G" -C source/clients/cli test "${flags[@]}" -v ./internal/ui -run '^TestOrdinaryCloseJourney$' -count=1 -timeout=120s
+done
+```
+
+Both post-fix bridge builds exited 0. The CLI journey ran without skipping and passed normally (`6.281s` package time) and with race instrumentation on the CLI, bridge, and copied worker executable (`9.383s`). This closes the focused credential-disabled journey gap above: safe close, fresh destination binding, stale-binding refusal, history restoration, and worker exit after bridge teardown. It does not qualify launcher/PTY operation, separate host processes (both host graphs are in the bridge), real providers, mid-write or crash recovery, full suites, or Phase 7 acceptance as a whole. The historical diagnostic results above were not rerun.
