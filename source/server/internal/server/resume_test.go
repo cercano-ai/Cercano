@@ -11,8 +11,10 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"net"
 	"os"
+	"sync/atomic"
 	"testing"
 )
 
@@ -52,6 +54,13 @@ type resumeSource struct {
 	forceError                    error
 	legacyError                   error
 	forceBlock                    bool
+	observations                  atomic.Int32
+	lastForce                     atomic.Pointer[pb.LifecycleControlRequest]
+}
+
+func (s *resumeSource) ObserveTerminalClose(ctx context.Context, r *pb.ObserveTerminalCloseRequest) (*pb.ObserveTerminalCloseResponse, error) {
+	s.observations.Add(1)
+	return s.Server.ObserveTerminalClose(ctx, r)
 }
 
 func (s *resumeSource) ShutdownAgent(context.Context, *pb.ShutdownAgentRequest) (*pb.ShutdownAgentResponse, error) {
@@ -60,6 +69,7 @@ func (s *resumeSource) ShutdownAgent(context.Context, *pb.ShutdownAgentRequest) 
 }
 func (s *resumeSource) LifecycleForceRelinquish(ctx context.Context, r *pb.LifecycleControlRequest) (*pb.LifecycleControlResponse, error) {
 	s.calls++
+	s.lastForce.Store(proto.Clone(r).(*pb.LifecycleControlRequest))
 	if s.forceBlock {
 		<-ctx.Done()
 		return nil, status.FromContextError(ctx.Err()).Err()
@@ -207,6 +217,19 @@ func TestDestinationResumeInterruptedRetries(t *testing.T) {
 			if err = json.Unmarshal(opBytes, &op); err != nil {
 				t.Fatal(err)
 			}
+			if point != "after-claim" {
+				if n := source.observations.Load(); n != 1 {
+					t.Fatalf("initial terminal-close observations = %d, want 1", n)
+				}
+				if op.GetHandoverId() == "" || op.GetReceipt() == "" {
+					t.Fatal("journal lacks original handover or receipt")
+				}
+				if req := source.lastForce.Load(); point == "before-source" && req != nil {
+					t.Fatal("source mutation attempted before the injected dial interruption")
+				} else if point == "after-source" && (req.GetHandoverId() != op.GetHandoverId() || req.GetReceipt() != op.GetReceipt()) {
+					t.Fatal("interrupted source request did not use the journaled handover and receipt")
+				}
+			}
 			b.coexistence.options.ControlDial = realDial
 			fresh, client, newEndpoint := restartResumeFixture(t, b)
 			result, err := client.LifecycleResume(ctx, resumeRequest(fresh, newEndpoint))
@@ -221,6 +244,28 @@ func TestDestinationResumeInterruptedRetries(t *testing.T) {
 			}
 			if point == "after-source" && source.calls != 1 {
 				t.Fatal("reserved retry contacted source again")
+			}
+			if point != "after-claim" {
+				if n := source.observations.Load(); n != 1 {
+					t.Fatalf("retry observed terminal close after journal publication: total calls = %d, want 1", n)
+				}
+				if point == "before-source" {
+					req := source.lastForce.Load()
+					if req.GetHandoverId() != op.GetHandoverId() || req.GetReceipt() != op.GetReceipt() {
+						t.Fatal("retry source request did not reuse the original handover and receipt")
+					}
+				}
+				retryBytes, err := os.ReadFile(resumeJournal(fresh.coexistence, "chat"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var retryOp pb.LifecycleControlRequest
+				if err := json.Unmarshal(retryBytes, &retryOp); err != nil {
+					t.Fatal(err)
+				}
+				if retryOp.GetHandoverId() != op.GetHandoverId() || retryOp.GetReceipt() != op.GetReceipt() {
+					t.Fatal("retry journal replaced the original handover or receipt")
+				}
 			}
 		})
 	}
@@ -255,7 +300,7 @@ func TestDestinationResumeDeadOwner(t *testing.T) {
 	}
 }
 func TestDestinationResumeRejectsSourceAuthAndOwnerRaces(t *testing.T) {
-	for _, mode := range []string{"source-auth", "wrong-host", "owner-race", "caller-auth"} {
+	for _, mode := range []string{"source-auth", "wrong-host", "changed-build", "owner-race", "caller-auth"} {
 		t.Run(mode, func(t *testing.T) {
 			a, b, _ := lifecycleFixture(t)
 			serveCutoverFixture(t, a)
@@ -266,6 +311,9 @@ func TestDestinationResumeRejectsSourceAuthAndOwnerRaces(t *testing.T) {
 				t.Fatal(err)
 			}
 			source := &resumeSource{Server: a, unauth: mode == "source-auth"}
+			if mode == "changed-build" {
+				source.beforeCooperative = func() { t.Error("changed build reached legacy relinquish") }
+			}
 			if mode == "source-auth" {
 				b.coexistence.options.ControlDial = func(context.Context, string, *pb.LifecycleIdentity) (*grpc.ClientConn, error) {
 					return nil, status.Error(codes.Unauthenticated, "bad source token")
@@ -287,13 +335,25 @@ func TestDestinationResumeRejectsSourceAuthAndOwnerRaces(t *testing.T) {
 				if mode == "wrong-host" {
 					identity.Host = "impostor"
 				}
+				if mode == "changed-build" && calls == 2 {
+					identity.Build += "-changed"
+				}
 				return identity, sourceEndpoint, nil
 			}
 			if mode == "caller-auth" {
 				b.coexistence.options.ControlAuthorize = func(context.Context) error { return status.Error(codes.Unauthenticated, "bad destination token") }
 			}
-			if _, err := bc.LifecycleResume(ctx, resumeRequest(b, endpoint)); err == nil {
+			got, resumeErr := bc.LifecycleResume(ctx, resumeRequest(b, endpoint))
+			if resumeErr == nil {
 				t.Fatal("unsafe resume accepted")
+			}
+			if mode == "changed-build" {
+				if calls != 2 || source.observations.Load() != 1 {
+					t.Fatalf("expected two resolutions and one observation, got %d and %d", calls, source.observations.Load())
+				}
+				if got != nil || status.Code(resumeErr) != codes.FailedPrecondition || status.Convert(resumeErr).Message() != "source identity changed" {
+					t.Fatalf("changed build was not refused at identity validation: %v %v", got, resumeErr)
+				}
 			}
 			v, err := conversation.ReadOwnership(ctx, b.coexistence.store, "chat")
 			if err != nil || v.Owner != "A" || v.State != "owned" {
@@ -301,6 +361,9 @@ func TestDestinationResumeRejectsSourceAuthAndOwnerRaces(t *testing.T) {
 			}
 			if mode != "owner-race" && source.calls != 0 {
 				t.Fatal("unauthorized source mutation attempted")
+			}
+			if mode == "changed-build" && v.Epoch != old.Epoch {
+				t.Fatal("changed build replaced the original epoch")
 			}
 		})
 	}
