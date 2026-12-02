@@ -565,6 +565,11 @@ continue when the choice:
   data, push/merge state, or destructive operations;
 - has a clean preferred option after honest comparison.
 
+A child budget pause is a handoff to you as the parent reviewer, not a reason
+to ask the user for approval. End the current turn to release the review lease;
+use the scoped decision tool when the host offers it. Report a human blocker
+only for an independent need that would remain after review.
+
 ## High Bar For Stopping Mid-Run
 
 Do not stop just because there are two reasonable implementation paths. Do not

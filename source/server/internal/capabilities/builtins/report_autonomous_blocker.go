@@ -27,13 +27,14 @@ func (reportAutonomousBlockerCap) Name() string                   { return "repo
 func (reportAutonomousBlockerCap) Tier() capabilities.Tier        { return capabilities.TierR }
 func (reportAutonomousBlockerCap) Surfaces() capabilities.Surface { return capabilities.SurfaceAgent }
 func (reportAutonomousBlockerCap) Description() string {
-	return "Explicitly pause the active autonomous run because you are blocked and need the user: a required approval, decision, credential, missing resource, or external input. Give a concrete, specific reason describing what you need. The run stays active (state stays running); the host stops chaining autonomous turns immediately and resumes only on the user's next message."
+	return "Explicitly pause the active autonomous run because you are blocked and need the user: a required approval, decision, credential, missing resource, or external input. A paused child budget is for parent review, not user approval: end the current turn to release the reviewer. Give a concrete, specific reason describing what you need. The run stays active (state stays running); the host stops chaining autonomous turns immediately and resumes only on the user's next message."
 }
 func (reportAutonomousBlockerCap) Schema() capabilities.Schema {
 	return capabilities.Schema(`{
 		"type":"object",
 		"properties":{
-			"reason":{"type":"string","description":"What is blocking the run and what you need from the user. Be specific."}
+			"reason":{"type":"string","description":"What is blocking the run and what you need from the user. Be specific."},
+			"independent_human_blocker":{"type":"boolean","description":"When a child budget review is pending, set true only for a separate need for human input that would remain even after that review."}
 		},
 		"required":["reason"],
 		"additionalProperties":false}`)
@@ -41,7 +42,8 @@ func (reportAutonomousBlockerCap) Schema() capabilities.Schema {
 
 func (reportAutonomousBlockerCap) Execute(ctx context.Context, call *capabilities.Call) (*capabilities.Result, error) {
 	var args struct {
-		Reason string `json:"reason"`
+		Reason                  string `json:"reason"`
+		IndependentHumanBlocker bool   `json:"independent_human_blocker"`
 	}
 	if err := json.Unmarshal(call.Args, &args); err != nil {
 		return nil, fmt.Errorf("report_autonomous_blocker: parse args: %w", err)
@@ -56,6 +58,11 @@ func (reportAutonomousBlockerCap) Execute(ctx context.Context, call *capabilitie
 	store, run, err := requireActiveAutonomyRun(ctx, call, "report_autonomous_blocker", "running")
 	if err != nil {
 		return nil, err
+	}
+	// A legacy reason-only report is ambiguous while this parent's review is
+	// waiting. Yield without changing the ledger; never classify its prose.
+	if tasks, ok := call.Svc.Tasks.(interface{ PendingBudgetReviews(string) bool }); ok && !args.IndependentHumanBlocker && tasks.PendingBudgetReviews(call.ConversationID) {
+		return &capabilities.Result{Type: capabilities.ResultText, Text: "A child budget review is pending. End this turn so the authenticated parent can decide; no human blocker recorded. For a separate human need, report it with independent_human_blocker=true."}, nil
 	}
 	blocker := conversation.AutonomyBlocker{Reason: reason, RecordedAt: time.Now().UTC()}
 	data, err := json.Marshal(blocker)

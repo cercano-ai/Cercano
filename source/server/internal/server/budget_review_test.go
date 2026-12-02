@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"cercano/source/server/internal/capabilities"
+	"cercano/source/server/internal/capabilities/builtins"
 	"cercano/source/server/internal/runner"
 	"cercano/source/server/pkg/proto"
 	"time"
@@ -176,72 +178,118 @@ func TestBudgetReviewIdleLifecycle(t *testing.T) {
 // Exercise the actual foreground release hook, rather than manually releasing
 // the broker lease: a request arriving during its launching turn stays pending.
 func TestBudgetReviewAfterLaunchingTurnEnds(t *testing.T) {
-	s, _ := newServerWithStore(t)
-	store := s.persistSvc.Store()
-	if err := store.EnsureConversation(t.Context(), "owner", t.TempDir(), "fixture"); err != nil {
-		t.Fatal(err)
-	}
-	ts := store.(conversation.TaskStore)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	paused := make(chan struct{})
-	m, err := taskrun.New(ts, func(ctx context.Context, spec dispatch.Spec) (dispatch.Result, error) {
-		close(paused)
-		_, err := spec.BudgetPause(ctx, dispatch.BudgetPause{Checkpoint: json.RawMessage(`{"fixture":true}`), Iterations: 1, OriginalIterations: 1, Partial: dispatch.Result{Text: "useful elimination"}})
-		return dispatch.Result{Text: "resumed"}, err
-	}, s.notifyTaskChange)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.taskManager = m
-	s.taskWakeCtx, s.taskWakeCancel = context.WithCancel(t.Context())
-	defer s.closeTaskManager()
-	if err := s.EnableBudgetReviews(); err != nil {
-		t.Fatal(err)
-	}
-	reviewDone := make(chan struct{}, 1)
-	var childID string
-	s.inProcessRunner = completionProbeRunner{run: func(ctx context.Context, req runner.Request, _ runner.PermissionRequester) (runner.Result, error) {
-		if req.Input == "launch" {
-			child, err := m.Launch(ctx, dispatch.Spec{ConversationID: "owner", Task: "bounded"})
-			if err != nil {
-				return runner.Result{}, err
+	for _, human := range []bool{false, true} {
+		t.Run(fmt.Sprintf("human=%v", human), func(t *testing.T) {
+			s, _ := newServerWithStore(t)
+			store := s.persistSvc.Store()
+			if err := store.EnsureConversation(t.Context(), "owner", t.TempDir(), "fixture"); err != nil {
+				t.Fatal(err)
 			}
-			childID = child.ID
-			<-paused
-			deadline := time.After(2 * time.Second)
-			for !m.PendingBudgetReviews("owner") {
-				select {
-				case <-deadline:
-					t.Error("request not pending")
-					return runner.Result{}, nil
-				default:
-					time.Sleep(time.Millisecond)
+			createAutonomyRun(t, store, "owner", "running")
+			continued := make(chan struct{}, 2)
+			ts := store.(conversation.TaskStore)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			paused := make(chan struct{})
+			m, err := taskrun.New(ts, func(ctx context.Context, spec dispatch.Spec) (dispatch.Result, error) {
+				close(paused)
+				_, err := spec.BudgetPause(ctx, dispatch.BudgetPause{Checkpoint: json.RawMessage(`{"fixture":true}`), Iterations: 1, OriginalIterations: 1, Partial: dispatch.Result{Text: "useful elimination"}})
+				return dispatch.Result{Text: "resumed"}, err
+			}, s.notifyTaskChange)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.taskManager = m
+			s.taskWakeCtx, s.taskWakeCancel = context.WithCancel(t.Context())
+			defer s.closeTaskManager()
+			if err := s.EnableBudgetReviews(); err != nil {
+				t.Fatal(err)
+			}
+			reviewDone := make(chan struct{}, 1)
+			var childID string
+			s.inProcessRunner = completionProbeRunner{run: func(ctx context.Context, req runner.Request, _ runner.PermissionRequester) (runner.Result, error) {
+				if req.Input == "launch" {
+					child, err := m.Launch(ctx, dispatch.Spec{ConversationID: "owner", Task: "bounded"})
+					if err != nil {
+						return runner.Result{}, err
+					}
+					childID = child.ID
+					<-paused
+					deadline := time.After(2 * time.Second)
+					for !m.PendingBudgetReviews("owner") {
+						select {
+						case <-deadline:
+							t.Error("request not pending")
+							return runner.Result{}, nil
+						default:
+							time.Sleep(time.Millisecond)
+						}
+					}
+					s.tryTaskCompletionWake(ctx, "owner")
+					if !m.PendingBudgetReviews("owner") {
+						t.Error("busy parent consumed request")
+					}
+					args := `{"reason":"Please approve the child budget"}`
+					if human {
+						args = `{"reason":"Need a deployment credential","independent_human_blocker":true}`
+					}
+					_, err = builtins.ReportAutonomousBlocker().Execute(ctx, &capabilities.Call{ConversationID: "owner", Args: []byte(args), Svc: capabilities.Services{Tasks: serverTasks{s}, Autonomy: store}})
+					if err != nil {
+						return runner.Result{}, err
+					}
+					run, _ := s.activeAutonomyRun(ctx, "owner")
+					if _, blocked := run.ActiveBlocker(); blocked != human {
+						t.Errorf("budget handoff recorded human blocker: %v, want %v", blocked, human)
+					}
+				} else if req.BudgetReview != nil {
+					args, _ := json.Marshal(map[string]any{"task_id": childID, "request_id": "budget_1", "approve": true, "reason": "useful elimination"})
+					if _, err := req.BudgetReview.Tool.Execute(ctx, args); err != nil {
+						return runner.Result{}, err
+					}
+					close(reviewDone)
+				} else if strings.HasPrefix(req.Input, autonomyContinuationMarkerPrefix) {
+					select {
+					case <-reviewDone:
+					default:
+						t.Error("chained before review")
+					}
+					if human || req.InputRole != "system" {
+						t.Error("unexpected continuation")
+					}
+					select {
+					case continued <- struct{}{}:
+					default:
+					}
+				}
+				return runner.Result{Model: "fixture"}, nil
+			}}
+			if err := s.streamProcessRequestWithToolLoop(&proto.ProcessRequestRequest{ConversationId: "owner", Input: "launch"}, &fakeStream{ctx: ctx}); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-reviewDone:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if child, err := m.Wait(ctx, "owner", childID); err != nil || child.Status != "completed" {
+				t.Fatalf("child after decision: status=%s err=%v", child.Status, err)
+			}
+			if !human {
+				// The handoff starts a system turn, which must itself be able to chain.
+				for range 2 {
+					select {
+					case <-continued:
+					case <-ctx.Done():
+						t.Fatal("no autonomous continuation after review")
+					}
+				}
+			} else {
+				run, _ := s.activeAutonomyRun(ctx, "owner")
+				if blocker, ok := run.ActiveBlocker(); !ok || blocker.Reason != "Need a deployment credential" {
+					t.Error("lost unrelated human blocker")
 				}
 			}
-			s.tryTaskCompletionWake(ctx, "owner")
-			if !m.PendingBudgetReviews("owner") {
-				t.Error("busy parent consumed request")
-			}
-		} else if req.BudgetReview != nil {
-			args, _ := json.Marshal(map[string]any{"task_id": childID, "request_id": "budget_1", "approve": true, "reason": "useful elimination"})
-			if _, err := req.BudgetReview.Tool.Execute(ctx, args); err != nil {
-				return runner.Result{}, err
-			}
-			reviewDone <- struct{}{}
-		}
-		return runner.Result{Model: "fixture"}, nil
-	}}
-	if err := s.streamProcessRequestWithToolLoop(&proto.ProcessRequestRequest{ConversationId: "owner", Input: "launch"}, &fakeStream{ctx: ctx}); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-reviewDone:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	if _, err := m.Wait(ctx, "owner", childID); err != nil {
-		t.Fatal(err)
+		})
 	}
 }
 

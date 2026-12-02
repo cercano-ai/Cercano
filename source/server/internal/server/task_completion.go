@@ -26,10 +26,11 @@ func (s *Server) SetBackgroundWorkAdmission(begin func(context.Context) (context
 }
 
 type completionTurnLease struct {
-	ctx     context.Context
-	gen     uint64
-	release func()
-	review  *runnersvc.BudgetReview
+	ctx            context.Context
+	gen            uint64
+	release        func()
+	resumeAutonomy bool
+	review         *runnersvc.BudgetReview
 }
 
 // The host is the initiating subscriber for a disconnected completion turn.
@@ -74,6 +75,8 @@ func (s *completionTurnStream) Send(response *proto.StreamProcessResponse) error
 				w.fail(broker.CauseCompletionEvidence)
 				return broker.ErrAdmissionBusy
 			}
+			// Each final in a resumed chain needs its own persistence evidence.
+			s.baselineTurnID = latest.ID
 			s.succeeded = true
 			if s.privateReview {
 				return nil
@@ -183,6 +186,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	// completions arriving during this turn; normal main turns retry on release.
 	defer release()
 	input, notices := claimCompletionBatch(ctx, store, parent, pending, false)
+	var decision *currentBudgetDecision
 	var review *runnersvc.BudgetReview
 	var reviewBatch interface{ Finalize(context.Context) error }
 	// Never mix public completion output with private reviewer output. Pending
@@ -193,7 +197,8 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 			tool, evidence := reviewer.ClaimBudgetReview()
 			if tool != nil {
 				reviewBatch, _ = tool.(interface{ Finalize(context.Context) error })
-				review = &runnersvc.BudgetReview{Tool: &currentBudgetDecision{Tool: tool, current: func() bool { return ctx.Err() == nil && s.turnIsCurrent(parent, gen) }}, Instructions: taskrun.BudgetReviewInstructions}
+				decision = &currentBudgetDecision{Tool: tool, current: func() bool { return ctx.Err() == nil && s.turnIsCurrent(parent, gen) }}
+				review = &runnersvc.BudgetReview{Tool: decision, Instructions: taskrun.BudgetReviewInstructions}
 				input += "\n" + evidence
 			}
 		}
@@ -206,6 +211,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	if reviewBatch != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		if finalErr := reviewBatch.Finalize(cleanup); finalErr != nil {
+			err = finalErr
 			log.Printf("budget review finalization %s: %v", parent, finalErr)
 		}
 		cancel()
@@ -236,6 +242,18 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	}
 	if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil && w.failed.Load() {
 		return
+	}
+	// The private review and its tool scope are over. Only a real decision on
+	// this still-current lease may hand an unblocked run to a public system turn.
+	if success && decision != nil && decision.recorded.Load() && !m.PendingBudgetReviews(parent) {
+		n := 0
+		gate := s.evaluateAutonomyContinuation(ctx, parent, gen, 1, conversation.AutonomyRun{}, false, newAutonomyWorkMonitor(), &n)
+		if gate.cont {
+			resumed := &completionTurnStream{ctx: ctx, server: s, parent: parent, generation: gen, baselineTurnID: s.latestCompletionTurn(parent).ID}
+			if err := s.streamConversationTurn(&proto.ProcessRequestRequest{ConversationId: parent, Input: gate.input, WorkDir: info.ProjectDir, DebugMode: info.DevWorkDir != ""}, resumed, &completionTurnLease{ctx: ctx, gen: gen, release: release, resumeAutonomy: true}); err != nil {
+				log.Printf("budget review continuation %s: %v", parent, err)
+			}
+		}
 	}
 	if (success && len(notices) == 64) || ((success || len(notices) > 0) && m != nil && m.PendingBudgetReviews(parent)) {
 		if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
@@ -544,7 +562,8 @@ func (s *Server) budgetReviewManager() *taskrun.Manager {
 // A later parent turn revokes even an already-built decision capability.
 type currentBudgetDecision struct {
 	agenttools.Tool
-	current func() bool
+	recorded atomic.Bool
+	current  func() bool
 }
 
 func (t *currentBudgetDecision) Execute(ctx context.Context, args json.RawMessage) (*agenttools.Result, error) {
@@ -554,7 +573,11 @@ func (t *currentBudgetDecision) Execute(ctx context.Context, args json.RawMessag
 	if !t.current() {
 		return nil, fmt.Errorf("budget review turn no longer current")
 	}
-	return t.Tool.Execute(ctx, args)
+	result, err := t.Tool.Execute(ctx, args)
+	if err == nil {
+		t.recorded.Store(true)
+	}
+	return result, err
 }
 
 // ConfigureBudgetReviews applies saved opt-in policy after runner installation.

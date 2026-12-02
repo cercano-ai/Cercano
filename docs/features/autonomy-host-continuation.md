@@ -18,7 +18,7 @@ Continuation is evaluated once per successful turn, in `streamProcessRequestWith
     message (or a superseding stream) supersedes the chain via the existing
     `turnIsCurrent` fence; the broker's per-turn cancellation also stops it.
     A superseded or canceled chain is never relaunched in the background: the
-    chain only ever rides the open client stream, and the durable run stays
+    ordinary chain rides the open client stream, and the durable run stays
     resumable by the next explicit request.
   - The conversation is non-empty (not CLI one-shot) and has an active run in
     state `running` at turn start. `completed`, `abandoned`, and
@@ -67,6 +67,20 @@ Continuation is evaluated once per successful turn, in `streamProcessRequestWith
   call `GetSessionProfile` to keep the profile across restarts, and nothing
   is launched automatically at startup — continuation only resumes when a
   turn actually runs.
+
+## Child budget review handoff
+
+A pending child budget review belongs to the authenticated parent, not the
+user. End the foreground turn so the host can acquire the idle parent lease
+and offer the scoped `budget_decide` tool in a private review. A reason-only
+blocker report while review is pending returns handoff instructions without
+writing or clearing any blocker. For a separate need that would remain after
+review, specify `independent_human_blocker: true`.
+
+After a successful decision, the host can continue a running, unblocked
+parent with a system-authored turn under the current lease. The continuation
+has no review tool. This neither approves a request by default nor resumes a
+run with a human blocker.
 
 ## Explicit blocker pauses (`report_autonomous_blocker`)
 

@@ -63,3 +63,9 @@ func (x serverTasks) Stop(ctx context.Context, parent, id string) (conversation.
 	}
 	return m.Stop(ctx, parent, id)
 }
+
+// PendingBudgetReviews exposes only the non-consuming, parent-scoped predicate.
+func (x serverTasks) PendingBudgetReviews(parent string) bool {
+	m := x.s.budgetReviewManager()
+	return m != nil && m.PendingBudgetReviews(parent)
+}

@@ -61,7 +61,7 @@ const autonomyContinuationMarkerPrefix = "<host:autonomous-continuation"
 // to distinguish it from human input.
 func autonomyContinuationInput(runID string, turn int) string {
 	return fmt.Sprintf(
-		"%s run_id=%q turn=%d/>\nContinue the autonomous run: take the next concrete step toward the brief's done-when, record significant decisions with capture_decision, and call request_autonomous_exit once the goal is met. If you are blocked and need the user, call report_autonomous_blocker with a specific reason and stop.",
+		"%s run_id=%q turn=%d/>\nContinue the autonomous run: take the next concrete step toward the brief's done-when, record significant decisions with capture_decision, and call request_autonomous_exit once the goal is met. For a child budget pause, end this turn so the parent reviewer can decide; do not request user approval. If you are blocked and need the user, call report_autonomous_blocker with a specific reason and stop.",
 		autonomyContinuationMarkerPrefix, runID, turn)
 }
 

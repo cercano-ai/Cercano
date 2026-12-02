@@ -4433,11 +4433,15 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 		// so a request-ending turn can seal delivery first (pure evaluation:
 		// no durable side effects, no stream sends).
 		gate := autonomyGate{}
-		if reserved == nil {
+		// Release the busy lease before trying the private reviewer. A resumed
+		// public chain yields at the same boundary as the original request.
+		canChain := reserved == nil || reserved.resumeAutonomy
+		yieldReview := canChain && (serverTasks{s}).PendingBudgetReviews(convID)
+		if canChain && !yieldReview {
 			gate = s.evaluateAutonomyContinuation(ctx, convID, turnGen, turn+1, prevRun, havePrevRun, workMonitor, &noProgress)
 		}
 
-		if reserved == nil && ctx.Err() == nil && s.turnIsCurrent(convID, turnGen) {
+		if reserved == nil && !yieldReview && ctx.Err() == nil && s.turnIsCurrent(convID, turnGen) {
 			notice, batch := s.pendingCompletionBoundary(ctx, convID, seenCompletionNotices)
 			if len(batch) > 0 {
 				if gate.cont {
