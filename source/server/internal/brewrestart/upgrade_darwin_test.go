@@ -142,6 +142,14 @@ func testUpgradeStopWithWorker(t *testing.T, cancelAfterTERM bool, workerName st
 	if progress == string(waitFixtureFile(t, filepath.Join(root, "worker-progress"))) {
 		t.Fatal("already canceled shutdown disturbed worker")
 	}
+	// Launch the unrelated fixture before starting the shutdown budget.
+	candidates := []int{host.Process.Pid}
+	unrelated := 0
+	if !cancelAfterTERM {
+		unrelated, _ = replacedPathCandidate(t, "unrelated-helper")
+		candidates = append(candidates, unrelated)
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	// A recognized worker is not a database writer, even without its host.
@@ -159,12 +167,6 @@ func testUpgradeStopWithWorker(t *testing.T, cancelAfterTERM bool, workerName st
 	if cancelAfterTERM {
 		// Cancel after native TERM; cleanup must still verify host exit.
 		afterTERM = cancel
-	}
-	candidates := []int{host.Process.Pid}
-	unrelated := 0
-	if !cancelAfterTERM {
-		unrelated, _ = replacedPathCandidate(t, "unrelated-helper")
-		candidates = append(candidates, unrelated)
 	}
 	// Legacy resume enters this same single-target helper with durable approval
 	// validation. Rejection must grant neither TERM nor deferred cleanup authority.
