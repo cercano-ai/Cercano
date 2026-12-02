@@ -43,7 +43,26 @@ func (closeProbePeer) RunTurn(stream pb.Worker_RunTurnServer) error {
 		return err
 	}
 	raw, _ := json.Marshal(conversation.AutonomyRun{ConversationID: "parent", State: "running"})
+	mode := os.Getenv("CERCANO_CLOSE_PROBE_MODE")
 	op := "create"
+	if strings.HasPrefix(mode, "ledger-") {
+		if strings.HasSuffix(mode, "-unknown") {
+			if err := stream.Send(&pb.WorkerToHost{Msg: &pb.WorkerToHost_AutonomyRequest{AutonomyRequest: &pb.AutonomyLedgerRequest{Id: 2, Op: "create", RunJson: raw}}}); err != nil {
+				return err
+			}
+			resp, err := stream.Recv()
+			if err != nil {
+				return err
+			}
+			if resp.GetAutonomyResponse().GetError() != "lost create acknowledgement" {
+				return fmt.Errorf("unexpected create response: %v", resp)
+			}
+		}
+		op = "update" // valid owner, missing run ID
+		if strings.HasPrefix(mode, "ledger-read") {
+			op = "get_active"
+		}
+	}
 	if strings.HasPrefix(os.Getenv("CERCANO_CLOSE_PROBE_MODE"), "update-") {
 		var err error
 		raw, err = os.ReadFile(filepath.Join(os.Getenv("CERCANO_CLOSE_PROBE_ROOT"), "autonomy-run"))
@@ -52,7 +71,7 @@ func (closeProbePeer) RunTurn(stream pb.Worker_RunTurnServer) error {
 		}
 		op = "update"
 	}
-	request := &pb.WorkerToHost{Msg: &pb.WorkerToHost_AutonomyRequest{AutonomyRequest: &pb.AutonomyLedgerRequest{Id: 1, Op: op, RunJson: raw}}}
+	request := &pb.WorkerToHost{Msg: &pb.WorkerToHost_AutonomyRequest{AutonomyRequest: &pb.AutonomyLedgerRequest{Id: 1, Op: op, RunJson: raw, ConversationId: "parent"}}}
 	if strings.HasPrefix(os.Getenv("CERCANO_CLOSE_PROBE_MODE"), "route-") {
 		request = &pb.WorkerToHost{Msg: &pb.WorkerToHost_SessionModelRequest{SessionModelRequest: &pb.SessionModelRequest{Id: "1", ConversationId: "parent", Action: "set", Profile: "fixture", Model: "exact-model"}}}
 	}
@@ -62,6 +81,15 @@ func (closeProbePeer) RunTurn(stream pb.Worker_RunTurnServer) error {
 	response, err := stream.Recv()
 	if err != nil {
 		return err
+	}
+	if strings.HasPrefix(mode, "ledger-") {
+		want := "autonomy run id required"
+		if op == "get_active" {
+			want = "injected active ledger read failure"
+		}
+		if got := response.GetAutonomyResponse().GetError(); got != want {
+			return fmt.Errorf("ledger response error = %q, want %q", got, want)
+		}
 	}
 	fmt.Fprintf(os.Stderr, "callback response: %v\n", response)
 	if mode := os.Getenv("CERCANO_CLOSE_PROBE_MODE"); mode == "blocked-completed" {
@@ -111,7 +139,7 @@ func init() {
 // Each case runs in a disposable independent host process. A parent watchdog
 // bounds even a broken synchronous Shutdown/join (the regression under probe).
 func TestProcessCloseInstalledCallbacks(t *testing.T) {
-	for _, mode := range []string{"success", "write-failure", "update-success", "update-write-failure", "blocked-success", "blocked-completed", "blocked-execution-failure", "route-success", "route-write-failure"} {
+	for _, mode := range []string{"success", "write-failure", "update-success", "update-write-failure", "blocked-success", "blocked-completed", "blocked-execution-failure", "route-success", "route-write-failure", "ledger-read", "ledger-invalid", "ledger-read-unknown", "ledger-invalid-unknown"} {
 		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
 			exe, err := os.Executable()
@@ -170,9 +198,12 @@ func TestProcessCloseHostProbe(t *testing.T) {
 	if blocked {
 		s.persistSvc = closeProbePersistence{Service: s.persistSvc, store: closeProbeBlockedStore{Store: s.persistSvc.Store(), entered: entered, unblock: unblock}}
 	}
+	mode := os.Getenv("CERCANO_CLOSE_PROBE_MODE")
+	if strings.HasPrefix(mode, "ledger-") {
+		s.persistSvc = closeProbePersistence{Service: s.persistSvc, store: closeProbeLedgerStore{s.persistSvc.Store()}}
+	}
 	must(s.ConfigurePreparedWorker(policy))
 	defer s.workerRunner.(interface{ CleanupOwnedWorkers() }).CleanupOwnedWorkers()
-	mode := os.Getenv("CERCANO_CLOSE_PROBE_MODE")
 	operation := "INSERT"
 	table := "autonomy_runs"
 	if strings.HasPrefix(mode, "route-") {
@@ -331,9 +362,31 @@ func TestProcessCloseHostProbe(t *testing.T) {
 	if _, err := os.Stat(string(socket)); !os.IsNotExist(err) {
 		t.Fatalf("old worker socket remains: %v", err)
 	}
-	if strings.HasSuffix(os.Getenv("CERCANO_CLOSE_PROBE_MODE"), "write-failure") {
+	resumeProbe := func() {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, exe, "-test.run=^TestProcessResumeProbe$", "-test.v")
+		cmd.Env = append(os.Environ(), "CERCANO_RESUME_PROBE_STORE="+s.coexistence.options.StorePath, "CERCANO_RESUME_PROBE_OLD="+owner.Epoch)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("replacement: %v: %s", err, out)
+		}
+		t.Logf("replacement: %s", out)
+	}
+	if strings.HasSuffix(mode, "write-failure") || strings.HasSuffix(mode, "-unknown") {
 		snap := s.coexistence.admission.Snapshot(owner)
 		blocked := snap.UnresolvedWork != 0
+		if strings.HasSuffix(mode, "-unknown") {
+			resumeProbe()
+			blocked = snap.UnresolvedWork == 1 && len(snap.Tickets) == 1 && snap.Tickets[0].Scope.UnknownWrites == 1 && snap.Tickets[0].Scope.Sealed
+			db, err := sql.Open("sqlite", s.coexistence.options.StorePath)
+			must(err)
+			defer db.Close()
+			var count int
+			must(db.QueryRow(`SELECT count(*) FROM autonomy_runs WHERE conversation_id='parent'`).Scan(&count))
+			if count != 1 {
+				t.Fatalf("lost-ack creates = %d", count)
+			}
+		}
 		if mode == "route-write-failure" {
 			// The route transaction proved rollback. Its required write is
 			// still pending, not an unknown commit or a legacy ticket latch.
@@ -372,20 +425,18 @@ func TestProcessCloseHostProbe(t *testing.T) {
 		} else {
 			must(db.QueryRowContext(ctx, `SELECT COUNT(*) FROM autonomy_runs WHERE conversation_id='parent'`).Scan(&count))
 		}
-		if count != 1 {
+		want := 1
+		if strings.HasPrefix(mode, "ledger-") {
+			want = 0
+		}
+		if count != want {
 			t.Fatalf("actual persisted callback rows = %d", count)
 		}
 		wait(func() bool {
 			row, err := conversation.ReadOwnership(ctx, s.coexistence.store, owner.Conversation)
 			return err == nil && row.State == "released"
 		})
-		cmd := exec.CommandContext(ctx, exe, "-test.run=^TestProcessResumeProbe$", "-test.v")
-		cmd.Env = append(os.Environ(), "CERCANO_RESUME_PROBE_STORE="+s.coexistence.options.StorePath, "CERCANO_RESUME_PROBE_OLD="+owner.Epoch)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("replacement: %v: %s", err, out)
-		}
-		t.Logf("replacement: %s", out)
+		resumeProbe()
 		messages, chatErr := pinned.StreamChatWithRecovery(ctx, owner.Conversation, "stale chat must not run", "")
 		if chatErr == nil {
 			for msg := range messages {
@@ -436,7 +487,18 @@ func TestProcessResumeProbe(t *testing.T) {
 	// Resume the durably released conversation through lifecycle policy, rather
 	// than pre-acquiring ownership and thereby bypassing recovery selection.
 	s.coexistence.options.ControlAuthorize = func(context.Context) error { return nil } // disposable helper only
-	resumed, err := s.LifecycleResume(reproLoopbackContext(), &pb.LifecycleControlRequest{Target: s.coexistence.controlIdentity(), Owner: &pb.LifecycleOwner{Conversation: "parent"}})
+	req := &pb.LifecycleControlRequest{Target: s.coexistence.controlIdentity(), Owner: &pb.LifecycleOwner{Conversation: "parent"}}
+	if strings.HasSuffix(os.Getenv("CERCANO_CLOSE_PROBE_MODE"), "-unknown") {
+		// No cooperation or recovery adapter in this fixture. A still-owned row
+		// cannot yield ordinary ready; reaching resolver selection proves conflict.
+		req.DestinationEndpoint = "127.0.0.1:1"
+		resumed, err := s.LifecycleResume(reproLoopbackContext(), req)
+		if resumed != nil || status.Code(err) != codes.FailedPrecondition || status.Convert(err).Message() != "authenticated source resolver unavailable" {
+			t.Fatalf("uncertain resume: %v %v", resumed, err)
+		}
+		return
+	}
+	resumed, err := s.LifecycleResume(reproLoopbackContext(), req)
 	if err != nil || resumed.GetConfirmationRequired() || resumed.GetOwner() == nil {
 		t.Fatalf("clean resume unexpectedly needs recovery: %v %v", resumed, err)
 	}
@@ -522,4 +584,24 @@ func (s closeProbeBlockedStore) CreateAutonomyRun(ctx context.Context, run conve
 	close(s.entered)
 	<-s.unblock // simulate a store operation already in progress, ignoring cancellation
 	return s.Store.CreateAutonomyRun(context.WithoutCancel(ctx), run)
+}
+
+// Simulate a legacy writer losing the acknowledgement after a real INSERT.
+// Forward SQLite's authoritative update result; do not infer it from the error.
+type closeProbeLedgerStore struct{ conversation.Store }
+
+func (s closeProbeLedgerStore) CreateAutonomyRun(ctx context.Context, r conversation.AutonomyRun) (conversation.AutonomyRun, error) {
+	r, err := s.Store.CreateAutonomyRun(ctx, r)
+	if err == nil {
+		err = errors.New("lost create acknowledgement")
+	}
+	return r, err
+}
+func (s closeProbeLedgerStore) UpdateAutonomyRunResult(ctx context.Context, r conversation.AutonomyRun) conversation.StorageResult {
+	return s.Store.(interface {
+		UpdateAutonomyRunResult(context.Context, conversation.AutonomyRun) conversation.StorageResult
+	}).UpdateAutonomyRunResult(ctx, r)
+}
+func (s closeProbeLedgerStore) GetActiveAutonomyRun(context.Context, string) (conversation.AutonomyRun, error) {
+	return conversation.AutonomyRun{}, errors.New("injected active ledger read failure")
 }

@@ -103,7 +103,11 @@ func (s *Server) installPreparedWorkerCallbacks(r runner.TurnRunner) {
 		}
 		return s.persistSvc.Store().ReadHistory(ctx, id, q)
 	}))
-	ledger := worker.HostAutonomyLedger(s.persistSvc.Store())
+	ledgerStore := s.persistSvc.Store()
+	if ledgerStore != nil {
+		ledgerStore = preparedLedgerStore{ledgerStore}
+	}
+	ledger := worker.HostAutonomyLedger(ledgerStore)
 	r.(worker.AutonomyLedgerSetter).SetAutonomyLedger(func(ctx context.Context, op, raw, id string) (string, bool, error) {
 		if op == "create" || op == "update" {
 			var run conversation.AutonomyRun
@@ -116,11 +120,7 @@ func (s *Server) installPreparedWorkerCallbacks(r runner.TurnRunner) {
 		} else if _, err := s.resolvePreparedTaskOwner(ctx, id); err != nil {
 			return "", false, err
 		}
-		out, found, err := ledger(ctx, op, raw, id)
-		if err != nil {
-			persistsvc.ReportWriteFailure(ctx, err, broker.CauseOwnershipCommit)
-		}
-		return out, found, err
+		return ledger(ctx, op, raw, id)
 	})
 	if store, ok := s.persistSvc.Store().(conversation.DispatchEventStore); ok {
 		sink := worker.HostDispatchEventSink(store)
@@ -137,6 +137,39 @@ func (s *Server) installPreparedWorkerCallbacks(r runner.TurnRunner) {
 	}
 	r.(worker.TasksSetter).SetTasks(preparedWorkerTasks{serverTasks{s}})
 	r.(worker.SessionModelSetter).SetSessionModel(s.sessionModel)
+}
+
+// Account only at mutation boundaries. A ledger read, validation failure or
+// response encoding error is still returned to the worker, but isn't a write.
+// Legacy adapters have no pre-entry proof; never retry to discover an outcome.
+type preparedLedgerStore struct{ conversation.Store }
+
+func (s preparedLedgerStore) CreateAutonomyRun(ctx context.Context, run conversation.AutonomyRun) (conversation.AutonomyRun, error) {
+	if w, ok := s.Store.(interface {
+		CreateAutonomyRunResult(context.Context, conversation.AutonomyRun) (conversation.AutonomyRun, conversation.StorageResult)
+	}); ok {
+		stored, result := w.CreateAutonomyRunResult(ctx, run)
+		return stored, preparedLedgerMutationError(ctx, result)
+	}
+	stored, err := s.Store.CreateAutonomyRun(ctx, run)
+	persistsvc.ReportWriteFailure(ctx, err, broker.CauseOwnershipCommit)
+	return stored, err
+}
+func (s preparedLedgerStore) UpdateAutonomyRun(ctx context.Context, run conversation.AutonomyRun) error {
+	if w, ok := s.Store.(interface {
+		UpdateAutonomyRunResult(context.Context, conversation.AutonomyRun) conversation.StorageResult
+	}); ok {
+		return preparedLedgerMutationError(ctx, w.UpdateAutonomyRunResult(ctx, run))
+	}
+	err := s.Store.UpdateAutonomyRun(ctx, run)
+	persistsvc.ReportWriteFailure(ctx, err, broker.CauseOwnershipCommit)
+	return err
+}
+func preparedLedgerMutationError(ctx context.Context, result conversation.StorageResult) error {
+	if result.Evidence() != conversation.OutcomeNotEntered {
+		persistsvc.ReportWriteFailure(ctx, result.Err, broker.CauseOwnershipCommit)
+	}
+	return result.Err
 }
 
 // beginPreparedWorker uses the retained capability, but not its legacy write latch.
