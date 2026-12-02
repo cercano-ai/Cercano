@@ -23,12 +23,22 @@ import (
 // observe a partial asynchronous record. Production delivery remains unchanged.
 type persistenceDiagnosticSink struct {
 	*os.File
-	delivered chan struct{}
+	workerCloseWritten chan struct{}
 }
 
 func (s *persistenceDiagnosticSink) Write(b []byte) (int, error) {
 	n, err := s.File.Write(b)
-	s.delivered <- struct{}{}
+	var event struct {
+		Event  string `json:"event"`
+		Origin string `json:"origin"`
+	}
+	if err == nil && n == len(b) && json.Unmarshal(b, &event) == nil &&
+		event.Event == "lifecycle.persistence_retained" && event.Origin == "worker_close" {
+		select {
+		case s.workerCloseWritten <- struct{}{}:
+		default:
+		}
+	}
 	return n, err
 }
 
@@ -41,7 +51,7 @@ func TestPersistenceDiagnosticOriginalAdmission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			sink := &persistenceDiagnosticSink{File: file, delivered: make(chan struct{}, failurelog.DiagnosticQueueLimit+1)}
+			sink := &persistenceDiagnosticSink{File: file, workerCloseWritten: make(chan struct{}, 1)}
 			writer := failurelog.NewSinkWriter(sink)
 			originalWriter := s.failureLog
 			s.failureLog = writer
@@ -78,16 +88,15 @@ func TestPersistenceDiagnosticOriginalAdmission(t *testing.T) {
 			l.owners[owner.Conversation] = cap
 			l.mu.Unlock()
 			// Producers have returned and lifecycle locks are released. Wait for
-			// all three complete writes through the existing sink seam, not Close
-			// (which intentionally drops queued diagnostics rather than flushing).
+			// the last persistence record in the diagnostic queue, not an arbitrary
+			// number of sink writes: the synchronous ticket-uncertainty log also
+			// writes here. Close intentionally drops queued diagnostics.
 			timer := time.NewTimer(3 * time.Second)
 			defer timer.Stop()
-			for range 3 {
-				select {
-				case <-sink.delivered:
-				case <-timer.C:
-					t.Fatal("diagnostic delivery stalled")
-				}
+			select {
+			case <-sink.workerCloseWritten:
+			case <-timer.C:
+				t.Fatalf("worker_close diagnostic not delivered: pending=%d lost=%d", writer.PendingDiagnostics(), writer.LostEvents())
 			}
 			data, err := os.ReadFile(path)
 			if err != nil {
