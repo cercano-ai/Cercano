@@ -20,9 +20,16 @@ type claimResults interface {
 // mutation. It neither loads a replacement envelope nor retries the operation.
 type scopedPauseStore struct {
 	conversation.SafePauseStore
-	scope     *broker.OperationScope
-	execution *execution        // manager lock held throughout the call
-	handoff   *broker.ScopeJoin // a clean commit leaves this for the caller to fulfill
+	scope      *broker.OperationScope
+	execution  *execution        // manager lock held throughout the call
+	handoff    *broker.ScopeJoin // a clean commit leaves this for the caller to fulfill
+	diagnostic func()            // one conditional write; delivered after the manager unlock
+}
+
+func (s *scopedPauseStore) deliverDiagnostic() {
+	if s.diagnostic != nil {
+		s.diagnostic()
+	}
 }
 
 func (s *scopedPauseStore) CommitSafePause(ctx context.Context, p, id string, old, next, partial json.RawMessage) (bool, error) {
@@ -82,7 +89,7 @@ func (s *scopedPauseStore) write(call func() (bool, conversation.StorageResult))
 		default:
 			_ = handoff.Joined(nil)
 		}
-		_ = attempt.Record(result)
+		s.diagnostic, _ = attempt.RecordDeferred(result)
 	}()
 	applied, result := call()
 	if applied != (result.Evidence() == conversation.OutcomeCommitted) {

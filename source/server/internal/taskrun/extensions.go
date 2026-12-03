@@ -114,6 +114,8 @@ func (r *BudgetReviewer) decide(ctx context.Context, id, request string, approve
 		}
 		ctx = conversation.WithOwnership(ctx, owner)
 	}
+	var store scopedPauseStore
+	defer store.deliverDiagnostic() // after mu unlock, including a storage panic
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed.Load() || m.cutoverLocked(r.parent, identity) {
@@ -145,7 +147,7 @@ func (r *BudgetReviewer) decide(ctx context.Context, id, request string, approve
 	if w.ctx != nil && w.ctx.Err() != nil {
 		return errors.New("resume unavailable: paused executor canceled; safe pause retained")
 	}
-	store := &scopedPauseStore{SafePauseStore: m.store.(conversation.SafePauseStore), scope: reviewScope, execution: e}
+	store = scopedPauseStore{SafePauseStore: m.store.(conversation.SafePauseStore), scope: reviewScope, execution: e}
 	raw, err := store.LoadSafePause(ctx, r.parent, id)
 	if err != nil {
 		return err
@@ -168,7 +170,7 @@ func (r *BudgetReviewer) decide(ctx context.Context, id, request string, approve
 		return err
 	}
 	if approve {
-		p, w.expected, _, err = claimExact(ctx, store, r.parent, id, request)
+		p, w.expected, _, err = claimExact(ctx, &store, r.parent, id, request)
 		if err != nil {
 			return err
 		}
@@ -215,78 +217,70 @@ func (m *Manager) pauseHandler(t conversation.TaskRecord, e *execution) dispatch
 }
 func (m *Manager) continuingPauseHandler(t conversation.TaskRecord, e *execution, ledger *BudgetLedger, expected json.RawMessage) dispatch.BudgetPauseHandler {
 	return func(ctx context.Context, p dispatch.BudgetPause) (dispatch.BudgetContinuation, error) {
-		m.mu.Lock()
-		if e.budgetFenced {
-			m.mu.Unlock()
-			return dispatch.BudgetContinuation{}, errBudgetUncertain
-		}
-		if e.stop || m.closed.Load() || ctx.Err() != nil {
-			m.mu.Unlock()
-			return dispatch.BudgetContinuation{}, context.Canceled
-		}
-		if ledger == nil {
-			tokens := p.OriginalTokens
-			if tokens <= 0 {
-				tokens = -1
+		var store scopedPauseStore
+		var w *extensionWait
+		var notify func(context.Context, broker.Owner, string) error
+		if err := func() error {
+			defer store.deliverDiagnostic() // after mu unlock, including a storage panic
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if e.budgetFenced {
+				return errBudgetUncertain
 			}
-			b, err := NewBudgetLedger(BudgetAllowance{int64(p.OriginalIterations), int64(tokens)}, m.budgetMultiplier)
-			if err != nil {
-				m.mu.Unlock()
-				return dispatch.BudgetContinuation{}, err
+			if e.stop || m.closed.Load() || ctx.Err() != nil {
+				return context.Canceled
 			}
-			ledger = &b
-		}
-		err := ledger.Charge(BudgetUsage{int64(p.Iterations) - ledger.Usage.Iterations, int64(p.Tokens) - ledger.Usage.Tokens})
-		if err == nil {
-			evidence := p.Partial.Text
-			if len(evidence) > maxBudgetEvidenceBytes {
-				evidence = evidence[:maxBudgetEvidenceBytes]
-			}
-			dimensions := ledger.Exhausted()
-			if p.Early != nil {
-				dimensions = BudgetDimensions{Iterations: p.Early.Iterations, Tokens: p.Early.Tokens}
-				evidence = p.Early.Evidence
-			}
-			_, err = ledger.Request(dimensions, evidence)
-		}
-		if err != nil {
-			m.mu.Unlock()
-			return dispatch.BudgetContinuation{}, fmt.Errorf("budget extension: %w", err)
-		}
-		if p.Execution != nil {
-			p.Execution.TaskID = t.ID
-			p.Execution.Seal()
-			if p.Execution.ParentID != t.ParentID || p.Execution.ChildID != t.ChildID || p.Execution.Task != t.Task || p.Execution.WorkDir != t.WorkDir {
-				m.mu.Unlock()
-				return dispatch.BudgetContinuation{}, errors.New("safe pause execution identity mismatch")
-			}
-		}
-		partial, _ := json.Marshal(p.Partial)
-		store := &scopedPauseStore{SafePauseStore: m.store.(conversation.SafePauseStore), scope: e.scope, execution: e}
-		// run recovers executor panics; release mu during storage unwind.
-		ok, err := func() (bool, error) {
-			returned := false
-			defer func() {
-				if !returned {
-					m.mu.Unlock()
+			if ledger == nil {
+				tokens := p.OriginalTokens
+				if tokens <= 0 {
+					tokens = -1
 				}
-			}()
-			ok, err := CommitBudgetPause(ctx, store, t.ParentID, t.ID, expected, p.Checkpoint, *ledger, partial, p.Execution)
-			returned = true
-			return ok, err
-		}()
-		if err == nil && !ok {
-			err = errors.New("safe pause persistence rejected")
-		}
-		if err != nil {
-			m.mu.Unlock()
+				b, err := NewBudgetLedger(BudgetAllowance{int64(p.OriginalIterations), int64(tokens)}, m.budgetMultiplier)
+				if err != nil {
+					return err
+				}
+				ledger = &b
+			}
+			err := ledger.Charge(BudgetUsage{int64(p.Iterations) - ledger.Usage.Iterations, int64(p.Tokens) - ledger.Usage.Tokens})
+			if err == nil {
+				evidence := p.Partial.Text
+				if len(evidence) > maxBudgetEvidenceBytes {
+					evidence = evidence[:maxBudgetEvidenceBytes]
+				}
+				dimensions := ledger.Exhausted()
+				if p.Early != nil {
+					dimensions = BudgetDimensions{Iterations: p.Early.Iterations, Tokens: p.Early.Tokens}
+					evidence = p.Early.Evidence
+				}
+				_, err = ledger.Request(dimensions, evidence)
+			}
+			if err != nil {
+				return fmt.Errorf("budget extension: %w", err)
+			}
+			if p.Execution != nil {
+				p.Execution.TaskID = t.ID
+				p.Execution.Seal()
+				if p.Execution.ParentID != t.ParentID || p.Execution.ChildID != t.ChildID || p.Execution.Task != t.Task || p.Execution.WorkDir != t.WorkDir {
+					return errors.New("safe pause execution identity mismatch")
+				}
+			}
+			partial, _ := json.Marshal(p.Partial)
+			store = scopedPauseStore{SafePauseStore: m.store.(conversation.SafePauseStore), scope: e.scope, execution: e}
+			ok, err := CommitBudgetPause(ctx, &store, t.ParentID, t.ID, expected, p.Checkpoint, *ledger, partial, p.Execution)
+			if err == nil && !ok {
+				err = errors.New("safe pause persistence rejected")
+			}
+			if err != nil {
+				return err
+			}
+			w = &extensionWait{ctx: ctx, ledger: *ledger, expected: expected, ready: make(chan extensionDecision, 1)}
+			e.extension = w
+			store.completeHandoff()
+			notify = m.budgetNotify
+			return nil
+		}(); err != nil {
 			return dispatch.BudgetContinuation{}, err
 		}
-		w := &extensionWait{ctx: ctx, ledger: *ledger, expected: expected, ready: make(chan extensionDecision, 1)}
-		e.extension = w
-		store.completeHandoff()
-		notify := m.budgetNotify
-		m.mu.Unlock()
 		// Scheduling only: no model request or parent wait under the manager lock.
 		if notify != nil {
 			if err := notify(ctx, e.owner, t.ParentID); err != nil {

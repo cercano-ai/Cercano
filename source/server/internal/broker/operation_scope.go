@@ -244,23 +244,29 @@ func (s *OperationScope) newWriteLocked(policy conversation.WritePolicy) *WriteA
 // error. The caller retains that error on result.Err. Unknown is sticky and
 // never retryable here. A known refusal or rollback may still be required.
 func (w *WriteAttempt) Record(result conversation.StorageResult) error {
+	deliver, err := w.record(result)
+	if deliver != nil {
+		deliver()
+	}
+	return err
+}
+
+// RecordDeferred settles the attempt exactly as Record does, but returns any
+// diagnostic observer delivery to the caller. A non-nil delivery must run
+// once after releasing caller locks, including on panic unwind.
+func (w *WriteAttempt) RecordDeferred(result conversation.StorageResult) (deliver func(), err error) {
+	return w.record(result)
+}
+
+func (w *WriteAttempt) record(result conversation.StorageResult) (func(), error) {
 	s := w.scope
 	a := s.ticket.a
 	a.mu.Lock()
-	var notify func()
-	var event *DiagnosticEvent
-	defer func() {
-		// Same delivery contract as PersistenceFailed: the observer runs after
-		// the admission lock is released, and only for the first unknown write.
-		observer := a.diagnosticObserver
-		a.unlockAndNotify(&notify)
-		if event != nil && observer != nil {
-			observer(*event)
-		}
-	}()
+	var notify, deliver func()
+	defer a.unlockAndNotify(&notify)
 	state, ok := s.writes[w]
 	if !s.activeLocked() || !ok || state.reported {
-		return ErrAdmissionStale
+		return nil, ErrAdmissionStale
 	}
 	switch w.policy.Disposition(result) {
 	case conversation.WriteFulfilled, conversation.WriteAbandoned:
@@ -284,15 +290,18 @@ func (w *WriteAttempt) Record(result conversation.StorageResult) error {
 			}
 			if s.ticket.diagnostic.FirstUnresolvedReason == "" {
 				s.ticket.diagnostic.FirstUnresolvedReason = cause
-				s.ticket.diagnostic.FirstUnresolvedSource = diagnosticCallsite(1)
+				s.ticket.diagnostic.FirstUnresolvedSource = diagnosticCallsite(2) // caller of Record or RecordDeferred
 			}
 			if s.ticket.diagnostic.FirstFailure.At.IsZero() {
 				s.ticket.diagnostic.FirstFailure = FailureDiagnostic{At: time.Now().UTC(), Phase: PhaseUnknown, Category: cause, Mutation: MutationUnknown}
 			}
-			event = a.ticketEventLocked(s.ticket, "scope_persistence_unresolved")
+			event := a.ticketEventLocked(s.ticket, "scope_persistence_unresolved")
+			if observer := a.diagnosticObserver; observer != nil {
+				deliver = func() { observer(*event) }
+			}
 		}
 	}
-	return nil
+	return deliver, nil
 }
 
 func (s *OperationScope) retryFencedLocked() bool {

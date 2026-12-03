@@ -110,6 +110,7 @@ func TestScopedBudgetStorage(t *testing.T) {
 				}()
 				parked := make(chan string, 1)
 				pauseReply := make(chan error, 1)
+				pausePanic := make(chan any, 1)
 				var entries, resumes, completions atomic.Int32
 				var calls, finishes atomic.Int32
 				probe := budgetProbe{store.(budgetProbeBase), op, func(ok bool, r conversation.StorageResult) (bool, conversation.StorageResult) {
@@ -135,6 +136,12 @@ func TestScopedBudgetStorage(t *testing.T) {
 				}, &finishes}
 				m, err := NewPreparedOwnedCompletion(probe, func(child context.Context, spec dispatch.Spec) (dispatch.Result, error) {
 					entries.Add(1)
+					defer func() {
+						if p := recover(); p != nil {
+							pausePanic <- p
+							panic(p)
+						}
+					}()
 					partial := dispatch.Result{Text: "partial fixture"}
 					c, err := spec.BudgetPause(child, dispatch.BudgetPause{Checkpoint: []byte("fixture only"), Iterations: 1, OriginalIterations: 1, Partial: partial})
 					pauseReply <- err
@@ -243,7 +250,49 @@ func TestScopedBudgetStorage(t *testing.T) {
 						t.Fatal("missing boundary ticket")
 					}
 				}
+				observed := make(chan error, 1)
+				var observations atomic.Int32
+				observe := func() {
+					a.SetDiagnosticObserver(func(event broker.DiagnosticEvent) {
+						if event.Transition != "scope_persistence_unresolved" || observations.Add(1) != 1 {
+							return
+						}
+						observed <- func() error {
+							// The gate keeps the producer in storage until setup is done.
+							// Avoid ever deadlocking a goroutine on the pre-fix code.
+							if !m.mu.TryLock() {
+								return errors.New("diagnostic observer ran while Manager.mu was held")
+							}
+							m.mu.Unlock()
+							if m.PendingBudgetReviews("parent") {
+								return errors.New("reentrant observer saw an offerable budget review")
+							}
+							if _, err := m.Wait(ctx, "parent", task.ID); !errors.Is(err, errBudgetUncertain) {
+								return fmt.Errorf("reentrant Wait did not see the fence: %v", err)
+							}
+							if event.Ticket == nil || event.Ticket.ID != ticketID || event.Ticket.Scope.UnknownWrites != 1 {
+								return fmt.Errorf("observer received wrong ticket: %+v", event.Ticket)
+							}
+							for _, tk := range a.Snapshot(ident).Tickets {
+								if tk.ID == ticketID && tk.Unresolved && tk.Scope.UnknownWrites == 1 && tk.Scope.UnreportedWrites == 0 {
+									return nil
+								}
+							}
+							return errors.New("observer did not see recorded uncertainty on the original ticket")
+						}()
+					})
+				}
+				checkObserver := func() {
+					t.Helper()
+					select {
+					case err := <-observed:
+						ck(err)
+					default:
+						t.Fatal("uncertainty observer did not run before return or unwind")
+					}
+				}
 				fence := func() {
+					observe()
 					if fenced {
 						_, err := a.ForceCloseOwner(ident)
 						ck(err)
@@ -269,7 +318,16 @@ func TestScopedBudgetStorage(t *testing.T) {
 					if mode == "normal" {
 						waitParked()
 						expectBusy()
-					} else if mode != "panic" {
+					} else if mode == "panic" {
+						select {
+						case p := <-pausePanic:
+							if p != fault {
+								t.Fatalf("pause did not propagate original panic: %v", p)
+							}
+						case <-ctx.Done():
+							t.Fatal(ctx.Err())
+						}
+					} else {
 						select {
 						case e := <-pauseReply:
 							if e == nil || ((mode == "lost" || committedError) && e != fault) {
@@ -279,6 +337,9 @@ func TestScopedBudgetStorage(t *testing.T) {
 						case <-ctx.Done():
 							t.Fatal(ctx.Err())
 						}
+					}
+					if unknown {
+						checkObserver()
 					}
 				} else {
 					waitParked()
@@ -331,6 +392,9 @@ func TestScopedBudgetStorage(t *testing.T) {
 						t.Logf("review error=%v panic=%v", r.err, r.panicked)
 					case <-ctx.Done():
 						t.Fatal(ctx.Err())
+					}
+					if unknown {
+						checkObserver()
 					}
 					if blocked {
 						select {
@@ -403,6 +467,13 @@ func TestScopedBudgetStorage(t *testing.T) {
 					ck(err)
 				}
 				ck(m.Close(ctx))
+				var wantObservations int32
+				if unknown {
+					wantObservations = 1
+				}
+				if n := observations.Load(); n != wantObservations {
+					t.Fatalf("uncertainty observer called %d times, want %d", n, wantObservations)
+				}
 				v := snap("after manager close")
 				want := "safe_paused"
 				if op == "pause" && mode == "rollback" {
