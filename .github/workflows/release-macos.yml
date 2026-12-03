@@ -92,7 +92,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: source/server/go.mod
-          cache-dependency-path: source/server/go.sum
+          cache-dependency-path: |
+            source/server/go.sum
+            source/clients/cli/go.sum
 
       - name: Validate inputs
         env:
@@ -107,6 +109,10 @@ jobs:
             || { echo "::error::Checked-out source does not match v$VERSION; refusing to label different source as this release."; exit 1; }
           echo "Release source: refs/tags/v$VERSION at $TAG_COMMIT"
           echo "Workflow: ${GITHUB_WORKFLOW_REF:-local} at ${GITHUB_SHA:-local}"
+
+      - name: Download CLI fixture build dependencies
+        working-directory: source/clients/cli
+        run: go mod download
 
       - name: Run release test gate
         run: |
@@ -401,7 +407,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: source/server/go.mod
-          cache-dependency-path: source/server/go.sum
+          cache-dependency-path: |
+            source/server/go.sum
+            source/clients/cli/go.sum
 
       - name: Validate inputs
         shell: bash
@@ -417,6 +425,10 @@ jobs:
             || { echo "::error::Checked-out source does not match v$VERSION; refusing to label different source as this release."; exit 1; }
           echo "Release source: refs/tags/v$VERSION at $TAG_COMMIT"
           echo "Workflow: ${GITHUB_WORKFLOW_REF:-local} at ${GITHUB_SHA:-local}"
+
+      - name: Download CLI fixture build dependencies
+        working-directory: source/clients/cli
+        run: go mod download
 
       - name: Run release test gate
         shell: bash
@@ -572,7 +584,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: source/server/go.mod
-          cache-dependency-path: source/server/go.sum
+          cache-dependency-path: |
+            source/server/go.sum
+            source/clients/cli/go.sum
 
       - name: Validate inputs
         env:
@@ -591,6 +605,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Download CLI fixture build dependencies
+        working-directory: source/clients/cli
+        run: go mod download
 
       - name: Run release test gate
         run: |
@@ -736,7 +754,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: source/server/go.mod
-          cache-dependency-path: source/server/go.sum
+          cache-dependency-path: |
+            source/server/go.sum
+            source/clients/cli/go.sum
 
       - name: Validate inputs
         env:
@@ -755,6 +775,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Download CLI fixture build dependencies
+        working-directory: source/clients/cli
+        run: go mod download
 
       - name: Run release test gate
         run: |
