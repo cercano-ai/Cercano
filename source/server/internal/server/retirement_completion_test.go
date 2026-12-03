@@ -1,12 +1,71 @@
 package server
 
 import (
-	"cercano/source/server/internal/conversation"
 	"context"
 	"errors"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	"cercano/source/server/internal/broker"
+	"cercano/source/server/internal/conversation"
 )
+
+type retirementGatedStore struct {
+	conversation.Store
+	release <-chan struct{}
+}
+
+func (s *retirementGatedStore) Close() error {
+	<-s.release
+	return nil
+}
+
+func TestRetirementSuccessPublishesSignalBeforeReturn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		s := &Server{coexistence: &coexistenceLifecycle{
+			admission: broker.NewAdmission("host"),
+			retired:   make(chan struct{}),
+			store:     &retirementGatedStore{release: release},
+			options: CoexistenceOptions{
+				CloseParticipation: func(context.Context) error { return nil },
+			},
+		}}
+		retired := s.CoexistenceRetired()
+		observe := func() {
+			if err := s.RetireCoexistence(t.Context()); err != nil {
+				t.Errorf("RetireCoexistence: %v", err)
+				return
+			}
+			select {
+			case <-retired:
+			default:
+				t.Error("retirement signal not visible on successful return")
+			}
+		}
+		for range 4 {
+			go observe()
+		}
+		// Let all concurrent observers block while store cleanup is gated.
+		synctest.Wait()
+		select {
+		case <-retired:
+			t.Error("retirement signaled before store cleanup completed")
+		default:
+		}
+		close(release)
+		synctest.Wait()
+		observe() // A later caller also sees the retained success and signal.
+		// Drain cleanup even if it published the signal too late.
+		select {
+		case <-retired:
+		case <-time.After(time.Second):
+			t.Error("retirement signal never published")
+		}
+	})
+}
 
 type retirementCountStore struct {
 	conversation.Store
@@ -66,6 +125,11 @@ func TestRetirementFailureRetainsOutcome(t *testing.T) {
 		if err := s.RetireCoexistence(context.Background()); !errors.Is(err, failure) {
 			t.Fatal(err)
 		}
+	}
+	select {
+	case <-s.CoexistenceRetired():
+		t.Error("retirement signaled despite cleanup failure")
+	default:
 	}
 	if calls != 1 || st.closes.Load() != 1 {
 		t.Fatalf("participation=%d store=%d", calls, st.closes.Load())

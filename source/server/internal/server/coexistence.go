@@ -552,10 +552,11 @@ func (s *Server) RetireCoexistence(ctx context.Context) error {
 			err := s.closeTaskManagerContext(context.Background())
 			err = errors.Join(err, l.options.CloseParticipation(context.Background()))
 			l.retireErr = errors.Join(err, s.CloseCoexistenceStore())
-			close(l.retireDone)
 			if l.retireErr == nil {
 				close(l.retired)
 			}
+			// Publish the notification before any observer can return success.
+			close(l.retireDone)
 		}()
 	}
 	done := l.retireDone
