@@ -119,6 +119,8 @@ Ordinary-close bridge sandbox follow-up: [bind reproduction and isolated normal/
 
 Objective: deliver reviewed, verified systemic behavior without masking baseline failures or modifying live state. Files: final affected production/test files and effort verification notes. Tests: exact-revision full server and CLI suites, focused repeated race tests, affected package/integration race suites, production builds, and whitespace checks.
 
+[Native macOS runner and local evidence](native-qualification.md) (no VM or live-host qualification).
+
 - [ ] Obtain independent review of storage evidence, scope completion races, all producer migrations, actual production wiring, close/resume journal handling, legacy compatibility, and privacy.
 - [ ] Resolve findings and rerun their failing probes before broader gates; record changes against the approved specification.
 - [ ] Run focused repeated race tests for operation registration/finalization and the complete safe/uncertain close-resume matrix.
