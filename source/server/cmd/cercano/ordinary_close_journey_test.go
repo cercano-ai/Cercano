@@ -1,9 +1,7 @@
 package main
 
 import (
-	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -84,66 +82,6 @@ func init() {
 	os.Exit(0)
 }
 
-// Match the installed close probe's test-only worker-base contract. The
-// sandbox decides where sockets are permitted; the caller supplies the base.
-func ordinaryJourneyWorkerRoot(t *testing.T) string {
-	t.Helper()
-	own := func(dir string) string {
-		t.Cleanup(func() {
-			if err := os.RemoveAll(dir); err != nil {
-				t.Errorf("remove journey worker root: %v", err)
-			}
-		})
-		return dir
-	}
-	const env = "CERCANO_CLOSE_PROBE_WORKER_BASE"
-	base := os.Getenv(env)
-	if base == "" {
-		dir, err := os.MkdirTemp("/tmp", "cdp-")
-		if err != nil {
-			t.Fatal(err)
-		}
-		resolved, err := filepath.EvalSymlinks(own(dir))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return resolved
-	}
-	if !filepath.IsAbs(base) {
-		t.Fatalf("%s must be an absolute path", env)
-	}
-	base, err := filepath.EvalSymlinks(base)
-	if err != nil {
-		t.Fatalf("%s: %v", env, err)
-	}
-	info, err := os.Stat(base)
-	if err != nil {
-		t.Fatalf("%s: %v", env, err)
-	}
-	if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		t.Fatalf("%s must be a private directory: %s", env, base)
-	}
-	// MkdirTemp's decimal suffix can exhaust the remaining socket budget.
-	if len(filepath.Join(base, "0000")) > worker.MaxWorkerResourceRootBytes {
-		t.Fatalf("%s leaves no room for a private host directory within the %d-byte worker resource root limit: %s", env, worker.MaxWorkerResourceRootBytes, base)
-	}
-	var suffix [2]byte
-	for range 32 {
-		rand.Read(suffix[:])
-		dir := filepath.Join(base, fmt.Sprintf("%x", suffix))
-		err := os.Mkdir(dir, 0700)
-		if errors.Is(err, os.ErrExist) {
-			continue
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		return own(dir)
-	}
-	t.Fatalf("%s: could not reserve a unique host directory in %s", env, base)
-	return ""
-}
-
 // Cross-module bridge. The CLI owns the lifetime via stdin; neither host is
 // terminated to manufacture availability. Both open the same fixture DB.
 func TestOrdinaryCloseJourneyBridge(t *testing.T) {
@@ -159,7 +97,7 @@ func TestOrdinaryCloseJourneyBridge(t *testing.T) {
 	}
 	// Register resource cleanup before either host starts so their joined
 	// teardown runs first (test cleanups run in reverse order).
-	sourceRoot, destinationRoot := ordinaryJourneyWorkerRoot(t), ordinaryJourneyWorkerRoot(t)
+	sourceRoot, destinationRoot := shortFixtureRoot(t, "cdp-"), shortFixtureRoot(t, "cdp-")
 	o, auth := developmentProductionFixtureWithResources(t, sourceRoot)
 	o.TokenFile = filepath.Join(filepath.Dir(o.State), "token")
 	exe, err := os.Executable()

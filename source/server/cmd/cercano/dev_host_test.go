@@ -59,10 +59,7 @@ func testDevHostCompiled(t *testing.T, execution bool) {
 	// The fixture root also contains pinned worker resources, whose resolved
 	// root must fit the Unix socket budget; t.TempDir includes a long test name.
 	// Keep all fixture resources contained in this private, fixture-owned root.
-	tempRoot, err := os.MkdirTemp("/tmp", "dh-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	tempRoot := newShortFixtureRoot(t, "dh-")
 	defer func() {
 		if t.Failed() {
 			t.Logf("private failure artifacts retained: %s", tempRoot)

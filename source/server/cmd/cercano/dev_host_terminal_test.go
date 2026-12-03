@@ -35,11 +35,7 @@ func TestDevHostTerminalPTY(t *testing.T) {
 	defer cancel()
 	tempRoot := t.TempDir()
 	if execution {
-		var e error
-		tempRoot, e = os.MkdirTemp("/tmp", "dh-")
-		if e != nil {
-			t.Fatal(e)
-		}
+		tempRoot = newShortFixtureRoot(t, "dh-")
 		defer os.RemoveAll(tempRoot)
 		defer func() {
 			paths, _ := filepath.Glob(filepath.Join(tempRoot, "*.log"))

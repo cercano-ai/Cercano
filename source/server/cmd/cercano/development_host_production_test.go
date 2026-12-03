@@ -44,15 +44,7 @@ func developmentProductionFixtureWithResources(t *testing.T, resources string) (
 		}
 	}
 	if resources == "" {
-		dir, err := os.MkdirTemp("/tmp", "cdp-")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { os.RemoveAll(dir) })
-		resources, err = filepath.EvalSymlinks(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
+		resources = shortFixtureRoot(t, "cdp-")
 	}
 	if err := conversation.PrepareDevelopmentStore(context.Background(), filepath.Join(state, "conversations.db")); err != nil {
 		t.Fatal(err)
