@@ -28,7 +28,7 @@ func (s phase4StartProbe) StartTaskResult(ctx context.Context, parent, id string
 }
 
 func TestPhase4TaskStartCloseResume(t *testing.T) {
-	for _, mode := range []string{"lost-start", "not-entered", "acknowledged"} {
+	for _, mode := range []string{"lost-start", "panic-after-commit", "not-entered", "acknowledged"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("CERCANO_DISABLE_CREDENTIALS", "1")
 			for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"} {
@@ -57,6 +57,7 @@ func TestPhase4TaskStartCloseResume(t *testing.T) {
 			started := make(chan conversation.StorageResult, 1)
 			callbackEntered := make(chan struct{}, 1)
 			var starts, finishes, callbacks, runs, resolves atomic.Int32
+			startPanic := errors.New("start storage panicked after commit")
 			startErr := errors.New("start reply lost after commit")
 			if mode == "not-entered" {
 				startErr = errors.New("start refused before entry")
@@ -81,10 +82,14 @@ func TestPhase4TaskStartCloseResume(t *testing.T) {
 				}
 				started <- r
 				<-startGate
-				if mode == "lost-start" {
+				switch mode {
+				case "lost-start":
 					return conversation.NewStorageResult(conversation.OutcomeUnknown, startErr)
+				case "panic-after-commit":
+					panic(startPanic)
+				default:
+					return r
 				}
-				return r
 			}}
 			cap := h.a.coexistence.owners[h.old.Conversation]
 			m, err := taskrun.NewPreparedOwnedCompletion(probe, func(context.Context, dispatch.Spec) (dispatch.Result, error) {
@@ -164,8 +169,11 @@ func TestPhase4TaskStartCloseResume(t *testing.T) {
 			if mode != "acknowledged" {
 				wantRuns, wantStatus, wantError = 0, "failed", startErr.Error()
 			}
-			if mode == "lost-start" {
+			if mode == "lost-start" || mode == "panic-after-commit" {
 				unknown = 1
+			}
+			if mode == "panic-after-commit" {
+				wantError = "task executor panic: " + startPanic.Error()
 			}
 			first := read()
 			if first.Status != wantStatus || first.Error != wantError || !first.NotificationPending || first.WakeClaimed {
@@ -187,6 +195,9 @@ func TestPhase4TaskStartCloseResume(t *testing.T) {
 			must(m.Close(h.ctx))
 			post := snapshot()
 			if unknown != 0 {
+				if !post.Closed || post.Open || post.UnresolvedWork != 1 {
+					t.Errorf("expected fenced owner with one unresolved ticket: %+v", post)
+				}
 				if len(post.Tickets) != 1 || post.Tickets[0].ID != pre.Tickets[0].ID || post.Tickets[0].OriginalOwner != h.old || post.Tickets[0].OperationID != task.ID || !post.Tickets[0].Unresolved || post.Tickets[0].Scope != (broker.ScopeDiagnostic{Sealed: true, UnknownWrites: 1}) {
 					t.Errorf("start uncertainty lost after producer joined: %+v", post)
 				}

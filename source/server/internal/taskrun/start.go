@@ -25,7 +25,16 @@ func (m *Manager) startTask(ctx context.Context, t conversation.TaskRecord, e *e
 	if err != nil {
 		return err
 	}
+	returned := false
+	defer func() {
+		if !returned {
+			// No reply can confirm whether START applied. Settle the attempt
+			// without recovering the panic; run owns execution recovery.
+			_ = attempt.Record(conversation.NewStorageResult(conversation.OutcomeUnknown, nil))
+		}
+	}()
 	r := store.StartTaskResult(ctx, t.ParentID, t.ID)
+	returned = true
 	recordErr := attempt.Record(r)
 	if r.Err != nil {
 		return r.Err
