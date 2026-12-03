@@ -81,6 +81,20 @@ class Runner:
         self.cache, self.bin, self.source, self.logs = (root / d for d in ('cache', 'bin', 'src', 'logs'))
         for path in (self.cache, self.bin, self.source, self.logs):
             path.mkdir()
+        # Keep the aliases outside any sandbox-writable tree. Only expose named
+        # tools from the developer directory already readable by the profile.
+        self.tools = root / 'tools'
+        self.tools.mkdir()
+        targets = []
+        for name, installed in (('git', xcode / 'usr/bin/git'),
+                                ('cc', clang), ('clang', clang),
+                                ('python3', xcode / 'usr/bin/python3')):
+            target = installed.resolve()
+            if xcode not in target.parents or not target.is_file() or not os.access(target, os.X_OK):
+                raise RuntimeError(f'{name}: expected an executable inside {xcode}, got {target}')
+            (self.tools / name).symlink_to(target)
+            targets.append(f'{name}\t{target}\n')
+        (self.logs / 'tool-paths.tsv').write_text(''.join(targets))
         self.denied = set(FIXED_PORTS)
         self.failed = False
         self.phase_number = 0
@@ -131,7 +145,7 @@ class Runner:
         env = {k: str(phase / d) for k, d in dirs.items()}
         for path in env.values():
             Path(path).mkdir()
-        env.update(PATH=f'{self.goroot}/bin:{PATH}', CC=str(self.clang), SDKROOT=str(self.sdk),
+        env.update(PATH=f'{self.goroot}/bin:{self.tools}:{PATH}', CC=str(self.clang), SDKROOT=str(self.sdk),
                    DEVELOPER_DIR=str(self.xcode), CGO_ENABLED='1', CERCANO_DISABLE_CREDENTIALS='1',
                    GOENV='off', GOWORK='off', GOTOOLCHAIN='local', GOPROXY='off', GOSUMDB='off',
                    GOVCS='*:off', GOTELEMETRY='off', GOFLAGS='-mod=readonly -buildvcs=false',
