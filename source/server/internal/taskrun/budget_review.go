@@ -45,7 +45,7 @@ func (m *Manager) PendingBudgetReviews(parent string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, e := range m.active {
-		if id != parent && e.parent == parent && !e.stop && e.extension != nil && !e.extension.offered {
+		if id != parent && e.parent == parent && !e.budgetFenced && !e.stop && e.extension != nil && !e.extension.offered {
 			return true
 		}
 	}
@@ -61,7 +61,7 @@ func (r *BudgetReviewer) ClaimBudgetReview() (agenttools.Tool, string) {
 	defer m.mu.Unlock()
 	ids := make([]string, 0)
 	for id, e := range m.active {
-		if e.parent == r.parent && id != r.parent && !e.stop && e.extension != nil && !e.extension.offered {
+		if e.parent == r.parent && id != r.parent && !e.budgetFenced && !e.stop && e.extension != nil && !e.extension.offered {
 			ids = append(ids, id)
 		}
 	}

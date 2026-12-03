@@ -78,11 +78,12 @@ func (r *BudgetReviewer) Decide(ctx context.Context, id, request string, approve
 	return r.decide(ctx, id, request, approve, false)
 }
 
-func (r *BudgetReviewer) decide(ctx context.Context, id, request string, approve, unfinished bool) error {
+func (r *BudgetReviewer) decide(ctx context.Context, id, request string, approve, unfinished bool) (decisionErr error) {
 	m := r.manager
 	// Re-resolve current authority; the retained launch nonce is not authority.
 	var identity broker.Owner
 	var ticket *broker.WorkTicket
+	var reviewScope *broker.OperationScope
 	if m.admission != nil {
 		owner, err := m.ownership(ctx, r.parent)
 		if err != nil {
@@ -96,7 +97,21 @@ func (r *BudgetReviewer) decide(ctx context.Context, id, request string, approve
 		if err != nil {
 			return err
 		}
-		defer ticket.Complete()
+		defer func() {
+			if reviewScope == nil {
+				_ = ticket.Complete()
+			} else {
+				_ = reviewScope.Finalize(decisionErr)
+			}
+		}()
+		// Opt into evidence only for stores that expose the claim boundary.
+		if _, ok := m.store.(claimResults); ok {
+			ticket.SetDiagnosticOperation(id)
+			reviewScope, err = ticket.OperationScope()
+			if err != nil {
+				return err
+			}
+		}
 		ctx = conversation.WithOwnership(ctx, owner)
 	}
 	m.mu.Lock()
@@ -120,14 +135,17 @@ func (r *BudgetReviewer) decide(ctx context.Context, id, request string, approve
 	if e.stop || (m.admission != nil && e.owner != identity) {
 		return errors.New("execution stopped or ownership changed")
 	}
+	if e.budgetFenced {
+		return errBudgetUncertain
+	}
 	w := e.extension
-	if w == nil || (unfinished && (w.ledger.Pending == nil || w.ledger.Pending.ID != request)) {
+	if w == nil || w.ledger.Pending == nil || w.ledger.Pending.ID != request {
 		return ErrBudgetRequest
 	}
 	if w.ctx != nil && w.ctx.Err() != nil {
 		return errors.New("resume unavailable: paused executor canceled; safe pause retained")
 	}
-	store := m.store.(conversation.SafePauseStore)
+	store := &scopedPauseStore{SafePauseStore: m.store.(conversation.SafePauseStore), scope: reviewScope, execution: e}
 	raw, err := store.LoadSafePause(ctx, r.parent, id)
 	if err != nil {
 		return err
@@ -139,10 +157,10 @@ func (r *BudgetReviewer) decide(ctx context.Context, id, request string, approve
 	if err != nil {
 		return err
 	}
+	if p.Ledger.Pending == nil || p.Ledger.Pending.ID != request {
+		return ErrBudgetRequest
+	}
 	if unfinished {
-		if p.Ledger.Pending == nil || p.Ledger.Pending.ID != request {
-			return ErrBudgetRequest
-		}
 		p.Ledger.TerminalRequest = p.Ledger.Pending
 		p.Ledger.Pending = nil
 		p.Ledger.Terminal = "review_undecided"
@@ -181,6 +199,7 @@ func (r *BudgetReviewer) decide(ctx context.Context, id, request string, approve
 	}
 	e.extension = nil
 	w.ready <- decision
+	store.completeHandoff()
 	return nil
 }
 func claimExact(ctx context.Context, store conversation.SafePauseStore, parent, id, request string) (SafePause, json.RawMessage, bool, error) {
@@ -197,6 +216,10 @@ func (m *Manager) pauseHandler(t conversation.TaskRecord, e *execution) dispatch
 func (m *Manager) continuingPauseHandler(t conversation.TaskRecord, e *execution, ledger *BudgetLedger, expected json.RawMessage) dispatch.BudgetPauseHandler {
 	return func(ctx context.Context, p dispatch.BudgetPause) (dispatch.BudgetContinuation, error) {
 		m.mu.Lock()
+		if e.budgetFenced {
+			m.mu.Unlock()
+			return dispatch.BudgetContinuation{}, errBudgetUncertain
+		}
 		if e.stop || m.closed.Load() || ctx.Err() != nil {
 			m.mu.Unlock()
 			return dispatch.BudgetContinuation{}, context.Canceled
@@ -239,7 +262,19 @@ func (m *Manager) continuingPauseHandler(t conversation.TaskRecord, e *execution
 			}
 		}
 		partial, _ := json.Marshal(p.Partial)
-		ok, err := CommitBudgetPause(ctx, m.store.(conversation.SafePauseStore), t.ParentID, t.ID, expected, p.Checkpoint, *ledger, partial, p.Execution)
+		store := &scopedPauseStore{SafePauseStore: m.store.(conversation.SafePauseStore), scope: e.scope, execution: e}
+		// run recovers executor panics; release mu during storage unwind.
+		ok, err := func() (bool, error) {
+			returned := false
+			defer func() {
+				if !returned {
+					m.mu.Unlock()
+				}
+			}()
+			ok, err := CommitBudgetPause(ctx, store, t.ParentID, t.ID, expected, p.Checkpoint, *ledger, partial, p.Execution)
+			returned = true
+			return ok, err
+		}()
 		if err == nil && !ok {
 			err = errors.New("safe pause persistence rejected")
 		}
@@ -249,6 +284,7 @@ func (m *Manager) continuingPauseHandler(t conversation.TaskRecord, e *execution
 		}
 		w := &extensionWait{ctx: ctx, ledger: *ledger, expected: expected, ready: make(chan extensionDecision, 1)}
 		e.extension = w
+		store.completeHandoff()
 		notify := m.budgetNotify
 		m.mu.Unlock()
 		// Scheduling only: no model request or parent wait under the manager lock.

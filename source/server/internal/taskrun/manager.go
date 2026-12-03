@@ -26,17 +26,18 @@ type Executor func(context.Context, dispatch.Spec) (dispatch.Result, error)
 var ErrTerminalTransitionRejected = errors.New("task terminal transition was not applied")
 
 type execution struct {
-	terminal   *broker.ReservedWrite
-	handoff    *broker.ScopeJoin
-	extension  *extensionWait
-	parent     string
-	cancel     context.CancelFunc
-	done       chan struct{}
-	stop       bool
-	persistErr error
-	ticket     *broker.WorkTicket
-	scope      *broker.OperationScope
-	owner      broker.Owner
+	budgetFenced bool // guarded by mu; never continue or terminalize a blocked budget transition
+	terminal     *broker.ReservedWrite
+	handoff      *broker.ScopeJoin
+	extension    *extensionWait
+	parent       string
+	cancel       context.CancelFunc
+	done         chan struct{}
+	stop         bool
+	persistErr   error
+	ticket       *broker.WorkTicket
+	scope        *broker.OperationScope
+	owner        broker.Owner
 }
 type Manager struct {
 	suiteScope       func(context.Context, string, string) (context.Context, func(error) error, error)
@@ -322,6 +323,15 @@ func (m *Manager) finish(ctx context.Context, t conversation.TaskRecord, e *exec
 	}
 	result.ClassifyTermination(runErr)
 	m.mu.Lock()
+	if e.budgetFenced {
+		// Keep the inactive entry to exclude recovery and inactive Stop. The
+		// failed handoff or unknown write lives on its original ticket.
+		e.extension = nil
+		close(e.done)
+		m.mu.Unlock()
+		e.finishOperation(runErr)
+		return
+	}
 	// A committed drained pause survives executor cancellation as well as
 	// shutdown. Never attempt an ordinary terminal write against safe_paused,
 	// or leave a dead waiter available for a later approval to claim running.
@@ -440,8 +450,12 @@ func (m *Manager) Stop(ctx context.Context, parent, id string) (conversation.Tas
 	if err != nil || t.Terminal() || m.active[id] != nil {
 		if err == nil {
 			if e := m.active[id]; e != nil && !t.Terminal() {
-				e.stop = true
-				e.cancel()
+				if e.budgetFenced {
+					err = errBudgetUncertain
+				} else {
+					e.stop = true
+					e.cancel()
+				}
 			}
 		}
 		m.mu.Unlock()
@@ -507,6 +521,10 @@ func (m *Manager) Wait(ctx context.Context, parent, id string) (conversation.Tas
 		return t, err
 	}
 	e := m.active[id]
+	if e != nil && e.budgetFenced {
+		m.mu.Unlock()
+		return t, errBudgetUncertain
+	}
 	m.mu.Unlock()
 	if e != nil {
 		select {
@@ -517,6 +535,9 @@ func (m *Manager) Wait(ctx context.Context, parent, id string) (conversation.Tas
 			// Preserve that failure regardless of which ready channel won.
 			select {
 			case <-e.done:
+				if e.budgetFenced {
+					return t, errBudgetUncertain
+				}
 				if e.persistErr != nil {
 					return t, fmt.Errorf("complete task outcome: %w", e.persistErr)
 				}
@@ -535,6 +556,9 @@ func (m *Manager) Wait(ctx context.Context, parent, id string) (conversation.Tas
 			}
 			return current, conversation.ErrTaskWaitInterrupted
 		case <-e.done:
+		}
+		if e.budgetFenced {
+			return t, errBudgetUncertain
 		}
 		if e.persistErr != nil {
 			return t, fmt.Errorf("complete task outcome: %w", e.persistErr)
@@ -608,7 +632,7 @@ func (m *Manager) UnresolvedTerminalOutcomes(parent string) map[string]error {
 
 // Close stops host-owned execution; it does not replay or wait without bounds.
 // Success only means goroutines drained, not durable quiescence; callers must
-// also account for UnresolvedTerminalOutcomes before releasing ownership.
+// also account for admission obligations and UnresolvedTerminalOutcomes before releasing ownership.
 // The caller must keep persistence open until this returns successfully.
 // Fence closes launch admission without cancelling or dropping active authority.
 func (m *Manager) Fence() {
