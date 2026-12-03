@@ -103,15 +103,17 @@ func TestBudgetReviewIdleLifecycle(t *testing.T) {
 				}
 			}
 			release()
-			// Same serialized wake used by the launching-turn release hook.
-			s.tryTaskCompletionWake(t.Context(), "owner")
-			s.tryTaskCompletionWake(t.Context(), "owner")
+			// Queue the idle retry on the same worker as the pause notification.
+			s.notifyTaskChange("owner")
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			result, err := m.Wait(ctx, "owner", accepted.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Wait joins the child, not its parent reviewer. Join the wake before
+			// inspecting the reviewer's persisted turn.
+			s.taskWakeWG.Wait()
 			if action != "stop" {
 				// Decisions and their inputs remain durable even though reopen
 				// must not expose either representation of the review loop.
