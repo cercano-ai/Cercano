@@ -15,13 +15,19 @@ type conversationAttachmentMsg struct {
 	update     agentclient.ConversationUpdate
 	next       tea.Cmd
 }
+
+// A lease can carry multiple responses. Keep its replay cursor even when a
+// response finishes and its rendering state is discarded.
 type observedMainTurn struct {
-	view       chatView
-	mirrors    []*Entry
 	sequence   uint64
-	done       bool
 	epoch      string
 	generation uint64
+	reply      *observedMainReply
+}
+
+type observedMainReply struct {
+	view    chatView
+	mirrors []*Entry
 }
 
 func attachMainConversationCmd(ctx context.Context, client *agentclient.Client, parent string, generation uint64) tea.Cmd {
@@ -61,17 +67,25 @@ func attachMainConversationWithTakeoverCmd(ctx context.Context, client *agentcli
 // Background turns own separate transcript state. Their mirrored entries are
 // never marked as the foreground streaming target, so delayed deltas cannot
 // append to a user's newer reply (or vice versa).
-func (m *Model) mirrorObservedTurn(turn *observedMainTurn) {
-	for index, entry := range turn.view.entries {
+func (m *Model) mirrorObservedReply(reply *observedMainReply) {
+	for index, entry := range reply.view.entries {
 		copy := *entry
 		copy.Streaming = false
-		if index < len(turn.mirrors) {
-			*turn.mirrors[index] = copy
+		if index < len(reply.mirrors) {
+			*reply.mirrors[index] = copy
 		} else {
-			turn.mirrors = append(turn.mirrors, &copy)
+			reply.mirrors = append(reply.mirrors, &copy)
 			m.mainChat().AppendEntry(&copy)
 		}
 	}
+}
+
+func (m *Model) finishObservedReply(turn *observedMainTurn) {
+	reply := turn.reply
+	reply.view.SetStreaming(false)
+	reply.view.resolveStaleInProgressTools()
+	m.mirrorObservedReply(reply)
+	turn.reply = nil
 }
 func (m *Model) applyConversationAttachment(msg conversationAttachmentMsg) tea.Cmd {
 	if msg.parent != m.convID || msg.generation != m.taskSubscriptionGeneration {
@@ -127,13 +141,8 @@ func (m *Model) applyConversationAttachment(msg conversationAttachmentMsg) tea.C
 		m.backgroundPrompts = make(map[string]bool)
 	}
 	for _, turn := range m.backgroundTurns {
-		if !turn.done && (turn.epoch != response.TurnEpoch || turn.generation < response.TurnGeneration) {
-			turn.done = true
-			turn.view.SetStreaming(false)
-			turn.view.resolveStaleInProgressTools()
-			m.mirrorObservedTurn(turn)
-			turn.view = chatView{}
-			turn.mirrors = nil
+		if turn.reply != nil && (turn.epoch != response.TurnEpoch || turn.generation < response.TurnGeneration) {
+			m.finishObservedReply(turn)
 		}
 	}
 	// Only locally initiated foreground messages already arrive through our
@@ -142,29 +151,6 @@ func (m *Model) applyConversationAttachment(msg conversationAttachmentMsg) tea.C
 		return msg.next
 	}
 
-	if response.PersistedTurnId != "" {
-		for _, saved := range m.resumeTurns {
-			if saved.ID == response.PersistedTurnId {
-				key := fmt.Sprintf("%s/%d", response.TurnEpoch, response.TurnGeneration)
-				if turn := m.backgroundTurns[key]; turn != nil {
-					remove := make(map[*Entry]bool)
-					for _, entry := range turn.mirrors {
-						remove[entry] = true
-					}
-					entries := m.mainChat().entries[:0]
-					for _, entry := range m.mainChat().entries {
-						if !remove[entry] {
-							entries = append(entries, entry)
-						}
-					}
-					m.mainChat().SetEntries(entries)
-					turn.mirrors = nil
-					turn.done = true
-				}
-				return msg.next
-			}
-		}
-	}
 	event := streamMsgToEvent(*msg.update.Message)
 	if permission, ok := event.(permissionRequiredMsg); ok {
 		key := response.TurnEpoch + "/" + permission.id
@@ -181,7 +167,7 @@ func (m *Model) applyConversationAttachment(msg conversationAttachmentMsg) tea.C
 	key := fmt.Sprintf("%s/%d", response.TurnEpoch, response.TurnGeneration)
 	turn := m.backgroundTurns[key]
 	if turn == nil {
-		turn = &observedMainTurn{view: newChatView(m.styles, m.palette, m.root, m.home, m.mainChat().Width(), m.mainChat().Height()), epoch: response.TurnEpoch, generation: response.TurnGeneration}
+		turn = &observedMainTurn{epoch: response.TurnEpoch, generation: response.TurnGeneration}
 		m.backgroundTurns[key] = turn
 	}
 	if response.EventSequence <= turn.sequence {
@@ -193,18 +179,38 @@ func (m *Model) applyConversationAttachment(msg conversationAttachmentMsg) tea.C
 		// Child lifecycle has its own durable subscription. A background route must
 		// not overwrite foreground model telemetry.
 		return msg.next
-	case chatDoneMsg:
-		turn.done = true
 	}
-	turn.view.Apply(event)
-	if turn.done {
-		turn.view.SetStreaming(false)
-		turn.view.resolveStaleInProgressTools()
+	// A restored final still advances the lease cursor. Check that cursor
+	// first so a replay cannot discard the next reply's live mirrors.
+	if response.PersistedTurnId != "" {
+		for _, saved := range m.resumeTurns {
+			if saved.ID == response.PersistedTurnId {
+				if reply := turn.reply; reply != nil {
+					remove := make(map[*Entry]bool)
+					for _, entry := range reply.mirrors {
+						remove[entry] = true
+					}
+					entries := m.mainChat().entries[:0]
+					for _, entry := range m.mainChat().entries {
+						if !remove[entry] {
+							entries = append(entries, entry)
+						}
+					}
+					m.mainChat().SetEntries(entries)
+					turn.reply = nil
+				}
+				return msg.next
+			}
+		}
 	}
-	m.mirrorObservedTurn(turn)
-	if turn.done {
-		turn.view = chatView{}
-		turn.mirrors = nil
+	if turn.reply == nil {
+		turn.reply = &observedMainReply{view: newChatView(m.styles, m.palette, m.root, m.home, m.mainChat().Width(), m.mainChat().Height())}
+	}
+	turn.reply.view.Apply(event)
+	if _, done := event.(chatDoneMsg); done {
+		m.finishObservedReply(turn)
+	} else {
+		m.mirrorObservedReply(turn.reply)
 	}
 	m.refreshViewport()
 	return tea.Batch(msg.next, m.ensureAnimTick())
