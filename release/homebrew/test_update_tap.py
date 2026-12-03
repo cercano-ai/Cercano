@@ -9,12 +9,13 @@ import unittest
 from unittest.mock import patch
 import urllib.error
 
+import formula_set
 import update_tap as u
 
 
 class PublicationGuardTest(unittest.TestCase):
     def test_split_cannot_publish_even_with_token(self):
-        with patch.object(u, 'api') as api, patch.object(u, 'download') as download:
+        with patch.object(formula_set, 'PUBLICATION_ACCEPTED', False),                 patch.object(u, 'api') as api, patch.object(u, 'download') as download:
             with self.assertRaisesRegex(u.Failure, 'publication is disabled'):
                 u.update('1.2.3', '0' * 64, Path('absent'), Path('absent'), 'fixture-token')
             api.assert_not_called()

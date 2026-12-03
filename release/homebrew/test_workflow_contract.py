@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import formula_set
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('workflow_fixture', ROOT/'scripts/test-release-workflow.py')
@@ -37,7 +38,7 @@ class WorkflowContractTest(unittest.TestCase):
             result = (subprocess.run(['bash', '-e', '-c', gate['run']], cwd=ROOT,
                                      capture_output=True, text=True) if publish else None)
             status = {'publication-preflight': not publish or result.returncode == 0}
-            if publish:
+            if publish and not formula_set.PUBLICATION_ACCEPTED:
                 self.assertIn('publication is disabled', result.stderr)
             reached = []
             order = ('build-windows', 'build-linux', 'build-linux-arm64', 'linux-packages-review', 'build')
@@ -46,6 +47,9 @@ class WorkflowContractTest(unittest.TestCase):
                 if status[name]:
                     reached.append(name)
             release_invoked = status['build'] and publish
+            if formula_set.PUBLICATION_ACCEPTED:
+                self.assertEqual(reached, list(order))
+                continue
             self.assertFalse(release_invoked, 'closed gate reached public release action')
             self.assertEqual(reached, [] if publish else list(order))
 
@@ -69,6 +73,8 @@ class WorkflowContractTest(unittest.TestCase):
                 root = Path(tmp)
                 shutil.copytree(ROOT/'release/homebrew', root/'release/homebrew', ignore=shutil.ignore_patterns('__pycache__'))
                 shutil.copytree(ROOT/'scripts', root/'scripts', ignore=shutil.ignore_patterns('__pycache__'))
+                gate = root/'release/homebrew/formula_set.py'
+                gate.write_text(gate.read_text().replace('PUBLICATION_ACCEPTED = True', 'PUBLICATION_ACCEPTED = False'))
                 (root/'dist').mkdir()
                 name = 'cercano-1.2.3-darwin-arm64.tar.gz'
                 body = b'offline guard fixture'

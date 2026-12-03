@@ -1,3 +1,26 @@
+# Workflow publication authorization — 2026-12-03
+
+Bryan Costanich (release owner) confirmed enabling publication and asked Adrian
+Stevens to handle publishing. `formula_set.PUBLICATION_ACCEPTED` is set to True,
+which opens the `publication-preflight` gate in `release-macos.yml`: a
+`publish=true` run creates the GitHub release, publishes the three-formula tap
+commit and submits Chocolatey packages. Every run still needs the `release`
+environment approval, and all technical checks (archive, provenance, verified
+formulas, immutable assets) remain. `coordinated_publish.PUBLICATION_ACCEPTED`
+(the isolated historical publisher) stays False.
+
+This is publication authorization, not a claim that the native/runtime,
+changed-source A/B or clean-Mac qualifications in the integration audit are
+complete. The gate tests now force the flag off where they check closed-gate
+behaviour.
+
+Rehearsal evidence for the first release under this authorization: v0.29.0 at
+`c405bee6`, run 47193643794 (publish off), all jobs passed; Linux packages
+accepted (signing 31/31, Debian/Ubuntu amd64 52/52, Raspberry Pi 4 arm64 upgrade
+from 0.28.2).
+
+---
+
 > **Historical v0.27.0 evidence only.** The authorization and recorded execution
 > below apply solely to the prior standalone operation. This integration restores
 > neither that authorization nor any executable enablement. Both publication

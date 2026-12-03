@@ -138,7 +138,7 @@ class PublicationTest(unittest.TestCase):
 
 
     def test_closed_gate_blocks_direct_mutation_boundary(self):
-        with patch.object(u, 'api') as api:
+        with patch.object(f, 'PUBLICATION_ACCEPTED', False), patch.object(u, 'api') as api:
             with self.assertRaisesRegex(f.r.ValidationError, 'publication is disabled'):
                 u.publish_set(f.expected(V, D), V, D, 'token')
             api.assert_not_called()
