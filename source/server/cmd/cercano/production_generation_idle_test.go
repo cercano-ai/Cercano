@@ -112,8 +112,17 @@ func TestProductionGenerationLastClientDoesNotShutdown(t *testing.T) {
 			if err := srv.ReleaseRetained(context.Background(), owner, nil); err != nil {
 				t.Fatal(err)
 			}
-			if err := srv.RetireCoexistence(context.Background()); err != nil {
+			// A single call may stop observing before retained cleanup finishes.
+			// Require successful completion, not cleanup within the RPC wait budget.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := srv.RetireCoexistence(ctx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("retire after release and drain: %v", err)
+			}
+			select {
+			case <-srv.CoexistenceRetired():
+			case <-ctx.Done():
+				t.Fatalf("retirement did not complete after release and drain: %v", ctx.Err())
 			}
 		})
 	}
