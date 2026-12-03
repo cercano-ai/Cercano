@@ -221,11 +221,12 @@ func TestProcessCloseInstalledCallbacks(t *testing.T) {
 
 // Keep the portable short /tmp default. An isolated harness can instead
 // supply an existing private directory whose resolved path is socket-allowed.
-func newCloseProbeWorkerRoot() (string, error) {
+// resourceSubdir is empty when the allocation itself is the resource root.
+func newShortWorkerFixtureRoot(prefix, resourceSubdir string) (string, error) {
 	const env = "CERCANO_CLOSE_PROBE_WORKER_BASE"
 	base := os.Getenv(env)
 	if base == "" {
-		return os.MkdirTemp("/tmp", "cp-")
+		return os.MkdirTemp("/tmp", prefix)
 	}
 	if !filepath.IsAbs(base) {
 		return "", fmt.Errorf("%s must be an absolute path", env)
@@ -244,7 +245,7 @@ func newCloseProbeWorkerRoot() (string, error) {
 	// Four hex digits plus the separator fit where MkdirTemp's decimal
 	// suffix would exceed the worker budget. Reserve atomically; never reuse.
 	var suffix [2]byte
-	if len(filepath.Join(base, "0000")) > worker.MaxWorkerResourceRootBytes {
+	if len(filepath.Join(base, "0000", resourceSubdir)) > worker.MaxWorkerResourceRootBytes {
 		return "", fmt.Errorf("%s: resolved base %q leaves no room for a private host directory within the %d-byte worker resource root limit", env, base, worker.MaxWorkerResourceRootBytes)
 	}
 	for range 32 {
@@ -276,7 +277,7 @@ func TestProcessCloseHostProbe(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	resourceDir, err := newCloseProbeWorkerRoot()
+	resourceDir, err := newShortWorkerFixtureRoot("cp-", "")
 	must(err)
 	defer func() {
 		if err := os.RemoveAll(resourceDir); err != nil {

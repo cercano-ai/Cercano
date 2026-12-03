@@ -27,7 +27,8 @@ import (
 
 func preparedWorkerPolicy(t *testing.T) worker.SpawnPolicy {
 	t.Helper()
-	root, err := os.MkdirTemp("/tmp", "pws-")
+	const resourceSubdir = "res"
+	root, err := newShortWorkerFixtureRoot("pws-", resourceSubdir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +37,7 @@ func preparedWorkerPolicy(t *testing.T) worker.SpawnPolicy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gen, resources := filepath.Join(root, "gen"), filepath.Join(root, "res")
+	gen, resources := filepath.Join(root, "gen"), filepath.Join(root, resourceSubdir)
 	for _, dir := range []string{gen, resources} {
 		if err := os.Mkdir(dir, 0700); err != nil {
 			t.Fatal(err)
