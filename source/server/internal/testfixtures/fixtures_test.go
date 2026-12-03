@@ -35,6 +35,9 @@ func TestCopy_ProducesDistinctSandboxedCopies(t *testing.T) {
 		t.Fatalf("expected distinct sandbox paths, got %s twice", a)
 	}
 	for _, dir := range []string{a, b} {
+		if filepath.Dir(dir) != filepath.Clean(os.TempDir()) {
+			t.Errorf("copy %s is not under the temporary root %s", dir, os.TempDir())
+		}
 		if _, err := os.Stat(filepath.Join(dir, "a.txt")); err != nil {
 			t.Errorf("a.txt missing in copy %s: %v", dir, err)
 		}
@@ -42,30 +45,63 @@ func TestCopy_ProducesDistinctSandboxedCopies(t *testing.T) {
 			t.Errorf("sub/b.txt missing in copy %s: %v", dir, err)
 		}
 	}
+
+	src := Open(t, "_testdata/loader-smoke")
+	original, err := os.ReadFile(filepath.Join(src, "a.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(a, "a.txt"), append([]byte("changed: "), original...), 0600); err != nil {
+		t.Fatalf("mutate copied fixture: %v", err)
+	}
+	for _, dir := range []string{src, b} {
+		got, err := os.ReadFile(filepath.Join(dir, "a.txt"))
+		if err != nil || string(got) != string(original) {
+			t.Errorf("mutation leaked to %s: got %q, want %q (err: %v)", dir, got, original, err)
+		}
+	}
 }
 
 func TestCopy_CleansUpAtTestEnd(t *testing.T) {
-	fake := newFakeTB()
-	copyPath := Copy(fake, "_testdata/loader-smoke")
-	if _, err := os.Stat(copyPath); err != nil {
-		t.Fatalf("sandbox copy missing immediately after Copy: %v", err)
-	}
-	fake.runCleanups()
-	if _, err := os.Stat(copyPath); !os.IsNotExist(err) {
-		t.Errorf("expected sandbox %s to be removed after cleanup, stat err = %v", copyPath, err)
-	}
+	t.Setenv("KEEP_SANDBOX", "")
+	checkCopyCleanup(t, false, false)
 }
 
 func TestCopy_KeepSandboxOnFailureWhenEnvSet(t *testing.T) {
 	t.Setenv("KEEP_SANDBOX", "1")
-	fake := newFakeTB()
-	fake.failed = true
+	checkCopyCleanup(t, true, true)
+}
+
+func TestCopy_KeepSandboxStillCleansUpOnSuccess(t *testing.T) {
+	t.Setenv("KEEP_SANDBOX", "1")
+	checkCopyCleanup(t, false, false)
+}
+
+func TestCopy_CleansUpOnFailureWithoutKeep(t *testing.T) {
+	t.Setenv("KEEP_SANDBOX", "")
+	checkCopyCleanup(t, true, false)
+}
+
+func checkCopyCleanup(t *testing.T, failed, wantKept bool) {
+	t.Helper()
+	fake := &fakeTB{TB: t}
 	copyPath := Copy(fake, "_testdata/loader-smoke")
-	fake.runCleanups()
+	t.Cleanup(func() {
+		if err := os.RemoveAll(copyPath); err != nil {
+			t.Errorf("remove test sandbox %s: %v", copyPath, err)
+		}
+	})
 	if _, err := os.Stat(copyPath); err != nil {
-		t.Errorf("expected sandbox %s preserved under KEEP_SANDBOX=1, stat err = %v", copyPath, err)
+		t.Fatalf("sandbox copy missing immediately after Copy: %v", err)
 	}
-	_ = os.RemoveAll(copyPath)
+	fake.failed = failed
+	fake.runCleanups()
+	_, err := os.Stat(copyPath)
+	if wantKept && err != nil {
+		t.Errorf("expected sandbox %s preserved, stat err = %v", copyPath, err)
+	} else if !wantKept && !os.IsNotExist(err) {
+		t.Errorf("expected sandbox %s removed, stat err = %v", copyPath, err)
+	}
 }
 
 type capturingT struct {
@@ -98,22 +134,16 @@ func asString(v any) string {
 	return ""
 }
 
-// fakeTB is a minimal testing.TB implementation that does not propagate
-// failures to a parent test. Only the subset Copy/Open actually call is real;
-// methods not used by the loader are stubbed.
+// fakeTB lets tests simulate failure and run the registered cleanups without
+// failing the enclosing test. Other methods report through the real test.
 type fakeTB struct {
 	testing.TB
 	failed   bool
 	cleanups []func()
 }
 
-func newFakeTB() *fakeTB { return &fakeTB{} }
-
-func (f *fakeTB) Helper()                       {}
-func (f *fakeTB) Failed() bool                  { return f.failed }
-func (f *fakeTB) Cleanup(fn func())             { f.cleanups = append(f.cleanups, fn) }
-func (f *fakeTB) Fatalf(format string, a ...any) { f.failed = true }
-func (f *fakeTB) Fatal(a ...any)                 { f.failed = true }
+func (f *fakeTB) Failed() bool      { return f.failed }
+func (f *fakeTB) Cleanup(fn func()) { f.cleanups = append(f.cleanups, fn) }
 func (f *fakeTB) runCleanups() {
 	for i := len(f.cleanups) - 1; i >= 0; i-- {
 		f.cleanups[i]()

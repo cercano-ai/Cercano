@@ -1,6 +1,6 @@
 // Package testfixtures provides a shared loader for the test/fixtures/projects
 // tree. Tests call Open for read-only access or Copy for a writable per-test
-// sandbox under test/sandbox/.
+// sandbox under the system temporary directory.
 package testfixtures
 
 import (
@@ -12,10 +12,7 @@ import (
 	"testing"
 )
 
-const (
-	fixturesRel = "test/fixtures/projects"
-	sandboxRel  = "test/sandbox"
-)
+const fixturesRel = "test/fixtures/projects"
 
 var (
 	repoRootOnce sync.Once
@@ -39,32 +36,32 @@ func Open(t testing.TB, name string) string {
 	return path
 }
 
-// Copy copies the named fixture into a fresh per-test sandbox directory under
-// test/sandbox/ and returns the copy's path. The copy is removed at test end
-// via t.Cleanup, unless KEEP_SANDBOX=1 is set AND the test failed.
+// Copy copies the named fixture into a fresh per-test sandbox under os.TempDir
+// and returns the copy's path. The copy is removed at test end via t.Cleanup,
+// unless KEEP_SANDBOX=1 is set AND the test failed.
 func Copy(t testing.TB, name string) string {
 	t.Helper()
 	src := Open(t, name)
-	root := mustRepoRoot(t)
-	sandboxBase := filepath.Join(root, sandboxRel)
-	if err := os.MkdirAll(sandboxBase, 0755); err != nil {
-		t.Fatalf("testfixtures.Copy(%q): mkdir sandbox base %s: %v", name, sandboxBase, err)
-	}
 	safe := strings.ReplaceAll(name, "/", "-")
-	dst, err := os.MkdirTemp(sandboxBase, safe+"-")
+	// Use MkdirTemp rather than t.TempDir so failed tests can retain the copy.
+	dst, err := os.MkdirTemp("", "cercano-fixture-"+safe+"-")
 	if err != nil {
 		t.Fatalf("testfixtures.Copy(%q): mkdir sandbox copy: %v", name, err)
 	}
-	if err := copyTree(src, dst); err != nil {
-		_ = os.RemoveAll(dst)
-		t.Fatalf("testfixtures.Copy(%q): copy %s -> %s: %v", name, src, dst, err)
-	}
+	ready := false
 	t.Cleanup(func() {
-		if t.Failed() && os.Getenv("KEEP_SANDBOX") == "1" {
+		if ready && t.Failed() && os.Getenv("KEEP_SANDBOX") == "1" {
+			t.Logf("testfixtures.Copy(%q): keeping sandbox %s", name, dst)
 			return
 		}
-		_ = os.RemoveAll(dst)
+		if err := os.RemoveAll(dst); err != nil {
+			t.Errorf("testfixtures.Copy(%q): remove sandbox %s: %v", name, dst, err)
+		}
 	})
+	if err := copyTree(src, dst); err != nil {
+		t.Fatalf("testfixtures.Copy(%q): copy %s -> %s: %v", name, src, dst, err)
+	}
+	ready = true
 	return dst
 }
 
