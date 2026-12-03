@@ -309,23 +309,31 @@ func (t *WorkTicket) Advance(k WorkKind) error {
 
 // PersistenceFailed retains an unresolved blocker even after execution ends.
 func (t *WorkTicket) PersistenceFailed(cause ...FailureCause) error {
+	deliver, err := t.persistenceFailed(cause...)
+	if deliver != nil {
+		deliver()
+	}
+	return err
+}
+
+// PersistenceFailedDeferred records the same legacy blocker, but like
+// WriteAttempt.RecordDeferred leaves diagnostic delivery to the caller after
+// releasing its locks. A non-nil delivery must run once.
+func (t *WorkTicket) PersistenceFailedDeferred(cause ...FailureCause) (func(), error) {
+	return t.persistenceFailed(cause...)
+}
+
+func (t *WorkTicket) persistenceFailed(cause ...FailureCause) (func(), error) {
 	t.a.mu.Lock()
-	var event *DiagnosticEvent
-	defer func() {
-		observer := t.a.diagnosticObserver
-		t.a.mu.Unlock()
-		if event != nil && observer != nil {
-			observer(*event)
-		}
-	}()
+	defer t.a.mu.Unlock()
 	// A scoped ticket should report through its scope, but a legacy report on
 	// it is still recorded: dropping it would let the scope complete the ticket.
 	if t.done || (t.kind != PersistenceWork && t.scope == nil) {
-		return ErrAdmissionStale
+		return nil, ErrAdmissionStale
 	}
 	if !t.unresolved {
 		if t.diagnostic.FirstUnresolvedReason == "" {
-			t.diagnostic.FirstUnresolvedSource = diagnosticCallsite(1)
+			t.diagnostic.FirstUnresolvedSource = diagnosticCallsite(2) // caller of either reporting method
 			t.diagnostic.FirstUnresolvedReason = CauseUnknown
 			if len(cause) > 0 {
 				t.diagnostic.FirstUnresolvedReason = SafeFailureCause(cause[0])
@@ -335,9 +343,12 @@ func (t *WorkTicket) PersistenceFailed(cause ...FailureCause) error {
 			t.diagnostic.FirstFailure = FailureDiagnostic{At: time.Now().UTC(), Phase: PhaseUnknown, Category: t.diagnostic.FirstUnresolvedReason, Mutation: MutationUnknown}
 		}
 		t.unresolved = true
-		event = t.a.ticketEventLocked(t, "persistence_unresolved")
+		event := t.a.ticketEventLocked(t, "persistence_unresolved")
+		if observer := t.a.diagnosticObserver; observer != nil {
+			return func() { observer(*event) }, nil
+		}
 	}
-	return nil
+	return nil, nil
 }
 
 // ResolvePersistence is explicit acknowledgement of a reconciled durable outcome,

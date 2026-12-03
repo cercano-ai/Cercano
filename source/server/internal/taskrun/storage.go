@@ -3,10 +3,50 @@ package taskrun
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/conversation"
 )
+
+// taskStorageLock keeps storage accounting under Manager.mu, but not its
+// observer. release is the unwind fallback; on the normal path the observer
+// runs at the unlocked boundary before the operation scope is finalized.
+type taskStorageLock struct {
+	mu         *sync.Mutex
+	held       bool
+	diagnostic func()
+}
+
+func (m *Manager) lockTaskStorage() *taskStorageLock {
+	s := &taskStorageLock{mu: &m.mu}
+	s.lock()
+	return s
+}
+
+func (s *taskStorageLock) lock() {
+	s.mu.Lock()
+	s.held = true
+}
+
+func (s *taskStorageLock) unlock() {
+	s.held = false
+	s.mu.Unlock()
+}
+
+func (s *taskStorageLock) deliver() {
+	if deliver := s.diagnostic; deliver != nil {
+		s.diagnostic = nil // consume before invoking an observer that may panic
+		deliver()
+	}
+}
+
+func (s *taskStorageLock) release() {
+	if s.held {
+		s.unlock()
+	}
+	s.deliver()
+}
 
 // SQLite implements both boundaries. Legacy TaskStore adapters retain their
 // original path; don't promote bool/error replies to transaction evidence.
@@ -64,12 +104,14 @@ func (e *execution) settleHandoff(err error) {
 	}
 }
 
-func (m *Manager) insertTask(ctx context.Context, t conversation.TaskRecord, e *execution) error {
+func (m *Manager) insertTask(ctx context.Context, t conversation.TaskRecord, e *execution, diagnostic *func()) error {
 	store, ok := m.store.(taskStorageResults)
 	if !ok {
 		err := m.store.InsertTask(ctx, t)
 		if err != nil && e.ticket != nil {
 			// Error-only adapters cannot exclude an insert that committed.
+			// This unscoped acceptance ticket is not eligible for a
+			// persistence diagnostic; persistErr keeps it outstanding.
 			e.persistErr = err
 			_ = e.ticket.PersistenceFailed(broker.CauseWrite)
 		}
@@ -95,7 +137,9 @@ func (m *Manager) insertTask(ctx context.Context, t conversation.TaskRecord, e *
 		r = conversation.NewStorageResult(conversation.OutcomeUnknown, r.Err)
 	}
 	if attempt != nil {
-		if err := attempt.Record(r); err != nil {
+		var err error
+		*diagnostic, err = attempt.RecordDeferred(r)
+		if err != nil {
 			return errors.Join(r.Err, err)
 		}
 	}
@@ -111,7 +155,7 @@ func (m *Manager) insertTask(ctx context.Context, t conversation.TaskRecord, e *
 
 // persistTerminal is used by both executor completion and inactive Stop.
 // A required terminal result cannot be abandoned even when non-commit is known.
-func (m *Manager) persistTerminal(ctx context.Context, t conversation.TaskRecord, e *execution) error {
+func (m *Manager) persistTerminal(ctx context.Context, t conversation.TaskRecord, e *execution, diagnostic *func()) error {
 	if e.ticket != nil {
 		_ = e.ticket.Advance(broker.PersistenceWork)
 	}
@@ -136,7 +180,9 @@ func (m *Manager) persistTerminal(ctx context.Context, t conversation.TaskRecord
 			r = conversation.NewStorageResult(conversation.OutcomeUnknown, r.Err)
 		}
 		if attempt != nil {
-			if err := attempt.Record(r); err != nil {
+			var err error
+			*diagnostic, err = attempt.RecordDeferred(r)
+			if err != nil {
 				return errors.Join(r.Err, err)
 			}
 		}

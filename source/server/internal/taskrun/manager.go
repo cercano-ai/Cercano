@@ -194,9 +194,10 @@ func (m *Manager) LaunchWithAccounting(ctx context.Context, spec dispatch.Spec) 
 	// Resolve/admit before taking mu: lifecycle resolvers may reenter manager
 	// inspection while holding host locks. Recheck closure after admission so a
 	// concurrent Close cannot race WaitGroup.Add or leave an accepted task behind.
-	m.mu.Lock()
+	storage := m.lockTaskStorage()
+	defer storage.release()
 	if m.closed.Load() || m.cutoverLocked(t.ParentID, identity) {
-		m.mu.Unlock()
+		storage.unlock()
 		if ticket != nil {
 			_ = ticket.Complete()
 		}
@@ -205,9 +206,10 @@ func (m *Manager) LaunchWithAccounting(ctx context.Context, spec dispatch.Spec) 
 	// Acknowledge only durable acceptance. A canceled caller cannot leave a
 	// fictitious task handle if persistence failed.
 	e := &execution{ticket: ticket, owner: identity, parent: t.ParentID, done: make(chan struct{})}
-	if err := m.insertTask(ctx, t, e); err != nil {
-		m.mu.Unlock()
-		e.finishOperation(err)
+	if err := m.insertTask(ctx, t, e, &storage.diagnostic); err != nil {
+		storage.unlock()
+		defer e.finishOperation(err)
+		storage.deliver()
 		return conversation.TaskRecord{}, ticket != nil, err
 	}
 	var registrationErr error
@@ -232,7 +234,7 @@ func (m *Manager) LaunchWithAccounting(ctx context.Context, spec dispatch.Spec) 
 	}
 	spec.Emit = nil // main-turn callbacks must never escape into independent work
 	m.wg.Add(1)
-	m.mu.Unlock()
+	storage.unlock()
 	go func() {
 		defer m.wg.Done()
 		defer stopHost()
@@ -322,13 +324,14 @@ func (m *Manager) finish(ctx context.Context, t conversation.TaskRecord, e *exec
 		t.ChildID = result.SubConversationID
 	}
 	result.ClassifyTermination(runErr)
-	m.mu.Lock()
+	storage := m.lockTaskStorage()
+	defer storage.release()
 	if e.budgetFenced {
 		// Keep the inactive entry to exclude recovery and inactive Stop. The
 		// failed handoff or unknown write lives on its original ticket.
 		e.extension = nil
 		close(e.done)
-		m.mu.Unlock()
+		storage.unlock()
 		e.finishOperation(runErr)
 		return
 	}
@@ -340,7 +343,7 @@ func (m *Manager) finish(ctx context.Context, t conversation.TaskRecord, e *exec
 		e.persistErr = nil
 		close(e.done)
 		delete(m.active, t.ID)
-		m.mu.Unlock()
+		storage.unlock()
 		e.finishOperation(runErr)
 		return
 	}
@@ -357,21 +360,23 @@ func (m *Manager) finish(ctx context.Context, t conversation.TaskRecord, e *exec
 	if t.Status == "interrupted" && t.Error == "" {
 		t.Error = "Agent stopped; execution was not replayed. Inspect partial work before retrying."
 	}
-	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	e.persistErr = m.persistTerminal(persistCtx, t, e)
-	cancel()
-	m.completeLocked(ctx, t, e, runErr)
+	e.persistErr = func() error {
+		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		return m.persistTerminal(persistCtx, t, e, &storage.diagnostic)
+	}()
+	m.completeLocked(ctx, t, e, runErr, storage)
 }
 
 // completeLocked releases mu before invoking host lifecycle callbacks. The caller
 // retains the exact admission ticket and ownership capability through writeback.
-func (m *Manager) completeLocked(ctx context.Context, t conversation.TaskRecord, e *execution, runErr error) {
+func (m *Manager) completeLocked(ctx context.Context, t conversation.TaskRecord, e *execution, runErr error, storage *taskStorageLock) {
 	if e.scope == nil && e.persistErr != nil && e.ticket != nil {
 		cause := broker.CauseTerminalStorage
 		if errors.Is(e.persistErr, ErrTerminalTransitionRejected) {
 			cause = broker.CauseTerminalRejected
 		}
-		_ = e.ticket.PersistenceFailed(cause)
+		storage.diagnostic, _ = e.ticket.PersistenceFailedDeferred(cause)
 	}
 	ownedNotify := m.notifyOwned != nil && !m.cutoverLocked(t.ParentID, e.owner)
 	notify := m.notify
@@ -383,9 +388,9 @@ func (m *Manager) completeLocked(ctx context.Context, t conversation.TaskRecord,
 		_ = e.ticket.Advance(broker.CallbackWork)
 	}
 	if e.persistErr == nil && ownedNotify {
-		m.mu.Unlock()
+		storage.unlock()
 		err := m.notifyOwned(context.WithoutCancel(ctx), e.owner, t.ParentID)
-		m.mu.Lock()
+		storage.lock()
 		if err != nil {
 			callbackErr = fmt.Errorf("task completion callback: %w", err)
 			e.persistErr = callbackErr
@@ -396,12 +401,13 @@ func (m *Manager) completeLocked(ctx context.Context, t conversation.TaskRecord,
 		delete(m.active, t.ID)
 	}
 	close(e.done)
-	m.mu.Unlock()
+	storage.unlock()
 	if e.persistErr == nil && notify != nil {
 		notify(t.ParentID)
 	}
-	e.settleHandoff(callbackErr)
-	e.finishOperation(runErr)
+	defer e.finishOperation(runErr)
+	defer e.settleHandoff(callbackErr)
+	storage.deliver()
 }
 
 func (m *Manager) Inspect(ctx context.Context, parent, id string) (conversation.TaskRecord, error) {
@@ -438,9 +444,10 @@ func (m *Manager) Stop(ctx context.Context, parent, id string) (conversation.Tas
 		}
 		ctx = conversation.WithOwnership(ctx, owner)
 	}
-	m.mu.Lock()
+	storage := m.lockTaskStorage()
+	defer storage.release()
 	if m.closed.Load() || m.cutoverLocked(parent, identity) {
-		m.mu.Unlock()
+		storage.unlock()
 		if ticket != nil {
 			_ = ticket.Complete()
 		}
@@ -458,7 +465,7 @@ func (m *Manager) Stop(ctx context.Context, parent, id string) (conversation.Tas
 				}
 			}
 		}
-		m.mu.Unlock()
+		storage.unlock()
 		if ticket != nil {
 			_ = ticket.Complete()
 		}
@@ -471,7 +478,7 @@ func (m *Manager) Stop(ctx context.Context, parent, id string) (conversation.Tas
 	t.ResultJSON = nil
 	e := &execution{parent: parent, owner: identity, ticket: ticket, cancel: func() {}, done: make(chan struct{})}
 	if err := m.reserveCompletion(e, id); err != nil {
-		m.mu.Unlock()
+		storage.unlock()
 		e.finishOperation(err)
 		return t, err
 	}
@@ -481,7 +488,7 @@ func (m *Manager) Stop(ctx context.Context, parent, id string) (conversation.Tas
 	m.wg.Add(1)
 	defer m.wg.Done()
 	if _, typed := m.store.(taskStorageResults); typed {
-		e.persistErr = m.persistTerminal(ctx, t, e)
+		e.persistErr = m.persistTerminal(ctx, t, e, &storage.diagnostic)
 	} else {
 		// Keep the legacy Stop contract: caller context and a bool that
 		// confirms this write, not the optional executor finish outcome.
@@ -491,7 +498,7 @@ func (m *Manager) Stop(ctx context.Context, parent, id string) (conversation.Tas
 			e.persistErr = ErrTerminalTransitionRejected
 		}
 	}
-	m.completeLocked(ctx, t, e, e.persistErr) // unlocks, delivers the ordinary completion wake
+	m.completeLocked(ctx, t, e, e.persistErr, storage) // unlocks, delivers the ordinary completion wake
 	if e.persistErr != nil {
 		return t, e.persistErr
 	}

@@ -54,20 +54,29 @@ func (s legacyTaskReplyStore) FinishTaskWithOutcome(context.Context, conversatio
 	return conversation.TaskFinishOutcome{Applied: true, AlreadyTerminal: true}, nil
 }
 
+func (s legacyTaskReplyStore) FinishTask(context.Context, conversation.TaskRecord) (bool, error) {
+	return false, nil
+}
+
 func TestContradictoryTaskStorageRetainsObligation(t *testing.T) {
 	original := errors.New("custom store error")
 	for _, tc := range []struct {
-		name     string
-		insert   bool
-		execute  bool
-		legacy   bool
-		handoff  bool
-		bits     conversation.TaskFinishOutcome
-		proof    conversation.MutationEvidence
-		storeErr error
+		name          string
+		insert        bool
+		execute       bool
+		legacy        bool
+		handoff       bool
+		panicObserver bool
+		bits          conversation.TaskFinishOutcome
+		proof         conversation.MutationEvidence
+		storeErr      error
 	}{
 		{name: "legacy-insert-then-error", legacy: true, insert: true, storeErr: original},
 		{name: "legacy-both-bits", legacy: true, execute: true},
+		{name: "legacy-stop-rejected", legacy: true},
+		{name: "unknown-insert", insert: true, proof: conversation.OutcomeUnknown, storeErr: original},
+		{name: "unknown-insert-observer-panics", insert: true, panicObserver: true, proof: conversation.OutcomeUnknown, storeErr: original},
+		{name: "unknown-stop-observer-panics", panicObserver: true, proof: conversation.OutcomeUnknown, storeErr: original},
 		{name: "insert-commit-error", insert: true, handoff: true, proof: conversation.OutcomeCommitted, storeErr: original},
 		{name: "executor-applied-error", execute: true, handoff: true, bits: conversation.TaskFinishOutcome{Applied: true}, proof: conversation.OutcomeCommitted, storeErr: original},
 		{name: "stop-noop-error", handoff: true, bits: conversation.TaskFinishOutcome{AlreadyTerminal: true}, proof: conversation.OutcomeNoOp, storeErr: original},
@@ -108,6 +117,7 @@ func TestContradictoryTaskStorageRetainsObligation(t *testing.T) {
 			row := conversation.TaskRecord{ID: "recovered", ParentID: owner.Conversation, Status: "accepted"}
 			mem := &preparedTaskStore{rows: make(map[string]conversation.TaskRecord)}
 			replies := 0
+			var writeTicketID string
 			store := typedTaskReplyStore{
 				preparedTaskStore: mem,
 				accept:            tc.execute,
@@ -120,6 +130,7 @@ func TestContradictoryTaskStorageRetainsObligation(t *testing.T) {
 						t.Errorf("at storage boundary: expected one ticket, got %d", len(tickets))
 						return
 					}
+					writeTicketID = tickets[0].ID
 					s := tickets[0].Scope
 					wantJoins := 1 // completion handoff
 					if tc.insert {
@@ -156,8 +167,77 @@ func TestContradictoryTaskStorageRetainsObligation(t *testing.T) {
 			m.mu.Lock()
 			wake := m.registerWaitWakeLocked(owner.Conversation)
 			m.mu.Unlock()
-			defer m.unregisterWaitWake(owner.Conversation, wake)
-			if tc.insert {
+			cleanupWake := true
+			defer func() {
+				if cleanupWake {
+					m.unregisterWaitWake(owner.Conversation, wake)
+				}
+			}()
+			type observation struct {
+				id         string
+				transition string
+			}
+			observed := make(chan observation, 2)
+			observerPanic := errors.New("diagnostic observer panic")
+			admission.SetDiagnosticObserver(func(event broker.DiagnosticEvent) {
+				if event.Transition != "scope_persistence_unresolved" && event.Transition != "persistence_unresolved" {
+					return
+				}
+				// No concurrent manager call is in flight. Test before actual
+				// reentry so the pre-fix probe fails rather than deadlocking.
+				if !m.mu.TryLock() {
+					t.Error("diagnostic observer called with Manager.mu held")
+				} else {
+					m.mu.Unlock()
+					outcomes := m.UnresolvedTerminalOutcomes(owner.Conversation)
+					if (len(outcomes) == 0) != tc.insert {
+						t.Errorf("reentrant inspection saw unexpected outcomes: %v", outcomes)
+					}
+				}
+				if event.Ticket == nil || !event.Ticket.Unresolved || event.Ticket.Scope.Sealed ||
+					(!tc.legacy && (event.Ticket.Scope.UnknownWrites != 1 || event.Ticket.ID != writeTicketID)) {
+					t.Errorf("incorrect diagnostic accounting: %+v", event.Ticket)
+					return
+				}
+				if tickets := admission.Snapshot(owner).Tickets; len(tickets) != 1 || tickets[0].ID != event.Ticket.ID || tickets[0].Scope != event.Ticket.Scope {
+					t.Errorf("observer must run on the original ticket before handoff settlement and finalization: %+v", tickets)
+				}
+				select {
+				case observed <- observation{event.Ticket.ID, event.Transition}:
+				default:
+					t.Error("duplicate observer delivery")
+				}
+				if tc.panicObserver {
+					panic(observerPanic)
+				}
+			})
+			// Legacy insert still has an acceptance ticket: the legacy reporter
+			// rejects it without invoking the observer.
+			wantEvent := !tc.handoff && !(tc.legacy && tc.insert)
+			var got observation
+			if tc.panicObserver {
+				func() {
+					defer func() {
+						if p := recover(); p != observerPanic {
+							t.Errorf("panic = %v, want %v", p, observerPanic)
+						}
+					}()
+					if tc.insert {
+						_, _ = m.Launch(ctx, spec)
+					} else {
+						_, _ = m.Stop(ctx, row.ParentID, row.ID)
+					}
+				}()
+				if !m.mu.TryLock() {
+					// The pre-fix panic leaks the lock. Don't reenter it during teardown.
+					cleanupWake = false
+					t.Fatal("observer panic leaked Manager.mu")
+				}
+				m.mu.Unlock()
+				if !tc.insert {
+					err = m.UnresolvedTerminalOutcomes(row.ParentID)[row.ID]
+				}
+			} else if tc.insert {
 				var launched conversation.TaskRecord
 				launched, err = m.Launch(ctx, spec)
 				if launched.ID != "" || err == nil {
@@ -166,6 +246,13 @@ func TestContradictoryTaskStorageRetainsObligation(t *testing.T) {
 			} else if tc.execute {
 				launched, launchErr := m.Launch(ctx, spec)
 				must(launchErr)
+				if wantEvent {
+					select {
+					case got = <-observed:
+					case <-ctx.Done():
+						t.Fatal("missing executor diagnostic:", ctx.Err())
+					}
+				}
 				_, err = m.Wait(ctx, launched.ParentID, launched.ID)
 				if tc.storeErr == nil && !errors.Is(err, ErrTerminalTransitionRejected) {
 					t.Errorf("executor terminal transition was not rejected: %v", err)
@@ -179,10 +266,22 @@ func TestContradictoryTaskStorageRetainsObligation(t *testing.T) {
 					t.Errorf("unresolved terminal error = %v; Stop returned %v", retained, err)
 				}
 			}
-			if tc.storeErr != nil && !errors.Is(err, tc.storeErr) {
+			if tc.storeErr != nil && !(tc.panicObserver && tc.insert) && !errors.Is(err, tc.storeErr) {
 				t.Errorf("original storage error identity lost: got %v, want %v", err, tc.storeErr)
 			}
+			if wantEvent && !tc.execute {
+				select {
+				case got = <-observed:
+				default:
+					t.Error("diagnostic not delivered before task API returned")
+				}
+			}
 			must(m.Close(ctx))
+			select {
+			case event := <-observed:
+				t.Errorf("unexpected additional diagnostic: %+v", event)
+			default:
+			}
 			if !tc.legacy && replies != 1 {
 				t.Errorf("expected one observed typed reply, got %d", replies)
 			}
@@ -193,6 +292,10 @@ func TestContradictoryTaskStorageRetainsObligation(t *testing.T) {
 			}
 			if tickets := admission.Snapshot(owner).Tickets; len(tickets) != 1 {
 				t.Errorf("expected a retained write obligation, got %d tickets", len(tickets))
+			} else if wantEvent && (got.id != tickets[0].ID ||
+				(tc.legacy && got.transition != "persistence_unresolved") ||
+				(!tc.legacy && got.transition != "scope_persistence_unresolved")) {
+				t.Errorf("diagnostic %+v does not match retained ticket %+v", got, tickets[0])
 			} else if tc.handoff {
 				if s := tickets[0].Scope; !s.Sealed || s.OutstandingJoins != 1 || s.UnknownWrites+s.RequiredWritesPending+s.UnreportedWrites != 0 {
 					t.Errorf("missing lifetime-only blocker: %+v", s)
