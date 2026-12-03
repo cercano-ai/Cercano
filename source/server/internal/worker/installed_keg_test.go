@@ -24,15 +24,7 @@ func TestInstalledKegPoolPin(t *testing.T) {
 
 func testInstalledKegPoolPin(t *testing.T, formula string) {
 	// Darwin's socket pathname budget is too short for nested t.TempDir names.
-	allocated, err := os.MkdirTemp("/tmp", "ik-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(allocated) })
-	root, err := filepath.EvalSymlinks(allocated)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := ShortFixtureRootForTest(t, "ik-", MaxWorkerResourceRootBytes)
 	t.Setenv("TMPDIR", root) // all pool resources stay inside the fixture
 	marker := filepath.Join(root, "launched")
 	makeKeg := func(version string) string {

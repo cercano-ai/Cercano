@@ -65,15 +65,7 @@ func init() {
 func TestPinnedFixtureSubprocessGenerations(t *testing.T) {
 	t.Setenv("CERCANO_DISABLE_CREDENTIALS", "1")
 	t.Setenv("CERCANO_PINNED_TEST_WORKER", "1")
-	root, err := os.MkdirTemp("/tmp", "gp-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(root)
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := worker.ShortFixtureRootForTest(t, "gp-", worker.MaxWorkerResourceRootBytes)
 	for _, name := range []string{"home", "config", "tmp"} {
 		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
 			t.Fatal(err)
