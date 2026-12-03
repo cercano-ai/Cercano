@@ -231,7 +231,7 @@ func finishLand(ctx context.Context, call *capabilities.Call, r *gitflow.Repo, c
 		return nil, fmt.Errorf("git_land: %w", err)
 	}
 	if cfg.ManagedSuite {
-		task, err := call.Svc.Tasks.Launch(context.WithoutCancel(ctx), dispatch.Spec{SuiteSHA: sha, WorkDir: r.Dir, ConversationID: call.ConversationID, Task: "Full suite at " + sha})
+		task, err := call.Svc.Tasks.Launch(context.WithoutCancel(ctx), dispatch.Spec{SuiteSHA: sha, SuiteTrunk: trunk, WorkDir: r.Dir, ConversationID: call.ConversationID, Task: "Full suite at " + sha})
 		if err != nil {
 			return capabilities.NewTextResult(fmt.Sprintf("landed %s → %s at %s; WARNING: could not confirm full suite queued: %v", feature, trunk, sha, err)), nil
 		}

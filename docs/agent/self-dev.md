@@ -125,9 +125,11 @@ must be on PATH. The host invokes `scripts/local-land.py` directly in a temporar
 detached worktree of the exact landed commit, without a model or desktop alerts.
 Linked worktrees share a verification lock and latest-commit ref: a running check
 finishes, and superseded pending commits skip execution. Failures do not revert
-trunk. Inspect the originating conversation for the SHA, first reported failing Go
-test (or package/exit error), and the full log under the common Git directory’s
-`local-land/`. Task outcomes and chat history persist. Host interruption follows
+trunk. The notice names the branch that advanced, the project, the short SHA,
+and the first reported failing test or reason. It distinguishes setup failure
+and missing tests when known. Use **View test log** on the host, or copy the
+host path from the notice. Suite logs normally live under the common Git
+directory’s `local-land/`. Task outcomes and chat history persist. Host interruption follows
 normal task recovery (interrupted, not automatically replayed). To retry manually,
 check out the SHA in an isolated worktree and run `python3 scripts/local-land.py`.
 

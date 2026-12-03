@@ -201,7 +201,7 @@ func (m *Manager) Launch(ctx context.Context, spec dispatch.Spec) (conversation.
 	}
 	var registrationErr error
 	if spec.SuiteSHA != "" {
-		suite, registrationErr = registerLanding(ctx, spec.WorkDir, spec.SuiteSHA)
+		suite, registrationErr = registerLanding(ctx, spec.WorkDir, spec.SuiteSHA, spec.SuiteTrunk)
 	}
 	// Preserve policy/context values, not the launching turn's cancellation or
 	// deadline. The manager provides the only execution lifetime here.
@@ -252,7 +252,7 @@ func (m *Manager) runWithSuite(ctx context.Context, t conversation.TaskRecord, s
 		}
 		if spec.SuiteSHA != "" {
 			if registrationErr != nil {
-				runErr = fmt.Errorf("full suite at %s: %w", spec.SuiteSHA, registrationErr)
+				runErr = registrationErr
 				return
 			}
 			if store, ok := m.store.(conversation.Store); ok {
@@ -295,7 +295,7 @@ func (m *Manager) runWithSuite(ctx context.Context, t conversation.TaskRecord, s
 	if spec.SuiteSHA != "" && runErr != nil {
 		var reported *suiteFailure
 		if !errors.As(runErr, &reported) {
-			runErr = suite.setupFailure(spec.SuiteSHA, runErr)
+			runErr = suite.setupFailure("Could not prepare verification", runErr)
 		}
 	}
 	m.finish(ctx, t, e, result, runErr)

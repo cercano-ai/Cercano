@@ -277,3 +277,22 @@ func TestAssistantMarkdown_OpenFenceTailRenders(t *testing.T) {
 		t.Fatalf("open-fence tail code missing: %q", out)
 	}
 }
+
+const suiteFailureNoticeFixture = "**Change landed on release; Full suite failed.**\n\nWidget (01234567): TestFixture (0.01s)\n\n[View test log](<file:///tmp/Widget%20%282%29/report.log>)\n\nHost log: /tmp/Widget (2)/report.log"
+
+func TestSuiteFailureNoticeLink(t *testing.T) {
+	p := theme.Cracker()
+	cv := newChatView(theme.NewStyles(p), p, "", "", 100, 12)
+	cv.AppendEntry(&Entry{Role: RoleAssistant, Content: suiteFailureNoticeFixture})
+	cv.rebuild()
+	content := ansi.Strip(chatLayoutContent(&cv))
+	for y, line := range strings.Split(content, "\n") {
+		if i := strings.Index(line, "View test log"); i >= 0 {
+			if got, ok := cv.LinkAt(ansi.StringWidth(line[:i]), y); !ok || got != "file:///tmp/Widget%20%282%29/report.log" {
+				t.Fatalf("link = %q, %v; rendered: %q", got, ok, content)
+			}
+			return
+		}
+	}
+	t.Fatalf("missing test log label: %q", content)
+}

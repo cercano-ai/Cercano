@@ -100,6 +100,17 @@ class GateTest(unittest.TestCase):
                         self.assertEqual(value, inherited, call)
                 self.assertEqual(race, [race_value])
 
+    def test_discovery_failure_and_empty_inventory_report_distinct_reasons(self):
+        result, records = self.run_gate(fail_at=1)
+        self.assertEqual(result.returncode, 37)
+        self.assertIn('Suite setup: Could not discover Go packages in source/server', result.stderr)
+        self.assertEqual(records, [[[SERVER, 'list', './...'], None]])
+
+        result, records = self.run_gate(inventory={SERVER: []})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('No Go packages discovered in source/server', result.stderr)
+        self.assertEqual(records, [[[SERVER, 'list', './...'], None]])
+
     def test_missing_race_package_is_red(self):
         result, records = self.run_gate(inventory={SERVER: RACE[:-1]})
         self.assertNotEqual(result.returncode, 0)

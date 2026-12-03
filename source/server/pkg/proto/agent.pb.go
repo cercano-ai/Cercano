@@ -20160,7 +20160,9 @@ type TaskControlRequest struct {
 	RoutingTask   string                 `protobuf:"bytes,9,opt,name=routing_task,json=routingTask,proto3" json:"routing_task,omitempty"`
 	Tier          string                 `protobuf:"bytes,10,opt,name=tier,proto3" json:"tier,omitempty"`
 	// Inherited restriction; never authorizes a broader grant.
-	ReadOnly      bool `protobuf:"varint,11,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	ReadOnly bool `protobuf:"varint,11,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	// Branch advanced by git_land (verify_landing only).
+	SuiteTrunk    string `protobuf:"bytes,12,opt,name=suite_trunk,json=suiteTrunk,proto3" json:"suite_trunk,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -20270,6 +20272,13 @@ func (x *TaskControlRequest) GetReadOnly() bool {
 		return x.ReadOnly
 	}
 	return false
+}
+
+func (x *TaskControlRequest) GetSuiteTrunk() string {
+	if x != nil {
+		return x.SuiteTrunk
+	}
+	return ""
 }
 
 type TaskControlResponse struct {
@@ -23905,7 +23914,7 @@ const file_agent_proto_rawDesc = "" +
 	"\tteam_name\x18\x0e \x01(\tR\bteamName\"3\n" +
 	"\x10EnterprisePolicy\x12\x1f\n" +
 	"\vpolicy_json\x18\x01 \x01(\fR\n" +
-	"policyJson\"\xb1\x02\n" +
+	"policyJson\"\xd2\x02\n" +
 	"\x12TaskControlRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\toperation\x18\x02 \x01(\tR\toperation\x12\x17\n" +
@@ -23918,7 +23927,9 @@ const file_agent_proto_rawDesc = "" +
 	"\frouting_task\x18\t \x01(\tR\vroutingTask\x12\x12\n" +
 	"\x04tier\x18\n" +
 	" \x01(\tR\x04tier\x12\x1b\n" +
-	"\tread_only\x18\v \x01(\bR\breadOnly\"y\n" +
+	"\tread_only\x18\v \x01(\bR\breadOnly\x12\x1f\n" +
+	"\vsuite_trunk\x18\f \x01(\tR\n" +
+	"suiteTrunk\"y\n" +
 	"\x13TaskControlResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vresult_json\x18\x02 \x01(\fR\n" +

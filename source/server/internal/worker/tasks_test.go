@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,11 +102,28 @@ func TestWorkerTaskBridgeOwnershipAndLifetime(t *testing.T) {
 	if err != nil || len(records) != 1 {
 		t.Fatalf("list %v %v", records, err)
 	}
-	if err := store.EnsureConversation(ctx, accepted.ChildID, "", "fixture"); err != nil { t.Fatal(err) }
-	if err := store.(conversation.DispatchEventStore).AppendDispatchEvent(ctx, conversation.DispatchEvent{ConversationID: accepted.ChildID, Seq: 1, Kind: "tool_call", Timestamp: time.Now(), PayloadJSON: `{"tool_name":"Read","tool_use_id":"read-one"}`}); err != nil { t.Fatal(err) }
+	if err := store.EnsureConversation(ctx, accepted.ChildID, "", "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.(conversation.DispatchEventStore).AppendDispatchEvent(ctx, conversation.DispatchEvent{ConversationID: accepted.ChildID, Seq: 1, Kind: "tool_call", Timestamp: time.Now(), PayloadJSON: `{"tool_name":"Read","tool_use_id":"read-one"}`}); err != nil {
+		t.Fatal(err)
+	}
 	inspected, err := proxy.Inspect(ctx, "owner", accepted.ID)
 	if err != nil || inspected.Evidence == nil || len(inspected.Evidence.Recent) != 1 || inspected.Evidence.Recent[0].Tool != "Read" || inspected.Terminal() {
 		t.Fatalf("worker lost running evidence: %+v %v", inspected, err)
+	}
+	// Force a setup failure before Git runs, but exercise the real suite bridge.
+	if err := store.EnsureConversation(ctx, "owner", "", "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	suite, err := proxy.Launch(ctx, dispatch.Spec{ConversationID: "owner", WorkDir: t.TempDir(), SuiteSHA: "0123456789abcdef", SuiteTrunk: "release"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	suite, err = proxy.Wait(ctx, "owner", suite.ID)
+	if err != nil || suite.Status != "failed" || !strings.HasPrefix(suite.Error, "**Change landed on release; Full suite failed during setup.**") {
+		t.Fatalf("suite notice lost across worker bridge: %+v %v", suite, err)
 	}
 	response := handleTaskControl(ctx, manager, "foreign", &proto.TaskControlRequest{Operation: "inspect", TaskId: accepted.ID})
 	if !response.NotFound || len(response.ResultJson) > 0 {

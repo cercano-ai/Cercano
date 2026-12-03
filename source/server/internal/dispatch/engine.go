@@ -57,6 +57,7 @@ type BudgetPauseHandler func(context.Context, BudgetPause) (BudgetContinuation, 
 
 type Spec struct {
 	SuiteSHA    string // Native post-land verification; never sent to an inference executor.
+	SuiteTrunk  string // Branch actually advanced by git_land.
 	BudgetPause BudgetPauseHandler
 	Restart     *RestartContinuation
 

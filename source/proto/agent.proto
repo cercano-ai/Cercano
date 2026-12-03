@@ -2702,6 +2702,8 @@ message TaskControlRequest {
  string tier = 10;
  // Inherited restriction; never authorizes a broader grant.
  bool read_only = 11;
+ // Branch advanced by git_land (verify_landing only).
+ string suite_trunk = 12;
 }
 message TaskControlResponse {
  string id = 1;

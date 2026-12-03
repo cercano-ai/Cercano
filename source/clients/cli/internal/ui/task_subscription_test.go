@@ -187,7 +187,7 @@ func TestLandingSuiteTabAndOriginatingChat(t *testing.T) {
 	}
 	m.chatTabs.active = "child"
 	task.Status = "failed"
-	task.Error = "Full suite failed at abc: --- FAIL: TestExample; log: abc.log"
+	task.Error = suiteFailureNoticeFixture
 	deliver()
 	deliver()
 	if m.chatTabs.tabs["child"] != nil || m.chatTabs.active != mainChatTabID {
@@ -220,7 +220,7 @@ func TestSuiteTerminalReplay(t *testing.T) {
 				t.Fatal("active suite missing")
 			}
 			task.Status = status
-			task.Error = "diagnostic"
+			task.Error = suiteFailureNoticeFixture
 			deliver()
 			deliver()
 			var turns []agentclient.PersistedTurn

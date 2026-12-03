@@ -5,6 +5,7 @@ import (
 	"cercano/source/server/internal/taskrun"
 	"context"
 	"encoding/json"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -289,7 +290,8 @@ func TestGitLandFullSuiteQueue(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	write(".cercano/gitflow.yaml", "trunk: main\nfocused_command: test -n \"$CERCANO_LAND_BASE\" && test ! -f reject\nmanaged_suite: true\n")
+	git("branch", "-m", "release")
+	write(".cercano/gitflow.yaml", "trunk: release\nfocused_command: test -n \"$CERCANO_LAND_BASE\" && test ! -f reject\nmanaged_suite: true\n")
 	signals := t.TempDir()
 	t.Setenv("LAND_SIGNALS", signals)
 	write("scripts/local-land.py", `import os, subprocess, sys, time
@@ -310,7 +312,7 @@ sys.exit(7 if label == 'C' else 0)
 `)
 	git("add", ".")
 	git("commit", "-m", "config")
-	base := git("rev-parse", "main")
+	base := git("rev-parse", "release")
 	git("checkout", "-b", "topic")
 	write("reject", "x")
 	git("add", ".")
@@ -327,7 +329,7 @@ sys.exit(7 if label == 'C' else 0)
 		}
 		return res.Text
 	}
-	if msg := land(); !strings.Contains(msg, "not landing") || git("rev-parse", "main") != base {
+	if msg := land(); !strings.Contains(msg, "not landing") || git("rev-parse", "release") != base {
 		t.Fatal(msg)
 	}
 	git("rm", "reject")
@@ -350,7 +352,7 @@ sys.exit(7 if label == 'C' else 0)
 		git("add", ".")
 		git("commit", "-m", label)
 		shas[label] = git("rev-parse", "HEAD")
-		if msg := land(); !strings.Contains(msg, "ready to push") || git("rev-parse", "main") != shas[label] {
+		if msg := land(); !strings.Contains(msg, "ready to push") || git("rev-parse", "release") != shas[label] {
 			t.Fatal(msg)
 		}
 		if label == "A" {
@@ -374,10 +376,20 @@ sys.exit(7 if label == 'C' else 0)
 			t.Fatal(err)
 		}
 		if label == "C" {
-			if task.Status != "failed" || len(turns) != 1 || turns[0].Content != task.Error || !strings.Contains(task.Error, "TestFixture") || !strings.Contains(task.Error, shas[label]) {
+			if task.Status != "failed" || len(turns) != 1 || turns[0].Content != task.Error || !strings.Contains(task.Error, "TestFixture") || !strings.Contains(task.Error, shas[label][:8]) || !strings.HasPrefix(task.Error, "**Change landed on release; Full suite failed.**") {
 				t.Fatalf("bad report: %+v %+v", task, turns)
 			}
-			_, path, _ := strings.Cut(task.Error, "; log: ")
+			heading, _, _ := strings.Cut(task.Error, "\n\n")
+			if strings.Contains(heading, dir) || !strings.Contains(task.Error, "[View test log](<file:") {
+				t.Fatalf("bad notice: %s", task.Error)
+			}
+			_, target, _ := strings.Cut(task.Error, "[View test log](<")
+			target, _, _ = strings.Cut(target, ">)")
+			u, err := url.Parse(target)
+			if err != nil || u.Scheme != "file" {
+				t.Fatalf("bad log URL: %q (%v)", target, err)
+			}
+			path := u.Path
 			if _, err := os.Stat(path); err != nil {
 				t.Fatal(err)
 			}
