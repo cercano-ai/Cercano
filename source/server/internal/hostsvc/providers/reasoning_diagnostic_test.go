@@ -30,10 +30,14 @@ func TestReasoningDiagnosticUsesSelectedProfileWithoutFallback(t *testing.T) {
 	defer endpoint.Close()
 	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { backupCalls.Add(1) }))
 	defer backup.Close()
-	c := config.Defaults()
-	c.ActiveCloudProfile = "selected"
-	c.BackupCloudProfile = "backup"
-	c.CloudProfiles = []config.CloudProfile{{Name: "selected", Flavor: "chat_completions", BaseURL: endpoint.URL + "/v1"}, {Name: "backup", Flavor: "chat_completions", BaseURL: backup.URL + "/v1"}}
+	c := config.Config{
+		ActiveCloudProfile: "selected",
+		BackupCloudProfile: "backup",
+		CloudProfiles: []config.CloudProfile{
+			{Name: "selected", Flavor: "chat_completions", BaseURL: endpoint.URL + "/v1"},
+			{Name: "backup", Flavor: "chat_completions", BaseURL: backup.URL + "/v1"},
+		},
+	}
 	st := secrets.NewMemory()
 	st.Set("selected", "selected-key")
 	st.Set("backup", "backup-key")
