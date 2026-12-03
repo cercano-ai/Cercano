@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"net"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -289,20 +288,32 @@ func newScenario(t *testing.T) (*wizardScenarioStub, *agentclient.Client) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("CERCANO_WIZARD_STATE", filepath.Join(dir, "wizard_state.yaml"))
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := listenUIFixture()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("listen for wizard scenario fixture: %v", err)
 	}
+	endpoint := listener.Addr().String()
 	server := grpc.NewServer()
 	stub := newScenarioStub()
 	proto.RegisterAgentServer(server, stub)
-	go server.Serve(listener)
-	t.Cleanup(func() { server.Stop(); listener.Close() })
-	client, err := agentclient.DialExisting(context.Background(), listener.Addr().String())
+	served := make(chan error, 1)
+	// Serve owns the listener, including if Stop wins the startup race.
+	go func() { served <- server.Serve(listener) }()
+	t.Cleanup(func() {
+		server.Stop()
+		if err := <-served; err != nil && err != grpc.ErrServerStopped {
+			t.Errorf("serve wizard scenario fixture at %s: %v", endpoint, err)
+		}
+	})
+	client, err := agentclient.DialExisting(context.Background(), endpoint)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("dial wizard scenario fixture at %s: %v", endpoint, err)
 	}
-	t.Cleanup(func() { client.Close() })
+	t.Cleanup(func() {
+		if err := client.Close(); err != nil {
+			t.Errorf("close wizard scenario client at %s: %v", endpoint, err)
+		}
+	})
 	stub.client = client
 	return stub, client
 }
