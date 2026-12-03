@@ -17,8 +17,9 @@ func shortPinnedFixtureRoot(t *testing.T) string {
 
 func policyFixture(t *testing.T) SpawnOptions {
 	t.Helper()
-	// No executable fixture is started.
-	const resourceDir = "resources"
+	// No executable fixture is started. Keep the child short enough for the
+	// qualification runner's private per-step base and a random suffix.
+	const resourceDir = "res"
 	base := ShortFixtureRootForTest(t, "wp-", MaxWorkerResourceRootBytes-1-len(resourceDir))
 	generation := filepath.Join(base, "generation")
 	root := filepath.Join(base, resourceDir)

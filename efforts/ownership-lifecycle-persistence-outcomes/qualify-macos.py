@@ -145,6 +145,7 @@ class Runner:
         env = {k: str(phase / d) for k, d in dirs.items()}
         for path in env.values():
             Path(path).mkdir()
+        env['CERCANO_WORKER_TEST_FIXTURE_BASE'] = env['CERCANO_CLOSE_PROBE_WORKER_BASE']
         env.update(PATH=f'{self.goroot}/bin:{self.tools}:{PATH}', CC=str(self.clang), SDKROOT=str(self.sdk),
                    DEVELOPER_DIR=str(self.xcode), CGO_ENABLED='1', CERCANO_DISABLE_CREDENTIALS='1',
                    GOENV='off', GOWORK='off', GOTOOLCHAIN='local', GOPROXY='off', GOSUMDB='off',
