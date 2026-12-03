@@ -256,7 +256,7 @@ func (m *Manager) runWithSuite(ctx context.Context, t conversation.TaskRecord, s
 			}
 		}()
 		if spec.Restart == nil {
-			if err := m.store.StartTask(ctx, t.ParentID, t.ID); err != nil {
+			if err := m.startTask(ctx, t, e); err != nil {
 				runErr = err
 				return
 			}
