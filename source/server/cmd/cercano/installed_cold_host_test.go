@@ -23,36 +23,12 @@ import (
 // Unlike the composition fixture, this builds the shipping entrypoint and starts
 // with no host records. No TestMain, dependency factory or prepublished readiness.
 func TestInstalledProductionColdHost(t *testing.T) {
-	root, err := os.MkdirTemp("/tmp", "ich-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(root) })
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := shortFixtureRoot(t, "ich-")
 	binary := filepath.Join(root, "built-cercano")
-	buildCtx, stopBuild := context.WithTimeout(context.Background(), 90*time.Second)
-	defer stopBuild()
-	// Reuse only the existing compiler/module caches; do not inherit runtime
-	// credentials, proxies, Go flags/tags, or user config into the product build.
-	cacheCmd := exec.CommandContext(buildCtx, "go", "env", "GOCACHE", "GOPATH")
-	cacheOut, err := cacheCmd.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	caches := strings.Split(strings.TrimSpace(string(cacheOut)), "\n")
-	if len(caches) != 2 {
-		t.Fatalf("unexpected Go cache paths: %q", cacheOut)
-	}
-	goBinary, err := exec.LookPath("go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	build := exec.CommandContext(buildCtx, goBinary, "build", "-tags=", "-o", binary, ".")
-	build.Env = []string{"PATH=" + filepath.Dir(goBinary) + ":/usr/bin:/bin", "HOME=" + root, "XDG_CONFIG_HOME=" + root, "XDG_DATA_HOME=" + root, "XDG_CACHE_HOME=" + root, "TMPDIR=" + root, "GOCACHE=" + caches[0], "GOPATH=" + caches[1], "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local", "GOENV=off", "CERCANO_DISABLE_CREDENTIALS=1"}
-	if out, err := build.CombinedOutput(); err != nil {
+	// Use the same offline build environment as the compiled dev-host fixtures,
+	// but build the shipping entrypoint without fixture tags.
+	build := exec.Command("go", "build", "-tags=", "-o", binary, ".")
+	if out, err := devHostBuild(t, build, root); err != nil {
 		t.Fatalf("production build: %v\n%s", err, out)
 	}
 	body, err := os.ReadFile(binary)

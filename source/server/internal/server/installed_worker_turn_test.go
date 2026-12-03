@@ -72,7 +72,7 @@ func (r installedTurnLoopbackTransport) RoundTrip(req *http.Request) (*http.Resp
 
 func TestInstalledWorkerSuccessfulTurnAfterAliasSwitch(t *testing.T) {
 	credentialtest.Enable(t)
-	allocated, err := os.MkdirTemp("/tmp", "it-")
+	allocated, err := newShortWorkerFixtureRoot("it-", "")
 	if err != nil {
 		t.Fatal(err)
 	}

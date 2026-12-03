@@ -38,15 +38,7 @@ func TestInstalledSessionLaunchChild(t *testing.T) {
 }
 
 func TestInstalledSessionAdmissionAndPinnedReconnect(t *testing.T) {
-	root, err := os.MkdirTemp("/tmp", "is-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(root) })
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := shortFixtureRoot(t, "is-")
 	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "TMPDIR"} {
 		t.Setenv(key, root)
 	}

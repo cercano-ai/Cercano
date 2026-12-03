@@ -113,6 +113,11 @@ func devHostBuild(t *testing.T, original *exec.Cmd, root string) ([]byte, error)
 		"CERCANO_DISABLE_CREDENTIALS=1", "GOENV=off", "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local",
 		"GOCACHE=" + paths[0], "GOMODCACHE=" + paths[1],
 	}
+	// The protected macOS runner supplies an SDK that its Clang can read.
+	// Forward only that setting; the runtime fixture environment stays private.
+	if sdk := os.Getenv("SDKROOT"); sdk != "" {
+		cmd.Env = append(cmd.Env, "SDKROOT="+sdk)
+	}
 	start := time.Now()
 	output, err := cmd.CombinedOutput()
 	t.Logf("compiled %s in %s: %v", filepath.Base(filepath.Dir(original.Args[len(original.Args)-2])), time.Since(start), err)

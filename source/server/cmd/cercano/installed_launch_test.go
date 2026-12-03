@@ -14,15 +14,7 @@ import (
 // An installed agent must not need the independently installed CLI or a source
 // publisher manifest. Store preparation remains a separate prerequisite.
 func TestInstalledLaunchLayoutProbe(t *testing.T) {
-	root, err := os.MkdirTemp("/tmp", "il-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(root)
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := shortFixtureRoot(t, "il-")
 	state := filepath.Join(root, "state")
 	rt := filepath.Join(root, "rt")
 	for _, p := range []string{state, rt} {
@@ -38,7 +30,7 @@ func TestInstalledLaunchLayoutProbe(t *testing.T) {
 	}
 	// This test executable is deliberately not installed. Installed launch must
 	// reach executable-layout validation, not demand source-generation flags.
-	err = runDevelopmentLaunch(context.Background(), []string{"--installed", "--state", state, "--runtime-root", rt}, io.Discard)
+	err := runDevelopmentLaunch(context.Background(), []string{"--installed", "--state", state, "--runtime-root", rt}, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "installed agent requires") {
 		t.Fatalf("installed-layout adapter missing: %v", err)
 	}

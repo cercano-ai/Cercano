@@ -151,24 +151,16 @@ func TestDevelopmentLaunchChild(t *testing.T) {
 	os.Exit(0)
 }
 func TestDevelopmentLaunchAuthenticatedConcurrentReuse(t *testing.T) {
-	root, e := os.MkdirTemp("/tmp", "cl-")
-	if e != nil {
-		t.Fatal(e)
-	}
-	root, e = filepath.EvalSymlinks(root)
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer os.RemoveAll(root)
+	root := shortFixtureRoot(t, "cl-")
 	state := filepath.Join(root, "state")
 	generation := filepath.Join(root, "generation")
 	runtime := filepath.Join(root, "rt")
 	for _, p := range []string{state, generation, runtime, filepath.Join(state, "hosts")} {
-		if e = os.Mkdir(p, 0700); e != nil {
+		if e := os.Mkdir(p, 0700); e != nil {
 			t.Fatal(e)
 		}
 	}
-	if e = conversation.PrepareDevelopmentStore(context.Background(), filepath.Join(state, "conversations.db")); e != nil {
+	if e := conversation.PrepareDevelopmentStore(context.Background(), filepath.Join(state, "conversations.db")); e != nil {
 		t.Fatal(e)
 	}
 	os.WriteFile(filepath.Join(state, "config.yaml"), []byte("{}"), 0600)
