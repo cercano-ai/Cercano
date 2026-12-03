@@ -57,10 +57,10 @@ func startOrdinaryGenerationObserved(t *testing.T, observe func(*server.Server, 
 
 func startOrdinaryGenerationFixture(t *testing.T, o developmentHostOptions, auth *devhostauth.Auth, observe func(*server.Server, developmentHostOptions, string, func()), bindingObservers ...func(*ordinaryGenerationBinding)) *server.Server {
 	t.Helper()
-	return startOrdinaryGenerationFixtureWithPolicy(t, o, auth, false, observe, bindingObservers...)
+	return startOrdinaryGenerationFixtureWithPolicy(t, o, auth, false, nil, observe, bindingObservers...)
 }
 
-func startOrdinaryGenerationFixtureWithPolicy(t *testing.T, o developmentHostOptions, auth *devhostauth.Auth, credentialsDisabled bool, observe func(*server.Server, developmentHostOptions, string, func()), bindingObservers ...func(*ordinaryGenerationBinding)) *server.Server {
+func startOrdinaryGenerationFixtureWithPolicy(t *testing.T, o developmentHostOptions, auth *devhostauth.Auth, credentialsDisabled bool, listen func(string, string) (net.Listener, error), observe func(*server.Server, developmentHostOptions, string, func()), bindingObservers ...func(*ordinaryGenerationBinding)) *server.Server {
 	t.Helper()
 	t.Setenv("HOME", o.State)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(o.State, "xdg"))
@@ -104,7 +104,10 @@ func startOrdinaryGenerationFixtureWithPolicy(t *testing.T, o developmentHostOpt
 	deps := productionLifecycleDefaults()
 	deps.openStore = func(string) (conversation.Store, error) { t.Fatal("generation substituted store"); return nil, nil }
 	deps.reap = func() int { t.Fatal("generation invoked legacy process-wide orphan reap"); return 0 }
-	deps.listen = func(string, string) (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
+	if listen == nil {
+		listen = func(string, string) (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
+	}
+	deps.listen = listen
 	deps.runtimeHTTPClient = &http.Client{Transport: startupTransportTrap{}}
 	deps.newOllama = func(string) productionOllamaEngine { return &startupEngineTrap{} }
 	deps.openProvider = func(config.Config) inference.Provider { return &startupProviderTrap{} }

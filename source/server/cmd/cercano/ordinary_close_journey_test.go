@@ -7,6 +7,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"cercano/source/server/internal/llm"
@@ -21,6 +23,38 @@ import (
 // Only the generation-pinned child speaks synthetic inference. Its Persist
 // frames cross the real worker socket and the installed main-turn write fence.
 const journeyManifest = "CERCANO_ORDINARY_CLOSE_MANIFEST"
+
+const closeJourneyDeniedPortsEnv = "CERCANO_TEST_DENIED_LOOPBACK_PORTS"
+
+// Match the cutover fixture's bounded allocation: binding can succeed even
+// when the qualification profile denies outbound connections to that port.
+func listenOrdinaryCloseBridge(_, _ string) (net.Listener, error) {
+	const attempts = 32
+	denied := make(map[int]bool)
+	if csv := os.Getenv(closeJourneyDeniedPortsEnv); csv != "" {
+		for _, field := range strings.Split(csv, ",") {
+			port, err := strconv.ParseUint(field, 10, 16)
+			if err != nil || port == 0 {
+				return nil, fmt.Errorf("%s: invalid port %q", closeJourneyDeniedPortsEnv, field)
+			}
+			denied[int(port)] = true
+		}
+	}
+	for range attempts {
+		lis, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			return nil, fmt.Errorf("bind ordinary-close bridge: %w", err)
+		}
+		addr := lis.Addr().(*net.TCPAddr)
+		if !denied[addr.Port] {
+			return lis, nil
+		}
+		if err := lis.Close(); err != nil {
+			return nil, fmt.Errorf("close denied ordinary-close bridge listener on %s: %w", addr, err)
+		}
+	}
+	return nil, fmt.Errorf("ordinary-close bridge: all %d listener allocations matched %s", attempts, closeJourneyDeniedPortsEnv)
+}
 
 type journeyWorker struct{ pb.UnimplementedWorkerServer }
 
@@ -112,7 +146,7 @@ func TestOrdinaryCloseJourneyBridge(t *testing.T) {
 	check(err)
 	check(closeErr)
 	start := func(opts developmentHostOptions, a *devhostauth.Auth) (sel launchSelection) {
-		startOrdinaryGenerationFixtureWithPolicy(t, opts, a, true, func(_ *server.Server, _ developmentHostOptions, ep string, _ func()) {
+		startOrdinaryGenerationFixtureWithPolicy(t, opts, a, true, listenOrdinaryCloseBridge, func(_ *server.Server, _ developmentHostOptions, ep string, _ func()) {
 			sel = launchSelection{Endpoint: ep, TokenFile: opts.TokenFile, Identity: opts.Identity}
 		})
 		return

@@ -35,6 +35,9 @@ func TestOrdinaryCloseJourney(t *testing.T) {
 	if base := os.Getenv("CERCANO_CLOSE_PROBE_WORKER_BASE"); base != "" {
 		cmd.Env = append(cmd.Env, "CERCANO_CLOSE_PROBE_WORKER_BASE="+base)
 	}
+	if denied := os.Getenv(closeJourneyDeniedPortsEnv); denied != "" {
+		cmd.Env = append(cmd.Env, closeJourneyDeniedPortsEnv+"="+denied)
+	}
 	var log bytes.Buffer
 	cmd.Stdout = &log
 	cmd.Stderr = &log
