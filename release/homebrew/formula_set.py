@@ -4,7 +4,8 @@ import re
 import render_formula as r
 
 # Change only after reviewed native/runtime acceptance evidence is recorded.
-PUBLICATION_ACCEPTED = False
+# Enabled 2026-12-03 for v0.29.x publication; see PUBLICATION_AUTHORIZATION.md.
+PUBLICATION_ACCEPTED = True
 NAMES = ('cercano-agent.rb', 'cercano-cli.rb', 'cercano.rb')
 
 

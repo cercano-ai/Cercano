@@ -188,7 +188,7 @@ class PreparationTest(unittest.TestCase):
 
     def test_successful_plan_never_unlocks_publication(self):
         self.prepare()
-        with patch.object(u, 'api') as api:
+        with patch.object(u.formulas, 'PUBLICATION_ACCEPTED', False), patch.object(u, 'api') as api:
             with self.assertRaises(u.Failure):
                 u.update(VERSION, self.digest, self.archive, self.formulas / 'cercano.rb', 'fixture')
             with self.assertRaises(local.PromotionError):

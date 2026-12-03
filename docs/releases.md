@@ -8,14 +8,19 @@ Chocolatey. Platform details: [macOS signing](macos-release-build.md),
 Commands below are templates for an authorized operator, **not authorization to
 release**. Updating these docs does not authorize a tag, dispatch or publication.
 
-## STOP: the full publication pipeline is currently blocked
+## Publication gate: enabled 2026-12-03
 
 **Read this before creating/pushing a version tag or dispatching a workflow.**
 The shared acceptance gate in [formula_set.py](../release/homebrew/formula_set.py)
-remains **False**, with no CLI/environment override. The integrated workflow now
-requires `publication-preflight` before all platform builds: `publish=true`
-fails there, before signing or public mutation. `publish=false` permits an
-explicitly authorized build/signing rehearsal, not publication acceptance.
+is **True** (authorization:
+[PUBLICATION_AUTHORIZATION.md](../release/homebrew/PUBLICATION_AUTHORIZATION.md)).
+The workflow runs `publication-preflight` before all platform builds, and the
+publish steps use the tooling from the **tag**, so a release can publish only
+from a tag that contains the enabled gate. Run `publish=false` first as a
+rehearsal, then `publish=true` for the same tag; each run needs the `release`
+environment approval. To close the gate again, set it back to False.
+
+The text below describes the state before 2026-12-03 and is kept for context.
 
 The coordinated three-formula updater and private-index local promoter are
 implemented but gated before file/credential/network access. The tap-only recovery
