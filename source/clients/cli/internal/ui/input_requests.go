@@ -13,12 +13,12 @@ import (
 )
 
 func inputRequestText(text string) string {
-	return strings.TrimSpace(strings.Map(func(r rune) rune {
+	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' {
 			return -1
 		}
 		return r
-	}, ansi.Strip(text)))
+	}, ansi.Strip(text))
 }
 
 func (m *Model) applyInputRequests(state *proto.InputRequestState) {
@@ -64,14 +64,20 @@ func (m *Model) applyInputRequests(state *proto.InputRequestState) {
 		if found {
 			continue
 		}
-		heading := "Input requested"
-		if source := inputRequestText(request.GetSource()); source != "" {
-			heading += " from " + source
-		}
-		main.AppendNotice(&Entry{
+		notice := &Entry{
 			Role: RoleSystem, Content: inputRequestText(request.GetQuestion()),
-			inputRequestID: id, inputRequestHeading: heading,
-		})
+			inputRequestID: id,
+		}
+		// Permission and login use their own controls, not a reply in chat.
+		switch request.GetKind() {
+		case "permission", "authentication":
+			notice.Content = strings.TrimSpace(notice.Content)
+			notice.inputRequestHeading = "Input requested"
+			if source := strings.TrimSpace(inputRequestText(request.GetSource())); source != "" {
+				notice.inputRequestHeading += " from " + source
+			}
+		}
+		main.AppendNotice(notice)
 		added = true
 	}
 	delete(m.openInputRequests, state.GetClosedId())

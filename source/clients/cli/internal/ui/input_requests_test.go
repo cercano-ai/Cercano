@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"image/color"
 	"os"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"cercano/source/server/pkg/agentclient"
 	"cercano/source/server/pkg/proto"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -57,9 +59,9 @@ func TestInputRequestAttachmentLifecycle(t *testing.T) {
 	}
 	notices := m.openInputRequestNotices()
 	if len(notices) != 2 ||
-		notices[0].inputRequestHeading != "Input requested from tests" || notices[0].Content != "Which release?" ||
-		notices[1].inputRequestHeading != "Input requested from review" || notices[1].Content != "Which release?" {
-		t.Fatalf("main notices missing source or duplicated: %+v", notices)
+		notices[0].inputRequestID != "a" || notices[0].Content != "Which release?" ||
+		notices[1].inputRequestID != "b" || notices[1].Content != "Which release?" {
+		t.Fatalf("main notices missing or duplicated: %+v", notices)
 	}
 	for _, e := range m.activeChat().Entries() {
 		if e.inputRequestID != "" {
@@ -82,6 +84,11 @@ func TestInputRequestAttachmentLifecycle(t *testing.T) {
 	if notices := m.openInputRequestNotices(); len(notices) != 1 || notices[0].inputRequestID != "a" {
 		t.Fatal("hydration lost an open notice")
 	}
+	m.switchChatTab("main")
+	deliver(true, "", a)
+	if out := ansi.Strip(m.mainChat().View()); strings.Count(out, "│ ? Input requested") != 1 || strings.Count(out, "│ Which release?") != 1 {
+		t.Fatalf("expected exactly one rendered callout after resume and reconnect:\n%s", out)
+	}
 	old := inputRequestUpdate(m, &proto.InputRequestState{ConversationId: "main", Snapshot: true, Opened: []*proto.InputRequest{a, b}})
 	m.convID = "other"
 	m.ensureTaskSubscription()
@@ -98,26 +105,95 @@ func TestInputRequestAttachmentLifecycle(t *testing.T) {
 	}
 }
 
-func TestInputRequestNoticeRendersMarkdown(t *testing.T) {
+func TestInputRequestCalloutRendering(t *testing.T) {
 	m := inputRequestTestModel(t)
-	m.mainChat().AppendNotice(&Entry{Role: RoleSystem, Content: "**ordinary notice**"})
+	chat := m.mainChat()
+	chat.AppendNotice(&Entry{Role: RoleSystem, Content: "? Input requested"})
 	m.applyInputRequests(&proto.InputRequestState{
 		ConversationId: "main", Snapshot: true,
 		Opened: []*proto.InputRequest{{
-			Id: "a", Source: "\x1b[31m**review**\x1b[0m",
-			Question: "| A | B |\n|---|---|\n| 1 | 2 |\n\n**Which release?**",
+			Id: "a", Kind: "prose", Source: "review",
+			Question: "\n\x1b[31mWhich release?\x1b[0m\nChecklist:\n\n**Ship 東京?**\n",
 		}},
 	})
-	out := strings.Join(m.mainChat().PlainLines(), "\n")
-	for _, want := range []string{"┌", "│", "┘", "Input requested from **review**:", "Which release?", "**ordinary notice**"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("chat layout missing %q:\n%s", want, out)
+	assertStyled := func(p theme.Palette) {
+		t.Helper()
+		out := chat.View()
+		pad := strings.Repeat(" ", entryIndent)
+		rule := pad + lipgloss.NewStyle().Foreground(p.Accent).Render("│")
+		accent := lipgloss.NewStyle().Foreground(p.Accent).Bold(true)
+		body := lipgloss.NewStyle().Foreground(p.Primary)
+		muted := lipgloss.NewStyle().Foreground(p.Muted)
+		want := []string{
+			rule + " " + accent.Render("? Input requested"),
+			rule,
+			rule + " " + body.Render("Which release?"),
+			rule + " " + body.Render("Checklist:"),
+			rule,
+			rule + " " + body.Render("**Ship 東京?**"),
+			rule,
+			rule,
+			rule + " " + muted.Render("Reply in chat"),
+		}
+		var got []string
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(ansi.Strip(line), pad+"│") {
+				got = append(got, strings.TrimRight(line, " "))
+			}
+		}
+		// The View adds padding and a scrollbar; the transcript rows themselves
+		// are also exposed to selection/copy without that chrome.
+		var plain []string
+		for _, line := range chat.PlainLines() {
+			if strings.HasPrefix(line, pad+"│") {
+				plain = append(plain, line)
+			}
+		}
+		if !slices.Equal(plain, strings.Split(ansi.Strip(strings.Join(want, "\n")), "\n")) {
+			t.Fatalf("callout rows = %q", plain)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("visible callout has %d rows; want %d", len(got), len(want))
+		}
+		for i, row := range want {
+			if !strings.HasPrefix(got[i], row+" ") && got[i] != row {
+				t.Errorf("row %d = %q; want prefix %q", i, got[i], row)
+			}
+		}
+		if !strings.Contains(out, pad+muted.Render("? Input requested")) || strings.Contains(out, "\x1b[31m") {
+			t.Fatalf("ordinary notice was restyled or question ANSI leaked: %q", out)
 		}
 	}
-	for _, raw := range []string{"|---|---|", "**Which release?**"} {
-		if strings.Contains(out, raw) {
-			t.Errorf("chat layout contains raw question Markdown %q:\n%s", raw, out)
+	assertStyled(m.palette)
+	p := m.palette
+	p.Accent = color.RGBA{R: 21, G: 72, B: 133, A: 255}
+	p.Primary = color.RGBA{R: 172, G: 83, B: 124, A: 255}
+	p.Muted = color.RGBA{R: 87, G: 65, B: 43, A: 255}
+	chat.SetStyles(theme.NewStyles(p), p)
+	assertStyled(p)
+}
+
+func TestInputRequestCalloutNarrow(t *testing.T) {
+	m := inputRequestTestModel(t)
+	m.applyInputRequests(&proto.InputRequestState{
+		ConversationId: "main", Snapshot: true,
+		Opened: []*proto.InputRequest{{Id: "a", Question: "東京大阪京都札幌\nNow?"}},
+	})
+	chat := m.mainChat()
+	chat.SetSize(10, 24) // six content cells after the gutter and rail
+	chat.rebuild()
+	var rows []string
+	for _, line := range chat.PlainLines() {
+		if strings.HasPrefix(line, "  │") {
+			rows = append(rows, line)
+			if ansi.StringWidth(line) > chat.Width() {
+				t.Errorf("overwide callout row: %q", line)
+			}
 		}
+	}
+	want := []string{"  │ ?", "  │ Input", "  │ reques", "  │ ted", "  │ 東京大", "  │ 阪京都", "  │ 札幌", "  │ Now?", "  │", "  │ Reply", "  │ in", "  │ chat"}
+	if !slices.Equal(rows, want) {
+		t.Fatalf("narrow callout = %q; want %q", rows, want)
 	}
 }
 
@@ -356,13 +432,17 @@ func TestStructuredSnapshotMainChat(t *testing.T) {
 	m := inputRequestTestModel(t)
 	m.ensureSubAgentTab("child", "", "tests", nil)
 	m.switchChatTab("child")
-	p := &proto.InputRequest{Id: "p", Kind: "permission", DecisionConversationId: "child", Permission: &proto.PermissionRequired{InputRequestId: "p", ToolUseId: "use", ToolName: "write", Disclosure: "exact invocation"}}
-	a := &proto.InputRequest{Id: "authentication-id", Kind: "authentication", Authentication: &proto.AuthenticationRequired{ConversationId: "child", RequestId: "id", Provider: "anthropic", ProfileName: "work"}}
+	p := &proto.InputRequest{Id: "p", Kind: "permission", Question: "Allow write?", DecisionConversationId: "child", Permission: &proto.PermissionRequired{InputRequestId: "p", ToolUseId: "use", ToolName: "write", Disclosure: "exact invocation"}}
+	a := &proto.InputRequest{Id: "authentication-id", Kind: "authentication", Question: "Login required", Authentication: &proto.AuthenticationRequired{ConversationId: "child", RequestId: "id", Provider: "anthropic", ProfileName: "work"}}
 	state := &proto.InputRequestState{ConversationId: "main", Snapshot: true, Opened: []*proto.InputRequest{p, a}}
 	m.applyInputRequests(state)
 	m.applyInputRequests(state)
 	if m.pendingConfirm == nil || m.pendingConfirm.tool == nil || m.pendingConfirm.tool.Disclosure != "exact invocation" || len(m.confirmQueue) != 1 {
 		t.Fatal("missing or duplicated permission/login controls")
+	}
+	m.mainChat().rebuild()
+	if out := strings.Join(m.mainChat().PlainLines(), "\n"); strings.Contains(out, "Reply in chat") || !strings.Contains(out, "Allow write?") || !strings.Contains(out, "Login required") {
+		t.Fatalf("structured decisions should keep their own prompts: %s", out)
 	}
 	m = send(t, m, tea.KeyPressMsg{Code: 'y', Text: "y"})
 	if m.pendingConfirm.tool == nil {

@@ -1343,6 +1343,37 @@ func (c *chatView) View() string {
 
 // ── entry rendering ────────────────────────────────────────────────────────
 
+func (e *Entry) isInputRequestCallout() bool {
+	return e.Role == RoleSystem && e.inputRequestID != "" && e.inputRequestHeading == ""
+}
+
+func (c *chatView) renderInputRequestCallout(pad, question string) string {
+	rule := c.styles.Accent.Render("│")
+	prefix := pad + rule + " "
+	// Keep room for a wide grapheme even when the terminal is too small for
+	// both the gutter and the question. View clamps physically overwide rows.
+	width := max(2, c.Width()-ansi.StringWidth(prefix))
+	var rows []string
+	appendRows := func(text string, style lipgloss.Style) {
+		for _, line := range strings.Split(ansi.Wrap(text, width, ""), "\n") {
+			if line == "" {
+				rows = append(rows, pad+rule)
+			} else {
+				rows = append(rows, prefix+style.Render(line))
+			}
+		}
+	}
+	appendRows("? Input requested", c.styles.Accent.Bold(true))
+	if question != "" {
+		// Render the question literally, so Markdown cannot collapse its
+		// line breaks or change its foreground. Expand tabs before measuring.
+		appendRows(strings.ReplaceAll(question, "\t", "    "), c.styles.AgentProse)
+	}
+	rows = append(rows, pad+rule)
+	appendRows("Reply in chat", c.styles.Muted)
+	return strings.Join(rows, "\n")
+}
+
 func (c *chatView) renderEntry(e *Entry, idx int) string {
 	wrapW := c.Width()
 	if wrapW < 10 {
@@ -1431,6 +1462,9 @@ func (c *chatView) renderEntry(e *Entry, idx int) string {
 		return indentBlock(pad, rendered)
 
 	case RoleSystem:
+		if e.isInputRequestCallout() {
+			return c.renderInputRequestCallout(pad, e.Content)
+		}
 		wrap := lipgloss.NewStyle().Width(textW)
 		if e.inputRequestHeading != "" {
 			heading := e.inputRequestHeading

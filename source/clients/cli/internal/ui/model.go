@@ -52,7 +52,7 @@ type Entry struct {
 	Content        string // grows live for streaming assistant turns
 	Streaming      bool   // true while tokens are flowing in
 
-	inputRequestHeading string // plain heading; Content holds the question Markdown
+	inputRequestHeading string // legacy heading for permission/login notices; empty for chat replies
 
 	// SubAgentStart, when non-nil, renders the synthetic launch metadata for a
 	// delegated child tab as a measured card. Role/Content are ignored; the card
