@@ -139,7 +139,11 @@ class Runner:
                    GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null', GIT_TERMINAL_PROMPT='0')
         if bridge:
             env['CERCANO_RESUME_PROBE_BINARY'] = str(bridge)
-        argv = [SB, '-f', str(self.profile(name, phase, build)), *map(str, args)]
+        profile = self.profile(name, phase, build)
+        if not build:
+            # Profile generation refreshes the accumulated deny set first.
+            env['CERCANO_TEST_DENIED_LOOPBACK_PORTS'] = ','.join(map(str, sorted(self.denied)))
+        argv = [SB, '-f', str(profile), *map(str, args)]
         cwd = self.source / module
         prefix = self.logs / name
         prefix.with_suffix('.command').write_text(
@@ -260,7 +264,7 @@ def main():
                              '-o', r.bin / name, package], build=True)
     ordinary = ['TestOrdinaryCloseJourney']
     pending = ['TestReopenTerminalCloseDeadline']
-    server_pending = ['TestResumeTerminalCloseOverlap', 'TestResumeCloseObservationPolicy',
+    server_pending = ['TestCutoverFixtureListener', 'TestResumeTerminalCloseOverlap', 'TestResumeCloseObservationPolicy',
                       'TestResumePreAuthTimeoutMatrix', 'TestObserveTerminalClose',
                       'TestObserveTerminalCloseSelection', 'TestObserveTerminalCloseEviction',
                       'TestObserveTerminalClosePreservesReceipt', 'TestObserveTerminalCloseLiveEviction']

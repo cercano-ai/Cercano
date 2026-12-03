@@ -120,7 +120,7 @@ func TestResumeTerminalCloseOverlap(t *testing.T) {
 			select {
 			case <-observed:
 			case v := <-done:
-				t.Fatalf("resume returned before observing close: %v", v)
+				t.Fatalf("resume returned before observing close: destination=%s err=%v code=%s response=%v polls=%d", h.request.GetDestinationEndpoint(), v.e, status.Code(v.e), v.r, polls.Load())
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}

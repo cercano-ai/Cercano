@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"testing"
 	"time"
 
@@ -32,7 +33,9 @@ func serveCutoverFixture(t *testing.T, s *Server) (pb.AgentClient, string) {
 	s.coexistence.options.ControlDial = func(ctx context.Context, endpoint string, _ *pb.LifecycleIdentity) (*grpc.ClientConn, error) {
 		return dial(ctx, endpoint)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := listenCutoverFixture(os.Getenv(fixtureDeniedPortsEnv), func() (net.Listener, error) {
+		return net.Listen("tcp", "127.0.0.1:0")
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
