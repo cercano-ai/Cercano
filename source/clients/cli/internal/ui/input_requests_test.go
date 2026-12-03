@@ -113,7 +113,7 @@ func TestInputRequestCalloutRendering(t *testing.T) {
 		ConversationId: "main", Snapshot: true,
 		Opened: []*proto.InputRequest{{
 			Id: "a", Kind: "prose", Source: "review",
-			Question: "\n\x1b[31mWhich release?\x1b[0m\nChecklist:\n\n**Ship 東京?**\n",
+			Question: "\x1b[31mWhich release?\x1b[0m",
 		}},
 	})
 	assertStyled := func(p theme.Palette) {
@@ -122,16 +122,10 @@ func TestInputRequestCalloutRendering(t *testing.T) {
 		pad := strings.Repeat(" ", entryIndent)
 		rule := pad + lipgloss.NewStyle().Foreground(p.Accent).Render("│")
 		accent := lipgloss.NewStyle().Foreground(p.Accent).Bold(true)
-		body := lipgloss.NewStyle().Foreground(p.Primary)
 		muted := lipgloss.NewStyle().Foreground(p.Muted)
 		want := []string{
 			rule + " " + accent.Render("? Input requested"),
-			rule,
-			rule + " " + body.Render("Which release?"),
-			rule + " " + body.Render("Checklist:"),
-			rule,
-			rule + " " + body.Render("**Ship 東京?**"),
-			rule,
+			rule + " " + chat.renderAssistantMarkdown(&Entry{Content: "Which release?"}, chat.Width()-ansi.StringWidth(rule)-1),
 			rule,
 			rule + " " + muted.Render("Reply in chat"),
 		}
@@ -185,7 +179,7 @@ func TestInputRequestCalloutNarrow(t *testing.T) {
 	var rows []string
 	for _, line := range chat.PlainLines() {
 		if strings.HasPrefix(line, "  │") {
-			rows = append(rows, line)
+			rows = append(rows, strings.TrimRight(line, " "))
 			if ansi.StringWidth(line) > chat.Width() {
 				t.Errorf("overwide callout row: %q", line)
 			}
@@ -485,5 +479,51 @@ func TestReconnectRestoresUnacknowledgedDecision(t *testing.T) {
 	m.applyInputRequests(s)
 	if m.pendingConfirm == nil || m.pendingConfirm.inputID != "authentication-id" {
 		t.Fatal("reconnect hid a still-live gate")
+	}
+}
+
+const inputRequestTable = "| | Current | Proposed |\n| --- | --- | --- |\n| Build | Wait for the very long build to finish | Run the tests while compilation finishes |"
+
+func TestInputRequestMarkdownTable(t *testing.T) {
+	m := inputRequestTestModel(t)
+	m.applyInputRequests(&proto.InputRequestState{ConversationId: "main", Snapshot: true, Opened: []*proto.InputRequest{{Id: "table", Question: inputRequestTable}}})
+	out := ansi.Strip(m.mainChat().View())
+	if strings.Contains(out, "| ---") || !strings.Contains(out, "Build") || !strings.Contains(out, "─") {
+		t.Fatalf("expected rendered table, got:\n%s", out)
+	}
+}
+
+func TestInputRequestMixedMarkdownParity(t *testing.T) {
+	const question = "## Choose\n\n> Consider **bold** and *italic*.\n\n- Try `go test`\n- See [docs](https://example.org)\n\n```go\nreturn nil\n```\n\n" + inputRequestTable
+	m := inputRequestTestModel(t)
+	m = send(t, m, inputRequestUpdate(m, &proto.InputRequestState{ConversationId: "main", Snapshot: true, Opened: []*proto.InputRequest{{Id: "mixed", Question: question}}}))
+	for _, phase := range []string{"live", "resume"} {
+		if phase == "resume" {
+			m = send(t, m, resumeViewportStreamMsg{gen: m.resumeGen, event: agentclient.ResumeViewportEvent{Kind: agentclient.ResumeViewportEventTail}})
+		}
+		chat := m.mainChat()
+		for _, width := range []int{80, 30} {
+			chat.SetSize(width, 100)
+			chat.rebuild()
+			rule := strings.Repeat(" ", entryIndent) + chat.styles.Accent.Render("│")
+			var got []string
+			for _, line := range strings.Split(chat.View(), "\n") {
+				if strings.HasPrefix(line, rule) {
+					got = append(got, strings.TrimRight(strings.TrimPrefix(strings.TrimPrefix(line, rule), " "), " "))
+				}
+			}
+			body := chat.renderAssistantMarkdown(&Entry{Role: RoleAssistant, Content: question}, chat.Width()-ansi.StringWidth(rule)-1)
+			want := strings.Split(body, "\n")
+			for i, line := range want {
+				if strings.TrimSpace(ansi.Strip(line)) == "" {
+					want[i] = ""
+				} else {
+					want[i] = strings.TrimRight(line, " ")
+				}
+			}
+			if len(got) < 3 || !slices.Equal(got[1:len(got)-2], want) {
+				t.Fatalf("%s width %d: callout differs from chat\ngot %q\nwant %q", phase, width, got, want)
+			}
+		}
 	}
 }
