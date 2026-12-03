@@ -120,3 +120,83 @@ Normal: exit 0 (`1.055s` package time). Race: exit 0 (`3.757s` package time). Al
 The wrapper used `env -i`, `PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin`, separate disposable HOME/TMPDIR/XDG directories per run, and a disposable GOCACHE with the existing local module cache. Settings: `CERCANO_DISABLE_CREDENTIALS=1`, `GOENV=off`, `GOWORK=off`, `GOTOOLCHAIN=local`, `GOPROXY=off`, `GOSUMDB=off`, `GOVCS=*:off`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_TERMINAL_PROMPT=0`. The macOS `sandbox-exec` profile denied network except localhost bind/inbound/outbound, denied writes under `/Users`, restricted reads there to the worktree and module cache, and denied the named SecurityServer/securityd/security.agent Mach lookups. The selected fixtures used temporary SQLite state and their own `127.0.0.1:0` gRPC listeners and dial hooks. The sandbox permits loopback in general; test ownership of endpoints comes from the fixture wiring, not from port restrictions in the sandbox.
 
 Both interrupted retries assert one initial observation and none after journal publication, reuse the original operation ID and persisted receipt, and check the handover/receipt on the source request where one occurs. The already-reserved retry does not send a second source request; the response exposes the operation ID, not the receipt. The changed-build case alters only the build on the second resolution and checks identity refusal before either cooperative mutation RPC, with the same owner and epoch retained. Limits: focused fixture coverage only, not a full suite, real process crash, live-state exercise, or exhaustive race proof. No production changes.
+
+## Exact `a0d0ded44e6f` native full run (2026-12-03 UTC)
+
+`revision` records `a0d0ded44e6f60ddffbf264fef79c983b245d0f5` from the linked
+`feat/ownership-lifecycle-outcomes` worktree, `full=True`, macOS 26.5.2
+(25F84), and Go 1.26.3 darwin/arm64. The committed archive SHA-256 was
+`b7983b6433af0563cb616fb2d6daa437535d47442335c53f4a04946b58c4808f`.
+Since `c3a215fb`, source changes are test-only fixture changes: the cutover
+and close-journey fixtures retry allocation of a listener that would use a
+sandbox-denied port. The runner exports the existing deny set to the fixtures
+and adds `TestCutoverFixtureListener` to the focused selection. No production,
+acceptance-scope, or plan-checkbox changes.
+
+The [native qualification isolation policy](native-qualification.md#isolation-and-limits) was unchanged: the runner used the committed archive and separate
+private HOME/XDG/temp trees per step, disabled credentials and credential
+service lookup, and kept builds offline and test network access limited to
+fixture Unix sockets and permitted loopback. File-content allowlists, write
+and signal restrictions, and the accumulated TCP/UDP port deny policy were
+not relaxed. The step-specific port sets are snapshots, not a network
+namespace. Preflight passed its file, socket, and signal controls against
+runner-owned sentinels; no installed host or live provider was exercised.
+
+| Step | Exit / runner result | Evidence |
+| --- | --- | --- |
+| `preflight`, `server-build`, `cli-build` | 0 / pass each | Controls and both production builds passed |
+| `bridge-build`, `bridge-build-race` | 0 / pass each | Matching normal and race server test bridges built |
+| `ordinary`, `ordinary-race` | 0 / pass each | `TestOrdinaryCloseJourney`; package 6.071s / 9.115s |
+| `pending`, `pending-race` | 0 / pass each | `TestReopenTerminalCloseDeadline` and all five subtests; package 5.591s / 8.363s |
+| `server-pending`, `server-pending-race` | 0 / pass each | Nine requested tests (46 test/subtest pass events per mode); package 11.997s / 15.744s |
+| `server-full` | 1 / fail | 09:29:10–10:06:29; 16 package and 160 test/subtest failure events; 72 skip events |
+| `cli-full` | 1 / fail | 10:06:29–10:06:40; 1 package and 3 test/subtest failure events; 8 skip events |
+
+The run started at 09:25:41 UTC. All six focused invocations had zero JSON
+failure or skip events. Each CLI focus ran separately with its matching
+bridge; the pending peer scripts the authenticated `PENDING` observation, so
+this does not prove end-to-end source generation of that state. The full
+suites ran sequentially, server then CLI, each with
+`go test -json ./... -count=1 -timeout=10m` (not `-race`). The recorded server
+wall time is not a runner watchdog result: `results.tsv` records exit 1 and
+`fail`. The runner's aggregate result is nonzero.
+
+**Failure triage.** The server log shows explicit `EPERM` for hard-coded
+`/tmp` writes (for example `TestDevelopmentLaunchAuthenticatedConcurrentReuse`),
+writes under the read-only archive (`TestCopy_ProducesDistinctSandboxedCopies`),
+and fixture dials to ports in that step's deny set (for example
+`TestNormalize_Classes/500` on 50251 and
+`TestResumeRecoverySupersession/restart-cleanup-failure` on 52555). Other red
+results include Git fixture setup and a dyld framework load failure. These
+observations do not explain every failure. In particular, the deadline in
+`TestPinnedIntermediateFinalStreamOutcome/continuation=false/repairFails=true/Unauthenticated`
+(`pinned_session_test.go:439`) and the shutdown wait in
+`TestIntentionalShutdownStuckCompaction` (`intentional_quit_compaction_test.go:218`)
+remain unexplained, as do the deadlines reported by three
+`TestRealCompletionOrdinaryClose` write-failure cases, two
+`TestResumeNewDestinationInterruptedTransfer` cases, and
+`TestTaskSubscriptionPaginationCursorAndDismissal/deadline-truncation-reproduction`.
+Both CLI leaf failures reported `context deadline exceeded`:
+`TestCatalogSaveSchedulesFreshDiscovery` (`cloud_catalog_save_test.go:49`) and
+`TestFreshCLIRehydratesDevModeFromPersistedConversation/progressive`
+(`dev_mode_resume_test.go:89`, also failing its parent). The logs do not
+establish whether those deadlines are sandbox effects, flakes, or regressions.
+
+**Skip and artifact limits.** Server skips comprise 57 test/subtest and 15
+package events; CLI skips comprise seven test and one package event. The full
+CLI suite did not receive `CERCANO_RESUME_PROBE_BINARY`: it skipped the two
+explicit journeys and three other bridge-dependent tests. The other two CLI
+test skips were terminal tests. Skips are not passes; neither the focused
+results nor the full run certify installed-terminal, live-provider,
+cross-platform, or crash-recovery behavior. `server-full.worker-base` listed
+three leftover paths (`12/w/b636`, `12/w/6730`, `12/w/7a64`); all other
+worker-base logs and the signature-based `process.postcheck` were empty.
+That postcheck does not prove the absence of detached processes and does not
+cancel the recorded path residue.
+
+Raw evidence is local, uncommitted, and temporary at
+`/private/tmp/oq.kgoltdd8/logs/`: `revision`, `archive.sha256`, `results.tsv`,
+per-step `.command`, `.sb`, port snapshots, and `.exit` files, JSON logs,
+fail/skip TSVs, and cleanup diagnostics. The archive and built binaries are
+local run artifacts, not release artifacts. Both full-suite gates remain
+red. No waiver, landing, or push.
