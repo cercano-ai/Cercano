@@ -50,3 +50,39 @@ On 2026-12-03 UTC, the short-directory runner tested `d18a3d027d2b3a75597b44efa1
 `server-full` ran 01:15:34–01:17:47 UTC and `cli-full` ran 01:17:47–01:17:57 UTC. The process postcheck and all worker-base checks were empty. Raw logs: `/private/tmp/oq.d4y3f7af/logs/` (start with `results.tsv`, then `server-full.jsonl`, `cli-full.jsonl` and the corresponding `*.fail.tsv`, `*.skip.tsv`). Launch console and aggregate exit: `/private/tmp/oq-launch.tMeumK/{console,exit}`.
 
 Bounded triage: the server log shows hard-coded `/tmp/dh-*` and `/tmp/cdp-*` directory creation denied outside the phase root. `TestIntegration_FullTurnWithToolCall` also hit `EPERM` when a fixture bound port 58282, which was in that phase's accumulated denylist. In the CLI, `TestCtrlCProgramShutdown/idle/unconfirmed-interruption` timed out at `ctrl_c_shutdown_test.go:128` and failed its parent; the cause is not established. The ordinary and pending CLI full-suite skips are intentional without the bridge, and both tests passed separately above. Comparing test/subtest failure IDs to the earlier `20109254682a` logs yielded 26 overlapping server IDs and no overlapping CLI IDs. Different revisions and isolation profiles mean this comparison cannot classify the unexplained failures as baseline or regression. No fixture assertions, timeout budgets, or isolation protections were relaxed to obtain a pass.
+
+### Focused close-journey rerun (2026-12-03)
+
+Tested the archive of `a442385fe51084c237e7024a9a44e491408c6899` on macOS
+26.5.2 with Go 1.26.3. The reduced driver omitted unrelated builds and tests;
+the private sandbox profiles, preflight, clean environments, deny snapshots,
+and JSON and cleanup checks were unchanged. Preflight's file, socket and signal
+controls passed. From `source/server`, `go test -c -o <bin>/bridge ./cmd/cercano`
+and `go test -race -c -o <bin>/bridge-race ./cmd/cercano` both exited 0. From
+`source/clients/cli`, each row ran `go test [-race] -json ./internal/ui -run
+'^(${test})$' -count=1 -timeout=120s` separately with
+`CERCANO_RESUME_PROBE_BINARY` set to the matching bridge.
+
+| Test | Mode | Bridge | Exit | JSON failures / skips | Test / package seconds |
+| --- | --- | --- | ---: | --- | --- |
+| `TestOrdinaryCloseJourney` | normal | `bridge` | 0 | 0 / 0 | 5.56 / 6.056 |
+| `TestReopenTerminalCloseDeadline` | normal | `bridge` | 0 | 0 / 0 | 5.24 / 5.628 |
+| `TestOrdinaryCloseJourney` | race | `bridge-race` | 0 | 0 / 0 | 7.34 / 9.007 |
+| `TestReopenTerminalCloseDeadline` | race | `bridge-race` | 0 | 0 / 0 | 6.70 / 8.209 |
+
+Both pending runs passed all five subtests. Worker-base and process postchecks
+were empty. Logs, exact commands and profiles, and the reduced driver are in
+`/private/tmp/oq.ux924o26/logs/`; see `results.tsv` for UTC timestamps.
+
+The ordinary journey consumes the source manifest and the destination selection
+published by `TestOrdinaryCloseJourneyBridge`. Both endpoints come from the
+same `startOrdinaryGenerationFixtureWithPolicy` TCP listener slot; the worker
+uses a Unix socket. The bridge now supplies a bounded denied-port-aware listener
+only for those two hosts, and the pending journey applies the same allocation
+pattern separately to its scripted peer. The historical `56756` denial could
+not be matched to the source or destination instance from the available failure
+output, and the rerun did not reproduce that allocation. The passes are not a
+deterministic exercise of the rejected-bind branch. The deny set remains a
+snapshot, not a network namespace. The pending case still scripts the source
+observation rather than testing source generation of `PENDING`. No live host
+or full suite was run.
