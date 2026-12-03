@@ -485,7 +485,7 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 			if e != nil {
 				return nil, refusal(e)
 			}
-			return &pb.LifecycleControlResponse{Identity: l.controlIdentity(), Owner: wireOwner(owner), Ready: true, OperationId: op.HandoverId}, nil
+			return &pb.LifecycleControlResponse{Identity: l.controlIdentity(), Owner: wireOwner(owner), Ready: true, CurrentOwner: true, OperationId: op.HandoverId}, nil
 		}
 		stage = "claim_reserved"
 		if v.State == "reserved" {

@@ -206,6 +206,9 @@ func TestDestinationResumeInterruptedRetries(t *testing.T) {
 			if point == "after-claim" && firstErr != nil {
 				t.Fatal(firstErr)
 			}
+			if point == "after-claim" && (!first.GetReady() || !first.GetCurrentOwner()) {
+				t.Fatalf("first claim not ready as current owner: %v", first)
+			}
 			if point != "after-claim" && firstErr == nil {
 				t.Fatal("interruption not exercised")
 			}
@@ -238,6 +241,9 @@ func TestDestinationResumeInterruptedRetries(t *testing.T) {
 			}
 			if !result.Ready || result.Owner.Host != "B" || result.Owner.Epoch == old.Epoch || result.OperationId != op.HandoverId {
 				t.Fatalf("bad retry: %v", result)
+			}
+			if point == "after-claim" && !result.GetCurrentOwner() {
+				t.Fatalf("restored claim not reported as current owner: %v", result)
 			}
 			if first != nil && first.Owner.Epoch != result.Owner.Epoch {
 				t.Fatal("restart minted a second epoch")
