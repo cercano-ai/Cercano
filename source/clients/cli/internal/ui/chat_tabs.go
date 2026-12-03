@@ -381,7 +381,7 @@ func (m *Model) cleanupFinishedSubAgentTabs() {
 		// worth reading. A failed/abandoned dispatch can leave behind a tab with
 		// only the synthetic "started"/"tools" lifecycle lines; preserving that
 		// tab traps the user in an empty error surface and reopens it on resume.
-		if id == m.chatTabs.active && (!tab.errored || subAgentTabHasSubstantiveTranscript(tab)) {
+		if id == m.chatTabs.active && (!tab.errored || subAgentTabHasSubstantiveTranscript(tab, true)) {
 			order = append(order, id)
 			continue
 		}
@@ -433,7 +433,9 @@ func (m *Model) retireFinishedSubAgentTab(id string) {
 	}
 }
 
-func subAgentTabHasSubstantiveTranscript(tab *chatTab) bool {
+// A prompt can provide context for a live post-mortem or activity tab, but on
+// automatic legacy restore it doesn't establish that the dispatch did any work.
+func subAgentTabHasSubstantiveTranscript(tab *chatTab, countUserPrompt bool) bool {
 	if tab == nil {
 		return false
 	}
@@ -451,7 +453,7 @@ func subAgentTabHasSubstantiveTranscript(tab *chatTab) bool {
 		if e.Role == RoleAssistant && content != "" {
 			return true
 		}
-		if e.Role == RoleUser && content != "" {
+		if countUserPrompt && e.Role == RoleUser && content != "" {
 			return true
 		}
 		if e.Role == RoleSystem && (strings.HasPrefix(content, "sub-agent failed:") || strings.Contains(content, " failed:")) {

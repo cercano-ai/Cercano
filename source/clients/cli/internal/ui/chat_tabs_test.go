@@ -522,6 +522,23 @@ func TestCleanupFinishedSubAgentTabs_KeepsActiveErroredSubAgentWithTranscript(t 
 	}
 }
 
+func TestCleanupFinishedSubAgentTabs_KeepsActiveErroredSubAgentWithPrompt(t *testing.T) {
+	m := New(nil, false)
+	m = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	view := m.ensureSubAgentTab("activity:review", "", "", nil)
+	view.SetEntriesSlice([]*Entry{{Role: RoleUser, Content: "Review the synthetic candidate."}})
+	m.switchChatTab("activity:review")
+	tab := m.chatTabs.tabs["activity:review"]
+	tab.done = true
+	tab.errored = true
+
+	m.cleanupFinishedSubAgentTabs()
+
+	if m.chatTabs.tabs["activity:review"] != tab || m.chatTabs.active != "activity:review" {
+		t.Fatal("selected failed activity with prompt context should be kept for review")
+	}
+}
+
 func TestChatDoneMarksAndPrunesStaleSubAgentTabs(t *testing.T) {
 	m := New(nil, false)
 	m = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})

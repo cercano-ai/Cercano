@@ -4252,8 +4252,8 @@ func (m *Model) dismissSubAgentTab(id string) bool {
 	return true
 }
 
-// restoreSubAgentTabs hydrates all persisted visible children, including finished
-// undismissed tasks. Transcript hydration must not change persisted visibility.
+// restoreSubAgentTabs hydrates persisted visible children, including finished
+// undismissed tasks. Only stale legacy starts are dismissed on restore.
 func (m *Model) restoreSubAgentTabs(ctx context.Context, conversationID string) {
 	children, err := m.agent.ListSubAgents(ctx, conversationID)
 	if err != nil || len(children) == 0 {
@@ -4291,7 +4291,7 @@ func (m *Model) restoreSubAgentTabs(ctx context.Context, conversationID string) 
 		// lifecycle text) are stale starts that never produced a readable
 		// transcript. Dismiss them so a wedged dispatch tab does not reopen forever.
 		// Skip this check for task-owned tabs since authoritative status takes precedence
-		if tab := m.chatTabs.tabs[child.ID]; tab != nil && child.TaskID == "" && !subAgentTabHasSubstantiveTranscript(tab) {
+		if tab := m.chatTabs.tabs[child.ID]; tab != nil && child.TaskID == "" && !subAgentTabHasSubstantiveTranscript(tab, false) {
 			m.closeSubAgentTab(child.ID)
 			continue
 		}

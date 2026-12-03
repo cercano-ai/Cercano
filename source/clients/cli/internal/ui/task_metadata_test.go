@@ -89,21 +89,40 @@ func TestFinishStaleSubAgentTabsSkipsTaskOwned(t *testing.T) {
 	}
 }
 
-type taskResumeServer struct{ proto.UnimplementedAgentServer }
+type taskResumeServer struct {
+	proto.UnimplementedAgentServer
+	dismissed chan string
+}
 
 func (*taskResumeServer) ListSubAgents(context.Context, *proto.ListSubAgentsRequest) (*proto.ListSubAgentsResponse, error) {
 	return &proto.ListSubAgentsResponse{Subagents: []*proto.SubAgentConversation{
+		{Id: "prompt-only", ParentId: "owner"},
 		{Id: "running", ParentId: "owner", TaskId: "task-running", TaskStatus: "running"},
+		{Id: "completed", ParentId: "owner", TaskId: "task-completed", TaskStatus: "completed"},
 		{Id: "failed", ParentId: "owner", TaskId: "task-failed", TaskStatus: "failed"},
 		{Id: "unknown", ParentId: "owner", TaskId: "task-unknown", TaskStatus: "future-status"},
 		{Id: "legacy", ParentId: "owner"},
+		{Id: "legacy-result", ParentId: "owner"},
 	}}, nil
 }
-func (*taskResumeServer) ResumeConversation(context.Context, *proto.ResumeConversationRequest) (*proto.ResumeConversationResponse, error) {
-	return &proto.ResumeConversationResponse{}, nil
+func (*taskResumeServer) ResumeConversation(_ context.Context, req *proto.ResumeConversationRequest) (*proto.ResumeConversationResponse, error) {
+	var turns []*proto.PersistedTurn
+	switch req.GetConversationId() {
+	case "prompt-only", "completed", "running", "legacy-result":
+		turns = append(turns, &proto.PersistedTurn{Role: "user", Content: "Read only the synthetic candidate."})
+	}
+	if req.GetConversationId() == "legacy-result" {
+		turns = append(turns, &proto.PersistedTurn{Role: "assistant", Content: "Review findings."})
+	}
+	return &proto.ResumeConversationResponse{Turns: turns}, nil
 }
-func (*taskResumeServer) DismissSubAgent(context.Context, *proto.DismissSubAgentRequest) (*proto.DismissSubAgentResponse, error) {
-	return &proto.DismissSubAgentResponse{}, nil
+func (s *taskResumeServer) DismissSubAgent(ctx context.Context, req *proto.DismissSubAgentRequest) (*proto.DismissSubAgentResponse, error) {
+	select {
+	case s.dismissed <- req.GetConversationId():
+		return &proto.DismissSubAgentResponse{}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func TestRestoreSubAgentTabsWithTaskMetadata(t *testing.T) {
@@ -112,7 +131,8 @@ func TestRestoreSubAgentTabsWithTaskMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := grpc.NewServer()
-	proto.RegisterAgentServer(server, &taskResumeServer{})
+	fixture := &taskResumeServer{dismissed: make(chan string, 7)}
+	proto.RegisterAgentServer(server, fixture)
 	go server.Serve(listener)
 	t.Cleanup(server.Stop)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -135,8 +155,29 @@ func TestRestoreSubAgentTabsWithTaskMetadata(t *testing.T) {
 	if tab := m.chatTabs.tabs["failed"]; tab == nil || !tab.done || !tab.errored {
 		t.Fatalf("failed task not restored: %+v", tab)
 	}
+	if tab := m.chatTabs.tabs["completed"]; tab == nil || !tab.done || !tab.restored {
+		t.Fatalf("prompt-only task-owned completion must still restore: %+v", tab)
+	}
+	if tab := m.chatTabs.tabs["legacy-result"]; tab == nil || !tab.done || !tab.restored {
+		t.Fatalf("legacy transcript with results must still restore: %+v", tab)
+	}
 	if m.chatTabs.tabs["legacy"] != nil {
 		t.Fatal("empty legacy transcript was not dismissed")
+	}
+	if m.switchChatTab("prompt-only") {
+		m.cleanupFinishedSubAgentTabs()
+		tab := m.chatTabs.tabs["prompt-only"]
+		if tab == nil {
+			t.Fatal("prompt-only legacy transcript flashed before cleanup")
+		}
+		t.Fatalf("prompt-only legacy transcript restored and selectable: done=%v restored=%v working=%v entries=%d",
+			tab.done, tab.restored, tab.isWorkingAgent(), len(tab.view.Entries()))
+	}
+	if got := len(fixture.dismissed); got != 2 {
+		t.Fatalf("dismissed %d tabs, want only the two stale legacy tabs", got)
+	}
+	if first, second := <-fixture.dismissed, <-fixture.dismissed; first != "prompt-only" || second != "legacy" {
+		t.Fatalf("persisted dismissals = %q, %q; want prompt-only, legacy", first, second)
 	}
 }
 
