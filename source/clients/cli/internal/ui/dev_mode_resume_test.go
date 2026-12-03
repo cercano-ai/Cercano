@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -51,7 +50,13 @@ func (s *persistedDevResumeServer) StreamResumeConversationViewportFirst(req *pr
 }
 func devResumeClient(t *testing.T, metadataPath string) *agentclient.Client {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	client, _ := dialDevResumeFixture(t, metadataPath)
+	return client
+}
+
+func dialDevResumeFixture(t *testing.T, metadataPath string) (*agentclient.Client, string) {
+	t.Helper()
+	listener, err := listenUIFixture()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,12 +64,13 @@ func devResumeClient(t *testing.T, metadataPath string) *agentclient.Client {
 	proto.RegisterAgentServer(server, &persistedDevResumeServer{metadataPath: metadataPath})
 	go server.Serve(listener)
 	t.Cleanup(server.Stop)
-	client, err := agentclient.DialExisting(context.Background(), listener.Addr().String())
+	endpoint := listener.Addr().String()
+	client, err := agentclient.DialExisting(context.Background(), endpoint)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("dial dev resume fixture at %s: %v", endpoint, err)
 	}
 	t.Cleanup(func() { client.Close() })
-	return client
+	return client, endpoint
 }
 func writeDevResumeMetadata(t *testing.T, path, repo string) {
 	t.Helper()
@@ -86,7 +92,7 @@ func TestFreshCLIRehydratesDevModeFromPersistedConversation(t *testing.T) {
 			repo := t.TempDir()
 			metadata := filepath.Join(t.TempDir(), "conversation.json")
 			writeDevResumeMetadata(t, metadata, repo)
-			client := devResumeClient(t, metadata)
+			client, endpoint := dialDevResumeFixture(t, metadata)
 			fresh := New(nil, false)
 			fresh.agent = client
 			if fresh.workDirOverride != "" {
@@ -108,7 +114,7 @@ func TestFreshCLIRehydratesDevModeFromPersistedConversation(t *testing.T) {
 					return nil
 				})
 				if err != nil {
-					t.Fatal(err)
+					t.Fatalf("dev resume fixture stream at %s: %v", endpoint, err)
 				}
 			}
 			if fresh.workDirOverride != repo || fresh.effectiveWorkDir() != repo {

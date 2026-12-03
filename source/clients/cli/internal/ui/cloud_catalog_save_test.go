@@ -1,14 +1,14 @@
 package ui
 
 import (
+	"context"
+	"sync/atomic"
+	"testing"
+
 	"cercano/source/clients/cli/internal/form"
 	"cercano/source/server/pkg/agentclient"
 	"cercano/source/server/pkg/proto"
-	"context"
 	"google.golang.org/grpc"
-	"net"
-	"sync/atomic"
-	"testing"
 )
 
 type catalogSaveStub struct {
@@ -35,7 +35,7 @@ func (s *catalogSaveStub) ListCloudProfileModels(context.Context, *proto.ListClo
 	return &proto.ListCloudProfileModelsResponse{Models: []*proto.CloudModelInfo{{Id: "available-model"}}}, nil
 }
 func TestCatalogSaveSchedulesFreshDiscovery(t *testing.T) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := listenUIFixture()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,9 +44,10 @@ func TestCatalogSaveSchedulesFreshDiscovery(t *testing.T) {
 	proto.RegisterAgentServer(server, stub)
 	go server.Serve(l)
 	defer server.Stop()
-	client, err := agentclient.DialExisting(context.Background(), l.Addr().String())
+	endpoint := l.Addr().String()
+	client, err := agentclient.DialExisting(context.Background(), endpoint)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("dial catalog save fixture at %s: %v", endpoint, err)
 	}
 	defer client.Close()
 	p := cloudSamplePage()

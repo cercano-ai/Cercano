@@ -86,6 +86,11 @@ func pinnedHost(t *testing.T, addr string, f *pinnedFake) (*grpc.Server, string)
 	if e != nil {
 		t.Fatal(e)
 	}
+	return servePinnedHost(t, l, f)
+}
+
+func servePinnedHost(t *testing.T, l net.Listener, f *pinnedFake) (*grpc.Server, string) {
+	t.Helper()
 	s := grpc.NewServer()
 	proto.RegisterAgentServer(s, f)
 	go s.Serve(l)
@@ -431,17 +436,21 @@ func TestPinnedIntermediateFinalStreamOutcome(t *testing.T) {
 						f.afterFinalCode = code
 					}
 					f.state.Store(1)
-					_, addr := pinnedHost(t, "127.0.0.1:0", f)
+					listener, err := listenPinnedFixture()
+					if err != nil {
+						t.Fatal(err)
+					}
+					_, addr := servePinnedHost(t, listener, f)
 					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 					defer cancel()
 					c, err := DialPinnedSession(ctx, pinAt(addr))
 					if err != nil {
-						t.Fatal(err)
+						t.Fatalf("dial pinned fixture at %s: %v", addr, err)
 					}
 					defer c.Close()
 					out, err := c.StreamChatWithRecovery(ctx, "conversation", "once", "")
 					if err != nil {
-						t.Fatal(err)
+						t.Fatalf("start pinned fixture stream at %s: %v", addr, err)
 					}
 					finals, tokens := 0, 0
 					var streamErr error

@@ -5,12 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -22,38 +19,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
-
-const closeJourneyDeniedPortsEnv = "CERCANO_TEST_DENIED_LOOPBACK_PORTS"
-
-// Match the cutover fixture's bounded allocation: binding can succeed even
-// when the qualification profile denies outbound connections to that port.
-func listenPendingClosePeer() (net.Listener, error) {
-	const attempts = 32
-	denied := make(map[int]bool)
-	if csv := os.Getenv(closeJourneyDeniedPortsEnv); csv != "" {
-		for _, field := range strings.Split(csv, ",") {
-			port, err := strconv.ParseUint(field, 10, 16)
-			if err != nil || port == 0 {
-				return nil, fmt.Errorf("%s: invalid port %q", closeJourneyDeniedPortsEnv, field)
-			}
-			denied[int(port)] = true
-		}
-	}
-	for range attempts {
-		lis, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-		if err != nil {
-			return nil, fmt.Errorf("bind pending-close peer: %w", err)
-		}
-		addr := lis.Addr().(*net.TCPAddr)
-		if !denied[addr.Port] {
-			return lis, nil
-		}
-		if err := lis.Close(); err != nil {
-			return nil, fmt.Errorf("close denied pending-close peer listener on %s: %w", addr, err)
-		}
-	}
-	return nil, fmt.Errorf("pending-close peer: all %d listener allocations matched %s", attempts, closeJourneyDeniedPortsEnv)
-}
 
 // The ordinary bridge supplies the real destination coordinator and durable source
 // owner. Only the destination's authenticated read-only source observation is
@@ -175,7 +140,7 @@ func TestReopenTerminalCloseDeadline(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			lis, err := listenPendingClosePeer()
+			lis, err := listenUIFixture()
 			check(err)
 			peer := &reopenClosePeer{source: source, observationError: tc.wantStatus.Err()}
 			minObservations := 1
