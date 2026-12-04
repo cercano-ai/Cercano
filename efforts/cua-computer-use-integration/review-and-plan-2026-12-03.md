@@ -208,6 +208,30 @@ The run **passed**. Agent notes, triaged:
 The capture stall happened again once during the live test (20 s timeout, then refused). The retry passed. Both times another driver
 (Cua Spaces' copy, plus the running agent's driver) was active. This points to the multi-driver contention item: one shared driver per desktop.
 
+### Change reports and one driver per machine (2026-12-03, late; built without touching the desktop)
+
+- **Change report after input.** After click, type, key, scroll, set_value, drag or select_menu on a window the agent has
+  a screenshot of, the tool re-reads that window as a diff (`since:<snapshot>`, tree only, same query and size as the
+  screenshot) and appends "(after: …)": the changed rows, or "no change", which means the input probably didn't land.
+  Row validity follows the diff:
+  - unlisted rows keep their numbers;
+  - after a `reindexed:` line, or a fallback to a full read, old rows are refused and the agent is asked for a screenshot.
+
+  `no_readback:true` turns the report off.
+- **One shared driver per user.**
+  - The daemon lives at `~/.config/cercano/computer-use/cua.sock`. It is started under a file lock, each agent host joins
+    with its own MCP proxy, and a version or driver-path change restarts it.
+  - A `/bin/sh` keeper is the daemon's parent (`--parent-liveness-stdio`). It stops the daemon once no registered host is alive,
+    even after crashes.
+  - `CERCANO_CU_PRIVATE_DRIVER=1` keeps the old private daemon per host.
+- **Control lease.** Only one conversation, machine-wide, may change the desktop; looking is free.
+  - The lease renews on every action and lapses after 120 s idle (`CERCANO_COMPUTER_USE_LEASE_SECONDS`), or at once if its host is gone.
+  - A new `release` action hands it over early.
+  - Each conversation also gets its own driver session label and snapshot maps, so two conversations can't invalidate each other's rows.
+- Tested with unit tests only, including a fake daemon (the test binary) covering start, reuse, version restart,
+  last-out stop and keeper cleanup without Close. **Still to validate on the real desktop:** the driver's actual diff
+  format and `since_status` values, TCC attribution through the keeper, and two agents contending for the lease.
+
 ## 5. Plan: thin slices, each ending in a demo
 
 Each step: implement → tests → **pilot demo you can run** → short status update.

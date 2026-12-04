@@ -13,7 +13,9 @@ package desktop
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +45,16 @@ var driverEnv = []string{
 }
 
 const sessionLabel = "cercano"
+
+// labelFor is the driver session label for one conversation. Driver sessions
+// scope snapshots and element tokens, so conversations stay isolated.
+func labelFor(owner string) string {
+	if owner == "" {
+		return sessionLabel
+	}
+	h := sha256.Sum256([]byte(owner))
+	return sessionLabel + "-" + hex.EncodeToString(h[:4])
+}
 
 // DefaultImageMaxDimension caps the screenshot's long edge. Click coordinates
 // are in the pixel space of the returned screenshot.
@@ -76,19 +88,38 @@ type Result struct {
 	Snapshot  string // observation only
 }
 
-// Session owns a private driver daemon and one MCP connection to it.
-// It is safe for concurrent use; calls are serialized.
+// winKey scopes per-window state to one conversation: two conversations in
+// the same host never see (or invalidate) each other's snapshots.
+type winKey struct {
+	owner    string
+	pid, win int64
+}
+
+// readScope is how a window was last read; diff reads must repeat it.
+type readScope struct {
+	query string
+	max   int
+}
+
+// Session owns one MCP connection to the driver: by default to the shared
+// per-user daemon (see shared.go), or with CERCANO_CU_PRIVATE_DRIVER=1 to a
+// private daemon it starts itself. Safe for concurrent use; calls are
+// serialized.
 type Session struct {
 	driver string
 
 	mu        sync.Mutex
-	runDir    string
+	sharedDir string // shared daemon + control lease; "" = private driver, no lease
+	joined    bool   // registered as a shared-daemon client
+	privDir   string
 	daemon    *exec.Cmd
 	lifetime  io.WriteCloser
 	conn      *mcp.ClientSession
-	snapshots map[[2]int64]string // (pid, window) -> latest snapshot id
-	frames    map[[2]int64][2]int // (pid, window) -> latest screenshot size in pixels
-	allowed   map[string]bool     // lower-case app names; nil = any app
+	snapshots map[winKey]string          // latest snapshot id
+	valid     map[winKey]map[string]bool // snapshot ids whose row numbers are still current
+	scopes    map[winKey]readScope
+	frames    map[winKey][2]int // latest screenshot size in pixels
+	allowed   map[string]bool   // lower-case app names; nil = any app
 
 	// callHook replaces the driver in unit tests.
 	callHook func(tool string, args map[string]any) (*mcp.CallToolResult, error)
@@ -157,9 +188,23 @@ func (s *Session) allowedList() string {
 	return strings.Join(names, ", ")
 }
 
-// NewSession prepares a session; the driver starts on first use.
+// NewSession prepares a session; the driver starts (or is joined) on first use.
 func NewSession(driver string) *Session {
-	return &Session{driver: driver, snapshots: map[[2]int64]string{}, frames: map[[2]int64][2]int{}}
+	s := &Session{driver: driver}
+	s.resetState()
+	if os.Getenv("CERCANO_CU_PRIVATE_DRIVER") != "1" {
+		if dir, err := RunDir(); err == nil {
+			s.sharedDir = dir
+		}
+	}
+	return s
+}
+
+func (s *Session) resetState() {
+	s.snapshots = map[winKey]string{}
+	s.valid = map[winKey]map[string]bool{}
+	s.scopes = map[winKey]readScope{}
+	s.frames = map[winKey][2]int{}
 }
 
 func (s *Session) ensure(ctx context.Context) error {
@@ -167,6 +212,14 @@ func (s *Session) ensure(ctx context.Context) error {
 		return nil
 	}
 	s.shutdownLocked()
+	if s.sharedDir != "" {
+		sock, err := ensureSharedDaemon(s.sharedDir, s.driver)
+		if err != nil {
+			return err
+		}
+		s.joined = true
+		return s.connect(ctx, sock)
+	}
 	dir, err := os.MkdirTemp("/tmp", "cercano-cu-") // short: socket path limit
 	if err != nil {
 		return err
@@ -175,7 +228,7 @@ func (s *Session) ensure(ctx context.Context) error {
 		os.RemoveAll(dir)
 		return err
 	}
-	s.runDir = dir
+	s.privDir = dir
 	sock := filepath.Join(dir, "cua.sock")
 
 	daemon := exec.Command(s.driver, "serve", "--embedded", "--parent-liveness-stdio",
@@ -213,6 +266,12 @@ func (s *Session) ensure(ctx context.Context) error {
 		}
 	}
 
+	return s.connect(ctx, sock)
+}
+
+// connect starts this host's MCP proxy to the daemon on sock. Snapshots
+// belong to a connection, so all per-window state starts fresh.
+func (s *Session) connect(ctx context.Context, sock string) error {
 	cmd := exec.Command(s.driver, "mcp", "--embedded", "--socket", sock)
 	cmd.Env = append([]string{}, driverEnv...)
 	client := mcp.NewClient(&mcp.Implementation{Name: "cercano", Version: "dev"}, nil)
@@ -222,8 +281,7 @@ func (s *Session) ensure(ctx context.Context) error {
 		return fmt.Errorf("computer use: connect driver: %w", err)
 	}
 	s.conn = conn
-	s.snapshots = map[[2]int64]string{}
-	s.frames = map[[2]int64][2]int{}
+	s.resetState()
 	return nil
 }
 
@@ -241,17 +299,25 @@ func (s *Session) shutdownLocked() {
 		go func() { time.Sleep(2 * time.Second); syscall.Kill(-p, syscall.SIGKILL) }()
 		s.daemon = nil
 	}
-	if s.runDir != "" {
-		os.RemoveAll(s.runDir)
-		s.runDir = ""
+	if s.privDir != "" {
+		os.RemoveAll(s.privDir)
+		s.privDir = ""
 	}
 }
 
-// Close stops the driver.
+// Close drops the connection, gives up the controls held by this host, and
+// leaves the shared daemon (the last host to leave stops it).
 func (s *Session) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.shutdownLocked()
+	if s.sharedDir != "" {
+		releaseLease(s.sharedDir, "")
+		if s.joined {
+			leaveSharedDaemon(s.sharedDir)
+			s.joined = false
+		}
+	}
 }
 
 // errTimedOut marks a call that exceeded its own time budget. The connection

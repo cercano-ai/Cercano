@@ -64,7 +64,9 @@ func TestExecuteTranslation(t *testing.T) {
 	var gotTool string
 	var gotArgs map[string]any
 	s.callHook = func(tool string, args map[string]any) (*mcp.CallToolResult, error) {
-		gotTool, gotArgs = tool, args
+		if gotTool == "" { // first call of the action; later ones are readbacks
+			gotTool, gotArgs = tool, args
+		}
 		return &mcp.CallToolResult{
 			Content:           []mcp.Content{&mcp.TextContent{Text: "ok snapshot_id=s0000002a"}},
 			StructuredContent: map[string]any{"snapshot_id": "s0000002a", "capture_id": "cap1"},
@@ -115,11 +117,12 @@ func TestExecuteTranslation(t *testing.T) {
 		{Request{Action: "move_cursor", X: f(5), Y: f(6)}, "move_cursor", map[string]any{"scope": "desktop", "x": 5.0, "y": 6.0}},
 	}
 	for _, c := range cases {
+		gotTool, gotArgs = "", nil
 		if _, err := s.Execute(ctx, c.req); err != nil {
 			t.Errorf("%s: %v", c.req.Action, err)
 			continue
 		}
-		c.args["session"] = sessionLabel
+		c.args["session"] = labelFor(fmt.Sprintf("%d/", os.Getpid()))
 		if gotTool != c.tool || !reflect.DeepEqual(gotArgs, c.args) {
 			t.Errorf("%s:\n got %s %#v\nwant %s %#v", c.req.Action, gotTool, gotArgs, c.tool, c.args)
 		}

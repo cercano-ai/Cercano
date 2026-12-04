@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 )
@@ -65,6 +66,7 @@ var Actions = []Action{
 	{"clipboard_read", TierChange, "read clipboard text (not available with an app allowlist)"},
 	{"create_display", TierChange, "add a virtual display to work off the user's screen; {name?, width?, height?}"},
 	{"remove_display", TierChange, "remove a virtual display; {display_id}"},
+	{"release", TierRead, "give the computer back to other agents when your task is finished"},
 	{"kill_app", TierDanger, "force-quit {pid}; only apps this session started with launch_app (unsaved work is lost)"},
 }
 
@@ -125,6 +127,11 @@ type Request struct {
 	Snapshot          string          `json:"snapshot,omitempty"`
 	MaxElements       int             `json:"max_elements,omitempty"`
 	TreeOnly          bool            `json:"tree_only,omitempty"`
+	NoReadback        bool            `json:"no_readback,omitempty"`
+
+	// Owner identifies the caller (host pid + conversation). It scopes
+	// snapshots and holds the control lease. Set by the host, never the model.
+	Owner string `json:"-"`
 }
 
 // Tree budget for screenshot: rows walked depth-first. The driver's own
@@ -143,24 +150,72 @@ func refused(format string, a ...any) Result {
 	return Result{Refused: true, Text: fmt.Sprintf(format, a...)}
 }
 
+// readbackActions are input actions whose effect the driver usually cannot
+// confirm; after them the window is re-read as a diff (see readback).
+var readbackActions = map[string]bool{
+	"click": true, "double_click": true, "right_click": true, "type": true, "key": true,
+	"scroll": true, "set_value": true, "drag": true, "select_menu": true,
+}
+
 // Execute runs one action. Errors are for malformed requests and transport
 // failures; driver and policy refusals come back as Result.Refused with an
 // explanation the model can act on.
+//
+// Changing actions need the machine-wide control lease (one conversation at
+// the controls); input actions on an observed window are followed by a diff
+// read so the model sees what changed without another screenshot.
 func (s *Session) Execute(ctx context.Context, r Request) (Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if r.Owner == "" {
+		r.Owner = fmt.Sprintf("%d/", os.Getpid())
+	}
+	if r.Action == "release" {
+		if s.sharedDir != "" {
+			releaseLease(s.sharedDir, r.Owner)
+		}
+		return Result{Text: "Released: other agents may use the computer now."}, nil
+	}
+	// Allowlist gate for everything aimed at a process, before the lease so a
+	// refused action never locks other agents out.
+	if r.PID > 0 {
+		if res, ok := s.checkPID(r.PID); !ok {
+			return res, nil
+		}
+	}
+	if s.sharedDir != "" && ActionTier(r.Action) != TierRead {
+		holder, err := acquireLease(s.sharedDir, r.Owner, time.Now())
+		if errors.Is(err, errLeaseHeld) {
+			who := "another conversation in this Cercano agent"
+			if holder.HostPID != os.Getpid() {
+				who = fmt.Sprintf("another Cercano agent (process %d)", holder.HostPID)
+			}
+			idle := time.Since(time.Unix(holder.Renewed, 0)).Round(time.Second)
+			return refused("the computer is being used by %s (last action %s ago; released after %s idle or when it finishes). Wait and retry, or ask the user. Looking (screenshots, lists) still works.", who, idle, LeaseIdle()), nil
+		}
+		if err != nil {
+			return Result{}, fmt.Errorf("computer use: control lease: %w", err)
+		}
+	}
+	res, err := s.execute(ctx, r)
+	if err == nil && !res.Refused && readbackActions[r.Action] && !r.NoReadback {
+		if after := s.readback(ctx, r); after != "" {
+			res.Text += "\n" + after
+		}
+	}
+	return res, err
+}
+
+func (s *Session) key(r Request) winKey { return winKey{r.Owner, r.PID, r.WindowID} }
+
+// execute runs one action; caller holds s.mu.
+func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 
 	needWindow := func() error {
 		if r.PID <= 0 || r.WindowID <= 0 {
 			return errors.New("pid and window_id are required (from list_windows)")
 		}
 		return nil
-	}
-	// Allowlist gate for everything aimed at a process.
-	if r.PID > 0 {
-		if res, ok := s.checkPID(r.PID); !ok {
-			return res, nil
-		}
 	}
 	noAllowlist := func(what string) (Result, bool) {
 		if s.allowed != nil {
@@ -306,7 +361,7 @@ func (s *Session) Execute(ctx context.Context, r Request) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		return s.pressKeys(ctx, args, presses, r.Modifiers)
+		return s.pressKeys(ctx, r.Owner, args, presses, r.Modifiers)
 	case "drag":
 		if err := needWindow(); err != nil {
 			return Result{}, err
@@ -421,7 +476,7 @@ func (s *Session) Execute(ctx context.Context, r Request) (Result, error) {
 		return Result{}, fmt.Errorf("unknown action %q (known: %s)", r.Action, strings.Join(ActionNames(), ", "))
 	}
 
-	args["session"] = sessionLabel // every exposed driver tool accepts it; keeps one driver session
+	args["session"] = labelFor(r.Owner) // every exposed driver tool accepts it; one driver session per conversation
 	res, err := s.call(ctx, tool, args, timeout)
 	if errors.Is(err, errTimedOut) {
 		return refused("%s timed out after %s; the driver may be blocked (for screenshots: screen capture unavailable, e.g. a pending macOS screen-recording prompt). Try 'status', or continue without images.", r.Action, timeout), nil
@@ -435,7 +490,7 @@ func (s *Session) Execute(ctx context.Context, r Request) (Result, error) {
 		// Background windows often refuse to settle at a new frame; fronting
 		// the window first is the known-good recovery. Geometry is idempotent,
 		// so one retry is safe.
-		if _, err := s.call(ctx, "bring_to_front", map[string]any{"pid": r.PID, "window_id": r.WindowID, "session": sessionLabel}, defaultTimeout); err == nil {
+		if _, err := s.call(ctx, "bring_to_front", map[string]any{"pid": r.PID, "window_id": r.WindowID, "session": labelFor(r.Owner)}, defaultTimeout); err == nil {
 			if res, err = s.call(ctx, tool, args, timeout); err == nil {
 				out = outcome(res)
 				out.Text = "(window brought to front, then resized)\n" + out.Text
@@ -498,10 +553,10 @@ func keyPresses(keys []string) ([][]string, error) {
 
 // pressKeys sends presses one at a time and stops at the first refusal.
 // Caller holds s.mu.
-func (s *Session) pressKeys(ctx context.Context, target map[string]any, presses [][]string, modifiers []string) (Result, error) {
+func (s *Session) pressKeys(ctx context.Context, owner string, target map[string]any, presses [][]string, modifiers []string) (Result, error) {
 	var sent []string
 	for _, p := range presses {
-		args := map[string]any{"session": sessionLabel}
+		args := map[string]any{"session": labelFor(owner)}
 		for k, v := range target {
 			args[k] = v
 		}
@@ -538,7 +593,7 @@ func (s *Session) pressKeys(ctx context.Context, target map[string]any, presses 
 // driver otherwise reinterprets out-of-range points, which has sent a drop
 // to the wrong folder. Caller holds s.mu.
 func (s *Session) checkPoint(r Request, x, y float64) (Result, bool) {
-	f, ok := s.frames[[2]int64{r.PID, r.WindowID}]
+	f, ok := s.frames[s.key(r)]
 	if !ok {
 		return Result{}, true // the driver refuses pixel actions with no screenshot context
 	}
@@ -571,7 +626,7 @@ func (s *Session) observe(ctx context.Context, r Request) (Result, error) {
 		limit = maxMaxElements
 	}
 	args := map[string]any{
-		"pid": pid, "window_id": window, "session": sessionLabel,
+		"pid": pid, "window_id": window, "session": labelFor(r.Owner),
 		"max_image_dimension": DefaultImageMaxDimension, "max_elements": limit, "timeout_ms": 5000,
 	}
 	if r.Query != "" {
@@ -606,13 +661,16 @@ func (s *Session) observe(ctx context.Context, r Request) (Result, error) {
 			out.Text += fmt.Sprintf("\n(matches cut at %d rows: narrow the query or raise max_elements, up to %d)", limit, maxMaxElements)
 		}
 	}
+	k := s.key(r)
+	s.scopes[k] = readScope{query: r.Query, max: limit}
 	if snap != "" {
-		s.snapshots[[2]int64{pid, window}] = snap
+		s.snapshots[k] = snap
+		s.valid[k] = map[string]bool{snap: true}
 		out.Snapshot = snap
 		out.Text += fmt.Sprintf("\n(rows above are snapshot %s; any later screenshot of this window replaces them. Pass snapshot:'%s' with element to guard against using an old row.)", snap, snap)
 	}
 	if w, h, ok := pngSize(out.Image); ok {
-		s.frames[[2]int64{pid, window}] = [2]int{w, h}
+		s.frames[k] = [2]int{w, h}
 	}
 	return out, nil
 }
@@ -629,12 +687,13 @@ func (s *Session) targetArgs(r Request, needPoint bool) (map[string]any, error) 
 	}
 	switch {
 	case r.Element != nil:
-		snap, ok := s.snapshots[[2]int64{r.PID, r.WindowID}]
+		k := s.key(r)
+		snap, ok := s.snapshots[k]
 		if !ok {
 			return nil, errors.New("no screenshot of this window yet: take one first, then use its row numbers")
 		}
-		if r.Snapshot != "" && r.Snapshot != snap {
-			return nil, fmt.Errorf("stale row: snapshot %s was replaced by %s at your last screenshot of this window; read the row number again from the latest one", r.Snapshot, snap)
+		if r.Snapshot != "" && !s.valid[k][r.Snapshot] {
+			return nil, fmt.Errorf("stale row: snapshot %s was replaced by %s and rows were renumbered; read the row number again from the latest screenshot or change report", r.Snapshot, snap)
 		}
 		args["element_token"] = fmt.Sprintf("%s:%d", snap, *r.Element)
 	case r.X != nil && r.Y != nil:
@@ -665,4 +724,84 @@ func (s *Session) checkLaunch(name, bundleID string) (Result, bool) {
 		return refused("launching %q is not allowed for computer use in this session; allowed: %s", name+bundleID, s.allowedList()), false
 	}
 	return Result{}, true
+}
+
+// readback re-reads the window as a diff against the latest snapshot, so the
+// model sees the effect of input the driver cannot confirm. Unlisted rows
+// keep their numbers; a "reindexed:" line or a fallback to a full read means
+// they changed. Best effort: failures become a short note. Caller holds s.mu.
+func (s *Session) readback(ctx context.Context, r Request) string {
+	k := s.key(r)
+	snap, ok := s.snapshots[k]
+	if !ok || r.WindowID <= 0 {
+		return ""
+	}
+	scope := s.scopes[k]
+	args := map[string]any{
+		"pid": r.PID, "window_id": r.WindowID, "session": labelFor(r.Owner),
+		"since": snap, "include_screenshot": false, "max_elements": scope.max, "timeout_ms": 2000,
+	}
+	if scope.query != "" {
+		args["query"] = scope.query
+	}
+	res, err := s.call(ctx, "get_window_state", args, 6*time.Second)
+	if err != nil {
+		return "(after: could not re-read the window: " + err.Error() + ")"
+	}
+	out := outcome(res)
+	if out.Refused {
+		first, _, _ := strings.Cut(out.Text, "\n")
+		return "(after: could not re-read the window: " + first + ". It may have closed or been replaced by a dialog: list_windows.)"
+	}
+	newSnap, status := "", ""
+	if m := structured(res); m != nil {
+		newSnap, _ = m["snapshot_id"].(string)
+		status, _ = m["since_status"].(string)
+	}
+	if newSnap == "" {
+		if mm := snapshotRe.FindStringSubmatch(out.Text); mm != nil {
+			newSnap = mm[1]
+		}
+	}
+	if newSnap == "" {
+		return ""
+	}
+	s.snapshots[k] = newSnap
+	if isFullRead(out.Text, status) {
+		s.valid[k] = map[string]bool{newSnap: true}
+		return fmt.Sprintf("(after: the window changed too much to list the changes (%s). Row numbers changed: take a screenshot before using rows.)", orDefault(status, "full re-read"))
+	}
+	text := out.Text
+	const max = 2500
+	if len(text) > max {
+		text = text[:max] + "\n… (more changes: take a screenshot)"
+	}
+	if strings.Contains(out.Text, "reindexed:") {
+		s.valid[k] = map[string]bool{newSnap: true}
+		return "(after: changes since your screenshot; rows were renumbered: use the numbers below, snapshot " + newSnap + ")\n" + text
+	}
+	s.valid[k][newSnap] = true // unlisted rows kept their numbers
+	return "(after: changes since your screenshot; a 'no change' means the input probably did not land)\n" + text
+}
+
+// isFullRead tells a fallback full read from a diff. The driver reports the
+// reason in since_status; independently, a full tree always lists its root
+// window row "- [0] AX…", which a diff only does if that row was removed.
+func isFullRead(text, status string) bool {
+	if strings.Contains(text, "no change since") {
+		return false
+	}
+	for _, w := range []string{"fallback", "full", "unknown", "expired", "mismatch", "scope", "other"} {
+		if strings.Contains(strings.ToLower(status), w) {
+			return true
+		}
+	}
+	return strings.Contains(text, "- [0] AX")
+}
+
+func orDefault(s, d string) string {
+	if s == "" {
+		return d
+	}
+	return s
 }
