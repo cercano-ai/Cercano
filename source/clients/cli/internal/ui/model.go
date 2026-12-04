@@ -48,6 +48,7 @@ type Entry struct {
 	TaskActivity   bool   // routine host task polling progress
 	Bookkeeping    bool   // host-authored metadata; retained for debug, not ordinary prose
 	inputRequestID string // attachment notice, not a durable transcript event
+	errorCallout   bool   // red ⚠ callout rail, not the gray system fallback
 	Role           Role
 	Content        string // grows live for streaming assistant turns
 	Streaming      bool   // true while tokens are flowing in
@@ -1140,7 +1141,11 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 		if msg.err != nil {
 			text = "permission decision failed: " + msg.err.Error()
 		}
-		m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: text})
+		if msg.err != nil {
+			m.mainChat().AppendEntry(newErrorEntry(text))
+		} else {
+			m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: text})
+		}
 		m.refreshViewport()
 		return m, nil
 	case versionIdentityMsg:
@@ -1922,7 +1927,9 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 	case exportDoneMsg:
 		if cv, ok := m.content.(*contextView); ok {
 			if msg.err != nil {
-				cv.notice = "export failed: " + msg.err.Error()
+				// Non-chat surface (context view owns the notice styling) —
+				// sanitize only, no callout tag.
+				cv.notice = errorEntryText("export failed: " + msg.err.Error())
 			} else {
 				cv.notice = "exported full context → " + msg.path
 			}
@@ -2165,7 +2172,7 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 					"Completed passes are saved. Use /compact to continue in the background, " +
 					"or re-run /context-regen only if you want a full foreground rebuild from scratch."
 			}
-			m.mainChat().AppendNotice(&Entry{Role: RoleSystem, Content: text})
+			m.mainChat().AppendNotice(newErrorEntry(text))
 			m.refreshViewport()
 			return m, fetchContextUsage(m.agent, m.convID)
 		}
@@ -2188,7 +2195,7 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 
 	case elideContextDoneMsg:
 		if msg.err != "" {
-			m.mainChat().AppendNotice(&Entry{Role: RoleSystem, Content: "elide-context failed: " + msg.err})
+			m.mainChat().AppendNotice(newErrorEntry("elide-context failed: " + msg.err))
 			m.refreshViewport()
 			return m, nil
 		}
@@ -2736,7 +2743,9 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 		if msg.err != nil || len(msg.models) == 0 {
 			needsMsg := m.openRuntimeModal.status.Message
 			if msg.err != nil {
-				needsMsg = "model scan failed: " + msg.err.Error()
+				// Non-chat surface (runtime modal owns the status styling) —
+				// sanitize only, no callout tag.
+				needsMsg = errorEntryText("model scan failed: " + msg.err.Error())
 			}
 			m.openRuntimeModal.setNeedsModel(needsMsg)
 			return m, nil
@@ -2878,14 +2887,21 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 
 	case toolResultMsg:
 		var body string
+		var failed bool
 		if msg.Err != nil {
 			body = "tool error: " + msg.Err.Error()
+			failed = true
 		} else if msg.Res.Error != "" {
 			body = "tool error: " + msg.Res.Error
+			failed = true
 		} else {
 			body = slash.RenderToolResult(msg.Res)
 		}
-		m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: body})
+		if failed {
+			m.mainChat().AppendEntry(newErrorEntry(body))
+		} else {
+			m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: body})
+		}
 		m.refreshViewport()
 		return m, nil
 
@@ -3229,7 +3245,7 @@ func (m Model) submit(text string, images []agentclient.InlineImage) (tea.Model,
 		m.input.Placeholder = defaultInputPlaceholder
 		m.mainChat().SetStreaming(false)
 		m.errMsg = "agent unavailable"
-		m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: "error: agent unavailable"})
+		m.mainChat().AppendEntry(newErrorEntry("error: agent unavailable"))
 		m.refreshViewport()
 		return m, nil
 	}
@@ -3243,7 +3259,7 @@ func (m Model) submit(text string, images []agentclient.InlineImage) (tea.Model,
 	cmd, cancel, err := driver.Submit(context.Background(), m.turnGen, text, images)
 	if err != nil {
 		m.errMsg = err.Error()
-		m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: "error: " + err.Error()})
+		m.mainChat().AppendEntry(newErrorEntry("error: " + err.Error()))
 		m.refreshViewport()
 		return m, nil
 	}
@@ -4310,7 +4326,7 @@ type devHostHydrateMsg struct{}
 
 func (m Model) beginAttachedResume(conversationID string) (Model, tea.Cmd) {
 	if m.agent == nil {
-		m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: "resume failed: agent unavailable"})
+		m.mainChat().AppendEntry(newErrorEntry("resume failed: agent unavailable"))
 		m.refreshViewport()
 		return m, nil
 	}
@@ -4366,7 +4382,7 @@ func (m Model) applyProgressiveResumeEvent(msg resumeViewportStreamMsg) (Model, 
 		}
 		m.pendingSuiteReports = nil
 		m.errMsg = "resume failed"
-		m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: "resume failed: " + msg.err.Error()})
+		m.mainChat().AppendEntry(newErrorEntry("resume failed: " + msg.err.Error()))
 		m.refreshViewport()
 		return m, nil
 	}

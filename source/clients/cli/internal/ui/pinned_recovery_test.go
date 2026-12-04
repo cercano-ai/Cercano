@@ -121,7 +121,9 @@ func testMainDriverPinnedRecovery(t *testing.T, intermediate, continuation, repa
 	for _, entry := range m.mainChat().Entries() {
 		retained = retained || strings.Contains(entry.Content, "not resent")
 	}
-	if !retained || !strings.Contains(strings.Join(strings.Fields(ansi.Strip(m.View().Content)), " "), "not resent") {
+	// Error callouts rail every wrapped line with a "│" gutter; drop the rail
+	// glyphs so the flat word-joined check can see the wrapped prose.
+	if !retained || !strings.Contains(strings.Join(strings.Fields(ansi.Strip(strings.ReplaceAll(m.View().Content, "│", " "))), " "), "not resent") {
 		t.Fatalf("delivery warning not retained/rendered: %s", m.View().Content)
 	}
 	if h.requests.Load() != 1 || h.checks.Load() != 2 {

@@ -275,7 +275,7 @@ func (m *Model) applySubAgentReopen(msg subAgentReopenMsg) {
 	}
 	view := m.ensureSubAgentTab(msg.id, "", "", nil)
 	if msg.err != nil {
-		view.AppendEntry(&Entry{Role: RoleSystem, Content: "failed to reopen sub-agent tab: " + msg.err.Error()})
+		view.AppendEntry(newErrorEntry("failed to reopen sub-agent tab: " + msg.err.Error()))
 	} else {
 		view.SetEntriesSlice(resumeEntries(msg.turns, 0))
 		if tab := m.chatTabs.tabs[msg.id]; tab != nil {
@@ -487,7 +487,7 @@ func (m *Model) finishStaleSubAgentTabs(reason string) {
 		tab.view.resolveStaleInProgressTools()
 		tab.view.rebuild()
 		if reason != "" {
-			tab.view.AppendEntry(&Entry{Role: RoleSystem, Content: reason})
+			tab.view.AppendEntry(newErrorEntry(reason))
 			tab.view.rebuild()
 		}
 	}
@@ -511,7 +511,9 @@ func formatActivityOrSubAgentText(ev subAgentEventMsg) (Role, string, bool) {
 	case "done":
 		return RoleAssistant, "✓ " + ev.text, true
 	case "error":
-		return RoleSystem, "⚠ " + ev.text, true
+		// No "⚠ " prefix here — the error callout label carries the glyph, so
+		// the raw text becomes the callout body instead.
+		return RoleSystem, ev.text, true
 	default:
 		return RoleSystem, ev.text, true
 	}
@@ -553,7 +555,11 @@ func (m *Model) applySubAgentEvent(ev subAgentEventMsg) {
 		} else {
 			role, content, show := formatActivityOrSubAgentText(ev)
 			if show {
-				view.AppendEntry(&Entry{Role: role, Content: content})
+				if ev.kind == "error" {
+					view.AppendEntry(newErrorEntry(content))
+				} else {
+					view.AppendEntry(&Entry{Role: role, Content: content})
+				}
 			}
 		}
 	}

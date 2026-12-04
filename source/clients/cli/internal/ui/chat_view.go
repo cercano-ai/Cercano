@@ -774,7 +774,7 @@ func (c *chatView) Apply(msg tea.Msg) tea.Cmd {
 		if e := c.streamingTextEntry(); e != nil {
 			e.Streaming = false
 		}
-		c.AppendEntry(&Entry{Role: RoleSystem, Content: "stream error: " + m.err.Error()})
+		c.AppendEntry(newErrorEntry("stream error: " + m.err.Error()))
 
 	case watchdogEventMsg:
 		if m.kind == "challenge" || m.kind == "block" {
@@ -1343,6 +1343,8 @@ func (c *chatView) View() string {
 
 // ── entry rendering ────────────────────────────────────────────────────────
 
+func (e *Entry) isErrorCallout() bool { return e.Role == RoleSystem && e.errorCallout }
+
 func (e *Entry) isInputRequestCallout() bool {
 	return e.Role == RoleSystem && e.inputRequestID != "" && e.inputRequestHeading == ""
 }
@@ -1378,6 +1380,31 @@ func (c *chatView) renderInputRequestCallout(pad string, e *Entry) string {
 	}
 	rows = append(rows, pad+rule)
 	appendLabel("Reply in chat", c.styles.Muted)
+	return strings.Join(rows, "\n")
+}
+
+// renderErrorCallout mirrors renderInputRequestCallout, but on the Error rail:
+// a "│" gutter with the class-derived bold label at the top and a plain frame
+// at the bottom, the raw (sanitized) error text as the muted body between them.
+func (c *chatView) renderErrorCallout(pad string, e *Entry) string {
+	rule := c.styles.Error.Render("│")
+	prefix := pad + rule + " "
+	// Keep room for a wide grapheme even when the terminal is too small for
+	// both the gutter and the label. View clamps physically overwide rows.
+	width := max(2, c.Width()-ansi.StringWidth(prefix))
+	var rows []string
+	appendLabel := func(text string, style lipgloss.Style) {
+		for _, line := range strings.Split(ansi.Wrap(text, width, ""), "\n") {
+			rows = append(rows, prefix+style.Render(line))
+		}
+	}
+	appendLabel(errorCalloutLabel(e.Content), c.styles.Error.Bold(true))
+	if e.Content != "" {
+		for _, line := range strings.Split(ansi.Wrap(e.Content, width, ""), "\n") {
+			rows = append(rows, prefix+c.styles.Muted.Render(line))
+		}
+	}
+	rows = append(rows, pad+rule)
 	return strings.Join(rows, "\n")
 }
 
@@ -1469,6 +1496,9 @@ func (c *chatView) renderEntry(e *Entry, idx int) string {
 		return indentBlock(pad, rendered)
 
 	case RoleSystem:
+		if e.isErrorCallout() {
+			return c.renderErrorCallout(pad, e)
+		}
 		if e.isInputRequestCallout() {
 			return c.renderInputRequestCallout(pad, e)
 		}
