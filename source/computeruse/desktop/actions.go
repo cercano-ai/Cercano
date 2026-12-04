@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Tier is an action's risk class. Callers map it onto their approval policy:
@@ -30,8 +32,10 @@ type Action struct {
 // Actions is the reviewed catalogue, in the order shown to models. Driver
 // tools deliberately NOT exposed: browser_* (attach to the user's real
 // browser profile; needs its own target-binding design), run_script and
-// run_steps (would execute actions inside the driver, out of reach of
-// per-action approval and the app allowlist), parse_visual_regions (needs the
+// model-written run_steps batches (would execute actions inside the driver,
+// out of reach of per-action approval and the app allowlist; run_steps is
+// used internally only for one host-built step aimed by role/label at an
+// already-checked pid and window), parse_visual_regions (needs the
 // optional perception extension, whose licensing is unverified), and
 // admin/cosmetic tools (config, updates, extensions, recording, cursor
 // theming, sessions).
@@ -46,17 +50,18 @@ var Actions = []Action{
 	{"desktop_screenshot", TierRead, "whole-screen image, for orientation only (not available with an app allowlist)"},
 	{"screen_size", TierRead, "main display size and scale"},
 	{"cursor_position", TierRead, "pointer position in screen points"},
+	{"wait", TierRead, "pause {duration_ms?} (default 1000, max 10000) to let something load; on a window you took a screenshot of, the change report shows what changed meanwhile"},
 	{"status", TierRead, "Accessibility / Screen Recording permission status"},
 	{"list_displays", TierRead, "virtual agent displays"},
 	// Acting.
-	{"click", TierChange, "{element} or {x, y}; button?, count?, modifiers? (modifiers need foreground)"},
-	{"double_click", TierChange, "{element} or {x, y}"},
-	{"right_click", TierChange, "{element} or {x, y}; modifiers?"},
-	{"type", TierChange, "insert {text} into {element} or the focused field (no Return)"},
+	{"click", TierChange, "{element}, {role?, label?, nth?} or {x, y}; button?, count?, modifiers? (modifiers need foreground), ax_action? (element/role targets: show_menu, confirm, cancel, open, pick, show_alternate_ui reveals hover-only controls)"},
+	{"double_click", TierChange, "{element}, {role?, label?} or {x, y}"},
+	{"right_click", TierChange, "{element}, {role?, label?} or {x, y}; modifiers?"},
+	{"type", TierChange, "insert {text} into {element}, {role?, label?} or the focused field (no Return)"},
 	{"key", TierChange, "press keys in order: {keys:['1','.','5','+','2','=']}; an item may be a chord: {keys:['cmd+s']} or {keys:['cmd+shift+g']}; '+' alone is the plus key"},
-	{"scroll", TierChange, "{direction, amount?} at {element} or {x, y}"},
+	{"scroll", TierChange, "{direction, amount?, by? ('line' default or 'page')} at {element}, {role?, label?} or {x, y}"},
 	{"drag", TierChange, "from {x, y} to {to_x, to_y}, screenshot pixels; briefly brings the window forward (background drops do not land); prefer menu commands or cut/paste where possible"},
-	{"set_value", TierChange, "set {value} of {element} directly (fields, popups, checkboxes)"},
+	{"set_value", TierChange, "set {value} of {element} or {role?, label?} directly (fields, popups, checkboxes)"},
 	{"select_menu", TierChange, "invoke an app menu item by path, e.g. {menu:['Format','Make Plain Text']}"},
 	{"bring_to_front", TierChange, "activate an app and keep it frontmost; {pid, window_id?}"},
 	{"set_window_frame", TierChange, "move/resize a window; {pid, window_id, x, y, width, height} in desktop points (screen_size units, not screenshot pixels)"},
@@ -128,6 +133,12 @@ type Request struct {
 	MaxElements       int             `json:"max_elements,omitempty"`
 	TreeOnly          bool            `json:"tree_only,omitempty"`
 	NoReadback        bool            `json:"no_readback,omitempty"`
+	Role              string          `json:"role,omitempty"`
+	Label             string          `json:"label,omitempty"`
+	Nth               *int            `json:"nth,omitempty"`
+	AXAction          string          `json:"ax_action,omitempty"`
+	By                string          `json:"by,omitempty"`
+	DurationMS        int             `json:"duration_ms,omitempty"`
 
 	// Owner identifies the caller (host pid + conversation). It scopes
 	// snapshots and holds the control lease. Set by the host, never the model.
@@ -154,8 +165,14 @@ func refused(format string, a ...any) Result {
 // confirm; after them the window is re-read as a diff (see readback).
 var readbackActions = map[string]bool{
 	"click": true, "double_click": true, "right_click": true, "type": true, "key": true,
-	"scroll": true, "set_value": true, "drag": true, "select_menu": true,
+	"scroll": true, "set_value": true, "drag": true, "select_menu": true, "wait": true,
 }
+
+// named are the actions that accept a role/label target.
+var named = map[string]bool{"click": true, "double_click": true, "right_click": true, "type": true, "scroll": true, "set_value": true}
+
+// maxWait caps the wait action; longer waits belong to verify with a timeout.
+const maxWait = 10 * time.Second
 
 // Execute runs one action. Errors are for malformed requests and transport
 // failures; driver and policy refusals come back as Result.Refused with an
@@ -311,6 +328,20 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 	case "list_displays":
 		tool = "agent_display"
 		args = map[string]any{"action": "list"}
+	case "wait":
+		d := time.Duration(r.DurationMS) * time.Millisecond
+		if r.DurationMS <= 0 {
+			d = time.Second
+		}
+		if d > maxWait {
+			return Result{}, fmt.Errorf("wait is at most %s; to wait for something specific use verify with timeout_ms", maxWait)
+		}
+		select {
+		case <-time.After(d):
+		case <-ctx.Done():
+			return Result{}, ctx.Err()
+		}
+		return Result{Text: fmt.Sprintf("Waited %s.", d)}, nil
 
 	case "click", "double_click", "right_click", "type", "scroll", "set_value":
 		var err error
@@ -330,6 +361,12 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 			if len(r.Modifiers) > 0 {
 				args["modifier"] = r.Modifiers
 			}
+			if r.AXAction != "" {
+				if _, pixel := args["x"]; pixel {
+					return Result{}, errors.New("ax_action works on an element or role/label target, not x/y")
+				}
+				args["action"] = r.AXAction
+			}
 		case "right_click":
 			if len(r.Modifiers) > 0 {
 				args["modifier"] = r.Modifiers
@@ -345,13 +382,23 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 			if r.Amount > 0 {
 				args["amount"] = r.Amount
 			}
+			switch r.By {
+			case "":
+			case "line", "page":
+				args["by"] = r.By
+			default:
+				return Result{}, errors.New("scroll by is 'line' or 'page'")
+			}
 		case "set_value":
-			if r.Element == nil || r.Value == nil {
-				return Result{}, errors.New("set_value needs element and value")
+			if (r.Element == nil && !byName(r)) || r.Value == nil {
+				return Result{}, errors.New("set_value needs value and element (or role/label)")
 			}
 			args["value"] = *r.Value
 		}
 	case "key":
+		if byName(r) {
+			return Result{}, errors.New("key goes to the focused element: focus it first (click it by role/label), then send keys")
+		}
 		var err error
 		if args, err = s.targetArgs(r, false); err != nil {
 			return Result{}, err
@@ -476,6 +523,9 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 		return Result{}, fmt.Errorf("unknown action %q (known: %s)", r.Action, strings.Join(ActionNames(), ", "))
 	}
 
+	if named[r.Action] && byName(r) {
+		tool, args, timeout = namedStep(tool, args, r)
+	}
 	args["session"] = labelFor(r.Owner) // every exposed driver tool accepts it; one driver session per conversation
 	res, err := s.call(ctx, tool, args, timeout)
 	if errors.Is(err, errTimedOut) {
@@ -486,6 +536,9 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 	}
 	out := outcome(res)
 	out.Image, out.ImageType = imageOf(res)
+	if tool == "run_steps" && !out.Refused && stepFailed(res) {
+		out.Refused = true
+	}
 	if tool == "set_window_frame" && out.Refused && strings.Contains(out.Text, "settle") {
 		// Background windows often refuse to settle at a new frame; fronting
 		// the window first is the known-good recovery. Geometry is idempotent,
@@ -685,6 +738,9 @@ func (s *Session) targetArgs(r Request, needPoint bool) (map[string]any, error) 
 	if r.WindowID > 0 {
 		args["window_id"] = r.WindowID
 	}
+	if n := btoi(r.Element != nil) + btoi(byName(r)) + btoi(r.X != nil || r.Y != nil); n > 1 {
+		return nil, errors.New("give only one target: element, role/label, or x/y")
+	}
 	switch {
 	case r.Element != nil:
 		k := s.key(r)
@@ -696,6 +752,24 @@ func (s *Session) targetArgs(r Request, needPoint bool) (map[string]any, error) 
 			return nil, fmt.Errorf("stale row: snapshot %s was replaced by %s and rows were renumbered; read the row number again from the latest screenshot or change report", r.Snapshot, snap)
 		}
 		args["element_token"] = fmt.Sprintf("%s:%d", snap, *r.Element)
+	case byName(r):
+		// Found fresh by the driver inside this exact window (see namedStep);
+		// never by app or window title, which would bypass the allowlist.
+		if r.WindowID <= 0 {
+			return nil, errors.New("window_id is required with role/label")
+		}
+		if r.Role != "" {
+			args["role"] = r.Role
+		}
+		if r.Label != "" {
+			args["name"] = r.Label
+		}
+		if r.Nth != nil {
+			if *r.Nth < 0 {
+				return nil, errors.New("nth is 0-based and not negative")
+			}
+			args["nth"] = *r.Nth
+		}
 	case r.X != nil && r.Y != nil:
 		if r.WindowID <= 0 {
 			return nil, errors.New("window_id is required with x/y")
@@ -705,7 +779,7 @@ func (s *Session) targetArgs(r Request, needPoint bool) (map[string]any, error) 
 		}
 		args["x"], args["y"] = *r.X, *r.Y
 	case needPoint:
-		return nil, errors.New("give element (row number from the screenshot) or x and y")
+		return nil, errors.New("give element (row number from the screenshot), role/label, or x and y")
 	}
 	return args, nil
 }
@@ -781,6 +855,9 @@ func (s *Session) readback(ctx context.Context, r Request) string {
 		return "(after: changes since your screenshot; rows were renumbered: use the numbers below, snapshot " + newSnap + ")\n" + text
 	}
 	s.valid[k][newSnap] = true // unlisted rows kept their numbers
+	if r.Action == "wait" {
+		return "(after: changes since your screenshot)\n" + text
+	}
 	return "(after: changes since your screenshot; a 'no change' means the input probably did not land)\n" + text
 }
 
@@ -804,4 +881,54 @@ func orDefault(s, d string) string {
 		return d
 	}
 	return s
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// byName reports whether the request names its element by role/label.
+func byName(r Request) bool { return r.Role != "" || r.Label != "" }
+
+// namedStep wraps one action aimed by role/label into a single-step run_steps
+// call: only run_steps resolves those names. The step is built here, never by
+// the model, and always pinned to the checked pid and window_id.
+func namedStep(tool string, args map[string]any, r Request) (string, map[string]any, time.Duration) {
+	step := map[string]any{}
+	for k, v := range args {
+		if k != "pid" && k != "window_id" {
+			step[k] = v
+		}
+	}
+	entry := map[string]any{"tool": tool, "args": step}
+	wait := 3000
+	if r.TimeoutMS > 0 {
+		wait = min(r.TimeoutMS, 10000)
+		entry["timeout_ms"] = wait
+	}
+	return "run_steps", map[string]any{"pid": args["pid"], "window_id": args["window_id"], "steps": []any{entry}},
+		defaultTimeout + time.Duration(wait)*time.Millisecond
+}
+
+// stepFailed reads run_steps' per-step report: a failed step (element not
+// found, several matches, refused) is a refusal even if the call succeeded.
+func stepFailed(res *mcp.CallToolResult) bool {
+	m := structured(res)
+	if m == nil {
+		return false
+	}
+	if ok, present := m["ok"].(bool); present && !ok {
+		return true
+	}
+	steps, _ := m["steps"].([]any)
+	for _, st := range steps {
+		e, _ := st.(map[string]any)
+		if status, _ := e["status"].(string); status != "" && status != "ok" {
+			return true
+		}
+	}
+	return false
 }

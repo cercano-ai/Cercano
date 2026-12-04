@@ -252,3 +252,16 @@ Each step: implement → tests → **pilot demo you can run** → short status u
 | later | Windows, Avalonia/.NET consumer acceptance | | 4, 7 |
 
 Next: 1b (your second Mac) and step 2.
+
+## Standard-tool gaps closed (2026-12-04)
+
+Compared against the usual computer-tool action set and the driver's own tool list (`cua-driver list-tools` / `describe`, static, no desktop):
+
+- **wait** `{duration_ms ≤ 10000}`: tier R, host-side sleep. On an observed window the change report shows what changed meanwhile (without the "input did not land" hint).
+- **scroll `by: line|page`**: passed through.
+- **Role/label targeting** `{role?, label?, nth?, timeout_ms?}` for click, double_click, right_click, type, scroll, set_value. Only the driver's `run_steps` resolves names, so the host builds one step itself, pinned to the already-checked pid and window_id (never `app`/`window` names, which would bypass the allowlist). A failed step (no match, several matches) is a refusal. `key` refuses role/label (keys go to the focused element).
+- **`ax_action`** on click (element or role/label only): press, show_menu, pick, confirm, cancel, open, show_alternate_ui (hover-only controls), show_default_ui.
+
+Still not offered: hold_key / mouse down-up (the driver has no primitive), model-written run_steps batches, browser_* tools, from_zoom clicks.
+
+Needs live validation: run_steps' real per-step report shape (`stepFailed` reads `ok` and `steps[].status` defensively); whether run_steps' own fresh read disturbs our diff readback; the role names the driver accepts (`button` vs `AXButton`). Live test now clicks by role/label and waits.

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -115,6 +116,21 @@ func TestExecuteTranslation(t *testing.T) {
 			map[string]any{"action": "create", "width": 1280, "height": 800}},
 		{Request{Action: "kill_app", PID: 7}, "kill_app", map[string]any{"pid": int64(7)}},
 		{Request{Action: "move_cursor", X: f(5), Y: f(6)}, "move_cursor", map[string]any{"scope": "desktop", "x": 5.0, "y": 6.0}},
+		{Request{Action: "click", PID: 7, WindowID: 9, Element: n(5), AXAction: "show_alternate_ui"}, "click",
+			map[string]any{"pid": int64(7), "window_id": int64(9), "element_token": "s0000002a:5", "action": "show_alternate_ui"}},
+		{Request{Action: "scroll", PID: 7, WindowID: 9, Element: n(1), Direction: "down", By: "page"}, "scroll",
+			map[string]any{"pid": int64(7), "window_id": int64(9), "element_token": "s0000002a:1", "direction": "down", "by": "page"}},
+		// Role/label targets go through a single host-built run_steps step,
+		// pinned to the checked pid and window.
+		{Request{Action: "click", PID: 7, WindowID: 9, Role: "button", Label: "Save", Nth: n(1), TimeoutMS: 5000}, "run_steps",
+			map[string]any{"pid": int64(7), "window_id": int64(9), "steps": []any{map[string]any{"tool": "click", "timeout_ms": 5000,
+				"args": map[string]any{"role": "button", "name": "Save", "nth": 1}}}}},
+		{Request{Action: "set_value", PID: 7, WindowID: 9, Role: "textfield", Label: "Name", Value: str("x")}, "run_steps",
+			map[string]any{"pid": int64(7), "window_id": int64(9), "steps": []any{map[string]any{"tool": "set_value",
+				"args": map[string]any{"role": "textfield", "name": "Name", "value": "x"}}}}},
+		{Request{Action: "type", PID: 7, WindowID: 9, Label: "Search", Text: "hi", Foreground: true}, "run_steps",
+			map[string]any{"pid": int64(7), "window_id": int64(9), "steps": []any{map[string]any{"tool": "type_text",
+				"args": map[string]any{"name": "Search", "text": "hi", "delivery_mode": "foreground"}}}}},
 	}
 	for _, c := range cases {
 		gotTool, gotArgs = "", nil
@@ -247,5 +263,77 @@ func TestEveryActionHasATier(t *testing.T) {
 	}
 	if ActionTier("nope") != TierChange || ActionTier("kill_app") != TierDanger || ActionTier("screenshot") != TierRead {
 		t.Error("tier lookup wrong")
+	}
+}
+
+func TestNewTargetsAndWait(t *testing.T) {
+	s := NewSession("/nonexistent/cua-driver")
+	var calls []string
+	stepStatus := "ok"
+	s.callHook = func(tool string, args map[string]any) (*mcp.CallToolResult, error) {
+		calls = append(calls, tool)
+		if tool == "run_steps" {
+			return &mcp.CallToolResult{
+				Content:           []mcp.Content{&mcp.TextContent{Text: "step 1: " + stepStatus}},
+				StructuredContent: map[string]any{"steps": []any{map[string]any{"status": stepStatus}}},
+			}, nil
+		}
+		return &mcp.CallToolResult{
+			Content:           []mcp.Content{&mcp.TextContent{Text: "+ [9] AXStaticText \"Loaded\" snapshot_id=s0000002b"}},
+			StructuredContent: map[string]any{"snapshot_id": "s0000002b"},
+		}, nil
+	}
+	ctx := context.Background()
+	bad := []Request{
+		{Action: "click", PID: 7, WindowID: 9, Role: "button", Element: n(1)},           // two targets
+		{Action: "click", PID: 7, Role: "button"},                                       // no window
+		{Action: "click", PID: 7, WindowID: 9, X: f(1), Y: f(1), AXAction: "show_menu"}, // ax_action on pixels
+		{Action: "click", PID: 7, WindowID: 9, Role: "button", Nth: n(-1)},
+		{Action: "scroll", PID: 7, WindowID: 9, Role: "list", Direction: "down", By: "screen"},
+		{Action: "key", PID: 7, WindowID: 9, Role: "textfield", Keys: []string{"a"}},
+		{Action: "wait", DurationMS: 60000},
+	}
+	for _, r := range bad {
+		if _, err := s.Execute(ctx, r); err == nil {
+			t.Errorf("%+v: want error", r)
+		}
+	}
+	if len(calls) != 0 {
+		t.Fatalf("malformed requests reached the driver: %v", calls)
+	}
+
+	// A step that failed inside run_steps (element not found) is a refusal.
+	stepStatus = "no element matches role=button name=Nope"
+	res, err := s.Execute(ctx, Request{Action: "click", PID: 7, WindowID: 9, Role: "button", Label: "Nope"})
+	if err != nil || !res.Refused {
+		t.Fatalf("failed step: want refusal, got err=%v %+v", err, res)
+	}
+	stepStatus = "ok"
+	if res, err := s.Execute(ctx, Request{Action: "click", PID: 7, WindowID: 9, Role: "button", Label: "Save"}); err != nil || res.Refused {
+		t.Fatalf("named click: err=%v %+v", err, res)
+	}
+
+	// wait: R tier, no driver call by itself; after a screenshot the change
+	// report says what changed meanwhile, without the "did not land" hint.
+	if ActionTier("wait") != TierRead {
+		t.Fatal("wait must be read-only")
+	}
+	calls = nil
+	start := time.Now()
+	res, err = s.Execute(ctx, Request{Action: "wait", DurationMS: 50})
+	if err != nil || time.Since(start) < 50*time.Millisecond || len(calls) != 0 || !strings.Contains(res.Text, "Waited") {
+		t.Fatalf("plain wait: err=%v calls=%v %+v", err, calls, res)
+	}
+	if _, err := s.Execute(ctx, Request{Action: "screenshot", PID: 7, WindowID: 9}); err != nil {
+		t.Fatal(err)
+	}
+	res, err = s.Execute(ctx, Request{Action: "wait", PID: 7, WindowID: 9, DurationMS: 10})
+	if err != nil || !strings.Contains(res.Text, "Loaded") || strings.Contains(res.Text, "did not land") {
+		t.Fatalf("wait readback: err=%v %q", err, res.Text)
+	}
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.Execute(cctx, Request{Action: "wait", DurationMS: 5000}); err == nil {
+		t.Fatal("cancelled wait should return the context error")
 	}
 }

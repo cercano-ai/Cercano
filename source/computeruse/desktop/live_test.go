@@ -115,6 +115,14 @@ func TestLivePilotTarget(t *testing.T) {
 	do(Request{Action: "key", Element: field, Keys: []string{"x", "+", "1"}})
 	waitFor("key sequence", func() bool { return st.Text == "hellox+1" })
 
+	// Role/label target (no row number), then wait with a change report.
+	named := do(Request{Action: "click", Role: "button", Label: "Press me"})
+	t.Logf("named click said: %.300s", named.Text)
+	waitFor("click by role/label", func() bool { return st.Presses == 2 })
+	if w := do(Request{Action: "wait", DurationMS: 300}); !strings.Contains(w.Text, "Waited") {
+		t.Fatalf("wait: %s", w.Text)
+	}
+
 	// Points outside the screenshot are refused before reaching the driver.
 	far := 99999.0
 	if res, err := s.Execute(ctx, Request{Action: "click", PID: pid, WindowID: win, X: &far, Y: &far}); err == nil || res.Refused == false && !strings.Contains(err.Error(), "outside") {

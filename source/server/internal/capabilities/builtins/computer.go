@@ -81,6 +81,7 @@ Workflow: list_windows → screenshot {pid, window_id} (image + numbered accessi
 One agent at a time controls the computer: if another conversation is acting, changing actions are refused until it finishes (looking still works). Call release when your task is done.
 Coordinates: x/y (and to_x/to_y) are pixels in the latest screenshot of that window, never screen points; only set_window_frame uses desktop points (screen_size units).
 Text: in dialog fields (Save panel name, Go to Folder path) use set_value, not type — those fields read their value at end of edit. After set_value into a document's text area, press a key and undo it (e.g. keys:['space','delete']) so the app registers the edit.
+Targets: instead of element, you can name it with role and label (e.g. {role:'button', label:'Save'}): found fresh in the window, waiting up to timeout_ms (default 3000) for it to appear, so it never goes stale and works right after a dialog opens. Use nth when several match. A button that appears only on hover: click it with ax_action:'show_alternate_ui' on its container first. To let something load, use wait (the change report then shows what changed meanwhile).
 verify selectors use accessibility role names as shown in the tree: AXTextArea, AXTextField, AXButton, AXStaticText. Prefer select_menu for menu commands and set_value for fields/popups. Use foreground:true only when background delivery did not work.
 Actions:
 `)
@@ -127,8 +128,14 @@ func (computerCap) Schema() capabilities.Schema {
 			"tree_only": {"type": "boolean", "description": "screenshot: skip the image (cheaper re-reads)."},
 			"no_readback": {"type": "boolean", "description": "Skip the automatic change report after input."},
 			"snapshot": {"type": "string", "description": "With element: the snapshot id the row came from; refused if a newer screenshot replaced it."},
+			"role": {"type": "string", "description": "Target an element by role instead of a row number: button, textfield, checkbox, link, menuitem… (with label; no screenshot needed)."},
+			"label": {"type": "string", "description": "Target an element by its label text (exact match wins over substring, case-insensitive). With role and/or nth."},
+			"nth": {"type": "integer", "description": "With role/label: 0-based pick when several elements match."},
+			"ax_action": {"type": "string", "description": "click on an element: press (default), show_menu, pick, confirm, cancel, open, show_alternate_ui (reveal hover-only controls), show_default_ui."},
+			"by": {"type": "string", "enum": ["line","page"], "description": "scroll granularity (default line)."},
+			"duration_ms": {"type": "integer", "description": "wait: how long, up to 10000 (default 1000)."},
 			"display_id": {"type": "integer"},
-			"name": {"type": "string"}
+			"name": {"type": "string", "description": "create_display: display name."}
 		}
 	}`)
 }
