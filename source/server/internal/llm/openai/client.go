@@ -47,17 +47,26 @@ type Config struct {
 	// passes the active model's real capability (a text-only GGUF, or a vision
 	// GGUF launched without its mmproj, cannot see images and would 500 on one).
 	// When false, image blocks are stripped to a text stub before sending.
-	SupportsVision bool
+	// ModelSupportsVision, when set, overrides this flag PER REQUEST: the strip
+	// gate evaluates it against the model actually used for the request (the
+	// request's Model override, or Model when unset). This keeps a profile
+	// whose configured chat model is text-only from stripping images bound for
+	// a different, vision-capable model on the same endpoint — for example a
+	// dedicated image model resolved for the vision tier. Cloud factories set
+	// this; the local runtime leaves it nil and keeps the static flag.
+	SupportsVision      bool
+	ModelSupportsVision func(model string) bool
 }
 
 // Client implements inference.Provider using the OpenAI chat completions API.
 type Client struct {
-	accountingProvider string // metadata only; Name/routing behavior stays unchanged
-	api                *goopenai.Client
-	model              string
-	backend            string
-	quirks             Quirks
-	supportsVision     bool
+	accountingProvider  string // metadata only; Name/routing behavior stays unchanged
+	api                 *goopenai.Client
+	model               string
+	backend             string
+	quirks              Quirks
+	supportsVision      bool
+	modelSupportsVision func(model string) bool
 }
 
 // NewClient constructs a Client from cfg. The HTTP transport is wrapped in a
@@ -99,7 +108,18 @@ func NewClient(cfg Config) *Client {
 		next = chatAttemptDoer{cfg: cfg, next: next}
 	}
 	c.HTTPClient = next
-	return &Client{accountingProvider: accountingProvider, api: goopenai.NewClientWithConfig(c), model: cfg.Model, backend: cfg.Backend, quirks: q, supportsVision: cfg.SupportsVision}
+	return &Client{accountingProvider: accountingProvider, api: goopenai.NewClientWithConfig(c), model: cfg.Model, backend: cfg.Backend, quirks: q, supportsVision: cfg.SupportsVision, modelSupportsVision: cfg.ModelSupportsVision}
+}
+
+// visionOK reports whether the model behind THIS request can see images. The
+// per-model predicate wins when set (cloud endpoints serve many models behind
+// one client); the static flag stays the fallback so single-model local
+// runtimes keep their build-time behavior.
+func (c *Client) visionOK(model string) bool {
+	if c.modelSupportsVision != nil {
+		return c.modelSupportsVision(model)
+	}
+	return c.supportsVision
 }
 
 // resolveImageURLs replaces URL image blocks with inline base64, so backends
@@ -182,7 +202,7 @@ func (c *Client) Capabilities() inference.Capabilities {
 		SupportsTools:         true,
 		SupportsParallelTools: true,
 		SupportsCaching:       false,
-		SupportsVision:        c.supportsVision,
+		SupportsVision:        c.visionOK(c.model),
 	}
 }
 
@@ -277,7 +297,7 @@ func logRequestDiagnostics(req llm.ChatRequest, wire goopenai.ChatCompletionRequ
 
 // Chat sends a non-streaming chat completion request and returns mapped blocks + usage.
 func (c *Client) Chat(ctx context.Context, req llm.ChatRequest) (out llm.ChatResponse, err error) {
-	if !c.supportsVision {
+	if !c.visionOK(modelOr(c.model, req.Model)) {
 		req.Messages, _ = stripImagesForTextOnly(req.Messages)
 	}
 	if c.quirks.ImagesAsBase64 {
@@ -324,7 +344,7 @@ func (c *Client) Chat(ctx context.Context, req llm.ChatRequest) (out llm.ChatRes
 // StreamChat opens a streaming chat completion and returns a StreamReader that
 // emits llm.StreamEvents following the START→DELTA→STOP contract.
 func (c *Client) StreamChat(ctx context.Context, req llm.ChatRequest) (llm.StreamReader, error) {
-	if !c.supportsVision {
+	if !c.visionOK(modelOr(c.model, req.Model)) {
 		req.Messages, _ = stripImagesForTextOnly(req.Messages)
 	}
 	if c.quirks.ImagesAsBase64 {

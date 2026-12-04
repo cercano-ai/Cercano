@@ -71,6 +71,18 @@ func visionConfirmed(opts []Options, model string) bool {
 	return opts[0].ModelSupportsVision(model)
 }
 
+// visionPredicate exposes the per-model vision oracle to clients that serve
+// arbitrary models behind one endpoint, so their per-request image-strip gate
+// can decide on the model actually used for the request (a tier-resolved
+// image model can differ from the profile's chat model). Nil when no oracle
+// is configured; clients then keep their static flag.
+func visionPredicate(opts []Options) func(model string) bool {
+	if len(opts) == 0 || opts[0].ModelSupportsVision == nil {
+		return nil
+	}
+	return opts[0].ModelSupportsVision
+}
+
 // ValidateFlavor checks static configuration without entering credential or
 // provider dependencies. Credential admission must not mask an invalid route.
 func ValidateFlavor(flavor string) error {
@@ -101,7 +113,7 @@ func BuildCloudProvider(p config.CloudProfile, apiKey string, opts ...Options) (
 	}
 	if len(opts) > 0 && opts[0].Credentials != nil {
 		if p.Flavor == FlavorChatCompletions && p.Name != "" && p.Route == "" && opts[0].TokenSource == nil && opts[0].AnthropicTokenSource == nil {
-			return openai.NewClient(openai.Config{BaseURL: p.BaseURL, Model: p.Model, Backend: p.Backend, AccountingProfile: p.Name, Credentials: opts[0].Credentials, CredentialProfile: p.Name, BaseTransport: opts[0].OpenAIBaseTransport, SupportsVision: visionConfirmed(opts, p.Model)}), nil
+			return openai.NewClient(openai.Config{BaseURL: p.BaseURL, Model: p.Model, Backend: p.Backend, AccountingProfile: p.Name, Credentials: opts[0].Credentials, CredentialProfile: p.Name, BaseTransport: opts[0].OpenAIBaseTransport, SupportsVision: visionConfirmed(opts, p.Model), ModelSupportsVision: visionPredicate(opts)}), nil
 		}
 
 		if p.Flavor == FlavorMessages && p.Name != "" && (p.Route == "" || p.Route == "direct") && opts[0].TokenSource == nil && opts[0].AnthropicTokenSource == nil {
@@ -156,7 +168,7 @@ func BuildCloudProvider(p config.CloudProfile, apiKey string, opts ...Options) (
 				p.Backend = "mistral"
 			}
 		}
-		return openai.NewClient(openai.Config{BaseURL: p.BaseURL, APIKey: apiKey, Model: p.Model, Backend: p.Backend, AccountingProfile: p.Name, SupportsVision: visionConfirmed(opts, p.Model)}), nil
+		return openai.NewClient(openai.Config{BaseURL: p.BaseURL, APIKey: apiKey, Model: p.Model, Backend: p.Backend, AccountingProfile: p.Name, SupportsVision: visionConfirmed(opts, p.Model), ModelSupportsVision: visionPredicate(opts)}), nil
 	case FlavorResponses:
 		if p.Route == responses.RouteChatGPT {
 			var ts responses.TokenSource
