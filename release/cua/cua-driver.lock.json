@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "project": "trycua/cua cua-driver-rs",
+  "version": "0.73.0",
+  "release_tag": "cua-driver-rs-v0.73.0",
+  "release_url": "https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.73.0",
+  "note": "Development pin used by the pilot and broker work. Not a qualified release artifact: notices, sigstore verification and signing/identity are still open (see README.md).",
+  "assets": {
+    "darwin-universal": {
+      "name": "cua-driver-rs-0.73.0-darwin-universal-binary.tar.gz",
+      "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.73.0/cua-driver-rs-0.73.0-darwin-universal-binary.tar.gz",
+      "sha256": "0997559cdde4679cfa2df7cca1f2aff5f4c8927e25d488d9447a027cc7232a81",
+      "binary": "cua-driver"
+    }
+  }
+}

@@ -93,27 +93,47 @@ See `source/computeruse/pilot/README.md`. In short:
 ```sh
 cd source/computeruse
 pilot/pilot.sh build && pilot/pilot.sh doctor
-pilot/pilot.sh target start && pilot/pilot.sh windows <pid>
+pilot/pilot.sh target start                # prints pid + window_id
 pilot/pilot.sh observe <pid> <window_id>   # branch code end to end
 pilot/pilot.sh state                       # target's own record of what happened
+pilot/pilot.sh deploy <host> / remote <host>   # second Mac over an SSH-forwarded socket
 ```
 
-**Verified today:** `doctor` started a private daemon, reported permissions and screen size, and cleaned up.
-`observe` ran the branch's real code (`mcpstdio.NewProcess` → `cua.ExecuteWindowObservation`) against the
-live 0.69.2 driver and the target window. The result was honestly `partial`/`degraded` because no
-Screen Recording or Accessibility grant exists yet. The decoder accepted 0.69.2 output.
-**Not yet verified:** a real screenshot or tree, which needs grants (D1), and any action.
+**Verified:** with the pinned 0.73.0 driver, `observe` returned a real screenshot and accessibility tree
+through the branch code. Through a socket relay standing in for SSH, dev-path click and type changed the
+target's state as intended: `presses: 1`, `text: "hello from cercano"`.
+**Not yet verified:** a real two-machine run, and any action through product code (step 2).
 
-## 4. Decisions for you
+## 4. Decisions
 
-| # | Question | My recommendation |
-|---|---|---|
-| D1 | Which app should hold the macOS grants while we pilot? | Use a bare copy of `cua-driver` (`CUA_DRIVER=~/.cercano-pilot/bin/cua-driver`) so the grants belong to your terminal. That keeps Cua Spaces out of it. Alternatives: grant Cua Spaces, or install the standalone CuaDriver.app. The product question (a signed Cercano app) is step 6. |
-| D2 | Interim local auth for the dev broker? | 0700 socket dir, peer-UID check and per-client token, behind the existing resolver interface. Keep mTLS and the Keychain as the release gate. Park the .NET TLS crash until then. |
-| D3 | Re-baseline on Cua 0.69.x and lean on its permission modes and capability manifests? | Yes. Run the helper in `bounded` mode with a capability manifest listing only the tools we wrap. |
-| D4 | Lighter process: one status table, a demo per milestone, relaxed Go pin? | Yes. |
-| D5 | The spec forbids any "model-driven host-local path" until execution-location routing lands, which means no agent uses computer use until that effort finishes. | Reconsider. Allow a local-only agent path (executor = this machine) behind a dev flag, so we can learn from real model use early. This is a spec change, so it's your call. |
-| D6 | The branch belongs to another contributor. Do we commit to it and push to `origin/feat/computer-use-components`, or work on a branch of our own and open PRs into it? | Ask the author. Until then, local commits only. |
+Settled by the user on 2026-12-03:
+
+- **D1 – driver dependency.** The pilot never uses another app's driver copy (such as Cua Spaces). It uses the
+  pinned upstream release in `release/cua/cua-driver.lock.json`: `cua-driver-rs` 0.73.0, the bare
+  `darwin-universal-binary` asset, checked against its SHA-256 and code signature. That's the form a host app embeds.
+- **D2 – auth.** None for now. Don't spend effort on local auth until the slices work.
+- **D6 – branch.** Commit to the branch locally. **Don't push** until the user has validated.
+- **Remoting.** Pilot it with a second Mac (see the pilot README: an SSH-forwarded daemon socket).
+
+Still open: D3 (lean on the driver's `bounded` mode and capability manifest), D4 (lighter process,
+relaxed Go pin) and D5 (local agent loop behind a dev flag).
+
+### Findings from piloting the real driver (2026-12-03)
+
+- **Observation works end to end** through the branch's code with 0.73.0. The screenshot is 840×504 @2x,
+  `frame_valid: true`, with a 9-element accessibility tree.
+- **Cua sessions are tied to the connection.** Element tokens and snapshots belong to a session on one MCP
+  connection, and they disappear when the connection closes. The branch's exchange closes after any failure and
+  allows only one tool, so the broker must keep **one long-lived driver connection per desktop
+  session** and route observe and act through it. This changes step 2.
+- **Driver reports aren't proof.** An AX-press click came back as `effect: unverifiable`, yet the target's own
+  state showed it worked. `type_text` came back as `confirmed`, with the note that the field commits only at end of edit.
+  This backs the spec's split between "delivered" and "independently verified".
+- **The remote path works through a relayed socket.** A long-running daemon on a stable socket, reached through a relay that
+  stands in for `ssh -L`, served observe, click and type. Because the daemon must run in the controlled Mac's GUI session, its
+  first start happens from that Mac's own Terminal.
+- The decoder labels a full observation `partial` (likely `elements_complete: false` / `degraded: null`).
+  That needs a look in step 2.
 
 ## 5. Plan: thin slices, each ending in a demo
 
@@ -122,9 +142,10 @@ Each step: implement → tests → **pilot demo you can run** → short status u
 | Step | Goal | Demo you can run | Maps to plan phases |
 |---|---|---|---|
 | **0** ✅ | Pilot environment | `doctor`, `observe` against the target | — |
-| **1** | Real observation | After D1: `observe` writes a real `screenshot.png` and `tree.md` of the target. Re-pin evidence to 0.69.x and relax the Go pin. | 4 |
-| **2** | First real action through product code | `click` from the pilot: one execute path (click builder → exchange allowlist adds `click` → `DecodeActionReport`). Success means `state` shows `presses: 1`. Then `type` (text appears in `state`). The outcome distinguishes "driver reported" from "independently verified". | 4 |
-| **3** | Runnable broker | A `computeruse broker` executable serving gRPC on a local socket. It owns the Cua daemon, composes `Core` + `cuabridge` + backend, uses D2 auth, and adds action RPCs to the dev proto. The pilot switches to talking gRPC. Demo: two pilot clients at once, lease contention, first client exits and the second keeps working. | 2, 3, 5 |
+| **1** ✅ | Real observation with the pinned driver | `observe` writes a real `screenshot.png` and `tree.md`. Driver 0.73.0 pinned. Remote path simulated. | 4 |
+| **1b** | Two-machine run | `pilot.sh deploy` / `remote` against your second Mac | — |
+| **2** | First real action through product code | Make the driver exchange long-lived per session, then add `click` from the pilot: one execute path (click builder → exchange allowlist adds `click` → `DecodeActionReport`). Success means `state` shows `presses: 1`. Then `type` (text appears in `state`). The outcome distinguishes "driver reported" from "independently verified". | 4 |
+| **3** | Runnable broker | A `computeruse broker` executable serving gRPC on a local socket. It owns the Cua daemon, composes `Core` + `cuabridge` + backend, has no auth for now (D2), and adds action RPCs to the dev proto. The pilot switches to talking gRPC. Demo: two pilot clients at once, lease contention, first client exits and the second keeps working. | 2, 3, 5 |
 | **4** | Approval and visible control | A per-action approval prompt in the pilot, an on-screen indicator (Cua agent cursor) and a working **stop**. Revoking a grant mid-sequence refuses the next action. | 3, 5 |
 | **5** | CLI integration | `cercano-cli` discovers and launches the broker, onboards permissions and shows control status. A `/computer` command runs observe, click and type locally. | 5 |
 | **6** | App identity spike | A minimal signed `.app` wrapping the broker, so macOS grants belong to Cercano. Check that grants survive rebuilds and upgrades. This is the riskiest platform question, so we take it before packaging. | 4, 6 |
@@ -133,4 +154,4 @@ Each step: implement → tests → **pilot demo you can run** → short status u
 | **9** | Conversation routing | Integrate with the execution-location effort (selected-machine routing, vision destination). | 8, 9 |
 | later | Windows, Avalonia/.NET consumer acceptance | | 4, 7 |
 
-Steps 1 and 2 are small and can start now. Step 1 only needs D1. Step 3 needs D2.
+Next: 1b (your second Mac) and step 2.

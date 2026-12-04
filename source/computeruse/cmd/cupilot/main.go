@@ -16,9 +16,8 @@
 //
 // Each invocation starts a private `cua-driver serve --embedded` daemon on a
 // socket in a fresh 0700 directory and stops it on exit. In embedded mode the
-// driver uses the macOS privacy grants (Accessibility, Screen Recording) of its
-// "responsible" app: the enclosing .app bundle if the driver lives in one,
-// otherwise the terminal that launched cupilot. `doctor` shows which.
+// driver uses the macOS privacy grants (Accessibility, Screen Recording) of the
+// app that launched the daemon, normally the terminal. `doctor` reports them.
 package main
 
 import (
@@ -48,17 +47,13 @@ var driverEnv = []string{
 	mcpstdio.UpdateCheckDisabledEnv,
 }
 
-var driverCandidates = []string{
-	"/Applications/CuaDriver.app/Contents/MacOS/cua-driver",
-	"/Applications/Cua Spaces.app/Contents/Helpers/cua-driver",
-}
-
 func usage() {
 	fmt.Fprint(os.Stderr, `cupilot — computer-use pilot harness (development only)
 
 usage: cupilot [flags] <command> [args]
 
 commands:
+  daemon                       run the driver daemon in the foreground on -socket (for remote use)
   doctor                       driver path/version, permissions, screen size
   observe <pid> <window_id>    PRODUCT PATH: one window snapshot through backend/cua;
                                writes screenshot.png, tree.md, observation.json to -out
@@ -83,7 +78,8 @@ type pilot struct {
 }
 
 func main() {
-	driver := flag.String("driver", os.Getenv("CUA_DRIVER"), "cua-driver executable (default: $CUA_DRIVER, then known app locations)")
+	driver := flag.String("driver", os.Getenv("CUA_DRIVER"), "pinned cua-driver executable (default: $CUA_DRIVER; pilot.sh sets it)")
+	socket := flag.String("socket", "", "use an already-running driver daemon at this socket (e.g. an SSH-forwarded remote one) instead of starting a private one")
 	out := flag.String("out", "pilot-out", "directory for screenshots and observation output")
 	keep := flag.Bool("keep", false, "keep the private run directory (daemon log) after exit")
 	flag.Usage = usage
@@ -98,7 +94,14 @@ func main() {
 
 	p := &pilot{outDir: *out}
 	code := 0
-	if err := p.start(ctx, *driver); err != nil {
+	if flag.Arg(0) == "daemon" {
+		if err := p.runDaemon(ctx, *driver, *socket); err != nil {
+			fmt.Fprintln(os.Stderr, "cupilot:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if err := p.start(ctx, *driver, *socket); err != nil {
 		fmt.Fprintln(os.Stderr, "cupilot:", err)
 		code = 1
 	} else {
@@ -113,27 +116,65 @@ func main() {
 	os.Exit(code)
 }
 
+// findDriver deliberately has no fallbacks: the pilot must exercise the pinned
+// driver Cercano ships (release/cua/cua-driver.lock.json), never whatever
+// copy some other app happens to have installed.
 func findDriver(explicit string) (string, error) {
-	if explicit != "" {
-		return explicit, nil
+	if explicit == "" {
+		return "", errors.New("no driver: set -driver or $CUA_DRIVER (pilot.sh fetches the pinned one)")
 	}
-	for _, c := range driverCandidates {
-		if st, err := os.Stat(c); err == nil && !st.IsDir() {
-			return c, nil
-		}
+	path, err := filepath.Abs(explicit)
+	if err != nil {
+		return "", err
 	}
-	if path, err := exec.LookPath("cua-driver"); err == nil {
-		return filepath.Abs(path)
+	if st, err := os.Stat(path); err != nil || st.IsDir() {
+		return "", fmt.Errorf("driver not found at %s", path)
 	}
-	return "", errors.New("no cua-driver found; set -driver or $CUA_DRIVER")
+	return path, nil
 }
 
-func (p *pilot) start(ctx context.Context, explicit string) error {
+// runDaemon keeps a driver daemon on a stable socket until interrupted, so
+// clients (local or through an SSH-forwarded socket) can attach with -socket.
+func (p *pilot) runDaemon(ctx context.Context, explicit, socket string) error {
+	driver, err := findDriver(explicit)
+	if err != nil {
+		return err
+	}
+	if socket == "" {
+		return errors.New("daemon needs -socket")
+	}
+	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
+		return err
+	}
+	_ = os.Remove(socket)
+	cmd := exec.CommandContext(ctx, driver, "serve", "--embedded",
+		"--socket", socket, "--pid-file", socket+".pid")
+	cmd.Env = append(os.Environ(), driverEnv...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 3 * time.Second
+	fmt.Fprintf(os.Stderr, "driver daemon on %s (ctrl-C to stop)\n", socket)
+	err = cmd.Run()
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+func (p *pilot) start(ctx context.Context, explicit, socket string) error {
 	driver, err := findDriver(explicit)
 	if err != nil {
 		return err
 	}
 	p.driver = driver
+	if socket != "" {
+		// Attach to an existing daemon; we neither start nor stop it.
+		if _, err := os.Stat(socket); err != nil {
+			return fmt.Errorf("no daemon socket at %s", socket)
+		}
+		p.socket = socket
+		return nil
+	}
 	// Unix socket paths are limited to ~104 bytes on macOS; keep it short.
 	p.runDir, err = os.MkdirTemp("/tmp", "cupilot-")
 	if err != nil {
@@ -288,10 +329,10 @@ func (p *pilot) dispatch(ctx context.Context, args []string) error {
 
 func (p *pilot) doctor(ctx context.Context) error {
 	ver, _ := exec.Command(p.driver, "--version").Output()
-	fmt.Printf("driver:   %s\nversion:  %s\nsocket:   %s\n", p.driver, strings.TrimSpace(string(ver)), p.socket)
-	fmt.Println("note:     embedded mode — macOS grants belong to the 'responsible' app shown below as")
-	fmt.Println("          source.responsible_bundle_id (a driver inside an .app bundle answers for that app;")
-	fmt.Println("          a bare binary answers for your terminal). Grant Accessibility + Screen Recording to it.")
+	fmt.Printf("client driver: %s\nversion:       %s\nsocket:        %s\n", p.driver, strings.TrimSpace(string(ver)), p.socket)
+	fmt.Println("(with -socket, permissions and screen below are the DAEMON's machine)")
+	fmt.Println("note:          embedded mode — the driver uses the macOS grants of the app that launched the")
+	fmt.Println("               daemon (normally your Terminal). Grant it Accessibility + Screen Recording.")
 	fmt.Println("\n-- check_permissions (dev path)")
 	if err := p.call(ctx, "check_permissions", "{}"); err != nil {
 		return err
