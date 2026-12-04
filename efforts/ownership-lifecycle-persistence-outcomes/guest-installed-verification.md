@@ -35,7 +35,42 @@ bundle directory. This was one normal-mode test with synthetic dev-host
 fixtures, not a live-service run, race run, full suite, or shipping-entrypoint
 cold-host test.
 
-## `TestInstalledProductionColdHost` — blocked at prerequisite; test not run
+## `TestInstalledProductionColdHost` — PASS with the VM as the isolation boundary
+
+Host artifacts: `/tmp/TestInstalledProductionColdHost-native-ec2e9b48bc6c.JGcAuQ/`.
+From staged `source/server`, the guest ran
+`go test ./cmd/cercano -run '^TestInstalledProductionColdHost$' -count=1 -v -timeout=210s -buildvcs=false`.
+**PASS** (not skipped): test 17.00s, package 18.480s. Go test, guest command,
+and completed transaction each exited 0. Both production keg hosts were ready
+(live fixture PIDs 2585 and 2588), A retained its persisted owner after B
+started, and the post-test guest check found zero remaining fixture hosts
+(`test.log`). The staged archive, revision, 16,459-entry manifest, and exact
+unchanged test source all verified (`stage.log`, `test.log`). No mocks or
+source changes were used.
+
+Before execution, source review confirmed that inventory and SIGTERM/SIGKILL
+cleanup select only the two exact A/B executable paths beneath a uniquely
+reserved private fixture root and require `development-host` as the first
+argument. Native `/bin/ps` ran only inside the designated guest, outside the
+guest process sandbox; unrelated arguments were not logged. There was no host
+process enumeration or change to host controls. The guest ran as UID 501 with
+an empty private HOME, private temp/caches, scrubbed environment,
+`CERCANO_DISABLE_CREDENTIALS=1`, offline Go 1.26.3 (`darwin/arm64`), and the
+installed CLT SDK. Only disposable state and fixture services were used.
+
+Parallels host folder sharing and shared profiles were already off; SmartMount
+and shared cloud were turned off for this run. Before and after the test, the
+guest had only local filesystems and its standard devfs/auto_home mounts, with
+no shared volume or host home visible. Guest PF blocked non-loopback ingress
+and egress with `en0` down. Non-loopback route probes failed as expected and
+IPv4/IPv6 TCP loopback exchanges succeeded (`isolation.log`,
+`isolation-after.log`). Live PF teardown left an empty anchor entry; a guest
+stop/start cleared it. Final checks matched the original VM configuration,
+running state, PF disabled state/rules/NAT/anchors, active `en0`, and original
+IPv4 default route. Guest scratch was removed (`pf-restore.log`,
+`pf-after-reboot.log`, `restored-network.log`, `restoration.txt`).
+
+## Historical `TestInstalledProductionColdHost` sandbox attempt — prerequisite blocked; test not run
 
 Host artifacts: `/tmp/TestInstalledProductionColdHost-ec2e9b48bc6c.actual.4jzZI5/`.
 Rechecked the same archive's SHA-256 (above), full revision and manifest SHA-256
