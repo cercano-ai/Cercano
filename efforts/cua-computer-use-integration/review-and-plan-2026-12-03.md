@@ -135,6 +135,24 @@ relaxed Go pin) and D5 (local agent loop behind a dev flag).
 - The decoder labels a full observation `partial` (likely `elements_complete: false` / `degraded: null`).
   That needs a look in step 2.
 
+### Agent-driven computer use (2026-12-03, later)
+
+A `computer` tool (`CERCANO_COMPUTER_USE=1`, optional `CERCANO_COMPUTER_USE_APPS=App1,App2` allowlist)
+gives Cercano's agent loop practical computer use with the pinned driver. The user's simple PilotTarget test passed.
+A complex test (Calculator computation → TextEdit → plain text → Save sheet with ⌘⇧G → close; run with GLM-5.3) showed:
+
+- **Good:** the agent recovered from Calculator starting in Programmer mode (picker didn't open, so it used ⌘1), entered the
+  calculation, opened TextEdit, created and typed into a document, and reached the Save sheet. It adapted to refusals.
+- **Blocker – screen capture stalls.** Mid-session, every capture began taking 30–60 s or failing
+  (`tool_invocation_failed`), for every app, while permission checks still said "granted". Likely a macOS screen-recording
+  re-confirmation prompt, or a grant change that needs the terminal relaunched. A *degraded capture* signal and a hard timeout
+  that tells the model "capture unavailable" are needed, instead of minute-long hangs.
+- **Dialogs/sheets:** the driver refused ⌘⇧G sent to the Save sheet window. The agent did not finish the save before the run was
+  stopped. Sheets need first-class handling (target the sheet's owner window, or `invoke_menu` / set the filename field via AX).
+- **CLI bug (strict mode):** parallel tool calls produce simultaneous approval prompts that the TUI renders on top of each other,
+  and keypresses go to the input queue instead of the prompt.
+- **Existing bug:** `cercano -mcp` in degraded mode (store owned elsewhere) panics on any tool call (nil agent client).
+
 ## 5. Plan: thin slices, each ending in a demo
 
 Each step: implement → tests → **pilot demo you can run** → short status update.
