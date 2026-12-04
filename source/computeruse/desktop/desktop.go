@@ -22,6 +22,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -84,6 +86,70 @@ type Session struct {
 	lifetime  io.WriteCloser
 	conn      *mcp.ClientSession
 	snapshots map[[2]int64]string // (pid, window) -> latest snapshot id
+	allowed   map[string]bool     // lower-case app names; nil = any app
+}
+
+// RestrictToApps limits observation and every action to processes of the
+// named apps (e.g. "Calculator", "TextEdit"); launch_app is limited the same
+// way. This is a hard boundary enforced here, whatever the model asks.
+// Listing apps/windows stays available so the model can find its targets.
+func (s *Session) RestrictToApps(names []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.allowed = nil
+	for _, n := range names {
+		if n = strings.ToLower(strings.TrimSpace(strings.TrimSuffix(n, ".app"))); n != "" {
+			if s.allowed == nil {
+				s.allowed = map[string]bool{}
+			}
+			s.allowed[n] = true
+		}
+	}
+}
+
+// appNameFromPath returns the outermost .app bundle name in an executable
+// path ("/System/Applications/Calculator.app/Contents/MacOS/Calculator" ->
+// "Calculator"), or the executable's base name when it is not in a bundle.
+func appNameFromPath(path string) string {
+	for _, part := range strings.Split(path, "/") {
+		if strings.HasSuffix(part, ".app") {
+			return strings.TrimSuffix(part, ".app")
+		}
+	}
+	return filepath.Base(path)
+}
+
+// appOf names the app owning pid, from the OS process table (not the model).
+func appOf(pid int64) (string, error) {
+	out, err := exec.Command("/bin/ps", "-o", "comm=", "-p", strconv.FormatInt(pid, 10)).Output()
+	if err != nil {
+		return "", fmt.Errorf("no such process %d", pid)
+	}
+	return appNameFromPath(strings.TrimSpace(string(out))), nil
+}
+
+// checkPID enforces RestrictToApps; the returned Result is a refusal.
+func (s *Session) checkPID(pid int64) (Result, bool) {
+	if s.allowed == nil {
+		return Result{}, true
+	}
+	app, err := appOf(pid)
+	if err != nil {
+		return Result{Refused: true, Text: err.Error()}, false
+	}
+	if !s.allowed[strings.ToLower(app)] {
+		return Result{Refused: true, Text: fmt.Sprintf("app %q (pid %d) is not allowed for computer use in this session; allowed: %s", app, pid, s.allowedList())}, false
+	}
+	return Result{}, true
+}
+
+func (s *Session) allowedList() string {
+	var names []string
+	for n := range s.allowed {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
 }
 
 // NewSession prepares a session; the driver starts on first use.
@@ -277,6 +343,9 @@ func (s *Session) Observe(ctx context.Context, pid, window int64, maxDim int) (R
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if refusal, ok := s.checkPID(pid); !ok {
+		return refusal, nil
+	}
 	res, err := s.call(ctx, "get_window_state", map[string]any{
 		"pid": pid, "window_id": window, "session": sessionLabel,
 		"max_image_dimension": maxDim, "max_elements": 400, "timeout_ms": 5000,
@@ -339,6 +408,9 @@ func (s *Session) targetArgs(t Target, needPoint bool) (map[string]any, error) {
 func (s *Session) act(ctx context.Context, tool string, t Target, needPoint bool, extra map[string]any) (Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if refusal, ok := s.checkPID(t.PID); !ok {
+		return refusal, nil
+	}
 	args, err := s.targetArgs(t, needPoint)
 	if err != nil {
 		return Result{}, err
@@ -400,6 +472,16 @@ func (s *Session) LaunchApp(ctx context.Context, name, bundleID string) (Result,
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.allowed != nil {
+		// Bundle ids are checked by their last component (com.apple.calculator -> calculator).
+		want := strings.ToLower(name)
+		if bundleID != "" {
+			want = strings.ToLower(bundleID[strings.LastIndex(bundleID, ".")+1:])
+		}
+		if !s.allowed[strings.TrimSuffix(want, ".app")] {
+			return Result{Refused: true, Text: fmt.Sprintf("launching %q is not allowed for computer use in this session; allowed: %s", name+bundleID, s.allowedList())}, nil
+		}
+	}
 	args := map[string]any{"session": sessionLabel}
 	if bundleID != "" {
 		args["bundle_id"] = bundleID

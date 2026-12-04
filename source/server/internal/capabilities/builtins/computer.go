@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 
 	"cercano/source/computeruse/desktop"
@@ -35,6 +36,10 @@ func sharedDesktop() (*desktop.Session, error) {
 			return nil, err
 		}
 		desktopSession = desktop.NewSession(driver)
+		// Optional hard boundary: comma-separated app names, e.g. "Calculator,TextEdit".
+		if apps := os.Getenv("CERCANO_COMPUTER_USE_APPS"); strings.TrimSpace(apps) != "" {
+			desktopSession.RestrictToApps(strings.Split(apps, ","))
+		}
 	}
 	return desktopSession, nil
 }
