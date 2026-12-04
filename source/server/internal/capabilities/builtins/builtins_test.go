@@ -7,6 +7,7 @@ import (
 )
 
 func TestRegister_Count(t *testing.T) {
+	t.Setenv("CERCANO_COMPUTER_USE", "") // experimental opt-in capability stays out of the baseline count
 	reg := capabilities.NewRegistry(capabilities.Services{})
 	Register(reg)
 	all := reg.All()

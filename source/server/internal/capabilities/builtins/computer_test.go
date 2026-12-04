@@ -1,0 +1,46 @@
+package builtins
+
+import (
+	"encoding/json"
+	"testing"
+
+	"cercano/source/server/internal/capabilities"
+)
+
+func TestComputer_TierFor(t *testing.T) {
+	for action, want := range map[string]capabilities.Tier{
+		"list_apps": capabilities.TierR, "list_windows": capabilities.TierR, "screenshot": capabilities.TierR,
+		"click": capabilities.TierW, "double_click": capabilities.TierW, "right_click": capabilities.TierW,
+		"type": capabilities.TierW, "key": capabilities.TierW, "scroll": capabilities.TierW,
+		"launch_app": capabilities.TierW, "": capabilities.TierW, "bogus": capabilities.TierW,
+	} {
+		args, _ := json.Marshal(map[string]string{"action": action})
+		if got := (computerCap{}).TierFor(args); got != want {
+			t.Errorf("TierFor(%q) = %s, want %s", action, got, want)
+		}
+	}
+	if got := (computerCap{}).TierFor(json.RawMessage(`not json`)); got != capabilities.TierW {
+		t.Errorf("malformed args must default to confirm, got %s", got)
+	}
+}
+
+func TestComputer_RegisteredOnlyWhenEnabled(t *testing.T) {
+	has := func() bool {
+		reg := capabilities.NewRegistry(capabilities.Services{})
+		Register(reg)
+		for _, c := range reg.All() {
+			if c.Name() == "computer" {
+				return true
+			}
+		}
+		return false
+	}
+	t.Setenv("CERCANO_COMPUTER_USE", "")
+	if has() {
+		t.Fatal("computer registered without opt-in")
+	}
+	t.Setenv("CERCANO_COMPUTER_USE", "1")
+	if !has() {
+		t.Fatal("computer not registered with CERCANO_COMPUTER_USE=1 on macOS")
+	}
+}
