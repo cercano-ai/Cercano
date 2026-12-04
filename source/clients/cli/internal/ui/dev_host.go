@@ -239,6 +239,9 @@ func reopenFailureNotice(err error) string {
 			}
 		}
 	}
+	if strings.Contains(status.Convert(err).Message(), "still held by another process") {
+		return prefix + "a concurrent recovery holds the conversation lock. Wait for it to finish, then reopen and confirm the recovery again."
+	}
 	return prefix + fmt.Sprint(err)
 }
 

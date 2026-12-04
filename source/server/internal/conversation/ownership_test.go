@@ -24,6 +24,12 @@ func ownershipFixture(t *testing.T) (context.Context, string, *sqliteStore) {
 	store, err := OpenCoexistence(ctx, path, CurrentCoexistenceDeclaration())
 	mustCoexist(t, err)
 	t.Cleanup(func() { store.Close() })
+	// Tests that deliberately hold a live lock across recovery expect refusal;
+	// shrink the contention retry window so those refusals stay fast. Dedicated
+	// contention tests override these values upward.
+	oldWindow, oldInterval := recoveryLockRetryWindow, recoveryLockRetryInterval
+	recoveryLockRetryWindow, recoveryLockRetryInterval = 40*time.Millisecond, 5*time.Millisecond
+	t.Cleanup(func() { recoveryLockRetryWindow, recoveryLockRetryInterval = oldWindow, oldInterval })
 	return ctx, path, store.(*sqliteStore)
 }
 func take(t *testing.T, ctx context.Context, s Store, id, host string) *Ownership {

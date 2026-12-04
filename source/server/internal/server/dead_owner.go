@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"log"
 )
 
 // LifecycleRecover runs on the destination. Inspection does not change durable
@@ -39,14 +40,18 @@ func (s *Server) LifecycleRecover(ctx context.Context, r *pb.LifecycleRecoverReq
 		epoch, e := conversation.HandoverResult(ctx, l.store, r.Conversation, l.options.Host, conversation.RecoveryID(r.Conversation, before, l.options.Host))
 		owner := broker.Owner{Conversation: r.Conversation, Host: v.Owner, Epoch: v.Epoch}
 		if e == nil && epoch == v.Epoch && l.readyOwnedLocked(owner, v) {
+			log.Printf("[recovery] idempotent reconfirm conversation=%s epoch=%s", r.Conversation, v.Epoch)
 			return &pb.LifecycleControlResponse{Identity: l.controlIdentity(), Owner: wireOwner(owner), Ready: true}, nil
 		}
+		log.Printf("[recovery] refused conversation=%s owner=%s epoch=%s: recovery outcome not ready", r.Conversation, v.Owner, v.Epoch)
 		return nil, status.Error(codes.FailedPrecondition, "recovery outcome not ready; no new epoch acquired")
 	}
 	if (v.State != "owned" && v.State != "reserved") || v.Owner == l.options.Host {
+		log.Printf("[recovery] refused conversation=%s owner=%s epoch=%s state=%s: not an abandoned foreign owner", r.Conversation, v.Owner, v.Epoch, v.State)
 		return nil, status.Error(codes.FailedPrecondition, "not an abandoned foreign owner")
 	}
 	if r.Confirm && (expected == nil || expected.Conversation != r.Conversation || expected.Host != v.Owner || expected.Epoch != v.Epoch) {
+		log.Printf("[recovery] refused conversation=%s owner=%s epoch=%s: stale recovery confirmation", r.Conversation, v.Owner, v.Epoch)
 		return nil, status.Error(codes.FailedPrecondition, "stale recovery confirmation")
 	}
 	var release func()
@@ -74,16 +79,21 @@ func (s *Server) LifecycleRecover(ctx context.Context, r *pb.LifecycleRecoverReq
 	}
 	if !r.Confirm {
 		if err = verify(ctx); err != nil {
+			log.Printf("[recovery] inspect refused conversation=%s owner=%s epoch=%s state=%s: %v", r.Conversation, v.Owner, v.Epoch, v.State, err)
 			return nil, err
 		}
+		log.Printf("[recovery] inspect conversation=%s owner=%s epoch=%s state=%s", r.Conversation, v.Owner, v.Epoch, v.State)
 		return &pb.LifecycleControlResponse{Identity: l.controlIdentity(), Owner: &pb.LifecycleOwner{Conversation: r.Conversation, Host: v.Owner, Epoch: v.Epoch}}, nil
 	}
+	log.Printf("[recovery] confirm conversation=%s source_host=%s source_epoch=%s state=%s", r.Conversation, v.Owner, v.Epoch, v.State)
 	owner, err := l.acquireUsing(ctx, r.Conversation, nil, nil, func() (*conversation.Ownership, error) {
 		return conversation.RecoverDeadOwner(ctx, l.store, r.Conversation, v, l.options.Host, verify)
 	})
 	if err != nil {
+		log.Printf("[recovery] failed conversation=%s source_host=%s source_epoch=%s: %v", r.Conversation, v.Owner, v.Epoch, err)
 		return nil, err
 	}
+	log.Printf("[recovery] recovered conversation=%s source_host=%s new_epoch=%s", r.Conversation, v.Owner, owner.Epoch)
 	return &pb.LifecycleControlResponse{Identity: l.controlIdentity(), Owner: &pb.LifecycleOwner{Conversation: owner.Conversation, Host: owner.Host, Epoch: owner.Epoch}, Ready: true}, nil
 }
 

@@ -11,6 +11,36 @@ import (
 	"time"
 )
 
+// Recovery tree acquisition briefly retries a contended lock: concurrent
+// acquisition cycles of the same tree, and locks held by processes that just
+// exited, release within moments, while a live owner still refuses recovery
+// after the window expires. Both values are variables so tests can shrink the
+// window and keep deliberate-contention refusals fast.
+var recoveryLockRetryWindow = 3 * time.Second
+var recoveryLockRetryInterval = 25 * time.Millisecond
+
+// lockOwnershipTreeFile takes one recovery-tree lock. Contention is retried
+// for a bounded window; any other lock error fails immediately. Contention
+// that outlives the window names the holder condition so a failed resume is
+// actionable without server-side process forensics.
+func lockOwnershipTreeFile(ctx context.Context, f *os.File) error {
+	deadline := time.Now().Add(recoveryLockRetryWindow)
+	for {
+		err := lockOwnershipFile(f)
+		if err == nil || !ownershipLockContended(err) {
+			return err
+		}
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("still held by another process after retrying for %s: %w", recoveryLockRetryWindow, err)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("still held by another process: %w; recovery aborted: %w", err, ctx.Err())
+		case <-time.After(recoveryLockRetryInterval):
+		}
+	}
+}
+
 // RecoverDeadOwner is an explicit recovery operation, never an ordinary acquire.
 // verifyDead must be supplied by trusted host startup, not by an RPC caller. It
 // must establish absence of the exact source host while preventing its relaunch.
@@ -70,7 +100,7 @@ func recoverDeadOwner(ctx context.Context, store Store, conversationID string, e
 			return nil, e
 		}
 		held = append(held, f)
-		if e = lockOwnershipFile(f); e != nil {
+		if e = lockOwnershipTreeFile(ctx, f); e != nil {
 			return nil, fmt.Errorf("recovery lock %q: %w", id, e)
 		}
 	}

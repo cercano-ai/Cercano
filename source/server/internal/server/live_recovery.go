@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"time"
 
 	"cercano/source/server/internal/conversation"
@@ -46,6 +47,7 @@ func (s *Server) liveSourceRecovery(ctx context.Context, l *coexistenceLifecycle
 	if r.RecoveryChallenge != "" {
 		c := l.takeRecoveryOffer(r.RecoveryChallenge)
 		if c == nil || c.offer.Operation.GetLegacyProcessIdentity() == "" || time.Now().After(c.expires) || !r.ConfirmOriginalRecovery || !proto.Equal(c.requester, r.Requester) || c.offer.Operation.Owner.Conversation != id {
+			log.Printf("[recovery] refused conversation=%s: single-use confirmation missing, expired or stale", id)
 			return nil, true, status.Error(codes.PermissionDenied, "fresh single-use live-source confirmation required")
 		}
 		op := c.offer.Operation
@@ -77,6 +79,7 @@ func (s *Server) liveSourceRecovery(ctx context.Context, l *coexistenceLifecycle
 		if err := validate(); err != nil {
 			return nil, true, err
 		}
+		log.Printf("[recovery] confirm accepted conversation=%s source_host=%s source_epoch=%s", id, op.Source.Host, op.Owner.Epoch)
 		var result *pb.LifecycleControlResponse
 		err = adapter.WithStoppedSource(ctx, op.Source, op.LegacyProcessIdentity, validate, func(held context.Context) error {
 			if e := validate(); e != nil {
@@ -87,6 +90,7 @@ func (s *Server) liveSourceRecovery(ctx context.Context, l *coexistenceLifecycle
 			return e
 		})
 		if err != nil {
+			log.Printf("[recovery] contained recovery failed conversation=%s source_host=%s source_epoch=%s: %v", id, op.Source.Host, op.Owner.Epoch, err)
 			return nil, true, err
 		}
 		if result == nil || !result.Ready || result.Owner.GetHost() != l.options.Host || result.Owner.GetConversation() != id || result.Owner.GetEpoch() == op.Owner.Epoch {
@@ -141,6 +145,7 @@ func (s *Server) liveSourceRecovery(ctx context.Context, l *coexistenceLifecycle
 	if err := l.publishRecoveryOffer(nonce, &containedRecoveryConsent{liveState: string(encoded), offer: proto.Clone(offer).(*pb.LifecycleOriginalRecovery), requester: proto.Clone(r.Requester).(*pb.LifecycleIdentity), expires: time.Now().Add(5 * time.Minute)}); err != nil {
 		return nil, true, err
 	}
+	log.Printf("[recovery] offer published conversation=%s source_host=%s source_epoch=%s expires_in=5m", id, state.Owner, state.Epoch)
 
 	return &pb.LifecycleControlResponse{Identity: l.controlIdentity(), Owner: owner, OperationId: op.HandoverId, ConfirmationRequired: true, OriginalRecovery: offer}, true, nil
 }

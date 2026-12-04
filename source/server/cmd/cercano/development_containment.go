@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/netip"
 	"path/filepath"
 	"time"
@@ -169,9 +170,12 @@ func (p *developmentContainedSource) containSource(ctx context.Context, source *
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			log.Printf("[recovery] terminating source host %s", source.Host)
 			if err := p.stop(ctx, source.Host, endpoint, expected.Process, validate); err != nil {
+				log.Printf("[recovery] source termination refused host=%s: %v", source.Host, err)
 				return err
 			}
+			log.Printf("[recovery] source host %s terminated; verifying generation absence", source.Host)
 		} else {
 			if err := p.preparedAbsent(ctx, source.Host, record.Generation, source.Store); err != nil {
 				return fmt.Errorf("source attribution uncertain: %v; absence: %w", inspectErr, err)
@@ -179,6 +183,7 @@ func (p *developmentContainedSource) containSource(ctx context.Context, source *
 			if err := validate(); err != nil {
 				return err
 			}
+			log.Printf("[recovery] source host %s not running; generation absence verified", source.Host)
 		}
 
 		if err := ctx.Err(); err != nil {

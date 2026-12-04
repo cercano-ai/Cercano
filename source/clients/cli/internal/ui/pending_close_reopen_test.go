@@ -51,6 +51,18 @@ func (p *reopenClosePeer) ObserveTerminalClose(_ context.Context, req *pb.Observ
 	return &pb.ObserveTerminalCloseResponse{State: pb.TerminalCloseState_TERMINAL_CLOSE_STATE_PENDING}, nil
 }
 
+func TestReopenFailureNoticeRecoveryLockContention(t *testing.T) {
+	locked := status.Error(codes.Unknown, `recovery lock "c": still held by another process after retrying for 3s: resource temporarily unavailable`)
+	want := "Could not reopen conversation: a concurrent recovery holds the conversation lock. Wait for it to finish, then reopen and confirm the recovery again."
+	if got := reopenFailureNotice(locked); got != want {
+		t.Fatalf("notice = %q, want %q", got, want)
+	}
+	generic := status.Error(codes.Unknown, "recovery tree changed; retry")
+	if got, want := reopenFailureNotice(generic), "Could not reopen conversation: "+generic.Error(); got != want {
+		t.Fatalf("notice = %q, want %q", got, want)
+	}
+}
+
 func TestReopenTerminalCloseDeadline(t *testing.T) {
 	binary := os.Getenv("CERCANO_RESUME_PROBE_BINARY")
 	if binary == "" {

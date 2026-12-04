@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDeadOwnerRecovery(t *testing.T) {
@@ -229,6 +230,65 @@ func TestReservedRecoveryRollbackAndStaleConsent(t *testing.T) {
 	winner, err := ClaimHandoverFrom(ctx, s, "c", "B", "pending", v.Owner, v.Epoch)
 	mustCoexist(t, err)
 	defer winner.Close()
+}
+
+// A transient holder of a tree lock — a concurrent acquisition cycle, or a
+// process that just exited — must be absorbed by the bounded retry, not fail
+// the whole recovery and consume the user's confirmation.
+func TestDeadOwnerRecoveryLockContentionAbsorbed(t *testing.T) {
+	ctx, path, s := ownershipFixture(t)
+	oldWindow, oldInterval := recoveryLockRetryWindow, recoveryLockRetryInterval
+	recoveryLockRetryWindow, recoveryLockRetryInterval = 2*time.Second, 10*time.Millisecond
+	t.Cleanup(func() { recoveryLockRetryWindow, recoveryLockRetryInterval = oldWindow, oldInterval })
+	o := take(t, ctx, s, "c", "A")
+	mustCoexist(t, s.EnsureConversation(WithOwnership(ctx, o), "c", "", ""))
+	v, err := ReadOwnership(ctx, s, "c")
+	mustCoexist(t, err)
+	mustCoexist(t, o.Close())
+	holder, err := openOwnershipLock(path, "c", true)
+	mustCoexist(t, err)
+	defer holder.Close()
+	mustCoexist(t, lockOwnershipFile(holder))
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		mustCoexist(t, holder.Close())
+	}()
+	recovered, err := RecoverDeadOwner(ctx, s, "c", v, "B", func(context.Context) error { return nil })
+	mustCoexist(t, err)
+	mustCoexist(t, recovered.Close())
+	after, err := ReadOwnership(ctx, s, "c")
+	mustCoexist(t, err)
+	if after.Owner != "B" {
+		t.Fatal(after)
+	}
+}
+
+// Persistent contention must refuse with an actionable error naming the
+// holder condition, not a bare "resource temporarily unavailable".
+func TestDeadOwnerRecoveryLockContentionRefused(t *testing.T) {
+	ctx, path, s := ownershipFixture(t)
+	oldWindow, oldInterval := recoveryLockRetryWindow, recoveryLockRetryInterval
+	recoveryLockRetryWindow, recoveryLockRetryInterval = 60*time.Millisecond, 5*time.Millisecond
+	t.Cleanup(func() { recoveryLockRetryWindow, recoveryLockRetryInterval = oldWindow, oldInterval })
+	o := take(t, ctx, s, "c", "A")
+	mustCoexist(t, s.EnsureConversation(WithOwnership(ctx, o), "c", "", ""))
+	v, err := ReadOwnership(ctx, s, "c")
+	mustCoexist(t, err)
+	mustCoexist(t, o.Close())
+	holder, err := openOwnershipLock(path, "c", true)
+	mustCoexist(t, err)
+	defer holder.Close()
+	mustCoexist(t, lockOwnershipFile(holder))
+	_, err = RecoverDeadOwner(ctx, s, "c", v, "B", func(context.Context) error { return nil })
+	refused(t, err)
+	if !strings.Contains(err.Error(), "still held by another process") {
+		t.Fatalf("contention not identified: %v", err)
+	}
+	after, err := ReadOwnership(ctx, s, "c")
+	mustCoexist(t, err)
+	if after != v {
+		t.Fatal("refusal changed durable state")
+	}
 }
 
 func TestCurrentRecoveryResultAmbiguity(t *testing.T) {
