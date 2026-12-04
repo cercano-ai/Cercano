@@ -111,6 +111,16 @@ func TestLivePilotTarget(t *testing.T) {
 	do(Request{Action: "type", Element: field, Text: "hello"})
 	waitFor("click+type", func() bool { return st.Presses == 1 && st.Text == "hello" })
 
+	// A key sequence is pressed in order (it used to be sent as one chord).
+	do(Request{Action: "key", Element: field, Keys: []string{"x", "+", "1"}})
+	waitFor("key sequence", func() bool { return st.Text == "hellox+1" })
+
+	// Points outside the screenshot are refused before reaching the driver.
+	far := 99999.0
+	if res, err := s.Execute(ctx, Request{Action: "click", PID: pid, WindowID: win, X: &far, Y: &far}); err == nil || res.Refused == false && !strings.Contains(err.Error(), "outside") {
+		t.Fatalf("out-of-bounds click: err=%v %+v", err, res)
+	}
+
 	// set_value replaces the field; verify waits for it through the driver's
 	// own predicates, and the target's state file confirms independently.
 	v := "set by set_value"
@@ -155,5 +165,5 @@ func TestLivePilotTarget(t *testing.T) {
 	if err := target.Process.Signal(syscall.Signal(0)); err != nil {
 		t.Fatalf("target died despite refusal: %v", err)
 	}
-	fmt.Fprintf(os.Stderr, "live: click, type, set_value, verify, set_window_frame, select_menu, cmd+r, read-only status, bring_to_front, zoom, kill_app-refusal OK (snapshot %s)\n", obs.Snapshot)
+	fmt.Fprintf(os.Stderr, "live: click, type, key sequence, bounds, set_value, verify, set_window_frame, select_menu, cmd+r, read-only status, bring_to_front, zoom, kill_app-refusal OK (snapshot %s)\n", obs.Snapshot)
 }

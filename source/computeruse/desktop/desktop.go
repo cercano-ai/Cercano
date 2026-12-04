@@ -87,6 +87,7 @@ type Session struct {
 	lifetime  io.WriteCloser
 	conn      *mcp.ClientSession
 	snapshots map[[2]int64]string // (pid, window) -> latest snapshot id
+	frames    map[[2]int64][2]int // (pid, window) -> latest screenshot size in pixels
 	allowed   map[string]bool     // lower-case app names; nil = any app
 
 	// callHook replaces the driver in unit tests.
@@ -158,7 +159,7 @@ func (s *Session) allowedList() string {
 
 // NewSession prepares a session; the driver starts on first use.
 func NewSession(driver string) *Session {
-	return &Session{driver: driver, snapshots: map[[2]int64]string{}}
+	return &Session{driver: driver, snapshots: map[[2]int64]string{}, frames: map[[2]int64][2]int{}}
 }
 
 func (s *Session) ensure(ctx context.Context) error {
@@ -222,6 +223,7 @@ func (s *Session) ensure(ctx context.Context) error {
 	}
 	s.conn = conn
 	s.snapshots = map[[2]int64]string{}
+	s.frames = map[[2]int64][2]int{}
 	return nil
 }
 

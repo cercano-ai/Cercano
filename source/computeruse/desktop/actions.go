@@ -52,13 +52,13 @@ var Actions = []Action{
 	{"double_click", TierChange, "{element} or {x, y}"},
 	{"right_click", TierChange, "{element} or {x, y}; modifiers?"},
 	{"type", TierChange, "insert {text} into {element} or the focused field (no Return)"},
-	{"key", TierChange, "{keys:['return']} or a chord {keys:['cmd','s']}; modifiers? for single keys"},
+	{"key", TierChange, "press keys in order: {keys:['1','.','5','+','2','=']}; an item may be a chord: {keys:['cmd+s']} or {keys:['cmd+shift+g']}; '+' alone is the plus key"},
 	{"scroll", TierChange, "{direction, amount?} at {element} or {x, y}"},
-	{"drag", TierChange, "from {x, y} to {to_x, to_y} in window screenshot pixels; button?, modifiers?"},
+	{"drag", TierChange, "from {x, y} to {to_x, to_y}, screenshot pixels; briefly brings the window forward (background drops do not land); prefer menu commands or cut/paste where possible"},
 	{"set_value", TierChange, "set {value} of {element} directly (fields, popups, checkboxes)"},
 	{"select_menu", TierChange, "invoke an app menu item by path, e.g. {menu:['Format','Make Plain Text']}"},
 	{"bring_to_front", TierChange, "activate an app and keep it frontmost; {pid, window_id?}"},
-	{"set_window_frame", TierChange, "move/resize a window; {pid, window_id, x, y, width, height} in desktop points"},
+	{"set_window_frame", TierChange, "move/resize a window; {pid, window_id, x, y, width, height} in desktop points (screen_size units, not screenshot pixels)"},
 	{"move_cursor", TierChange, "move the real pointer to desktop_screenshot pixels {x, y} (not available with an app allowlist)"},
 	{"launch_app", TierChange, "start or reuse an app in the background; {app or bundle_id, urls?}"},
 	{"clipboard_write", TierChange, "replace the clipboard with {text}"},
@@ -122,6 +122,7 @@ type Request struct {
 	DisplayID         int64           `json:"display_id,omitempty"`
 	Name              string          `json:"name,omitempty"`
 	Query             string          `json:"query,omitempty"`
+	Snapshot          string          `json:"snapshot,omitempty"`
 	MaxElements       int             `json:"max_elements,omitempty"`
 	TreeOnly          bool            `json:"tree_only,omitempty"`
 }
@@ -203,6 +204,11 @@ func (s *Session) Execute(ctx context.Context, r Request) (Result, error) {
 		}
 		if r.X == nil || r.Y == nil || r.ToX == nil || r.ToY == nil {
 			return Result{}, errors.New("zoom needs x, y (top-left) and to_x, to_y (bottom-right)")
+		}
+		for _, p := range [][2]float64{{*r.X, *r.Y}, {*r.ToX, *r.ToY}} {
+			if res, ok := s.checkPoint(r, p[0], p[1]); !ok {
+				return res, nil
+			}
 		}
 		tool, timeout = "zoom", captureTimeout
 		args = map[string]any{"pid": r.PID, "window_id": r.WindowID, "x1": *r.X, "y1": *r.Y, "x2": *r.ToX, "y2": *r.ToY}
@@ -296,19 +302,11 @@ func (s *Session) Execute(ctx context.Context, r Request) (Result, error) {
 			return Result{}, err
 		}
 		delivery(args)
-		switch len(r.Keys) {
-		case 0:
-			return Result{}, errors.New("key needs keys")
-		case 1:
-			tool = "press_key"
-			args["key"] = r.Keys[0]
-			if len(r.Modifiers) > 0 {
-				args["modifiers"] = r.Modifiers
-			}
-		default:
-			tool = "hotkey"
-			args["keys"] = r.Keys
+		presses, err := keyPresses(r.Keys)
+		if err != nil {
+			return Result{}, err
 		}
+		return s.pressKeys(ctx, args, presses, r.Modifiers)
 	case "drag":
 		if err := needWindow(); err != nil {
 			return Result{}, err
@@ -316,15 +314,22 @@ func (s *Session) Execute(ctx context.Context, r Request) (Result, error) {
 		if r.X == nil || r.Y == nil || r.ToX == nil || r.ToY == nil {
 			return Result{}, errors.New("drag needs x, y and to_x, to_y")
 		}
+		for _, p := range [][2]float64{{*r.X, *r.Y}, {*r.ToX, *r.ToY}} {
+			if res, ok := s.checkPoint(r, p[0], p[1]); !ok {
+				return res, nil
+			}
+		}
 		tool = "drag"
-		args = map[string]any{"pid": r.PID, "window_id": r.WindowID, "from_x": *r.X, "from_y": *r.Y, "to_x": *r.ToX, "to_y": *r.ToY}
+		args = map[string]any{"pid": r.PID, "window_id": r.WindowID, "from_x": *r.X, "from_y": *r.Y, "to_x": *r.ToX, "to_y": *r.ToY,
+			// Background drags start a real drag session whose drop never
+			// lands (seen in Finder); foreground is the working default.
+			"delivery_mode": "foreground"}
 		if r.Button != "" {
 			args["button"] = r.Button
 		}
 		if len(r.Modifiers) > 0 {
 			args["modifier"] = r.Modifiers
 		}
-		delivery(args)
 	case "select_menu":
 		if err := needWindow(); err != nil {
 			return Result{}, err
@@ -426,7 +431,131 @@ func (s *Session) Execute(ctx context.Context, r Request) (Result, error) {
 	}
 	out := outcome(res)
 	out.Image, out.ImageType = imageOf(res)
+	if tool == "set_window_frame" && out.Refused && strings.Contains(out.Text, "settle") {
+		// Background windows often refuse to settle at a new frame; fronting
+		// the window first is the known-good recovery. Geometry is idempotent,
+		// so one retry is safe.
+		if _, err := s.call(ctx, "bring_to_front", map[string]any{"pid": r.PID, "window_id": r.WindowID, "session": sessionLabel}, defaultTimeout); err == nil {
+			if res, err = s.call(ctx, tool, args, timeout); err == nil {
+				out = outcome(res)
+				out.Text = "(window brought to front, then resized)\n" + out.Text
+			}
+		}
+	}
 	return out, nil
+}
+
+var modifierKeys = map[string]bool{"cmd": true, "command": true, "shift": true, "option": true, "alt": true, "ctrl": true, "control": true, "fn": true}
+
+// keyPresses turns the model's keys into an ordered list of presses, each a
+// single key or a chord. ['cmd','s'] (modifiers then one key) stays one chord
+// for compatibility; anything else is pressed item by item, and an item may
+// itself be a chord written 'cmd+shift+g'.
+func keyPresses(keys []string) ([][]string, error) {
+	if len(keys) == 0 {
+		return nil, errors.New("key needs keys")
+	}
+	legacyChord := len(keys) > 1
+	for _, k := range keys[:len(keys)-1] {
+		legacyChord = legacyChord && modifierKeys[strings.ToLower(k)]
+	}
+	if legacyChord {
+		return [][]string{keys}, nil
+	}
+	var out [][]string
+	for _, k := range keys {
+		switch {
+		case k == "":
+			return nil, errors.New("empty key name")
+		case len(k) == 1 || !strings.Contains(k, "+"):
+			out = append(out, []string{k})
+		default:
+			plus := strings.HasSuffix(k, "++")
+			if !plus && strings.HasSuffix(k, "+") {
+				return nil, fmt.Errorf("malformed chord %q (write it like 'cmd+shift+g')", k)
+			}
+			body := strings.TrimSuffix(k, "+")
+			if plus {
+				body = strings.TrimSuffix(k, "++")
+			}
+			parts := strings.Split(body, "+")
+			if plus {
+				parts = append(parts, "+")
+			}
+			for _, p := range parts {
+				if p == "" {
+					return nil, fmt.Errorf("malformed chord %q (write it like 'cmd+shift+g')", k)
+				}
+			}
+			out = append(out, parts)
+		}
+	}
+	if len(out) > 64 {
+		return nil, errors.New("at most 64 key presses per call; use type for text")
+	}
+	return out, nil
+}
+
+// pressKeys sends presses one at a time and stops at the first refusal.
+// Caller holds s.mu.
+func (s *Session) pressKeys(ctx context.Context, target map[string]any, presses [][]string, modifiers []string) (Result, error) {
+	var sent []string
+	for _, p := range presses {
+		args := map[string]any{"session": sessionLabel}
+		for k, v := range target {
+			args[k] = v
+		}
+		tool := "press_key"
+		if len(p) == 1 {
+			args["key"] = p[0]
+			if len(modifiers) > 0 {
+				args["modifiers"] = modifiers
+			}
+		} else {
+			tool = "hotkey"
+			args["keys"] = p
+		}
+		res, err := s.call(ctx, tool, args, defaultTimeout)
+		if errors.Is(err, errTimedOut) {
+			return refused("key timed out after sending %d of %d presses (%s)", len(sent), len(presses), strings.Join(sent, " ")), nil
+		}
+		if err != nil {
+			return Result{}, err
+		}
+		if out := outcome(res); out.Refused {
+			out.Text = fmt.Sprintf("refused at press %d of %d (%s); sent before it: %s\n%s", len(sent)+1, len(presses), strings.Join(p, "+"), strings.Join(sent, " "), out.Text)
+			return out, nil
+		}
+		sent = append(sent, strings.Join(p, "+"))
+	}
+	if len(presses) == 1 {
+		return Result{Text: "Sent " + sent[0] + ".\n(delivered; the driver cannot confirm key input, which is normal. Check with a screenshot or verify before retrying, so nothing is sent twice.)"}, nil
+	}
+	return Result{Text: fmt.Sprintf("Sent %d presses in order: %s\n(delivered; the driver cannot confirm key input, which is normal. Check with a screenshot or verify before retrying, so nothing is sent twice.)", len(sent), strings.Join(sent, " "))}, nil
+}
+
+// checkPoint refuses x,y outside the latest screenshot of the window. The
+// driver otherwise reinterprets out-of-range points, which has sent a drop
+// to the wrong folder. Caller holds s.mu.
+func (s *Session) checkPoint(r Request, x, y float64) (Result, bool) {
+	f, ok := s.frames[[2]int64{r.PID, r.WindowID}]
+	if !ok {
+		return Result{}, true // the driver refuses pixel actions with no screenshot context
+	}
+	if x < 0 || y < 0 || x >= float64(f[0]) || y >= float64(f[1]) {
+		return refused("point (%.0f, %.0f) is outside the latest screenshot of this window (%d×%d pixels). x/y are pixels in that screenshot image, not screen points.", x, y, f[0], f[1]), false
+	}
+	return Result{}, true
+}
+
+// pngSize reads the pixel size from a PNG header.
+func pngSize(b []byte) (int, int, bool) {
+	if len(b) < 24 || string(b[1:4]) != "PNG" {
+		return 0, 0, false
+	}
+	w := int(b[16])<<24 | int(b[17])<<16 | int(b[18])<<8 | int(b[19])
+	h := int(b[20])<<24 | int(b[21])<<16 | int(b[22])<<8 | int(b[23])
+	return w, h, true
 }
 
 // observe snapshots one window: screenshot plus numbered accessibility rows.
@@ -480,6 +609,10 @@ func (s *Session) observe(ctx context.Context, r Request) (Result, error) {
 	if snap != "" {
 		s.snapshots[[2]int64{pid, window}] = snap
 		out.Snapshot = snap
+		out.Text += fmt.Sprintf("\n(rows above are snapshot %s; any later screenshot of this window replaces them. Pass snapshot:'%s' with element to guard against using an old row.)", snap, snap)
+	}
+	if w, h, ok := pngSize(out.Image); ok {
+		s.frames[[2]int64{pid, window}] = [2]int{w, h}
 	}
 	return out, nil
 }
@@ -500,10 +633,16 @@ func (s *Session) targetArgs(r Request, needPoint bool) (map[string]any, error) 
 		if !ok {
 			return nil, errors.New("no screenshot of this window yet: take one first, then use its row numbers")
 		}
+		if r.Snapshot != "" && r.Snapshot != snap {
+			return nil, fmt.Errorf("stale row: snapshot %s was replaced by %s at your last screenshot of this window; read the row number again from the latest one", r.Snapshot, snap)
+		}
 		args["element_token"] = fmt.Sprintf("%s:%d", snap, *r.Element)
 	case r.X != nil && r.Y != nil:
 		if r.WindowID <= 0 {
 			return nil, errors.New("window_id is required with x/y")
+		}
+		if res, ok := s.checkPoint(r, *r.X, *r.Y); !ok {
+			return nil, errors.New(res.Text)
 		}
 		args["x"], args["y"] = *r.X, *r.Y
 	case needPoint:

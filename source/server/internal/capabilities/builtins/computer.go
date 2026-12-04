@@ -77,7 +77,10 @@ func (computerCap) TierFor(args json.RawMessage) capabilities.Tier {
 func (computerCap) Description() string {
 	var b strings.Builder
 	b.WriteString(`Operate apps on this Mac (experimental computer use).
-Workflow: list_windows → screenshot {pid, window_id} (image + numbered accessibility rows like '[3] AXButton "Save"') → act on a row with {element: N} (preferred: background, no cursor movement) or on screenshot pixels {x, y} → confirm with a new screenshot or verify. Action results are driver reports, not proof. Row numbers expire at the next screenshot of that window. In big windows use screenshot query:'Save|Name' instead of reading the whole tree. Input reported "delivered … cannot confirm" usually worked: look before resending. Prefer select_menu for menu commands and set_value for fields/popups. Use foreground:true only when background delivery did not work.
+Workflow: list_windows → screenshot {pid, window_id} (image + numbered accessibility rows like '[3] AXButton "Save"') → act on a row with {element: N} (preferred: background, no cursor movement) or on screenshot pixels {x, y} → confirm with a new screenshot or verify. Action results are driver reports, not proof. Row numbers expire at the next screenshot of that window. In big windows use screenshot query:'Save|Name' instead of reading the whole tree. Input reported "delivered … cannot confirm" usually worked: look before resending.
+Coordinates: x/y (and to_x/to_y) are pixels in the latest screenshot of that window, never screen points; only set_window_frame uses desktop points (screen_size units).
+Text: in dialog fields (Save panel name, Go to Folder path) use set_value, not type — those fields read their value at end of edit. After set_value into a document's text area, press a key and undo it (e.g. keys:['space','delete']) so the app registers the edit.
+verify selectors use accessibility role names as shown in the tree: AXTextArea, AXTextField, AXButton, AXStaticText. Prefer select_menu for menu commands and set_value for fields/popups. Use foreground:true only when background delivery did not work.
 Actions:
 `)
 	for _, a := range desktop.Actions {
@@ -104,7 +107,7 @@ func (computerCap) Schema() capabilities.Schema {
 			"width": {"type": "number"}, "height": {"type": "number"},
 			"text": {"type": "string"},
 			"value": {"type": "string", "description": "set_value: new value."},
-			"keys": {"type": "array", "items": {"type": "string"}},
+			"keys": {"type": "array", "items": {"type": "string"}, "description": "Pressed in order; an item may be a chord like 'cmd+s'."},
 			"modifiers": {"type": "array", "items": {"type": "string", "enum": ["cmd","shift","option","ctrl","fn"]}},
 			"button": {"type": "string", "enum": ["left","right","middle"]},
 			"count": {"type": "integer", "description": "click: 2 = double, 3 = triple (pixel clicks)."},
@@ -121,6 +124,7 @@ func (computerCap) Schema() capabilities.Schema {
 			"query": {"type": "string", "description": "screenshot: only rows whose text contains this (case-insensitive; 'a|b' for either), plus their ancestors."},
 			"max_elements": {"type": "integer", "description": "screenshot: tree row budget (default 800, max 3000)."},
 			"tree_only": {"type": "boolean", "description": "screenshot: skip the image (cheaper re-reads)."},
+			"snapshot": {"type": "string", "description": "With element: the snapshot id the row came from; refused if a newer screenshot replaced it."},
 			"display_id": {"type": "integer"},
 			"name": {"type": "string"}
 		}

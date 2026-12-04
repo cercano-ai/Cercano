@@ -190,6 +190,24 @@ The `computer` tool now covers the useful part of the 0.73.0 driver through one 
 - **"Tree truncated by node budget."** Screenshots now walk up to 800 rows by default (the driver's default is 250; we used 400).
   The agent can pass `query` (`'Save|Name'`), `max_elements` (up to 3000) and `tree_only`, and a cut-off tree comes with a hint saying how to narrow it.
 
+### Advanced test (expense files → Calculator → TextEdit report → Save dialog → Finder → window halves)
+
+The run **passed**. Agent notes, triaged:
+
+| Note | Cause | Now |
+|---|---|---|
+| Calculator ignored the keyed sum | **Ours:** a multi-item `keys` list was sent as one chord. Pressed one at a time in background, Calculator takes `1 . 5 + 2 =` (verified) | `key` is an ordered sequence; items may be chords (`cmd+s`); old `['cmd','s']` still a chord; stops at the first refusal and says how many were sent |
+| Clicked rows that turned out to be other elements | **Ours:** row numbers silently resolved against the newest screenshot | Optional `snapshot` guard refuses rows from a replaced snapshot; every screenshot names its snapshot |
+| x/y confusion; out-of-range drop point silently reinterpreted | Unit docs missing; driver reinterprets out-of-range points | Points outside the latest screenshot are refused (with its pixel size); description says x/y are screenshot pixels everywhere except set_window_frame |
+| Background drag never dropped | Driver | drag always runs foreground |
+| set_window_frame "did not settle" until fronted | Driver | auto bring_to_front + one retry |
+| Save-dialog path doubled with type; text-area set_value didn't mark doc edited | Driver/AppKit end-of-edit semantics | Guidance: set_value for dialog fields; nudge (space, delete) after set_value in documents |
+| verify role "text area" → unknown | Selector needs AX role names | Guidance lists AXTextArea etc. |
+| Path-bar press −25206; "Go › Enclosing Folder" ambiguous; disabled view-mode menu items | Driver / Finder | Open; workarounds (⌘↑, toolbar) were found by the agent |
+
+The capture stall happened again once during the live test (20 s timeout, then refused). The retry passed. Both times another driver
+(Cua Spaces' copy, plus the running agent's driver) was active. This points to the multi-driver contention item: one shared driver per desktop.
+
 ## 5. Plan: thin slices, each ending in a demo
 
 Each step: implement → tests → **pilot demo you can run** → short status update.

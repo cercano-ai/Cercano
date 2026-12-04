@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
@@ -92,7 +93,7 @@ func TestExecuteTranslation(t *testing.T) {
 		{Request{Action: "set_value", PID: 7, WindowID: 9, Element: n(4), Value: str("Plain")}, "set_value",
 			map[string]any{"pid": int64(7), "window_id": int64(9), "element_token": "s0000002a:4", "value": "Plain"}},
 		{Request{Action: "drag", PID: 7, WindowID: 9, X: f(1), Y: f(2), ToX: f(3), ToY: f(4)}, "drag",
-			map[string]any{"pid": int64(7), "window_id": int64(9), "from_x": 1.0, "from_y": 2.0, "to_x": 3.0, "to_y": 4.0}},
+			map[string]any{"pid": int64(7), "window_id": int64(9), "from_x": 1.0, "from_y": 2.0, "to_x": 3.0, "to_y": 4.0, "delivery_mode": "foreground"}},
 		{Request{Action: "select_menu", PID: 7, WindowID: 9, Menu: []string{"Format", "Make Plain Text"}}, "invoke_menu",
 			map[string]any{"pid": int64(7), "window_id": int64(9), "path": []string{"Format", "Make Plain Text"}}},
 		{Request{Action: "bring_to_front", PID: 7, WindowID: 9}, "bring_to_front",
@@ -157,6 +158,79 @@ func TestUnverifiableIsExplained(t *testing.T) {
 	})
 	if r.Refused || !strings.Contains(r.Text, "delivered") || !strings.Contains(r.Text, "before retrying") {
 		t.Errorf("got %+v", r)
+	}
+}
+
+func TestKeyPresses(t *testing.T) {
+	for _, c := range []struct {
+		in   []string
+		want [][]string
+	}{
+		{[]string{"return"}, [][]string{{"return"}}},
+		{[]string{"cmd", "s"}, [][]string{{"cmd", "s"}}},                   // legacy chord
+		{[]string{"cmd", "shift", "g"}, [][]string{{"cmd", "shift", "g"}}}, // legacy chord
+		{[]string{"1", ".", "5", "+", "2", "="}, [][]string{{"1"}, {"."}, {"5"}, {"+"}, {"2"}, {"="}}},
+		{[]string{"cmd+a", "delete"}, [][]string{{"cmd", "a"}, {"delete"}}},
+		{[]string{"cmd++"}, [][]string{{"cmd", "+"}}},
+		{[]string{"escape", "cmd+up"}, [][]string{{"escape"}, {"cmd", "up"}}},
+	} {
+		got, err := keyPresses(c.in)
+		if err != nil || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("keyPresses(%q) = %q, %v; want %q", c.in, got, err, c.want)
+		}
+	}
+	for _, bad := range [][]string{nil, {""}, {"cmd+"}, {"+cmd"}} {
+		if _, err := keyPresses(bad); err == nil {
+			t.Errorf("keyPresses(%q): want error", bad)
+		}
+	}
+}
+
+// A key sequence is sent press by press, in order, and stops at a refusal.
+func TestKeySequenceAndStaleRowsAndBounds(t *testing.T) {
+	s := NewSession("/nonexistent/cua-driver")
+	png := make([]byte, 24)
+	copy(png, "\x89PNG")
+	png[19], png[23] = 200, 100 // 200 x 100 pixels
+	var calls []string
+	refuseAt, reads := "", 0
+	s.callHook = func(tool string, args map[string]any) (*mcp.CallToolResult, error) {
+		if tool == "get_window_state" {
+			reads++
+			return &mcp.CallToolResult{
+				Content:           []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: png}},
+				StructuredContent: map[string]any{"snapshot_id": fmt.Sprintf("s%08x", reads)},
+			}, nil
+		}
+		name := fmt.Sprint(args["key"], args["keys"])
+		calls = append(calls, tool+":"+name)
+		if name == refuseAt {
+			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "nope"}}}, nil
+		}
+		return &mcp.CallToolResult{StructuredContent: map[string]any{"effect": "unverifiable"}}, nil
+	}
+	ctx := context.Background()
+	r, err := s.Execute(ctx, Request{Action: "key", PID: 1, WindowID: 2, Keys: []string{"1", "+", "cmd+a"}})
+	want := []string{"press_key:1<nil>", "press_key:+<nil>", "hotkey:<nil> [cmd a]"}
+	if err != nil || r.Refused || !reflect.DeepEqual(calls, want) {
+		t.Fatalf("sequence: %v %+v calls=%q", err, r, calls)
+	}
+	calls, refuseAt = nil, "+<nil>"
+	r, _ = s.Execute(ctx, Request{Action: "key", PID: 1, Keys: []string{"1", "+", "2"}})
+	if !r.Refused || len(calls) != 2 || !strings.Contains(r.Text, "press 2 of 3") {
+		t.Fatalf("stop at refusal: %+v calls=%q", r, calls)
+	}
+
+	first, _ := s.Execute(ctx, Request{Action: "screenshot", PID: 1, WindowID: 2})
+	s.Execute(ctx, Request{Action: "screenshot", PID: 1, WindowID: 2})
+	if _, err := s.Execute(ctx, Request{Action: "click", PID: 1, WindowID: 2, Element: n(3), Snapshot: first.Snapshot}); err == nil || !strings.Contains(err.Error(), "stale row") {
+		t.Errorf("stale snapshot: want refusal, got %v", err)
+	}
+	if _, err := s.Execute(ctx, Request{Action: "click", PID: 1, WindowID: 2, X: f(250), Y: f(10)}); err == nil || !strings.Contains(err.Error(), "200×100") {
+		t.Errorf("out-of-bounds click: got %v", err)
+	}
+	if r, _ := s.Execute(ctx, Request{Action: "drag", PID: 1, WindowID: 2, X: f(10), Y: f(10), ToX: f(10), ToY: f(150)}); !r.Refused {
+		t.Errorf("out-of-bounds drag: want refusal, got %+v", r)
 	}
 }
 
