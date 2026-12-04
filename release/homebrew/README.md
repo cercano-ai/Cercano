@@ -13,9 +13,12 @@ Use `brew install cercano-ai/cercano/cercano`, then `cercano-cli`.
 See the [macOS installation guide](../../docs/installation-macos.md) for component
 installs, upgrades and existing-monolith precautions.
 
-**Publication is not native acceptance.** The published formulas still carry
-fixture/not-release-ready caveats. These source definitions and the bounded
-workflow guards below do not establish full runtime or migration readiness.
+**Publication is not native acceptance.** These source definitions and the
+bounded workflow guards below do not establish full runtime or migration
+readiness. The formula caveats tell users what they install and point to the
+macOS installation guide. A caveat change also changes the canonical formula
+bytes, so the live tap must be re-rendered from the new templates before the
+next publication, or the tap update refuses the existing set as tampered.
 
 | Formula | Commands installed | Package dependencies |
 | --- | --- | --- |
