@@ -13,6 +13,9 @@ func TestComputer_TierFor(t *testing.T) {
 		"click": capabilities.TierW, "double_click": capabilities.TierW, "right_click": capabilities.TierW,
 		"type": capabilities.TierW, "key": capabilities.TierW, "scroll": capabilities.TierW,
 		"launch_app": capabilities.TierW, "": capabilities.TierW, "bogus": capabilities.TierW,
+		"verify": capabilities.TierR, "zoom": capabilities.TierR,
+		"bring_to_front": capabilities.TierW, "select_menu": capabilities.TierW, "clipboard_read": capabilities.TierW,
+		"kill_app": capabilities.TierX,
 	} {
 		args, _ := json.Marshal(map[string]string{"action": action})
 		if got := (computerCap{}).TierFor(args); got != want {

@@ -55,114 +55,98 @@ func (computerCap) Surfaces() capabilities.Surface {
 	return capabilities.SurfaceAgent | capabilities.SurfaceMCP
 }
 
-// TierFor: looking is silent; anything that changes the desktop asks first.
+// TierFor takes each action's tier from the desktop catalogue: looking is
+// silent, changing the desktop is W, force-quitting is X. Malformed or
+// unknown actions are W so they are never silent.
 func (computerCap) TierFor(args json.RawMessage) capabilities.Tier {
 	var a struct {
 		Action string `json:"action"`
 	}
-	_ = json.Unmarshal(args, &a)
-	switch a.Action {
-	case "list_apps", "list_windows", "screenshot":
+	if json.Unmarshal(args, &a) != nil {
+		return capabilities.TierW
+	}
+	switch desktop.ActionTier(a.Action) {
+	case desktop.TierRead:
 		return capabilities.TierR
+	case desktop.TierDanger:
+		return capabilities.TierX
 	}
 	return capabilities.TierW
 }
 
 func (computerCap) Description() string {
-	return `Operate apps on this Mac (experimental computer use). Workflow:
-1. list_windows (optionally {app}) to get pid and window_id; launch_app first if the app is not running.
-2. screenshot {pid, window_id}: returns the window image plus numbered accessibility rows like '[3] AXButton "Save"'.
-3. Act on a row with {element: N} (preferred: works in the background, no cursor movement) or on image pixels {x, y} of the latest screenshot.
-4. Take a new screenshot to confirm the effect: action results are driver reports, not proof. Row numbers expire after the next screenshot of that window.
-Actions: list_apps, list_windows, screenshot, click, double_click, right_click, type, key, scroll, launch_app. type inserts text without pressing Return; use key ["return"] or chords like ["cmd","s"].`
+	var b strings.Builder
+	b.WriteString(`Operate apps on this Mac (experimental computer use).
+Workflow: list_windows → screenshot {pid, window_id} (image + numbered accessibility rows like '[3] AXButton "Save"') → act on a row with {element: N} (preferred: background, no cursor movement) or on screenshot pixels {x, y} → confirm with a new screenshot or verify. Action results are driver reports, not proof. Row numbers expire at the next screenshot of that window. Prefer select_menu for menu commands and set_value for fields/popups. Use foreground:true only when background delivery did not work.
+Actions:
+`)
+	for _, a := range desktop.Actions {
+		fmt.Fprintf(&b, "- %s: %s\n", a.Name, a.Summary)
+	}
+	return b.String()
 }
 
 func (computerCap) Schema() capabilities.Schema {
+	actions, _ := json.Marshal(desktop.ActionNames())
 	return capabilities.Schema(`{
 		"type": "object",
 		"required": ["action"],
 		"properties": {
-			"action": {"type": "string", "enum": ["list_apps","list_windows","screenshot","click","double_click","right_click","type","key","scroll","launch_app"]},
-			"app": {"type": "string", "description": "list_windows: filter by app name or bundle id. launch_app: app name."},
-			"bundle_id": {"type": "string", "description": "launch_app: bundle identifier (preferred over app)."},
-			"pid": {"type": "integer", "description": "Target process id (from list_windows)."},
-			"window_id": {"type": "integer", "description": "Target window id (from list_windows)."},
+			"action": {"type": "string", "enum": ` + string(actions) + `},
+			"app": {"type": "string", "description": "list_windows filter / launch_app name."},
+			"bundle_id": {"type": "string"},
+			"urls": {"type": "array", "items": {"type": "string"}, "description": "launch_app: files or URLs to open."},
+			"pid": {"type": "integer"},
+			"window_id": {"type": "integer"},
 			"element": {"type": "integer", "description": "Row number [N] from the latest screenshot of this window."},
-			"x": {"type": "number", "description": "Pixel x in the latest screenshot of this window."},
-			"y": {"type": "number", "description": "Pixel y in the latest screenshot of this window."},
-			"text": {"type": "string", "description": "type: text to insert."},
-			"keys": {"type": "array", "items": {"type": "string"}, "description": "key: one key ['return'] or a chord ['cmd','s']."},
-			"direction": {"type": "string", "enum": ["up","down","left","right"], "description": "scroll direction."},
-			"amount": {"type": "integer", "description": "scroll: notches (default 3)."}
+			"x": {"type": "number"}, "y": {"type": "number"},
+			"to_x": {"type": "number"}, "to_y": {"type": "number"},
+			"width": {"type": "number"}, "height": {"type": "number"},
+			"text": {"type": "string"},
+			"value": {"type": "string", "description": "set_value: new value."},
+			"keys": {"type": "array", "items": {"type": "string"}},
+			"modifiers": {"type": "array", "items": {"type": "string", "enum": ["cmd","shift","option","ctrl","fn"]}},
+			"button": {"type": "string", "enum": ["left","right","middle"]},
+			"count": {"type": "integer", "description": "click: 2 = double, 3 = triple (pixel clicks)."},
+			"direction": {"type": "string", "enum": ["up","down","left","right"]},
+			"amount": {"type": "integer"},
+			"menu": {"type": "array", "items": {"type": "string"}, "description": "select_menu path, e.g. ['File','Save…']."},
+			"foreground": {"type": "boolean", "description": "Briefly bring the window forward to deliver input; last resort."},
+			"expect": {"type": "array", "items": {"type": "object"}, "description": "verify predicates (see action list)."},
+			"timeout_ms": {"type": "integer"},
+			"include_screenshot": {"type": "boolean"},
+			"on_screen_only": {"type": "boolean"},
+			"mode": {"type": "string", "enum": ["text","dom"]},
+			"selector": {"type": "string", "description": "read_page dom: CSS selector."},
+			"display_id": {"type": "integer"},
+			"name": {"type": "string"}
 		}
 	}`)
-}
-
-type computerArgs struct {
-	Action    string   `json:"action"`
-	App       string   `json:"app"`
-	BundleID  string   `json:"bundle_id"`
-	PID       int64    `json:"pid"`
-	WindowID  int64    `json:"window_id"`
-	Element   *int     `json:"element"`
-	X         *float64 `json:"x"`
-	Y         *float64 `json:"y"`
-	Text      string   `json:"text"`
-	Keys      []string `json:"keys"`
-	Direction string   `json:"direction"`
-	Amount    int      `json:"amount"`
 }
 
 func (computerCap) Execute(ctx context.Context, call *capabilities.Call) (*capabilities.Result, error) {
 	if !ComputerUseEnabled() {
 		return nil, errors.New("computer: disabled (macOS only; set CERCANO_COMPUTER_USE=1)")
 	}
-	var a computerArgs
-	if err := json.Unmarshal(call.Args, &a); err != nil {
+	var req desktop.Request
+	if err := json.Unmarshal(call.Args, &req); err != nil {
 		return nil, fmt.Errorf("computer: parse args: %w", err)
 	}
 	s, err := sharedDesktop()
 	if err != nil {
 		return nil, err
 	}
-	t := desktop.Target{PID: a.PID, WindowID: a.WindowID, Element: a.Element, X: a.X, Y: a.Y}
-
-	var r desktop.Result
-	switch a.Action {
-	case "list_apps":
-		r, err = s.ListApps(ctx)
-	case "list_windows":
-		r, err = s.ListWindows(ctx, a.App)
-	case "screenshot":
-		r, err = s.Observe(ctx, a.PID, a.WindowID, 0)
-	case "click":
-		r, err = s.Click(ctx, t, "", false)
-	case "double_click":
-		r, err = s.Click(ctx, t, "", true)
-	case "right_click":
-		r, err = s.Click(ctx, t, "right", false)
-	case "type":
-		r, err = s.TypeText(ctx, t, a.Text)
-	case "key":
-		r, err = s.Keys(ctx, t, a.Keys)
-	case "scroll":
-		r, err = s.Scroll(ctx, t, a.Direction, a.Amount)
-	case "launch_app":
-		r, err = s.LaunchApp(ctx, a.App, a.BundleID)
-	default:
-		return nil, fmt.Errorf("computer: unknown action %q", a.Action)
-	}
+	r, err := s.Execute(ctx, req)
 	if err != nil {
-		return nil, fmt.Errorf("computer %s: %w", a.Action, err)
+		return nil, fmt.Errorf("computer %s: %w", req.Action, err)
 	}
-
 	text := r.Text
 	if r.Refused {
-		text = "[refused by the desktop driver]\n" + text
+		text = "[refused]\n" + text
 	}
-	res := &capabilities.Result{Type: capabilities.ResultText, Text: text, Detail: a.Action}
+	res := &capabilities.Result{Type: capabilities.ResultText, Text: text, Detail: req.Action}
 	if len(r.Image) > 0 {
-		res.Images = []llm.Block{{Type: llm.BlockImage, MediaType: "image/png", ImageData: desktop.EncodePNG(r.Image)}}
+		res.Images = []llm.Block{{Type: llm.BlockImage, MediaType: r.ImageType, ImageData: desktop.EncodePNG(r.Image)}}
 	}
 	return res, nil
 }

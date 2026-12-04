@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -64,35 +65,89 @@ func TestLivePilotTarget(t *testing.T) {
 	s := NewSession(driver)
 	defer s.Close()
 
-	obs, err := s.Observe(ctx, st.PID, st.WindowNumber, 0)
-	if err != nil {
-		t.Fatal(err)
+	// waitFor polls the target's own state file (independent readback).
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for i := 0; i < 30; i++ {
+			read()
+			if ok() {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatalf("%s: target state presses=%d text=%q", what, st.Presses, st.Text)
 	}
+	pid, win := st.PID, st.WindowNumber
+	do := func(r Request) Result {
+		t.Helper()
+		r.PID, r.WindowID = pid, win
+		res, err := s.Execute(ctx, r)
+		if err != nil || res.Refused {
+			t.Fatalf("%s: err=%v refused=%v %s", r.Action, err, res.Refused, res.Text)
+		}
+		return res
+	}
+	obs := do(Request{Action: "screenshot"})
 	if len(obs.Image) == 0 || obs.Snapshot == "" {
-		t.Fatalf("expected screenshot and snapshot, got refused=%v text=%q", obs.Refused, obs.Text)
+		t.Fatalf("expected screenshot and snapshot, got %q", obs.Text)
 	}
-	row := func(pattern string) int {
+	row := func(pattern string) *int {
 		m := regexp.MustCompile(`\[(\d+)\] ` + pattern).FindStringSubmatch(obs.Text)
 		if m == nil {
 			t.Fatalf("row %q not in tree:\n%s", pattern, obs.Text)
 		}
 		n, _ := strconv.Atoi(m[1])
-		return n
+		return &n
 	}
 	button, field := row(`AXButton "Press me"`), row(`AXTextField`)
 
-	r, err := s.Click(ctx, Target{PID: st.PID, WindowID: st.WindowNumber, Element: &button}, "", false)
-	if err != nil || r.Refused {
-		t.Fatalf("click: err=%v refused=%v %s", err, r.Refused, r.Text)
+	do(Request{Action: "click", Element: button})
+	do(Request{Action: "type", Element: field, Text: "hello"})
+	waitFor("click+type", func() bool { return st.Presses == 1 && st.Text == "hello" })
+
+	// set_value replaces the field; verify waits for it through the driver's
+	// own predicates, and the target's state file confirms independently.
+	v := "set by set_value"
+	do(Request{Action: "set_value", Element: field, Value: &v})
+	ver := do(Request{Action: "verify", TimeoutMS: 2000, Expect: json.RawMessage(`[{"element":{"selector":{"role":"AXTextField"},"value_equals":"set by set_value"}}]`)})
+	t.Logf("verify said: %.200s", ver.Text)
+	waitFor("set_value", func() bool { return st.Text == v })
+
+	// Move the window, then check its bounds via verify.
+	x, y, w, h := 120.0, 140.0, 420.0, 220.0
+	do(Request{Action: "set_window_frame", X: &x, Y: &y, Width: &w, Height: &h})
+	do(Request{Action: "verify", TimeoutMS: 2000, Expect: json.RawMessage(`[{"window":{"bounds":{"x":120,"y":140,"width":420,"height":220,"tolerance_px":40}}}]`)})
+
+	// Menu invocation by path, through accessibility.
+	menuRes := do(Request{Action: "select_menu", Menu: []string{"Actions", "Reset"}})
+	t.Logf("select_menu said: %s", menuRes.Text)
+	waitFor("select_menu Actions>Reset", func() bool { return st.Presses == 0 && st.Text == "" })
+	// Keyboard shortcut for the same item (cmd+r), after another press.
+	do(Request{Action: "screenshot"})
+	do(Request{Action: "click", Element: button})
+	waitFor("press before shortcut", func() bool { return st.Presses == 1 })
+	do(Request{Action: "key", Keys: []string{"cmd", "r"}, Foreground: true})
+	waitFor("cmd+r shortcut", func() bool { return st.Presses == 0 })
+
+	for _, ro := range []string{"status", "screen_size", "cursor_position", "list_displays"} {
+		if res, err := s.Execute(ctx, Request{Action: ro}); err != nil || res.Refused {
+			t.Fatalf("%s: err=%v %s", ro, err, res.Text)
+		}
 	}
-	r, err = s.TypeText(ctx, Target{PID: st.PID, WindowID: st.WindowNumber, Element: &field}, "hello")
-	if err != nil || r.Refused {
-		t.Fatalf("type: err=%v refused=%v %s", err, r.Refused, r.Text)
+
+	do(Request{Action: "bring_to_front"})
+	obs = do(Request{Action: "screenshot"})
+	x1, y1, x2, y2 := 0.0, 0.0, 200.0, 120.0
+	if z := do(Request{Action: "zoom", X: &x1, Y: &y1, ToX: &x2, ToY: &y2}); len(z.Image) == 0 {
+		t.Fatalf("zoom returned no image: %s", z.Text)
 	}
-	time.Sleep(300 * time.Millisecond)
-	read()
-	if st.Presses != 1 || st.Text != "hello" {
-		t.Fatalf("independent readback: presses=%d text=%q", st.Presses, st.Text)
+	// The driver only force-quits apps its own runtime launched; PilotTarget
+	// was started by the test, so this must be refused and the target survive.
+	if res, err := s.Execute(ctx, Request{Action: "kill_app", PID: pid}); err != nil || !res.Refused {
+		t.Fatalf("kill_app of a process the driver did not launch: want refusal, got err=%v %+v", err, res)
 	}
-	fmt.Fprintf(os.Stderr, "live: observed %d-byte PNG, snapshot %s, click+type verified via target state\n", len(obs.Image), obs.Snapshot)
+	if err := target.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Fatalf("target died despite refusal: %v", err)
+	}
+	fmt.Fprintf(os.Stderr, "live: click, type, set_value, verify, set_window_frame, select_menu, cmd+r, read-only status, bring_to_front, zoom, kill_app-refusal OK (snapshot %s)\n", obs.Snapshot)
 }

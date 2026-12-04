@@ -69,10 +69,11 @@ func ResolveDriver() (string, error) {
 // summary (including refusals, which are not Go errors: they tell the model
 // what to do next). Image is a PNG when the action observed a window.
 type Result struct {
-	Text     string
-	Image    []byte
-	Refused  bool
-	Snapshot string // observation only
+	Text      string
+	Image     []byte
+	ImageType string // "image/png" or "image/jpeg" when Image is set
+	Refused   bool
+	Snapshot  string // observation only
 }
 
 // Session owns a private driver daemon and one MCP connection to it.
@@ -87,6 +88,9 @@ type Session struct {
 	conn      *mcp.ClientSession
 	snapshots map[[2]int64]string // (pid, window) -> latest snapshot id
 	allowed   map[string]bool     // lower-case app names; nil = any app
+
+	// callHook replaces the driver in unit tests.
+	callHook func(tool string, args map[string]any) (*mcp.CallToolResult, error)
 }
 
 // RestrictToApps limits observation and every action to processes of the
@@ -248,15 +252,31 @@ func (s *Session) Close() {
 	s.shutdownLocked()
 }
 
-// call performs one driver tool call on the long-lived connection. Transport
-// failures drop the connection so the next action starts a fresh one (all
-// element numbers then require a new observation).
-func (s *Session) call(ctx context.Context, tool string, args map[string]any) (*mcp.CallToolResult, error) {
+// errTimedOut marks a call that exceeded its own time budget. The connection
+// is kept (the driver is told to cancel); the caller reports it to the model.
+var errTimedOut = errors.New("timed out")
+
+// call performs one driver tool call on the long-lived connection, bounded by
+// timeout. Transport failures drop the connection so the next action starts a
+// fresh one (all element numbers then require a new observation); timeouts and
+// caller cancellation do not.
+func (s *Session) call(ctx context.Context, tool string, args map[string]any, timeout time.Duration) (*mcp.CallToolResult, error) {
+	if s.callHook != nil {
+		return s.callHook(tool, args)
+	}
 	if err := s.ensure(ctx); err != nil {
 		return nil, err
 	}
-	res, err := s.conn.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	res, err := s.conn.CallTool(cctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
+		switch {
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case cctx.Err() != nil:
+			return nil, errTimedOut
+		}
 		s.shutdownLocked()
 		return nil, fmt.Errorf("computer use: driver call failed (connection reset): %w", err)
 	}
@@ -273,13 +293,13 @@ func textOf(res *mcp.CallToolResult) string {
 	return strings.Join(parts, "\n")
 }
 
-func imageOf(res *mcp.CallToolResult) []byte {
+func imageOf(res *mcp.CallToolResult) ([]byte, string) {
 	for _, c := range res.Content {
-		if im, ok := c.(*mcp.ImageContent); ok && im.MIMEType == "image/png" {
-			return im.Data
+		if im, ok := c.(*mcp.ImageContent); ok && (im.MIMEType == "image/png" || im.MIMEType == "image/jpeg") {
+			return im.Data, im.MIMEType
 		}
 	}
-	return nil
+	return nil, ""
 }
 
 func structured(res *mcp.CallToolResult) map[string]any {
@@ -304,196 +324,7 @@ func outcome(res *mcp.CallToolResult) Result {
 	return r
 }
 
-// ListWindows lists top-level windows, optionally filtered by app name or bundle id.
-func (s *Session) ListWindows(ctx context.Context, app string) (Result, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	args := map[string]any{}
-	if app != "" {
-		args["app"] = app
-	}
-	res, err := s.call(ctx, "list_windows", args)
-	if err != nil {
-		return Result{}, err
-	}
-	return outcome(res), nil
-}
-
-// ListApps lists running and installed apps.
-func (s *Session) ListApps(ctx context.Context) (Result, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	res, err := s.call(ctx, "list_apps", map[string]any{})
-	if err != nil {
-		return Result{}, err
-	}
-	return outcome(res), nil
-}
-
 var snapshotRe = regexp.MustCompile(`snapshot_id=(s[0-9a-f]{8})`)
-
-// Observe snapshots one window: screenshot plus numbered accessibility rows.
-// Row numbers stay valid for actions on that window until the next Observe.
-func (s *Session) Observe(ctx context.Context, pid, window int64, maxDim int) (Result, error) {
-	if pid <= 0 || window <= 0 {
-		return Result{}, errors.New("pid and window_id are required")
-	}
-	if maxDim <= 0 {
-		maxDim = DefaultImageMaxDimension
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if refusal, ok := s.checkPID(pid); !ok {
-		return refusal, nil
-	}
-	res, err := s.call(ctx, "get_window_state", map[string]any{
-		"pid": pid, "window_id": window, "session": sessionLabel,
-		"max_image_dimension": maxDim, "max_elements": 400, "timeout_ms": 5000,
-	})
-	if err != nil {
-		return Result{}, err
-	}
-	r := outcome(res)
-	r.Image = imageOf(res)
-	snap := ""
-	if m := structured(res); m != nil {
-		snap, _ = m["snapshot_id"].(string)
-	}
-	if snap == "" {
-		if mm := snapshotRe.FindStringSubmatch(r.Text); mm != nil {
-			snap = mm[1]
-		}
-	}
-	if snap != "" {
-		s.snapshots[[2]int64{pid, window}] = snap
-		r.Snapshot = snap
-	}
-	return r, nil
-}
-
-// Target addresses an action: a window, plus either an element row from the
-// latest observation of that window or screenshot pixel coordinates.
-type Target struct {
-	PID, WindowID int64
-	Element       *int     // row [N] from Observe
-	X, Y          *float64 // pixels in the latest screenshot of the window
-}
-
-func (s *Session) targetArgs(t Target, needPoint bool) (map[string]any, error) {
-	if t.PID <= 0 {
-		return nil, errors.New("pid is required")
-	}
-	args := map[string]any{"pid": t.PID, "session": sessionLabel}
-	if t.WindowID > 0 {
-		args["window_id"] = t.WindowID
-	}
-	switch {
-	case t.Element != nil:
-		snap, ok := s.snapshots[[2]int64{t.PID, t.WindowID}]
-		if !ok {
-			return nil, errors.New("no observation of this window yet: take a screenshot first, then use its element numbers")
-		}
-		args["element_token"] = fmt.Sprintf("%s:%d", snap, *t.Element)
-	case t.X != nil && t.Y != nil:
-		if t.WindowID <= 0 {
-			return nil, errors.New("window_id is required with x/y")
-		}
-		args["x"], args["y"] = *t.X, *t.Y
-	case needPoint:
-		return nil, errors.New("give either element (row number from the screenshot) or x and y")
-	}
-	return args, nil
-}
-
-func (s *Session) act(ctx context.Context, tool string, t Target, needPoint bool, extra map[string]any) (Result, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if refusal, ok := s.checkPID(t.PID); !ok {
-		return refusal, nil
-	}
-	args, err := s.targetArgs(t, needPoint)
-	if err != nil {
-		return Result{}, err
-	}
-	for k, v := range extra {
-		args[k] = v
-	}
-	res, err := s.call(ctx, tool, args)
-	if err != nil {
-		return Result{}, err
-	}
-	return outcome(res), nil
-}
-
-// Click presses an element (accessibility, background, no cursor movement) or
-// clicks pixel coordinates. button: "left" (default) or "right".
-func (s *Session) Click(ctx context.Context, t Target, button string, double bool) (Result, error) {
-	extra := map[string]any{}
-	if button == "right" {
-		extra["button"] = "right"
-	}
-	tool := "click"
-	if double {
-		tool = "double_click"
-	}
-	return s.act(ctx, tool, t, true, extra)
-}
-
-// TypeText inserts text into the element (or the app's focused element).
-func (s *Session) TypeText(ctx context.Context, t Target, text string) (Result, error) {
-	return s.act(ctx, "type_text", t, false, map[string]any{"text": text})
-}
-
-// Keys presses one key ("return") or a chord (["cmd","s"]).
-func (s *Session) Keys(ctx context.Context, t Target, keys []string) (Result, error) {
-	switch len(keys) {
-	case 0:
-		return Result{}, errors.New("keys is required")
-	case 1:
-		return s.act(ctx, "press_key", t, false, map[string]any{"key": keys[0]})
-	default:
-		return s.act(ctx, "hotkey", t, false, map[string]any{"keys": keys})
-	}
-}
-
-// Scroll scrolls up/down/left/right by amount notches (default 3).
-func (s *Session) Scroll(ctx context.Context, t Target, direction string, amount int) (Result, error) {
-	extra := map[string]any{"direction": direction}
-	if amount > 0 {
-		extra["amount"] = amount
-	}
-	return s.act(ctx, "scroll", t, false, extra)
-}
-
-// LaunchApp starts (or reuses) an app in the background by name or bundle id.
-func (s *Session) LaunchApp(ctx context.Context, name, bundleID string) (Result, error) {
-	if name == "" && bundleID == "" {
-		return Result{}, errors.New("name or bundle_id is required")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.allowed != nil {
-		// Bundle ids are checked by their last component (com.apple.calculator -> calculator).
-		want := strings.ToLower(name)
-		if bundleID != "" {
-			want = strings.ToLower(bundleID[strings.LastIndex(bundleID, ".")+1:])
-		}
-		if !s.allowed[strings.TrimSuffix(want, ".app")] {
-			return Result{Refused: true, Text: fmt.Sprintf("launching %q is not allowed for computer use in this session; allowed: %s", name+bundleID, s.allowedList())}, nil
-		}
-	}
-	args := map[string]any{"session": sessionLabel}
-	if bundleID != "" {
-		args["bundle_id"] = bundleID
-	} else {
-		args["name"] = name
-	}
-	res, err := s.call(ctx, "launch_app", args)
-	if err != nil {
-		return Result{}, err
-	}
-	return outcome(res), nil
-}
 
 // EncodePNG is a convenience for callers that need base64 image payloads.
 func EncodePNG(b []byte) string { return base64.StdEncoding.EncodeToString(b) }

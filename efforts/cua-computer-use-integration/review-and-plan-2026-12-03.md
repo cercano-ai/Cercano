@@ -153,6 +153,33 @@ A complex test (Calculator computation → TextEdit → plain text → Save shee
   and keypresses go to the input queue instead of the prompt.
 - **Existing bug:** `cercano -mcp` in degraded mode (store owned elsewhere) panics on any tool call (nil agent client).
 
+### Fuller action set (2026-12-03, evening)
+
+The `computer` tool now covers the useful part of the 0.73.0 driver through one Cercano-neutral catalogue
+(`source/computeruse/desktop/actions.go`). Each action has a tier, and the tool's approval tier comes from that tier.
+
+| Tier | Actions |
+|---|---|
+| R (silent) | list_apps, list_windows, screenshot, zoom, read_page, verify, desktop_screenshot, screen_size, cursor_position, status, list_displays |
+| W | click (button/count/modifiers), double_click, right_click, type, key, scroll, drag, set_value, select_menu, **bring_to_front**, set_window_frame, move_cursor, launch_app (+urls), clipboard_write, clipboard_read, create_display, remove_display |
+| X | kill_app (the driver only kills apps it launched itself) |
+
+- With `CERCANO_COMPUTER_USE_APPS`, desktop_screenshot, move_cursor and clipboard_read are refused, because they reach beyond the allowed apps.
+  Every pid-targeted action is checked against the allowlist before the driver is involved.
+- Every driver call is time-bounded (20 s for captures, 30 s otherwise). A stall now returns a refusal that says
+  "capture unavailable" instead of hanging for a minute.
+- The live test (`CERCANO_CU_LIVE=1`) proves the following against PilotTarget's own state file:
+  - click, type and set_value change the target as intended;
+  - verify passes for set_value and for the window bounds;
+  - set_window_frame, select_menu (Actions › Reset) and the ⌘R shortcut work;
+  - bring_to_front and zoom work, and the read-only actions succeed;
+  - kill_app of a process the driver did not launch is refused.
+- Driver tools **not exposed**, and why:
+  - `browser_*`: attaches to the user's real browser profile, so it needs its own target-binding design.
+  - `run_script` / `run_steps`: they execute inside the driver, beyond per-action approval and the allowlist.
+  - `parse_visual_regions`: needs the optional `cua-perception` extension, which isn't installed and whose licensing is unverified.
+  - Admin and cosmetic tools: config, updates, extensions, recording, cursor theming, sessions.
+
 ## 5. Plan: thin slices, each ending in a demo
 
 Each step: implement → tests → **pilot demo you can run** → short status update.

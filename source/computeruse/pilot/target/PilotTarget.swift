@@ -18,9 +18,22 @@ final class Controller: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 420, height: 220),
-                          styleMask: [.titled, .closable, .miniaturizable],
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
         window.title = "Cercano Pilot Target"
+
+        // A real menu bar so menu invocation and shortcuts can be piloted.
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem(); mainMenu.addItem(appItem)
+        let appMenu = NSMenu(); appMenu.addItem(withTitle: "Quit PilotTarget", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        let actionsItem = NSMenuItem(); mainMenu.addItem(actionsItem)
+        let actions = NSMenu(title: "Actions")
+        let reset = NSMenuItem(title: "Reset", action: #selector(resetState), keyEquivalent: "r")
+        reset.target = self
+        actions.addItem(reset)
+        actionsItem.submenu = actions
+        NSApp.mainMenu = mainMenu
 
         let button = NSButton(title: "Press me", target: self, action: #selector(press))
         button.setAccessibilityIdentifier("pilot.press")
@@ -44,6 +57,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     @objc func press() {
         presses += 1
         countLabel.stringValue = "Presses: \(presses)"
+        writeState()
+    }
+
+    @objc func resetState() {
+        presses = 0
+        countLabel.stringValue = "Presses: 0"
+        field.stringValue = ""
         writeState()
     }
 
