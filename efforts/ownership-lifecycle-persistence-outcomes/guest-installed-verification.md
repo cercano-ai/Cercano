@@ -113,3 +113,75 @@ its retry lost the temporary comparison directory; the final read-only
 check exited 0 and confirmed both the restored state and absent PF scratch
 (`pf-restore.log`, `restored.log`, `restored-network.log`, `final-state.log`).
 No host settings changed.
+
+## Broader offline native qualification — stopped at containment preflight (2026-12-04)
+
+Target: the same disposable VM (`c18ef47f-19ef-420f-898d-61fc79b295a6`) and staged
+`ec2e9b48bc6c415b047d329d2c88b8a019b523c7` archive. Rechecked the archive SHA-256:
+`84920bec4f26cb72a183c1f1b8de693d61149d2d9977ce3a2039b23e42c5eb39`.
+The prior native transaction in `/tmp/TestInstalledProductionColdHost-native-ec2e9b48bc6c.JGcAuQ/`
+records Go test, guest command, and transaction exits of 0 and verified restoration.
+Its fixture-specific process checks do not cover the full test surface.
+
+| Requested order | Command | Outcome | Go exit, first failure per package, skips |
+| --- | --- | --- | --- |
+| 1. server | `go test -json ./... -count=1 -timeout=10m` | Not started | N/A — no test events |
+| 2. CLI | `go test -json ./... -count=1 -timeout=10m` | Not started | N/A — no test events |
+
+**Containment stop.** Sharing and shared networking were still enabled at read-only
+preflight. The prior transaction's non-loopback isolation and scratch setup were
+not entered: a safe full-suite boundary for guest state and process signaling had
+not been established. UID 501 had no processes listed in the initial inventory,
+passwordless sudo failed, and Command Line Tools was root-owned. But even with a
+scrubbed environment and `HOME=/var/empty`, UID 501 could read and write its
+registered `/Users/test` home. A private `HOME` variable does not enforce a
+filesystem boundary. The exact-commit Mistral orphan sweep scans guest processes
+and can signal a group based on PPID and command/model-directory matching, not
+proof that the current suite created it. The worker pidfile reaper also needs a
+private temp root. These findings do not show that any unrelated process would
+actually be targeted; they leave the fixture-only requirement unverified. The
+previous sandbox probe denied `/bin/ps`, so it was not a proven fallback. A clean
+environment is also not a credential boundary by itself: some tests set the
+credential policy flag to `0` internally; the reviewed live ChatGPT helper is
+separately opt-in. No external-service opt-ins were set and no test or fixture
+process was launched.
+
+**Guest state.** No settings, PF rules, or guest files were changed by this
+preflight; there was nothing to restore. The final read-only VM configuration and
+running state matched the initial snapshot after excluding uptime. This is not
+a new isolation or restoration transaction.
+
+**Offline inputs.** The staged server and CLI `go.mod` and `go.sum` files match
+the exact-commit files byte-for-byte. The tracked-path comparison found 1,690
+paths missing from staged server and CLI source (1,344 server, 346 CLI; 1,567
+`_test.go`), including `source/clients/cli/ctrl_c_shutdown_test.go`. Both local
+replacement module manifests (`source/server/third_party/keyring/go.mod` and
+`source/enterpriseapi/go.mod`) are staged; CLI also replaces the server module
+with the relative source path. No supplemental source or cache was staged.
+
+The staged module manifest lacks these exact declared external versions:
+`github.com/danieljoos/wincred v1.1.2`,
+`github.com/godbus/dbus v0.0.0-20190726142602-4481cbc300e2`, and
+`github.com/gsterjov/go-libsecret v0.0.0-20161001094733-a6f4afe4910c` for both modules;
+for server also `github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc`,
+`github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2`,
+`github.com/stretchr/objx v0.5.2`, `golang.org/x/oauth2 v0.34.0`, and
+`gopkg.in/yaml.v2 v2.4.0`. This is a manifest comparison, not a Darwin
+full-suite dependency resolution: it does not establish which versions those
+suites would need or which an allowlisted supplemental cache could provide.
+No additional cache was verified or imported, and nothing was downloaded.
+
+**Protected-host comparison.** The earlier run at `a0d0ded44e6f` used the same
+full commands in the same order under a different boundary and on a different
+revision. Its server exited 1 (16 package and 160 test/subtest failure events,
+72 skip events); CLI exited 1 (one package and three test/subtest failure events,
+eight skip events). Its documented sandbox denials and unresolved deadlines are
+not explanations for this preflight stop, and there are no VM test outcomes to
+compare against them. See [protected-host evidence](verification.md#exact-a0d0ded44e6f-native-full-run-2026-12-03-utc).
+
+Host artifacts: `/tmp/cercano-full-native-ec2e9b48bc6c.ox5NMz/`, including
+`results.tsv`, `archive-integrity.log`, `missing-tracked-rechecked.files`,
+`offline-inputs.log`, `home-listener-preflight.log`, `tool-process-preflight.log`,
+`vm-readonly-{before,final}.log`, `vm-settings.diff`, and historical
+`protected-host-{server,cli}-first-failure.tsv` extracted from
+`/private/tmp/oq.kgoltdd8/logs/`. No VM Go JSON logs or command exits exist.
