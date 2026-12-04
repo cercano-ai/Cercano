@@ -317,7 +317,13 @@ func outcome(res *mcp.CallToolResult) Result {
 		if st, _ := m["status"].(string); st == "refused" {
 			r.Refused = true
 		}
-		if eff, _ := m["effect"].(string); eff != "" && !strings.Contains(r.Text, "effect") {
+		switch eff, _ := m["effect"].(string); {
+		case eff == "unverifiable":
+			// Keys, chords and many clicks can never be read back by the
+			// driver, even when they land. Say so plainly: models read the
+			// bare word as failure and retry, which double-delivers input.
+			r.Text += "\n(delivered; the driver cannot confirm this kind of input, which is normal. Check with a screenshot or verify before retrying, so nothing is sent twice.)"
+		case eff != "" && !strings.Contains(r.Text, "effect"):
 			r.Text += "\n(driver-reported effect: " + eff + ")"
 		}
 	}

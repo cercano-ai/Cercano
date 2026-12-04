@@ -38,7 +38,7 @@ var Actions = []Action{
 	// Finding and seeing.
 	{"list_apps", TierRead, "running and installed apps"},
 	{"list_windows", TierRead, "windows with pid and window_id; {app?, pid?, on_screen_only?}"},
-	{"screenshot", TierRead, "window image + numbered accessibility rows; {pid, window_id}"},
+	{"screenshot", TierRead, "window image + numbered accessibility rows; {pid, window_id}; query? (filter rows, 'a|b'), max_elements? (default 800, max 3000), tree_only?"},
 	{"zoom", TierRead, "close-up JPEG of a window region; {pid, window_id, x, y, to_x, to_y} corners in screenshot pixels"},
 	{"read_page", TierRead, "browser page text, or DOM matches with {mode:'dom', selector}; {pid, window_id}"},
 	{"verify", TierRead, "check predicates on a window, optionally waiting; {pid, window_id, expect:[{element:{selector:{role?,label_contains?}, exists?, value_equals?, enabled?, selected?}} | {window:{exists?, bounds?}}], timeout_ms?, include_screenshot?}"},
@@ -121,7 +121,17 @@ type Request struct {
 	Selector          string          `json:"selector,omitempty"`
 	DisplayID         int64           `json:"display_id,omitempty"`
 	Name              string          `json:"name,omitempty"`
+	Query             string          `json:"query,omitempty"`
+	MaxElements       int             `json:"max_elements,omitempty"`
+	TreeOnly          bool            `json:"tree_only,omitempty"`
 }
+
+// Tree budget for screenshot: rows walked depth-first. The driver's own
+// default (250) cuts real apps (TextEdit + sheet, Settings) mid-tree.
+const (
+	defaultMaxElements = 800
+	maxMaxElements     = 3000
+)
 
 const (
 	defaultTimeout = 30 * time.Second
@@ -186,7 +196,7 @@ func (s *Session) Execute(ctx context.Context, r Request) (Result, error) {
 		if err := needWindow(); err != nil {
 			return Result{}, err
 		}
-		return s.observe(ctx, r.PID, r.WindowID)
+		return s.observe(ctx, r)
 	case "zoom":
 		if err := needWindow(); err != nil {
 			return Result{}, err
@@ -422,33 +432,56 @@ func (s *Session) Execute(ctx context.Context, r Request) (Result, error) {
 // observe snapshots one window: screenshot plus numbered accessibility rows.
 // Row numbers stay valid for actions on that window until the next observe.
 // Caller holds s.mu and has applied the allowlist.
-func (s *Session) observe(ctx context.Context, pid, window int64) (Result, error) {
-	res, err := s.call(ctx, "get_window_state", map[string]any{
+func (s *Session) observe(ctx context.Context, r Request) (Result, error) {
+	pid, window := r.PID, r.WindowID
+	limit := r.MaxElements
+	if limit <= 0 {
+		limit = defaultMaxElements
+	}
+	if limit > maxMaxElements {
+		limit = maxMaxElements
+	}
+	args := map[string]any{
 		"pid": pid, "window_id": window, "session": sessionLabel,
-		"max_image_dimension": DefaultImageMaxDimension, "max_elements": 400, "timeout_ms": 5000,
-	}, captureTimeout)
+		"max_image_dimension": DefaultImageMaxDimension, "max_elements": limit, "timeout_ms": 5000,
+	}
+	if r.Query != "" {
+		args["query"] = r.Query
+	}
+	if r.TreeOnly {
+		args["include_screenshot"] = false
+	}
+	res, err := s.call(ctx, "get_window_state", args, captureTimeout)
 	if errors.Is(err, errTimedOut) {
 		return refused("screenshot timed out after %s: screen capture seems unavailable (a pending macOS screen-recording prompt?). Try 'status'.", captureTimeout), nil
 	}
 	if err != nil {
 		return Result{}, err
 	}
-	r := outcome(res)
-	r.Image, r.ImageType = imageOf(res)
-	snap := ""
+	out := outcome(res)
+	out.Image, out.ImageType = imageOf(res)
+	snap, truncated := "", false
 	if m := structured(res); m != nil {
 		snap, _ = m["snapshot_id"].(string)
+		truncated, _ = m["truncated"].(bool)
 	}
 	if snap == "" {
-		if mm := snapshotRe.FindStringSubmatch(r.Text); mm != nil {
+		if mm := snapshotRe.FindStringSubmatch(out.Text); mm != nil {
 			snap = mm[1]
+		}
+	}
+	if truncated || strings.Contains(out.Text, "Tree truncated") {
+		if r.Query == "" {
+			out.Text += fmt.Sprintf("\n(tree cut at %d rows: re-run screenshot with query:'<label words>' to find specific rows, tree_only:true to skip the image, or max_elements up to %d)", limit, maxMaxElements)
+		} else {
+			out.Text += fmt.Sprintf("\n(matches cut at %d rows: narrow the query or raise max_elements, up to %d)", limit, maxMaxElements)
 		}
 	}
 	if snap != "" {
 		s.snapshots[[2]int64{pid, window}] = snap
-		r.Snapshot = snap
+		out.Snapshot = snap
 	}
-	return r, nil
+	return out, nil
 }
 
 // targetArgs addresses a window plus an element row (latest observation) or

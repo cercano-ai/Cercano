@@ -180,6 +180,16 @@ The `computer` tool now covers the useful part of the 0.73.0 driver through one 
   - `parse_visual_regions`: needs the optional `cua-perception` extension, which isn't installed and whose licensing is unverified.
   - Admin and cosmetic tools: config, updates, extensions, recording, cursor theming, sessions.
 
+### Agent feedback round (2026-12-03, night)
+
+- **"Background key events aren't landing."** I couldn't reproduce this. In background mode, with another app in
+  front, keys reached a native text field (with and without an element target) and Calculator (`7` showed in its display).
+  But the driver labels **every** key and chord `effect: unverifiable`, including the ones that worked, and agents read that as failure.
+  The tool now says "delivered; cannot confirm, check before retrying", so the agent doesn't resend and double the input.
+  `foreground:true` is still the fallback for surfaces that really drop background keys (Electron and other web content).
+- **"Tree truncated by node budget."** Screenshots now walk up to 800 rows by default (the driver's default is 250; we used 400).
+  The agent can pass `query` (`'Save|Name'`), `max_elements` (up to 3000) and `tree_only`, and a cut-off tree comes with a hint saying how to narrow it.
+
 ## 5. Plan: thin slices, each ending in a demo
 
 Each step: implement → tests → **pilot demo you can run** → short status update.

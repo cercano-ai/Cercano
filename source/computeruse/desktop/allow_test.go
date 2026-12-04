@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -121,6 +122,41 @@ func TestExecuteTranslation(t *testing.T) {
 		if gotTool != c.tool || !reflect.DeepEqual(gotArgs, c.args) {
 			t.Errorf("%s:\n got %s %#v\nwant %s %#v", c.req.Action, gotTool, gotArgs, c.tool, c.args)
 		}
+	}
+}
+
+func TestObserveOptions(t *testing.T) {
+	s := NewSession("/nonexistent/cua-driver")
+	var got map[string]any
+	text := "tree"
+	s.callHook = func(tool string, args map[string]any) (*mcp.CallToolResult, error) {
+		got = args
+		return &mcp.CallToolResult{
+			Content:           []mcp.Content{&mcp.TextContent{Text: text}},
+			StructuredContent: map[string]any{"snapshot_id": "s00000001", "truncated": true},
+		}, nil
+	}
+	ctx := context.Background()
+	r, _ := s.Execute(ctx, Request{Action: "screenshot", PID: 1, WindowID: 2})
+	if got["max_elements"] != defaultMaxElements || got["query"] != nil || got["include_screenshot"] != nil {
+		t.Errorf("defaults: %#v", got)
+	}
+	if !strings.Contains(r.Text, "query:") {
+		t.Errorf("truncation hint missing: %q", r.Text)
+	}
+	s.Execute(ctx, Request{Action: "screenshot", PID: 1, WindowID: 2, Query: "Save|Name", MaxElements: 99999, TreeOnly: true})
+	if got["max_elements"] != maxMaxElements || got["query"] != "Save|Name" || got["include_screenshot"] != false {
+		t.Errorf("options: %#v", got)
+	}
+}
+
+func TestUnverifiableIsExplained(t *testing.T) {
+	r := outcome(&mcp.CallToolResult{
+		Content:           []mcp.Content{&mcp.TextContent{Text: "Pressed 7."}},
+		StructuredContent: map[string]any{"effect": "unverifiable"},
+	})
+	if r.Refused || !strings.Contains(r.Text, "delivered") || !strings.Contains(r.Text, "before retrying") {
+		t.Errorf("got %+v", r)
 	}
 }
 

@@ -77,7 +77,7 @@ func (computerCap) TierFor(args json.RawMessage) capabilities.Tier {
 func (computerCap) Description() string {
 	var b strings.Builder
 	b.WriteString(`Operate apps on this Mac (experimental computer use).
-Workflow: list_windows → screenshot {pid, window_id} (image + numbered accessibility rows like '[3] AXButton "Save"') → act on a row with {element: N} (preferred: background, no cursor movement) or on screenshot pixels {x, y} → confirm with a new screenshot or verify. Action results are driver reports, not proof. Row numbers expire at the next screenshot of that window. Prefer select_menu for menu commands and set_value for fields/popups. Use foreground:true only when background delivery did not work.
+Workflow: list_windows → screenshot {pid, window_id} (image + numbered accessibility rows like '[3] AXButton "Save"') → act on a row with {element: N} (preferred: background, no cursor movement) or on screenshot pixels {x, y} → confirm with a new screenshot or verify. Action results are driver reports, not proof. Row numbers expire at the next screenshot of that window. In big windows use screenshot query:'Save|Name' instead of reading the whole tree. Input reported "delivered … cannot confirm" usually worked: look before resending. Prefer select_menu for menu commands and set_value for fields/popups. Use foreground:true only when background delivery did not work.
 Actions:
 `)
 	for _, a := range desktop.Actions {
@@ -118,6 +118,9 @@ func (computerCap) Schema() capabilities.Schema {
 			"on_screen_only": {"type": "boolean"},
 			"mode": {"type": "string", "enum": ["text","dom"]},
 			"selector": {"type": "string", "description": "read_page dom: CSS selector."},
+			"query": {"type": "string", "description": "screenshot: only rows whose text contains this (case-insensitive; 'a|b' for either), plus their ancestors."},
+			"max_elements": {"type": "integer", "description": "screenshot: tree row budget (default 800, max 3000)."},
+			"tree_only": {"type": "boolean", "description": "screenshot: skip the image (cheaper re-reads)."},
 			"display_id": {"type": "integer"},
 			"name": {"type": "string"}
 		}

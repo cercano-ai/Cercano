@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -100,6 +101,11 @@ func TestLivePilotTarget(t *testing.T) {
 		return &n
 	}
 	button, field := row(`AXButton "Press me"`), row(`AXTextField`)
+	if q := do(Request{Action: "screenshot", Query: "Press me", TreeOnly: true}); len(q.Image) != 0 || !strings.Contains(q.Text, "Press me") || strings.Contains(q.Text, "AXTextField") {
+		t.Fatalf("query/tree_only read: image=%d bytes, text:\n%s", len(q.Image), q.Text)
+	}
+	obs = do(Request{Action: "screenshot"}) // full snapshot again: rows below come from it
+	button, field = row(`AXButton "Press me"`), row(`AXTextField`)
 
 	do(Request{Action: "click", Element: button})
 	do(Request{Action: "type", Element: field, Text: "hello"})
