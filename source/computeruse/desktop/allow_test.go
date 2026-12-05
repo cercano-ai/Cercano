@@ -337,3 +337,37 @@ func TestNewTargetsAndWait(t *testing.T) {
 		t.Fatal("cancelled wait should return the context error")
 	}
 }
+
+func TestCannotCompleteIsUncertainNotRefused(t *testing.T) {
+	s := NewSession("/nonexistent/cua-driver")
+	var calls []string
+	s.callHook = func(tool string, args map[string]any) (*mcp.CallToolResult, error) {
+		calls = append(calls, tool)
+		if tool == "click" {
+			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "AXPress failed: -25205"}}}, nil
+		}
+		return &mcp.CallToolResult{
+			Content:           []mcp.Content{&mcp.TextContent{Text: "- [12] AXSheet snapshot_id=s0000002b"}},
+			StructuredContent: map[string]any{"snapshot_id": "s0000002b"},
+		}, nil
+	}
+	ctx := context.Background()
+	if _, err := s.Execute(ctx, Request{Action: "screenshot", PID: 7, WindowID: 9}); err != nil {
+		t.Fatal(err)
+	}
+	calls = nil
+	res, err := s.Execute(ctx, Request{Action: "click", PID: 7, WindowID: 9, Element: n(4)})
+	if err != nil || res.Refused || !strings.Contains(res.Text, "uncertain") || !strings.Contains(res.Text, "AXSheet") {
+		t.Fatalf("want uncertain result with change report, got err=%v %+v", err, res)
+	}
+	if len(calls) != 2 || calls[1] != "get_window_state" {
+		t.Fatalf("want click then readback, got %v", calls)
+	}
+	// Other refusals stay refusals.
+	s.callHook = func(tool string, args map[string]any) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "AXShowAlternateUI failed: -25206"}}}, nil
+	}
+	if res, _ := s.Execute(ctx, Request{Action: "click", PID: 7, WindowID: 9, Element: n(4), AXAction: "show_alternate_ui"}); !res.Refused {
+		t.Fatalf("-25206 must stay a refusal: %+v", res)
+	}
+}

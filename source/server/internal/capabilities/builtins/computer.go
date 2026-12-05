@@ -81,7 +81,7 @@ Workflow: list_windows → screenshot {pid, window_id} (image + numbered accessi
 One agent at a time controls the computer: if another conversation is acting, changing actions are refused until it finishes (looking still works). Call release when your task is done.
 Coordinates: x/y (and to_x/to_y) are pixels in the latest screenshot of that window, never screen points; only set_window_frame uses desktop points (screen_size units).
 Text: in dialog fields (Save panel name, Go to Folder path) use set_value, not type — those fields read their value at end of edit. After set_value into a document's text area, press a key and undo it (e.g. keys:['space','delete']) so the app registers the edit.
-Targets: instead of element, you can name it with role and label (e.g. {role:'button', label:'Save'}): found fresh in the window, waiting up to timeout_ms (default 3000) for it to appear, so it never goes stale and works right after a dialog opens. Use nth when several match. A button that appears only on hover: click it with ax_action:'show_alternate_ui' on its container first. To let something load, use wait (the change report then shows what changed meanwhile).
+Targets: instead of element, you can name it with role and label (e.g. {role:'button', label:'Save'}): found fresh in the window, waiting up to timeout_ms (default 3000) for it to appear, so it never goes stale and works right after a dialog opens. Use nth when several match; when a sheet or alert repeats a label (several Cancel buttons), a row number from a fresh screenshot is clearer. ax_action: only use an action the row lists (rows show their actions, including app-specific custom ones like Safari's tab 'close tab'); alert and sheet buttons support only press, so just click them. Hover-only controls: use show_alternate_ui where the row lists it, else the row's custom action. A result marked "uncertain" may well have worked: check the change report before retrying. To let something load, use wait (the change report then shows what changed meanwhile).
 verify selectors use accessibility role names as shown in the tree: AXTextArea, AXTextField, AXButton, AXStaticText. Prefer select_menu for menu commands and set_value for fields/popups. Use foreground:true only when background delivery did not work.
 Actions:
 `)
@@ -131,7 +131,7 @@ func (computerCap) Schema() capabilities.Schema {
 			"role": {"type": "string", "description": "Target an element by role instead of a row number: button, textfield, checkbox, link, menuitem… (with label; no screenshot needed)."},
 			"label": {"type": "string", "description": "Target an element by its label text (exact match wins over substring, case-insensitive). With role and/or nth."},
 			"nth": {"type": "integer", "description": "With role/label: 0-based pick when several elements match."},
-			"ax_action": {"type": "string", "description": "click on an element: press (default), show_menu, pick, confirm, cancel, open, show_alternate_ui (reveal hover-only controls), show_default_ui."},
+			"ax_action": {"type": "string", "description": "click on an element: an action the row lists, e.g. press (default), show_menu, pick, confirm, cancel, open, show_alternate_ui, or a custom action name the row shows."},
 			"by": {"type": "string", "enum": ["line","page"], "description": "scroll granularity (default line)."},
 			"duration_ms": {"type": "integer", "description": "wait: how long, up to 10000 (default 1000)."},
 			"display_id": {"type": "integer"},

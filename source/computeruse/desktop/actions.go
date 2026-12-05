@@ -54,7 +54,7 @@ var Actions = []Action{
 	{"status", TierRead, "Accessibility / Screen Recording permission status"},
 	{"list_displays", TierRead, "virtual agent displays"},
 	// Acting.
-	{"click", TierChange, "{element}, {role?, label?, nth?} or {x, y}; button?, count?, modifiers? (modifiers need foreground), ax_action? (element/role targets: show_menu, confirm, cancel, open, pick, show_alternate_ui reveals hover-only controls)"},
+	{"click", TierChange, "{element}, {role?, label?, nth?} or {x, y}; button?, count?, modifiers? (modifiers need foreground), ax_action? (element/role targets only, and only an action the row lists: show_menu, confirm, cancel, open, pick, show_alternate_ui, or the row's own custom action name such as Safari's 'close tab')"},
 	{"double_click", TierChange, "{element}, {role?, label?} or {x, y}"},
 	{"right_click", TierChange, "{element}, {role?, label?} or {x, y}; modifiers?"},
 	{"type", TierChange, "insert {text} into {element}, {role?, label?} or the focused field (no Return)"},
@@ -539,6 +539,14 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 	if tool == "run_steps" && !out.Refused && stepFailed(res) {
 		out.Refused = true
 	}
+	if out.Refused && readbackActions[r.Action] && cannotComplete(out.Text) {
+		// kAXErrorCannotComplete: the app did not answer the AX call in time.
+		// A button that closes its own sheet or alert does exactly that while
+		// the press still lands (seen: Save, Replace). Not a refusal: the
+		// change report that follows says what happened.
+		out.Refused = false
+		out.Text = "(uncertain: the app did not confirm the action (-25205), which often happens when the action closes its own dialog. It may well have worked: read the change report below or look before retrying.)\n" + out.Text
+	}
 	if tool == "set_window_frame" && out.Refused && strings.Contains(out.Text, "settle") {
 		// Background windows often refuse to settle at a new frame; fronting
 		// the window first is the known-good recovery. Geometry is idempotent,
@@ -749,7 +757,7 @@ func (s *Session) targetArgs(r Request, needPoint bool) (map[string]any, error) 
 			return nil, errors.New("no screenshot of this window yet: take one first, then use its row numbers")
 		}
 		if r.Snapshot != "" && !s.valid[k][r.Snapshot] {
-			return nil, fmt.Errorf("stale row: snapshot %s was replaced by %s and rows were renumbered; read the row number again from the latest screenshot or change report", r.Snapshot, snap)
+			return nil, fmt.Errorf("stale row: snapshot %s was replaced by %s and rows were renumbered; read the row number again from the latest screenshot or change report, or target the element by role/label, which does not go stale", r.Snapshot, snap)
 		}
 		args["element_token"] = fmt.Sprintf("%s:%d", snap, *r.Element)
 	case byName(r):
@@ -931,4 +939,9 @@ func stepFailed(res *mcp.CallToolResult) bool {
 		}
 	}
 	return false
+}
+
+// cannotComplete recognises kAXErrorCannotComplete in a driver message.
+func cannotComplete(text string) bool {
+	return strings.Contains(text, "-25205") || strings.Contains(text, "kAXErrorCannotComplete")
 }
