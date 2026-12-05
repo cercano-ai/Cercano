@@ -77,6 +77,7 @@ func Register(reg *capabilities.Registry) {
 	reg.MustRegister(Checkpoint())
 	reg.MustRegister(GitSquash())
 	reg.MustRegister(GitBisect())
+	reg.MustRegister(GitStash())
 	// X-tier
 	reg.MustRegister(RmFile())
 	reg.MustRegister(GitPush())

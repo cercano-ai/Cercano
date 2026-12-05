@@ -158,6 +158,53 @@ func shellJoin(argv []string) string {
 	return strings.Join(out, " ")
 }
 
+// splitShellWords splits a single-line shell command into words, honoring
+// single quotes, double quotes, and backslash escapes. It reports false when
+// the string contains an unterminated quote. It is deliberately minimal: it
+// exists to recognize — never to interpret — the narrow bash -c stash shapes
+// shown on approval cards.
+func splitShellWords(s string) ([]string, bool) {
+	var words []string
+	var cur strings.Builder
+	inWord := false
+	quote := byte(0)
+	flush := func() {
+		if inWord {
+			words = append(words, cur.String())
+			cur.Reset()
+			inWord = false
+		}
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			} else {
+				cur.WriteByte(c)
+			}
+		case c == '\'' || c == '"':
+			quote = c
+			inWord = true
+		case c == '\\' && i+1 < len(s):
+			i++
+			cur.WriteByte(s[i])
+			inWord = true
+		case c == ' ' || c == '\t':
+			flush()
+		default:
+			cur.WriteByte(c)
+			inWord = true
+		}
+	}
+	if quote != 0 {
+		return nil, false
+	}
+	flush()
+	return words, true
+}
+
 // toStrings coerces a decoded JSON array into a []string, dropping non-strings.
 func toStrings(v any) []string {
 	arr, ok := v.([]any)

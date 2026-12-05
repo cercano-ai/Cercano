@@ -4602,29 +4602,94 @@ func (m Model) confirmPromptHints(p *pendingToolCall) string {
 	return hints
 }
 
-// gitStashCommand recognizes the argv form used by the automatic stash gate.
-// Do not infer stash operations from shell strings or incidental argument text.
+// gitStashCommand recognizes the two shapes a model uses to stash:
+//
+//  1. direct argv:   cmd=["git","stash",…]
+//  2. wrapped shell: cmd=["bash","-lc","cd <dir> && git stash …"]
+//
+// The wrapped form is accepted only when the shell string reduces to exactly
+// one git stash invocation (optionally behind a single "cd <dir> &&" prefix).
+// We never infer stash intent from compound or incidental shell text.
 func gitStashCommand(p *pendingToolCall) string {
+	command, _ := stashCommandAndDir(p)
+	return command
+}
+
+// stashCommandAndDir returns the display command for a stash call and, when a
+// wrapped shell named its directory with a cd prefix, that directory too.
+func stashCommandAndDir(p *pendingToolCall) (command, dir string) {
 	if p.Name != "Bash" && p.Name != "RunCommand" && p.Name != "run_command" {
-		return ""
+		return "", ""
 	}
 	obj, ok := decodeArgObject(p.Args)
 	if !ok {
-		return ""
+		return "", ""
 	}
 	argv, ok := obj["cmd"].([]any)
-	if !ok || len(argv) < 2 || argv[0] != "git" || argv[1] != "stash" {
-		return ""
+	if !ok {
+		return "", ""
 	}
 	parts := make([]string, 0, len(argv))
 	for _, arg := range argv {
 		part, ok := arg.(string)
 		if !ok {
-			return ""
+			parts = nil
+			break
 		}
 		parts = append(parts, part)
 	}
-	return oneLine(strings.Join(parts, " "))
+	if len(parts) >= 2 && parts[0] == "git" && parts[1] == "stash" {
+		return oneLine(shellJoin(parts)), ""
+	}
+	return unwrapStashShell(argv)
+}
+
+// unwrapStashShell matches the narrow "bash -c <single shell string>" form
+// whose script is exactly one git stash command, optionally after one
+// "cd <dir> &&" prefix. Anything compound (extra &&, ;, |, substitution, …)
+// is refused rather than guessed at.
+func unwrapStashShell(argv []any) (command, dir string) {
+	if len(argv) < 3 || len(argv) > 4 {
+		return "", ""
+	}
+	if argv[0] != "bash" && argv[0] != "sh" {
+		return "", ""
+	}
+	for _, flag := range argv[1 : len(argv)-1] {
+		if flag != "-c" && flag != "-lc" {
+			return "", ""
+		}
+	}
+	script, ok := argv[len(argv)-1].(string)
+	if !ok {
+		return "", ""
+	}
+	s := strings.TrimSpace(script)
+	if cdDir, rest, found := cutStashCDPrefix(s); found {
+		dir, s = cdDir, rest
+	}
+	if s == "" || strings.Contains(s, "&&") || strings.ContainsAny(s, ";|`") || strings.Contains(s, "$(") {
+		return "", ""
+	}
+	words, ok := splitShellWords(s)
+	if !ok || len(words) < 2 || words[0] != "git" || words[1] != "stash" {
+		return "", ""
+	}
+	return oneLine(shellJoin(words)), dir
+}
+
+// cutStashCDPrefix strips a leading "cd <dir> &&" from a wrapped shell
+// script, reporting the directory it named.
+func cutStashCDPrefix(s string) (dir, rest string, found bool) {
+	idx := strings.Index(s, "&&")
+	if idx < 0 {
+		return "", s, false
+	}
+	words, ok := splitShellWords(strings.TrimSpace(s[:idx]))
+	if !ok || len(words) != 2 || words[0] != "cd" {
+		return "", s, false
+	}
+	return words[1], strings.TrimSpace(s[idx+2:]), true
 }
 
 func confirmPromptTitle(p *pendingToolCall) string {
@@ -4653,6 +4718,14 @@ func toolSpecificConfirmSummary(p *pendingToolCall) string {
 		return ""
 	}
 	switch p.Name {
+	case "git_stash":
+		return gitStashSummary(obj)
+	case "Bash", "RunCommand", "run_command":
+		cmd := toStrings(obj["cmd"])
+		if len(cmd) == 0 {
+			return ""
+		}
+		return truncateArgs(shellJoin(cmd), 120)
 	case "git_land":
 		feature := oneLine(stringArg(obj, "feature"))
 		if feature == "" {
@@ -4670,6 +4743,44 @@ func toolSpecificConfirmSummary(p *pendingToolCall) string {
 			summary += " (" + strategy + ")"
 		}
 		return summary
+	}
+	return ""
+}
+
+// gitStashSummary renders a one-line summary of a native git_stash call for
+// the confirm card title.
+func gitStashSummary(obj map[string]any) string {
+	action := stringArg(obj, "action")
+	switch action {
+	case "push":
+		summary := "push changes onto the stash stack"
+		if msg := oneLine(stringArg(obj, "message")); msg != "" {
+			summary += ": " + truncateArgs(msg, 80)
+		}
+		return summary
+	case "pop":
+		return "pop a stash entry" + stashIndexSuffix(obj)
+	case "apply":
+		return "apply a stash entry (kept on the stack)" + stashIndexSuffix(obj)
+	case "drop":
+		return "drop a stash entry" + stashIndexSuffix(obj)
+	case "list":
+		return "list stash entries"
+	}
+	return ""
+}
+
+// stashIndexSuffix renders the optional index argument (" stash@{2}").
+func stashIndexSuffix(obj map[string]any) string {
+	switch v := obj["index"].(type) {
+	case json.Number:
+		if s := v.String(); s != "" {
+			return " stash@{" + s + "}"
+		}
+	case string:
+		if v != "" {
+			return " " + v
+		}
 	}
 	return ""
 }
@@ -4836,10 +4947,14 @@ func confirmPromptDetails(p *pendingToolCall) []string {
 		details = append(details, fallback...)
 	}
 
-	if command := gitStashCommand(p); command != "" {
+	if command, stashDir := stashCommandAndDir(p); command != "" {
 		details = append(details, "Command: "+truncateArgs(command, 200))
-		if cwd := oneLine(stringArg(obj, "cwd")); cwd != "" {
-			details = append(details, "Directory: "+truncateArgs(cwd, 120))
+		dir := oneLine(stringArg(obj, "cwd"))
+		if dir == "" {
+			dir = stashDir
+		}
+		if dir != "" {
+			details = append(details, "Directory: "+truncateArgs(dir, 120))
 		}
 	}
 	if isSessionControlTool(p.Name) {
