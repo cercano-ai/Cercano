@@ -86,6 +86,8 @@ type Result struct {
 	ImageType string // "image/png" or "image/jpeg" when Image is set
 	Refused   bool
 	Snapshot  string // observation only
+
+	observed bool // the action already reported what changed (no readback)
 }
 
 // winKey scopes per-window state to one conversation: two conversations in

@@ -371,3 +371,42 @@ func TestCannotCompleteIsUncertainNotRefused(t *testing.T) {
 		t.Fatalf("-25206 must stay a refusal: %+v", res)
 	}
 }
+
+func TestNamedActionOnUnreadWindowObserves(t *testing.T) {
+	s := NewSession("/nonexistent/cua-driver")
+	var calls []string
+	var stepArgs map[string]any
+	s.callHook = func(tool string, args map[string]any) (*mcp.CallToolResult, error) {
+		calls = append(calls, tool)
+		if tool == "run_steps" {
+			stepArgs = args
+			text := "run_steps: 1/1 steps ok\n1. click ok"
+			if _, ok := args["observe"]; ok {
+				text += "\nwindow_id=9 pid=7 snapshot_id=s0000003c\n~ AXStaticText = \"7\" (Edit field)"
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
+		}
+		return &mcp.CallToolResult{
+			Content:           []mcp.Content{&mcp.TextContent{Text: "~ [3] AXStaticText snapshot_id=s0000003d"}},
+			StructuredContent: map[string]any{"snapshot_id": "s0000003d"},
+		}, nil
+	}
+	ctx := context.Background()
+	res, err := s.Execute(ctx, Request{Action: "click", PID: 7, WindowID: 9, Role: "button", Label: "7"})
+	if err != nil || res.Refused || !strings.Contains(res.Text, "Edit field") || !strings.Contains(res.Text, "s0000003c") {
+		t.Fatalf("first named click: err=%v %+v", err, res)
+	}
+	if _, ok := stepArgs["observe"]; !ok || len(calls) != 1 {
+		t.Fatalf("want one run_steps with observe, got %v %v", calls, stepArgs)
+	}
+	// The observed snapshot is now the window's latest read: its rows work,
+	// and the next named action uses the normal diff readback instead.
+	if _, err := s.Execute(ctx, Request{Action: "click", PID: 7, WindowID: 9, Element: n(3), Snapshot: "s0000003c", NoReadback: true}); err != nil {
+		t.Fatal(err)
+	}
+	calls = nil
+	res, err = s.Execute(ctx, Request{Action: "click", PID: 7, WindowID: 9, Role: "button", Label: "6"})
+	if _, ok := stepArgs["observe"]; ok || err != nil || len(calls) != 2 || calls[1] != "get_window_state" {
+		t.Fatalf("second named click: want run_steps then readback, got %v observe=%v err=%v", calls, stepArgs["observe"], err)
+	}
+}

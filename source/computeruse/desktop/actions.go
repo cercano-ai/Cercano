@@ -215,7 +215,7 @@ func (s *Session) Execute(ctx context.Context, r Request) (Result, error) {
 		}
 	}
 	res, err := s.execute(ctx, r)
-	if err == nil && !res.Refused && readbackActions[r.Action] && !r.NoReadback {
+	if err == nil && !res.Refused && !res.observed && readbackActions[r.Action] && !r.NoReadback {
 		if after := s.readback(ctx, r); after != "" {
 			res.Text += "\n" + after
 		}
@@ -523,8 +523,16 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 		return Result{}, fmt.Errorf("unknown action %q (known: %s)", r.Action, strings.Join(ActionNames(), ", "))
 	}
 
+	observing := false
 	if named[r.Action] && byName(r) {
 		tool, args, timeout = namedStep(tool, args, r)
+		// No earlier read of this window to diff against: let run_steps read
+		// it around the step (its name lookup is the "before"), so the model
+		// still gets a change report without a screenshot.
+		if _, seen := s.snapshots[s.key(r)]; !seen && !r.NoReadback {
+			args["observe"] = map[string]any{"include_screenshot": false, "max_elements": defaultMaxElements}
+			observing = true
+		}
 	}
 	args["session"] = labelFor(r.Owner) // every exposed driver tool accepts it; one driver session per conversation
 	res, err := s.call(ctx, tool, args, timeout)
@@ -538,6 +546,9 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 	out.Image, out.ImageType = imageOf(res)
 	if tool == "run_steps" && !out.Refused && stepFailed(res) {
 		out.Refused = true
+	}
+	if observing && !out.Refused {
+		s.adoptObserved(r, &out)
 	}
 	if out.Refused && readbackActions[r.Action] && cannotComplete(out.Text) {
 		// kAXErrorCannotComplete: the app did not answer the AX call. The
@@ -944,4 +955,25 @@ func stepFailed(res *mcp.CallToolResult) bool {
 // cannotComplete recognises kAXErrorCannotComplete in a driver message.
 func cannotComplete(text string) bool {
 	return strings.Contains(text, "-25205") || strings.Contains(text, "kAXErrorCannotComplete")
+}
+
+// adoptObserved records the snapshot of a run_steps observe as this window's
+// latest read, so its rows (and later change reports) can be used, and keeps
+// a whole-tree fallback from flooding the result. Caller holds s.mu.
+func (s *Session) adoptObserved(r Request, out *Result) {
+	m := snapshotRe.FindAllStringSubmatch(out.Text, -1)
+	if m == nil {
+		return // no observe in the reply: plain result, no readback possible
+	}
+	snap := m[len(m)-1][1]
+	k := s.key(r)
+	s.snapshots[k] = snap
+	s.valid[k] = map[string]bool{snap: true}
+	s.scopes[k] = readScope{max: defaultMaxElements}
+	out.observed = true
+	const max = 4000
+	if len(out.Text) > max {
+		out.Text = out.Text[:max] + "\n… (more rows: take a screenshot, or screenshot with query:'…')"
+	}
+	out.Text += fmt.Sprintf("\n(rows above are snapshot %s of this window; pass snapshot:'%s' with element to use them)", snap, snap)
 }

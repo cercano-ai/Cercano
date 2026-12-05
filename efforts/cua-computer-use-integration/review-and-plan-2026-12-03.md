@@ -265,3 +265,7 @@ Compared against the usual computer-tool action set and the driver's own tool li
 Still not offered: hold_key / mouse down-up (the driver has no primitive), model-written run_steps batches, browser_* tools, from_zoom clicks.
 
 Needs live validation: run_steps' real per-step report shape (`stepFailed` reads `ok` and `steps[].status` defensively); whether run_steps' own fresh read disturbs our diff readback; the role names the driver accepts (`button` vs `AXButton`). Live test now clicks by role/label and waits.
+
+### Feature-test follow-up (2026-12-04)
+
+Read from the conversation DB (full tool results). Role/label failures surface correctly (`run_steps: step 1 of 1 failed … ERROR (find|action)`); short role names (button, popupbutton, radiobutton, textfield) work. The -25205 was a Save pressed under the Replace alert (no effect); now reported as "uncertain" with a change report. Role/label actions on a window with no earlier read now ask run_steps to `observe`, adopt its snapshot, and skip our own readback. Upstream driver bug: hotkey cmd+s resolves to menu "Save" and misses "Save…". Needs live check: the observe reply shape (snapshot id found by regex, last match).
