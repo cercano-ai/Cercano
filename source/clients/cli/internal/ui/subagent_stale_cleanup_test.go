@@ -135,11 +135,13 @@ func TestSubAgentTerminalEvent_ResolvesStaleInProgressTool(t *testing.T) {
 	for _, kind := range []string{"done", "error"} {
 		m := New(nil, false)
 		m = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
-		// An activity tab survives its own done event (only dispatch sub-agent
-		// tabs self-retire on done), so both terminal kinds are observable.
+		// An activity tab survives its own done event, and a failure the
+		// user is watching survives its error event (only off-screen
+		// failures self-retire), so both terminal kinds are observable.
 		id := "activity:check"
 		m.applySubAgentEvent(subAgentEventMsg{id: id, kind: "started"})
 		m.applySubAgentEvent(subAgentEventMsg{id: id, kind: "token", inner: toolEntryStartMsg{id: "t1", name: "Read"}})
+		m.switchChatTab(id)
 
 		m.applySubAgentEvent(subAgentEventMsg{id: id, kind: kind, text: "boom"})
 

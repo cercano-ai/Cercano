@@ -133,13 +133,22 @@ func (m *Model) applyTaskSubscription(msg taskSubscriptionMsg) tea.Cmd {
 		}
 		tab.view.SetStreaming(!tab.done && tab.taskStatus != "safe_paused")
 		tab.view.rebuild()
-		// Ordinary failures remain visible for review. An explicitly denied
-		// live child closes through the normal acknowledged dismissal path,
-		// fencing in-flight events without deleting task or transcript history.
+		// A failed child closes immediately when the user was never reading
+		// its tab — the failure is already reported in the main chat. A
+		// failure the user was watching (active tab) lingers for post-mortem
+		// and closes only explicitly. An explicitly denied live child always
+		// closes through the normal acknowledged dismissal path, fencing
+		// in-flight events without deleting task or transcript history.
 		if task.Status == "failed" && task.BudgetDenied && !tab.restored {
 			m.closeSubAgentTab(task.ChildId)
 		} else if task.Status == "completed" && previous != "completed" {
 			m.retireFinishedSubAgentTab(task.ChildId)
+		} else if task.Status == "failed" && !tab.restored {
+			if m.chatTabs.active == task.ChildId {
+				tab.postMortem = true
+			} else {
+				m.retireFinishedSubAgentTab(task.ChildId)
+			}
 		}
 	}
 	if progress := event.GetProgress(); progress != nil && !m.chatTabs.closed[progress.ChildId] {

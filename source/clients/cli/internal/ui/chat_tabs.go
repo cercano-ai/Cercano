@@ -23,6 +23,11 @@ type chatTab struct {
 	// reopened sub-agent tab is not swept on the next turn merely because
 	// it is already finished.
 	restored bool
+	// postMortem marks a tab whose failure arrived while the user was
+	// viewing it. It never closes automatically — not on navigation, not
+	// on the parent turn's sweep — only an explicit close ([x] or the close
+	// key) removes it.
+	postMortem bool
 	// Task metadata is authoritative for host-owned child liveness.
 	taskID     string
 	taskStatus string
@@ -346,11 +351,12 @@ func (m *Model) removeSubAgentTab(id, fallback string) {
 // sub-agent tab at the start of a new main turn. It deliberately spares the
 // tab the user is currently viewing (m.chatTabs.active): a finished tab is
 // still worth reading, so yanking it mid-review would rip the transcript out
-// from under the cursor. Deferring the sweep to turn start means finished tabs
-// only vanish once the user has moved on to new work. Removed ids are NOT added
-// to the closed set — that set is reserved for tabs the user explicitly
-// dismissed, whose late events we drop; a finished tab that later streams more
-// events should be free to reappear.
+// from under the cursor. Tabs marked postMortem (a failure the user watched
+// happen) are never swept either — they close only explicitly. Deferring the
+// sweep to turn start means finished tabs only vanish once the user has moved
+// on to new work. Removed ids are NOT added to the closed set — that set is
+// reserved for tabs the user explicitly dismissed, whose late events we drop;
+// a finished tab that later streams more events should be free to reappear.
 // dropSubAgentTabs removes every sub-agent tab (keeping main), resetting the
 // child-ordinal counters and strip focus. Called at the top of a resume's tab
 // restore so a freshly-resumed conversation's sub-agent tabs number from 1 and
@@ -373,7 +379,7 @@ func (m *Model) cleanupFinishedSubAgentTabs() {
 	order := make([]string, 0, len(m.chatTabs.order))
 	for _, id := range m.chatTabs.order {
 		tab := m.chatTabs.tabs[id]
-		if id == mainChatTabID || tab == nil || !tab.done || tab.restored {
+		if id == mainChatTabID || tab == nil || !tab.done || tab.restored || tab.postMortem {
 			order = append(order, id)
 			continue
 		}
@@ -570,6 +576,11 @@ func (m *Model) applySubAgentEvent(ev subAgentEventMsg) {
 		case "error":
 			tab.done = true
 			tab.errored = true
+			// A failure the user was watching stays on screen for the
+			// post-mortem; it closes only explicitly.
+			if m.chatTabs.active == ev.id {
+				tab.postMortem = true
+			}
 		}
 		// A running child tab (sub-agent or activity) drives the same trailing
 		// "working" animation the main chat uses so a long, quiet phase — a
@@ -599,10 +610,12 @@ func (m *Model) applySubAgentEvent(ev subAgentEventMsg) {
 	// reading, and restored (user-reopened) tabs, and persists the dismissal so
 	// a resume doesn't reopen it.
 	//
-	// Errored tabs are deliberately NOT swept here: an "error" carries a failure
-	// message the user should be able to read, so it lingers for post-mortem and
-	// is retired later by the parent turn's sweep or explicit navigation — the
-	// same lifetime it had before this eager sweep existed.
+	// The same eager retirement applies to failures the user never saw: if the
+	// child errored while the user was on another tab, the failure is already
+	// reported in the main chat, so the tab closes on its own error event —
+	// no parent turn boundary needed. A failure the user WAS watching (the tab
+	// is active) sets postMortem instead and lingers until the user explicitly
+	// closes it; the sweep never removes it, not even after navigation.
 	//
 	// Successful dispatch sub-agent tabs are ephemeral: retire the completed tab
 	// on its OWN done event regardless of transcript length or active state. Users
@@ -610,9 +623,10 @@ func (m *Model) applySubAgentEvent(ev subAgentEventMsg) {
 	// every substantive dispatch child tab in the strip makes completed dispatches
 	// look stuck and lets tabs accumulate when the parent turn's sweep has already
 	// run. Long-running activity tabs (research/deep_research, id prefix
-	// "activity:") keep their existing lifetime/formatting, and errored tabs keep
-	// the older post-mortem behavior.
-	if ev.kind == "done" && !strings.HasPrefix(ev.id, "activity:") {
+	// "activity:") keep their existing lifetime/formatting for completion.
+	if t := m.chatTabs.tabs[ev.id]; t != nil && ev.kind == "error" && t.postMortem {
+		// Failure watched on screen: keep for post-mortem; explicit close only.
+	} else if (ev.kind == "done" && !strings.HasPrefix(ev.id, "activity:")) || ev.kind == "error" {
 		m.retireFinishedSubAgentTab(ev.id)
 	}
 }

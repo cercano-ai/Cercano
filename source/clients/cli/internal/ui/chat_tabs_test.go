@@ -325,11 +325,13 @@ func TestSubAgentErrorEventMarksTabAndShowsMessage(t *testing.T) {
 	m = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 
 	m.applySubAgentEvent(subAgentEventMsg{id: "child-1", kind: "started"})
+	// The user is reading the tab when it fails.
+	m.switchChatTab("child-1")
 	m.applySubAgentEvent(subAgentEventMsg{id: "child-1", kind: "error", text: "sub-agent failed: boom"})
 
 	tab := m.chatTabs.tabs["child-1"]
-	if tab == nil || !tab.done || !tab.errored {
-		t.Fatalf("expected errored done tab, got %+v", tab)
+	if tab == nil || !tab.done || !tab.errored || !tab.postMortem {
+		t.Fatalf("expected errored done post-mortem tab, got %+v", tab)
 	}
 	var joined []string
 	for _, e := range tab.view.Entries() {
@@ -337,6 +339,57 @@ func TestSubAgentErrorEventMarksTabAndShowsMessage(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(joined, "\n"), "sub-agent failed: boom") {
 		t.Fatalf("error text not rendered in sub-agent tab entries: %q", strings.Join(joined, "\n"))
+	}
+}
+
+// A failure the user never saw on screen must retire its own tab on the
+// failure event itself — no parent-turn sweep required.
+func TestFailedSubAgentTabRetiresOffscreen(t *testing.T) {
+	m := New(nil, false)
+	m = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+
+	m.applySubAgentEvent(subAgentEventMsg{id: "child-1", kind: "started"})
+	m.applySubAgentEvent(subAgentEventMsg{id: "child-1", kind: "error", text: "sub-agent failed: boom"})
+
+	if _, ok := m.chatTabs.tabs["child-1"]; ok {
+		t.Fatal("off-screen failed sub-agent tab must retire immediately")
+	}
+	for _, id := range m.chatTabs.order {
+		if id == "child-1" {
+			t.Fatal("off-screen failed sub-agent id left in strip order")
+		}
+	}
+	if m.chatTabs.active != mainChatTabID {
+		t.Fatalf("active tab = %q, want main", m.chatTabs.active)
+	}
+}
+
+// A failure the user watched stays until explicitly closed: navigation away
+// and later sweeps must not remove it.
+func TestPostMortemTabSurvivesNavigationAndSweep(t *testing.T) {
+	m := New(nil, false)
+	m = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+
+	m.applySubAgentEvent(subAgentEventMsg{id: "watched", kind: "started"})
+	m.switchChatTab("watched")
+	m.applySubAgentEvent(subAgentEventMsg{id: "watched", kind: "error", text: "sub-agent failed: boom"})
+	if tab := m.chatTabs.tabs["watched"]; tab == nil || !tab.postMortem {
+		t.Fatalf("watched failure must mark the tab post-mortem: %+v", tab)
+	}
+
+	// Leaving the tab must not close it, and the turn-start sweep must spare it.
+	m.switchChatTab(mainChatTabID)
+	m.cleanupFinishedSubAgentTabs()
+	if _, ok := m.chatTabs.tabs["watched"]; !ok {
+		t.Fatal("post-mortem tab must survive navigation and sweep")
+	}
+
+	// Only an explicit close removes it.
+	if !m.closeSubAgentTab("watched") {
+		t.Fatal("explicit close of post-mortem tab failed")
+	}
+	if _, ok := m.chatTabs.tabs["watched"]; ok {
+		t.Fatal("post-mortem tab must be gone after explicit close")
 	}
 }
 
@@ -492,13 +545,14 @@ func TestCleanupFinishedSubAgentTabs_KeepsActiveErroredSubAgentWithErrorMessage(
 	m := New(nil, false)
 	m = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m.applySubAgentEvent(subAgentEventMsg{id: "err", kind: "started"})
-	m.applySubAgentEvent(subAgentEventMsg{id: "err", kind: "error", text: "sub-agent failed: boom"})
+	// The user is on the tab when the failure lands; it must survive the sweep.
 	m.switchChatTab("err")
+	m.applySubAgentEvent(subAgentEventMsg{id: "err", kind: "error", text: "sub-agent failed: boom"})
 
 	m.cleanupFinishedSubAgentTabs()
 
 	if _, ok := m.chatTabs.tabs["err"]; !ok {
-		t.Fatal("active errored tab with explicit error message should be kept for review")
+		t.Fatal("watched errored tab with explicit error message should be kept for review")
 	}
 }
 

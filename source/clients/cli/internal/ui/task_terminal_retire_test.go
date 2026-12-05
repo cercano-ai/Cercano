@@ -52,17 +52,57 @@ func TestTaskCompletionRetiresOwnTab(t *testing.T) {
 	}
 }
 
-func TestTaskFailureRetainsTabForPostMortem(t *testing.T) {
+func TestTaskFailureRetiresOffscreenTab(t *testing.T) {
 	m := New(nil, false)
 	m = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m.convID = "owner"
 	m.ensureTaskSubscription()
 
 	deliverTaskEvent(m, taskSnapshot("task", "child", "running"))
+	// The user stays on main; the task fails out of sight.
 	deliverTaskEvent(m, taskSnapshot("task", "child", "failed"))
+	if m.chatTabs.tabs["child"] != nil {
+		t.Fatal("off-screen failed task tab must retire on the failure event")
+	}
+	for _, id := range m.chatTabs.order {
+		if id == "child" {
+			t.Fatal("off-screen failed task id left in tab strip order")
+		}
+	}
+	if m.chatTabs.active != mainChatTabID {
+		t.Fatalf("active tab = %q, want main after failure retire", m.chatTabs.active)
+	}
+}
+
+func TestTaskFailureOnScreenKeepsTabUntilExplicitClose(t *testing.T) {
+	m := New(nil, false)
+	m = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	m.convID = "owner"
+	m.ensureTaskSubscription()
+
+	deliverTaskEvent(m, taskSnapshot("task", "child", "running"))
+	// The user is reading the tab when the task fails.
+	m.switchChatTab("child")
+	failed := taskSnapshot("task", "child", "failed")
+	failed.GetTask().Error = "routing fixture refused to start"
+	deliverTaskEvent(m, failed)
+
 	tab := m.chatTabs.tabs["child"]
-	if tab == nil || !tab.done || !tab.errored {
-		t.Fatalf("failed task tab should linger done+errored for post-mortem: %+v", tab)
+	if tab == nil || !tab.done || !tab.errored || !tab.postMortem {
+		t.Fatalf("watched failed task tab should linger for post-mortem: %+v", tab)
+	}
+	// Navigating away and a later turn-start sweep must not close it.
+	m.switchChatTab(mainChatTabID)
+	m.cleanupFinishedSubAgentTabs()
+	if m.chatTabs.tabs["child"] == nil {
+		t.Fatal("post-mortem task tab must survive navigation and sweep")
+	}
+	// Only an explicit close removes it.
+	if !m.closeSubAgentTab("child") {
+		t.Fatal("explicit close of post-mortem task tab failed")
+	}
+	if m.chatTabs.tabs["child"] != nil {
+		t.Fatal("post-mortem task tab must be gone after explicit close")
 	}
 }
 
