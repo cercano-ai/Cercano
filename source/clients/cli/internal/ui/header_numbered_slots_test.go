@@ -75,3 +75,22 @@ func TestHeaderNumberedSlotsStripVendorNamespace(t *testing.T) {
 		t.Fatalf("want bare model names without namespaces, got %q", out)
 	}
 }
+
+func TestStripModelNamespace(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"", ""},                       // caller substitutes "—"
+		{"gpt-6-astra", "gpt-6-astra"}, // bare name untouched
+		{"zai-org/GLM-4.6", "GLM-4.6"}, // vendor namespace
+		{"openrouter/deepseek/deepseek-r1", "deepseek-r1"}, // nested path
+		{"/models/foo/bar.gguf", "bar.gguf"},               // local file path
+		{"llama_server:catalog:glm-4.5-air-q4_k_m", "glm-4.5-air-q4_k_m"},
+		{"mistralrs:catalog:gemini-ggml", "gemini-ggml"},
+		{"qwen3-coder:latest", "qwen3-coder:latest"}, // Ollama tag: NOT stripped here
+		{"claude-opus-4", "claude-opus-4"},
+	}
+	for _, tc := range cases {
+		if got := stripModelNamespace(tc.in); got != tc.want {
+			t.Errorf("stripModelNamespace(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
