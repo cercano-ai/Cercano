@@ -26,13 +26,59 @@ type ScheduledWork struct {
 	Err     error // read only after Done closes
 }
 
+// Worker-loop persistence phases for settle-on-quit decisions. The zero value
+// of ownedRun.phase is phaseWaiting.
+const (
+	phaseWaiting   int32 = 0
+	phaseInference int32 = 1
+	phaseWriteback int32 = 2
+)
+
 type ownedRun struct {
 	owner  broker.Owner
 	cancel context.CancelFunc
 	quit   atomic.Bool
+	// phase is the current persistence stage. Written with plain atomic stores;
+	// the writeback store precedes the worker's quit load, and CancelOwned's
+	// quit store (under g.mu) precedes its phase load, so a concurrent quit is
+	// either observed as a discard by the worker or observed as writeback by
+	// the canceller — never both missed.
+	phase atomic.Int32
+	// settled records that CancelOwned already settled the scoped account on a
+	// proven quit-before-writeback. The worker's deferred settlement skips its
+	// own finish when set.
+	settled atomic.Bool
+	// account is the scoped compaction account; nil for unscoped runs. Assigned
+	// under g.mu in scheduleOwned so CancelOwned can settle it under the same
+	// lock.
+	account *scopedCompaction
 }
 
-// CancelOwned signals registered work, without resolving tickets. The caller
+// settleQuitLocked early-settles the scoped account when quit was observed and
+// no writeback had started: the provider may still be stuck returning, but
+// there is no persistence outcome left to resolve. Caller holds g.mu.
+func (run *ownedRun) settleQuitLocked() {
+	if run.account == nil {
+		return
+	}
+	if !run.settled.CompareAndSwap(false, true) {
+		return
+	}
+	switch run.phase.Load() {
+	case phaseWaiting, phaseInference:
+		run.account.root.Joined(nil)
+		run.account.scope.Finalize(nil)
+	default: // phaseWriteback
+		// A write may already be in flight with an unknown outcome; never
+		// settle while the write's ticket settlement is unresolved.
+		run.settled.Store(false)
+	}
+}
+
+// CancelOwned signals registered work and cancels it. Unscoped tickets are
+// untouched. Scoped runs are settled immediately only when quit is proven to
+// precede writeback (phase waiting/inference); a run already in writeback keeps
+// its ticket open until its in-flight write attempt is recorded. The caller
 // serializes future admission against terminal close.
 func (g *Generator) CancelOwned(owner broker.Owner) {
 	g.mu.Lock()
@@ -41,6 +87,7 @@ func (g *Generator) CancelOwned(owner broker.Owner) {
 		if run.owner == owner {
 			run.quit.Store(true)
 			run.cancel()
+			run.settleQuitLocked()
 		}
 	}
 }
@@ -88,7 +135,12 @@ func (g *Generator) ScheduleOwned(parent context.Context, owner broker.Owner, be
 	return g.scheduleOwned(parent, owner, begin, nil)
 }
 
-// ScheduleScoped retains the root until synchronous provider, store and callback return.
+// ScheduleScoped retains the root until synchronous provider, store and
+// callback return. An intentional quit that provably precedes any writeback
+// (cancel observed while the run was still waiting or in inference) settles
+// the scope immediately — Join and Finalize fire without waiting for a provider
+// that may be stuck returning. A run already in writeback keeps the root until
+// its in-flight write attempt is recorded.
 // bind replaces inherited callback accounting with the exact admitted scope's reporter.
 func (g *Generator) ScheduleScoped(parent context.Context, owner broker.Owner, begin BeginOwnedWork, bind ScopedBinding) (*ScheduledWork, error) {
 	if bind == nil {
@@ -151,6 +203,10 @@ func (g *Generator) scheduleOwned(parent context.Context, owner broker.Owner, be
 		}
 		account = &scopedCompaction{scope: scope, root: root}
 		ctx = bind(ctx, account.unknown, account.write)
+		// Publish under g.mu: CancelOwned reads run.account under the same lock.
+		g.mu.Lock()
+		run.account = account
+		g.mu.Unlock()
 	}
 	work := &ScheduledWork{Ticket: ticket, Done: make(chan struct{})}
 	go func() {
@@ -168,7 +224,14 @@ func (g *Generator) scheduleOwned(parent context.Context, owner broker.Owner, be
 			}
 			var err error
 			if account != nil {
-				err = account.finish(work.Err)
+				if run.settled.Load() {
+					// CancelOwned already settled the scope on proven
+					// quit-before-writeback; finishing again would surface
+					// staleness errors into work.Err.
+					err = nil
+				} else {
+					err = account.finish(work.Err)
+				}
 			} else {
 				err = ticket.Complete()
 			}
@@ -196,6 +259,9 @@ func (g *Generator) scheduleOwned(parent context.Context, owner broker.Owner, be
 			if g.fenced.Load() || !enabled {
 				return
 			}
+			// Reset to waiting at the top of each iteration so a retried pass
+			// does not inherit the previous iteration's writeback phase.
+			run.phase.Store(phaseWaiting)
 			if err := ticket.Advance(broker.PersistenceWork); err != nil {
 				work.Err = err
 				return

@@ -458,8 +458,11 @@ func (s *Server) relinquishLocked(ctx context.Context, o broker.Owner, requester
 			return err
 		}
 		l.terminalCloses.begin(o, closure)
-		// Stop only this epoch's background compactions. Their tickets still
-		// participate in the drain until callbacks and any writes actually exit.
+		// Stop only this epoch's background compactions. Runs still in
+		// writeback keep their tickets in the drain until their in-flight
+		// write attempts are recorded; runs quit before writeback (waiting or
+		// in inference, including a provider stuck returning a result) settle
+		// immediately so the drain is not held hostage by a stuck provider.
 		if p := s.preparedScheduling; p != nil && p.compaction != nil {
 			p.compaction.CancelOwned(o)
 		}

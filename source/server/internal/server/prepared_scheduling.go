@@ -8,7 +8,17 @@ import (
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
 	"cercano/source/server/internal/recap"
 	"context"
+	"log"
+	"time"
 )
+
+// compactionShutdownJoinTimeout bounds the shutdown join on compaction
+// producers. Their provider callbacks are canceled at Close but may stay stuck
+// returning, so an unbounded join would hold process shutdown open forever.
+// The bound stays short: producers that missed the grace window are reported
+// and finish on their own, while shutdown ownership still covers everything
+// that actually returned in time.
+const compactionShutdownJoinTimeout = time.Second
 
 // PreparedSchedulingFactory creates host-owned producers on the prepared store.
 // It must not start legacy schedules. Nil producers leave that producer disabled.
@@ -122,7 +132,18 @@ func (p *preparedScheduling) close() {
 		_ = p.recap.Close(context.Background())
 	}
 	if p.compaction != nil {
-		_ = p.compaction.Close(context.Background())
+		// A provider callback observing cancellation can still take unbounded
+		// time to return, so the worker join is bounded the way other shutdown
+		// joins in this package derive a detached deadline. On expiry Close
+		// surfaces the producers-still-running outcome; the workers themselves
+		// are never detached or killed — they keep running to completion on the
+		// generator's own root context.
+		join, cancel := context.WithTimeout(context.Background(), compactionShutdownJoinTimeout)
+		defer cancel()
+		if err := p.compaction.Close(join); err != nil {
+			log.Printf("prepared compaction shutdown join: producers still running after %v: %v",
+				compactionShutdownJoinTimeout, err)
+		}
 	}
 }
 

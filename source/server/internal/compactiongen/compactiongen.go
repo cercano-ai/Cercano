@@ -231,6 +231,11 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 		// Tool-elision-only mode: same triggers and cadence, no summarizer.
 		// The pass just advances the conversation's elision floor.
 		start := time.Now()
+		if pass != nil && pass.run != nil {
+			// Elision is a durable floor write; enter writeback phase and stay
+			// conservative — quit never settles this run early.
+			pass.run.phase.Store(phaseWriteback)
+		}
 		pre, post, stubbed, changed, err := elide(ctx, conversationID)
 		if err != nil {
 			reportCompactionFailure(ctx, broker.PhaseElision, broker.MutationUnknown)
@@ -306,6 +311,9 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 	// SaveCompaction below MUST still be treated as a durable operation. Only a
 	// returned summarizer error before that write is proven inference-only.
 	var summaryErr error
+	if pass != nil && pass.run != nil {
+		pass.run.phase.Store(phaseInference)
+	}
 	summarize := func(ctx context.Context, msgs []llm.Message) (compaction.StructuredSummary, error) {
 		if pass.quitting() {
 			summaryErr = context.Canceled
@@ -316,6 +324,14 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 		return summary, err
 	}
 	newState, changed, more, err := compactor.Advance(taskCtx, turns, state, summarize, g.cfg, g.tok)
+	// Enter writeback before the quit check: the save closure may be attempted
+	// next. This store must precede the quitting() load — with seq-cst atomics,
+	// every interleaving with CancelOwned's (quit store, phase load) pair is
+	// safe: either this worker sees quit and discards below, or the canceller
+	// sees writeback and never settles the scope early.
+	if pass != nil && pass.run != nil {
+		pass.run.phase.Store(phaseWriteback)
+	}
 	// Advance can return partial progress or even success from a provider that
 	// ignored cancellation. Quit discards it before any save or usage callback.
 	// ScheduleOwned still checks independent persistence reports and joins.
