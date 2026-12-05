@@ -540,12 +540,12 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 		out.Refused = true
 	}
 	if out.Refused && readbackActions[r.Action] && cannotComplete(out.Text) {
-		// kAXErrorCannotComplete: the app did not answer the AX call in time.
-		// A button that closes its own sheet or alert does exactly that while
-		// the press still lands (seen: Save, Replace). Not a refusal: the
-		// change report that follows says what happened.
+		// kAXErrorCannotComplete: the app did not answer the AX call. The
+		// press may or may not have landed (a button that closes its own
+		// dialog can do this; so can one blocked by an alert on top). Not a
+		// refusal: the change report that follows says what happened.
 		out.Refused = false
-		out.Text = "(uncertain: the app did not confirm the action (-25205), which often happens when the action closes its own dialog. It may well have worked: read the change report below or look before retrying.)\n" + out.Text
+		out.Text = "(uncertain: the app did not confirm the action (-25205); it may or may not have taken effect. Read the change report below, or look, before retrying. If an alert or sheet is on top, answer it first.)\n" + out.Text
 	}
 	if tool == "set_window_frame" && out.Refused && strings.Contains(out.Text, "settle") {
 		// Background windows often refuse to settle at a new frame; fronting
