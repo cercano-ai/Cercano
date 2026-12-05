@@ -5731,13 +5731,11 @@ func truncateArgs(s string, max int) string {
 //
 // Aim is signal at a glance; if the abbreviation hides a distinction the
 // user can always /config to see full names.
-func abbreviateModel(name string) string {
-	if name == "" {
-		return "—"
-	}
-	// Strip transport/runtime identity before abbreviating. Header chips are a
-	// glanceable user-facing surface; the namespace is useful for routing and
-	// config but noisy in the title bar.
+// stripModelNamespace removes transport/vendor identity such as
+// "zai-org/" or "llama_server:catalog:" from a model name. Header chips are a
+// glanceable user-facing surface; the namespace is useful for routing and
+// config but noisy in the title bar.
+func stripModelNamespace(name string) string {
 	if strings.Contains(name, "/") {
 		parts := strings.FieldsFunc(name, func(r rune) bool { return r == '/' || r == '\\' })
 		if len(parts) > 0 {
@@ -5750,6 +5748,14 @@ func abbreviateModel(name string) string {
 	if i := strings.Index(name, ":catalog:"); i >= 0 {
 		name = name[i+len(":catalog:"):]
 	}
+	return name
+}
+
+func abbreviateModel(name string) string {
+	if name == "" {
+		return "—"
+	}
+	name = stripModelNamespace(name)
 	// Strip Ollama ":latest" suffix.
 	name = strings.TrimSuffix(name, ":latest")
 	// Anthropic family — collapse "claude-<family>-<major>-<minor>".
@@ -6232,7 +6238,8 @@ func (m Model) renderHeaderRight(maxWidth int) string {
 	}
 	// Labels are resolved configured destination models, never profile IDs or
 	// the last-served/session model. Quality is independent of slot numbering.
-	labels := []string{m.primarySlotModel, m.secondarySlotModel}
+	// All slots show the bare model name — no vendor/transport namespace.
+	labels := []string{stripModelNamespace(m.primarySlotModel), stripModelNamespace(m.secondarySlotModel)}
 	for i := range labels {
 		if labels[i] == "" {
 			labels[i] = "—"

@@ -62,3 +62,16 @@ func TestHeaderNumberedSlotsSecondaryRedirect(t *testing.T) {
 		t.Fatalf("want resolved chat/dispatch models, got %q", got)
 	}
 }
+
+// Vendor/transport namespaces are routing identity, not part of the model
+// name a user recognizes. All numbered slots show the bare model name.
+func TestHeaderNumberedSlotsStripVendorNamespace(t *testing.T) {
+	m := Model{styles: theme.NewStyles(theme.Cracker()),
+		primarySlotModel:   "zai-org/GLM-4.6",
+		secondarySlotModel: "openai/gpt-6.1-sol",
+		openModel:          "llama_server:catalog:glm-4.5-air-q4_k_m"}
+	out := stripAnsiCSI(m.renderHeaderRight(200))
+	if out != "1:GLM-4.6 │ 2:gpt-6.1-sol │ 3:glm-4.5-air-q4_k_m" {
+		t.Fatalf("want bare model names without namespaces, got %q", out)
+	}
+}
