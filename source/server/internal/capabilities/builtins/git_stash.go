@@ -17,11 +17,14 @@ import (
 // cards can always render a faithful command line.
 type gitStashCap struct{}
 
-// GitStash constructs the git_stash capability. W-tier.
+// GitStash constructs the git_stash capability. X-tier: stash actions
+// revert (push) or rewrite (pop/apply/drop) the working tree and are easy
+// to forget, so the confirm gate must fire even in Permissive and Bypass
+// modes — the prompt is the user-facing approval, as with suggest_plan.
 func GitStash() capabilities.Capability { return gitStashCap{} }
 
 func (gitStashCap) Name() string            { return "git_stash" }
-func (gitStashCap) Tier() capabilities.Tier { return capabilities.TierW }
+func (gitStashCap) Tier() capabilities.Tier { return capabilities.TierX }
 func (gitStashCap) Surfaces() capabilities.Surface {
 	return capabilities.SurfaceAgent | capabilities.SurfaceMCP
 }

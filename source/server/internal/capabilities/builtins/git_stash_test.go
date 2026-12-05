@@ -29,7 +29,10 @@ func TestGitStashCap_Meta(t *testing.T) {
 	if cap.Name() != "git_stash" {
 		t.Fatalf("name wrong: %q", cap.Name())
 	}
-	if cap.Tier() != capabilities.TierW {
+	// X-tier is load-bearing: Permissive mode only prompts for X-tier
+	// tools, so a W-tier stash would run silently. The confirm gate must
+	// fire for every stash action in every permission mode.
+	if cap.Tier() != capabilities.TierX {
 		t.Fatalf("tier wrong: %v", cap.Tier())
 	}
 	want := capabilities.SurfaceAgent | capabilities.SurfaceMCP
@@ -113,10 +116,10 @@ func TestGitStashCap_PushIncludeUntrackedAndPathspec(t *testing.T) {
 	}
 
 	args, _ := json.Marshal(map[string]any{
-		"action":           "push",
+		"action":            "push",
 		"include_untracked": true,
-		"paths":            []string{"extra.txt"},
-		"cwd":              dir,
+		"paths":             []string{"extra.txt"},
+		"cwd":               dir,
 	})
 	if _, err := cap.Execute(context.Background(), &capabilities.Call{Args: args}); err != nil {
 		t.Fatalf("push failed: %v", err)
