@@ -88,7 +88,9 @@ func (m *Model) applyTaskSubscription(msg taskSubscriptionMsg) tea.Cmd {
 	if task := event.GetTask(); task != nil && terminalSuite(task.TaskId, task.Status) {
 		if task.Status == "failed" && task.Error != "" {
 			// The root-scoped subscription mirrors the durable turn (ID = task ID).
-			e := &Entry{Role: RoleAssistant, Content: task.Error, turnID: task.TaskId}
+			// The landing/suite report renders through the shared red callout
+			// frame, not as plain assistant prose.
+			e := &Entry{Role: RoleAssistant, Content: task.Error, turnID: task.TaskId, suiteReport: true}
 			if m.resumeBackfilling {
 				m.pendingSuiteReports = append(m.pendingSuiteReports, e)
 			} else {

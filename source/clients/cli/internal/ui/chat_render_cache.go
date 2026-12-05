@@ -31,6 +31,7 @@ type entryCacheKey struct {
 	inputHeading   string
 	inputCallout   bool
 	errorCallout   bool
+	suiteCallout   bool
 	status         string
 	superseded     bool
 	supersededOpen bool
@@ -93,6 +94,7 @@ func (c *chatView) renderEntryCached(e *Entry, idx int) string {
 		inputHeading:   e.inputRequestHeading,
 		inputCallout:   e.isInputRequestCallout(),
 		errorCallout:   e.isErrorCallout(),
+		suiteCallout:   e.isSuiteReportCallout(),
 		status:         e.Status,
 		superseded:     e.Superseded,
 		supersededOpen: e.SupersededOpen,
@@ -125,6 +127,7 @@ func (c *chatView) renderEntryCachedLines(e *Entry, idx int) (string, []string) 
 		inputHeading:   e.inputRequestHeading,
 		inputCallout:   e.isInputRequestCallout(),
 		errorCallout:   e.isErrorCallout(),
+		suiteCallout:   e.isSuiteReportCallout(),
 		status:         e.Status,
 		superseded:     e.Superseded,
 		supersededOpen: e.SupersededOpen,

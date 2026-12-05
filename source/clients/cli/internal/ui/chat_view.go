@@ -1349,45 +1349,22 @@ func (e *Entry) isInputRequestCallout() bool {
 	return e.Role == RoleSystem && e.inputRequestID != "" && e.inputRequestHeading == ""
 }
 
-func (c *chatView) renderInputRequestCallout(pad string, e *Entry) string {
-	rule := c.styles.Accent.Render("│")
-	prefix := pad + rule + " "
-	// Keep room for a wide grapheme even when the terminal is too small for
-	// both the gutter and the question. View clamps physically overwide rows.
-	width := max(2, c.Width()-ansi.StringWidth(prefix))
-	var rows []string
-	appendLabel := func(text string, style lipgloss.Style) {
-		for _, line := range strings.Split(ansi.Wrap(text, width, ""), "\n") {
-			rows = append(rows, prefix+style.Render(line))
-		}
-	}
-	appendLabel("? Input requested", c.styles.Accent.Bold(true))
-	if e.Content != "" {
-		// Give the chat renderer the body width before it lays out tables and
-		// code rules. Decorate its finished rows without restyling inline spans.
-		for _, line := range strings.Split(c.renderAssistantMarkdown(e, width), "\n") {
-			if strings.TrimSpace(ansi.Strip(line)) == "" {
-				rows = append(rows, pad+rule)
-				continue
-			}
-			if ansi.StringWidth(line) > width {
-				line = ansi.Wrap(line, width, "")
-			}
-			for _, part := range strings.Split(line, "\n") {
-				rows = append(rows, prefix+part)
-			}
-		}
-	}
-	rows = append(rows, pad+rule)
-	appendLabel("Reply in chat", c.styles.Muted)
-	return strings.Join(rows, "\n")
+func (e *Entry) isSuiteReportCallout() bool { return e.Role == RoleAssistant && e.suiteReport }
+
+// calloutSpec describes one rail callout block: a colored left rail, a bold
+// label, the entry body inside, and an optional trailing hint.
+type calloutSpec struct {
+	style    lipgloss.Style // colors the rail and the label
+	label    string
+	markdown bool   // body renders as chat markdown instead of plain muted text
+	hint     string // muted label rendered after the closing rail
 }
 
-// renderErrorCallout mirrors renderInputRequestCallout, but on the Error rail:
-// a "│" gutter with the class-derived bold label at the top and a plain frame
-// at the bottom, the raw (sanitized) error text as the muted body between them.
-func (c *chatView) renderErrorCallout(pad string, e *Entry) string {
-	rule := c.styles.Error.Render("│")
+// renderCallout draws the shared callout frame used by input-request, error,
+// and suite-report entries: a styled "│" rail with a bold label, the entry
+// body wrapped inside, and a bare rail closing the block.
+func (c *chatView) renderCallout(pad string, e *Entry, spec calloutSpec) string {
+	rule := spec.style.Render("│")
 	prefix := pad + rule + " "
 	// Keep room for a wide grapheme even when the terminal is too small for
 	// both the gutter and the label. View clamps physically overwide rows.
@@ -1398,14 +1375,65 @@ func (c *chatView) renderErrorCallout(pad string, e *Entry) string {
 			rows = append(rows, prefix+style.Render(line))
 		}
 	}
-	appendLabel(errorCalloutLabel(e.Content), c.styles.Error.Bold(true))
+	appendLabel(spec.label, spec.style.Bold(true))
 	if e.Content != "" {
-		for _, line := range strings.Split(ansi.Wrap(e.Content, width, ""), "\n") {
-			rows = append(rows, prefix+c.styles.Muted.Render(line))
+		if spec.markdown {
+			// Give the chat renderer the body width before it lays out tables and
+			// code rules. Decorate its finished rows without restyling inline spans.
+			for _, line := range strings.Split(c.renderAssistantMarkdown(e, width), "\n") {
+				if strings.TrimSpace(ansi.Strip(line)) == "" {
+					rows = append(rows, pad+rule)
+					continue
+				}
+				if ansi.StringWidth(line) > width {
+					line = ansi.Wrap(line, width, "")
+				}
+				for _, part := range strings.Split(line, "\n") {
+					rows = append(rows, prefix+part)
+				}
+			}
+		} else {
+			for _, line := range strings.Split(ansi.Wrap(e.Content, width, ""), "\n") {
+				rows = append(rows, prefix+c.styles.Muted.Render(line))
+			}
 		}
 	}
 	rows = append(rows, pad+rule)
+	if spec.hint != "" {
+		appendLabel(spec.hint, c.styles.Muted)
+	}
 	return strings.Join(rows, "\n")
+}
+
+// renderInputRequestCallout renders the "? Input requested" callout on the
+// Accent rail, delegating the shared frame to renderCallout.
+func (c *chatView) renderInputRequestCallout(pad string, e *Entry) string {
+	return c.renderCallout(pad, e, calloutSpec{
+		style:    c.styles.Accent,
+		label:    "? Input requested",
+		markdown: true,
+		hint:     "Reply in chat",
+	})
+}
+
+// renderErrorCallout renders an error entry on the Error rail with the
+// class-derived bold label, delegating the shared frame to renderCallout.
+func (c *chatView) renderErrorCallout(pad string, e *Entry) string {
+	return c.renderCallout(pad, e, calloutSpec{
+		style: c.styles.Error,
+		label: errorCalloutLabel(e.Content),
+	})
+}
+
+// renderSuiteReportCallout frames the host's landing/verification report on
+// the Error rail: a markdown body (link preserved) between a bold
+// "⚠ Test suite failed" label and the closing bare rail.
+func (c *chatView) renderSuiteReportCallout(pad string, e *Entry) string {
+	return c.renderCallout(pad, e, calloutSpec{
+		style:    c.styles.Error,
+		label:    "⚠ Test suite failed",
+		markdown: true,
+	})
 }
 
 func (c *chatView) renderEntry(e *Entry, idx int) string {
@@ -1462,6 +1490,11 @@ func (c *chatView) renderEntry(e *Entry, idx int) string {
 		return strings.Join(lines, "\n")
 
 	case RoleAssistant:
+		// Suite-report entries carry the host's landing/verification report and
+		// route to the shared callout frame instead of plain assistant prose.
+		if e.isSuiteReportCallout() {
+			return c.renderSuiteReportCallout(pad, e)
+		}
 		if e.Superseded {
 			label := c.styles.Muted.Render("▸ ⚡ superseded — rewritten after watchdog challenge")
 			if !e.SupersededOpen {

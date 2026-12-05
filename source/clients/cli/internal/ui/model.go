@@ -49,6 +49,7 @@ type Entry struct {
 	Bookkeeping    bool   // host-authored metadata; retained for debug, not ordinary prose
 	inputRequestID string // attachment notice, not a durable transcript event
 	errorCallout   bool   // red ⚠ callout rail, not the gray system fallback
+	suiteReport    bool   // host suite report; renders as red callout rail, not plain assistant prose
 	Role           Role
 	Content        string // grows live for streaming assistant turns
 	Streaming      bool   // true while tokens are flowing in
