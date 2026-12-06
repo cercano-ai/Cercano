@@ -168,11 +168,19 @@ func (s *SQLiteStore) queryTokenMetrics(ctx context.Context, r *proto.GetTokenMe
 		}
 	} else {
 		// At most 120 calendar buckets, widening for long ranges, never truncating totals.
+		// Bucket aggregates are computed in one joined query so long ranges stay
+		// inside the bounded read budget instead of scanning the population per bucket.
 		days := int(end.Sub(start)/(24*time.Hour)) + 2
 		stride := (days + 119) / 120
 		if stride < 1 {
 			stride = 1
 		}
+		type metricsBucketSpec struct {
+			start, end time.Time
+			label      string
+			partial    bool
+		}
+		var specs []metricsBucketSpec
 		cursor := start
 		for cursor.Before(end) {
 			local := cursor.In(loc)
@@ -180,27 +188,54 @@ func (s *SQLiteStore) queryTokenMetrics(ctx context.Context, r *proto.GetTokenMe
 			if boundary.After(end) {
 				boundary = end
 			}
-			rows, err = query("WHERE timestamp>=? AND timestamp<?", cursor.UnixMicro(), boundary.UnixMicro())
+			partial := cursor.Before(now) && boundary.After(now)
+			if !cursor.Equal(time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)) {
+				partial = true
+			}
+			specs = append(specs, metricsBucketSpec{start: cursor, end: boundary, label: local.Format("2006-01-02"), partial: partial})
+			cursor = boundary
+		}
+		if len(specs) > 0 {
+			var sb strings.Builder
+			sb.WriteString("WITH buckets(start_us,end_us) AS (VALUES ")
+			boundaryArgs := make([]any, 0, 2*len(specs))
+			for i, spec := range specs {
+				if i > 0 {
+					sb.WriteString(",")
+				}
+				sb.WriteString("(?,?)")
+				boundaryArgs = append(boundaryArgs, spec.start.UnixMicro(), spec.end.UnixMicro())
+			}
+			sb.WriteString(") SELECT buckets.start_us," + metricAggregate + " FROM buckets JOIN (" + base + ") ON timestamp>=buckets.start_us AND timestamp<buckets.end_us GROUP BY buckets.start_us ORDER BY buckets.start_us")
+			queryArgs := append(boundaryArgs, args...)
+			rows, err = tx.QueryContext(ctx, sb.String(), queryArgs...)
 			if err != nil {
 				return nil, err
 			}
-			b := &proto.TokenMetricBucket{StartUnixMicros: cursor.UnixMicro(), EndUnixMicros: boundary.UnixMicro(), Label: local.Format("2006-01-02"), Partial: cursor.Before(now) && boundary.After(now)}
-			if !cursor.Equal(time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)) {
-				b.Partial = true
-			}
-			if rows.Next() {
-				b.Totals, err = scanMetricTotals(rows, nil)
+			byStart := make(map[int64]*proto.TokenMetricTotals, len(specs))
+			for rows.Next() {
+				var bucketStart int64
+				totals, e := scanMetricTotals(rows, []any{&bucketStart})
+				if e != nil {
+					rows.Close()
+					return nil, e
+				}
+				byStart[bucketStart] = totals
 			}
 			rowErr = rows.Err()
 			rows.Close()
-			if err != nil {
-				return nil, err
-			}
 			if rowErr != nil {
 				return nil, rowErr
 			}
-			out.Buckets = append(out.Buckets, b)
-			cursor = boundary
+			for _, spec := range specs {
+				b := &proto.TokenMetricBucket{StartUnixMicros: spec.start.UnixMicro(), EndUnixMicros: spec.end.UnixMicro(), Label: spec.label, Partial: spec.partial}
+				if totals := byStart[spec.start.UnixMicro()]; totals != nil {
+					b.Totals = totals
+				} else {
+					b.Totals = emptyMetricTotals()
+				}
+				out.Buckets = append(out.Buckets, b)
+			}
 		}
 	}
 	for _, dim := range []string{"provider", "model", "source"} {
@@ -244,8 +279,12 @@ func (s *SQLiteStore) queryTokenMetrics(ctx context.Context, r *proto.GetTokenMe
 
 const metricAggregate = `COUNT(*),COALESCE(SUM(input_tokens),0),COUNT(input_tokens),COALESCE(SUM(output_tokens),0),COUNT(output_tokens),COALESCE(SUM(cache_read_tokens),0),COUNT(cache_read_tokens),COALESCE(SUM(cache_write_tokens),0),COUNT(cache_write_tokens),COALESCE(SUM(reasoning_tokens),0),COUNT(reasoning_tokens),COALESCE(SUM(incomplete),0),COALESCE(SUM(provider='' OR model='' OR source=''),0),COALESCE(SUM(unfinished),0)`
 
+func emptyMetricTotals() *proto.TokenMetricTotals {
+	return &proto.TokenMetricTotals{Input: &proto.TokenMetricCount{}, Output: &proto.TokenMetricCount{}, CacheRead: &proto.TokenMetricCount{}, CacheWrite: &proto.TokenMetricCount{}, Reasoning: &proto.TokenMetricCount{}}
+}
+
 func scanMetricTotals(rows *sql.Rows, prefix []any) (*proto.TokenMetricTotals, error) {
-	t := &proto.TokenMetricTotals{Input: &proto.TokenMetricCount{}, Output: &proto.TokenMetricCount{}, CacheRead: &proto.TokenMetricCount{}, CacheWrite: &proto.TokenMetricCount{}, Reasoning: &proto.TokenMetricCount{}}
+	t := emptyMetricTotals()
 	args := append(prefix, &t.Records, &t.Input.Tokens, &t.Input.KnownRecords, &t.Output.Tokens, &t.Output.KnownRecords, &t.CacheRead.Tokens, &t.CacheRead.KnownRecords, &t.CacheWrite.Tokens, &t.CacheWrite.KnownRecords, &t.Reasoning.Tokens, &t.Reasoning.KnownRecords, &t.Incomplete, &t.UnknownAttribution, &t.Unfinished)
 	return t, rows.Scan(args...)
 }
