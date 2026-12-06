@@ -336,3 +336,76 @@ func (w *WriteAttempt) Retry() (*WriteAttempt, error) {
 func (t *WorkTicket) uncertainLocked() bool {
 	return t.unresolved || (t.scope != nil && t.scope.unknown != 0)
 }
+
+// SettleCounts reports the bookkeeping-class latches that SettleForRelease
+// accepted, for deferral logging only.
+type SettleCounts struct {
+	Tickets int // closure-transition latches accepted at terminal release
+}
+
+// bookkeepingCause reports whether a latch cause originates exclusively from
+// admission-closure bookkeeping: child-session CloseOwner/Relinquished
+// refusals (prepared_worker.go) and release-commit transition failures
+// (coexistence.go). No data write can produce these causes, so a ticket
+// latched with one never observed an uncertain durable outcome.
+func bookkeepingCause(c FailureCause) bool {
+	return c == CauseClosure || c == CauseRelinquish
+}
+
+// SettleForRelease accepts, at an explicit terminal drain only, latches whose
+// recorded cause is closure-transition bookkeeping. Those refusals are
+// transient (a worker stream still attached, a child drain not finished) but
+// the latch records them as permanently persistence-unresolved, and no
+// live-host reconciler exists to clear them: without this step a terminal
+// release whose drain contains such a latch never commits and the
+// conversation silently stays owned until the host dies. Settling never claims
+// the writes resolved: acceptance records a persistence_settled diagnostic
+// transition, and the durable release lets the next owner reconcile exactly
+// as dead-owner recovery does. Every other blocker keeps its stickiness by
+// design: data-write latches (CauseWrite, CauseTurnWrite, ...) and scoped
+// unknown writes are genuine durable-outcome uncertainty and are never
+// settled. Forced-cutover and disconnected drains also keep their blockers:
+// only a terminal drain may settle.
+func (c *Closure) SettleForRelease() (SettleCounts, error) {
+	var counts SettleCounts
+	c.a.mu.Lock()
+	if c.done || c.s == nil || c.a.sessionLocked(c.s.owner) != c.s || c.s.closure != c || !c.s.draining || !c.s.terminalDrain {
+		c.a.mu.Unlock()
+		return counts, ErrAdmissionStale
+	}
+	var deliver []func()
+	var notifyDrained []func()
+	for t := range c.s.work {
+		if !t.unresolved || !bookkeepingCause(t.diagnostic.FirstUnresolvedReason) {
+			continue
+		}
+		t.unresolved = false
+		counts.Tickets++
+		event := c.a.ticketEventLocked(t, "persistence_settled")
+		if observer := c.a.diagnosticObserver; observer != nil {
+			e := event
+			deliver = append(deliver, func() { observer(*e) })
+		}
+		if sc := t.scope; sc != nil {
+			// A legacy latch on a scoped ticket blocks its finish; with the
+			// latch accepted the scope can complete normally.
+			if notify := sc.finishLocked(); notify != nil {
+				notifyDrained = append(notifyDrained, notify)
+			}
+			continue
+		}
+		if t.liveLocked() {
+			if notify := t.completeLocked(); notify != nil {
+				notifyDrained = append(notifyDrained, notify)
+			}
+		}
+	}
+	c.a.mu.Unlock()
+	for _, d := range deliver {
+		d()
+	}
+	for _, notify := range notifyDrained {
+		go notify()
+	}
+	return counts, nil
+}

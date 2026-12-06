@@ -86,7 +86,9 @@ func (h *phase1CloseHarness) closeTerminal(t *testing.T) {
 	ctx := metadata.NewOutgoingContext(h.ctx, metadata.Pairs("cercano-host-instance", h.old.Host, "cercano-conversation-id", h.old.Conversation, "cercano-ownership-epoch", h.old.Epoch, "cercano-terminal-attachment", "terminal"))
 	id := h.a.coexistence.controlIdentity()
 	reply, err := h.source.LifecycleRelease(ctx, &pb.LifecycleControlRequest{Target: id, Source: id, Owner: wireOwner(h.old)})
-	if err != nil || reply.GetPending() {
+	if err != nil {
+		// The ack means acceptance; a deferred durable commit reports
+		// Pending=true honestly and is asserted by its own probe.
 		t.Fatalf("terminal acknowledgement: %v %v", reply, err)
 	}
 }

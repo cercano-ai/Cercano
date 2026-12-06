@@ -264,7 +264,18 @@ func (s *Server) controlRelinquish(ctx context.Context, r *pb.LifecycleControlRe
 		e = l.commitRelinquishLocked(ctx, o, reserved, h)
 		reserved.control.completed = e == nil
 	} else {
-		e = s.relinquishLocked(ctx, o, nil, &terminal, h)
+		var pendingRelease bool
+		pendingRelease, e = s.relinquishLocked(ctx, o, nil, &terminal, h)
+		// Pending is the honest durable state: a deferred terminal-release
+		// commit is accepted-but-not-committed and must never report as done.
+		response := &pb.LifecycleControlResponse{Identity: l.controlIdentity(), Receipt: receipt, Pending: transfer || pendingRelease}
+		if e != nil {
+			// gRPC discards response messages on error; preserve known receipts in
+			// status details for explicit claim retries, never report early success.
+			st, _ := status.New(codes.FailedPrecondition, e.Error()).WithDetails(response)
+			return nil, st.Err()
+		}
+		return response, nil
 	}
 	response := &pb.LifecycleControlResponse{Identity: l.controlIdentity(), Receipt: receipt, Pending: transfer}
 	if e != nil {

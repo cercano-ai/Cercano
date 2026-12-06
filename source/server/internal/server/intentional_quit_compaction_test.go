@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -233,7 +234,9 @@ func TestIntentionalQuitSkipsLateCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ticket.Complete()
-	if err := client.ReleaseSession(ctx, s.coexistence.controlIdentity()); err != nil {
+	// The release ack honestly reports a deferred durable commit; the quit
+	// still succeeds and this test only cares about compaction admission.
+	if err := client.ReleaseSession(ctx, s.coexistence.controlIdentity()); err != nil && !errors.Is(err, agentclient.ErrReleasePending) {
 		t.Fatal(err)
 	}
 	if err := s.agent.ScheduleCompactionContext(turn, owner.Conversation); err != nil {

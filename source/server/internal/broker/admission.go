@@ -36,6 +36,7 @@ type admissionSession struct {
 	cutover        chan struct{}
 	closed         bool
 	draining       bool
+	terminalDrain  bool
 	closure        *Closure
 	attachments    map[*Attachment]bool
 	terminals      map[string]int
@@ -486,7 +487,7 @@ func (a *Admission) DrainTerminal(o Owner, id string) (*Closure, error) {
 			return nil, ErrAttachmentEligibility
 		}
 	}
-	s.closed, s.draining = true, true
+	s.closed, s.draining, s.terminalDrain = true, true, true
 	// Explicit close releases this terminal's attachment, unlike disconnect.
 	clear(s.attachments)
 	clear(s.terminals)

@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -244,7 +245,14 @@ func closeIntentionalSession(final tea.Model) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return m.CloseSession(ctx)
+	err := m.CloseSession(ctx)
+	if errors.Is(err, agentclient.ErrReleasePending) {
+		// The host accepted the release and finishes the durable commit after
+		// in-flight work drains. Surface the state instead of failing the quit.
+		fmt.Fprintln(os.Stderr, "cercano:", err)
+		return nil
+	}
+	return err
 }
 
 // Address selection is explicit, not inferred from whether the host is loopback.

@@ -45,11 +45,11 @@ func TestSessionCloseBusyDrain(t *testing.T) {
 		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(agentclient.PinnedHostMetadata, o.Host, agentclient.PinnedConversationMetadata, o.Conversation, agentclient.PinnedEpochMetadata, o.Epoch, agentclient.PinnedTerminalMetadata, terminal))
 		ctx = peer.NewContext(ctx, &peer.Peer{Addr: &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 1234}})
 		response, err := s.LifecycleRelease(ctx, &pb.LifecycleControlRequest{Target: l.controlIdentity(), Source: l.controlIdentity(), Owner: wireOwner(o)})
-		if err == nil && (response == nil || response.Pending) {
-			t.Fatal("normal session close not acknowledged")
-		}
-		if err != nil {
+		if err != nil || response == nil {
 			t.Fatalf("explicit busy session close refused: %v", err)
+		}
+		if !response.Pending {
+			t.Fatal("busy session close must honestly acknowledge the deferred durable commit")
 		}
 		attachment.Detach() // transport cleanup after explicit close is harmless
 		if _, err = l.admission.AttachTerminal(o, terminal); !errors.Is(err, broker.ErrAdmissionClosed) {
@@ -138,6 +138,53 @@ func TestSessionCloseBusyDrain(t *testing.T) {
 	}
 }
 
+// A terminal release whose drain is already complete acknowledges without
+// Pending: the honest flag distinguishes an immediate durable commit from a
+// deferred one, and only the deferred path may keep the owner retained.
+func TestSessionCloseAcknowledgesCompletedDrain(t *testing.T) {
+	s, next, _ := lifecycleFixture(t)
+	l := s.coexistence
+	o, err := s.Retain(t.Context(), "completed-drain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminal := "pane"
+	if _, err := l.admission.AttachTerminal(o, terminal); err != nil {
+		t.Fatal(err)
+	}
+	_, task, err := s.BeginRetainedWork(t.Context(), o, broker.PersistenceWork)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := task.Complete(); err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan struct{}, 1)
+	l.options.Cleanup = func(context.Context, broker.Owner) error { released <- struct{}{}; return nil }
+	l.options.ControlAuthorize = func(context.Context) error { return nil } // disposable fixture only
+	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(agentclient.PinnedHostMetadata, o.Host, agentclient.PinnedConversationMetadata, o.Conversation, agentclient.PinnedEpochMetadata, o.Epoch, agentclient.PinnedTerminalMetadata, terminal))
+	ctx = peer.NewContext(ctx, &peer.Peer{Addr: &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 1234}})
+	response, err := s.LifecycleRelease(ctx, &pb.LifecycleControlRequest{Target: l.controlIdentity(), Source: l.controlIdentity(), Owner: wireOwner(o)})
+	if err != nil || response == nil {
+		t.Fatalf("completed-drain close refused: %v", err)
+	}
+	if response.Pending {
+		t.Fatal("completed drain acknowledged as pending")
+	}
+	select {
+	case <-released:
+	case <-time.After(5 * time.Second):
+		t.Fatal("durable release did not commit")
+	}
+	fresh, err := next.Retain(t.Context(), o.Conversation)
+	if err != nil {
+		t.Fatalf("durable owner not released: %v", err)
+	}
+	if fresh.Host == o.Host || fresh.Epoch == o.Epoch {
+		t.Fatalf("rebuild reused old generation ownership: old=%+v new=%+v", o, fresh)
+	}
+}
+
 func TestSessionDisconnectRetainsAfterCompletion(t *testing.T) {
 	s, _, _ := lifecycleFixture(t)
 	o, err := s.Retain(t.Context(), "disconnected")
@@ -204,7 +251,7 @@ func TestSessionCloseAsyncDurableReleaseFailure(t *testing.T) {
 	defer cancel()
 	terminal := "pane"
 	l.mu.Lock()
-	err = s.relinquishLocked(request, o, nil, &terminal, nil)
+	_, err = s.relinquishLocked(request, o, nil, &terminal, nil)
 	reservation := l.closures[o]
 	l.mu.Unlock()
 	if err != nil {

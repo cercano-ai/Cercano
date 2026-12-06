@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -396,7 +397,16 @@ func (s *Server) relinquish(ctx context.Context, o broker.Owner, requester *brok
 	if a != nil {
 		h = &a.h
 	}
-	return s.relinquishLocked(ctx, o, requester, nil, h)
+	pending, err := s.relinquishLocked(ctx, o, requester, nil, h)
+	if err != nil {
+		return err
+	}
+	// The non-terminal path commits synchronously under this lock; a pending
+	// deferral is exclusive to terminal release.
+	if pending {
+		return broker.ErrAdmissionStale
+	}
+	return nil
 }
 
 type relinquishReservation struct {
@@ -435,27 +445,27 @@ func (l *coexistenceLifecycle) reserveRelinquishLocked(o broker.Owner, requester
 	l.closures[o] = r
 	return r, nil
 }
-func (s *Server) relinquishLocked(ctx context.Context, o broker.Owner, requester *broker.Attachment, terminal *string, h *broker.IncomingHandover) error {
+func (s *Server) relinquishLocked(ctx context.Context, o broker.Owner, requester *broker.Attachment, terminal *string, h *broker.IncomingHandover) (pending bool, err error) {
 	l := s.coexistence
 	// Terminal release is session closure, not a quiescent handover or an
 	// administrative release. Retain the exact owner and host ticket until all
 	// accepted work (including descendants and persistence) has drained.
 	if terminal != nil && *terminal != "" && h == nil {
 		if !l.ready[o] {
-			return broker.ErrAdmissionBusy
+			return false, broker.ErrAdmissionBusy
 		}
 		cap := l.owners[o.Conversation]
 		if cap == nil || ownerOf(cap) != o {
-			return broker.ErrAdmissionStale
+			return false, broker.ErrAdmissionStale
 		}
 		ticket, err := l.admission.AdmitHostWork(broker.PersistenceWork)
 		if err != nil {
-			return err
+			return false, err
 		}
 		closure, err := l.admission.DrainTerminal(o, *terminal)
 		if err != nil {
 			_ = ticket.Complete()
-			return err
+			return false, err
 		}
 		l.terminalCloses.begin(o, closure)
 		// Stop only this epoch's background compactions. Runs still in
@@ -465,6 +475,15 @@ func (s *Server) relinquishLocked(ctx context.Context, o broker.Owner, requester
 		// immediately so the drain is not held hostage by a stuck provider.
 		if p := s.preparedScheduling; p != nil && p.compaction != nil {
 			p.compaction.CancelOwned(o)
+		}
+		// Sticky persistence blockers (the failure latch and scoped unknown
+		// writes) have no live-host reconciler: without explicit settlement a
+		// drain containing either never completes, the deferred release commit
+		// never runs, and the conversation silently stays owned until the
+		// host dies. Settling accepts the blockers as final-but-unresolved;
+		// it never claims the writes resolved.
+		if counts, serr := closure.SettleForRelease(); serr == nil && counts.Tickets > 0 {
+			log.Printf("[release] settled %d closure-transition latch(es) before drain for conversation=%s host=%s", counts.Tickets, o.Conversation, o.Host)
 		}
 
 		r := &relinquishReservation{closure: closure, ticket: ticket, intentionalQuit: true}
@@ -485,27 +504,58 @@ func (s *Server) relinquishLocked(ctx context.Context, o broker.Owner, requester
 			return err
 		}
 		if closure.Drained() {
-			return commit(ctx)
+			return false, commit(ctx)
+		}
+		if st, serr := closure.Status(); serr == nil {
+			log.Printf("[release] commit deferred: %d work item(s) still draining (uncertain=%d, unknown writes=%d) for conversation=%s host=%s", st.Tickets, st.UncertainTickets, st.UnknownWrites, o.Conversation, o.Host)
 		}
 		err = closure.WhenDrained(func() {
 			l.mu.Lock()
 			defer l.mu.Unlock()
+			log.Printf("[release] drain completed for conversation=%s host=%s; committing deferred release", o.Conversation, o.Host)
 			// The request/transport lifetime must not cancel retained writeback.
 			// commitRelinquishLocked retains unresolved blockers on every failure.
 			if err := commit(context.Background()); err != nil {
+				log.Printf("[release] deferred commit failed for conversation=%s host=%s: %v", o.Conversation, o.Host, err)
 				s.logLifecycleRefusalLocked(l, &pb.LifecycleControlRequest{Owner: wireOwner(o)}, "terminal_release", "source", "commit", "async_terminal_drain", err)
 			}
 		})
 		if err != nil {
 			l.terminalCloses.update(o, terminalBlocked)
+			return false, err
 		}
-		return err
+		// Producers that are still finishing can latch new sticky blockers
+		// after the release was accepted. Settle them on a bounded watch so
+		// the deferred commit converges instead of waiting forever.
+		go s.watchTerminalDrain(o, closure)
+		return true, nil
 	}
 	r, e := l.reserveRelinquishLocked(o, requester, terminal)
 	if e != nil {
-		return e
+		return false, e
 	}
-	return l.commitRelinquishLocked(ctx, o, r, h)
+	return false, l.commitRelinquishLocked(ctx, o, r, h)
+}
+
+// watchTerminalDrain settles sticky persistence blockers latched by producers
+// that are still finishing after a terminal release was accepted, so the
+// deferred durable commit can converge. It stops when the closure settles,
+// completes, is replaced, or the bounded window elapses; ordinary draining work
+// is never touched.
+func (s *Server) watchTerminalDrain(o broker.Owner, closure *broker.Closure) {
+	for i := 0; i < 300; i++ { // bounded: 30s at 100ms
+		if closure.Drained() {
+			return
+		}
+		counts, err := closure.SettleForRelease()
+		if err != nil {
+			return // closure completed, released, or replaced
+		}
+		if counts.Tickets > 0 {
+			log.Printf("[release] settled %d late closure-transition latch(es) during drain for conversation=%s host=%s", counts.Tickets, o.Conversation, o.Host)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 func (l *coexistenceLifecycle) commitRelinquishLocked(ctx context.Context, o broker.Owner, r *relinquishReservation, h *broker.IncomingHandover) error {
 	if r == nil || l.closures[o] != r {
