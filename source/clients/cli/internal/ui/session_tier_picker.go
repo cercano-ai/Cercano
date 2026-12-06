@@ -47,17 +47,11 @@ func (m Model) cloudChipRange() (int, int, bool) {
 	if m.cloudModel == "" && m.activeCloudProfile == "" && !(m.sessionModelConv == m.convID && m.sessionModelState.Effective != nil) {
 		return 0, 0, false
 	}
-	plain := ansi.Strip(m.renderHeader())
-	at := strings.LastIndex(plain, "1:")
-	if at < 0 {
-		return 0, 0, false
-	}
-	end := strings.Index(plain[at:], " │ ")
-	if end < 0 {
-		return 0, 0, false
-	}
-	start := ansi.StringWidth(plain[:at])
-	return start, start + ansi.StringWidth(plain[at:at+end]), true
+	// The range is derived from the header layout, not from searching the
+	// rendered text for "1:" — a model name or title containing "1:" must not
+	// move or erase the click target.
+	_, start, end := m.headerLayout()
+	return start, end, start < end
 }
 
 func (m *Model) openSessionTierPicker() tea.Cmd {

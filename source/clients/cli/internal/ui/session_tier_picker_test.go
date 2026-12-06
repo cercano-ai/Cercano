@@ -132,3 +132,66 @@ func TestSessionTierNewConversationDoesNotDisplayOldOverrideWhileLoading(t *test
 		t.Fatal("old override leaked into new session while loading")
 	}
 }
+
+// The chip hit-target must come from the layout, not from searching the header
+// text for "1:": labels and titles may legitimately contain that substring.
+func TestCloudChipRangeIgnoresChipLookalikes(t *testing.T) {
+	cases := []struct {
+		name        string
+		title       string
+		openModel   string
+		primary     string
+		primaryWant string
+	}{
+		{"plain", "", "", "gpt-6-astra", "1:gpt-6-astra"},
+		{"slot3 label contains 1:", "", "qwen1:8b", "gpt-6-astra", "1:gpt-6-astra"},
+		{"slot1 label contains 1:", "", "", "gpt1:foo", "1:gpt1:foo"},
+		{"title contains chip lookalikes", "sprint 1:30 │ 2:00 │ done", "qwen1:8b", "gpt-6-astra", "1:gpt-6-astra"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := tierPickerModel()
+			m.sessionTitle = tc.title
+			m.openModel = tc.openModel
+			if tc.primary != "" {
+				m.primarySlotModel = tc.primary
+			}
+			left, right, ok := m.cloudChipRange()
+			if !ok || left >= right {
+				t.Fatalf("chip hit range missing: left=%d right=%d ok=%v", left, right, ok)
+			}
+			if got := ansi.Strip(ansi.Cut(m.renderHeader(), left, right)); got != tc.primaryWant {
+				t.Fatalf("range covers %q, want %q", got, tc.primaryWant)
+			}
+			// The click target still opens the picker, and the column just past
+			// the chip (the slot separator) does not.
+			m.sessionTierPicker = nil
+			next, _ := m.Update(tea.MouseClickMsg{X: left, Y: 0, Button: tea.MouseLeft})
+			if !next.(Model).activeSessionTierPicker() {
+				t.Fatal("chip click did not open tier picker")
+			}
+			m = tierPickerModel()
+			m.sessionTitle = tc.title
+			m.openModel = tc.openModel
+			if tc.primary != "" {
+				m.primarySlotModel = tc.primary
+			}
+			left, right, _ = m.cloudChipRange()
+			next, _ = m.Update(tea.MouseClickMsg{X: right, Y: 0, Button: tea.MouseLeft})
+			if next.(Model).activeSessionTierPicker() {
+				t.Fatal("click past chip 1 opened tier picker")
+			}
+		})
+	}
+}
+
+func TestCloudChipRangeAbsentWhenNoCloudRouting(t *testing.T) {
+	m := tierPickerModel()
+	m.cloudModel = ""
+	m.activeCloudProfile = ""
+	m.sessionModelConv = ""
+	m.sessionModelState = agentclient.SessionModelStatus{}
+	if _, _, ok := m.cloudChipRange(); ok {
+		t.Fatal("chip range reported without cloud routing")
+	}
+}

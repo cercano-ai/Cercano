@@ -6341,7 +6341,11 @@ func (m Model) selectedHeaderText() string {
 	return ansi.Cut(plain, start.Col, end.Col)
 }
 
-func (m Model) renderHeader() string {
+// headerLayout composes the header bar and reports the half-open display-column
+// range of the primary (slot-1) model chip within that line. The range comes from
+// the layout itself, never from searching the rendered text, so chip content such
+// as a model name containing "1:" cannot displace the tier-picker hit target.
+func (m Model) headerLayout() (string, int, int) {
 	// Three regions:
 	//   left   — brand + version, anchored at column 0
 	//   center — session title (centered across full width when present)
@@ -6359,12 +6363,12 @@ func (m Model) renderHeader() string {
 	// No title — flush left and right to the edges with a single gap.
 	if m.sessionTitle == "" {
 		right := m.renderHeaderRight(m.width - leftW - 1)
-		rightW := headerDisplayWidth(right)
-		gap := m.width - leftW - rightW
+		gap := m.width - leftW - headerDisplayWidth(right)
 		if gap < 1 {
 			gap = 1
 		}
-		return m.styleHeader(left + strings.Repeat(" ", gap) + right)
+		start := leftW + gap
+		return left + strings.Repeat(" ", gap) + right, start, start + primaryChipWidth(right)
 	}
 
 	titlePlain := "░▒▓ " + m.sessionTitle + " ▓▒░"
@@ -6381,16 +6385,37 @@ func (m Model) renderHeader() string {
 	}
 	titleEnd := leftW + gapBefore + titleW
 	right := m.renderHeaderRight(m.width - titleEnd - 2)
-	rightW := headerDisplayWidth(right)
-	gapAfter := m.width - rightW - titleEnd
+	gapAfter := m.width - headerDisplayWidth(right) - titleEnd
 	if gapAfter < 2 {
 		gapAfter = 2 // collision guard with the model strip
 	}
-	return m.styleHeader(left +
+	start := titleEnd + gapAfter
+	return left +
 		strings.Repeat(" ", gapBefore) +
 		title +
 		strings.Repeat(" ", gapAfter) +
-		right)
+		right, start, start + primaryChipWidth(right)
+}
+
+// primaryChipWidth returns the display width of the slot-1 chip, which is always
+// the leading segment of the right-side strip: "1:" plus its label, cut at the
+// first slot separator. An empty strip has no chip.
+func primaryChipWidth(right string) int {
+	plain := ansi.Strip(right)
+	if plain == "" {
+		return 0
+	}
+	sep := strings.Index(plain, " │ ")
+	if sep < 0 {
+		// Hard truncation removed the separator; the whole strip is chip 1.
+		return ansi.StringWidth(plain)
+	}
+	return ansi.StringWidth(plain[:sep])
+}
+
+func (m Model) renderHeader() string {
+	line, _, _ := m.headerLayout()
+	return m.styleHeader(line)
 }
 
 func (m Model) styleHeader(line string) string {
