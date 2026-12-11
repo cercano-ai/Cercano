@@ -103,6 +103,46 @@ func TestGenerationFailureKeepsPriorRecap(t *testing.T) {
 	}
 }
 
+func TestSkipsTitleInferenceForUserNamedConversation(t *testing.T) {
+	// A conversation whose title came from an explicit /rename must not pay
+	// for the title inference: the store's title_source guard would decline
+	// the write anyway.
+	var calls int
+	var cmu sync.Mutex
+	complete := func(ctx context.Context, prompt string) (string, error) {
+		cmu.Lock()
+		calls++
+		cmu.Unlock()
+		return "did stuff", nil
+	}
+	fs := &fakeStore{
+		info:    conversation.Info{Title: "My session", TitleSource: "user"},
+		turns:   []conversation.Turn{{Role: "user", Content: "hi"}, {Role: "assistant", Content: "hello"}},
+		updated: make(chan string, 4),
+	}
+	g := New(fs, complete, 30*time.Millisecond, 10)
+
+	g.Schedule("c1")
+
+	select {
+	case <-fs.updated:
+	case <-time.After(time.Second):
+		t.Fatal("recap never generated")
+	}
+	time.Sleep(50 * time.Millisecond)
+	cmu.Lock()
+	defer cmu.Unlock()
+	if calls != 1 {
+		t.Errorf("complete called %d times, want 1 (title inference skipped for user-named conversation)", calls)
+	}
+	fs.mu.Lock()
+	nTitles := len(fs.titles)
+	fs.mu.Unlock()
+	if nTitles != 0 {
+		t.Errorf("SetGeneratedTitle called %d times, want 0 for user-named conversation", nTitles)
+	}
+}
+
 func TestGeneratesTitleFromRecap(t *testing.T) {
 	// The completion returns the recap line first, then the title on the
 	// second call (recap pass, then title pass).

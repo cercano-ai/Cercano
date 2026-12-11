@@ -394,6 +394,9 @@ func TestSetGeneratedTitle_SetsAutoTitle(t *testing.T) {
 	if info.Title != "Fix The Scrollbar" {
 		t.Errorf("title = %q, want %q", info.Title, "Fix The Scrollbar")
 	}
+	if info.TitleSource != "auto" {
+		t.Errorf("title source = %q, want %q (Get must report it so recap can skip guarded writes)", info.TitleSource, "auto")
+	}
 }
 
 func TestSetGeneratedTitle_NeverOverwritesUserRename(t *testing.T) {
@@ -415,6 +418,9 @@ func TestSetGeneratedTitle_NeverOverwritesUserRename(t *testing.T) {
 	info, _ := s.Get(ctx, "c1")
 	if info.Title != "My Title" {
 		t.Errorf("user title was overwritten: got %q, want %q", info.Title, "My Title")
+	}
+	if info.TitleSource != "user" {
+		t.Errorf("title source = %q, want %q", info.TitleSource, "user")
 	}
 }
 

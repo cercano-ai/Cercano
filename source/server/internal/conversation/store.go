@@ -29,14 +29,18 @@ var schemaSQL string
 
 // Info is the lightweight conversation summary returned by List.
 type Info struct {
-	ID         string
-	Title      string
-	ProjectDir string
-	DevWorkDir string // Explicit development-mode repository; empty for ordinary conversations.
-	Model      string
-	StartedAt  time.Time
-	LastTurnAt time.Time
-	TurnCount  int
+	ID    string
+	Title string
+	// TitleSource reports who owns the title: "user" (an explicit /rename,
+	// never overwritten) or "auto" (store default or recap-derived). Lets
+	// writers skip work the store's title_source guard would decline anyway.
+	TitleSource string
+	ProjectDir  string
+	DevWorkDir  string // Explicit development-mode repository; empty for ordinary conversations.
+	Model       string
+	StartedAt   time.Time
+	LastTurnAt  time.Time
+	TurnCount   int
 
 	Recap          string
 	RecapUpdatedAt time.Time
@@ -1146,11 +1150,11 @@ func (s *sqliteStore) Get(ctx context.Context, conversationID string) (Info, err
 	var info Info
 	var startedAt, lastTurnAt, recapAt int64
 	err := s.db.QueryRowContext(ctx, `
-		SELECT c.id, c.title, c.project_dir, c.model, c.started_at, c.last_turn_at,
+		SELECT c.id, c.title, c.title_source, c.project_dir, c.model, c.started_at, c.last_turn_at,
 		       c.recap, c.recap_updated_at, c.kind, c.parent_id, c.precursor_id, c.dev_work_dir,
 		       (SELECT COUNT(*) FROM turns t WHERE t.conversation_id = c.id) AS turn_count
 		FROM conversations c WHERE c.id = ?`, conversationID).
-		Scan(&info.ID, &info.Title, &info.ProjectDir, &info.Model,
+		Scan(&info.ID, &info.Title, &info.TitleSource, &info.ProjectDir, &info.Model,
 			&startedAt, &lastTurnAt, &info.Recap, &recapAt, &info.Kind, &info.ParentID, &info.PrecursorID, &info.DevWorkDir, &info.TurnCount)
 	if err != nil {
 		return Info{}, err

@@ -174,8 +174,18 @@ func (g *Generator) run(parent context.Context, conversationID string, strict bo
 		}
 	}
 
-	// Derive a short session title from the fresh recap (next-tightest rung).
-	// Best-effort: failures leave the existing title untouched.
+	// Derive a short session title from the fresh recap (next-tightest rung) —
+	// unless the user already named this conversation: the store's
+	// title_source guard would decline the write anyway, so the title
+	// inference is pure waste. Best-effort: failures leave the existing
+	// title untouched. The store guard remains the correctness backstop for
+	// a user rename that lands after the run-start Get above.
+	if info.TitleSource == "user" {
+		if strict {
+			return ownedPersistenceOutcome(ctx), false
+		}
+		return nil, false
+	}
 	titleOut, err := g.complete(ctx, buildTitlePrompt(line))
 	if err != nil {
 		return inferenceFailure(ctx, err, strict), false
