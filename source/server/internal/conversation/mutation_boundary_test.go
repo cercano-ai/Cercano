@@ -245,7 +245,11 @@ func TestSQLiteBoundaryCallbacks(t *testing.T) {
 	mustCoexist(t, s.EnsureConversation(ctx, "c", "", ""))
 	checkBoundary(t, s.SetGeneratedTitleResult(ctx, "c", "generated"), OutcomeCommitted, false)
 	checkBoundary(t, s.RenameResult(ctx, "c", "user"), OutcomeCommitted, false)
-	checkBoundary(t, s.SetGeneratedTitleResult(ctx, "c", "replacement"), OutcomeUnknown, false)
+	userGuard := s.SetGeneratedTitleResult(ctx, "c", "replacement")
+	checkBoundary(t, userGuard, OutcomeNoOp, false)
+	if d := RequireWrite.Disposition(userGuard); d != WriteFulfilled {
+		t.Fatalf("user-title no-op disposition = %v, want WriteFulfilled", d)
+	}
 	checkBoundary(t, s.UpdateRecapResult(ctx, "c", "recap"), OutcomeCommitted, false)
 	checkBoundary(t, s.SetDevWorkDirResult(ctx, "c", "/fixture"), OutcomeCommitted, false)
 	checkBoundary(t, s.SaveContextUsageResult(ctx, ContextUsage{ConversationID: "c", Source: "turn"}), OutcomeCommitted, false)

@@ -1065,6 +1065,19 @@ func (s *sqliteStore) SetGeneratedTitleResult(ctx context.Context, conversationI
 	_, write := s.execTargetResult(ctx, conversationID,
 		`UPDATE conversations SET title = ? WHERE id = ? AND title_source != 'user'`,
 		title, conversationID)
+	// The title_source guard makes a committed zero-row update definite, not
+	// unknown: if the row still reports a user-owned title, the statement
+	// proves the user's title was preserved and no write was required.
+	// Recording this as an unknown outcome would latch a permanently
+	// uncertain scoped write on every recap of a user-named conversation.
+	if write.Err == nil && write.Evidence() == OutcomeUnknown {
+		var source string
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT title_source FROM conversations WHERE id = ?`, conversationID).
+			Scan(&source); err == nil && source == "user" {
+			return NewStorageResult(OutcomeNoOp, nil)
+		}
+	}
 	return write
 }
 
