@@ -212,6 +212,8 @@ func (m *Manager) LaunchWithAccounting(ctx context.Context, spec dispatch.Spec) 
 		storage.deliver()
 		return conversation.TaskRecord{}, ticket != nil, err
 	}
+	// As on main, register the suite in durable acceptance order, before
+	// unlocking. Suite execution and storage observers run outside mu.
 	var registrationErr error
 	if spec.SuiteSHA != "" {
 		suite, registrationErr = registerLanding(ctx, spec.WorkDir, spec.SuiteSHA, spec.SuiteTrunk)

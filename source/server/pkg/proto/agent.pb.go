@@ -21969,6 +21969,102 @@ func (x *LifecycleOriginalRecovery) GetTakeover() bool {
 	return false
 }
 
+type ObserveTerminalCloseRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Target        *LifecycleIdentity     `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	Owner         *LifecycleOwner        `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ObserveTerminalCloseRequest) Reset() {
+	*x = ObserveTerminalCloseRequest{}
+	mi := &file_agent_proto_msgTypes[280]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ObserveTerminalCloseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ObserveTerminalCloseRequest) ProtoMessage() {}
+
+func (x *ObserveTerminalCloseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[280]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ObserveTerminalCloseRequest.ProtoReflect.Descriptor instead.
+func (*ObserveTerminalCloseRequest) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{280}
+}
+
+func (x *ObserveTerminalCloseRequest) GetTarget() *LifecycleIdentity {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *ObserveTerminalCloseRequest) GetOwner() *LifecycleOwner {
+	if x != nil {
+		return x.Owner
+	}
+	return nil
+}
+
+type ObserveTerminalCloseResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	State         TerminalCloseState     `protobuf:"varint,1,opt,name=state,proto3,enum=agent.TerminalCloseState" json:"state,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ObserveTerminalCloseResponse) Reset() {
+	*x = ObserveTerminalCloseResponse{}
+	mi := &file_agent_proto_msgTypes[281]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ObserveTerminalCloseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ObserveTerminalCloseResponse) ProtoMessage() {}
+
+func (x *ObserveTerminalCloseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[281]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ObserveTerminalCloseResponse.ProtoReflect.Descriptor instead.
+func (*ObserveTerminalCloseResponse) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{281}
+}
+
+func (x *ObserveTerminalCloseResponse) GetState() TerminalCloseState {
+	if x != nil {
+		return x.State
+	}
+	return TerminalCloseState_TERMINAL_CLOSE_STATE_NO_EVIDENCE
+}
+
 // Live state only; never part of turn replay or persisted history.
 type InputRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -21986,7 +22082,7 @@ type InputRequest struct {
 
 func (x *InputRequest) Reset() {
 	*x = InputRequest{}
-	mi := &file_agent_proto_msgTypes[280]
+	mi := &file_agent_proto_msgTypes[282]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21998,7 +22094,7 @@ func (x *InputRequest) String() string {
 func (*InputRequest) ProtoMessage() {}
 
 func (x *InputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[280]
+	mi := &file_agent_proto_msgTypes[282]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22011,7 +22107,7 @@ func (x *InputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputRequest.ProtoReflect.Descriptor instead.
 func (*InputRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{280}
+	return file_agent_proto_rawDescGZIP(), []int{282}
 }
 
 func (x *InputRequest) GetDecisionConversationId() string {
@@ -22075,7 +22171,7 @@ type InputRequestState struct {
 
 func (x *InputRequestState) Reset() {
 	*x = InputRequestState{}
-	mi := &file_agent_proto_msgTypes[281]
+	mi := &file_agent_proto_msgTypes[283]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22087,7 +22183,7 @@ func (x *InputRequestState) String() string {
 func (*InputRequestState) ProtoMessage() {}
 
 func (x *InputRequestState) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[281]
+	mi := &file_agent_proto_msgTypes[283]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22100,7 +22196,7 @@ func (x *InputRequestState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputRequestState.ProtoReflect.Descriptor instead.
 func (*InputRequestState) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{281}
+	return file_agent_proto_rawDescGZIP(), []int{283}
 }
 
 func (x *InputRequestState) GetConversationId() string {
@@ -22147,7 +22243,7 @@ type WorkerInputOperation struct {
 
 func (x *WorkerInputOperation) Reset() {
 	*x = WorkerInputOperation{}
-	mi := &file_agent_proto_msgTypes[282]
+	mi := &file_agent_proto_msgTypes[284]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22159,7 +22255,7 @@ func (x *WorkerInputOperation) String() string {
 func (*WorkerInputOperation) ProtoMessage() {}
 
 func (x *WorkerInputOperation) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[282]
+	mi := &file_agent_proto_msgTypes[284]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22172,7 +22268,7 @@ func (x *WorkerInputOperation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerInputOperation.ProtoReflect.Descriptor instead.
 func (*WorkerInputOperation) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{282}
+	return file_agent_proto_rawDescGZIP(), []int{284}
 }
 
 func (x *WorkerInputOperation) GetId() uint64 {
@@ -22235,7 +22331,7 @@ type WorkerInputResponse struct {
 
 func (x *WorkerInputResponse) Reset() {
 	*x = WorkerInputResponse{}
-	mi := &file_agent_proto_msgTypes[283]
+	mi := &file_agent_proto_msgTypes[285]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22247,7 +22343,7 @@ func (x *WorkerInputResponse) String() string {
 func (*WorkerInputResponse) ProtoMessage() {}
 
 func (x *WorkerInputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[283]
+	mi := &file_agent_proto_msgTypes[285]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22260,7 +22356,7 @@ func (x *WorkerInputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerInputResponse.ProtoReflect.Descriptor instead.
 func (*WorkerInputResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{283}
+	return file_agent_proto_rawDescGZIP(), []int{285}
 }
 
 func (x *WorkerInputResponse) GetId() uint64 {
@@ -22282,102 +22378,6 @@ func (x *WorkerInputResponse) GetError() string {
 		return x.Error
 	}
 	return ""
-}
-
-type ObserveTerminalCloseRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Target        *LifecycleIdentity     `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
-	Owner         *LifecycleOwner        `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ObserveTerminalCloseRequest) Reset() {
-	*x = ObserveTerminalCloseRequest{}
-	mi := &file_agent_proto_msgTypes[284]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ObserveTerminalCloseRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ObserveTerminalCloseRequest) ProtoMessage() {}
-
-func (x *ObserveTerminalCloseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[284]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ObserveTerminalCloseRequest.ProtoReflect.Descriptor instead.
-func (*ObserveTerminalCloseRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{284}
-}
-
-func (x *ObserveTerminalCloseRequest) GetTarget() *LifecycleIdentity {
-	if x != nil {
-		return x.Target
-	}
-	return nil
-}
-
-func (x *ObserveTerminalCloseRequest) GetOwner() *LifecycleOwner {
-	if x != nil {
-		return x.Owner
-	}
-	return nil
-}
-
-type ObserveTerminalCloseResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	State         TerminalCloseState     `protobuf:"varint,1,opt,name=state,proto3,enum=agent.TerminalCloseState" json:"state,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ObserveTerminalCloseResponse) Reset() {
-	*x = ObserveTerminalCloseResponse{}
-	mi := &file_agent_proto_msgTypes[285]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ObserveTerminalCloseResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ObserveTerminalCloseResponse) ProtoMessage() {}
-
-func (x *ObserveTerminalCloseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[285]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ObserveTerminalCloseResponse.ProtoReflect.Descriptor instead.
-func (*ObserveTerminalCloseResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{285}
-}
-
-func (x *ObserveTerminalCloseResponse) GetState() TerminalCloseState {
-	if x != nil {
-		return x.State
-	}
-	return TerminalCloseState_TERMINAL_CLOSE_STATE_NO_EVIDENCE
 }
 
 var File_agent_proto protoreflect.FileDescriptor
@@ -24202,7 +24202,12 @@ const file_agent_proto_rawDesc = "" +
 	"\tselection\x18\x02 \x01(\v2!.agent.LifecycleRecoverySelectionR\tselection\x12\x1c\n" +
 	"\tchallenge\x18\x03 \x01(\tR\tchallenge\x12\x16\n" +
 	"\x06legacy\x18\x04 \x01(\bR\x06legacy\x12\x1a\n" +
-	"\btakeover\x18\x05 \x01(\bR\btakeover\"\xa2\x02\n" +
+	"\btakeover\x18\x05 \x01(\bR\btakeover\"|\n" +
+	"\x1bObserveTerminalCloseRequest\x120\n" +
+	"\x06target\x18\x01 \x01(\v2\x18.agent.LifecycleIdentityR\x06target\x12+\n" +
+	"\x05owner\x18\x02 \x01(\v2\x15.agent.LifecycleOwnerR\x05owner\"O\n" +
+	"\x1cObserveTerminalCloseResponse\x12/\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x19.agent.TerminalCloseStateR\x05state\"\xa2\x02\n" +
 	"\fInputRequest\x128\n" +
 	"\x18decision_conversation_id\x18\x05 \x01(\tR\x16decisionConversationId\x129\n" +
 	"\n" +
@@ -24231,12 +24236,7 @@ const file_agent_proto_rawDesc = "" +
 	"\x13WorkerInputResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x16\n" +
 	"\x06result\x18\x02 \x01(\tR\x06result\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"|\n" +
-	"\x1bObserveTerminalCloseRequest\x120\n" +
-	"\x06target\x18\x01 \x01(\v2\x18.agent.LifecycleIdentityR\x06target\x12+\n" +
-	"\x05owner\x18\x02 \x01(\v2\x15.agent.LifecycleOwnerR\x05owner\"O\n" +
-	"\x1cObserveTerminalCloseResponse\x12/\n" +
-	"\x05state\x18\x01 \x01(\x0e2\x19.agent.TerminalCloseStateR\x05state*o\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error*o\n" +
 	"\fProgressKind\x12\x1d\n" +
 	"\x19PROGRESS_KIND_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bPROGRESS_KIND_TOOL_ACTIVITY\x10\x01\x12\x1f\n" +
@@ -24698,12 +24698,12 @@ var file_agent_proto_goTypes = []any{
 	(*LifecycleRecoverRequest)(nil),                // 285: agent.LifecycleRecoverRequest
 	(*LifecycleRecoverySelection)(nil),             // 286: agent.LifecycleRecoverySelection
 	(*LifecycleOriginalRecovery)(nil),              // 287: agent.LifecycleOriginalRecovery
-	(*InputRequest)(nil),                           // 288: agent.InputRequest
-	(*InputRequestState)(nil),                      // 289: agent.InputRequestState
-	(*WorkerInputOperation)(nil),                   // 290: agent.WorkerInputOperation
-	(*WorkerInputResponse)(nil),                    // 291: agent.WorkerInputResponse
-	(*ObserveTerminalCloseRequest)(nil),            // 292: agent.ObserveTerminalCloseRequest
-	(*ObserveTerminalCloseResponse)(nil),           // 293: agent.ObserveTerminalCloseResponse
+	(*ObserveTerminalCloseRequest)(nil),            // 288: agent.ObserveTerminalCloseRequest
+	(*ObserveTerminalCloseResponse)(nil),           // 289: agent.ObserveTerminalCloseResponse
+	(*InputRequest)(nil),                           // 290: agent.InputRequest
+	(*InputRequestState)(nil),                      // 291: agent.InputRequestState
+	(*WorkerInputOperation)(nil),                   // 292: agent.WorkerInputOperation
+	(*WorkerInputResponse)(nil),                    // 293: agent.WorkerInputResponse
 	nil,                                            // 294: agent.ListRuntimeModelsResponse.RecommendedOpenModelsEntry
 	nil,                                            // 295: agent.GetConfigResponse.ModelTiersEntry
 	nil,                                            // 296: agent.McpServerInfo.EnvEntry
@@ -24728,7 +24728,7 @@ var file_agent_proto_depIdxs = []int32{
 	14,  // 11: agent.StreamProcessResponse.rollover_offered:type_name -> agent.RolloverOffered
 	13,  // 12: agent.StreamProcessResponse.task_change:type_name -> agent.TaskChange
 	229, // 13: agent.StreamProcessResponse.authentication_required:type_name -> agent.AuthenticationRequired
-	289, // 14: agent.StreamProcessResponse.input_requests:type_name -> agent.InputRequestState
+	291, // 14: agent.StreamProcessResponse.input_requests:type_name -> agent.InputRequestState
 	12,  // 15: agent.TaskNode.children:type_name -> agent.TaskNode
 	12,  // 16: agent.TaskChange.task:type_name -> agent.TaskNode
 	0,   // 17: agent.ProgressUpdate.kind:type_name -> agent.ProgressKind
@@ -24814,7 +24814,7 @@ var file_agent_proto_depIdxs = []int32{
 	202, // 97: agent.HostToWorker.model_authorization_response:type_name -> agent.WorkerModelAuthorizationResponse
 	265, // 98: agent.HostToWorker.task_control_response:type_name -> agent.TaskControlResponse
 	282, // 99: agent.HostToWorker.history_response:type_name -> agent.ConversationHistoryResponse
-	291, // 100: agent.HostToWorker.input_response:type_name -> agent.WorkerInputResponse
+	293, // 100: agent.HostToWorker.input_response:type_name -> agent.WorkerInputResponse
 	204, // 101: agent.WorkerToHost.event:type_name -> agent.WorkerEvent
 	205, // 102: agent.WorkerToHost.perm_request:type_name -> agent.PermissionRequest
 	209, // 103: agent.WorkerToHost.persist:type_name -> agent.PersistTurn
@@ -24834,7 +24834,7 @@ var file_agent_proto_depIdxs = []int32{
 	201, // 117: agent.WorkerToHost.model_authorization_request:type_name -> agent.WorkerModelAuthorizationRequest
 	264, // 118: agent.WorkerToHost.task_control_request:type_name -> agent.TaskControlRequest
 	281, // 119: agent.WorkerToHost.history_request:type_name -> agent.ConversationHistoryRequest
-	290, // 120: agent.WorkerToHost.input_operation:type_name -> agent.WorkerInputOperation
+	292, // 120: agent.WorkerToHost.input_operation:type_name -> agent.WorkerInputOperation
 	249, // 121: agent.StartTurn.accounting:type_name -> agent.AccountingWork
 	20,  // 122: agent.StartTurn.images:type_name -> agent.InlineImage
 	214, // 123: agent.StartTurn.config:type_name -> agent.ConfigSnapshot
@@ -24889,17 +24889,17 @@ var file_agent_proto_depIdxs = []int32{
 	277, // 172: agent.LifecycleRecoverySelection.identity:type_name -> agent.LifecycleIdentity
 	279, // 173: agent.LifecycleOriginalRecovery.operation:type_name -> agent.LifecycleControlRequest
 	286, // 174: agent.LifecycleOriginalRecovery.selection:type_name -> agent.LifecycleRecoverySelection
-	152, // 175: agent.InputRequest.permission:type_name -> agent.PermissionRequired
-	229, // 176: agent.InputRequest.authentication:type_name -> agent.AuthenticationRequired
-	288, // 177: agent.InputRequestState.opened:type_name -> agent.InputRequest
-	277, // 178: agent.ObserveTerminalCloseRequest.target:type_name -> agent.LifecycleIdentity
-	278, // 179: agent.ObserveTerminalCloseRequest.owner:type_name -> agent.LifecycleOwner
-	5,   // 180: agent.ObserveTerminalCloseResponse.state:type_name -> agent.TerminalCloseState
+	277, // 175: agent.ObserveTerminalCloseRequest.target:type_name -> agent.LifecycleIdentity
+	278, // 176: agent.ObserveTerminalCloseRequest.owner:type_name -> agent.LifecycleOwner
+	5,   // 177: agent.ObserveTerminalCloseResponse.state:type_name -> agent.TerminalCloseState
+	152, // 178: agent.InputRequest.permission:type_name -> agent.PermissionRequired
+	229, // 179: agent.InputRequest.authentication:type_name -> agent.AuthenticationRequired
+	290, // 180: agent.InputRequestState.opened:type_name -> agent.InputRequest
 	163, // 181: agent.RoutingAssignments.TasksEntry.value:type_name -> agent.TaskModelAssignment
 	279, // 182: agent.Agent.LifecycleResume:input_type -> agent.LifecycleControlRequest
 	279, // 183: agent.Agent.LifecycleAcquire:input_type -> agent.LifecycleControlRequest
 	279, // 184: agent.Agent.LifecycleRelease:input_type -> agent.LifecycleControlRequest
-	292, // 185: agent.Agent.ObserveTerminalClose:input_type -> agent.ObserveTerminalCloseRequest
+	288, // 185: agent.Agent.ObserveTerminalClose:input_type -> agent.ObserveTerminalCloseRequest
 	279, // 186: agent.Agent.LifecyclePrepare:input_type -> agent.LifecycleControlRequest
 	279, // 187: agent.Agent.LifecycleValidateReceipt:input_type -> agent.LifecycleControlRequest
 	279, // 188: agent.Agent.LifecycleRelinquish:input_type -> agent.LifecycleControlRequest
@@ -25006,7 +25006,7 @@ var file_agent_proto_depIdxs = []int32{
 	280, // 289: agent.Agent.LifecycleResume:output_type -> agent.LifecycleControlResponse
 	280, // 290: agent.Agent.LifecycleAcquire:output_type -> agent.LifecycleControlResponse
 	280, // 291: agent.Agent.LifecycleRelease:output_type -> agent.LifecycleControlResponse
-	293, // 292: agent.Agent.ObserveTerminalClose:output_type -> agent.ObserveTerminalCloseResponse
+	289, // 292: agent.Agent.ObserveTerminalClose:output_type -> agent.ObserveTerminalCloseResponse
 	280, // 293: agent.Agent.LifecyclePrepare:output_type -> agent.LifecycleControlResponse
 	280, // 294: agent.Agent.LifecycleValidateReceipt:output_type -> agent.LifecycleControlResponse
 	280, // 295: agent.Agent.LifecycleRelinquish:output_type -> agent.LifecycleControlResponse

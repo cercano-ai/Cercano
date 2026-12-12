@@ -270,14 +270,14 @@ func (s *sqliteStore) FinishTaskResult(ctx context.Context, t TaskRecord) (TaskF
  SELECT id,parent_id FROM conversations WHERE id=? UNION SELECT c.id,c.parent_id FROM conversations c JOIN ancestors a ON c.id=a.parent_id
  ) SELECT id FROM ancestors WHERE parent_id=''`, t.ParentID).Scan(&root)
 			if err != nil {
-				return empty, fmt.Errorf("resolve suite report destination: %w", err)
+				return empty, abortMutation(ctx, tx, fmt.Errorf("resolve suite report destination: %w", err))
 			}
 			now := time.Now().Unix()
 			if _, err = tx.ExecContext(ctx, `INSERT INTO turns(id,conversation_id,role,content,created_at) VALUES(?,?,'assistant',?,?)`, t.ID, root, t.Error, now); err != nil {
-				return empty, mutationError(err)
+				return empty, abortMutation(ctx, tx, mutationError(err))
 			}
 			if _, err = tx.ExecContext(ctx, "UPDATE conversations SET last_turn_at=? WHERE id=?", now, root); err != nil {
-				return empty, mutationError(err)
+				return empty, abortMutation(ctx, tx, mutationError(err))
 			}
 		}
 	}

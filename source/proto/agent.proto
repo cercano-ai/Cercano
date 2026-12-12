@@ -2883,6 +2883,22 @@ message LifecycleOriginalRecovery {
  bool takeover = 5;
 }
 
+message ObserveTerminalCloseRequest {
+  LifecycleIdentity target = 1;
+  LifecycleOwner owner = 2;
+}
+
+enum TerminalCloseState {
+  TERMINAL_CLOSE_STATE_NO_EVIDENCE = 0;
+  TERMINAL_CLOSE_STATE_PENDING = 1;
+  TERMINAL_CLOSE_STATE_BLOCKED = 2;
+  TERMINAL_CLOSE_STATE_COMPLETE = 3;
+}
+
+message ObserveTerminalCloseResponse {
+  TerminalCloseState state = 1;
+}
+
 // Live state only; never part of turn replay or persisted history.
 message InputRequest {
   // Presentation of an existing live waiter; decisions still use its original RPC.
@@ -2915,21 +2931,4 @@ message WorkerInputResponse {
   uint64 id = 1;
   string result = 2;
   string error = 3;
-}
-
-
-message ObserveTerminalCloseRequest {
-  LifecycleIdentity target = 1;
-  LifecycleOwner owner = 2;
-}
-
-enum TerminalCloseState {
-  TERMINAL_CLOSE_STATE_NO_EVIDENCE = 0;
-  TERMINAL_CLOSE_STATE_PENDING = 1;
-  TERMINAL_CLOSE_STATE_BLOCKED = 2;
-  TERMINAL_CLOSE_STATE_COMPLETE = 3;
-}
-
-message ObserveTerminalCloseResponse {
-  TerminalCloseState state = 1;
 }

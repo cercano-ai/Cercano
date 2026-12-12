@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"sync/atomic"
@@ -186,21 +187,26 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	// completions arriving during this turn; normal main turns retry on release.
 	defer release()
 	input, notices := claimCompletionBatch(ctx, store, parent, pending, false)
-	if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil && w.failed.Load() {
+	w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake)
+	if w != nil && w.failed.Load() {
 		return nil
 	}
+	current := func() bool {
+		return ctx.Err() == nil && s.turnIsCurrent(parent, gen) && (w == nil || !w.failed.Load())
+	}
+	canReview := m != nil && s.canReviewBudgetParent(ctx, parent)
 	var decision *currentBudgetDecision
 	var review *runnersvc.BudgetReview
 	var reviewBatch interface{ Finalize(context.Context) error }
 	// Never mix public completion output with private reviewer output. Pending
 	// reviews are queued separately below, even if the public reaction fails.
-	if len(notices) == 0 && m != nil {
+	if len(notices) == 0 && canReview && current() {
 		reviewer, bindErr := m.BindBudgetReviewer(parent)
 		if bindErr == nil {
 			tool, evidence := reviewer.ClaimBudgetReview()
 			if tool != nil {
 				reviewBatch, _ = tool.(interface{ Finalize(context.Context) error })
-				decision = &currentBudgetDecision{Tool: tool, current: func() bool { return ctx.Err() == nil && s.turnIsCurrent(parent, gen) }}
+				decision = &currentBudgetDecision{Tool: tool, current: current}
 				review = &runnersvc.BudgetReview{Tool: decision, Instructions: taskrun.BudgetReviewInstructions}
 				input += "\n" + evidence
 			}
@@ -214,7 +220,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	if reviewBatch != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		if finalErr := reviewBatch.Finalize(cleanup); finalErr != nil {
-			err = finalErr
+			err = errors.Join(err, finalErr)
 			log.Printf("budget review finalization %s: %v", parent, finalErr)
 		}
 		cancel()
@@ -228,15 +234,16 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	// Leave both durable flags untouched for a later human-driven boundary.
 	if err != nil {
 		log.Printf("task completion turn %s: %v", parent, err)
+	}
+	if !current() {
 		return err
 	}
-	if !stream.succeeded || ctx.Err() != nil || !s.turnIsCurrent(parent, gen) {
-		return nil
-	}
 	success := err == nil && stream.succeeded
-	s.ackCompletionBatch(ctx, store, parent, notices)
-	if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil && w.failed.Load() {
-		return nil
+	if success {
+		s.ackCompletionBatch(ctx, store, parent, notices)
+	}
+	if !current() {
+		return err
 	}
 	// The private review and its tool scope are over. Only a real decision on
 	// this still-current lease may hand an unblocked run to a public system turn.
@@ -250,7 +257,10 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 			}
 		}
 	}
-	if (success && len(notices) == 64) || ((success || len(notices) > 0) && m != nil && m.PendingBudgetReviews(parent)) {
+	// A failed public reaction leaves its notices claimed, but must not
+	// strand an independently authorized private review.
+	if current() && ((success && len(notices) == 64) ||
+		(canReview && (success || len(notices) > 0) && m.PendingBudgetReviews(parent))) {
 		if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
 			if err := conversation.ForegroundRequired(ctx, func() error {
 				return s.notifyOwnedTaskChange(ctx, w.owner, parent)
@@ -261,7 +271,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 			s.notifyTaskChange(parent)
 		}
 	}
-	return nil
+	return err
 }
 
 // claimCompletionBatch bounds model context while preserving every durable
