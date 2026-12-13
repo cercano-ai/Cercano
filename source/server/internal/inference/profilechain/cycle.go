@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
 	"cercano/source/server/internal/inference"
@@ -17,6 +18,7 @@ import (
 type CycleState struct {
 	mu         sync.Mutex
 	active     string
+	order      []string
 	generation uint64
 	epoch      uint64
 }
@@ -64,7 +66,8 @@ func BuildPrimary(c config.Config, build Builder, state *CycleState, events ...f
 	seen := map[string]bool{}
 	usable := false
 	var constructionErr error
-	for _, name := range c.DestinationProfileNames(config.DestinationPrimary) {
+	order := c.DestinationProfileNames(config.DestinationPrimary)
+	for _, name := range order {
 		if name == "" || seen[name] {
 			continue
 		}
@@ -113,7 +116,9 @@ func BuildPrimary(c config.Config, build Builder, state *CycleState, events ...f
 			found = true
 		}
 	}
-	if !found {
+	// Preserve quota failover on routine rebuilds, but honor a new saved order.
+	if !found || !slices.Equal(state.order, order) {
+		state.order = slices.Clone(order)
 		state.active = out.accounts[0].name
 		state.generation++
 	}

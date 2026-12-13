@@ -173,6 +173,26 @@ func TestCyclePreservesSelectionAcrossRebuild(t *testing.T) {
 		t.Fatal("removed active account retained", got)
 	}
 }
+func TestCycleNextRequestUsesReorderedPrimary(t *testing.T) {
+	c, probes, build := cycleFixture(t)
+	p, err := BuildPrimary(c, build, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.ActiveCloudProfile = "b"
+	c.SetPrimaryBackups([]string{"a", "c"})
+	p, err = BuildPrimary(c, build, StateOf(p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Chat(context.Background(), inference.Call{Tier: string(config.TierEveryday)}); err != nil {
+		t.Fatal(err)
+	}
+	if probes["b"].count() != 1 || probes["a"].count() != 0 {
+		t.Fatalf("after reorder: a=%d b=%d", probes["a"].count(), probes["b"].count())
+	}
+}
+
 func TestCycleDoesNotReplayPartialStream(t *testing.T) {
 	c, probes, build := cycleFixture(t)
 	probes["a"].partial = true
