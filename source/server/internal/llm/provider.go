@@ -46,6 +46,30 @@ type ServingRoute struct {
 	Provider, Profile, Destination, Model string
 	ContextWindow                         int
 	ContextWindowKnown                    bool
+	// MaxOutputTokens is the served model's maximum supported OUTPUT tokens —
+	// a provider-enforced output cap, distinct from ContextWindow (the total
+	// input+output window) and never a substitute for it. It is set only by a
+	// provider that positively knows the served model's output limit (e.g.
+	// from the provider's model metadata exposing max_output_tokens); it must
+	// NEVER be derived from the context window. Zero means unknown.
+	MaxOutputTokens int
+	// MaxOutputTokensKnown reports whether MaxOutputTokens was set from a
+	// positive, output-specific source. MaxOutputTokens <= 0 with
+	// MaxOutputTokensKnown true (or vice versa) is treated as unknown.
+	MaxOutputTokensKnown bool
+}
+
+// SupportedOutputCap reports the served model's positively known maximum
+// supported output tokens, from an output-specific source only. It fails
+// closed: a nil route, a non-positive cap, or a cap that was not flagged
+// MaxOutputTokensKnown is unknown. The context window is never an output
+// cap, and no default per-turn budget is ever reported here — a route that
+// cannot positively name the served model's output limit reports unknown.
+func (r *ServingRoute) SupportedOutputCap() (cap int, known bool) {
+	if r == nil || r.MaxOutputTokens <= 0 || !r.MaxOutputTokensKnown {
+		return 0, false
+	}
+	return r.MaxOutputTokens, true
 }
 
 type ChatResponse struct {
