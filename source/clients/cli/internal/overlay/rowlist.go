@@ -280,7 +280,7 @@ func (r RowList) ViewPanel(panelW int, palette theme.Palette, styles theme.Style
 	}
 	body.WriteString("\n" + footer + "\n")
 
-	title := styles.Accent.Render("─ " + r.Title + " ")
+	title := styles.Accent.Bold(true).Render("─ " + r.Title + " ")
 	titleLine := title + styles.BorderDim.Render(strings.Repeat("─", panelW-lipgloss.Width(title)))
 
 	return lipgloss.NewStyle().

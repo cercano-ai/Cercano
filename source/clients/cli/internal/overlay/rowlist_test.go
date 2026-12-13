@@ -158,6 +158,23 @@ func TestRowList_SaveErrorShowsStatus(t *testing.T) {
 	}
 }
 
+// The RowList overlay is the non-form Config picker surface (model tier and
+// runtime pickers); its top-level title must render bold like form sections.
+func TestRowList_TitleIsBold(t *testing.T) {
+	r := New("Model tiers", []Row{{Key: "a", Label: "alpha", Value: "1"}}, Hooks{})
+	styles := theme.NewStyles(theme.Cracker())
+	view := r.View(80, theme.Cracker(), styles)
+	for _, line := range strings.Split(view, "\n") {
+		if strings.Contains(line, "Model tiers") {
+			if !strings.Contains(line, "\x1b[1m") && !strings.Contains(line, "\x1b[1;") {
+				t.Fatalf("RowList title is not bold: %q", line)
+			}
+			return
+		}
+	}
+	t.Fatalf("RowList title missing from view:\n%s", stripAnsi(view))
+}
+
 func stripAnsi(s string) string {
 	var b strings.Builder
 	i := 0

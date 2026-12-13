@@ -320,9 +320,11 @@ func (f *Form) View(width int, palette theme.Palette, styles theme.Styles) strin
 			idx++
 		}
 		titleText = ansi.Truncate(titleText, max(1, panelW-4), "…")
-		title := styles.Accent.Render(titleText)
+		// Top-level section titles are bold; inner group headings stay muted
+		// and field labels are untouched.
+		title := styles.Accent.Bold(true).Render(titleText)
 		if focusedBodyLine == 0 {
-			title = styles.Bright.Render(titleText)
+			title = styles.Bright.Bold(true).Render(titleText)
 		}
 		body.WriteString(title + "\n")
 		bodyLine := 1
