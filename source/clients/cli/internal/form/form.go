@@ -449,7 +449,7 @@ func (f *Form) View(width int, palette theme.Palette, styles theme.Styles) strin
 					bodyLine++
 				}
 				if grp.Title != "" {
-					body.WriteString("  " + styles.Muted.Render(grp.Title) + "\n")
+					body.WriteString("  " + styles.Muted.Bold(true).Render(grp.Title) + "\n")
 					bodyLine++
 				}
 				for _, fld := range grp.Fields {

@@ -23,9 +23,9 @@ func firstLineContaining(view, needle string) string {
 
 // Top-level Config section titles (Routing's "Model tiers", "Task routing",
 // "Configured models", and every other tab's sections) must render bold while
-// keeping their accent color. Inner group headings stay muted and non-bold,
+// keeping their accent color. Inner group headings stay muted but bold,
 // and field labels are untouched.
-func TestFormSectionTitlesAreBoldAndGroupTitlesAreNot(t *testing.T) {
+func TestFormSectionAndGroupTitlesAreBold(t *testing.T) {
 	p, s := testStyles()
 	f := New([]Section{
 		{Title: "Model tiers", Fields: []Field{NewRow("economy", "Economy", "model-economy", true)}},
@@ -51,8 +51,11 @@ func TestFormSectionTitlesAreBoldAndGroupTitlesAreNot(t *testing.T) {
 	if group == "" {
 		t.Fatalf("group title missing from view:\n%s", view)
 	}
-	if hasBold(group) {
-		t.Errorf("inner group title must stay non-bold: %q", group)
+	if !hasBold(group) {
+		t.Errorf("inner group title must be bold: %q", group)
+	}
+	if row := firstLineContaining(view, "Chat"); row == "" || hasBold(row) {
+		t.Errorf("regular field row missing or bold: %q", row)
 	}
 	if !strings.Contains(group, "\x1b[") {
 		t.Errorf("inner group title should remain styled (muted), got plain: %q", group)
