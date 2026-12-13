@@ -143,8 +143,8 @@ func TestRoutingPickSaveFlow(t *testing.T) {
 	next, _ := m.Update(openCloudCatalogMsg{profile: "work", quality: "standard"})
 	m, _ = adoptUpdate(m, next, nil)
 	sp, ok := m.content.(*settingsPage)
-	if !ok || sp.scope != scopeCloud || sp.catalogField != "cloud-quality-standard" {
-		t.Fatal("pick message did not open the quality picker for profile work")
+	if !ok || sp.scope != scopeRouting || sp.catalogField != "cloud-quality-standard" {
+		t.Fatal("pick message did not open the quality picker for profile work over Routing")
 	}
 	structure := agentclient.CloudProfileInfo{Name: sp.cloudDraft.Name, Flavor: sp.cloudDraft.Flavor, Backend: sp.cloudDraft.Backend, Route: sp.cloudDraft.Route, BaseURL: sp.cloudDraft.BaseURL, Provider: sp.cloudDraft.Provider}
 

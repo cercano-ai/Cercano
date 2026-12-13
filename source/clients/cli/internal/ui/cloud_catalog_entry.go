@@ -4,8 +4,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// openCloudCatalogMsg asks the host model to open the existing Cloud tab
-// catalog for one exact configured account and quality. It is emitted by
+// openCloudCatalogMsg asks the host model to open the cloud catalog picker
+// for one exact configured account and quality. It is emitted by
 // commitRoutingCloudPick when a Configured models row is activated; it never
 // carries a model choice and nothing is saved by handling it.
 type openCloudCatalogMsg struct {
@@ -13,23 +13,25 @@ type openCloudCatalogMsg struct {
 	quality string
 }
 
-// openCloudCatalogFor reuses the Cloud tab's own entry point: it switches to
-// the existing Cloud catalog page, selects the exact configured account, and
-// opens the existing catalog picker for that quality. Nothing is created,
-// saved, or auto-committed here; a later save stays on the Cloud tab's path.
+// openCloudCatalogFor opens the cloud catalog picker on the page that is
+// already showing: the Routing tab hosts the picker as an overlay so routing
+// focus, scroll position, and any pending routing draft survive untouched,
+// while a Cloud-scope page keeps its own entry point (select the row, rebuild
+// its sections, open the picker). Nothing is created, saved, or
+// auto-committed here; a later save goes through the normal cloud save path.
 func (m *Model) openCloudCatalogFor(profile, quality string) tea.Cmd {
 	if m.configSurface == nil {
 		return nil
 	}
 	// Resolve the profile on the current page first: an unknown profile must
-	// not switch tabs. Routing and Cloud pages load the configured profiles
-	// when they are built, so the list is already populated here.
-	cur, ok := m.content.(*settingsPage)
+	// not change anything. Routing and Cloud pages load the configured
+	// profiles when they are built, so the list is already populated here.
+	sp, ok := m.content.(*settingsPage)
 	if !ok {
 		return nil
 	}
 	found := false
-	for _, p := range cur.profiles {
+	for _, p := range sp.profiles {
 		if p.Name == profile {
 			found = true
 			break
@@ -38,21 +40,16 @@ func (m *Model) openCloudCatalogFor(profile, quality string) tea.Cmd {
 	if !found {
 		return nil
 	}
-	if m.configSurface.active != configTabCloud {
-		m.switchConfigTab(configTabCloud)
-		if m.configSurface == nil || m.configSurface.active != configTabCloud {
-			// Navigation was deferred behind an unsaved-edit prompt. The user
-			// can press the row again after resolving the prompt.
-			return nil
-		}
-	}
-	sp, ok := m.content.(*settingsPage)
-	if !ok || sp.scope != scopeCloud {
-		return nil
-	}
+	offset := sp.offset
 	sp.selectCloudRow("profile:" + profile)
-	if sp.form != nil {
-		sp.form.Reload()
+	if sp.scope == scopeCloud {
+		if sp.form != nil {
+			sp.form.Reload()
+		}
+	} else {
+		// Hosting pages keep their own scroll position: selectCloudRow's
+		// reset is only meaningful for the Cloud tab's editor view.
+		sp.offset = offset
 	}
 	return sp.openCatalog("cloud-quality-"+quality, false)
 }
