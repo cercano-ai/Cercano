@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -22,6 +23,14 @@ type TaskObservation struct {
 }
 
 const TaskSubscriptionPageSize = 128
+
+// TaskReplayPayloadCap bounds each replayed progress payload below the client's
+// 64 MiB stream message limit (agentclient maxGRPCMsgBytes): one progress event
+// must survive the TaskSubscriptionEvent envelope and its gRPC framing inside a
+// single stream message. Oversized results are still saved intact in the
+// durable dispatch ledger; only the replay projects a note in their place, so
+// the stored evidence never shrinks and no sequence is dropped.
+const TaskReplayPayloadCap = 63 << 20
 
 // Observation alone follows the root's durable task tree. This is not used by
 // task control: Inspect/Wait/Stop retain immediate-parent authorization.
@@ -66,10 +75,32 @@ func (s *sqliteStore) TaskSnapshotPage(ctx context.Context, parent, after string
 // Keep the authorized tree outside the event lookup. CROSS JOIN prevents SQLite
 // from scanning all dispatch history before matching the requested task; each
 // matching child instead uses the (conversation_id, seq) event index.
-const taskProgressPageQuery = taskObservationTree + ` SELECT e.conversation_id,e.seq,e.kind,e.iteration,e.created_at,e.payload FROM tree t CROSS JOIN dispatch_events e ON t.child_id=e.conversation_id WHERE t.id=? AND e.seq>? AND e.kind IN ('dispatch_start','dispatch_done','note','model_response','tool_call','tool_result') ORDER BY e.seq LIMIT ?`
+//
+// The payload is bounded inside the SQLite projection: length(CAST(... AS
+// BLOB)) is the stored byte size, evaluated before any row value crosses into
+// Go, so an oversized payload is never materialized in driver memory. Its
+// replayed row becomes an existing note event instead — same seq and iteration,
+// kind 'note', payload naming the original kind and exact byte size and saying
+// the result was saved intact. Later events are projected independently, and
+// the stored row is untouched, so paging cursors and stored evidence stay
+// consistent. The cap is formatted as an integer literal (never client input),
+// which keeps the ?N parameter numbering in taskObservationTree stable.
+func taskProgressPageQuery(payloadCap int64) string {
+	return taskObservationTree + fmt.Sprintf(` SELECT e.conversation_id,e.seq,
+ CASE WHEN length(CAST(e.payload AS BLOB))>%d THEN 'note' ELSE e.kind END,
+ e.iteration,e.created_at,
+ CASE WHEN length(CAST(e.payload AS BLOB))>%d
+ THEN '{"note_kind":"oversized_result","original_kind":"' || e.kind || '","original_bytes":' || length(CAST(e.payload AS BLOB)) || ',"text":"Saved intact: this ' || e.kind || ' result (' || length(CAST(e.payload AS BLOB)) || ' bytes) stays complete in the durable dispatch record; replay shows this note instead of the oversized payload."}'
+ ELSE e.payload END
+ FROM tree t CROSS JOIN dispatch_events e ON t.child_id=e.conversation_id WHERE t.id=? AND e.seq>? AND e.kind IN ('dispatch_start','dispatch_done','note','model_response','tool_call','tool_result') ORDER BY e.seq LIMIT ?`, payloadCap, payloadCap)
+}
 
 func (s *sqliteStore) TaskProgressPage(ctx context.Context, parent, id string, after int64) ([]DispatchEvent, error) {
-	rows, err := s.db.QueryContext(ctx, taskProgressPageQuery, parent, id, after, TaskSubscriptionPageSize)
+	return s.taskProgressPage(ctx, TaskReplayPayloadCap, parent, id, after)
+}
+
+func (s *sqliteStore) taskProgressPage(ctx context.Context, payloadCap int64, parent, id string, after int64) ([]DispatchEvent, error) {
+	rows, err := s.db.QueryContext(ctx, taskProgressPageQuery(payloadCap), parent, id, after, TaskSubscriptionPageSize)
 	if err != nil {
 		return nil, err
 	}
