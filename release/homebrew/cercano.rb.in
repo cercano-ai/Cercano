@@ -1,4 +1,3 @@
-# Non-publishing package-definition fixture; runtime/migration acceptance pending.
 class Cercano < Formula
   desc "Cercano CLI and agent convenience dependencies"
   homepage "https://github.com/cercano-ai/Cercano"
@@ -21,10 +20,10 @@ class Cercano < Formula
 
   def caveats
     <<~EOS
-      Package-definition fixture only; not release-ready.
-      Agent owns cercano; client owns cercano-cli. No bundled llama runtime.
-      Old-monolith migration and partial upgrades require native acceptance.
-      Installation does not start, stop, or restart an agent.
+      Installs cercano-agent (`cercano`) and cercano-cli (`cercano-cli`).
+      No model runtime is bundled. Setup and upgrade notes:
+        https://github.com/cercano-ai/Cercano/blob/main/docs/installation-macos.md
+      Installing or upgrading does not start, stop, or restart a running agent.
     EOS
   end
 
