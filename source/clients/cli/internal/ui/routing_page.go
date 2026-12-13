@@ -165,6 +165,11 @@ func (sp *settingsPage) commitRouting(field, value string) (message string, comm
 	if strings.HasPrefix(field, "routing-cloud-pick-") {
 		return sp.commitRoutingCloudPick(field)
 	}
+	// A Local configured-models row opens the Local Models tab's tier picker;
+	// it never edits routing either.
+	if strings.HasPrefix(field, "routing-local-pick-") {
+		return sp.commitRoutingLocalPick(field)
+	}
 	sp.ensureRoutingDraft()
 	before, beforeDirty := sp.routingDraft.Clone(), sp.routingDirty
 	focus := reorderFocusTarget(field, len(sp.routingDraft.PrimaryBackupAccounts()))

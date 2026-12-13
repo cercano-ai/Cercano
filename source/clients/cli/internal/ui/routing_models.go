@@ -96,7 +96,9 @@ func (sp *settingsPage) buildRoutingModelsSection(c config.Config) form.Section 
 				model = routingNoModel
 			}
 			// The row key carries the exact account and quality so activation
-			// can open the Cloud catalog for precisely this pair.
+			// can open the Cloud catalog for precisely this pair. Local rows
+			// follow the same pattern ("routing-local-pick-<quality>"), opening
+			// the Local Models tab's tier picker for the active runtime.
 			pickKey := fmt.Sprintf("routing-cloud-pick-%s-%s", name, q)
 			fields = append(fields, form.NewRow(pickKey, qualityLabel(q), model, false))
 		}
@@ -111,7 +113,7 @@ func (sp *settingsPage) buildRoutingModelsSection(c config.Config) form.Section 
 	groups = append(groups, sp.routingLocalModelsGroup(redirected(config.DestinationLocal)))
 	groups = append(groups, form.Group{Fields: []form.Field{
 		// Two short lines: the form hard-wraps long values in the middle of a word.
-		form.NewReadOnly("routing-models-help", "", "Enter on an account row opens that account's model catalog.\nChange local models on the Local Models tab.", ""),
+		form.NewReadOnly("routing-models-help", "", "Enter on an account row opens that account's model catalog.\nEnter on a Local model opens its tier picker on the Local Models tab.", ""),
 	}})
 	return form.Section{Title: routingModelsTitle, Groups: groups}
 }
@@ -142,8 +144,32 @@ func (sp *settingsPage) commitRoutingCloudPick(key string) (string, tea.Cmd, err
 	}, nil
 }
 
+// commitRoutingLocalPick handles enter on a Local configured-models row: it
+// asks the host to open the Local Models tab's tier picker for the row's
+// quality, reusing the same picker and UpdateConfig save path that tab already
+// uses for the active runtime. Nothing is saved here; that picker owns any
+// later change.
+func (sp *settingsPage) commitRoutingLocalPick(key string) (string, tea.Cmd, error) {
+	quality := strings.TrimPrefix(key, "routing-local-pick-")
+	valid := false
+	for _, q := range routingModelQualities {
+		if string(q) == quality {
+			valid = true
+			break
+		}
+	}
+	if !valid {
+		return "", nil, fmt.Errorf("unknown local model quality in %q", key)
+	}
+	return "", func() tea.Msg {
+		return openLocalTierPickerMsg{quality: quality}
+	}, nil
+}
+
 // routingLocalModelsGroup shows the local runtime's model for each quality. The
 // names come from GetConfig, which the Routing tab loads on a best-effort basis.
+// Each row activates: enter opens the Local Models tab's tier picker for that
+// quality's open slot on the active runtime (see commitRoutingLocalPick).
 func (sp *settingsPage) routingLocalModelsGroup(note string) form.Group {
 	title := "Local" + note
 	if sp.cfg == nil {
@@ -160,7 +186,7 @@ func (sp *settingsPage) routingLocalModelsGroup(note string) form.Group {
 		if model == "" {
 			model = routingNoModel
 		}
-		fields = append(fields, form.NewReadOnly("routing-models-local-"+string(q), qualityLabel(q), model, ""))
+		fields = append(fields, form.NewRow("routing-local-pick-"+string(q), qualityLabel(q), model, false))
 	}
 	return form.Group{Title: title, Fields: fields}
 }

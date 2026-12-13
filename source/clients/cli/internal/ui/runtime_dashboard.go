@@ -115,6 +115,10 @@ type runtimeDashboard struct {
 	// tierPicker, when non-nil, is the floating model picker for a taxonomy
 	// slot; it captures all key input until closed.
 	tierPicker *overlay.RowList
+	// pendingTierPick holds a tier slot requested before the first snapshot
+	// arrived (the Routing tab's Local configured-model rows enter through
+	// here); applySnapshot opens it once the active runtime is known.
+	pendingTierPick string
 }
 
 type runtimeDashboardSnapshot struct {
@@ -233,6 +237,10 @@ func (d *runtimeDashboard) applySnapshot(msg runtimeDashboardSnapshotMsg) tea.Cm
 	d.snapshot = msg.snapshot
 	d.loaded = true
 	d.clampOperationCursor()
+	if tier := d.pendingTierPick; tier != "" {
+		d.pendingTierPick = ""
+		d.openPendingTierPicker(tier)
+	}
 	return nil
 }
 

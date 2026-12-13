@@ -150,6 +150,28 @@ func currentHint(id, current string) string {
 	return ""
 }
 
+// pendingTierPicker parks a tier pick until the dashboard's snapshot resolves
+// the active runtime, then opens the picker. Used by the Routing tab's Local
+// configured-model rows, which arrive before any config is in hand.
+func (d *runtimeDashboard) pendingTierPicker(tier string) {
+	if d.loaded {
+		d.openPendingTierPicker(tier)
+		return
+	}
+	d.pendingTierPick = tier
+}
+
+// openPendingTierPicker resolves a parked pick against the active runtime.
+// Without a config snapshot the local model names are unavailable, so nothing
+// opens and the tiers section reports why instead.
+func (d *runtimeDashboard) openPendingTierPicker(tier string) {
+	if d.snapshot.Config == nil {
+		d.actionMessage = "Local model names are not available."
+		return
+	}
+	d.openTierPicker(activeTierKey(d.snapshot.Config, tier))
+}
+
 // openTierPicker builds and installs the picker overlay for one active-runtime
 // open tier override.
 func (d *runtimeDashboard) openTierPicker(tierKey string) {
