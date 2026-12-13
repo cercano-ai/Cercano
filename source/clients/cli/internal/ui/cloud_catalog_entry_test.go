@@ -29,15 +29,15 @@ func (s *catalogEntryStub) GetCloudProviders(context.Context, *proto.GetCloudPro
 }
 
 // catalogEntryModel builds the host model showing the Routing tab, backed by
-// the fixture stub.
-func catalogEntryModel(t *testing.T) (*Model, *settingsPage) {
+// the given fixture stub (usually a catalogEntryStub).
+func catalogEntryModel(t *testing.T, stub proto.AgentServer) (*Model, *settingsPage) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := grpc.NewServer()
-	proto.RegisterAgentServer(server, &catalogEntryStub{})
+	proto.RegisterAgentServer(server, stub)
 	go server.Serve(listener)
 	t.Cleanup(server.Stop)
 	client, err := agentclient.DialExisting(context.Background(), listener.Addr().String())
@@ -94,7 +94,7 @@ func adoptUpdate(m *Model, next tea.Model, cmd tea.Cmd) (*Model, tea.Cmd) {
 }
 
 func TestCloudCatalogEntryOpensExactProfileQualityPicker(t *testing.T) {
-	m, _ := catalogEntryModel(t)
+	m, _ := catalogEntryModel(t, &catalogEntryStub{})
 	// A pick message switches to the existing Cloud tab and opens the catalog
 	// for exactly the requested profile and quality.
 	next, _ := m.Update(openCloudCatalogMsg{profile: "work", quality: "standard"})
@@ -129,7 +129,7 @@ func TestCloudCatalogEntryOpensExactProfileQualityPicker(t *testing.T) {
 }
 
 func TestCloudCatalogEntryDropsUnknownProfile(t *testing.T) {
-	m, _ := catalogEntryModel(t)
+	m, _ := catalogEntryModel(t, &catalogEntryStub{})
 	next, _ := m.Update(openCloudCatalogMsg{profile: "gone", quality: "standard"})
 	m, _ = adoptUpdate(m, next, nil)
 	if cloud, ok := m.content.(*settingsPage); ok && cloud.scope == scopeCloud {
@@ -138,7 +138,7 @@ func TestCloudCatalogEntryDropsUnknownProfile(t *testing.T) {
 }
 
 func TestCloudCatalogEntryDefersBehindUnsavedRoutingEdits(t *testing.T) {
-	m, routing := catalogEntryModel(t)
+	m, routing := catalogEntryModel(t, &catalogEntryStub{})
 	routing.routingDirty = true
 	next, _ := m.Update(openCloudCatalogMsg{profile: "work", quality: "standard"})
 	m, _ = adoptUpdate(m, next, nil)
