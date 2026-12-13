@@ -40,6 +40,8 @@ func errorCalloutLabel(body string) string {
 		return "⚠ Export failed"
 	case strings.HasPrefix(s, "resume failed: "):
 		return "⚠ Resume failed"
+	case strings.HasPrefix(s, taskDisconnectPrefix):
+		return "⚠ Task feed lost"
 	}
 	// "<source> failed: …" producers (permission decision, context-regen,
 	// elide-context, sub-agent, …) derive their label from the named source

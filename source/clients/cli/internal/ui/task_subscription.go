@@ -77,7 +77,7 @@ func (m *Model) applyTaskSubscription(msg taskSubscriptionMsg) tea.Cmd {
 		return nil
 	}
 	if msg.update.Err != nil {
-		m.mainChat().AppendEntry(&Entry{Role: RoleSystem, Content: "Task updates disconnected: " + msg.update.Err.Error()})
+		m.mainChat().AppendEntry(newErrorEntry(describeTaskDisconnect(msg.update.Err)))
 		return nil
 	}
 	event := msg.update.Event
