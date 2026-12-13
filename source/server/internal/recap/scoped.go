@@ -16,7 +16,10 @@ type scopedRecap struct {
 }
 
 func (r *scopedRecap) write(store func() conversation.StorageResult) error {
-	w, err := r.scope.RegisterWrite(conversation.RequireWrite)
+	// Generated recaps and titles are optional. Report a missed save to the
+	// caller, but only an unknown outcome must hold up release.
+	const policy = conversation.AbandonIfNotApplied
+	w, err := r.scope.RegisterWrite(policy)
 	if err != nil {
 		r.blocked.Store(true)
 		return err
@@ -26,7 +29,7 @@ func (r *scopedRecap) write(store func() conversation.StorageResult) error {
 		r.blocked.Store(true)
 		return errors.Join(result.Err, err)
 	}
-	if result.Err == nil && conversation.RequireWrite.Disposition(result) != conversation.WriteFulfilled {
+	if result.Err == nil && policy.Disposition(result) != conversation.WriteFulfilled {
 		return errors.New("recap write not confirmed")
 	}
 	return result.Err
