@@ -236,6 +236,178 @@ func TestToolLoop_TruncatedThenSmallerCall_Recovers(t *testing.T) {
 	}
 }
 
+// A confirmed length stop with partial final prose earns exactly ONE
+// tools-disabled continuation. The continuation request must carry no tool
+// catalog; its answer completes the severed prose; the original prefix is
+// preserved exactly once; and usage from BOTH responses is aggregated.
+func TestToolLoop_LengthStopPartialProse_SingleToolsDisabledContinuation(t *testing.T) {
+	prov := &truncatedThenCompletesProvider{}
+	reg := countRegistry(&countingTool{name: "Write", perm: agenttools.PermW})
+
+	result, err := RunToolLoop(t.Context(), ToolLoopInput{
+		Provider: prov, Registry: reg, Permissions: bypassPerms(t),
+		UserInput: "find the bug",
+	})
+	if err != nil {
+		t.Fatalf("one tools-disabled continuation should complete the severed answer, got %v", err)
+	}
+	want := "The bug is in matchTable, specifically the match overflows an empty rows slice."
+	if result.FinalText != want {
+		t.Errorf("final text = %q, want prefix preserved once plus continuation %q", result.FinalText, want)
+	}
+	if len(prov.reqs) != 2 {
+		t.Fatalf("expected exactly 2 provider calls (original + one continuation), got %d", len(prov.reqs))
+	}
+	if len(prov.reqs[0].Tools) == 0 {
+		t.Error("sanity: the original request should have carried the tool catalog")
+	}
+	if len(prov.reqs[1].Tools) != 0 {
+		t.Errorf("continuation must be tools-disabled, got %d tools", len(prov.reqs[1].Tools))
+	}
+	if prov.reqs[1].MaxTokens <= 0 {
+		t.Errorf("continuation must keep the per-turn output cap, got max_tokens=%d", prov.reqs[1].MaxTokens)
+	}
+	if result.CumulativeInputTokens != 220 || result.CumulativeOutputTokens != 90 {
+		t.Errorf("usage must aggregate both responses: in=%d out=%d, want 220/90",
+			result.CumulativeInputTokens, result.CumulativeOutputTokens)
+	}
+}
+
+// Second cutoff: the tools-disabled continuation is itself cut at the
+// output-token limit, so the explicit incomplete error must be retained. The
+// fixture re-emits the same severed prose, so the original prefix must appear
+// exactly once — a restarting model cannot duplicate it.
+func TestToolLoop_LengthStop_SecondCutoffRetainsIncompleteError(t *testing.T) {
+	prov := &lengthTextProvider{text: "The bug is in matchTable, specifically the", stopReason: llm.StopReasonLength}
+	rec := &recordingStreamProvider{Provider: prov}
+	write := &countingTool{name: "Write", perm: agenttools.PermW}
+	reg := countRegistry(write)
+
+	result, err := RunToolLoop(t.Context(), ToolLoopInput{
+		Provider: rec, Registry: reg, Permissions: bypassPerms(t),
+		UserInput: "find the bug",
+	})
+	if err == nil {
+		t.Fatal("a second cutoff must still be reported as explicitly incomplete")
+	}
+	var le *llm.Error
+	if !errors.As(err, &le) || le.Class != llm.ErrOutputTruncated {
+		t.Fatalf("second cutoff must retain the typed ErrOutputTruncated error, got %v", err)
+	}
+	if write.calls != 0 {
+		t.Errorf("no tool may execute across a length-stop continuation, Write ran %d times", write.calls)
+	}
+	if len(rec.reqs) != 2 {
+		t.Fatalf("a partial-prose length stop must earn exactly one continuation (2 calls), got %d", len(rec.reqs))
+	}
+	if len(rec.reqs[1].Tools) != 0 {
+		t.Errorf("continuation must be tools-disabled, got %d tools", len(rec.reqs[1].Tools))
+	}
+	if result.FinalText != "The bug is in matchTable, specifically the" {
+		t.Errorf("the re-emitted prefix must be preserved exactly once, got %q", result.FinalText)
+	}
+}
+
+// Unsafe continuation: the tools-disabled continuation reaches for a tool
+// anyway. The call is never executed, the call accounting stays truthful
+// (emitted but not run), and the explicit incomplete error is retained with
+// the original partial prose.
+func TestToolLoop_LengthStop_UnsafeContinuation_NeverExecutesToolCalls(t *testing.T) {
+	prov := &truncatedThenToolCallProvider{}
+	write := &countingTool{name: "Write", perm: agenttools.PermW}
+	reg := countRegistry(write)
+
+	result, err := RunToolLoop(t.Context(), ToolLoopInput{
+		Provider: prov, Registry: reg, Permissions: bypassPerms(t),
+		UserInput: "write the dashboard",
+	})
+	if err == nil {
+		t.Fatal("a continuation that attempts tool calls is unsafe and must stay incomplete")
+	}
+	var le *llm.Error
+	if !errors.As(err, &le) || le.Class != llm.ErrOutputTruncated {
+		t.Fatalf("unsafe continuation must retain the typed ErrOutputTruncated error, got %v", err)
+	}
+	if write.calls != 0 {
+		t.Errorf("the continuation tool call must never execute, Write ran %d times", write.calls)
+	}
+	if result.FinalText != "The bug is in matchTable, specifically the" {
+		t.Errorf("the original partial prose must be retained, got %q", result.FinalText)
+	}
+	if len(result.CalledTools) != 1 || result.CalledTools[0] != "Write" {
+		t.Errorf("called tools must truthfully record the emitted (unexecuted) continuation call, got %v", result.CalledTools)
+	}
+	if result.ToolCallCount != 1 {
+		t.Errorf("tool call count = %d, want 1 emitted continuation call", result.ToolCallCount)
+	}
+}
+
+// truncatedThenCompletesProvider emits a length-cut partial answer on the
+// first call (like lengthTextProvider) and a completing continuation on the
+// second, recording every request so tests can assert the continuation was
+// tools-disabled. Usage is populated per response so aggregation is checkable.
+type truncatedThenCompletesProvider struct{ reqs []llm.ChatRequest }
+
+func (p *truncatedThenCompletesProvider) Name() string { return "ttc" }
+func (p *truncatedThenCompletesProvider) Capabilities() inference.Capabilities {
+	return inference.Capabilities{SupportsTools: true}
+}
+func (p *truncatedThenCompletesProvider) Chat(ctx context.Context, req llm.ChatRequest) (llm.ChatResponse, error) {
+	return llm.ChatResponse{}, nil
+}
+func (p *truncatedThenCompletesProvider) StreamChat(ctx context.Context, req llm.ChatRequest) (llm.StreamReader, error) {
+	p.reqs = append(p.reqs, req)
+	if len(p.reqs) == 1 {
+		return &scriptedStream{events: []llm.StreamEvent{
+			{Type: llm.EventMessageStart, InputTokens: 100},
+			{Type: llm.EventTextDelta, TextDelta: "The bug is in matchTable, specifically the"},
+			{Type: llm.EventMessageStop, StopReason: llm.StopReasonLength, OutputTokens: 50},
+		}}, nil
+	}
+	return &scriptedStream{events: []llm.StreamEvent{
+		{Type: llm.EventMessageStart, InputTokens: 120},
+		{Type: llm.EventTextDelta, TextDelta: " match overflows an empty rows slice."},
+		{Type: llm.EventMessageStop, StopReason: "end_turn", OutputTokens: 40},
+	}}, nil
+}
+
+// truncatedThenToolCallProvider emits a length-cut partial answer on the first
+// call, then an unsafe continuation that attempts a Write tool call instead of
+// finishing the prose — its invocation must never run.
+type truncatedThenToolCallProvider struct{}
+
+func (p *truncatedThenToolCallProvider) Name() string { return "tttc" }
+func (p *truncatedThenToolCallProvider) Capabilities() inference.Capabilities {
+	return inference.Capabilities{SupportsTools: true}
+}
+func (p *truncatedThenToolCallProvider) Chat(ctx context.Context, req llm.ChatRequest) (llm.ChatResponse, error) {
+	return llm.ChatResponse{}, nil
+}
+func (p *truncatedThenToolCallProvider) StreamChat(ctx context.Context, req llm.ChatRequest) (llm.StreamReader, error) {
+	if len(req.Tools) > 0 {
+		return &scriptedStream{events: []llm.StreamEvent{
+			{Type: llm.EventMessageStart},
+			{Type: llm.EventTextDelta, TextDelta: "The bug is in matchTable, specifically the"},
+			{Type: llm.EventMessageStop, StopReason: llm.StopReasonLength},
+		}}, nil
+	}
+	return &scriptedStream{events: blocksToEvents([]llm.Block{
+		{Type: llm.BlockToolUse, ToolUseID: "u1", ToolName: "Write", ToolInput: json.RawMessage(`{"path":"a.txt","content":"x"}`)},
+	})}, nil
+}
+
+// recordingStreamProvider wraps a Provider fixture, recording every streamed
+// request so tests can assert what the loop actually sent.
+type recordingStreamProvider struct {
+	inference.Provider
+	reqs []llm.ChatRequest
+}
+
+func (p *recordingStreamProvider) StreamChat(ctx context.Context, req llm.ChatRequest) (llm.StreamReader, error) {
+	p.reqs = append(p.reqs, req)
+	return p.Provider.StreamChat(ctx, req)
+}
+
 // ToolCallCount must count real invocations, not distinct names: two Glob
 // invocations in different turns give one CalledTools entry but count 2.
 func TestToolLoop_ToolCallCount_CountsInvocationsNotNames(t *testing.T) {

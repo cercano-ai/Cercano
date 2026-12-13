@@ -1068,6 +1068,101 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			// ErrOutputTruncated so callers never mistake a severed answer
 			// for a completed one.
 			if llm.IsLengthTruncation(resp.StopReason) {
+				// A confirmed length stop with partial final prose is
+				// recoverable: the answer was severed mid-sentence by the
+				// per-turn output cap, so the model gets exactly ONE
+				// tools-disabled continuation to finish what it was writing.
+				// Only prose is recovered — the continuation's tool calls are
+				// never executed, and a second cutoff or an unsafe
+				// continuation still returns explicitly incomplete.
+				if strings.TrimSpace(finalText) != "" {
+					emit(LoopEvent{Kind: LoopNotice, Summary: "Reply hit the output-token limit — continuing once with tools disabled to finish the answer."})
+					appendTurn(llm.Message{Role: llm.RoleUser, Blocks: []llm.Block{{Type: llm.BlockText, Text: "Your reply was cut off at the output-token limit. Continue exactly where your text stopped and complete the answer in plain prose. Do not repeat the text you already wrote. Tools are disabled for this continuation."}}})
+					contReq := llm.ChatRequest{
+						Model:          in.Model,
+						Tier:           in.Tier,
+						FallbackTier:   in.FallbackTier,
+						System:         in.System,
+						Messages:       hist,
+						MaxTokens:      maxTokens,
+						Temperature:    in.Temperature,
+						ConversationID: in.ConversationID,
+						RequestID:      fmt.Sprintf("%s:%d:length", in.ConversationID, iter+1),
+					}
+					log.Printf("[tool-loop] length-stop continuation: conv=%s provider=%s model=%s iter=%d prefix_len=%d tools_disabled=true max_tokens=%d",
+						in.ConversationID, in.Provider.Name(), in.Model, iter+1, len([]rune(finalText)), contReq.MaxTokens)
+					cRdr, cErr := in.Provider.StreamChat(ctx, contReq)
+					if cErr != nil {
+						tr.ModelResponse(iter+1, in.Provider.Name(), in.Model, llm.ChatResponse{}, cErr)
+						return ToolLoopResult{
+							FinalText: finalText, FinalBlocks: resp.Blocks,
+							Iterations: iter + 1, History: hist,
+							InputTokens: lastIn, OutputTokens: lastOut,
+							CalledTools: calledTools, ToolCallCount: toolCallCount,
+						}, cErr
+					}
+					cresp, cErr := collectStream(ctx, cRdr, in.OnTextDelta, noticeSink(in))
+					cRdr.Close()
+					tr.ModelResponse(iter+1, in.Provider.Name(), cresp.Model, cresp, cErr)
+					// Aggregate usage across the severed answer and its
+					// continuation: charge this physical response once.
+					addUsage(cresp)
+					tokenBudget.AddUsage(cresp.Usage, cresp.InputTokens, cresp.OutputTokens)
+					if cErr != nil {
+						return ToolLoopResult{
+							FinalText: finalText, FinalBlocks: resp.Blocks,
+							Iterations: iter + 1, History: hist,
+							InputTokens: lastIn, OutputTokens: lastOut,
+							CalledTools: calledTools, ToolCallCount: toolCallCount,
+						}, cErr
+					}
+					var contCalls []llm.Block
+					contText := ""
+					for _, b := range cresp.Blocks {
+						if b.Type == llm.BlockToolUse {
+							contCalls = append(contCalls, b)
+						}
+						if b.Type == llm.BlockText {
+							contText += b.Text
+						}
+					}
+					// Truthful accounting: the tools-disabled continuation's
+					// calls are recorded as emitted but never executed.
+					recordCalled(contCalls)
+					noteAssembledTurn(in.ConversationID, cresp.Blocks, seenToolUse)
+					appendTurn(llm.Message{Role: llm.RoleAssistant, Blocks: cresp.Blocks})
+					contResult := ToolLoopResult{
+						FinalText: mergeLengthSeveredPrefix(finalText, contText),
+						FinalBlocks: append(append([]llm.Block(nil), resp.Blocks...),
+							cresp.Blocks...),
+						Iterations: iter + 1, History: hist,
+						InputTokens: cresp.InputTokens, OutputTokens: cresp.OutputTokens,
+						CalledTools: calledTools, ToolCallCount: toolCallCount,
+					}
+					if len(contCalls) > 0 {
+						// Unsafe continuation: the model reached for a tool
+						// despite the disabled catalog. Nothing is executed.
+						log.Printf("[tool-loop] unsafe length-stop continuation: conv=%s provider=%s model=%s iter=%d rejected_tool_calls=%d (never executed)",
+							in.ConversationID, in.Provider.Name(), in.Model, iter+1, len(contCalls))
+						return contResult, &llm.Error{
+							Class:    llm.ErrOutputTruncated,
+							Provider: in.Provider.Name(),
+							Err: fmt.Errorf("the tools-disabled continuation after a length stop attempted %d tool call(s); none were executed and the reply is explicitly incomplete",
+								len(contCalls)),
+						}
+					}
+					if llm.IsLengthTruncation(cresp.StopReason) {
+						return contResult, &llm.Error{
+							Class:    llm.ErrOutputTruncated,
+							Provider: in.Provider.Name(),
+							Err: fmt.Errorf("the reply was cut off at the output-token limit again on the tools-disabled continuation (stop reason %q) — the text is explicitly incomplete",
+								cresp.StopReason),
+						}
+					}
+					// Completed: the merged prose spans both responses, and
+					// usage was aggregated above.
+					return contResult, nil
+				}
 				return ToolLoopResult{
 						FinalText: finalText, FinalBlocks: resp.Blocks,
 						Iterations: iter + 1, History: hist,
@@ -1763,6 +1858,21 @@ func (in ToolLoopInput) flattenToolResults() bool {
 		return in.FlattenToolResultsFor()
 	}
 	return in.FlattenToolResults
+}
+
+// mergeLengthSeveredPrefix joins a length-severed partial answer with the text
+// produced by its tools-disabled continuation, preserving the original prefix
+// exactly once: a model that restarts and re-emits the prefix does not
+// duplicate it in the merged result.
+func mergeLengthSeveredPrefix(prefix, cont string) string {
+	if cont == "" {
+		return prefix
+	}
+	trimmed := strings.TrimLeft(cont, " \t\n\r")
+	if strings.HasPrefix(trimmed, prefix) {
+		return trimmed
+	}
+	return prefix + cont
 }
 
 // Request text is published only by the live request registry, not by tool
