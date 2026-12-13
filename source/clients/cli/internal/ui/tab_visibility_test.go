@@ -105,9 +105,13 @@ func (s *visibilityServer) ListSubAgents(context.Context, *proto.ListSubAgentsRe
 	if err := json.Unmarshal(raw, &dismissed); err != nil {
 		return nil, err
 	}
-	out := &proto.ListSubAgentsResponse{Subagents: []*proto.SubAgentConversation{{Id: "active", TaskId: "live-task", TaskStatus: "running"}, {Id: "finished", TaskId: "finished-task", TaskStatus: "completed"}}}
+	// The durable-visibility contract is exercised on non-terminal children:
+	// terminal task-owned children are never restored as tabs by automatic
+	// resume (their history stays server-side), so they cannot participate in
+	// the close/reopen dance this test drives.
+	out := &proto.ListSubAgentsResponse{Subagents: []*proto.SubAgentConversation{{Id: "active", TaskId: "live-task", TaskStatus: "running"}, {Id: "finished"}}}
 	if !dismissed {
-		out.Subagents = append(out.Subagents, &proto.SubAgentConversation{Id: "child", TaskId: "child-task", TaskStatus: "completed"})
+		out.Subagents = append(out.Subagents, &proto.SubAgentConversation{Id: "child", TaskId: "child-task", TaskStatus: "running"})
 	}
 	return out, nil
 }
