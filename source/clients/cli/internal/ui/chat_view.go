@@ -661,7 +661,7 @@ func (c *chatView) Apply(msg tea.Msg) tea.Cmd {
 		// field, the first token clears them and users miss important routing
 		// changes.
 		if strings.HasPrefix(m.note, "⚠ ") {
-			warning := &Entry{Role: RoleSystem, Content: m.note}
+			warning := newWarningEntry(m.note)
 			if n := len(c.entries); n > 0 && c.entries[n-1].Role == RoleAssistant && c.entries[n-1].Streaming {
 				c.entries = append(c.entries[:n-1], append([]*Entry{warning}, c.entries[n-1:]...)...)
 				c.markTranscriptDirty()
@@ -1345,6 +1345,8 @@ func (c *chatView) View() string {
 
 func (e *Entry) isErrorCallout() bool { return e.Role == RoleSystem && e.errorCallout }
 
+func (e *Entry) isWarningCallout() bool { return e.Role == RoleSystem && e.warningCallout }
+
 func (e *Entry) isInputRequestCallout() bool {
 	return e.Role == RoleSystem && e.inputRequestID != "" && e.inputRequestHeading == ""
 }
@@ -1422,6 +1424,17 @@ func (c *chatView) renderErrorCallout(pad string, e *Entry) string {
 	return c.renderCallout(pad, e, calloutSpec{
 		style: c.styles.Error,
 		label: errorCalloutLabel(e.Content),
+	})
+}
+
+// renderWarningCallout renders a retry/failover warning entry on the yellow
+// Warn rail with the class-derived bold label, delegating the shared frame to
+// renderCallout — the same chat error layout, colored advisory rather than
+// fatal so a single-shot provider retry doesn't read as a stream failure.
+func (c *chatView) renderWarningCallout(pad string, e *Entry) string {
+	return c.renderCallout(pad, e, calloutSpec{
+		style: c.styles.Warn,
+		label: warningCalloutLabel(e.Content),
 	})
 }
 
@@ -1531,6 +1544,9 @@ func (c *chatView) renderEntry(e *Entry, idx int) string {
 	case RoleSystem:
 		if e.isErrorCallout() {
 			return c.renderErrorCallout(pad, e)
+		}
+		if e.isWarningCallout() {
+			return c.renderWarningCallout(pad, e)
 		}
 		if e.isInputRequestCallout() {
 			return c.renderInputRequestCallout(pad, e)

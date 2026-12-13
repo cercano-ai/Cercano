@@ -23,7 +23,7 @@ func TestAllToolRowsSuppressRedundantRunningProgress(t *testing.T) {
 			view.Apply(chatProgressMsg{note: "⚠ retrying connection"})
 			found := false
 			for _, e := range view.Entries() {
-				if e.Content == "⚠ retrying connection" {
+				if e.Content == "retrying connection" { // "⚠ " prefix moves to the warning rail label
 					found = true
 				}
 			}

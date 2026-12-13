@@ -73,3 +73,28 @@ func newErrorEntry(raw string) *Entry {
 	body = strings.TrimSpace(strings.TrimPrefix(body, "⚠ "))
 	return &Entry{Role: RoleSystem, Content: body, errorCallout: true}
 }
+
+// warningCalloutLabel maps a sanitized warning body to the short bold label
+// shown in the yellow warning rail. Provider retry narration ("… server busy —
+// trying once more") gets a dedicated retry label so the moment reads as
+// transient rather than fatal; any other warning falls back to the generic
+// "Notice". The body keeps the raw text — the label only reframes it, so no
+// information is dropped.
+func warningCalloutLabel(body string) string {
+	s := strings.TrimSpace(body)
+	s = strings.TrimPrefix(s, "⚠ ")
+	if strings.Contains(s, "— trying once more") {
+		return "⚠ Provider retrying"
+	}
+	return "⚠ Notice"
+}
+
+// newWarningEntry builds a sanitized RoleSystem entry tagged for the yellow
+// warning callout (same layout as the red error rail, Warn styling instead).
+// A leading "⚠ " is dropped so the glyph prints exactly once (the label
+// carries it); the rest of the raw text is preserved as the body.
+func newWarningEntry(raw string) *Entry {
+	body := strings.TrimSpace(errorEntryText(raw))
+	body = strings.TrimSpace(strings.TrimPrefix(body, "⚠ "))
+	return &Entry{Role: RoleSystem, Content: body, warningCallout: true}
+}
