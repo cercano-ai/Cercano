@@ -1068,27 +1068,61 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			// ErrOutputTruncated so callers never mistake a severed answer
 			// for a completed one.
 			if llm.IsLengthTruncation(resp.StopReason) {
-				// A confirmed length stop with partial final prose is
-				// recoverable: the answer was severed mid-sentence by the
-				// per-turn output cap, so the model gets exactly ONE
-				// tools-disabled continuation to finish what it was writing.
-				// Only prose is recovered — the continuation's tool calls are
-				// never executed, and a second cutoff or an unsafe
-				// continuation still returns explicitly incomplete.
-				if strings.TrimSpace(finalText) != "" {
-					emit(LoopEvent{Kind: LoopNotice, Summary: "Reply hit the output-token limit — continuing once with tools disabled to finish the answer."})
-					appendTurn(llm.Message{Role: llm.RoleUser, Blocks: []llm.Block{{Type: llm.BlockText, Text: "Your reply was cut off at the output-token limit. Continue exactly where your text stopped and complete the answer in plain prose. Do not repeat the text you already wrote. Tools are disabled for this continuation."}}})
-					contReq := llm.ChatRequest{
-						Model:          in.Model,
-						Tier:           in.Tier,
-						FallbackTier:   in.FallbackTier,
-						System:         in.System,
-						Messages:       hist,
-						MaxTokens:      maxTokens,
-						Temperature:    in.Temperature,
-						ConversationID: in.ConversationID,
-						RequestID:      fmt.Sprintf("%s:%d:length", in.ConversationID, iter+1),
+				// A confirmed length stop is recoverable exactly once, with
+				// tools disabled so only prose is recovered — the
+				// continuation's tool calls are never executed, and a second
+				// cutoff or an unsafe continuation still returns explicitly
+				// incomplete.
+				//
+				// Partial final prose: the answer was severed mid-sentence by
+				// the per-turn output cap, so the model gets ONE continuation
+				// to finish what it was writing, at the same cap.
+				//
+				// Empty reply: the cap was exhausted before any text was
+				// produced, so repeating the request at the same cap would
+				// reproduce the same cut. The model gets ONE retry at a
+				// strictly larger output cap — but only when a larger cap is
+				// known to fit (see lengthStopRetryCap): no invented model
+				// limits, no retry when the explicit cap or the remaining
+				// context already bound the failed request.
+				contCap := maxTokens
+				contNote := "Your reply was cut off at the output-token limit. Continue exactly where your text stopped and complete the answer in plain prose. Do not repeat the text you already wrote. Tools are disabled for this continuation."
+				contSummary := "Reply hit the output-token limit — continuing once with tools disabled to finish the answer."
+				emptyReply := strings.TrimSpace(finalText) == ""
+				if emptyReply {
+					retryCap := lengthStopRetryCap(in, maxTokens, budget)
+					if retryCap <= maxTokens {
+						// No strictly larger supported cap: honest incomplete,
+						// not a doomed replay of the same request.
+						return ToolLoopResult{
+							FinalText: finalText, FinalBlocks: resp.Blocks,
+							Iterations: iter + 1, History: hist,
+							InputTokens: lastIn, OutputTokens: lastOut,
+							CalledTools: calledTools, ToolCallCount: toolCallCount,
+						}, &llm.Error{
+							Class:    llm.ErrOutputTruncated,
+							Provider: in.Provider.Name(),
+							Err: fmt.Errorf("the final reply was cut off at the output-token limit before any text was produced (stop reason %q) and no larger supported output cap is available — the text is explicitly incomplete",
+								resp.StopReason),
+						}
 					}
+					contCap = retryCap
+					contNote = "Your reply hit the output-token limit before any text was produced. Try again and answer directly and concisely. Tools are disabled for this retry."
+					contSummary = "Reply hit the output-token limit with no text — retrying once with a larger output cap and tools disabled."
+				}
+				emit(LoopEvent{Kind: LoopNotice, Summary: contSummary})
+				appendTurn(llm.Message{Role: llm.RoleUser, Blocks: []llm.Block{{Type: llm.BlockText, Text: contNote}}})
+				contReq := llm.ChatRequest{
+					Model:          in.Model,
+					Tier:           in.Tier,
+					FallbackTier:   in.FallbackTier,
+					System:         in.System,
+					Messages:       hist,
+					MaxTokens:      contCap,
+					Temperature:    in.Temperature,
+					ConversationID: in.ConversationID,
+					RequestID:      fmt.Sprintf("%s:%d:length", in.ConversationID, iter+1),
+				}
 					log.Printf("[tool-loop] length-stop continuation: conv=%s provider=%s model=%s iter=%d prefix_len=%d tools_disabled=true max_tokens=%d",
 						in.ConversationID, in.Provider.Name(), in.Model, iter+1, len([]rune(finalText)), contReq.MaxTokens)
 					cRdr, cErr := in.Provider.StreamChat(ctx, contReq)
@@ -1162,18 +1196,6 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 					// Completed: the merged prose spans both responses, and
 					// usage was aggregated above.
 					return contResult, nil
-				}
-				return ToolLoopResult{
-						FinalText: finalText, FinalBlocks: resp.Blocks,
-						Iterations: iter + 1, History: hist,
-						InputTokens: lastIn, OutputTokens: lastOut,
-						CalledTools: calledTools, ToolCallCount: toolCallCount,
-					}, &llm.Error{
-						Class:    llm.ErrOutputTruncated,
-						Provider: in.Provider.Name(),
-						Err: fmt.Errorf("the final reply was cut off at the output-token limit (stop reason %q) — the text is explicitly incomplete",
-							resp.StopReason),
-					}
 			}
 			return ToolLoopResult{
 				FinalText: finalText, FinalBlocks: resp.Blocks,
@@ -1873,6 +1895,37 @@ func mergeLengthSeveredPrefix(prefix, cont string) string {
 		return trimmed
 	}
 	return prefix + cont
+}
+
+// lengthStopRetryCap selects the output cap for the single retry of a length
+// stop that produced no text: the failed request's own cap produced nothing, so
+// a retry is only justified at a STRICTLY LARGER cap. The ceiling is the
+// configured default per-turn budget — no route, capability, or model metadata
+// exposes a model's true supported output limit, so nothing larger is invented
+// and the context window itself is never used as an output cap. An explicit
+// MaxTokensPerTurn override bounds the candidate, and the context remaining
+// after the truncated request's input bounds it too, so the retry still fits
+// the window. A candidate that does not exceed the failed cap reports "no
+// retry" (caller checks candidate <= failedCap).
+func lengthStopRetryCap(in ToolLoopInput, failedCap int, budget RequestBudgetResult) int {
+	candidate := config.DefaultToolLoopMaxTokensPerTurn
+	if in.MaxTokensPerTurn > 0 && in.MaxTokensPerTurn < candidate {
+		// Explicit caller cap wins over the default fallback.
+		candidate = in.MaxTokensPerTurn
+	}
+	if in.ContextWindow > 0 && budget.Limit > 0 {
+		// Bound by what the window has left after the truncated request's
+		// input (system + messages + tool schemas; the failed output reserve
+		// is excluded). Never cap at the window itself.
+		inputUsed := budget.EstimatedUsed - budget.OutputReserve
+		if remaining := in.ContextWindow - inputUsed; remaining < candidate {
+			candidate = remaining
+		}
+	}
+	if candidate < 1024 {
+		candidate = 1024
+	}
+	return candidate
 }
 
 // Request text is published only by the live request registry, not by tool
