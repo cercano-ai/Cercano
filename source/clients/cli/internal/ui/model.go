@@ -3724,7 +3724,7 @@ func (m *Model) relayout() {
 	if contentW < 20 {
 		contentW = 20
 	}
-	chromeNoInput := 4 + countLines([]string{m.renderStatus()}) // header + 3 dividers + status (which wraps on narrow terminals)
+	chromeNoInput := 4 + countLines([]string{m.renderStatus()}) // header + 3 dividers + status (shortens/ellipsis-truncates on narrow terminals, never wraps)
 	splashH := 0
 	if m.splashEffective() {
 		splashH = 9 // 8 banner rows + 1 blank
@@ -6453,46 +6453,159 @@ func (m Model) styleHeader(line string) string {
 	return highlightRange(line, start, end, theme.SelectionBackgroundSGR(m.palette))
 }
 
+// footerFit is one rung of the footer's shorten-only-as-needed ladder. Rungs
+// are applied in order; the widest rendering that fits the terminal wins, so
+// at wide widths nothing is shortened at all.
+type footerFit struct {
+	shortHelp   bool // "/help for cmds" → "/help"
+	dropCloudOK bool // drop the "cloud: ok" chip (NONE is a warning and stays)
+	dropHelp    bool // drop the plain /help segment (selection controls stay)
+	shrinkBar   bool // halve the context meter bar (20 → 10 cells)
+	dropBadges  bool // drop the savings badge (before the percent) and "window est"
+	minimalCtx  bool // drop the bar and exact counts, keep "ctx N%"
+	dropModeLbl bool // drop the "mode:" label, keep the values (safety)
+	dropDev     bool // drop the DEV chip last — it is not safety content
+	shortSel    bool // selection active: drop the notice prefix, keep esc/clear controls
+}
+
+// footerDisplayWidth measures the styled footer in terminal columns (ANSI
+// stripped, so SGR sequences contribute zero width).
+func footerDisplayWidth(s string) int {
+	return ansi.StringWidth(ansi.Strip(s))
+}
+
+// truncateStatusLines ellipsis-truncates each line of a styled string to width
+// columns so a too-wide footer never wraps onto a second row.
+func truncateStatusLines(s string, width int) string {
+	if width < 1 {
+		width = 1
+	}
+	lines := strings.Split(s, "\n")
+	for i, ln := range lines {
+		lines[i] = ansi.Truncate(ln, width, "…")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// The footer stays put during a turn — the live turn status renders inline on
+// the assistant placeholder, not here.
+//
+// renderStatus composes the one-line footer and shortens it only as needed:
+// the widest rendering is measured in styled terminal columns and, whenever it
+// exceeds m.width, narrower renderings from the approved ladder are tried —
+// /help shortened first, then "cloud: ok" dropped, then /help itself, then the
+// context bar shrunk and finally removed keeping the ctx percent (the savings
+// badge goes before the percent), then the "mode:" label — while errors,
+// connection warnings, selection controls, and permission values are
+// prioritized. At extreme widths the result is ellipsis-truncated per line so
+// the footer never wraps, and segments are joined so no dangling separator is
+// left behind when a chip is dropped.
 func (m Model) renderStatus() string {
 	if m.errMsg != "" {
+		// Errors bypass the fit ladder and render verbatim; multiline
+		// messages keep all of their lines.
 		return m.styles.Info.Render(m.errMsg)
 	}
-	// The footer stays put during a turn — the live turn status renders inline on
-	// the assistant placeholder, not here.
-	help := m.styles.Muted.Render("/help for cmds")
+	ladder := []footerFit{
+		{},
+		{shortHelp: true},
+		{shortHelp: true, dropCloudOK: true},
+		{shortHelp: true, dropCloudOK: true, dropHelp: true},
+		{shortHelp: true, dropCloudOK: true, dropHelp: true, shrinkBar: true},
+		{shortHelp: true, dropCloudOK: true, dropHelp: true, shrinkBar: true, dropBadges: true},
+		{shortHelp: true, dropCloudOK: true, dropHelp: true, shrinkBar: true, dropBadges: true, minimalCtx: true},
+		{shortHelp: true, dropCloudOK: true, dropHelp: true, shrinkBar: true, dropBadges: true, minimalCtx: true, dropModeLbl: true},
+		{shortHelp: true, dropCloudOK: true, dropHelp: true, shrinkBar: true, dropBadges: true, minimalCtx: true, dropModeLbl: true, dropDev: true},
+		{shortHelp: true, dropCloudOK: true, dropHelp: true, shrinkBar: true, dropBadges: true, minimalCtx: true, dropModeLbl: true, dropDev: true, shortSel: true},
+	}
+	for _, fit := range ladder {
+		out := m.composeFooter(fit)
+		if footerDisplayWidth(out) <= m.width {
+			return out
+		}
+	}
+	// Extreme widths: keep the narrowest rendering and ellipsis-truncate it —
+	// one styled measurement per line, never a wrap.
+	return truncateStatusLines(m.composeFooter(ladder[len(ladder)-1]), m.width)
+}
+
+// composeFooter renders the footer at one ladder rung. Every segment carries
+// no leading divider; dividers are inserted only between segments that are
+// actually present, so dropping a chip never leaves a dangling " · ".
+func (m Model) composeFooter(fit footerFit) string {
+	cloud := ""
+	switch m.cloudState {
+	case "NONE":
+		cloud = m.styles.Muted.Render("cloud:") + m.styles.Error.Render(" NONE")
+	case "ok":
+		if !fit.dropCloudOK {
+			cloud = m.styles.Muted.Render("cloud:") + m.styles.Success.Render(" ok")
+		}
+	}
+	meterOpts := ctxMeterOpts{cells: 20, minimal: fit.minimalCtx, noBadges: fit.dropBadges}
+	if fit.shrinkBar {
+		meterOpts.cells = 10
+	}
+	dev := ""
+	if !fit.dropDev {
+		dev = m.renderDevChip()
+	}
+	segments := []string{
+		m.renderContextMeterWith(meterOpts),
+		cloud,
+		m.renderConnStateChip(),
+		m.renderPermissionModeChipWith(fit.dropModeLbl),
+		dev,
+		m.statusHelpSegment(fit),
+	}
+	var b strings.Builder
+	first := true
+	for _, seg := range segments {
+		if seg == "" {
+			continue
+		}
+		if !first {
+			b.WriteString(m.statusDivider())
+		}
+		b.WriteString(seg)
+		first = false
+	}
+	return b.String()
+}
+
+// statusHelpSegment renders the rightmost help slot. Selection controls are
+// safety content: they are never dropped by the ladder — at most the
+// "selection: " / notice prefix yields (shortSel) so "esc clear" survives as
+// long as possible. The plain "/help for cmds" hint shortens to "/help" and is
+// then dropped entirely.
+func (m Model) statusHelpSegment(fit footerFit) string {
 	if m.activeChat().SelectionHasRange() {
+		if fit.shortSel {
+			return m.styles.Accent.Render("esc") +
+				m.styles.Muted.Render(" clear")
+		}
 		if m.selectionNotice != "" {
-			help = m.styles.Success.Render(m.selectionNotice) +
+			return m.styles.Success.Render(m.selectionNotice) +
 				m.styles.Muted.Render("  ") +
 				m.styles.Accent.Render("esc") +
 				m.styles.Muted.Render(" clear")
-		} else {
-			help = m.styles.Info.Render("selection: ") +
-				m.styles.Accent.Render("c") +
-				m.styles.Muted.Render(" copy ") +
-				m.styles.Accent.Render("esc") +
-				m.styles.Muted.Render(" clear")
 		}
-	} else if m.selectionNotice != "" {
-		help = m.styles.Success.Render(m.selectionNotice)
+		return m.styles.Info.Render("selection: ") +
+			m.styles.Accent.Render("c") +
+			m.styles.Muted.Render(" copy ") +
+			m.styles.Accent.Render("esc") +
+			m.styles.Muted.Render(" clear")
 	}
-	cloudPart := ""
-	switch m.cloudState {
-	case "NONE":
-		cloudPart = m.statusDivider() + m.styles.Muted.Render("cloud:") + m.styles.Error.Render(" NONE")
-	case "ok":
-		cloudPart = m.statusDivider() + m.styles.Muted.Render("cloud:") + m.styles.Success.Render(" ok")
+	if m.selectionNotice != "" {
+		return m.styles.Success.Render(m.selectionNotice)
 	}
-	parts := []string{
-		m.renderContextMeter(),
-		cloudPart,
-		m.renderConnStateChip(),
-		m.renderPermissionModeChip(),
-		m.renderDevChip(),
-		m.statusDivider(),
-		help,
+	if fit.dropHelp {
+		return ""
 	}
-	return lipgloss.NewStyle().Width(m.width).Render(strings.Join(parts, ""))
+	if fit.shortHelp {
+		return m.styles.Muted.Render("/help")
+	}
+	return m.styles.Muted.Render("/help for cmds")
 }
 
 // renderConnStateChip surfaces gRPC transport health. Amber "reconnecting
@@ -6509,9 +6622,9 @@ func (m Model) renderConnStateChip() string {
 			// lane, so a bounded "(N/3)" would be a lie.
 			label = fmt.Sprintf("⚠ agent down — retrying every 10s (attempt %d)…", m.connAttempt)
 		}
-		return m.statusDivider() + m.styles.Primary.Render(label)
+		return m.styles.Primary.Render(label)
 	case agentclient.ConnStateFailed:
-		return m.statusDivider() + m.styles.Error.Render("✕ agent unreachable")
+		return m.styles.Error.Render("✕ agent unreachable")
 	default:
 		return ""
 	}
@@ -6532,7 +6645,14 @@ func (m Model) renderConnStateChip() string {
 // notice. Returns "" only when neither axis is known yet (the startup fetch
 // hasn't landed and no profile is active) so the bar doesn't show a misleading
 // default.
+// renderPermissionModeChip renders the merged mode chip with its "mode:"
+// label. renderPermissionModeChipWith can drop the label at narrow widths —
+// the permission values themselves (safety content) are always kept.
 func (m Model) renderPermissionModeChip() string {
+	return m.renderPermissionModeChipWith(false)
+}
+
+func (m Model) renderPermissionModeChipWith(dropLabel bool) string {
 	profileLabel := ""
 	switch m.sessionProfile {
 	case "plan":
@@ -6566,8 +6686,10 @@ func (m Model) renderPermissionModeChip() string {
 		}
 	}
 
-	return m.statusDivider() +
-		m.styles.Muted.Render("mode:") +
+	if dropLabel {
+		return val
+	}
+	return m.styles.Muted.Render("mode:") +
 		" " + val
 }
 
@@ -6581,10 +6703,26 @@ func (m Model) renderDevChip() string {
 	if m.workDirOverride == "" {
 		return ""
 	}
-	return m.statusDivider() + m.styles.Accent.Render("DEV")
+	return m.styles.Accent.Render("DEV")
 }
 
+// ctxMeterOpts parameterizes the context meter for the footer's
+// shorten-only-as-needed ladder. cells halves on the shrinkBar rung; minimal
+// drops the bar and exact counts keeping "ctx N%"; noBadges drops the savings
+// badge (which goes before the percent is kept) and the "window est" hint.
+type ctxMeterOpts struct {
+	cells    int
+	minimal  bool
+	noBadges bool
+}
+
+// renderContextMeter renders the default 20-cell meter used by the context
+// view and the full footer.
 func (m Model) renderContextMeter() string {
+	return m.renderContextMeterWith(ctxMeterOpts{cells: 20})
+}
+
+func (m Model) renderContextMeterWith(opts ctxMeterOpts) string {
 	if m.ctxUsageSource == "none" {
 		label := "ctx not computed yet"
 		if m.compacting {
@@ -6610,7 +6748,13 @@ func (m Model) renderContextMeter() string {
 	if pct > 1 {
 		pct = 1
 	}
-	const cells = 20
+	pctText := pctStyleFor(m.styles, pct).Render(fmt.Sprintf("%d%%", int(pct*100)))
+	if opts.minimal {
+		// Narrow rung: the bar and exact counts are gone; the ctx percent
+		// survives (badges, dropped earlier in the ladder, stay gone).
+		return m.styles.Muted.Render("ctx ") + pctText
+	}
+	cells := opts.cells
 	fillN := int(pct * float64(cells))
 	// During a compaction pass the "compacting…" label is overlaid on the
 	// bar itself. Cells outside the label render normally — lime→white
@@ -6635,13 +6779,6 @@ func (m Model) renderContextMeter() string {
 		bar = m.styles.MeterFill.Render(strings.Repeat("█", fillN)) +
 			m.styles.MeterEmpty.Render(strings.Repeat("░", cells-fillN))
 	}
-	pctStyle := m.styles.Muted
-	switch {
-	case pct >= 0.9:
-		pctStyle = m.styles.Error
-	case pct >= 0.7:
-		pctStyle = m.styles.Warn
-	}
 	// The savings badge shows whenever ctxRaw > used. During a compaction
 	// pass `used` drops live, so the percentage grows in real time alongside
 	// the overlaid "compacting…" label on the bar above.
@@ -6650,11 +6787,11 @@ func (m Model) renderContextMeter() string {
 	if messageUsed == 0 {
 		messageUsed = m.cumIn
 	}
-	if m.ctxRaw > messageUsed && messageUsed > 0 {
+	if !opts.noBadges && m.ctxRaw > messageUsed && messageUsed > 0 {
 		saved := int(100 * (1 - float64(messageUsed)/float64(m.ctxRaw)))
 		badge = m.statusDivider() + m.styles.Muted.Render(fmt.Sprintf("▣ %d%%↓", saved))
 	}
-	if m.ctxEstimatedRequest > 0 && m.modelMaxTokens > 0 && !m.ctxWindowKnown {
+	if !opts.noBadges && m.ctxEstimatedRequest > 0 && m.modelMaxTokens > 0 && !m.ctxWindowKnown {
 		badge += m.statusDivider() + m.styles.Muted.Render("window est")
 	}
 	return strings.Join([]string{
@@ -6665,9 +6802,22 @@ func (m Model) renderContextMeter() string {
 		m.styles.BorderDim.Render("/"),
 		m.styles.Muted.Render(formatTokens(max)),
 		m.styles.Muted.Render(" "),
-		pctStyle.Render(fmt.Sprintf("%d%%", int(pct*100))),
+		pctText,
 		badge,
 	}, "")
+}
+
+// pctStyleFor picks the percent color: muted normally, warn at 70%+, error at
+// 90%+ — shared by the full and minimal meter renderings.
+func pctStyleFor(s theme.Styles, pct float64) lipgloss.Style {
+	switch {
+	case pct >= 0.9:
+		return s.Error
+	case pct >= 0.7:
+		return s.Warn
+	default:
+		return s.Muted
+	}
 }
 
 // renderCompactingMeterBar paints the 20-cell context meter with the
