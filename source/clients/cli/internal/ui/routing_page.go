@@ -163,12 +163,16 @@ func (sp *settingsPage) buildRoutingSections() []form.Section {
 func (sp *settingsPage) commitRouting(field, value string) (message string, command tea.Cmd, err error) {
 	sp.ensureRoutingDraft()
 	before, beforeDirty := sp.routingDraft.Clone(), sp.routingDirty
+	focus := reorderFocusTarget(field, len(sp.routingDraft.PrimaryBackupAccounts()))
+	sp.routingFocusKey = ""
 	// A failed immediate update must not leave an apparently applied selection.
 	defer func() {
 		if err != nil {
 			sp.routingDraft = before
 			sp.routingDirty = beforeDirty
+			return
 		}
+		sp.routingFocusKey = focus
 	}()
 	switch field {
 	case "routing-discard":
@@ -374,6 +378,52 @@ func (sp *settingsPage) routingAccountLabel(name string) string {
 		}
 	}
 	return name
+}
+
+// reorderFocusTarget returns the field that keeps focus on an account after the
+// reorder button in field moves it to another row. It returns "" when field is
+// not a reorder button or the account cannot move. backupCount is the number
+// of backup accounts before the move.
+func reorderFocusTarget(field string, backupCount int) string {
+	if field == "routing-primary-down" {
+		if backupCount == 0 {
+			return ""
+		}
+		return "routing-primary-backup-0-down"
+	}
+	action, ok := strings.CutPrefix(field, "routing-primary-backup-")
+	if !ok {
+		return ""
+	}
+	position, direction, ok := strings.Cut(action, "-")
+	index, err := strconv.Atoi(position)
+	if !ok || err != nil || index < 0 || index >= backupCount {
+		return ""
+	}
+	switch direction {
+	case "up":
+		if index == 0 {
+			// The account is now first. That row has no Move up button, so
+			// focus goes to the account itself.
+			return "routing-primary"
+		}
+		return fmt.Sprintf("routing-primary-backup-%d-up", index-1)
+	case "down":
+		if index+1 < backupCount {
+			return fmt.Sprintf("routing-primary-backup-%d-down", index+1)
+		}
+	}
+	return ""
+}
+
+// applyRoutingFocus moves focus to the field that a reorder requested. Call it
+// after the form reloads, because the reload rebuilds the fields.
+func (sp *settingsPage) applyRoutingFocus() {
+	key := sp.routingFocusKey
+	sp.routingFocusKey = ""
+	if key != "" && sp.form != nil {
+		sp.form.FocusKey(key)
+	}
 }
 
 func (sp *settingsPage) editPrimaryBackup(action, value string) error {

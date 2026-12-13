@@ -94,17 +94,20 @@ type settingsPage struct {
 	// cloudView is the grouped provider catalog from GetCloudProviders that the
 	// cloud section renders (one row per provider with its profiles grouped
 	// under it). Loaded alongside profiles under the same profilesLoaded gate.
-	cloudView                    agentclient.CloudProvidersView
-	cloudEditorOpen              bool
-	cloudSelected                string
-	cloudAdvanced                bool
-	cloudModelsExpanded          bool
-	cloudDraft                   cloudDraft
-	cloudDraftNew                bool
-	cloudDirty                   bool
-	cloudSaveFailed              bool
-	routingDirty                 bool
-	routingDraft                 *agentclient.RoutingAssignments
+	cloudView           agentclient.CloudProvidersView
+	cloudEditorOpen     bool
+	cloudSelected       string
+	cloudAdvanced       bool
+	cloudModelsExpanded bool
+	cloudDraft          cloudDraft
+	cloudDraftNew       bool
+	cloudDirty          bool
+	cloudSaveFailed     bool
+	routingDirty        bool
+	routingDraft        *agentclient.RoutingAssignments
+	// routingFocusKey names the field that must take focus after the form
+	// reloads, so focus follows an account that a reorder moved to another row.
+	routingFocusKey              string
 	settingsPendingLeave         string
 	settingsLeaveDiscardSelected bool
 	settingsNavigationPrompt     bool
@@ -350,6 +353,7 @@ func (sp *settingsPage) Update(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	}
 
 	cmd, closed := sp.form.Update(msg)
+	sp.applyRoutingFocus()
 	if closed && sp.hasUnsavedSettings() {
 		sp.settingsPendingLeave = "__close"
 		sp.settingsNavigationPrompt = true

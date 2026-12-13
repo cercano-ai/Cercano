@@ -72,7 +72,9 @@ func (sp *settingsPage) handleClick(x, y int) tea.Cmd {
 		return nil
 	}
 	sp.form.Lines(sp.formWidth(), sp.palette, sp.styles)
-	return sp.form.Click(x, y+sp.offset)
+	cmd := sp.form.Click(x, y+sp.offset)
+	sp.applyRoutingFocus()
+	return cmd
 }
 
 func cloudProviderFamily(id string) string {

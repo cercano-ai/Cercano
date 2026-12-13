@@ -75,6 +75,27 @@ func (f *Form) SetCursor(i int) {
 	f.cursor = i
 }
 
+// FocusedKey returns the key of the focused field, or "" for an empty form.
+func (f *Form) FocusedKey() string {
+	fields := f.flat()
+	if f.cursor < 0 || f.cursor >= len(fields) {
+		return ""
+	}
+	return fields[f.cursor].Key()
+}
+
+// FocusKey moves focus to the field with the given key. It reports false, and
+// leaves focus unchanged, when no field has that key.
+func (f *Form) FocusKey(key string) bool {
+	for i, field := range f.flat() {
+		if field.Key() == key {
+			f.cursor = i
+			return true
+		}
+	}
+	return false
+}
+
 // FocusedLine returns the zero-based output line of the focused field as of
 // the last View (or Lines) call.
 func (f *Form) FocusedLine() int { return f.focusedLine }
