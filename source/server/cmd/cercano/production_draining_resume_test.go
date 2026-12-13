@@ -105,7 +105,9 @@ func TestProductionResumeDuringTerminalDrain(t *testing.T) {
 			work, ticket, err := src.BeginRetainedWork(ctx, broker.Owner{Conversation: id, Host: o.Host, Epoch: acquired.Owner.Epoch}, broker.PersistenceWork)
 			check(err)
 			turn := conversation.Turn{ConversationID: id, Role: "user", Content: "last admitted write"}
-			check(old.ReleaseSession(ctx, o.Identity))
+			if err := old.ReleaseSession(ctx, o.Identity); !errors.Is(err, agentclient.ErrReleasePending) {
+				t.Fatalf("release with in-flight write: got %v, want ErrReleasePending", err)
+			}
 			type result struct {
 				r *pb.LifecycleControlResponse
 				e error

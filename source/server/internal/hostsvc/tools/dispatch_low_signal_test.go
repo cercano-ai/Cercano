@@ -260,20 +260,30 @@ func TestRunAgenticDispatch_SuspiciousNoOpStillLoggedDegraded(t *testing.T) {
 func TestRunAgenticDispatch_TruncatedFinalPreservesPartialText(t *testing.T) {
 	svc := New(nil, nil, nil, nil)
 	svc.SetRegistry(regWith(permStub{"Read", agenttools.PermR}))
-	p := &turnsProvider{name: "partial-final", turns: [][]llm.StreamEvent{{
-		{Type: llm.EventMessageStart},
-		{Type: llm.EventTextDelta, TextDelta: "Partial finding: the archive"},
-		{Type: llm.EventMessageStop, StopReason: llm.StopReasonLength},
-	}}}
-	res, err := svc.RunAgenticDispatch(t.Context(), dispatch.Spec{Mode: dispatch.Agentic, Task: "inspect", Tools: []string{"Read"}, MaxIterations: 4, ConversationID: "parent"}, inference.Selection{Provider: p}, "fixture")
-	var le *llm.Error
-	if !errors.As(err, &le) || le.Class != llm.ErrOutputTruncated {
-		t.Fatalf("want typed truncation: %v", err)
-	}
-	if !strings.Contains(res.Text, "Partial finding: the archive") || !strings.Contains(res.Text, "transcript") || res.Suspicious {
-		t.Fatalf("lost partial work: %+v", res)
-	}
-	if p.calls != 1 {
-		t.Fatalf("unexpected retry: %d", p.calls)
+	for _, tc := range []struct{ name, stop string }{{"recovered", "end_turn"}, {"still-truncated", llm.StopReasonLength}} {
+		t.Run(tc.name, func(t *testing.T) {
+			const prefix = "Partial finding: the archive"
+			p := &turnsProvider{name: "partial-final", turns: [][]llm.StreamEvent{
+				{{Type: llm.EventMessageStart}, {Type: llm.EventTextDelta, TextDelta: prefix}, {Type: llm.EventMessageStop, StopReason: llm.StopReasonLength}},
+				{{Type: llm.EventMessageStart}, {Type: llm.EventTextDelta, TextDelta: " contains records."}, {Type: llm.EventMessageStop, StopReason: tc.stop}},
+			}}
+			res, err := svc.RunAgenticDispatch(t.Context(), dispatch.Spec{Mode: dispatch.Agentic, Task: "inspect", Tools: []string{"Read"}, MaxIterations: 4, ConversationID: "parent"}, inference.Selection{Provider: p}, "fixture")
+			if p.calls != 2 {
+				t.Fatalf("consumed %d scripted responses, want 2", p.calls)
+			}
+			if tc.stop == "end_turn" {
+				if err != nil || res.Text != prefix+" contains records." {
+					t.Fatalf("continuation: result=%+v err=%v", res, err)
+				}
+				return
+			}
+			var le *llm.Error
+			if !errors.As(err, &le) || le.Class != llm.ErrOutputTruncated {
+				t.Fatalf("want typed truncation: %v", err)
+			}
+			if !strings.Contains(res.Text, "Partial finding: the archive") || !strings.Contains(res.Text, "transcript") || res.Suspicious {
+				t.Fatalf("lost partial work: %+v", res)
+			}
+		})
 	}
 }

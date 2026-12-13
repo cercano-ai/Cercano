@@ -231,14 +231,17 @@ func TestProductionRecapTaskCompletion(t *testing.T) {
 				}
 			}
 			want := "failed"
-			if mode == "inference" {
+			// A rejected optional recap write did not change storage. Unlike an
+			// uncertain write, it need not fail the task or hold its ownership.
+			canRelease := mode == "inference" || mode == "write"
+			if canRelease {
 				want = "completed"
 			}
 			if rec.Status != want {
 				t.Fatalf("status=%s want=%s error=%s result=%s", rec.Status, want, rec.Error, rec.ResultJSON)
 			}
-			if mode == "write" && !strings.Contains(rec.Error, "actual recap write failure") {
-				t.Fatalf("missing SQL failure: %s", rec.Error)
+			if canRelease && rec.Error != "" {
+				t.Fatalf("completed task retained an error: %s", rec.Error)
 			}
 			if mode == "uncertain" && !strings.Contains(rec.Error, "uncertain recap persistence") {
 				t.Fatalf("missing uncertain persistence failure: %s", rec.Error)
@@ -265,10 +268,10 @@ func TestProductionRecapTaskCompletion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if mode == "inference" && state.State != "released" {
+			if canRelease && state.State != "released" {
 				t.Fatalf("child accounting did not drain: %+v", state)
 			}
-			if (mode == "write" || mode == "uncertain") && state.State == "released" {
+			if mode == "uncertain" && state.State == "released" {
 				t.Fatal("unsafe persistence release")
 			}
 		})
