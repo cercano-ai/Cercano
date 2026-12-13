@@ -158,9 +158,13 @@ func (sp *settingsPage) buildRoutingSections() []form.Section {
 		{Fields: tasks},
 		{Title: status, Fields: []form.Field{form.NewButton("routing-save", "Save routing", sp.routingDirty), form.NewButton("routing-discard", "Discard routing", sp.routingDirty)}},
 	}}
-	return []form.Section{tiers, routing}
+	return []form.Section{tiers, routing, sp.buildRoutingModelsSection(c)}
 }
 func (sp *settingsPage) commitRouting(field, value string) (message string, command tea.Cmd, err error) {
+	// A Configured models row opens the Cloud catalog; it never edits routing.
+	if strings.HasPrefix(field, "routing-cloud-pick-") {
+		return sp.commitRoutingCloudPick(field)
+	}
 	sp.ensureRoutingDraft()
 	before, beforeDirty := sp.routingDraft.Clone(), sp.routingDirty
 	focus := reorderFocusTarget(field, len(sp.routingDraft.PrimaryBackupAccounts()))

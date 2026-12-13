@@ -2008,6 +2008,8 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 			return m, sp.startCatalog(false, false)
 		}
 		return m, nil
+	case openCloudCatalogMsg:
+		return m, m.openCloudCatalogFor(msg.profile, msg.quality)
 	case cloudCatalogResultMsg:
 		if sp, ok := m.content.(*settingsPage); ok && sp == msg.page {
 			sp.applyCatalogResult(msg)

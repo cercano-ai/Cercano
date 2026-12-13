@@ -107,7 +107,10 @@ type settingsPage struct {
 	routingDraft        *agentclient.RoutingAssignments
 	// routingFocusKey names the field that must take focus after the form
 	// reloads, so focus follows an account that a reorder moved to another row.
-	routingFocusKey              string
+	routingFocusKey string
+	// routingConfigTried records the one optional GetConfig attempt that the
+	// Routing tab makes to learn local model names.
+	routingConfigTried           bool
 	settingsPendingLeave         string
 	settingsLeaveDiscardSelected bool
 	settingsNavigationPrompt     bool
@@ -188,6 +191,16 @@ func (sp *settingsPage) snapshotSections() []form.Section {
 			sp.profiles = append(profs, view.CustomProfiles...)
 			sp.profilesLoaded = true
 		}
+	}
+	// The Routing tab shows local model names, which only GetConfig reports.
+	// The fetch is optional and runs one time: the page must render without it.
+	if sp.scope == scopeRouting && sp.cfg == nil && !sp.routingConfigTried && sp.agent != nil {
+		sp.routingConfigTried = true
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if cfg, err := sp.agent.GetConfig(ctx); err == nil {
+			sp.cfg = cfg
+		}
+		cancel()
 	}
 	switch sp.scope {
 	case scopeGeneral:

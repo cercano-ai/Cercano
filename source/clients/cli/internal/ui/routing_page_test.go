@@ -13,7 +13,7 @@ import (
 func TestRoutingPageUsesSharedMetadata(t *testing.T) {
 	themes, active := scopeTestThemes(t)
 	sp, _ := newScopedSettingsPage(nil, active.Palette, theme.NewStyles(active.Palette), "palette:accent", 100, 40, themes, active, scopeRouting)
-	if titles := sectionTitles(sp); len(titles) != 2 || titles[0] != "Model tiers" || titles[1] != "Task routing" {
+	if titles := sectionTitles(sp); len(titles) != 3 || titles[0] != "Model tiers" || titles[1] != "Task routing" || titles[2] != routingModelsTitle {
 		t.Fatalf("sections=%v", titles)
 	}
 	keys := map[string]bool{}
