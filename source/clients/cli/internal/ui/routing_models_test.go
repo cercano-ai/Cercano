@@ -253,9 +253,10 @@ func TestRoutingModelsRendersWithinWidthAndIsInert(t *testing.T) {
 			}
 		}
 	}
-	// Help rows stay read-only; account-quality rows are activatable rows that
-	// open the Cloud catalog, and Local rows are activatable rows that open the
-	// Local Models tier picker (neither edits routing directly).
+	// Every remaining row is either a read-only informational row or an
+	// activatable pick row: account-quality rows open the Cloud catalog and
+	// Local rows open the Local Models tier picker (neither edits routing
+	// directly).
 	for _, g := range routingModelsGroups(t, sp) {
 		for _, f := range g.Fields {
 			isPick := strings.HasPrefix(f.Key(), "routing-cloud-pick-") ||

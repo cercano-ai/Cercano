@@ -111,10 +111,6 @@ func (sp *settingsPage) buildRoutingModelsSection(c config.Config) form.Section 
 	}
 
 	groups = append(groups, sp.routingLocalModelsGroup(redirected(config.DestinationLocal)))
-	groups = append(groups, form.Group{Fields: []form.Field{
-		// Two short lines: the form hard-wraps long values in the middle of a word.
-		form.NewReadOnly("routing-models-help", "", "Enter on an account row opens that account's model catalog.\nEnter on a Local model opens its tier picker on the Local Models tab.", ""),
-	}})
 	return form.Section{Title: routingModelsTitle, Groups: groups}
 }
 
