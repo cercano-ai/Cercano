@@ -698,10 +698,16 @@ func Defaults() Config {
 					// then for cost. All three are verified present in the
 					// live /models/list index with the "tools" tag.
 					//
-					// Prices below are per million tokens (input/output) at
+					// Economy also serves short auxiliary jobs with tight
+					// deadlines (recap, next-prompt suggestions). Its model
+					// must therefore allow reasoning to be turned off per
+					// request; DeepSeek-V4-Flash-0731 carries DeepInfra's
+					// "can-disable-reasoning" tag, which the previous
+					// default (openai/gpt-oss-120b) did not.
+					//
 					// Approved profile quality recommendations; not measured reliability claims.
 					"deepinfra": {
-						Economy:  CostTierModel{Model: "openai/gpt-oss-120b"},
+						Economy:  CostTierModel{Model: "deepseek-ai/DeepSeek-V4-Flash-0731"},
 						Standard: CostTierModel{Model: "zai-org/GLM-5.3-Flash"},
 						Premium:  CostTierModel{Model: "zai-org/GLM-5.3"},
 					},

@@ -131,7 +131,7 @@ func TestSavedDeepInfraDraftRefreshesInheritedModels(t *testing.T) {
 	sp.cloudSelected = "profile:deepinfra"
 	sp.cloudDraft = cloudDraft{Name: "deepinfra", Flavor: "chat_completions", BaseURL: "https://api.deepinfra.com/v1/openai", Choices: &agentclient.CloudModelChoices{TierOverrides: map[string]string{}}}
 	sp.cloudDraftNew = false
-	recommendations := map[string]string{"economy": "openai/gpt-oss-120b", "standard": "zai-org/GLM-5.3-Flash", "premium": "zai-org/GLM-5.3"}
+	recommendations := map[string]string{"economy": "deepseek-ai/DeepSeek-V4-Flash-0731", "standard": "zai-org/GLM-5.3-Flash", "premium": "zai-org/GLM-5.3"}
 	p := agentclient.CloudProfileInfo{Name: sp.cloudDraft.Name, Flavor: sp.cloudDraft.Flavor, BaseURL: sp.cloudDraft.BaseURL, RecommendedQualityModels: recommendations}
 	sp.profiles = []agentclient.CloudProfileInfo{p}
 	sp.cloudView = agentclient.CloudProvidersView{Providers: []agentclient.CloudProvider{{ID: "deepinfra", Label: "DeepInfra", Flavor: p.Flavor, BaseURL: p.BaseURL, Profiles: sp.profiles}}}

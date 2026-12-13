@@ -238,8 +238,8 @@
       "status": "verified",
       "models": [
         {
-          "id": "openai/gpt-oss-120b",
-          "label": "openai/gpt-oss-120b",
+          "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+          "label": "deepseek-ai/DeepSeek-V4-Flash-0731",
           "qualities": [
             "economy"
           ]

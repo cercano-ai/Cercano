@@ -41,7 +41,7 @@ Each cloud profile has sparse `economy`, `standard`, and `premium` overrides. An
 
 DeepInfra recommendations are:
 
-- Economy: `openai/gpt-oss-120b`
+- Economy: `deepseek-ai/DeepSeek-V4-Flash-0731`
 - Standard: `zai-org/GLM-5.3-Flash`
 - Premium: `zai-org/GLM-5.3`
 

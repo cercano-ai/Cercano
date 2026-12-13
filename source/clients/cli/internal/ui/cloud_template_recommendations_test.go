@@ -70,9 +70,12 @@ func TestAllCloudTemplateRecommendationsWithoutCredentials(t *testing.T) {
 					t.Fatalf("%s = %q, want %q", q, got, want)
 				}
 				if want != "" {
+					// The page shortens long model IDs, so match the label it
+					// renders rather than the raw ID.
+					shown := p.catalogChoiceLabel(want)
 					found := false
 					for _, f := range fields {
-						if strings.Contains(f.Display(), want) {
+						if strings.Contains(f.Display(), shown) {
 							found = true
 						}
 					}
