@@ -153,6 +153,13 @@ type Model struct {
 	taskSubscriptionGeneration uint64
 	taskSubscriptionCancel     context.CancelFunc
 	taskSubscriptionContext    context.Context
+	// Task-feed loss recovery. taskFeedLost marks a lost progress feed (no
+	// verified child liveness, so no working-agent spinners); taskFeedRetries
+	// bounds automatic reconnects with exponential backoff, and
+	// taskFeedLastError fences permanent errors from the retry loop.
+	taskFeedLost      bool
+	taskFeedRetries   int
+	taskFeedLastError error
 	taskProgressSequences      map[string]int64
 	backgroundTurns            map[string]*observedMainTurn
 	backgroundPrompts          map[string]bool
@@ -1105,6 +1112,9 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 			m.relayout()
 		}
 		return m, cmd
+	}
+	if retry, ok := msg.(taskFeedRetryMsg); ok {
+		return m, m.applyTaskFeedRetry(retry)
 	}
 	if result, ok := msg.(conversationSearchResultMsg); ok {
 		m.applyConversationSearchResult(result)
@@ -4285,6 +4295,14 @@ func (m *Model) restoreSubAgentTabs(ctx context.Context, conversationID string) 
 	m.dropSubAgentTabs()
 	for _, child := range children {
 		if terminalSuite(child.TaskID, child.TaskStatus) {
+			continue
+		}
+		// Task-owned children whose authoritative status is terminal are never
+		// restored as tabs: automatic resume must not open terminal task tabs —
+		// the history stays server-side and can be resumed explicitly. This
+		// covers failed children too (retired, not resurrected) without
+		// dismissing them (history is not deleted).
+		if child.TaskID != "" && terminalTaskStatus(child.TaskStatus) {
 			continue
 		}
 		turns, terr := m.agent.ResumeConversation(ctx, child.ID)

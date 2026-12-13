@@ -186,7 +186,7 @@ func (m *Model) chatTabItems() []tabStripItem {
 		label := tab.title
 		if tab.errored {
 			label += " !"
-		} else if tab.isWorkingAgent() {
+		} else if tab.isWorkingAgent() && !m.taskFeedLost {
 			label += " " + string(workingAgentFrames[m.workingAgentFrame])
 		} else if !tab.done && id != mainChatTabID {
 			if tab.taskStatus == "safe_paused" {

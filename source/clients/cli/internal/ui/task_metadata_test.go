@@ -152,11 +152,13 @@ func TestRestoreSubAgentTabsWithTaskMetadata(t *testing.T) {
 			t.Fatalf("live task %s lost or marked terminal: %+v", id, tab)
 		}
 	}
-	if tab := m.chatTabs.tabs["failed"]; tab == nil || !tab.done || !tab.errored {
-		t.Fatalf("failed task not restored: %+v", tab)
-	}
-	if tab := m.chatTabs.tabs["completed"]; tab == nil || !tab.done || !tab.restored {
-		t.Fatalf("prompt-only task-owned completion must still restore: %+v", tab)
+	// Terminal task-owned children are skipped on restore: their history stays
+	// server-side, no tab is opened automatically, and resume must not fabricate
+	// visibility dismissals for them.
+	for _, id := range []string{"completed", "failed"} {
+		if tab := m.chatTabs.tabs[id]; tab != nil {
+			t.Fatalf("terminal task-owned child %s must not be restored as a tab", id)
+		}
 	}
 	if tab := m.chatTabs.tabs["legacy-result"]; tab == nil || !tab.done || !tab.restored {
 		t.Fatalf("legacy transcript with results must still restore: %+v", tab)
