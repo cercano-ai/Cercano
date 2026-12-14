@@ -87,7 +87,21 @@ func configAuthority(path string) (string, error) {
 	if !os.IsNotExist(err) {
 		return "", err
 	}
-	if _, e := os.Lstat(path); !os.IsNotExist(e) {
+	// A competing writer may create the path between EvalSymlinks reporting
+	// absence and the Lstat re-check; returning the stale ENOENT then turned a
+	// concurrent creation race into "lstat ...: no such file or directory"
+	// instead of a conflict. Re-resolve a path that now exists. A dangling
+	// symlink still fails closed: its re-resolution stays absent.
+	if _, e := os.Lstat(path); e == nil {
+		resolved, e := filepath.EvalSymlinks(path)
+		if e == nil {
+			return resolved, nil
+		}
+		if !os.IsNotExist(e) {
+			return "", e
+		}
+		return "", err
+	} else if !os.IsNotExist(e) {
 		return "", err
 	}
 	parent := filepath.Dir(path)
