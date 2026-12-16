@@ -14,8 +14,7 @@ import (
 // normalize maps go-openai vendor errors and transport failures into the
 // provider-agnostic llm.Error taxonomy. Context cancellation passes through
 // untouched. go-openai does not expose response headers on its typed errors,
-// so RetryAfter is never available on this flavor; quota detection relies on
-// OpenAI's explicit "insufficient_quota" code instead.
+// so RetryAfter is never available on this flavor.
 func (c *Client) normalize(err error) error {
 	if err == nil {
 		return nil
@@ -90,6 +89,9 @@ func classifyOpenAI(status int, code, typ, msg string) llm.ErrorClass {
 	switch {
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return llm.ErrAuth
+	case status == http.StatusPaymentRequired:
+		// DeepInfra uses 402 for account spending limits, not malformed requests.
+		return llm.ErrQuota
 	case status == http.StatusTooManyRequests:
 		if quotaMarked {
 			return llm.ErrQuota

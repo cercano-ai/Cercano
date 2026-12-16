@@ -52,6 +52,8 @@ func TestNormalize_Classes(t *testing.T) {
 	}{
 		{"insufficient_quota 429", 429,
 			`{"error":{"message":"You exceeded your current quota.","type":"insufficient_quota","code":"insufficient_quota"}}`, llm.ErrQuota},
+		{"DeepInfra spending limit", http.StatusPaymentRequired,
+			`{"error":{"message":"inference prohibited, you have reached user-set limit. More details: https://deepinfra.com/dash/billing"}}`, llm.ErrQuota},
 		{"transient 429", 429,
 			`{"error":{"message":"Rate limit reached for gpt-5.5.","type":"requests"}}`, llm.ErrBusy},
 		{"500", 500,
