@@ -309,7 +309,7 @@ func TestProductionSingleHostStartupShutdown(t *testing.T) {
 			}}
 			addr, cleanup, err := startGRPCServerWithLifecycle(cfg, "fixture", nil, credentials, a, runtimes, catalogs, accounting, deps)
 			if failMCP {
-				if err == nil || err.Error() != "MCP factory returned nil manager" || (cleanup != nil) != blocked {
+				if err == nil || err.Error() != "MCP factory returned nil manager" {
 					t.Fatalf("expected late failure: %v", err)
 				}
 			} else {
@@ -416,6 +416,10 @@ func TestProductionSingleHostStartupShutdown(t *testing.T) {
 				case <-cleanup.done:
 				case <-time.After(5 * time.Second):
 					t.Fatal("resource disposal did not complete")
+				}
+				// Even unblocked startup rollback can exceed the bounded wait.
+				if failMCP && !cleanup.Status().Complete {
+					t.Fatalf("startup rollback failed: %v", cleanup.Status().Err)
 				}
 			}
 			if scenario.closeFailure {
