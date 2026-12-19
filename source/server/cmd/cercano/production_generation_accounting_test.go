@@ -89,7 +89,8 @@ func TestProductionGenerationAccountingHostLifecycle(t *testing.T) {
 					return nil, injected
 				}
 				var err error
-				store, err = telemetry.NewSQLiteStore(":memory:")
+				// Use the fixture's on-disk database so pooled connections share the schema.
+				store, err = telemetry.NewSQLiteStore(path)
 				return store, err
 			}}})
 			srv, cleanup, err := newProductionDevelopmentHostWithDependencies(context.Background(), o, auth, d)
