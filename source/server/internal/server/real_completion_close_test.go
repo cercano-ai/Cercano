@@ -129,9 +129,15 @@ func TestRealCompletionOrdinaryClose(t *testing.T) {
 			defer attachment.Detach()
 			before := s.coexistence.admission.Snapshot(owner)
 			t.Logf("entered owner=%+v snapshot=%+v task=%+v", owner, before, record)
-			_, err = s.LifecycleRelease(foregroundBinding(reproLoopbackContext(), owner), &pb.LifecycleControlRequest{Target: s.coexistence.controlIdentity(), Source: s.coexistence.controlIdentity(), Owner: wireOwner(owner)})
+			release, err := s.LifecycleRelease(foregroundBinding(reproLoopbackContext(), owner), &pb.LifecycleControlRequest{Target: s.coexistence.controlIdentity(), Source: s.coexistence.controlIdentity(), Owner: wireOwner(owner)})
 			if err != nil {
 				t.Fatal(err)
+			}
+			// While inference is held, release must retain the closed session and
+			// its host persistence ticket. Joining the wake doesn't join release.
+			draining := s.coexistence.admission.Snapshot(owner)
+			if !release.GetPending() || !draining.Closed || !draining.Draining || draining.HostWork[broker.PersistenceWork] != 1 || draining.UnresolvedHostWork != 0 {
+				t.Fatalf("release=%v draining closure: %+v", release, draining)
 			}
 			if outcome == "ack-write-failure" || outcome == "output-write-failure" {
 				db, err := sql.Open("sqlite", s.coexistence.options.StorePath)
@@ -161,7 +167,7 @@ func TestRealCompletionOrdinaryClose(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if after.HostWork[broker.PersistenceWork] != 1 || after.UnresolvedHostWork != 0 || !after.Closed {
+			if after.UnresolvedHostWork != 0 || (blocksRelease && (after.HostWork[broker.PersistenceWork] != 1 || !after.Closed)) {
 				t.Fatalf("closure: %+v", after)
 			}
 			latest := s.latestCompletionTurn(owner.Conversation)
@@ -255,6 +261,24 @@ func TestRealCompletionOrdinaryClose(t *testing.T) {
 			if !blocksRelease {
 				if re != nil {
 					t.Fatal(re)
+				}
+				// Resume can overlap the deferred commit. Check the final source
+				// state only once release has finished its own bookkeeping.
+				tick := time.NewTicker(time.Millisecond)
+				defer tick.Stop()
+				for state := s.coexistence.terminalCloses.observe(owner); state != terminalComplete; state = s.coexistence.terminalCloses.observe(owner) {
+					if state != terminalPending {
+						t.Fatalf("unexpected terminal close state: %v", state)
+					}
+					select {
+					case <-ctx.Done():
+						t.Fatal("terminal release did not complete", ctx.Err())
+					case <-tick.C:
+					}
+				}
+				closed := s.coexistence.admission.Snapshot(owner)
+				if closed.Retained || closed.Closure != nil || len(closed.HostWork) != 0 || closed.UnresolvedHostWork != 0 {
+					t.Fatalf("completed release left source state: %+v", closed)
 				}
 				newOwner := ownerOf(b.coexistence.owners[owner.Conversation])
 				if newOwner == owner {
