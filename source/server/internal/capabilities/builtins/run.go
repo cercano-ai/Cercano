@@ -145,11 +145,10 @@ func (runCommandCap) Execute(ctx context.Context, call *capabilities.Call) (*cap
 	err = cmd.Run()
 	elapsed := time.Since(startedAt)
 
-	// Final sweep: WaitDelay's escalation only SIGKILLs the direct child, so
-	// anything left in the group after a timeout is killed here. Harmless on
-	// the success path — by then the group is empty and the signal is ESRCH.
-	timedOut := errors.Is(runCtx.Err(), context.DeadlineExceeded)
-	if timedOut && cmd.Process != nil {
+	// WaitDelay only kills the direct child. Sweep the group for survivors
+	// of SIGTERM on both explicit cancellation and deadline expiry.
+	ctxErr := runCtx.Err()
+	if ctxErr != nil && cmd.Process != nil {
 		killRunGroup(cmd.Process.Pid)
 	}
 
@@ -158,7 +157,7 @@ func (runCommandCap) Execute(ctx context.Context, call *capabilities.Call) (*cap
 		// Check context deadline FIRST — exec.CommandContext kills the child
 		// on timeout, which surfaces as a non-nil ExitError. Without this
 		// guard the ExitError branch would swallow the timeout.
-		if timedOut {
+		if errors.Is(ctxErr, context.DeadlineExceeded) {
 			// Surface whatever the command managed to print before it was
 			// killed: on a hang, that partial output is usually the only
 			// evidence of where it got stuck.
@@ -169,7 +168,7 @@ func (runCommandCap) Execute(ctx context.Context, call *capabilities.Call) (*cap
 		// plain non-zero exit: with timeout_seconds=-1 this is the *only* way
 		// a long run ends early, so it should not look like the command
 		// itself failed.
-		if errors.Is(runCtx.Err(), context.Canceled) {
+		if errors.Is(ctxErr, context.Canceled) {
 			return nil, fmt.Errorf("run_command: cancelled after %s%s", elapsed.Round(time.Millisecond),
 				runCmdPartialOutput(stdout.Bytes(), stderr.Bytes()))
 		}
@@ -291,9 +290,8 @@ func runCmdResolveTimeout(secs int) (time.Duration, error) {
 }
 
 // runCommandWaitDelay bounds how long os/exec waits, after cancellation, for
-// the child's I/O pipes to close before abandoning them and returning. It only
-// elapses on the timeout path; normal completion is unaffected. Variable so
-// tests can shorten it.
+// the child's I/O pipes to close before abandoning them and returning. Tests can
+// shorten this delay.
 var runCommandWaitDelay = 2 * time.Second
 
 // syncBuffer is a bytes.Buffer safe for concurrent write-while-read. os/exec

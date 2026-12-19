@@ -87,3 +87,46 @@ func TestRunCommandCapability_CancelKillsProcessGroup(t *testing.T) {
 	}
 	waitForReaped(t, pidFile)
 }
+
+func TestRunCommandCapability_CancelKillsSIGTERMIgnoringGrandchild(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "grandchild.pid")
+	// Install the trap before announcing readiness. exec preserves both the
+	// recorded PID and the ignored signal disposition in sleep.
+	const script = `sh -c 'trap "" TERM; echo "$$" > "$1"; exec sleep 30' sh "$1" & wait`
+	args, _ := json.Marshal(map[string]any{
+		"cmd":             []string{"/bin/sh", "-c", script, "sh", pidFile},
+		"timeout_seconds": -1,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := RunCommand().Execute(ctx, &capabilities.Call{Args: args})
+		done <- err
+	}()
+
+	readyTimeout := time.NewTimer(5 * time.Second)
+	defer readyTimeout.Stop()
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		if raw, err := os.ReadFile(pidFile); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 0 {
+				break
+			}
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("command exited before grandchild PID was ready: %v", err)
+		case <-readyTimeout.C:
+			t.Fatal("grandchild did not record a valid PID before the readiness timeout")
+		case <-poll.C:
+		}
+	}
+
+	cancel()
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "cancelled") {
+		t.Errorf("expected a cancellation error, got %v", err)
+	}
+	waitForReaped(t, pidFile)
+}

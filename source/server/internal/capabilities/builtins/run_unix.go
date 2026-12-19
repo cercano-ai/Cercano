@@ -38,7 +38,7 @@ func terminateRunGroup(proc *os.Process) error {
 	}
 }
 
-// killRunGroup is the final sweep after a timeout: SIGKILL anything still
+// killRunGroup is the final sweep after cancellation or timeout: SIGKILL anything still
 // alive in the group. os/exec's WaitDelay escalation only kills the direct
 // child, so grandchildren that ignored SIGTERM are cleaned up here.
 func killRunGroup(pid int) {
