@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 // closeTerminal constructs exact terminal-attachment metadata; add the same
@@ -26,7 +27,7 @@ func (c credentialedRelease) LifecycleRelease(ctx context.Context, r *pb.Lifecyc
 }
 
 func TestResumeTerminalCloseOverlap(t *testing.T) {
-	for _, mode := range []string{"complete", "cancel", "timeout", "competitor", "lost", "unsupported", "rpc-timeout", "became-blocked"} {
+	for _, mode := range []string{"complete", "cancel", "timeout", "stuck-recovery", "competitor", "lost", "unsupported", "rpc-timeout", "became-blocked"} {
 		t.Run(mode, func(t *testing.T) {
 			h := newPhase1CloseHarness(t)
 			h.serve(t)
@@ -91,10 +92,21 @@ func TestResumeTerminalCloseOverlap(t *testing.T) {
 				}))
 			}
 			h.request.Requester = h.b.coexistence.controlIdentity()
-			h.b.coexistence.options.RecoverySource = &containedFixture{}
-			h.b.coexistence.options.RecoverySelection = func(context.Context, string) (*pb.LifecycleRecoverySelection, error) {
+			p := &containedFixture{beforeStop: func() { t.Error("terminal close attempted to stop the source") }}
+			opts := &h.b.coexistence.options
+			opts.RecoverySource = p
+			opts.RecoverySelection = func(context.Context, string) (*pb.LifecycleRecoverySelection, error) {
 				t.Error("terminal close attempted recovery discovery")
 				return nil, status.Error(codes.Internal, "unexpected discovery")
+			}
+			switch mode {
+			case "timeout":
+				opts.RecoverySource = nil
+			case "stuck-recovery":
+				// h.serve configured the loopback source resolver for both resume and recovery.
+				opts.RecoverySelection = func(context.Context, string) (*pb.LifecycleRecoverySelection, error) {
+					return &pb.LifecycleRecoverySelection{Identity: h.b.coexistence.controlIdentity(), Endpoint: h.request.DestinationEndpoint, TokenFile: "fixture-token"}, nil
+				}
 			}
 			h.ctx = metadata.AppendToOutgoingContext(h.ctx, "authorization", "fixture")
 			h.source = credentialedRelease{h.source}
@@ -116,6 +128,7 @@ func TestResumeTerminalCloseOverlap(t *testing.T) {
 				e error
 			}
 			done := make(chan outcome, 1)
+			started := time.Now()
 			go func() { r, e := h.dest.LifecycleResume(ctx, h.request); done <- outcome{r, e} }()
 			select {
 			case <-observed:
@@ -134,7 +147,21 @@ func TestResumeTerminalCloseOverlap(t *testing.T) {
 				}
 				cancel()
 			}
-			if mode != "complete" && mode != "competitor" {
+			wantOffers := 0
+			if mode == "stuck-recovery" {
+				wantOffers = 1
+				v := <-done
+				if elapsed := time.Since(started); elapsed < 5*time.Second {
+					t.Errorf("resume returned after %v, before the five-second pending-close wait", elapsed)
+				}
+				offer := v.r.GetOriginalRecovery()
+				wantOwner := wireOwner(h.old)
+				if v.e != nil || !v.r.GetConfirmationRequired() || v.r.GetReady() || offer.GetChallenge() == "" ||
+					!proto.Equal(v.r.GetOwner(), wantOwner) || !proto.Equal(offer.GetOperation().GetOwner(), wantOwner) {
+					t.Errorf("expected confirmation offer for %v: response=%v err=%v", wantOwner, v.r, v.e)
+				}
+				h.durable(t, "owned", h.old.Host, h.old.Epoch)
+			} else if mode != "complete" && mode != "competitor" {
 				v := <-done
 				want := codes.FailedPrecondition
 				if mode == "cancel" {
@@ -202,8 +229,11 @@ func TestResumeTerminalCloseOverlap(t *testing.T) {
 			l.recoveryOffersMu.Lock()
 			offers := len(l.recoveryOffers)
 			l.recoveryOffersMu.Unlock()
-			if offers != 0 {
-				t.Fatal("unexpected recovery offer")
+			if offers != wantOffers {
+				t.Errorf("recovery offers: got %d, want %d", offers, wantOffers)
+			}
+			if p.stop != 0 {
+				t.Errorf("source stopped %d times without confirmation", p.stop)
 			}
 			l.mu.Lock()
 			defer l.mu.Unlock()

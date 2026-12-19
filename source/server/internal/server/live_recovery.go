@@ -26,11 +26,16 @@ type heldRecoverySource struct{}
 
 // liveSourceRecovery is the normal reopen coordinator. Journals and optional new
 // source RPCs are deliberately not consulted as ownership authority.
-func (s *Server) liveSourceRecovery(ctx context.Context, l *coexistenceLifecycle, r *pb.LifecycleControlRequest) (*pb.LifecycleControlResponse, bool, error) {
+func (s *Server) liveSourceRecovery(ctx context.Context, l *coexistenceLifecycle, r *pb.LifecycleControlRequest, stalledOwner *pb.LifecycleOwner) (*pb.LifecycleControlResponse, bool, error) {
 	id := r.GetOwner().GetConversation()
 	state, err := conversation.ReadOwnership(ctx, l.store, id)
 	if err != nil {
 		return nil, true, err
+	}
+	// A close can finish while we switch from observation to discovery.
+	// Do not offer to stop a successor that never stalled.
+	if stalledOwner != nil && (state.State != "owned" || state.Owner != stalledOwner.Host || state.Epoch != stalledOwner.Epoch) {
+		return nil, true, status.Error(codes.Aborted, "ownership changed during terminal close; retry reopening")
 	}
 	// Local ready ownership is handled by ordinary acquisition, including its
 	// completed-journal operation metadata. Never replace that result here.

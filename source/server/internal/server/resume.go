@@ -111,6 +111,12 @@ func syncResumePublication(path string, syncDirectory func(*os.File) error) erro
 	return nil
 }
 
+// Only our own wait budget expiring after an authenticated pending response
+// can trigger discovery. Never trust an equivalent status from the peer.
+type pendingCloseTimeout struct{ error }
+
+func (e *pendingCloseTimeout) Unwrap() error { return e.error }
+
 // waitTerminalClose observes a single authenticated source epoch. Only a
 // completed close selects ordinary acquisition. Blocked is not recovery
 // eligibility: the existing cooperative refusal classifier remains authoritative.
@@ -163,6 +169,7 @@ func waitForClose(ctx context.Context, client pb.AgentClient, req *pb.ObserveTer
 					}); err == nil {
 						st = detailed
 					}
+					return false, &pendingCloseTimeout{st.Err()}
 				}
 				return false, st.Err()
 			}
@@ -243,7 +250,7 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 	// cooperative attempt (which could change the consent-bound row).
 	_, containedRecovery := l.options.RecoverySource.(ContainedSourceStop)
 	if containedRecovery && (r.RecoveryChallenge != "" || r.ConfirmOriginalRecovery) {
-		recovered, handled, e := s.liveSourceRecovery(ctx, l, r)
+		recovered, handled, e := s.liveSourceRecovery(ctx, l, r, nil)
 		if !handled {
 			return nil, status.Error(codes.FailedPrecondition, "recovery confirmation no longer matches current ownership")
 		}
@@ -261,6 +268,7 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 	// Guard uncertainty blocks discovery, not authenticated cooperation or an
 	// exact reservation claim. Only a typed live-source refusal permits fallback.
 	var guardFailure error
+	var stalledOwner *pb.LifecycleOwner
 	ordinary := func() (*pb.LifecycleControlResponse, error) {
 		preflight, cancelPreflight := context.WithTimeout(ctx, 5*time.Second)
 		defer cancelPreflight()
@@ -426,6 +434,10 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 			}
 			complete, e := waitForClose(preflight, pb.NewAgentClient(conn), &pb.ObserveTerminalCloseRequest{Target: source, Owner: op.Owner}, op)
 			conn.Close()
+			if timeout, ok := e.(*pendingCloseTimeout); ok {
+				stalledOwner = op.Owner
+				return nil, eligible(timeout.error)
+			}
 			if e != nil {
 				return nil, refusal(e)
 			}
@@ -591,7 +603,7 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 	// different cause. The logger records only stage/check/code/classification.
 	s.logLifecycleResumeRefusal(l, r, stage, refusalCheck, finalErr)
 	stage, refusalCheck = "containment_discovery", ""
-	recovered, handled, recoveryErr := s.liveSourceRecovery(ctx, l, r)
+	recovered, handled, recoveryErr := s.liveSourceRecovery(ctx, l, r, stalledOwner)
 	if handled {
 		return recovered, recoveryErr
 	}
