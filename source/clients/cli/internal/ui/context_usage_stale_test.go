@@ -9,6 +9,25 @@ import (
 	"cercano/source/server/pkg/agentclient"
 )
 
+func TestCtxUsage_StartupWindow(t *testing.T) {
+	m := New(nil, false)
+	m.cumIn = 34_200
+	if meter := stripAnsiCSI(m.renderContextMeter()); !strings.Contains(meter, "ctx not computed yet") {
+		t.Errorf("startup meter = %q, want ctx not computed yet", meter)
+	}
+
+	updated, _ := m.Update(ctxUsageMsg{
+		Used:                   34_200,
+		Max:                    1_050_000,
+		EstimatedRequestTokens: 34_200,
+		ContextWindowKnown:     true,
+		UsageSource:            "snapshot",
+	})
+	if meter := stripAnsiCSI(updated.(Model).renderContextMeter()); !strings.Contains(meter, "34.2k/1,050k") {
+		t.Errorf("meter after context usage update = %q, want 34.2k/1,050k", meter)
+	}
+}
+
 // The reported bug: loading a large conversation showed a context of 0. A
 // failed poll means "unknown right now", so the last known reading must
 // survive instead of being cleared to zero.

@@ -536,7 +536,6 @@ func New(ag *agentclient.Client, openHistoryOnStart bool) Model {
 		splash:             splash,
 		input:              ti,
 		lastModel:          "qwen3-coder",
-		modelMaxTokens:     128_000, // placeholder until the agent serves real ctx limits
 		openHistoryOnStart: openHistoryOnStart,
 		promptBorderColor:  p.Accent,
 		promptColorToken:   "palette:accent",
@@ -6724,7 +6723,7 @@ func (m Model) renderContextMeter() string {
 }
 
 func (m Model) renderContextMeterWith(opts ctxMeterOpts) string {
-	if m.ctxUsageSource == "none" {
+	if m.modelMaxTokens <= 0 || m.ctxUsageSource == "none" {
 		label := "ctx not computed yet"
 		if m.compacting {
 			label += " · compacting…"
@@ -6742,9 +6741,6 @@ func (m Model) renderContextMeterWith(opts ctxMeterOpts) string {
 		used = m.cumIn + m.cumOut
 	}
 	max := m.modelMaxTokens
-	if max <= 0 {
-		max = 1
-	}
 	pct := float64(used) / float64(max)
 	if pct > 1 {
 		pct = 1
