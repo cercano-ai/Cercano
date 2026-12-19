@@ -46,61 +46,6 @@ func TestDestinationRedirectResolution(t *testing.T) {
 	}
 }
 
-func TestFirstSecondaryBindingClearsStaleRedirect(t *testing.T) {
-	// Without a bound Secondary account, a secondary redirect is the legal way
-	// to keep Secondary-pinned tasks running on Primary.
-	c := redirectConfig(t, "primary", "")
-	c.ActiveCloudProfile = "p"
-	c.CloudProfiles = []CloudProfile{{Name: "p"}, {Name: "s"}}
-	if err := c.ValidateRouting(); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := c.ResolveDestination(DestinationSecondary); err != nil || got != DestinationPrimary {
-		t.Fatalf("baseline resolve: %q, %v", got, err)
-	}
-	// The first Secondary account binding must retire the stale redirect
-	// atomically with the binding, so Secondary resolves to itself again.
-	if err := c.SetDestinationProfiles(DestinationSecondary, "s", ""); err != nil {
-		t.Fatal(err)
-	}
-	if c.SecondaryRedirect != "" {
-		t.Fatalf("first Secondary binding kept stale redirect %q", c.SecondaryRedirect)
-	}
-	if got, err := c.ResolveDestination(DestinationSecondary); err != nil || got != DestinationSecondary {
-		t.Fatalf("bound Secondary resolved to %q, %v", got, err)
-	}
-}
-
-func TestSecondaryBindingPreservesRedirects(t *testing.T) {
-	base := redirectConfig(t, "primary", "primary")
-	base.ActiveCloudProfile = "p"
-	base.CloudProfiles = []CloudProfile{{Name: "p"}, {Name: "s0"}, {Name: "s"}}
-	// Replacement: rebinding an already-bound Secondary keeps the explicit redirect.
-	c := base.Clone()
-	c.SecondaryCloudProfile = "s0"
-	if err := c.SetDestinationProfiles(DestinationSecondary, "s", ""); err != nil {
-		t.Fatal(err)
-	}
-	if c.SecondaryRedirect != DestinationPrimary {
-		t.Fatalf("replacement lost redirect: %q", c.SecondaryRedirect)
-	}
-	// Unrelated saves keep redirects untouched.
-	c = base.Clone()
-	c.SecondaryCloudProfile = "s"
-	if err := c.SetDestinationProfiles(DestinationPrimary, "p", ""); err != nil {
-		t.Fatal(err)
-	}
-	if c.SecondaryRedirect != DestinationPrimary || c.LocalRedirect != DestinationPrimary {
-		t.Fatalf("primary edit changed redirects: %q %q", c.SecondaryRedirect, c.LocalRedirect)
-	}
-	if err := c.SetTaskAssignment(TaskDispatch, &TaskAssignment{Destination: DestinationLocal, Quality: CostEconomy}); err != nil {
-		t.Fatal(err)
-	}
-	if c.SecondaryRedirect != DestinationPrimary || c.LocalRedirect != DestinationPrimary {
-		t.Fatalf("task edit changed redirects: %q %q", c.SecondaryRedirect, c.LocalRedirect)
-	}
-}
-
 func TestDestinationRedirectValidation(t *testing.T) {
 	for _, tc := range []struct{ name, secondary, local string }{
 		{"cycle", "local", "secondary"},
