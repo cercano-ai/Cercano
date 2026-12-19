@@ -8,6 +8,7 @@ import (
 
 	"cercano/source/clients/cli/internal/overlay"
 	"cercano/source/server/pkg/agentclient"
+	"cercano/source/server/pkg/config"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -340,7 +341,7 @@ func (sp *settingsPage) pickerEntries() []overlay.CatalogEntry {
 		special.Details = []overlay.CatalogDetail{{Label: "Recommended model", Value: sp.cloudDraft.Effective[quality]}, {Label: "Effect", Value: "Follow the provider recommendation"}}
 	}
 	entries := []overlay.CatalogEntry{special}
-	seen := false
+	listed := make(map[string]bool, len(sp.cloudModels))
 	models := sp.cloudModels
 	fallback := false
 	if len(models) == 0 && sp.cloudModelsFetched && sp.cloudModelsError != "" && sp.cloudDraft.Flavor == "messages" {
@@ -350,7 +351,7 @@ func (sp *settingsPage) pickerEntries() []overlay.CatalogEntry {
 	for _, m := range models {
 		e := catalogEntry(m, sp.cloudDraft.Name)
 		e.Current = m.ID == current
-		seen = seen || e.Current
+		listed[m.ID] = true
 		e.Unconfirmed = fallback
 		if fallback {
 			e.Details = append(e.Details, overlay.CatalogDetail{Label: "Source", Value: "Static fallback; access unconfirmed"})
@@ -375,7 +376,21 @@ func (sp *settingsPage) pickerEntries() []overlay.CatalogEntry {
 		}
 		entries = append(entries, e)
 	}
-	if current != "" && !seen {
+	// Keep shipped choices out of the discovered models and preserve the live
+	// row (including its restrictions) when the account already lists the ID.
+	if !image && sp.cloudDraft.Flavor == "responses" && sp.cloudDraft.Route == "chatgpt" {
+		for _, m := range config.ChatGPTModelChoices() {
+			if listed[m.ID] {
+				continue
+			}
+			entries = append(entries, overlay.CatalogEntry{ID: m.ID, Name: m.DisplayName, Account: sp.cloudDraft.Name,
+				Current: m.ID == current, Unconfirmed: true,
+				Details: []overlay.CatalogDetail{{Label: "Source", Value: "Shipped ChatGPT recommendation (not confirmed by this account's catalog)"}},
+			})
+			listed[m.ID] = true
+		}
+	}
+	if current != "" && !listed[current] {
 		entries = append(entries, overlay.CatalogEntry{ID: current, Name: current, Account: sp.cloudDraft.Name, Current: true, Unconfirmed: true, Details: []overlay.CatalogDetail{{Label: "Availability", Value: "Not in current catalog; access unconfirmed"}}})
 	}
 	return append(entries, overlay.CatalogEntry{Name: "Enter custom model ID…", Action: overlay.CatalogCustom})

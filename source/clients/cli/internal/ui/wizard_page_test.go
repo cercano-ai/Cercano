@@ -781,6 +781,37 @@ func TestWizardAbandonWithDifferentCurrentMetadata(t *testing.T) {
 	}
 }
 
+func TestWizardAutofillSeparatesChatGPTAndAPIRecommendations(t *testing.T) {
+	for _, tc := range []struct {
+		name, auth, provider, profile, want string
+	}{
+		{"subscription sign-in", "chatgpt", "openai", "", "gpt-6.3-astra"},
+		{"existing subscription", "existing", "custom", "custom", "gpt-6.3-astra"},
+		{"existing active subscription", "existing", "custom", "", "gpt-6.3-astra"},
+		{"API key with subscription active", "api_key", "openai-responses", "", "gpt-6-astra"},
+		{"existing API profile", "existing", "openai", "api", "gpt-6-astra"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wp := newTestWizardPage(t)
+			wp.curProfiles = []agentclient.CloudProfileInfo{
+				{Name: "custom", Flavor: "responses", Route: "chatgpt"},
+				{Name: "api", Flavor: "openai", Provider: "openai"},
+			}
+			wp.curActiveProfile = "custom"
+			wp.state.LocusMode = "cloud_primary"
+			wp.state.AuthMethod, wp.state.CloudProvider, wp.state.CloudProfile = tc.auth, tc.provider, tc.profile
+			wp.state.TierPicks = map[string]string{"everyday.cloud": "explicit-model"}
+			wp.autofillTiers()
+			if got := wp.state.TierPicks["most_capable.cloud"]; got != tc.want {
+				t.Errorf("recommended Premium = %q, want %q", got, tc.want)
+			}
+			if got := wp.state.TierPicks["everyday.cloud"]; got != "explicit-model" {
+				t.Errorf("autofill replaced explicit choice with %q", got)
+			}
+		})
+	}
+}
+
 func TestWizardAutofillPreservesExplicitChoice(t *testing.T) {
 	wp := newTestWizardPage(t)
 	wp.state.LocusMode = "open_only"

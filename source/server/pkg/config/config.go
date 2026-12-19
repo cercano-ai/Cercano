@@ -678,7 +678,7 @@ func Defaults() Config {
 					"openai-chatgpt": {
 						Economy:  CostTierModel{Model: "gpt-6.1-terra"},
 						Standard: CostTierModel{Model: "gpt-6.2-sol"},
-						Premium:  CostTierModel{Model: "gpt-6.2-astra"},
+						Premium:  CostTierModel{Model: ChatGPTPremiumModel},
 					},
 					// Approved Mistral recommendations; live tool-continuation
 					// compatibility is verified, not comparative quality or pricing.

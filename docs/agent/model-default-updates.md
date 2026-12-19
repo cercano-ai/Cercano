@@ -159,3 +159,27 @@ versus a 14,745 safe budget (16,384 context, 4,096 output reserve). That earlier
 check also failed with its baseline tokenizer restored. The full agent suite
 was not rerun for this bounded provisional update; no unrelated tool-budget
 policy was changed.
+
+## ChatGPT Premium: GPT-6.3 Astra (2026-12-18)
+
+`gpt-6.3-astra` is the shipped Premium default for ChatGPT subscription
+profiles. Economy (`gpt-6.1-terra`), Standard (`gpt-6.2-sol`), API-key defaults,
+and explicit choices are unchanged. The setup wizard and generated enterprise
+catalog recommend Astra for the subscription route only. If it is absent from
+the authenticated catalog, the CLI chat-model picker offers it as a selectable
+shipped recommendation with access unconfirmed. A live row takes precedence,
+including its restrictions. Discovery itself still returns only account
+inventory, and the image picker does not gain an unconfirmed Astra row.
+
+[OpenAI's pinned Codex model registry](https://github.com/openai/codex/blob/a4b1d1879f9bb9f082e6930a55fdacea9a747cca/codex-rs/models-manager/models.json)
+was checked on 2026-12-18. It lists image input for the exact slug, which supports
+shipped vision routing on ChatGPT—not entitlement or confirmation that the
+model will serve a given account. The registry lists Codex context settings of
+272,000 and 872,000 tokens; the [public API model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+reports 1,050,000 total context, 922,000 maximum input, and 128,000 maximum output
+for the public API. Neither is used as a confirmed serving limit for this
+subscription route. No subscription output or temperature policy was added.
+The model retains the 128,000-token unknown-window fallback (107,008 before
+system/tools with 90% safety and an 8,192 output reserve), subject to concrete
+provider/target overrides. No authenticated inventory or live inference was
+verified.

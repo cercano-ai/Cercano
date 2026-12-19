@@ -92,6 +92,9 @@ func TestChatGPTLoginPreservesDistinctConfiguredTierDefaults(t *testing.T) {
 	}
 	defaults := s.cfgSvc.Get().ModelProfiles
 	base := config.CloudProfile{Flavor: "responses", Route: "chatgpt"}
+	if got := defaults.ResolveCloudModelForTier(p, config.TierMostCapable); got != "gpt-6.3-astra" {
+		t.Fatalf("inherited Premium = %q", got)
+	}
 	seen := map[string]bool{}
 	for _, tier := range []config.Tier{config.TierFastLight, config.TierEveryday, config.TierMostCapable} {
 		want := defaults.ResolveCloudModelForTier(base, tier)
@@ -236,7 +239,7 @@ func TestChatGPTReauthenticationPreservesExplicitQualityOverrides(t *testing.T) 
 	s, _ := newTestServer()
 	c := s.cfgSvc.Get()
 	c.ModelProfiles = config.Defaults().ModelProfiles
-	before := config.CloudProfile{Name: "chatgpt", Flavor: "responses", Route: "chatgpt", TierOverrides: map[config.CostTier]string{config.CostEconomy: "user-economy", config.CostStandard: "gpt-6.1-sol", config.CostPremium: "user-premium"}}
+	before := config.CloudProfile{Name: "chatgpt", Flavor: "responses", Route: "chatgpt", TierOverrides: map[config.CostTier]string{config.CostEconomy: "user-economy", config.CostStandard: "gpt-6.1-sol", config.CostPremium: "gpt-6.2-astra"}}
 	c.CloudProfiles = []config.CloudProfile{before.Clone()}
 	s.cfgSvc.Set(c)
 	flow := chatgptLoginFixture(t, s, func(w http.ResponseWriter, r *http.Request) {

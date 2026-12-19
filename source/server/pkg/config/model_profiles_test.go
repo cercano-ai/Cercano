@@ -172,7 +172,7 @@ func TestDefaultsSeedsCostTables(t *testing.T) {
 	d := Defaults()
 	for vendor, wants := range map[string][]string{
 		"anthropic":      {"claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-2"},
-		"openai-chatgpt": {"gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra"},
+		"openai-chatgpt": {"gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"},
 		"openai":         {"gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra"},
 	} {
 		for i, tier := range []CostTier{CostEconomy, CostStandard, CostPremium} {

@@ -48,7 +48,7 @@ func (*subscriptionImageTransport) StreamChat(context.Context, llm.ChatRequest) 
 
 func TestImageInheritanceDefaultSubscriptionProfiles(t *testing.T) {
 	for _, tc := range []struct{ name, flavor, route, model string }{
-		{"chatgpt", "responses", "chatgpt", "gpt-6.2-astra"},
+		{"chatgpt", "responses", "chatgpt", "gpt-6.3-astra"},
 		{"claude", "messages", "subscription", "claude-fable-5-2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -497,6 +497,23 @@ func wizardAuthRows(providerID string) []wizardRow {
 	}
 }
 
+// cloudRecommendationKey separates recommendations by route, not by the
+// provider's display family or by the name chosen for an account.
+func (wp *wizardPage) cloudRecommendationKey() string {
+	if wp.state.AuthMethod == "chatgpt" {
+		return "openai-responses"
+	}
+	if wp.state.AuthMethod == "existing" {
+		if p := wp.selectedCloudProfile(); p != nil && p.Flavor == "responses" && p.Route == "chatgpt" {
+			return "openai-responses"
+		}
+	}
+	if wp.state.CloudProvider == "openai-responses" {
+		return "openai"
+	}
+	return wp.state.CloudProvider
+}
+
 // autofillTiers fills EMPTY tier slots from recommendations using recommendSetup.
 // It preserves non-empty explicit choices and only fills slots that are currently
 // empty. Local state slots are seeded from wp.curConfig.ModelTiers when present.
@@ -505,7 +522,7 @@ func (wp *wizardPage) autofillTiers() {
 	// Build inputs for recommendSetup
 	inputs := wizardRecommendInputs{
 		LocusMode:     wp.state.LocusMode,
-		CloudProvider: wp.state.CloudProvider,
+		CloudProvider: wp.cloudRecommendationKey(),
 		Recs:          wp.recs,
 		RecsOK:        wp.recsOK,
 		Catalog:       wp.catalog,

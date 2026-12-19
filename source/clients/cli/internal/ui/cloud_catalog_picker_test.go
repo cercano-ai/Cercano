@@ -164,3 +164,64 @@ func TestCatalogTitleIncludesProviderAndTier(t *testing.T) {
 		t.Fatal("image title or account subtitle incorrect")
 	}
 }
+
+func TestCatalogChatGPTShippedChoiceIsSelectableButUnconfirmed(t *testing.T) {
+	const id = "gpt-6.3-astra"
+	p := draftTestPage()
+	p.cloudDraft.Flavor, p.cloudDraft.Route = "responses", "chatgpt"
+	p.cloudModelsFetched = true
+	p.cloudModels = []agentclient.CloudModelInfo{{ID: "different-model"}}
+	p.openCatalog("cloud-quality-premium", false)
+	matches := 0
+	for _, e := range p.pickerEntries() {
+		if e.ID != id {
+			continue
+		}
+		matches++
+		if !e.Unconfirmed || e.DisabledReason != "" || len(e.Details) != 1 || !strings.Contains(e.Details[0].Value, "Shipped ChatGPT recommendation") {
+			t.Fatalf("not a selectable shipped suggestion: %+v", e)
+		}
+	}
+	if matches != 1 || len(p.cloudModels) != 1 {
+		t.Fatal("shipped choice missing, duplicated, or added to account inventory")
+	}
+	p.catalogPicker.State = overlay.CatalogState{}
+	p.catalogPicker.Paste(id)
+	p.updateCatalogKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if p.cloudDraft.Choices.TierOverrides["premium"] != id {
+		t.Fatal("shipped choice could not be selected")
+	}
+}
+
+func TestCatalogChatGPTLiveChoiceWinsAndOtherRoutesAreUnchanged(t *testing.T) {
+	const id = "gpt-6.3-astra"
+	p := draftTestPage()
+	p.catalogField = "cloud-quality-premium"
+	p.cloudDraft.Flavor, p.cloudDraft.Route = "responses", "chatgpt"
+	p.cloudModels = []agentclient.CloudModelInfo{{ID: id, DisplayName: "Account Astra", Metadata: &agentclient.CatalogMetadata{Tools: agentclient.CatalogCapabilityUnsupported}}}
+	matches := 0
+	for _, e := range p.pickerEntries() {
+		if e.ID != id {
+			continue
+		}
+		matches++
+		if e.Unconfirmed || e.Name != "Account Astra" || e.DisabledReason == "" {
+			t.Fatalf("lost live metadata: %+v", e)
+		}
+	}
+	if matches != 1 {
+		t.Fatalf("Astra rows = %d, want 1", matches)
+	}
+	p.cloudModels = nil
+	for _, field := range []string{"cloud-image", "cloud-quality-premium"} {
+		p.catalogField = field
+		if field != "cloud-image" {
+			p.cloudDraft.Route = ""
+		}
+		for _, e := range p.pickerEntries() {
+			if e.ID == id {
+				t.Fatalf("unexpected shipped Astra row for %s on route %q", field, p.cloudDraft.Route)
+			}
+		}
+	}
+}

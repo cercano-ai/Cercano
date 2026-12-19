@@ -6,6 +6,15 @@ type CloudModelChoice struct {
 	DisplayName string
 }
 
+// ChatGPTPremiumModel is the shipped subscription recommendation, not an entitlement.
+const ChatGPTPremiumModel = "gpt-6.3-astra"
+
+// ChatGPTModelChoices lists shipped options to offer even when discovery does
+// not return them. Share these suggestions with the enterprise catalog export.
+func ChatGPTModelChoices() []CloudModelChoice {
+	return []CloudModelChoice{{ID: ChatGPTPremiumModel, DisplayName: "GPT-6.3 Astra"}}
+}
+
 // ClaudeModelChoices is shared by the CLI and enterprise catalog export.
 func ClaudeModelChoices() []CloudModelChoice {
 	return []CloudModelChoice{

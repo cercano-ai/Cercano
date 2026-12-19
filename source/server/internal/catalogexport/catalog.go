@@ -120,6 +120,12 @@ func Build(serverDir string) ([]byte, error) {
 			}
 		}
 
+		if profile.Flavor == cloudfactory.FlavorResponses && profile.Route == cloudfactory.RouteChatGPT {
+			for _, m := range config.ChatGPTModelChoices() {
+				addModel(&out, Model{ID: m.ID, Label: m.DisplayName})
+			}
+		}
+
 		d.Providers = append(d.Providers, out)
 	}
 	// Ollama's model tags come from the configured server, not the GGUF/UQFF

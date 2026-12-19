@@ -115,6 +115,12 @@ func shippedVision(id modelmetadata.Identity) modelmetadata.Vision {
 			return modelmetadata.VisionSupported
 		}
 	case vendorOpenAI:
+		// OpenAI's Codex model registry lists image input for this exact slug.
+		// This is subscription capability evidence, not account access or limits.
+		// See docs/agent/model-default-updates.md for the pinned source.
+		if id.Route == "chatgpt" && m == "gpt-6.3-astra" {
+			return modelmetadata.VisionSupported
+		}
 		switch {
 		// Text-only OpenAI models we can state negatively with confidence.
 		case strings.Contains(m, "gpt-3.5"), strings.Contains(m, "text-embedding"):

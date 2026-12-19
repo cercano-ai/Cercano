@@ -32,7 +32,7 @@ func TestSubscriptionVisionSurvivesWorkerSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	target, ok := toolstack.ResolveCloudVision(r.Cloud())
-	if !ok || target.Model != "gpt-6.2-astra" {
+	if !ok || target.Model != "gpt-6.3-astra" {
 		t.Fatalf("automatic worker target: %+v available=%v", target, ok)
 	}
 	other := restored.CloudProfiles[0]

@@ -22,6 +22,11 @@ cloud:
     everyday: [gpt-6-astra]
     fast_light: [gpt-5.4-mini]
     fast_light_text: [gpt-5.4-mini]
+  openai-responses:  # ChatGPT subscription; not the public OpenAI API
+    most_capable: [gpt-6.3-astra]
+    everyday: [gpt-6.2-sol]
+    fast_light: [gpt-6.1-terra]
+    fast_light_text: [gpt-6.1-terra]
   gemini:
     most_capable: [gemini-2.5-pro]
     everyday: [gemini-2.5-flash]

@@ -78,6 +78,15 @@ func TestModelWindowForGPT6Astra(t *testing.T) {
 
 // The Astra capacity entry must stay narrow: unlisted GPT models must not get
 // 1,050,000. Other GPT models keep the unknown-model default path.
+// The ID-only lookup cannot distinguish Codex client limits from the API.
+func TestAstra63UsesConservativeWindow(t *testing.T) {
+	for _, id := range []string{"gpt-6.3-astra", "openai/gpt-6.3-astra"} {
+		if got := ModelWindowFor(id); got.Known || got.Tokens != 128_000 {
+			t.Errorf("%s: got %+v, want unknown 128k fallback", id, got)
+		}
+	}
+}
+
 func TestUnlistedGPTModelsStayUnknown(t *testing.T) {
 	for _, model := range []string{"gpt-6", "gpt-6-astra-preview", "gpt-5.5", "gpt-4o", "gpt-6-astra-mini"} {
 		if got, ok := KnownModelMax(model); ok {

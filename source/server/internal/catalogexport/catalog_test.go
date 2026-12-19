@@ -41,9 +41,24 @@ func TestSnapshotAndSubscriptionIdentity(t *testing.T) {
 	if providers["openai"].Endpoint == subscription.Endpoint {
 		t.Fatal("API key and subscription routes collapsed")
 	}
+	foundAstra := false
 	for _, m := range subscription.Models {
+		if m.ID == "gpt-6.3-astra" {
+			if foundAstra || m.Label != "GPT-6.3 Astra" || len(m.Qualities) != 1 || m.Qualities[0] != "premium" {
+				t.Fatalf("wrong Astra subscription entry: %+v", m)
+			}
+			foundAstra = true
+		}
 		if m.ID == "gpt-5-mini" {
 			t.Fatal("API-only model leaked into subscription suggestions")
+		}
+	}
+	if !foundAstra {
+		t.Fatal("missing Astra subscription recommendation")
+	}
+	for _, m := range providers["openai"].Models {
+		if m.ID == "gpt-6.3-astra" {
+			t.Fatal("subscription recommendation leaked into API suggestions")
 		}
 	}
 	if providers["anthropic-subscription"].Authentication != "subscription" || providers["anthropic"].Authentication != "api_key" {

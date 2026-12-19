@@ -60,7 +60,7 @@ func TestListCloudProfileModels_ChatGPTListsCodexCatalog(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"models":[
 			{"slug":"gpt-5.5-mini","display_name":"GPT-5.5 mini","visibility":"list","priority":2},
-			{"slug":"codex-internal","display_name":"internal","visibility":"hide","priority":0},
+			{"slug":"gpt-6.3-astra","display_name":"hidden Astra","visibility":"hide","priority":0},
 			{"slug":"gpt-5.5","display_name":"GPT-5.5","visibility":"list","priority":1}
 		]}`))
 	})

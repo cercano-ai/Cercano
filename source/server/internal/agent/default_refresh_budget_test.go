@@ -16,8 +16,9 @@ func TestRefreshedDefaultInputBudgets(t *testing.T) {
 		{"claude-haiku-5-5", 1_000_000, true, 891_808},
 		{"claude-opus-5-5", 1_000_000, true, 891_808},
 		{"claude-fable-5-2", 1_000_000, true, 891_808},
-		// Verification blocked: conservative fallback, not an advertised limit.
+		// Conservative fallback where route capacity is unverified, not an advertised limit.
 		{"gpt-6.1-terra", 128_000, false, 107_008},
+		{"gpt-6.3-astra", 128_000, false, 107_008},
 		// User-approved provisional inheritance; not provider-verified capacity.
 		{"gpt-6.2-sol", 1_050_000, true, 936_808},
 		{"gpt-6.2-astra", 1_050_000, true, 936_808},
