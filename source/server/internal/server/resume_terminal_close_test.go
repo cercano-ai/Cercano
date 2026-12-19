@@ -88,7 +88,14 @@ func TestResumeTerminalCloseOverlap(t *testing.T) {
 						t.Errorf("unexpected source method %s", m)
 						return status.Error(codes.FailedPrecondition, "unexpected source mutation")
 					}
-					return invoke(metadata.AppendToOutgoingContext(ctx, "authorization", "fixture"), m, in, out, cc, opts...)
+					err := invoke(metadata.AppendToOutgoingContext(ctx, "authorization", "fixture"), m, in, out, cc, opts...)
+					// Hold the second successful pending observation until the wait
+					// expires. Otherwise the deadline can race the next RPC, which
+					// correctly returns a bare error (covered by rpc-timeout).
+					if err == nil && polls.Load() == 2 && (mode == "timeout" || mode == "stuck-recovery") && out.(*pb.ObserveTerminalCloseResponse).GetState() == terminalPending {
+						<-ctx.Done()
+					}
+					return err
 				}))
 			}
 			h.request.Requester = h.b.coexistence.controlIdentity()
