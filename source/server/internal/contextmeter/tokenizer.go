@@ -56,6 +56,10 @@ func ModelMax(model string) int { return ModelWindowFor(model).Tokens }
 func KnownModelMax(model string) (int, bool) {
 	m := normalizeModelName(model)
 	switch {
+	// GPT-6.3 Astra: public API total context, not a subscription guarantee.
+	// Concrete target windows take precedence (docs/agent/model-default-updates.md).
+	case m == "gpt-6.3-astra":
+		return 1_050_000, true
 	// Exact model entries. Capacity is user-supplied, NOT provider verified.
 	// On 2026-11-30 the user approved provisional inheritance for GPT-6.2
 	// Sol/Astra from the prior gpt-6.1-sol/gpt-6-astra IDs; authoritative

@@ -179,7 +179,8 @@ model will serve a given account. The registry lists Codex context settings of
 reports 1,050,000 total context, 922,000 maximum input, and 128,000 maximum output
 for the public API. Neither is used as a confirmed serving limit for this
 subscription route. No subscription output or temperature policy was added.
-The model retains the 128,000-token unknown-window fallback (107,008 before
-system/tools with 90% safety and an 8,192 output reserve), subject to concrete
-provider/target overrides. No authenticated inventory or live inference was
-verified.
+Cercano uses 1,050,000 tokens as the local context window for `gpt-6.3-astra`
+when the provider or target supplies no capacity. As with Astra 6.2, 90% safety
+and an 8,192-token output reserve leave 936,808 tokens before system and tool
+costs. This estimate exceeds the public API input limit by 14,808 tokens and
+is not a verified subscription limit.
