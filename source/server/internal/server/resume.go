@@ -115,6 +115,10 @@ func syncResumePublication(path string, syncDirectory func(*os.File) error) erro
 // completed close selects ordinary acquisition. Blocked is not recovery
 // eligibility: the existing cooperative refusal classifier remains authoritative.
 func waitTerminalClose(ctx context.Context, client pb.AgentClient, req *pb.ObserveTerminalCloseRequest) (bool, error) {
+	return waitForClose(ctx, client, req, nil)
+}
+
+func waitForClose(ctx context.Context, client pb.AgentClient, req *pb.ObserveTerminalCloseRequest, op *pb.LifecycleControlRequest) (bool, error) {
 	pending := false
 	for {
 		reply, err := client.ObserveTerminalClose(ctx, req)
@@ -137,6 +141,12 @@ func waitTerminalClose(ctx context.Context, client pb.AgentClient, req *pb.Obser
 			}
 			return false, nil
 		case terminalPending:
+			if op != nil && reply.GetCanCancelTasks() {
+				if _, err := client.CancelClosingTasks(ctx, op); err != nil {
+					return false, err
+				}
+				op = nil // Request cancellation only once per resume.
+			}
 			pending = true
 			select {
 			case <-ctx.Done():
@@ -401,7 +411,8 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 				return nil, refusal(err)
 			}
 			op = &pb.LifecycleControlRequest{Target: source, Source: source, Destination: l.controlIdentity(), DestinationEndpoint: r.DestinationEndpoint, Owner: &pb.LifecycleOwner{Conversation: id, Host: v.Owner, Epoch: v.Epoch}, HandoverId: hex.EncodeToString(token[:]), Management: true}
-			// Observe before publishing any participation. This read cannot
+			// A closing source can stop its own tasks without transferring ownership.
+			// Cancellation does not create a handover and cannot
 			// replace journal or receipt proof for an existing transfer.
 			stage = "observe_terminal_close"
 			conn, e := dialResumeSource(preflight, l, endpoint, source)
@@ -413,7 +424,7 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 				}
 				return nil, unavailable(e)
 			}
-			complete, e := waitTerminalClose(preflight, pb.NewAgentClient(conn), &pb.ObserveTerminalCloseRequest{Target: source, Owner: op.Owner})
+			complete, e := waitForClose(preflight, pb.NewAgentClient(conn), &pb.ObserveTerminalCloseRequest{Target: source, Owner: op.Owner}, op)
 			conn.Close()
 			if e != nil {
 				return nil, refusal(e)

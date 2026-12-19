@@ -611,6 +611,11 @@ func testDevHostCompiled(t *testing.T, execution bool) {
 	if err != nil || !policy.GetCredentialsDisabled() {
 		t.Fatalf("credential exclusion: %v %v", policy, err)
 	}
+	// An empty request exercises routing without targeting any closing tasks.
+	_, err = client.CancelClosingTasks(ctx, &proto.LifecycleControlRequest{})
+	if st := status.Convert(err); st.Code() == codes.FailedPrecondition && st.Message() == "dev-host startup fixture: execution disabled" {
+		t.Fatalf("CancelClosingTasks blocked by the fixture allowlist: %v", err)
+	}
 	bare, err := grpc.NewClient(endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatal(err)

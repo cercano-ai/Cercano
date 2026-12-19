@@ -41,3 +41,25 @@ func (m *Manager) CancelConversation(parent, epoch string) {
 func (m *Manager) cutoverLocked(parent string, owner broker.Owner) bool {
 	return m.cutoverParents[parent] && (m.cutoverEpoch[parent] == "" || m.cutoverEpoch[parent] == owner.Epoch)
 }
+
+// HasActiveTree is a read-only hint. Follow retained ancestry even if the
+// task that launched an independent descendant has already finished.
+func (m *Manager) HasActiveTree(owner broker.Owner) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, e := range m.active {
+		if e.parent == owner.Conversation {
+			if e.owner == owner {
+				return true
+			}
+			continue
+		}
+		for p, n := e.parent, len(m.childParents); p != "" && n > 0; n-- {
+			p = m.childParents[p]
+			if p == owner.Conversation {
+				return true
+			}
+		}
+	}
+	return false
+}

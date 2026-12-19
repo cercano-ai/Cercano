@@ -12,6 +12,7 @@ service Agent {
   rpc LifecycleRelease (LifecycleControlRequest) returns (LifecycleControlResponse) {}
   // Read-only, process-local evidence for one exact source terminal close.
   rpc ObserveTerminalClose (ObserveTerminalCloseRequest) returns (ObserveTerminalCloseResponse) {}
+  rpc CancelClosingTasks (LifecycleControlRequest) returns (LifecycleControlResponse) {}
   rpc LifecyclePrepare (LifecycleControlRequest) returns (LifecycleControlResponse) {}
   rpc LifecycleValidateReceipt (LifecycleControlRequest) returns (LifecycleControlResponse) {}
   rpc LifecycleRelinquish (LifecycleControlRequest) returns (LifecycleControlResponse) {}
@@ -2897,6 +2898,7 @@ enum TerminalCloseState {
 
 message ObserveTerminalCloseResponse {
   TerminalCloseState state = 1;
+  bool can_cancel_tasks = 2;
 }
 
 // Live state only; never part of turn replay or persisted history.

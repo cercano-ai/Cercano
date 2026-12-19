@@ -19,7 +19,7 @@ func (s *Server) LifecycleForceRelinquish(ctx context.Context, r *pb.LifecycleCo
 	if err != nil {
 		return nil, err
 	}
-	stage := "validate_destination"
+	stage := "destination_preflight"
 	conflictReason := "forced_cutover"
 	defer func() {
 		if finalErr != nil {
@@ -27,25 +27,9 @@ func (s *Server) LifecycleForceRelinquish(ctx context.Context, r *pb.LifecycleCo
 		}
 	}()
 	o := controlOwner(r)
-	if !r.Management || r.Destination == nil || r.Destination.Host == o.Host || r.HandoverId == "" || r.GetOwner().GetHost() != l.options.Host || !proto.Equal(r.Source, r.Target) || r.Destination.Store != l.options.StorePath || r.Destination.Contract != l.options.Contract.Contract || r.Destination.Schema != int32(l.options.Contract.SchemaVersion) || !controlLoopback(r.DestinationEndpoint) || l.options.ControlDial == nil {
-		return nil, status.Error(codes.FailedPrecondition, "incompatible selected cutover source/destination")
-	}
-	// Authenticate the exact destination before revoking anything. This read-only
-	// preflight grants no ownership and cannot publish a new default target.
-	stage = "destination_preflight"
-	conn, err := l.options.ControlDial(ctx, r.DestinationEndpoint, r.Destination)
-	if err != nil {
+	if err := validateCutoverDestination(ctx, l, r); err != nil {
 		return nil, err
 	}
-	check, err := pb.NewAgentClient(conn).LifecycleList(ctx, &pb.LifecycleControlRequest{Target: r.Destination})
-	conn.Close()
-	if err != nil {
-		return nil, err
-	}
-	if !proto.Equal(check.GetIdentity(), r.Destination) {
-		return nil, status.Error(codes.FailedPrecondition, "cutover destination identity changed")
-	}
-
 	key := proto.Clone(r).(*pb.LifecycleControlRequest)
 	key.Receipt = ""
 	key.DestinationEndpoint = "" // authenticated identity, not a transient route, binds retries
@@ -160,4 +144,27 @@ func closureConflictReason(existing *relinquishReservation, key *pb.LifecycleCon
 		return "closure_not_forced"
 	}
 	return ""
+}
+
+func validateCutoverDestination(ctx context.Context, l *coexistenceLifecycle, r *pb.LifecycleControlRequest) error {
+	o := controlOwner(r)
+	if !r.Management || r.Destination == nil || r.Destination.Host == o.Host || r.HandoverId == "" || r.GetOwner().GetHost() != l.options.Host || !proto.Equal(r.Source, r.Target) || r.Destination.Store != l.options.StorePath || r.Destination.Contract != l.options.Contract.Contract || r.Destination.Schema != int32(l.options.Contract.SchemaVersion) || !controlLoopback(r.DestinationEndpoint) || l.options.ControlDial == nil {
+		return status.Error(codes.FailedPrecondition, "incompatible selected cutover source/destination")
+	}
+	// Authenticate the exact destination before revoking anything. This read-only
+	// preflight grants no ownership and cannot publish a new default target.
+	conn, err := l.options.ControlDial(ctx, r.DestinationEndpoint, r.Destination)
+	if err != nil {
+		return err
+	}
+	check, err := pb.NewAgentClient(conn).LifecycleList(ctx, &pb.LifecycleControlRequest{Target: r.Destination})
+	conn.Close()
+	if err != nil {
+		return err
+	}
+	if !proto.Equal(check.GetIdentity(), r.Destination) {
+		return status.Error(codes.FailedPrecondition, "cutover destination identity changed")
+	}
+
+	return nil
 }

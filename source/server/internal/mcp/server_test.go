@@ -1625,6 +1625,10 @@ func (m *mockAgentClient) ObserveTerminalClose(context.Context, *proto.ObserveTe
 	return nil, status.Error(codes.Unimplemented, "unexpected ObserveTerminalClose in MCP mock")
 }
 
+func (m *mockAgentClient) CancelClosingTasks(context.Context, *proto.LifecycleControlRequest, ...grpc.CallOption) (*proto.LifecycleControlResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "unexpected CancelClosingTasks in MCP mock")
+}
+
 func (m *mockAgentClient) GetDevelopmentHostIdentity(context.Context, *proto.GetDevelopmentHostIdentityRequest, ...grpc.CallOption) (*proto.GetDevelopmentHostIdentityResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "unexpected GetDevelopmentHostIdentity in MCP mock")
 }

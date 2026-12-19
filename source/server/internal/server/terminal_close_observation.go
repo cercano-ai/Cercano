@@ -93,5 +93,9 @@ func (s *Server) ObserveTerminalClose(ctx context.Context, req *pb.ObserveTermin
 	if o.Host != l.options.Host || o.Conversation == "" || o.Epoch == "" {
 		return nil, status.Error(codes.InvalidArgument, "exact source owner required")
 	}
-	return &pb.ObserveTerminalCloseResponse{State: l.terminalCloses.observe(o)}, nil
+	state := l.terminalCloses.observe(o)
+	s.taskRunMu.Lock()
+	manager := s.taskManager
+	s.taskRunMu.Unlock()
+	return &pb.ObserveTerminalCloseResponse{State: state, CanCancelTasks: state == terminalPending && manager != nil && manager.HasActiveTree(o)}, nil
 }
