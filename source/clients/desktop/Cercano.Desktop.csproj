@@ -18,4 +18,14 @@
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
   </ItemGroup>
+  <PropertyGroup>
+    <LauncherName>desktop-launch</LauncherName>
+    <LauncherName Condition="'$(OS)' == 'Windows_NT'">desktop-launch.exe</LauncherName>
+  </PropertyGroup>
+  <Target Name="BuildLocalLauncher" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec WorkingDirectory="../../server" Command="go build -o &quot;$(MSBuildProjectDirectory)/$(IntermediateOutputPath)$(LauncherName)&quot; ./cmd/desktop-launch" />
+    <ItemGroup>
+      <None Include="$(IntermediateOutputPath)$(LauncherName)" Link="$(LauncherName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 </Project>
