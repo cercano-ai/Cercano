@@ -151,3 +151,5 @@ Phase 3: selected chat now reads viewport-first persisted text into the virtuali
 Phase 3 partial: ordinary new chat Send uses StreamProcessRequest, Stop cancels its own request. Existing history not created here and pinned chats are read-only pending ownership checks. Tool and token rendering tested with synthetic events. Permission and authentication notices do not yet offer decisions.
 
 Live desktop service: local llama-server stream and same-process saved text resume passed (see acceptance). Pinned Send from the window remains separate.
+
+Image persistence: verified live ordered text/PNG/text and byte recovery after both processes restarted. Graphical integration remains open.

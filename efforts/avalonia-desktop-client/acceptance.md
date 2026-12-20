@@ -71,3 +71,6 @@ Desktop turn controls: 55 passed, 1 skipped (live pinned) via dotnet test source
 
 ### Live local turn (macOS arm64)
 `LiveTurnTests.StreamAndResumeLocalReply` passed in 19 s with `CERCANO_DISABLE_CREDENTIALS=1`, `CERCANO_TEST_DISPOSABLE_LOCAL_TURN` pointing to a fresh authenticated selection, private open_only llama_server config and Qwen3 30B A3B Instruct 2507 Q4_K_M. The desktop session received token deltas, produced one assistant row, matched the persisted user and assistant text on resume, then released. Not a graphical Send or process restart test.
+
+### Live image restart
+ImageRestartTests.SendOrRecoverAfterRestart passed twice. With credentials disabled, set CERCANO_TEST_IMAGE_SELECTION to a fresh disposable local-only selection; run once to send text/PNG/text after deleting the source. After release and test process exit, stop only that isolated host and launch a fresh selection against the same store. Verify the host identity changed. Set CERCANO_TEST_IMAGE_PREVIOUS to the first conversation ID and CERCANO_TEST_IMAGE_SELECTION to the new selection. Run again. The second process read the old conversation and matched the two strings, media type and exact PNG bytes via ContentJson, no ExportImage. Full second run: 72 passed, 2 other live cases skipped. This checks the service, not thumbnail or preview rendering.
