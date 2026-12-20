@@ -117,7 +117,7 @@ partial class Workspace : Window
 
     public Workspace()
     {
-        using (var icon = Avalonia.Platform.AssetLoader.Open(new Uri("avares://Cercano.Desktop/Icons/Cercano.png")))
+        using (var icon = Avalonia.Platform.AssetLoader.Open(new Uri("avares://Cercano.Desktop.Study/Icons/Cercano.png")))
             Icon = new WindowIcon(icon);
         Title="Cercano  ·  Design study";
         Width=1440; Height=860; MinWidth=1060; MinHeight=650;

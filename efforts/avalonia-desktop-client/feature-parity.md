@@ -135,3 +135,7 @@ Other P services: `Worker` is host↔worker only: `Accounting` → `accounting_s
 | Settings and models | `UI/{settings_async_commit,runtime_open_model,runtime_dashboard_catalog,theme_apply,token_metrics_theme}_test.go`; `S/{session_model,routing_settings,cloud_profiles,mcp_host,context_edit}_test.go` | Nine screens with agent read-back, concurrent sparse edits, credentials and key masking, unsupported fields and restart, model download/cancel, MCP failures, themes after relaunch; packaged smoke and simultaneous CLI regression |
 
 This is a source audit only: no build, prototype rerender, live agent call or test suite was executed. See [acceptance.md](acceptance.md) for the reference commands and release gates.
+
+## Production shell
+
+Study references above now resolve under `source/clients/desktop.study`. The new `desktop/MainWindow.axaml` uses compiled bindings, native draft editing and theme resources. Sidebar, preview and footer are partial; history is not connected and sending is disabled. Do not count the study interactions as production features.

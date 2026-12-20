@@ -17,8 +17,5 @@
     <None Update="Icons/Cercano.png" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
-    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
-    <None Include="../cli/internal/theme/palette.go" Link="palette.go" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../../website/public/hero-tui.png" Link="hero-tui.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
