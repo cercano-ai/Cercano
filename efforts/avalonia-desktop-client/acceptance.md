@@ -102,3 +102,5 @@ Phase 4 rename: dotnet test source/clients/desktop.tests passed 98, skipped 5 li
 Phase 4: 14 focused desktop tests passed (TranscriptTests, WorkspaceHistoryTests, PaneLayoutTests). Headless scroll checks cover immediate and delayed restoration, prepend, user override and return to tail. No native scroll check yet.
 
 Phase 4: desktop.tests 126 passed, 5 live skips. desktop.windowtests: production MainWindow under Avalonia Headless with Skia, simulated keyboard and fixture history. Selection after switching, late edit isolation, Enter, offline submit chord and undo passed. Rendered thumbnail and full preview tested separately from restart. Resize check initially saw stale client width (1440 instead of 1050). Native IME, clipboard and live restart through the window remain unverified.
+
+Window follow-up: all 4 desktop.windowtests passed after the headless test requested a platform resize instead of setting Width alone. Checked projects-first and preview collapse, overrides, mounted composer and transcript, and a saved PNG fixture with real rendered pixels in thumbnail and preview. Not a native OS check.
