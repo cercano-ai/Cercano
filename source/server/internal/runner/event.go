@@ -25,6 +25,7 @@ const (
 	EventTaskChange                        // planning/session task-store mutation; TaskChange* fields set
 	EventDone                              // turn complete; Result populated
 	EventAuthentication
+	EventReplyBoundary // foreground reply complete; no payload
 )
 
 // TaskSnapshot is the runner's proto-free mirror of a task-store node snapshot.

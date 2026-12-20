@@ -155,3 +155,5 @@ Live desktop service: local llama-server stream and same-process saved text resu
 Image persistence: verified live ordered text/PNG/text and byte recovery after both processes restarted. Graphical integration remains open.
 
 Phase 3: explicit pinned --observe viewer uses new ObserveReply (97th Agent method) without acquiring control. No viewer writes. Live text and saved fallback tested separately; reconnect and native simultaneous use pending.
+
+Live terminal observation: verified foreground text and completion via ObserveReply against an active CLI, with a native viewer also running. See acceptance.md. No visual or reconnect claim.

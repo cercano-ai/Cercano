@@ -78,7 +78,7 @@ func (s *Server) ObserveReply(req *proto.AttachConversationRequest, stream proto
 				switch ev.Kind {
 				case runner.EventToken:
 					msg.Payload = &proto.StreamProcessResponse_TokenDelta{TokenDelta: &proto.TokenDelta{Content: ev.Text}}
-				case runner.EventDone:
+				case runner.EventDone, runner.EventReplyBoundary:
 					msg.Payload = &proto.StreamProcessResponse_FinalResponse{FinalResponse: &proto.ProcessRequestResponse{}}
 				default:
 					continue

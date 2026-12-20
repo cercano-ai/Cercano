@@ -204,6 +204,15 @@ func TestStreamToolLoop_AutonomousContinuation_StopsWhenNotRunning(t *testing.T)
 	if frs := finalResponses(stream.sent); len(frs) != 1 {
 		t.Fatalf("FinalResponse count = %d, want 1", len(frs))
 	}
+	boundaries := 0
+	for _, ev := range srv.turnBroker.ReplayPage("conv-review", "", 0, 0) {
+		if ev.Kind == runner.EventReplyBoundary {
+			boundaries++
+		}
+	}
+	if boundaries != 1 {
+		t.Fatalf("EventReplyBoundary count = %d, want 1", boundaries)
+	}
 }
 
 // TestStreamToolLoop_AutonomousContinuation_StopsWhenRunCompletesMidTurn

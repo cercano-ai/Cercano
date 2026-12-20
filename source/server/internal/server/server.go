@@ -4399,11 +4399,17 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 					return err
 				}
 			}
-			return stream.Send(&proto.StreamProcessResponse{
+			if err := stream.Send(&proto.StreamProcessResponse{
 				Payload: &proto.StreamProcessResponse_FinalResponse{
 					FinalResponse: &proto.ProcessRequestResponse{Output: tr.result.FinalText},
 				},
-			})
+			}); err != nil {
+				return err
+			}
+			if reserved == nil {
+				s.turnBroker.Publish(convID, turnGen, runnersvc.Event{Kind: runnersvc.EventReplyBoundary})
+			}
+			return nil
 		}
 
 		// Post-turn bookkeeping for WORKER turns. In-process, runner.Core does this
@@ -4499,6 +4505,10 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			},
 		}); err != nil {
 			return err
+		}
+
+		if reserved == nil {
+			s.turnBroker.Publish(convID, turnGen, runnersvc.Event{Kind: runnersvc.EventReplyBoundary})
 		}
 
 		if !gate.cont {
