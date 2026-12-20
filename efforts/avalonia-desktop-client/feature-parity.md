@@ -159,3 +159,5 @@ Phase 3: explicit pinned --observe viewer uses new ObserveReply (97th Agent meth
 Live terminal observation: verified foreground text and completion via ObserveReply against an active CLI, with a native viewer also running. See acceptance.md. No visual or reconnect claim.
 
 Viewer reconnect: bounded resume on the same continuous terminal only. Tested separately with Go dispatch and desktop HTTP/2 fixture. Not owner-send retry.
+
+Live read-only reconnect passed with a real terminal and signed agent after dropping only the test viewer connection (see acceptance). Owner recovery remains separate.

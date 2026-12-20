@@ -87,3 +87,6 @@ Initial run timed out: foreground final went only to the initiator. Reduced brok
 On Unavailable after the viewer handshake, retry up to three times with the same in-memory pin and last reply cursor. The agent checks the opaque cercano-viewer-lifetime metadata against the continuous terminal attachment before sending replay. This is a continuity check, not authentication. Missing initial header disables retry. Missing or changed retry header stops viewing.
 
 Focused Go broker and server tests (TestObserveReply, TestStreamToolLoop_AutonomousContinuation, terminal tests) passed, including same-ID reattachment and takeover invalidation. Desktop suite: 80 passed, 4 live skipped. Kestrel exercised the retry and header checks. No live mid-reply outage test in this run.
+
+### Live viewer interruption, macOS arm64
+Signed disposable generation 0c16c0e491de, credentials disabled. LiveViewerTests.FollowTerminalReply with CERCANO_TEST_ACTIVE_TERMINAL set to the active disposable CLI selection and CERCANO_TEST_DROP_VIEWER=1 passed (40 s). The loopback relay dropped the test viewer after its first nonempty delta. It accepted a second connection and the view model received one sealed row matching blue maple, with Send and Stop disabled. The terminal and separate native observer remained running. The test did not interrupt the native window or inspect pixels.
