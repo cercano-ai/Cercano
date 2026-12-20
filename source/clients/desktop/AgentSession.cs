@@ -12,7 +12,7 @@ public interface IAgentSession : IDisposable
     Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token);
 }
 
-public sealed class AgentSession : IAgentSession
+public sealed partial class AgentSession : IAgentSession
 {
     private readonly GrpcChannel channel;
     private readonly Agent.Agent.AgentClient client;

@@ -1,0 +1,140 @@
+using Wire = global::Agent;
+using Payload = global::Agent.StreamProcessResponse.PayloadOneofCase;
+
+namespace Cercano.Desktop;
+
+/// <summary>Projects one ordered request stream onto UI-thread transcript rows.</summary>
+public sealed class TurnOutput(TranscriptRows rows)
+{
+    private readonly Dictionary<string, TranscriptRow> tools = new(StringComparer.Ordinal);
+    private TranscriptRow? assistant;
+
+    public bool Completed { get; private set; }
+
+    public void Apply(Wire.StreamProcessResponse message)
+    {
+        switch (message.PayloadCase)
+        {
+            case Payload.RouteSelected:
+                Completed = false;
+                break;
+            case Payload.TokenDelta when message.TokenDelta.Content.Length != 0:
+                Completed = false;
+                if (assistant is { IsStreaming: true })
+                    rows.AppendDelta(assistant.Id, message.TokenDelta.Content);
+                else
+                    assistant = Append(TranscriptKind.Assistant, message.TokenDelta.Content, streaming: true);
+                break;
+            case Payload.ToolUseStart:
+                BeginTool(message.ToolUseStart.ToolUseId, message.ToolUseStart.ToolName);
+                break;
+            case Payload.ToolExecStart:
+                BeginTool(message.ToolExecStart.ToolUseId);
+                break;
+            case Payload.ToolExecComplete:
+                CompleteTool(message.ToolExecComplete);
+                break;
+            case Payload.Progress:
+                // The host can send a pause notice *after* its last FinalResponse.
+                // Progress alone does not establish that another response began.
+                if (message.Progress.Kind == Wire.ProgressKind.Unspecified)
+                    AppendIfPresent(TranscriptKind.Info, message.Progress.Message);
+                break;
+            case Payload.PermissionRequired:
+                Completed = false;
+                Append(TranscriptKind.Warning, "Tool permission is required. This client cannot respond to permission requests.");
+                break;
+            case Payload.AuthenticationRequired when !message.AuthenticationRequired.Resolved:
+                Completed = false;
+                Append(TranscriptKind.Warning, "Authentication is required. This client cannot respond to authentication requests.");
+                break;
+            case Payload.FinalResponse:
+                CompleteResponse(message.FinalResponse);
+                break;
+        }
+    }
+
+    public void Finish()
+    {
+        SealAssistant();
+        assistant = null;
+        foreach (var tool in tools.Values)
+            rows.Complete(tool.Id);
+        tools.Clear();
+    }
+
+    private void CompleteResponse(Wire.ProcessRequestResponse response)
+    {
+        if (assistant is { IsStreaming: true })
+        {
+            // The final payload normally repeats the streamed answer. If it
+            // extends that answer, append only the part we have not received.
+            var streamed = assistant.Text;
+            if (response.Output.StartsWith(streamed, StringComparison.Ordinal))
+                rows.AppendDelta(assistant.Id, response.Output[streamed.Length..], complete: true);
+        }
+        else if (response.Output != assistant?.Text)
+        {
+            // A tool can close the preamble; the post-tool answer may arrive
+            // only in the final payload, or may repeat text already shown.
+            AppendIfPresent(TranscriptKind.Assistant, response.Output);
+        }
+
+        Finish();
+        AppendIfPresent(TranscriptKind.Error, response.ValidationErrors);
+        AppendIfPresent(TranscriptKind.Info, response.Notice);
+        Completed = true;
+    }
+
+    private void BeginTool(string id, string name = "")
+    {
+        Completed = false;
+        if (!tools.ContainsKey(id))
+        {
+            SealAssistant();
+            tools.Add(id, Append(TranscriptKind.Tool, name.Length == 0 ? "Tool" : name, streaming: true));
+        }
+    }
+
+    private void CompleteTool(Wire.ToolExecComplete result)
+    {
+        Completed = false;
+        var summary = result.Summary.Length == 0 ? result.Detail : result.Summary;
+        if (summary.Length == 0)
+            summary = result.IsError ? "Failed" : "Completed";
+        tools.Remove(result.ToolUseId, out var tool);
+        if (result.IsError)
+        {
+            if (tool is not null)
+                rows.Complete(tool.Id);
+            Append(TranscriptKind.Error, $"{tool?.Text ?? "Tool"}: {summary}");
+        }
+        else if (tool is not null)
+        {
+            rows.AppendDelta(tool.Id, $": {summary}", complete: true);
+        }
+        else
+        {
+            Append(TranscriptKind.Tool, $"Tool: {summary}");
+        }
+    }
+
+    private void SealAssistant()
+    {
+        if (assistant is { IsStreaming: true })
+            rows.Complete(assistant.Id);
+    }
+
+    private void AppendIfPresent(TranscriptKind kind, string text)
+    {
+        if (text.Length != 0)
+            Append(kind, text);
+    }
+
+    private TranscriptRow Append(TranscriptKind kind, string text, bool streaming = false)
+    {
+        var row = new TranscriptRow($"live:{Guid.NewGuid():N}", kind, text, streaming);
+        rows.Append(row);
+        return row;
+    }
+}

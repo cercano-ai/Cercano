@@ -6,7 +6,7 @@ namespace Cercano.Desktop;
 
 public sealed record ChatSummary(string Id, string Title, string Project, string Recap);
 
-public sealed class WorkspaceViewModel : INotifyPropertyChanged
+public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
 {
     private readonly Dictionary<string, string> drafts = new();
     private ChatSummary? selected;
@@ -25,12 +25,14 @@ public sealed class WorkspaceViewModel : INotifyPropertyChanged
         Status = $"Connecting to {address}…";
         var chats = await session.ListAsync(token);
         if (token.IsCancellationRequested) return;
+        endpoint = address;
         agent = session;
         lifetime = token;
         connectedStatus = $"{address}  ·  {chats.Count} chats";
         history = chats;
         Changed(nameof(Chats));
         Status = connectedStatus;
+        UpdateActions();
     }
 
     internal void ConnectionFailed(Exception error) => Status = error switch
@@ -45,7 +47,12 @@ public sealed class WorkspaceViewModel : INotifyPropertyChanged
     public string Draft
     {
         get => drafts.GetValueOrDefault(Selected?.Id ?? "", "");
-        set => drafts[Selected?.Id ?? ""] = value ?? "";
+        set
+        {
+            drafts[Selected?.Id ?? ""] = value ?? "";
+            Changed();
+            Changed(nameof(CanSend));
+        }
     }
     public ChatSummary? Selected
     {
@@ -55,18 +62,21 @@ public sealed class WorkspaceViewModel : INotifyPropertyChanged
             if (selected == value) return;
             reading?.Cancel();
             selected = value;
-            Transcript = new();
+            var reply = value == null ? null : active.GetValueOrDefault(value.Id);
+            Transcript = reply?.Rows ?? new();
             Changed(nameof(Transcript));
             Changed();
             Changed(nameof(Title));
             Changed(nameof(Draft));
             if (agent != null && !lifetime.IsCancellationRequested)
-                HistoryLoaded = value == null ? ClearHistory() : ReadAsync(agent, value.Id, Transcript);
+                HistoryLoaded = value == null || reply != null ? ClearHistory() : ReadAsync(agent, value.Id, Transcript);
+            UpdateActions();
         }
     }
     private IAgentSession? agent;
     private CancellationToken lifetime;
     private CancellationTokenSource? reading;
+    private string endpoint = "";
     private string connectedStatus = "";
     public TranscriptRows Transcript { get; private set; } = new();
     public Task HistoryLoaded { get; private set; } = Task.CompletedTask;
@@ -97,7 +107,11 @@ public sealed class WorkspaceViewModel : INotifyPropertyChanged
                 if (page.Prepend) rows.Prepend(items);
                 else foreach (var row in items) rows.Append(row);
             }
-            if (!request.IsCancellationRequested) Status = connectedStatus;
+            if (!request.IsCancellationRequested)
+            {
+                interrupted.Remove(id);
+                Status = startedHere.Contains(id) ? connectedStatus : "Saved chat · read only";
+            }
         }
         catch (Exception ex) when (ex is RpcException or OperationCanceledException or IOException or InvalidDataException or ArgumentException or InvalidOperationException)
         {
@@ -106,6 +120,7 @@ public sealed class WorkspaceViewModel : INotifyPropertyChanged
         finally
         {
             if (reading == request) reading = null;
+            UpdateActions();
         }
     }
 

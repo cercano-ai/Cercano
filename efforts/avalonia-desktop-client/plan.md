@@ -25,7 +25,7 @@ Objective: open a real agent session without changing the approved appearance. F
 Objective: prove the full user path before broad parity work. Files: desktop navigation, transcript, composer and session services, desktop integration tests; canonical proto and server handlers only for demonstrated gaps. Tests: real local agent, remote endpoint and concurrent terminal observer.
 
 - [~] List and create conversations. Load the viewport first where supported, backfill older turns and handle older agent capabilities. Separate persisted history from AttachConversation replay and live events.
-- [ ] Send with StreamProcessRequest, show incremental text, tools, errors and completion. Test explicit owner cancellation separately from closing an observation. Prevent duplicate sends after ambiguous disconnects.
+- [~] Send with StreamProcessRequest, show incremental text, tools, errors and completion. Test explicit owner cancellation separately from closing an observation. Prevent duplicate sends after ambiguous disconnects.
 - [ ] Close and reopen, resume, verify exact turn order and counts, reconnect mid-stream and observe a terminal-owned turn without taking control. Record actual agent and model results, not fixture responses.
 - [ ] Verify saved inline image recovery early with text/image/text, deleted source file and both processes restarted. Compare PersistedTurn.ContentJson bytes and order; do not depend on ExportImage IDs. Track any discrepancy before extending previews.
 

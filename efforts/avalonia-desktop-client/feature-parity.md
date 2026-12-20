@@ -147,3 +147,5 @@ Phase 2: --dev-host now accepts the same selection as the CLI, requires private 
 Phase 2: TranscriptControl and TranscriptRows tested in isolation for variable height, prepend anchoring and incremental updates. See acceptance.md. Not yet connected to live events.
 
 Phase 3: selected chat now reads viewport-first persisted text into the virtualized transcript, with older streaming and unary resume fallback. Ordered rich blocks, live turns and replay reconciliation remain open.
+
+Phase 3 partial: ordinary new chat Send uses StreamProcessRequest, Stop cancels its own request. Existing history not created here and pinned chats are read-only pending ownership checks. Tool and token rendering tested with synthetic events. Permission and authentication notices do not yet offer decisions.

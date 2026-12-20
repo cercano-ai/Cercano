@@ -1,0 +1,73 @@
+using Grpc.Core;
+
+namespace Cercano.Desktop;
+
+public sealed partial class WorkspaceViewModel
+{
+    private sealed record Reply(TranscriptRows Rows, CancellationTokenSource Stop);
+    private readonly Dictionary<string, Reply> active = new();
+    private readonly HashSet<string> startedHere = new();
+    private readonly HashSet<string> interrupted = new();
+    public bool CanStop => selected != null && active.ContainsKey(selected.Id);
+    public bool CanSend => agent is ITurnSession service && !lifetime.IsCancellationRequested &&
+        !string.IsNullOrWhiteSpace(Draft) && !CanStop && reading == null &&
+        (selected == null ? service.PinnedConversation == null :
+            startedHere.Contains(selected.Id) && !interrupted.Contains(selected.Id));
+
+    private void UpdateActions()
+    {
+        Changed(nameof(CanStop));
+        Changed(nameof(CanSend));
+    }
+
+    public void Stop()
+    {
+        if (selected != null && active.TryGetValue(selected.Id, out var reply)) reply.Stop.Cancel();
+    }
+
+    public async Task Send()
+    {
+        if (!CanSend || agent is not ITurnSession service) return;
+        var input = Draft;
+        var chat = selected ?? new ChatSummary(Guid.NewGuid().ToString(), input.Split('\n', 2)[0].Trim(), "", "");
+        var rows = Transcript;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        active.Add(chat.Id, new(rows, stop));
+        var output = new TurnOutput(rows);
+        try
+        {
+            Draft = "";
+            if (selected == null)
+            {
+                startedHere.Add(chat.Id);
+                history = [chat, ..history];
+                connectedStatus = $"{endpoint}  ·  {history.Count} chats";
+                Query = "";
+                Selected = chat;
+            }
+            UpdateActions();
+            rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.User, input));
+            await foreach (var message in service.SendAsync(chat.Id, input, stop.Token))
+                output.Apply(message);
+            if (!output.Completed) Interrupted();
+        }
+        catch (Exception ex) when (ex is RpcException or OperationCanceledException or IOException or InvalidOperationException)
+        {
+            Interrupted();
+        }
+        finally
+        {
+            output.Finish();
+            active.Remove(chat.Id);
+            UpdateActions();
+        }
+
+        void Interrupted()
+        {
+            interrupted.Add(chat.Id);
+            rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.Warning, stop.IsCancellationRequested
+                ? "Stop requested. Reopen the chat to check saved messages."
+                : "Reply interrupted. Check saved messages before retrying. Nothing was resent."));
+        }
+    }
+}
