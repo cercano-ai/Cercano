@@ -28,7 +28,7 @@ NuGet stable Desktop, Headless and Themes.Fluent 12.2.2 on .NET 10: clean build 
 
 Use website/app/icon.svg (the website header mark). Verify macOS Finder and Dock, Windows Explorer and taskbar, Linux launcher and window at small and high-density sizes in installed builds. Pending on all platforms.
 
-Icon build (5d8491ba7bbf): 512 PNG, ten-frame ICO and ICNS generated from the shared SVG. Build clean; repeated all 20 comparisons after embedding. Installed shell integration still pending.
+Icon build (5d8491ba7bbf): 512 PNG, ten-frame ICO and ICNS generated from the shared SVG. Build clean; repeated all 20 comparisons after embedding. `source/clients/desktop/build-mac-app.sh` built a local framework-dependent arm64 app. plutil accepted Info.plist, the Resources ICNS matched the original, NSWorkspace returned a 1024px icon with orange and cyan regions after Display P3 to sRGB conversion, and NSRunningApplication reported launch complete. Signed distribution, installed Finder/Dock and Windows/Linux shell checks remain open.
 
 ## Release gates (not yet run)
 
