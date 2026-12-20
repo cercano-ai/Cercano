@@ -33,6 +33,18 @@ public sealed class WorkspaceTurnTests
         Assert.False(vm.CanStop);
         Assert.False(vm.CanSend);
         Assert.Equal(TranscriptKind.Warning, vm.Transcript[2].Kind);
+        Assert.True(vm.CanCheckHistory);
+        var partial = vm.Transcript;
+        session.Fail = true;
+        await vm.CheckHistory();
+        Assert.Same(partial, vm.Transcript);
+        Assert.False(vm.CanSend);
+        session.Fail = false;
+        await vm.CheckHistory();
+        Assert.NotSame(partial, vm.Transcript);
+        Assert.False(vm.CanCheckHistory);
+        Assert.Equal("two", vm.Draft);
+        Assert.True(vm.CanSend);
         Assert.Equal(1, session.Calls);
     }
 

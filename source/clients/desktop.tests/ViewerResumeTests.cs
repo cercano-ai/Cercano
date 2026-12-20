@@ -120,6 +120,60 @@ public sealed class ViewerResumeTests
         }
     }
 
+    [UnixPinTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InterruptedOwnerNeverRepeatsSend(bool interrupt)
+    {
+        using var environment = new AgentSessionTests.CredentialEnvironment("1");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = timeout.Token;
+        var root = Directory.CreateTempSubdirectory("owner-resume-");
+        try
+        {
+            var identity = new Wire.GetDevelopmentHostIdentityResponse
+            {
+                HostInstance = "fixture-host", Build = "fixture-build", Contract = "fixture-contract", SchemaVersion = 1
+            };
+            var script = new LoopbackAgent.ViewerScript(identity);
+            await using var agent = await LoopbackAgent.StartAsync(token, credentialsDisabled: true, viewer: script);
+            var tokenFile = Path.Combine(root.FullName, "development-token");
+            var pinFile = Path.Combine(root.FullName, "selection.json");
+            await WritePrivateFileAsync(tokenFile, DevelopmentToken, token);
+            await WritePrivateFileAsync(pinFile, JsonSerializer.Serialize(new
+            {
+                Endpoint = agent.Address, TokenFile = tokenFile, Conversation, Epoch = OwnershipEpoch,
+                Identity = new
+                {
+                    Host = identity.HostInstance, identity.Build, identity.Contract,
+                    Schema = identity.SchemaVersion, Store = "fixture-store"
+                }
+            }), token);
+
+            using var session = await AgentSession.AttachPinnedAsync(pinFile, token);
+            File.Delete(pinFile); // recovery must use the original validated selection
+            if (interrupt)
+            {
+                var chunks = new List<string>();
+                var error = await Assert.ThrowsAsync<RpcException>(async () =>
+                {
+                    await foreach (var item in session.SendAsync(Conversation, "only once", token))
+                        chunks.Add(item.TokenDelta.Content);
+                });
+                Assert.Equal(StatusCode.Unavailable, error.StatusCode);
+                Assert.Equal(["partial"], chunks);
+            }
+            Assert.Single(await session.ListAsync(token));
+            string[] check = [LoopbackAgent.PolicyPath, LoopbackAgent.IdentityPath, LoopbackAgent.RetainedPath, LoopbackAgent.OwnerAttach];
+            string[] expected = interrupt ? [..check, LoopbackAgent.OwnerSend, ..check, LoopbackAgent.ListPath] : [..check, LoopbackAgent.ListPath];
+            Assert.Equal(expected, agent.Calls.ToArray());
+            Assert.NotEmpty(Assert.Single(agent.Terminals.Distinct()));
+            Assert.Equal(interrupt ? 2 : 1, agent.ViewerCalls.Select(c => c.ConnectionId).Distinct().Count());
+            Assert.All(agent.ViewerCalls, call => Assert.Equal(DevelopmentToken, call.Token));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     private static Wire.StreamProcessResponse Delta(ulong sequence, string text) => new()
     {
         TurnEpoch = TurnEpoch, TurnGeneration = Generation, EventSequence = sequence,

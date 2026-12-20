@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Grpc.Core;
 
 namespace Cercano.Desktop;
 
@@ -25,8 +26,29 @@ public sealed partial class AgentSession : ITurnSession
         if (pin != null && pin.Conversation != id) throw new InvalidOperationException("Wrong pinned conversation.");
         var request = new Agent.ProcessRequestRequest { ConversationId = id, Input = text };
         request.Images.AddRange(images);
-        using var call = client.StreamProcessRequest(request, cancellationToken: token);
-        while (await call.ResponseStream.MoveNext(token).ConfigureAwait(false))
-            yield return call.ResponseStream.Current;
+        var sendingTransport = CurrentTransport;
+        AsyncServerStreamingCall<Agent.StreamProcessResponse>? call = null;
+        try
+        {
+            while (true)
+            {
+                Agent.StreamProcessResponse response;
+                try
+                {
+                    call ??= sendingTransport.Client.StreamProcessRequest(request, cancellationToken: token);
+                    if (!await call.ResponseStream.MoveNext(token).ConfigureAwait(false)) yield break;
+                    response = call.ResponseStream.Current;
+                }
+                catch (RpcException interruption) when (pin != null && interruption.StatusCode == StatusCode.Unavailable)
+                {
+                    // Replace the transport for future calls only. Even an opening
+                    // failure can follow delivery, so never submit this request again.
+                    await RecoverSendTransportAsync(sendingTransport, pin, interruption, token).ConfigureAwait(false);
+                    throw;
+                }
+                yield return response;
+            }
+        }
+        finally { call?.Dispose(); }
     }
 }

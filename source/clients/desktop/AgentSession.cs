@@ -14,29 +14,51 @@ public interface IAgentSession : IDisposable
 
 public sealed partial class AgentSession : IAgentSession
 {
-    private readonly GrpcChannel channel;
-    private readonly Agent.Agent.AgentClient client;
-    private readonly bool isolated;
-
-    private readonly PinnedHost? pin;
-    private AsyncServerStreamingCall<Agent.StreamProcessResponse>? attachment;
-    public IAsyncStreamReader<Agent.StreamProcessResponse>? Observer => attachment?.ResponseStream;
-    private bool viewer;
-    internal string NavigationIdentity => pin == null ? "address:" + Address : "store:" + pin.StoreIdentity;
-    public bool IsPinned => pin != null;
-    public string Address { get; }
-
-    private AgentSession(GrpcChannel channel, bool isolated, string address, PinnedHost? pin)
+    private sealed class Transport(GrpcChannel channel, PinnedHost? pin) : IDisposable
     {
-        this.channel = channel;
-        this.isolated = isolated;
-        Address = address;
-        this.pin = pin;
-        client = pin == null ? new(channel) : new(channel.Intercept(headers =>
+        public GrpcChannel Channel { get; } = channel;
+        public Agent.Agent.AgentClient Client { get; } = pin == null ? new(channel) : new(channel.Intercept(headers =>
         {
             foreach (var entry in pin.Headers) headers.Add(entry);
             return headers;
         }));
+        public AsyncServerStreamingCall<Agent.StreamProcessResponse>? Attachment { get; set; }
+
+        public void Dispose()
+        {
+            try { Attachment?.Dispose(); }
+            finally { Channel.Dispose(); }
+        }
+    }
+
+    // The transport reference is also the generation fence for failed sends.
+    private volatile Transport? transport;
+    private readonly SemaphoreSlim transportGate = new(1, 1);
+    private readonly CancellationTokenSource closing = new();
+    private readonly CancellationToken closingToken;
+    private int disposeStarted;
+    private bool releaseStarted; // guarded by transportGate
+    private readonly bool isolated;
+    private readonly PinnedHost? pin;
+    private readonly bool viewer;
+
+    private Transport CurrentTransport => transport ?? throw (Volatile.Read(ref disposeStarted) != 0
+        ? new ObjectDisposedException(nameof(AgentSession))
+        : new InvalidOperationException("No validated agent transport; explicitly reopen the pinned session."));
+    private Agent.Agent.AgentClient client => CurrentTransport.Client;
+    public IAsyncStreamReader<Agent.StreamProcessResponse>? Observer => transport?.Attachment?.ResponseStream;
+    internal string NavigationIdentity => pin == null ? "address:" + Address : "store:" + pin.StoreIdentity;
+    public bool IsPinned => pin != null;
+    public string Address { get; }
+
+    private AgentSession(Transport transport, bool isolated, string address, PinnedHost? pin, bool viewer)
+    {
+        this.transport = transport;
+        this.isolated = isolated;
+        Address = address;
+        this.pin = pin;
+        this.viewer = viewer;
+        closingToken = closing.Token;
     }
 
     public static Task<AgentSession> AttachAsync(string address, CancellationToken token) =>
@@ -61,6 +83,29 @@ public sealed partial class AgentSession : IAgentSession
             _ => throw new InvalidOperationException("Invalid CERCANO_DISABLE_CREDENTIALS setting.")
         };
         isolated |= requireIsolation;
+        var transport = CreateTransport(address, pin, isolated);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            await CheckCredentialIsolationAsync(transport, isolated, token);
+            if (pin != null)
+            {
+                if (!observe)
+                {
+                    // Delivery precedes terminal binding and needs host authentication only.
+                    var control = new Agent.Agent.AgentClient(transport.Channel.Intercept(_ => pin.Authentication));
+                    await pin.DeliverAsync(control, token);
+                }
+                await pin.ValidateAsync(transport.Client, token);
+                if (!observe) await AttachTerminalAsync(transport, pin, token);
+            }
+            return new AgentSession(transport, isolated, address, pin, observe && pin != null);
+        }
+        catch { transport.Dispose(); throw; }
+    }
+
+    private static Transport CreateTransport(string address, PinnedHost? pin, bool isolated)
+    {
         var split = address.LastIndexOf(':');
         if (split <= 0 || address.Any(char.IsWhiteSpace) || address.IndexOfAny(['/', '\\', '@', '?', '#']) >= 0 ||
             !ushort.TryParse(address.AsSpan(split + 1), System.Globalization.NumberStyles.None,
@@ -88,47 +133,40 @@ public sealed partial class AgentSession : IAgentSession
                 catch { socket.Dispose(); throw; }
             };
         }
-        var session = new AgentSession(GrpcChannel.ForAddress(uri, new GrpcChannelOptions
-        {
-            HttpHandler = handler, DisposeHttpClient = true,
-            MaxSendMessageSize = 64 << 20, MaxReceiveMessageSize = 64 << 20
-        }), isolated, address, pin);
         try
         {
-            token.ThrowIfCancellationRequested();
-            if (isolated)
+            return new Transport(GrpcChannel.ForAddress(uri, new GrpcChannelOptions
             {
-                using var call = session.client.GetCredentialPolicyAsync(new(), deadline: DateTime.UtcNow.AddMilliseconds(600), cancellationToken: token);
-                if (!(await call.ResponseAsync).CredentialsDisabled)
-                    throw new InvalidOperationException("Agent credentials are not disabled.");
-            }
-            if (pin != null)
-            {
-                if (observe)
-                {
-                    session.viewer = true;
-                    await pin.ValidateAsync(session.client, token);
-                    return session;
-                }
-                // Delivery precedes terminal binding and needs host authentication only.
-                var control = new Agent.Agent.AgentClient(session.channel.Intercept(_ => pin.Authentication));
-                await pin.DeliverAsync(control, token);
-                await pin.ValidateAsync(session.client, token);
-                // Keep the observer open through intentional release. The handshake
-                // timeout bounds startup only, not the lifetime of the stream.
-                session.attachment = session.client.AttachConversation(new() { ConversationId = pin.Conversation });
-                var headers = await session.attachment.ResponseHeadersAsync.WaitAsync(token);
-                var enrolled = headers.Where(h => h.Key == "cercano-terminal-attached").ToArray();
-                if (enrolled.Length != 1 || enrolled[0].Value != "true")
-                {
-                    // Surface the status for a trailers-only rejection.
-                    await session.attachment.ResponseStream.MoveNext(token);
-                    throw new InvalidOperationException("Agent did not confirm terminal attachment.");
-                }
-            }
-            return session;
+                HttpHandler = handler, DisposeHttpClient = true,
+                MaxSendMessageSize = 64 << 20, MaxReceiveMessageSize = 64 << 20
+            }), pin);
         }
-        catch { session.Dispose(); throw; }
+        catch { handler.Dispose(); throw; }
+    }
+
+    private static async Task CheckCredentialIsolationAsync(Transport transport, bool isolated, CancellationToken token)
+    {
+        if (!isolated) return;
+        using var call = transport.Client.GetCredentialPolicyAsync(new(), deadline: DateTime.UtcNow.AddMilliseconds(600), cancellationToken: token);
+        if (!(await call.ResponseAsync.ConfigureAwait(false)).CredentialsDisabled)
+            throw new InvalidOperationException("Agent credentials are not disabled.");
+    }
+
+    private static async Task AttachTerminalAsync(Transport transport, PinnedHost pin, CancellationToken token)
+    {
+        // Keep the observer open through intentional release. The handshake
+        // timeout bounds startup only, not the lifetime of the stream.
+        token.ThrowIfCancellationRequested();
+        var attachment = transport.Client.AttachConversation(new() { ConversationId = pin.Conversation });
+        transport.Attachment = attachment;
+        var headers = await attachment.ResponseHeadersAsync.WaitAsync(token).ConfigureAwait(false);
+        var enrolled = headers.Where(h => h.Key == "cercano-terminal-attached").ToArray();
+        if (enrolled.Length != 1 || enrolled[0].Value != "true")
+        {
+            // Surface the status for a trailers-only rejection.
+            await attachment.ResponseStream.MoveNext(token).ConfigureAwait(false);
+            throw new InvalidOperationException("Agent did not confirm terminal attachment.");
+        }
     }
 
     public IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, CancellationToken token) =>
@@ -154,12 +192,88 @@ public sealed partial class AgentSession : IAgentSession
         catch (RpcException) { throw new InvalidOperationException("Could not confirm the profile key update."); }
     }
 
+    private async Task RecoverSendTransportAsync(Transport failed, PinnedHost ownerPin, RpcException interruption,
+        CancellationToken token)
+    {
+        try
+        {
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(token, closingToken);
+            budget.CancelAfter(TimeSpan.FromSeconds(3));
+            var recoveryToken = budget.Token;
+            // Dispose may synchronously wait for the gate on the UI thread. Never
+            // invoke the pin's async methods on that synchronization context here.
+            await transportGate.WaitAsync(recoveryToken).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            try
+            {
+                if (releaseStarted || !ReferenceEquals(transport, failed)) return;
+                recoveryToken.ThrowIfCancellationRequested();
+                transport = null;
+                failed.Dispose();
+
+                const int maxAttempts = 3;
+                for (int attempt = 1; ; attempt++)
+                {
+                    recoveryToken.ThrowIfCancellationRequested();
+                    Transport? replacement = CreateTransport(Address, ownerPin, isolated);
+                    try
+                    {
+                        await CheckCredentialIsolationAsync(replacement, isolated, recoveryToken).ConfigureAwait(false);
+                        await ownerPin.ValidateAsync(replacement.Client, recoveryToken).ConfigureAwait(false);
+                        await AttachTerminalAsync(replacement, ownerPin, recoveryToken).ConfigureAwait(false);
+                        recoveryToken.ThrowIfCancellationRequested();
+                        transport = replacement;
+                        replacement = null; // Ownership transferred to this session.
+                        return;
+                    }
+                    catch (RpcException error) when (error.StatusCode == StatusCode.Unavailable && attempt < maxAttempts)
+                    {
+                        // Only transient transport failures are retried, on a fresh channel.
+                    }
+                    finally { replacement?.Dispose(); }
+                    await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt), recoveryToken).ConfigureAwait(false);
+                }
+            }
+            finally { transportGate.Release(); }
+        }
+        catch (Exception error)
+        {
+            // The caller must receive the original interruption, even if recovery
+            // fails. Its request may already have reached the host.
+            interruption.Data["TransportRecoveryFailure"] = error;
+        }
+    }
+
     // Only deliberate window closure releases ownership. Dispose is transport-only.
-    public Task ReleaseAsync(CancellationToken token) => viewer ? Task.CompletedTask : pin?.ReleaseAsync(client, token) ?? Task.CompletedTask;
+    public async Task ReleaseAsync(CancellationToken token)
+    {
+        if (viewer || pin == null || closingToken.IsCancellationRequested) return;
+        using var release = CancellationTokenSource.CreateLinkedTokenSource(token, closingToken);
+        await transportGate.WaitAsync(release.Token).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        try
+        {
+            var current = CurrentTransport;
+            release.Token.ThrowIfCancellationRequested();
+            releaseStarted = true;
+            await pin.ReleaseAsync(current.Client, release.Token).ConfigureAwait(false);
+        }
+        finally { transportGate.Release(); }
+    }
 
     public void Dispose()
     {
-        attachment?.Dispose();
-        channel.Dispose();
+        if (Interlocked.Exchange(ref disposeStarted, 1) != 0) return;
+        closing.Cancel();
+        transportGate.Wait();
+        try
+        {
+            var current = transport;
+            transport = null;
+            current?.Dispose();
+        }
+        finally
+        {
+            transportGate.Release();
+            closing.Dispose();
+        }
     }
 }

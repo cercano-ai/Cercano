@@ -110,8 +110,9 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         return Task.CompletedTask;
     }
 
-    private async Task ReadAsync(IAgentSession session, string id, TranscriptRows rows)
+    private async Task ReadAsync(IAgentSession session, string id, TranscriptRows rows, bool stage = false)
     {
+        var displayed = Transcript;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         reading = request;
         interrupted.Add(id);
@@ -119,7 +120,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         var remaining = HistoryImageBudget;
         var openImage = CreateImageOpener(this);
         bool IsCurrent() => !request.IsCancellationRequested && reading == request &&
-            ReferenceEquals(Transcript, rows) && ReferenceEquals(agent, session) && Selected?.Id == id;
+            ReferenceEquals(Transcript, displayed) && ReferenceEquals(agent, session) && Selected?.Id == id;
         try
         {
             await foreach (var page in session.ReadHistoryAsync(id, request.Token))
@@ -136,10 +137,17 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
                     rows.Append(row);
                 }
                 if (!IsCurrent()) return;
-                RestorePreview();
+                if (!stage) RestorePreview();
             }
             if (IsCurrent())
             {
+                if (stage)
+                {
+                    Transcript = rows;
+                    SetPreviewImage(null);
+                    RestorePreview();
+                    Changed(nameof(Transcript));
+                }
                 interrupted.Remove(id);
                 Status = Owns(id) ? connectedStatus : "Saved chat · read only";
             }

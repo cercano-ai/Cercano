@@ -14,8 +14,22 @@ public sealed partial class WorkspaceViewModel
         (selected == null ? service.PinnedConversation == null :
             Owns(selected.Id) && !interrupted.Contains(selected.Id));
 
+    public bool CanCheckHistory => selected != null && interrupted.Contains(selected.Id) &&
+        !CanStop && reading == null && agent != null && !lifetime.IsCancellationRequested;
+
+    public async Task CheckHistory()
+    {
+        if (!CanCheckHistory || selected == null || agent == null) return;
+        var id = selected.Id;
+        var fresh = new TranscriptRows { ScrollBookmark = Transcript.ScrollBookmark };
+        HistoryLoaded = ReadAsync(agent, id, fresh, stage: true);
+        UpdateActions();
+        await HistoryLoaded;
+    }
+
     private void UpdateActions()
     {
+        Changed(nameof(CanCheckHistory));
         Changed(nameof(CanStop));
         Changed(nameof(CanSend));
     }

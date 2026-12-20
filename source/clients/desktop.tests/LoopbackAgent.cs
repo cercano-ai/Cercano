@@ -24,6 +24,9 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal const string PolicyPath = "/agent.Agent/GetCredentialPolicy";
     internal const string IdentityPath = "/agent.Agent/GetDevelopmentHostIdentity";
     internal const string RetainedPath = "/agent.Agent/CheckRetainedSession";
+    internal const string OwnerAttach = "/agent.Agent/AttachConversation";
+    internal const string OwnerSend = "/agent.Agent/StreamProcessRequest";
+    internal ConcurrentQueue<string> Terminals { get; } = new();
     internal const string ObservePath = "/agent.Agent/ObserveReply";
     internal const string LifetimeHeader = "cercano-viewer-lifetime";
 
@@ -123,6 +126,20 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                     context.RequestAborted));
                 reply = new Wire.CheckRetainedSessionResponse { State = Wire.RetainedSessionState.Retained };
                 break;
+            case OwnerAttach when viewer != null:
+                await ReadUnaryAsync(request, Wire.AttachConversationRequest.Parser, context.RequestAborted);
+                Terminals.Enqueue(request.Headers["cercano-terminal-attachment"].ToString());
+                response.ContentType = "application/grpc";
+                response.Headers["cercano-terminal-attached"] = "true";
+                await response.Body.FlushAsync(context.RequestAborted);
+                await Task.Delay(Timeout.Infinite, context.RequestAborted);
+                return;
+            case OwnerSend when viewer != null:
+                await ReadUnaryAsync(request, Wire.ProcessRequestRequest.Parser, context.RequestAborted);
+                response.ContentType = "application/grpc";
+                await WriteMessageAsync(response, new Wire.StreamProcessResponse { TokenDelta = new() { Content = "partial" } }, context.RequestAborted);
+                response.AppendTrailer("grpc-status", "14");
+                return;
             case ObservePath when viewer != null:
                 await ObserveAsync(context, viewer);
                 return;
