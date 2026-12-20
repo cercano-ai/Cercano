@@ -85,6 +85,8 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             Transcript = reply?.Rows ?? new();
             Transcript.ScrollBookmark = value != null && scrollBookmarks.TryGetValue(value.Id, out var saved)
                 ? saved : null;
+            SetPreviewImage(null);
+            if (reply != null) RestorePreview();
             Changed(nameof(Transcript));
             Changed();
             Changed(nameof(Title));
@@ -114,22 +116,29 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         reading = request;
         interrupted.Add(id);
         Status = "Loading chat…";
+        var remaining = HistoryImageBudget;
+        var openImage = CreateImageOpener(this);
+        bool IsCurrent() => !request.IsCancellationRequested && reading == request &&
+            ReferenceEquals(Transcript, rows) && ReferenceEquals(agent, session) && Selected?.Id == id;
         try
         {
             await foreach (var page in session.ReadHistoryAsync(id, request.Token))
             {
-                if (request.IsCancellationRequested) return;
-                var items = page.Turns.Select(turn => new TranscriptRow(turn.Id, turn.Role switch
+                if (!IsCurrent()) return;
+                // Parse and cap the image data on a worker; publish rows on the captured UI context.
+                var projected = await Task.Run(() => ProjectHistoryPage(page, remaining, openImage, request.Token), request.Token);
+                if (!IsCurrent()) return;
+                remaining = projected.Remaining;
+                if (page.Prepend) rows.Prepend(projected.Rows);
+                else foreach (var row in projected.Rows)
                 {
-                    "user" => TranscriptKind.User,
-                    "assistant" => TranscriptKind.Assistant,
-                    "tool" => TranscriptKind.Tool,
-                    _ => TranscriptKind.Info
-                }, turn.Content));
-                if (page.Prepend) rows.Prepend(items);
-                else foreach (var row in items) rows.Append(row);
+                    if (!IsCurrent()) return;
+                    rows.Append(row);
+                }
+                if (!IsCurrent()) return;
+                RestorePreview();
             }
-            if (!request.IsCancellationRequested)
+            if (IsCurrent())
             {
                 interrupted.Remove(id);
                 Status = Owns(id) ? connectedStatus : "Saved chat · read only";
@@ -137,12 +146,15 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         }
         catch (Exception ex) when (ex is RpcException or OperationCanceledException or IOException or InvalidDataException or ArgumentException or InvalidOperationException)
         {
-            if (!request.IsCancellationRequested) Status = "Could not load the full chat. Reopen it to try again.";
+            if (IsCurrent()) Status = "Could not load the full chat. Reopen it to try again.";
         }
         finally
         {
-            if (reading == request) reading = null;
-            UpdateActions();
+            if (reading == request)
+            {
+                reading = null;
+                UpdateActions();
+            }
         }
     }
 

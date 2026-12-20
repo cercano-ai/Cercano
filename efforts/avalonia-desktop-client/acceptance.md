@@ -100,3 +100,5 @@ Desktop suite 90 passed, 5 opt-in live skipped. Includes device-local navigation
 Phase 4 rename: dotnet test source/clients/desktop.tests passed 98, skipped 5 live tests. Includes view model and unsupported loopback endpoint; native dialog and real rename not tested.
 
 Phase 4: 14 focused desktop tests passed (TranscriptTests, WorkspaceHistoryTests, PaneLayoutTests). Headless scroll checks cover immediate and delayed restoration, prepend, user override and return to tail. No native scroll check yet.
+
+Phase 4: desktop.tests 126 passed, 5 live skips. desktop.windowtests: production MainWindow under Avalonia Headless with Skia, simulated keyboard and fixture history. Selection after switching, late edit isolation, Enter, offline submit chord and undo passed. Rendered thumbnail and full preview tested separately from restart. Resize check initially saw stale client width (1440 instead of 1050). Native IME, clipboard and live restart through the window remain unverified.

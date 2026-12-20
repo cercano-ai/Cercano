@@ -79,7 +79,25 @@ internal sealed class TranscriptTemplate : Border
                 FontSize = row.Kind == TranscriptKind.User ? 12 : 14
             };
             label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(accent));
-            Child = new StackPanel { Spacing = row.Kind == TranscriptKind.User ? 8 : 4, Children = { label, body } };
+            var stack = new StackPanel { Spacing = row.Kind == TranscriptKind.User ? 8 : 4, Children = { label } };
+            Child = stack;
+            if (row.Blocks is not { } blocks) { stack.Children.Add(body); return; }
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                var block = blocks[i];
+                if (block.Data == null)
+                {
+                    var text = new SelectableTextBlock { Text = block.Text, FontSize = 16, LineHeight = 25, TextWrapping = TextWrapping.Wrap };
+                    text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
+                    stack.Children.Add(text);
+                    continue;
+                }
+                var index = i;
+                var button = new Button { Content = new ImageSurface { Thumbnail = true, Block = block, Width = 156, Height = 104, IsHitTestVisible = false } };
+                Avalonia.Automation.AutomationProperties.SetName(button, "Preview attached image");
+                button.Click += (_, _) => row.OpenImage(index);
+                stack.Children.Add(button);
+            }
         }
     }
 }

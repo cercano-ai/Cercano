@@ -66,7 +66,7 @@
         </ContentControl>
         <Border IsVisible="{Binding !Viewing}" Grid.Row="2" Background="{DynamicResource Surface}" Margin="20,8,20,18" Padding="12" CornerRadius="8">
           <Grid RowDefinitions="Auto,Auto">
-            <TextBox Text="{Binding Draft}" PlaceholderText="Message Cercano…" AcceptsReturn="True" TextWrapping="Wrap" FontSize="16" MinHeight="68" MaxHeight="170" BorderThickness="0" Background="{DynamicResource Surface}"/>
+            <vm:ChatEditor x:Name="Composer"/>
             <Button Grid.Row="1" IsVisible="{Binding CanStop}" Command="{Binding Stop}" HorizontalAlignment="Right">Stop</Button>
             <Button Grid.Row="1" IsVisible="{Binding !CanStop}" IsEnabled="{Binding CanSend}" Command="{Binding Send}" HorizontalAlignment="Right" Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}">Send</Button>
           </Grid>
@@ -74,7 +74,15 @@
       </Grid>
       <GridSplitter x:Name="PreviewSplitter" Grid.Column="3" HorizontalAlignment="Stretch"/>
       <Border x:Name="PreviewPane" Grid.Column="4" Background="{DynamicResource Canvas}" Padding="12">
-        <TextBlock Text="Preview" Classes="label" VerticalAlignment="Top" Foreground="{DynamicResource Muted}"/>
+        <Grid RowDefinitions="Auto,*" RowSpacing="12">
+          <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
+            <TextBlock Text="Preview" Classes="label" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+            <Button Grid.Column="1" Click="FitImage">Fit</Button>
+            <Button Grid.Column="2" Click="ActualSize">100%</Button>
+            <Button Grid.Column="3" Command="{Binding ClosePreview}" AutomationProperties.Name="Clear preview">×</Button>
+          </Grid>
+          <vm:ImageSurface Grid.Row="1" x:Name="PreviewSurface" Block="{Binding PreviewImage}" IsVisible="{Binding #PreviewPane.IsVisible}"/>
+        </Grid>
       </Border>
       <Border Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="7">
         <TextBlock Classes="label" Text="{Binding Status}" Foreground="{DynamicResource Muted}"/>

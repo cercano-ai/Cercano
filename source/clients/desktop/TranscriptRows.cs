@@ -9,6 +9,7 @@ public sealed class TranscriptRow : INotifyPropertyChanged
 {
     private StringBuilder? buffer;
     private string? snapshot;
+    private readonly Action<TranscriptRow, int>? openImage;
 
     public TranscriptRow(string id, TranscriptKind kind, string text, bool streaming = false)
     {
@@ -20,9 +21,20 @@ public sealed class TranscriptRow : INotifyPropertyChanged
         if (streaming) buffer = new(text);
     }
 
+    internal TranscriptRow(string id, TranscriptKind kind, string text, IReadOnlyList<SavedBlock>? blocks,
+        Action<TranscriptRow, int> openImage) : this(id, kind, text)
+    {
+        Blocks = blocks;
+        if (blocks != null) this.openImage = openImage;
+    }
+
     public string Id { get; }
     public TranscriptKind Kind { get; }
     public string Text => snapshot ??= buffer!.ToString();
+    public IReadOnlyList<SavedBlock>? Blocks { get; }
+
+    public void OpenImage(int blockIndex) => openImage?.Invoke(this, blockIndex);
+
     public bool IsStreaming => buffer != null;
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -58,6 +70,7 @@ public sealed class TranscriptRows
     // The last explicit scroll target, including one not yet loaded. Null follows the tail.
     internal (string Id, double Inset)? ScrollBookmark { get; set; }
 
+    internal TranscriptRow? Find(string id) => byId.GetValueOrDefault(id);
     internal int IndexOf(string id) => byId.TryGetValue(id, out var row) ? rows.IndexOf(row) : -1;
 
     public void Append(TranscriptRow row)

@@ -169,3 +169,5 @@ Sidebar groups by agent project string, pins above projects, shows up to eight u
 Phase 4: Sidebar overflow → Rename uses RenameConversation and updates titles after confirmation only. Permanent deletion and changes to agent deletion safeguards deferred by user; no delete action.
 
 Phase 4: scroll position follows a chat by row ID and inset in memory. Restoration requires matching row IDs; temporary live IDs may not survive persisted reload.
+
+Phase 4: automatic projects-first collapse and manual toggles; per-chat native text editors, send gesture property (settings UI pending), saved inline image thumbnails, Fit/100% and per-chat preview selection. Encoded budget 64 MiB per history; decoder limits 32 MiB, 16 megapixels and 16,384 per side. No picker or drop yet.

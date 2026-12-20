@@ -21,6 +21,12 @@ public partial class MainWindow : Window
         InitializePaneLayout();
     }
 
+    private void FitImage(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
+        this.FindControl<ImageSurface>("PreviewSurface")!.Zoom(false);
+
+    private void ActualSize(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
+        this.FindControl<ImageSurface>("PreviewSurface")!.Zoom(true);
+
     private void InitializePaneLayout()
     {
         var layout = new PaneLayout();

@@ -1,0 +1,183 @@
+using System.ComponentModel;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
+using Avalonia.Utilities;
+using Avalonia.VisualTree;
+
+namespace Cercano.Desktop;
+
+/// <summary>Workspace composer. Inherits the WorkspaceViewModel as its DataContext and owns its Child.</summary>
+public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChangedEventArgs>
+{
+    public static readonly StyledProperty<KeyGesture?> SendGestureProperty =
+        AvaloniaProperty.Register<ChatEditor, KeyGesture?>(nameof(SendGesture),
+            new KeyGesture(Key.Enter, OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control));
+
+    /// <summary>The exact submit chord, or null to disable keyboard submission.</summary>
+    public KeyGesture? SendGesture
+    {
+        get => GetValue(SendGestureProperty);
+        set => SetValue(SendGestureProperty, value);
+    }
+
+    private static readonly WeakEvent<WorkspaceViewModel, PropertyChangedEventArgs> ModelChanged =
+        WeakEvent.Register<WorkspaceViewModel, PropertyChangedEventArgs>((model, handler) =>
+        {
+            PropertyChangedEventHandler forward = (_, e) => handler(model, e);
+            model.PropertyChanged += forward;
+            return () => model.PropertyChanged -= forward;
+        });
+
+    private readonly Dictionary<string, DraftBox> editors = new(StringComparer.Ordinal);
+    private readonly HashSet<(PhysicalKey Physical, Key Logical)> down = [];
+    private WorkspaceViewModel? workspace;
+    private TopLevel? root;
+
+    public ChatEditor() => ListenForKeys(this);
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        var next = DataContext as WorkspaceViewModel;
+        if (ReferenceEquals(next, workspace)) return;
+        if (workspace != null) ModelChanged.Unsubscribe(workspace, this);
+        workspace = next;
+        editors.Clear();
+        Child = null;
+        if (next == null) return;
+        ModelChanged.Subscribe(next, this);
+        RefreshDraft(next);
+    }
+
+    void IWeakEventSubscriber<PropertyChangedEventArgs>.OnEvent(object? sender, WeakEvent ev, PropertyChangedEventArgs e)
+    {
+        if (sender is not WorkspaceViewModel model ||
+            e.PropertyName is not (null or "" or nameof(WorkspaceViewModel.Selected) or nameof(WorkspaceViewModel.Draft))) return;
+        if (CheckAccess()) RefreshDraft(model);
+        else Dispatcher.Post(() => RefreshDraft(model));
+    }
+
+    private void RefreshDraft(WorkspaceViewModel model)
+    {
+        if (!ReferenceEquals(model, workspace)) return;
+        var id = DraftId(model);
+        if (!editors.TryGetValue(id, out var editor))
+        {
+            editor = new DraftBox(id);
+            editor.Bind(TextBox.BackgroundProperty, new DynamicResourceExtension("Surface"));
+            // Capture the owner and key, never give a retained TextBox a TwoWay binding
+            // to a Draft path whose target changes with the workspace selection.
+            editor.PropertyChanged += (_, args) =>
+            {
+                if (args.Property != TextBox.TextProperty || !IsCurrent(model, editor)) return;
+                var text = editor.Text ?? "";
+                if (model.Draft != text) model.Draft = text;
+            };
+            editors.Add(id, editor);
+        }
+
+        // Avoid resetting native undo/selection by echoing unchanged text when switching chats.
+        if (editor.Text != model.Draft) editor.Text = model.Draft;
+        if (!IsCurrent(model, editor) && ReferenceEquals(model, workspace) && id == DraftId(model))
+        {
+            var restoreFocus = Child?.IsFocused == true;
+            Child = editor;
+            if (restoreFocus && IsCurrent(model, editor)) editor.Focus();
+        }
+    }
+
+    private static string DraftId(WorkspaceViewModel model) => model.Selected?.Id ?? "";
+
+    private bool IsCurrent(WorkspaceViewModel model, DraftBox editor) =>
+        ReferenceEquals(workspace, model) && ReferenceEquals(Child, editor) && editor.DraftId == DraftId(model);
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (TopLevel.GetTopLevel(this) is not { } topLevel) return;
+        root = topLevel;
+        StopListeningForKeys(this);
+        ListenForKeys(topLevel);
+        if (topLevel is WindowBase window) window.Deactivated += OnDeactivated;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (root != null)
+        {
+            if (root is WindowBase window) window.Deactivated -= OnDeactivated;
+            StopListeningForKeys(root);
+            root = null;
+            ListenForKeys(this);
+        }
+        down.Clear();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void ListenForKeys(InputElement target)
+    {
+        target.AddHandler(KeyDownEvent, OnKeyDownTunnel, RoutingStrategies.Tunnel, handledEventsToo: true);
+        target.AddHandler(KeyUpEvent, OnKeyUpTunnel, RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    private void StopListeningForKeys(InputElement target)
+    {
+        target.RemoveHandler(KeyDownEvent, OnKeyDownTunnel);
+        target.RemoveHandler(KeyUpEvent, OnKeyUpTunnel);
+    }
+
+    private void OnDeactivated(object? sender, EventArgs e) => down.Clear();
+    private void OnKeyUpTunnel(object? sender, KeyEventArgs e) => down.Remove(KeyIdentity(e));
+
+    // Avalonia 12 doesn't expose a repeat flag. Track key-up at the root so it
+    // still releases the latch when Send changes chat or focus changes controls.
+    private static (PhysicalKey, Key) KeyIdentity(KeyEventArgs e) =>
+        e.PhysicalKey == PhysicalKey.None ? (PhysicalKey.None, e.Key) : (e.PhysicalKey, Key.None);
+
+    private async void OnKeyDownTunnel(object? sender, KeyEventArgs e)
+    {
+        var firstDown = down.Add(KeyIdentity(e));
+        if (e.Handled || workspace is not { } model || e.Source is not DraftBox editor ||
+            !IsCurrent(model, editor) || SendGesture?.Matches(e) != true || !editor.CanInterceptSend) return;
+
+        // A recognized chord is not a newline, even when sending is blocked.
+        e.Handled = true;
+        if (firstDown && !editor.IsReadOnly && !model.Viewing && model.CanSend) await model.Send();
+    }
+
+    private sealed class DraftBox : TextBox
+    {
+        private TextPresenter? presenter;
+
+        public DraftBox(string draftId)
+        {
+            DraftId = draftId;
+            AcceptsReturn = true;
+            ClearSelectionOnLostFocus = false;
+            TextWrapping = TextWrapping.Wrap;
+            PlaceholderText = "Message Cercano…";
+            FontSize = 16;
+            MinHeight = 68;
+            MaxHeight = 170;
+            BorderThickness = new Thickness(0);
+        }
+
+        internal string DraftId { get; }
+        protected override Type StyleKeyOverride => typeof(TextBox);
+
+        // Use the same preedit state TextBox itself checks for native key editing.
+        internal bool CanInterceptSend => presenter != null && string.IsNullOrEmpty(presenter.PreeditText);
+
+        protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+        {
+            base.OnApplyTemplate(e);
+            presenter = e.NameScope.Find<TextPresenter>("PART_TextPresenter");
+        }
+    }
+}
