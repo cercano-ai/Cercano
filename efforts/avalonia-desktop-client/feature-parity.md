@@ -167,3 +167,5 @@ Pinned owners open their selected chat and can send after successful history loa
 Sidebar groups by agent project string, pins above projects, shows up to eight unpinned explicit opens outside search. Device-local preference scope uses hashed endpoint or pinned store identity. Rename, deletion and responsive layout remain pending.
 
 Phase 4: Sidebar overflow → Rename uses RenameConversation and updates titles after confirmation only. Permanent deletion and changes to agent deletion safeguards deferred by user; no delete action.
+
+Phase 4: scroll position follows a chat by row ID and inset in memory. Restoration requires matching row IDs; temporary live IDs may not survive persisted reload.

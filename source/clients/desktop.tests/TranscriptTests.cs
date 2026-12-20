@@ -100,5 +100,84 @@ public sealed class TranscriptTests(ITestOutputHelper output)
         Assert.Equal(created, panel.ViewsCreated);
         Assert.Equal(100, panel.RowMeasures - before);
         Assert.Equal(panel.Extent.Height - panel.Viewport.Height, panel.Offset.Y, 3);
+
+        // Keep the layout scenarios under the same Avalonia application setup.
+        VerifyChatBookmarks();
+    }
+
+    private static void VerifyChatBookmarks()
+    {
+        var vm = new WorkspaceViewModel();
+        var a = new ChatSummary("a", "First", "", "");
+        var b = new ChatSummary("b", "Second", "", "");
+        var presenter = new ScrollContentPresenter { CanVerticallyScroll = true };
+        TranscriptControl OpenPanel()
+        {
+            var panel = new TranscriptControl(vm.Transcript);
+            presenter.Content = panel;
+            presenter.UpdateChild();
+            return panel;
+        }
+        void Layout()
+        {
+            presenter.InvalidateMeasure();
+            presenter.Measure(new Size(400, 150));
+            presenter.Arrange(new Rect(0, 0, 400, 150));
+        }
+        static IEnumerable<TranscriptRow> Page(string prefix) => Enumerable.Range(0, 20)
+            .Select(i => new TranscriptRow($"{prefix}-{i}", TranscriptKind.User, "saved message"));
+
+        vm.Selected = a;
+        var oldRows = vm.Transcript;
+        oldRows.Prepend(Page("older"));
+        var first = OpenPanel();
+        first.ScrollToRow(3, 7);
+        oldRows.Prepend(Page("oldest"));
+        Layout();
+        Assert.Equal(("older-3", 7d), first.Anchor!.Value);
+
+        vm.Selected = b;
+        vm.Transcript.Prepend(Page("other"));
+        var second = OpenPanel();
+        Assert.True(second.Following);
+        second.ScrollToRow(4, 9);
+
+        vm.Selected = a;
+        Assert.NotSame(oldRows, vm.Transcript);
+        var delayed = OpenPanel();
+        vm.Transcript.Prepend(Page("recent"));
+        Layout();
+        Assert.True(delayed.Following);
+        Assert.Null(delayed.Anchor);
+        vm.Transcript.Prepend(Page("older"));
+        Layout();
+        Assert.Equal(("older-3", 7d), delayed.Anchor!.Value);
+        Assert.Contains(delayed.Children, c => c.Bounds.Y - c.Margin.Top == -7);
+
+        vm.Selected = b;
+        vm.Transcript.Prepend(Page("other"));
+        var alreadyLoaded = OpenPanel();
+        Layout();
+        Assert.Equal(("other-4", 9d), alreadyLoaded.Anchor!.Value);
+
+        vm.Selected = a;
+        var scrolledFirst = OpenPanel();
+        vm.Transcript.Prepend(Page("recent"));
+        Layout();
+        presenter.Offset = new Vector(0, 0);
+        Layout();
+        Assert.Equal(("recent-0", 0d), scrolledFirst.Anchor!.Value);
+        vm.Transcript.Prepend(Page("older"));
+        Layout();
+        Assert.Equal(("recent-0", 0d), scrolledFirst.Anchor!.Value);
+
+        scrolledFirst.JumpToLatest();
+        vm.Selected = b;
+        vm.Selected = a;
+        vm.Transcript.Prepend(Page("recent"));
+        var tail = OpenPanel();
+        Layout();
+        Assert.True(tail.Following);
+        Assert.Null(tail.Anchor);
     }
 }

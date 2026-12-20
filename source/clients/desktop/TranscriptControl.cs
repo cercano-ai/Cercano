@@ -17,7 +17,7 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
 
     public TranscriptRows Rows { get; }
     public bool Following { get; private set; } = true;
-    public (string Id, double Inset)? Anchor => Rows.Count == 0 ? null : (Rows[first].Id, inset);
+    public (string Id, double Inset)? Anchor => Following ? null : (Rows[first].Id, inset);
     public int RealizedCount => realized.Count;
     public long ViewsCreated { get; private set; }
     public long RowMeasures { get; private set; }
@@ -36,6 +36,7 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
                 if (Rows.Count > prepended) first += prepended;
                 heights.Clear();
             }
+            TryRestoreBookmark();
             InvalidateMeasure();
         };
         Rows.Updated += row =>
@@ -45,10 +46,20 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
             ViewUpdates++;
             InvalidateMeasure();
         };
+        TryRestoreBookmark();
+    }
+
+    private void TryRestoreBookmark()
+    {
+        // Until the target arrives, follow the tail without replacing the saved target.
+        if (!Following || Rows.ScrollBookmark is not { } bookmark) return;
+        var index = Rows.IndexOf(bookmark.Id);
+        if (index >= 0) SetAnchor(index, bookmark.Inset);
     }
 
     public void JumpToLatest()
     {
+        Rows.ScrollBookmark = null;
         Following = true;
         InvalidateMeasure();
     }
@@ -56,10 +67,17 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     public void ScrollToRow(int index, double pixelsIntoRow = 0)
     {
         if (index < 0 || index >= Rows.Count) throw new ArgumentOutOfRangeException(nameof(index));
+        var rowInset = Math.Max(0, pixelsIntoRow);
+        Rows.ScrollBookmark = (Rows[index].Id, rowInset);
+        SetAnchor(index, rowInset);
+        InvalidateMeasure();
+    }
+
+    private void SetAnchor(int index, double rowInset)
+    {
         Following = false;
         first = index;
-        inset = Math.Max(0, pixelsIntoRow);
-        InvalidateMeasure();
+        inset = rowInset;
     }
 
     public Size Extent { get; private set; }

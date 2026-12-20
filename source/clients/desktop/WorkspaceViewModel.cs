@@ -9,6 +9,7 @@ public sealed record ChatSummary(string Id, string Title, string Project, string
 public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
 {
     private readonly Dictionary<string, string> drafts = new();
+    private readonly Dictionary<string, (string Id, double Inset)> scrollBookmarks = new();
     private ChatSummary? selected;
     private string query = "";
     private IReadOnlyList<ChatSummary> history = [];
@@ -72,11 +73,18 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         set
         {
             if (selected == value) return;
+            if (selected is { } previous)
+            {
+                if (Transcript.ScrollBookmark is { } bookmark) scrollBookmarks[previous.Id] = bookmark;
+                else scrollBookmarks.Remove(previous.Id);
+            }
             reading?.Cancel();
             reading = null;
             selected = value;
             var reply = value == null ? null : active.GetValueOrDefault(value.Id);
             Transcript = reply?.Rows ?? new();
+            Transcript.ScrollBookmark = value != null && scrollBookmarks.TryGetValue(value.Id, out var saved)
+                ? saved : null;
             Changed(nameof(Transcript));
             Changed();
             Changed(nameof(Title));

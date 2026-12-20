@@ -55,6 +55,11 @@ public sealed class TranscriptRows
     public TranscriptRow this[int index] => rows[index];
     public long TextUpdates { get; private set; }
 
+    // The last explicit scroll target, including one not yet loaded. Null follows the tail.
+    internal (string Id, double Inset)? ScrollBookmark { get; set; }
+
+    internal int IndexOf(string id) => byId.TryGetValue(id, out var row) ? rows.IndexOf(row) : -1;
+
     public void Append(TranscriptRow row)
     {
         byId.Add(row.Id, row);
