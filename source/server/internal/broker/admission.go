@@ -1,6 +1,8 @@
 package broker
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"sync"
 	"time"
@@ -42,6 +44,7 @@ type admissionSession struct {
 	terminals      map[string]int
 	activeTerminal string
 	viewerEnd      chan struct{}
+	viewerLifetime string
 	revoked        map[string]bool
 	work           map[*WorkTicket]bool
 }
@@ -710,24 +713,29 @@ func (a *Admission) HasAttachments() bool {
 	return false
 }
 
-// ReplyViewerEnd shares a lifetime signal, never an attachment or work ticket.
-// Even a same-ID reconnect after last detach starts a different lifetime.
-func (a *Admission) ReplyViewerEnd(o Owner, viewer string) <-chan struct{} {
+// ReplyViewerLifetime returns the end signal and continuity ID for an eligible
+// viewer, never an attachment or work ticket. Even a same-ID reconnect after
+// last detach starts a different lifetime.
+func (a *Admission) ReplyViewerLifetime(o Owner, viewer string) (end <-chan struct{}, id string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := a.sessionLocked(o)
 	if s == nil || a.retired || s.closed || viewer == "" || s.revoked[viewer] || s.activeTerminal == "" || s.activeTerminal == viewer || s.terminals[s.activeTerminal] == 0 {
-		return nil
+		return nil, ""
 	}
 	if s.viewerEnd == nil {
+		var idBytes [16]byte
+		rand.Read(idBytes[:])
+		s.viewerLifetime = hex.EncodeToString(idBytes[:])
 		s.viewerEnd = make(chan struct{})
 	}
-	return s.viewerEnd
+	return s.viewerEnd, s.viewerLifetime
 }
 
 func (s *admissionSession) endViewersLocked() {
 	if s.viewerEnd != nil {
 		close(s.viewerEnd)
 		s.viewerEnd = nil
+		s.viewerLifetime = ""
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 
@@ -64,7 +65,30 @@ func TestObserveReplyDispatch(t *testing.T) {
 			t.Fatalf("want %v, got %v %v", want, m, err)
 		}
 	}
-	reject(open(dial(), viewer), codes.Unauthenticated)
+	const lifetimeKey = "cercano-viewer-lifetime"
+	lifetimePattern := regexp.MustCompile(`^[0-9a-f]{32}$`)
+	lifetimeOf := func(stream pb.Agent_ObserveReplyClient) string {
+		t.Helper()
+		md, err := stream.Header()
+		values := md.Get(lifetimeKey)
+		if err != nil || len(values) != 1 || !lifetimePattern.MatchString(values[0]) {
+			t.Fatalf("want one lowercase 16-byte hex viewer lifetime, got %q (%v)", values, err)
+		}
+		return values[0]
+	}
+	withLifetime := func(ctx context.Context, lifetime string) context.Context {
+		return metadata.AppendToOutgoingContext(ctx, lifetimeKey, lifetime)
+	}
+	rejectBeforeHeaders := func(c pb.AgentClient, ctx context.Context, want codes.Code) {
+		t.Helper()
+		stream := open(c, ctx)
+		reject(stream, want)
+		if md, _ := stream.Header(); len(md) != 0 {
+			t.Fatalf("rejected stream sent initial headers: %v", md)
+		}
+	}
+	unauthenticated := dial()
+	reject(open(unauthenticated, viewer), codes.Unauthenticated)
 	reject(open(client, viewer), codes.PermissionDenied)
 	admission := s.coexistence.admission
 	a, err := admission.AttachTerminal(o, "primary")
@@ -79,9 +103,15 @@ func TestObserveReplyDispatch(t *testing.T) {
 	_, gen, release := s.turnBroker.BeginTurn(ctx, o.Conversation)
 	defer release()
 	publish := func(e runner.Event) { s.turnBroker.Publish(o.Conversation, gen, e) }
+	stream := open(client, viewer)
+	initialLifetime := lifetimeOf(stream) // Available before the first reply event.
+	resume := withLifetime(viewer, initialLifetime)
+	rejectBeforeHeaders(unauthenticated, resume, codes.Unauthenticated)
+	rejectBeforeHeaders(client, withLifetime(binding("primary", o.Epoch), initialLifetime), codes.PermissionDenied)
+	rejectBeforeHeaders(client, withLifetime(viewer, ""), codes.PermissionDenied)
+	rejectBeforeHeaders(client, withLifetime(resume, initialLifetime), codes.PermissionDenied)
 	publish(runner.Event{Kind: runner.EventProgress, Text: "secret"})
 	publish(runner.Event{Kind: runner.EventToken, Text: "reply", PersistedTurnID: "private"})
-	stream := open(client, viewer)
 	token, err := stream.Recv()
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +128,10 @@ func TestObserveReplyDispatch(t *testing.T) {
 		t.Fatal(final, err)
 	}
 	req.AfterTurnEpoch, req.AfterTurnGeneration, req.AfterEventSequence = epoch, gen, 2
-	resumed := open(client, viewer)
+	resumed := open(client, resume)
+	if got := lifetimeOf(resumed); got != initialLifetime {
+		t.Fatalf("resume changed viewer lifetime: got %q, want %q", got, initialLifetime)
+	}
 	if m, err := resumed.Recv(); err != nil || !proto.Equal(m, final) {
 		t.Fatal(m, err)
 	}
@@ -113,7 +146,12 @@ func TestObserveReplyDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.Detach()
-	stream = open(client, viewer)
+	rejectBeforeHeaders(client, resume, codes.PermissionDenied)
+	stream = open(client, viewer) // Legacy clients can still observe after detach.
+	afterDetach := lifetimeOf(stream)
+	if afterDetach == initialLifetime {
+		t.Fatal("same-ID detach and reconnect reused viewer lifetime")
+	}
 	if _, err := stream.Recv(); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +164,9 @@ func TestObserveReplyDispatch(t *testing.T) {
 	if err := closure.Reopen(); err != nil {
 		t.Fatal(err)
 	}
+	rejectBeforeHeaders(client, withLifetime(viewer, afterDetach), codes.PermissionDenied)
 	stream = open(client, viewer)
+	beforeTakeover := lifetimeOf(stream)
 	if _, err := stream.Recv(); err != nil {
 		t.Fatal(err)
 	}
@@ -136,5 +176,14 @@ func TestObserveReplyDispatch(t *testing.T) {
 	}
 	defer replacement.Detach()
 	reject(stream, codes.PermissionDenied)
-	reject(open(client, binding("primary", o.Epoch)), codes.PermissionDenied)
+	rejectBeforeHeaders(client, withLifetime(viewer, beforeTakeover), codes.PermissionDenied)
+	stream = open(client, viewer)
+	afterTakeover := lifetimeOf(stream)
+	if afterTakeover == beforeTakeover {
+		t.Fatal("takeover reused viewer lifetime")
+	}
+	if m, err := stream.Recv(); err != nil || !proto.Equal(m, final) {
+		t.Fatal(m, err)
+	}
+	rejectBeforeHeaders(client, withLifetime(binding("primary", o.Epoch), afterTakeover), codes.PermissionDenied)
 }

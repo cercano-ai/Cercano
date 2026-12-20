@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net;
 using Google.Protobuf;
+using Grpc.Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -20,28 +22,41 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal const string ListPath = "/agent.Agent/ListConversations";
     internal const string SetKeyPath = "/agent.Agent/SetCloudProfileKey";
     internal const string PolicyPath = "/agent.Agent/GetCredentialPolicy";
+    internal const string IdentityPath = "/agent.Agent/GetDevelopmentHostIdentity";
+    internal const string RetainedPath = "/agent.Agent/CheckRetainedSession";
+    internal const string ObservePath = "/agent.Agent/ObserveReply";
+    internal const string LifetimeHeader = "cercano-viewer-lifetime";
+
+    internal sealed record ObserveReply(string? Lifetime, StatusCode Status,
+        params Wire.StreamProcessResponse[] Messages);
+    internal sealed record ViewerScript(Wire.GetDevelopmentHostIdentityResponse Identity,
+        params ObserveReply[] Replies);
 
     private readonly IHost host;
+    private int observeCount;
 
     internal string Address { get; private set; } = "";
     internal ConcurrentQueue<string> Calls { get; } = new();
+    internal ConcurrentQueue<(string ConnectionId, string Token)> ViewerCalls { get; } = new();
     internal ConcurrentQueue<Wire.SetCloudProfileKeyRequest> KeyRequests { get; } = new();
+    internal ConcurrentQueue<Wire.CheckRetainedSessionRequest> RetainedRequests { get; } = new();
+    internal ConcurrentQueue<(Wire.AttachConversationRequest Request, string? Lifetime)> ObserveRequests { get; } = new();
 
     // null emulates an older agent that does not implement the policy RPC.
-    private LoopbackAgent(bool? credentialsDisabled, Wire.SetCloudProfileKeyResponse keyReply)
+    private LoopbackAgent(bool? credentialsDisabled, Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer)
     {
         host = new HostBuilder().ConfigureWebHost(web => web
             .UseKestrel(options => options.Listen(IPAddress.Loopback, 0,
                 listener => listener.Protocols = HttpProtocols.Http2))
-            .Configure(app => app.Run(context => HandleAsync(context, credentialsDisabled, keyReply))))
+            .Configure(app => app.Run(context => HandleAsync(context, credentialsDisabled, keyReply, viewer))))
             .Build();
     }
 
     internal static async Task<LoopbackAgent> StartAsync(CancellationToken token,
-        bool? credentialsDisabled = false, Wire.SetCloudProfileKeyResponse? keyReply = null)
+        bool? credentialsDisabled = false, Wire.SetCloudProfileKeyResponse? keyReply = null, ViewerScript? viewer = null)
     {
         var agent = new LoopbackAgent(credentialsDisabled,
-            keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true });
+            keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true }, viewer);
         try
         {
             await agent.host.StartAsync(token);
@@ -58,7 +73,7 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     }
 
     private async Task HandleAsync(HttpContext context, bool? credentialsDisabled,
-        Wire.SetCloudProfileKeyResponse keyReply)
+        Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer)
     {
         var request = context.Request;
         var response = context.Response;
@@ -71,6 +86,8 @@ internal sealed class LoopbackAgent : IAsyncDisposable
 
         var path = request.Path.Value ?? "";
         Calls.Enqueue(path);
+        if (viewer != null)
+            ViewerCalls.Enqueue((context.Connection.Id, request.Headers["x-cercano-development-token"].ToString()));
         IMessage reply;
         switch (path)
         {
@@ -97,6 +114,18 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 await ReadUnaryAsync(request, Wire.GetCredentialPolicyRequest.Parser, context.RequestAborted);
                 reply = new Wire.GetCredentialPolicyResponse { CredentialsDisabled = disabled };
                 break;
+            case IdentityPath when viewer != null:
+                await ReadUnaryAsync(request, Wire.GetDevelopmentHostIdentityRequest.Parser, context.RequestAborted);
+                reply = viewer.Identity;
+                break;
+            case RetainedPath when viewer != null:
+                RetainedRequests.Enqueue(await ReadUnaryAsync(request, Wire.CheckRetainedSessionRequest.Parser,
+                    context.RequestAborted));
+                reply = new Wire.CheckRetainedSessionResponse { State = Wire.RetainedSessionState.Retained };
+                break;
+            case ObservePath when viewer != null:
+                await ObserveAsync(context, viewer);
+                return;
             default:
                 response.ContentType = "application/grpc";
                 response.Headers["grpc-status"] = "12"; // Trailers-only UNIMPLEMENTED.
@@ -104,12 +133,41 @@ internal sealed class LoopbackAgent : IAsyncDisposable
         }
 
         response.ContentType = "application/grpc";
-        var payload = reply.ToByteArray();
+        await WriteMessageAsync(response, reply, context.RequestAborted);
+        response.AppendTrailer("grpc-status", "0");
+    }
+
+    private async Task ObserveAsync(HttpContext context, ViewerScript viewer)
+    {
+        var index = Interlocked.Increment(ref observeCount) - 1;
+        var token = context.RequestAborted;
+        var request = await ReadUnaryAsync(context.Request, Wire.AttachConversationRequest.Parser, token);
+        ObserveRequests.Enqueue((request, context.Request.Headers.TryGetValue(LifetimeHeader, out var lifetime)
+            ? lifetime.ToString() : null));
+
+        var response = context.Response;
+        response.ContentType = "application/grpc";
+        if (index >= viewer.Replies.Length)
+        {
+            response.Headers["grpc-status"] = "12";
+            return;
+        }
+
+        var reply = viewer.Replies[index];
+        if (reply.Lifetime != null)
+            response.Headers[LifetimeHeader] = reply.Lifetime;
+        foreach (var message in reply.Messages)
+            await WriteMessageAsync(response, message, token);
+        response.AppendTrailer("grpc-status", ((int)reply.Status).ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static async Task WriteMessageAsync(HttpResponse response, IMessage message, CancellationToken token)
+    {
+        var payload = message.ToByteArray();
         var header = new byte[5]; // Uncompressed flag followed by big-endian message length.
         BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(1), payload.Length);
-        await response.Body.WriteAsync(header, context.RequestAborted);
-        await response.Body.WriteAsync(payload, context.RequestAborted);
-        response.AppendTrailer("grpc-status", "0");
+        await response.Body.WriteAsync(header, token);
+        await response.Body.WriteAsync(payload, token);
     }
 
     private static async Task<T> ReadUnaryAsync<T>(HttpRequest request, MessageParser<T> parser,

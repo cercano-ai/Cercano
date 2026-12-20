@@ -15,9 +15,74 @@ public sealed partial class AgentSession : IReplyViewer
 
     public async IAsyncEnumerable<Agent.StreamProcessResponse> Replies([EnumeratorCancellation] CancellationToken token)
     {
-        using var stream = client.ObserveReply(new() { ConversationId = ViewedChat }, cancellationToken: token);
-        while (await stream.ResponseStream.MoveNext(token).ConfigureAwait(false))
-            yield return stream.ResponseStream.Current;
+        const string key = "cercano-viewer-lifetime";
+        var cursor = new Agent.AttachConversationRequest { ConversationId = ViewedChat };
+        string? lifetime = null;
+        for (int attempt = 0; ; attempt++)
+        {
+            await using var reader = ReadConnection(attempt).GetAsyncEnumerator();
+            while (true)
+            {
+                try
+                {
+                    if (!await reader.MoveNextAsync().ConfigureAwait(false)) yield break;
+                }
+                catch (RpcException ex) when (ex.StatusCode == StatusCode.Unavailable &&
+                    lifetime != null && attempt < 3 && !token.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (RpcException ex) when (attempt != 0 && ex.StatusCode == StatusCode.Unimplemented)
+                {
+                    // Never switch to saved history after a live session was established.
+                    throw new InvalidDataException("Viewer continuity unavailable.", ex);
+                }
+                var item = reader.Current;
+                yield return item;
+                if (item.TurnGeneration > cursor.AfterTurnGeneration ||
+                    (item.TurnGeneration == cursor.AfterTurnGeneration && item.EventSequence > cursor.AfterEventSequence))
+                {
+                    cursor.AfterTurnEpoch = item.TurnEpoch;
+                    cursor.AfterTurnGeneration = item.TurnGeneration;
+                    cursor.AfterEventSequence = item.EventSequence;
+                }
+            }
+        }
+
+        async IAsyncEnumerable<Agent.StreamProcessResponse> ReadConnection(int attempt)
+        {
+            // Reuse the original in-memory pin, not a possibly replaced selection file.
+            using var replacement = attempt == 0 ? null : await ReconnectViewer(attempt, token).ConfigureAwait(false);
+            var headers = new Metadata();
+            if (lifetime != null) headers.Add(key, lifetime);
+            using var stream = (replacement ?? this).client.ObserveReply(cursor.Clone(), headers, cancellationToken: token);
+            var response = await stream.ResponseHeadersAsync.WaitAsync(token).ConfigureAwait(false);
+            var ids = response.Where(h => h.Key == key).ToArray();
+            if (ids.Length != 0 || lifetime != null)
+            {
+                if (ids.Length != 1 || ids[0].Value.Length != 32 || !ids[0].Value.All(char.IsAsciiHexDigitLower) ||
+                    (lifetime != null && ids[0].Value != lifetime))
+                    throw new InvalidDataException("Terminal session changed.");
+                lifetime = ids[0].Value;
+            }
+            while (await stream.ResponseStream.MoveNext(token).ConfigureAwait(false))
+                yield return stream.ResponseStream.Current;
+        }
+    }
+
+    private async Task<AgentSession> ReconnectViewer(int attempt, CancellationToken token)
+    {
+        await Task.Delay(250 << (attempt - 1), token).ConfigureAwait(false);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            return await ConnectAsync(Address, pin!, deadline.Token, observe: true, requireIsolation: isolated).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidDataException("Viewer validation failed.", ex);
+        }
     }
 
     public async Task<Agent.GetConversationTurnsResponse> Snapshot(CancellationToken token)

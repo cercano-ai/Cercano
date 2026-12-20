@@ -49,7 +49,7 @@ public sealed partial class AgentSession : IAgentSession
         return await ConnectAsync(host.Address, host, deadline.Token, observe);
     }
 
-    private static async Task<AgentSession> ConnectAsync(string address, PinnedHost? pin, CancellationToken token, bool observe = false)
+    private static async Task<AgentSession> ConnectAsync(string address, PinnedHost? pin, CancellationToken token, bool observe = false, bool requireIsolation = false)
     {
         if (pin == null && Environment.GetEnvironmentVariable("CERCANO_LAUNCHED_DEVELOPMENT") == "1")
             throw new InvalidOperationException("A pinned development host is required.");
@@ -59,6 +59,7 @@ public sealed partial class AgentSession : IAgentSession
             "1" => true,
             _ => throw new InvalidOperationException("Invalid CERCANO_DISABLE_CREDENTIALS setting.")
         };
+        isolated |= requireIsolation;
         var split = address.LastIndexOf(':');
         if (split <= 0 || address.Any(char.IsWhiteSpace) || address.IndexOfAny(['/', '\\', '@', '?', '#']) >= 0 ||
             !ushort.TryParse(address.AsSpan(split + 1), System.Globalization.NumberStyles.None,

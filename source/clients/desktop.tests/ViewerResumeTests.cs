@@ -1,0 +1,137 @@
+using System.Text;
+using System.Text.Json;
+using Grpc.Core;
+using Xunit;
+using Wire = global::Agent;
+
+namespace Cercano.Desktop.Tests;
+
+[Collection("Credential environment")]
+public sealed class ViewerResumeTests
+{
+    private const string Lifetime = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private const string DevelopmentToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private const string Conversation = "viewer-chat";
+    private const string OwnershipEpoch = "fixture-ownership";
+    private const string TurnEpoch = "fixture-turn";
+    private const ulong Generation = 3;
+    private const ulong FirstSequence = 7;
+    private const string FirstText = "blue";
+    private const string SecondText = " maple";
+
+    private sealed class UnixPinTheoryAttribute : TheoryAttribute
+    {
+        public UnixPinTheoryAttribute()
+        {
+            if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux())
+                Skip = "Pinned sessions require private Unix token files on macOS or Linux.";
+        }
+    }
+
+    [UnixPinTheory]
+    [InlineData(Lifetime, Lifetime)]
+    [InlineData(Lifetime, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")]
+    [InlineData(Lifetime, null)]
+    [InlineData(null, Lifetime)]
+    public async Task ResumesOnlyWithMatchingViewerLifetime(string? initialLifetime, string? retryLifetime)
+    {
+        const string disableCredentials = "CERCANO_DISABLE_CREDENTIALS";
+        var previous = Environment.GetEnvironmentVariable(disableCredentials);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var token = timeout.Token;
+        var root = Directory.CreateTempSubdirectory("viewer-resume-");
+        try
+        {
+            Environment.SetEnvironmentVariable(disableCredentials, "1");
+            var identity = new Wire.GetDevelopmentHostIdentityResponse
+            {
+                HostInstance = "fixture-host", Build = "fixture-build", Contract = "fixture-contract", SchemaVersion = 1
+            };
+            var script = new LoopbackAgent.ViewerScript(identity,
+                new(initialLifetime, StatusCode.Unavailable, Delta(FirstSequence, FirstText)),
+                new(retryLifetime, StatusCode.OK, Delta(FirstSequence + 2, SecondText), new Wire.StreamProcessResponse
+                {
+                    TurnEpoch = TurnEpoch, TurnGeneration = Generation, EventSequence = FirstSequence + 3,
+                    FinalResponse = new() { Output = FirstText + SecondText }
+                }));
+            await using var agent = await LoopbackAgent.StartAsync(token, credentialsDisabled: true, viewer: script);
+            var tokenFile = Path.Combine(root.FullName, "development-token");
+            var pinFile = Path.Combine(root.FullName, "selection.json");
+            await WritePrivateFileAsync(tokenFile, DevelopmentToken, token);
+            await WritePrivateFileAsync(pinFile, JsonSerializer.Serialize(new
+            {
+                Endpoint = agent.Address, TokenFile = tokenFile, Conversation, Epoch = OwnershipEpoch,
+                Identity = new
+                {
+                    Host = identity.HostInstance, identity.Build, identity.Contract,
+                    Schema = identity.SchemaVersion, Store = "fixture-store"
+                }
+            }), token);
+
+            using var session = await AgentSession.AttachPinnedAsync(pinFile, token, observe: true);
+            var vm = new WorkspaceViewModel();
+            await vm.WatchAsync(session, token);
+
+            Assert.False(timeout.IsCancellationRequested);
+            var shouldRetry = initialLifetime != null;
+            var shouldResume = shouldRetry && retryLifetime == initialLifetime;
+            Assert.Equal(1, vm.Transcript.Count);
+            var row = vm.Transcript[0];
+            Assert.Equal(shouldResume ? FirstText + SecondText : FirstText, row.Text);
+            Assert.False(row.IsStreaming);
+            Assert.Equal(shouldResume ? "Read only · live viewing ended" : "Read only · lost access to terminal replies",
+                vm.Status);
+
+            string[] attempt = [LoopbackAgent.PolicyPath, LoopbackAgent.IdentityPath, LoopbackAgent.RetainedPath, LoopbackAgent.ObservePath];
+            Assert.Equal(shouldRetry ? [.. attempt, .. attempt] : attempt, agent.Calls.ToArray());
+            var calls = agent.ViewerCalls.ToArray();
+            Assert.All(calls, call => Assert.Equal(DevelopmentToken, call.Token));
+            var firstConnection = Assert.Single(calls[..attempt.Length].Select(call => call.ConnectionId).Distinct());
+            if (shouldRetry)
+            {
+                var secondConnection = Assert.Single(calls[attempt.Length..].Select(call => call.ConnectionId).Distinct());
+                Assert.NotEqual(firstConnection, secondConnection);
+            }
+
+            Assert.Equal(shouldRetry ? 2 : 1, agent.RetainedRequests.Count);
+            Assert.All(agent.RetainedRequests, request => Assert.Equal(new Wire.CheckRetainedSessionRequest
+            {
+                HostInstance = identity.HostInstance, ConversationId = Conversation, OwnershipEpoch = OwnershipEpoch
+            }, request));
+
+            var observed = agent.ObserveRequests.ToArray();
+            Assert.Equal(shouldRetry ? 2 : 1, observed.Length);
+            Assert.Null(observed[0].Lifetime);
+            Assert.Equal(new Wire.AttachConversationRequest { ConversationId = Conversation }, observed[0].Request);
+            if (shouldRetry)
+            {
+                Assert.Equal(Lifetime, observed[1].Lifetime);
+                Assert.Equal(new Wire.AttachConversationRequest
+                {
+                    ConversationId = Conversation, AfterTurnEpoch = TurnEpoch,
+                    AfterTurnGeneration = Generation, AfterEventSequence = FirstSequence
+                }, observed[1].Request);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(disableCredentials, previous);
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static Wire.StreamProcessResponse Delta(ulong sequence, string text) => new()
+    {
+        TurnEpoch = TurnEpoch, TurnGeneration = Generation, EventSequence = sequence,
+        TokenDelta = new() { Content = text }
+    };
+
+    private static async Task WritePrivateFileAsync(string path, string content, CancellationToken token)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Options = FileOptions.Asynchronous };
+        if (!OperatingSystem.IsWindows())
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        await using var file = new FileStream(path, options);
+        await file.WriteAsync(Encoding.UTF8.GetBytes(content), token);
+    }
+}

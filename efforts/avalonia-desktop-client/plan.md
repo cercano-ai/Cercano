@@ -29,6 +29,8 @@ Objective: prove the full user path before broad parity work. Files: desktop nav
 - [~] Close and reopen, resume, verify exact turn order and counts, reconnect mid-stream and observe a terminal-owned turn without taking control. Record actual agent and model results, not fixture responses.
 - [x] Verify saved inline image recovery early with text/image/text, deleted source file and both processes restarted. Compare PersistedTurn.ContentJson bytes and order; do not depend on ExportImage IDs. Track any discrepancy before extending previews.
 
+Viewer continuity checks passed in agent and desktop integration fixtures. Live interruption during a reply remains open.
+
 ## Phase 4 — Complete workspace and editing
 
 Objective: preserve independent work across chats. Files: desktop Navigation, Transcript, Preview, composer, preferences and tests. Tests: state transitions, native macOS editing, image limits and visual comparisons.

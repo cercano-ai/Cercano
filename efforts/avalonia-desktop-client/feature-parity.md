@@ -157,3 +157,5 @@ Image persistence: verified live ordered text/PNG/text and byte recovery after b
 Phase 3: explicit pinned --observe viewer uses new ObserveReply (97th Agent method) without acquiring control. No viewer writes. Live text and saved fallback tested separately; reconnect and native simultaneous use pending.
 
 Live terminal observation: verified foreground text and completion via ObserveReply against an active CLI, with a native viewer also running. See acceptance.md. No visual or reconnect claim.
+
+Viewer reconnect: bounded resume on the same continuous terminal only. Tested separately with Go dispatch and desktop HTTP/2 fixture. Not owner-send retry.

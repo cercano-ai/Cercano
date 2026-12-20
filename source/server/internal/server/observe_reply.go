@@ -10,6 +10,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+const viewerLifetimeHeader = "cercano-viewer-lifetime"
+
 // ObserveReply runs behind the host stream authenticator. Unlike AttachConversation
 // it must never enter terminal enrollment, launch observation, or turn admission.
 func (s *Server) ObserveReply(req *proto.AttachConversationRequest, stream proto.Agent_ObserveReplyServer) error {
@@ -35,9 +37,23 @@ func (s *Server) ObserveReply(req *proto.AttachConversationRequest, stream proto
 	if !current() {
 		return denied
 	}
-	end := l.admission.ReplyViewerEnd(owner, viewer)
+	end, lifetime := l.admission.ReplyViewerLifetime(owner, viewer)
 	if end == nil {
 		return denied
+	}
+	// Continuity only narrows existing viewer admission; omission is supported
+	// for clients that do not track the lifetime.
+	md, _ := metadata.FromIncomingContext(ctx)
+	if values, present := md[viewerLifetimeHeader]; present && (len(values) != 1 || values[0] != lifetime) {
+		return status.Error(codes.PermissionDenied, "viewer lifetime mismatch")
+	}
+	select {
+	case <-end:
+		return denied
+	default:
+	}
+	if err := stream.SendHeader(metadata.Pairs(viewerLifetimeHeader, lifetime)); err != nil {
+		return err
 	}
 	changes, detach := s.turnBroker.Observe(id)
 	defer detach()
