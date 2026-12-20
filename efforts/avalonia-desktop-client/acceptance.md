@@ -68,3 +68,6 @@ Concurrent process smoke (macOS arm64): used development-launch twice against th
 Saved chat selection: dotnet test source/clients/desktop.tests passed 45, skipped 1 (opt-in disposable selection). Includes loopback viewport ordering, completion and fallback, and a delayed old read after switching chats. Earlier disposable run passed 20/20 including dummy host credential and incompatible contract rejection. No native chat selection verification yet.
 
 Desktop turn controls: 55 passed, 1 skipped (live pinned) via dotnet test source/clients/desktop.tests. Controlled streams verify switching without cancellation, Stop, no double-submit and no retry on incomplete EOF. Not a live inference test.
+
+### Live local turn (macOS arm64)
+`LiveTurnTests.StreamAndResumeLocalReply` passed in 19 s with `CERCANO_DISABLE_CREDENTIALS=1`, `CERCANO_TEST_DISPOSABLE_LOCAL_TURN` pointing to a fresh authenticated selection, private open_only llama_server config and Qwen3 30B A3B Instruct 2507 Q4_K_M. The desktop session received token deltas, produced one assistant row, matched the persisted user and assistant text on resume, then released. Not a graphical Send or process restart test.

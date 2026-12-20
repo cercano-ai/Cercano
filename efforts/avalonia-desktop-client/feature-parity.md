@@ -149,3 +149,5 @@ Phase 2: TranscriptControl and TranscriptRows tested in isolation for variable h
 Phase 3: selected chat now reads viewport-first persisted text into the virtualized transcript, with older streaming and unary resume fallback. Ordered rich blocks, live turns and replay reconciliation remain open.
 
 Phase 3 partial: ordinary new chat Send uses StreamProcessRequest, Stop cancels its own request. Existing history not created here and pinned chats are read-only pending ownership checks. Tool and token rendering tested with synthetic events. Permission and authentication notices do not yet offer decisions.
+
+Live desktop service: local llama-server stream and same-process saved text resume passed (see acceptance). Pinned Send from the window remains separate.
