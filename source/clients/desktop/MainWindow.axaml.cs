@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Markup.Xaml;
 
 namespace Cercano.Desktop;
@@ -17,6 +18,75 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         AvaloniaXamlLoader.Load(this);
+        InitializePaneLayout();
+    }
+
+    private void InitializePaneLayout()
+    {
+        var layout = new PaneLayout();
+        var columns = this.FindControl<Grid>("WorkspaceGrid")!.ColumnDefinitions;
+        var projects = this.FindControl<Grid>("ProjectsPane")!;
+        var preview = this.FindControl<Border>("PreviewPane")!;
+        var projectsSplitter = this.FindControl<GridSplitter>("ProjectsSplitter")!;
+        var previewSplitter = this.FindControl<GridSplitter>("PreviewSplitter")!;
+        var projectsToggle = this.FindControl<ToggleButton>("ProjectsToggle")!;
+        var previewToggle = this.FindControl<ToggleButton>("PreviewToggle")!;
+        var width = Width;
+        var applyingLayout = false;
+
+        WirePane(SidePane.Projects, columns[0], projectsToggle);
+        WirePane(SidePane.Preview, columns[4], previewToggle);
+        SizeChanged += (_, e) =>
+        {
+            if (width == e.NewSize.Width) return;
+            width = e.NewSize.Width;
+            ApplyLayout();
+        };
+        ApplyLayout();
+
+        void WirePane(SidePane pane, ColumnDefinition column, ToggleButton toggle)
+        {
+            toggle.Click += (_, _) =>
+            {
+                layout.Toggle(pane, width);
+                ApplyLayout();
+            };
+            // GridSplitter writes the pixel column for both pointer and keyboard resizing.
+            column.PropertyChanged += (_, e) =>
+            {
+                if (!applyingLayout && e.Property == ColumnDefinition.WidthProperty && column.Width.IsAbsolute)
+                    layout.RememberWidth(pane, column.Width.Value);
+            };
+        }
+
+        void ApplyLayout()
+        {
+            var sizes = layout.Measure(width);
+            applyingLayout = true;
+            try
+            {
+                // Only change the side panes. Keep the composer and transcript in the same visual tree.
+                columns[2].MinWidth = sizes.EditorMinimum;
+                ApplyPane(projects, projectsSplitter, projectsToggle, columns[0], columns[1],
+                    sizes.ProjectsWidth, PaneLayout.ProjectsMinimum, sizes.ProjectsSplitterWidth);
+                ApplyPane(preview, previewSplitter, previewToggle, columns[4], columns[3],
+                    sizes.PreviewWidth, PaneLayout.PreviewMinimum, sizes.PreviewSplitterWidth);
+            }
+            finally { applyingLayout = false; }
+        }
+    }
+
+    private static void ApplyPane(Control pane, GridSplitter splitter, ToggleButton toggle,
+        ColumnDefinition column, ColumnDefinition divider, double width, double minimum, double dividerWidth)
+    {
+        var visible = width > 0;
+        if (!visible && (pane.IsKeyboardFocusWithin || splitter.IsKeyboardFocusWithin))
+            toggle.Focus();
+        pane.IsVisible = splitter.IsVisible = visible;
+        column.MinWidth = visible ? minimum : 0;
+        column.Width = new GridLength(width);
+        divider.Width = new GridLength(dividerWidth);
+        toggle.IsChecked = visible;
     }
 
     private async void RenameChat(object? sender, Avalonia.Interactivity.RoutedEventArgs args)

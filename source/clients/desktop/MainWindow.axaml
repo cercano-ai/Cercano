@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Cercano.Desktop" x:Class="Cercano.Desktop.MainWindow" x:DataType="vm:WorkspaceViewModel"
-        Width="1440" Height="860" MinWidth="1060" MinHeight="650" Title="Cercano" Icon="/Icons/Cercano.png"
+        Width="1440" Height="860" MinWidth="{x:Static vm:PaneLayout.MinimumWindowWidth}" MinHeight="650" Title="Cercano" Icon="/Icons/Cercano.png"
         ExtendClientAreaToDecorationsHint="{OnPlatform macOS=True, Default=False}"
         ExtendClientAreaTitleBarHeightHint="{OnPlatform macOS=50, Default=-1}"
         Background="{DynamicResource Deep}" Foreground="{DynamicResource Body}">
@@ -24,13 +24,8 @@
         <TextBlock Grid.Column="1" Classes="label" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
       </Grid>
     </Border>
-    <Grid Grid.Row="1" RowDefinitions="*,34">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="266" MinWidth="220"/><ColumnDefinition Width="3"/>
-        <ColumnDefinition Width="*" MinWidth="462"/><ColumnDefinition Width="3"/>
-        <ColumnDefinition Width="424" MinWidth="298"/>
-      </Grid.ColumnDefinitions>
-      <Grid Grid.RowSpan="2" Background="{DynamicResource Sidebar}" RowDefinitions="Auto,Auto,*" RowSpacing="10">
+    <Grid x:Name="WorkspaceGrid" Grid.Row="1" RowDefinitions="*,34" ColumnDefinitions="0,0,*,0,0">
+      <Grid x:Name="ProjectsPane" Grid.RowSpan="2" Background="{DynamicResource Sidebar}" RowDefinitions="Auto,Auto,*" RowSpacing="10">
         <Button IsVisible="{Binding !Viewing}" Margin="12,10,12,0" HorizontalAlignment="Stretch" Background="{DynamicResource Create}" Foreground="{DynamicResource Gold}" Command="{Binding NewChat}" Content="{Binding ChatAction}"/>
         <TextBox IsVisible="{Binding !Viewing}" Grid.Row="1" Margin="12,0" Text="{Binding Query}" PlaceholderText="Search chats" Background="{DynamicResource Deep}" BorderThickness="0"/>
         <ListBox Grid.Row="2" Background="Transparent" ItemsSource="{Binding Sidebar}">
@@ -51,10 +46,16 @@
           </DataTemplate></ListBox.ItemTemplate>
         </ListBox>
       </Grid>
-      <GridSplitter Grid.Column="1" Grid.RowSpan="2"/>
+      <GridSplitter x:Name="ProjectsSplitter" Grid.Column="1" Grid.RowSpan="2" HorizontalAlignment="Stretch"/>
       <Grid Grid.Column="2" RowDefinitions="52,*,Auto">
-        <Border Background="{DynamicResource Surface}" Padding="18,8">
-          <TextBlock Classes="label" Text="Main" Foreground="{DynamicResource Gold}"/>
+        <Border Background="{DynamicResource Surface}" Padding="12,8">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <ToggleButton x:Name="ProjectsToggle" Content="Projects" VerticalAlignment="Center"
+                          AutomationProperties.Name="Projects pane" ToolTip.Tip="Show or hide projects"/>
+            <TextBlock Grid.Column="1" Classes="label" Text="Main" Foreground="{DynamicResource Gold}"/>
+            <ToggleButton x:Name="PreviewToggle" Grid.Column="2" Content="Preview" VerticalAlignment="Center"
+                          AutomationProperties.Name="Preview pane" ToolTip.Tip="Show or hide preview"/>
+          </Grid>
         </Border>
         <ContentControl Grid.Row="1" Content="{Binding Transcript}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
           <ContentControl.ContentTemplate>
@@ -71,8 +72,8 @@
           </Grid>
         </Border>
       </Grid>
-      <GridSplitter Grid.Column="3"/>
-      <Border Grid.Column="4" Background="{DynamicResource Canvas}" Padding="12">
+      <GridSplitter x:Name="PreviewSplitter" Grid.Column="3" HorizontalAlignment="Stretch"/>
+      <Border x:Name="PreviewPane" Grid.Column="4" Background="{DynamicResource Canvas}" Padding="12">
         <TextBlock Text="Preview" Classes="label" VerticalAlignment="Top" Foreground="{DynamicResource Muted}"/>
       </Border>
       <Border Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="7">
