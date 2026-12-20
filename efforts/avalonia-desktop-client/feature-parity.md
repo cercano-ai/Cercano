@@ -143,3 +143,5 @@ Study references above now resolve under `source/clients/desktop.study`. The new
 Phase 2 update: explicit `--address` selects the endpoint for the sidebar and SetCloudProfileKey service. As requested, ordinary connections follow current terminal behavior, including plaintext on trusted networks; no desktop-only key restriction. Credential isolation and development launcher restrictions remain. Settings UI and authenticated pinned connections pending.
 
 Phase 2: --dev-host now accepts the same selection as the CLI, requires private token verification (macOS/Linux), confirms enrollment and distinguishes deliberate release from disposal. Live macOS test passed; automatic recovery, Windows private-file verification and observer rendering remain open.
+
+Phase 2: TranscriptControl and TranscriptRows tested in isolation for variable height, prepend anchoring and incremental updates. See acceptance.md. Not yet connected to live events.

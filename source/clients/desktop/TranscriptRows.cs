@@ -1,0 +1,88 @@
+using System.ComponentModel;
+using System.Text;
+
+namespace Cercano.Desktop;
+
+public enum TranscriptKind { User, Assistant, Tool, Code, Info, Warning, Error, Attachment, Recap }
+
+public sealed class TranscriptRow : INotifyPropertyChanged
+{
+    private StringBuilder? buffer;
+    private string? snapshot;
+
+    public TranscriptRow(string id, TranscriptKind kind, string text, bool streaming = false)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        ArgumentNullException.ThrowIfNull(text);
+        Id = id;
+        Kind = kind;
+        snapshot = text;
+        if (streaming) buffer = new(text);
+    }
+
+    public string Id { get; }
+    public TranscriptKind Kind { get; }
+    public string Text => snapshot ??= buffer!.ToString();
+    public bool IsStreaming => buffer != null;
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    internal void Update(string delta, bool complete)
+    {
+        if (buffer == null) throw new InvalidOperationException("Completed transcript row");
+        if (delta.Length != 0)
+        {
+            buffer.Append(delta);
+            snapshot = null;
+        }
+        if (complete)
+        {
+            snapshot = Text;
+            buffer = null;
+        }
+        if (delta.Length != 0) PropertyChanged?.Invoke(this, new(nameof(Text)));
+        if (complete) PropertyChanged?.Invoke(this, new(nameof(IsStreaming)));
+    }
+}
+
+/// <summary>UI-thread history. Submit one accumulated text delta per active block per dispatcher batch.</summary>
+public sealed class TranscriptRows
+{
+    private readonly List<TranscriptRow> rows = new();
+    private readonly Dictionary<string, TranscriptRow> byId = new();
+    internal event Action<int>? Inserted; // number inserted before existing rows; zero for append
+    internal event Action<TranscriptRow>? Updated;
+    public int Count => rows.Count;
+    public TranscriptRow this[int index] => rows[index];
+    public long TextUpdates { get; private set; }
+
+    public void Append(TranscriptRow row)
+    {
+        byId.Add(row.Id, row);
+        rows.Add(row);
+        Inserted?.Invoke(0);
+    }
+
+    public void Prepend(IEnumerable<TranscriptRow> history)
+    {
+        var page = history.ToArray();
+        if (page.Length == 0) return;
+        var ids = new HashSet<string>();
+        foreach (var row in page)
+            if (byId.ContainsKey(row.Id) || !ids.Add(row.Id))
+                throw new ArgumentException("Duplicate transcript id", nameof(history));
+        foreach (var row in page) byId.Add(row.Id, row);
+        rows.InsertRange(0, page);
+        Inserted?.Invoke(page.Length);
+    }
+
+    public void AppendDelta(string id, string text, bool complete = false)
+    {
+        var row = byId[id];
+        row.Update(text, complete);
+        if (text.Length == 0) return;
+        TextUpdates++;
+        Updated?.Invoke(row);
+    }
+
+    public void Complete(string id) => AppendDelta(id, "", true);
+}
