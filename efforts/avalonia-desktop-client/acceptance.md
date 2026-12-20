@@ -1,0 +1,49 @@
+# Desktop acceptance evidence
+
+## Prototype at c26ffa676f9f
+
+2026-12-20, macOS 26.5.2 arm64, .NET 10, Avalonia 11.3.14. Native launch: Core Graphics reported a visible 1440 × 892 window including chrome. The requested content size is 1440 × 860. This does not prove interactive editing or Retina fidelity. Labels request Menlo, Consolas, monospace at 13 by default; composer and prose inherit the system face at 16. Resolved fonts not measured.
+
+Skia headless 1×: all 20 PNGs byte-identical at 1440 × 860. Workspace (default and Daylight), General, Cloud accounts, Routing, Runtime, Local models, MCP, Appearance, Token metrics and Context in both palettes. The source under source/clients/desktop is a study: Program and Transcript use local messages, Navigation groups sample conversations, Preview uses sample files, Settings, InferenceSettings and WorkspaceSettings do not persist agent changes. Neither visual equality nor CheckNavigation proves agent integration.
+
+```sh
+set -e
+dotnet build source/clients/desktop
+out=$(mktemp -d source/clients/desktop/bin/audit.XXXXXX)
+app=source/clients/desktop/bin/Debug/net10.0/Cercano.Desktop.dll
+dotnet "$app" --render "$out/workspace.png"
+dotnet "$app" --render "$out/daylight.png" --daylight
+dotnet "$app" --render-settings "$out/settings"
+dotnet "$app" --render-settings "$out/settings" --daylight
+for ref in docs/features/desktop/*.png docs/features/desktop/settings/*.png; do
+  cmp "$ref" "$out/${ref#docs/features/desktop/}"
+done
+```
+
+## Platform branding
+
+Use website/app/icon.svg (the website header mark). Verify macOS Finder and Dock, Windows Explorer and taskbar, Linux launcher and window at small and high-density sizes in installed builds. Pending on all platforms.
+
+Icon build (5d8491ba7bbf): 512 PNG, ten-frame ICO and ICNS generated from the shared SVG. Build clean; repeated all 20 comparisons after embedding. Installed shell integration still pending.
+
+## Release gates (not yet run)
+
+Use a disposable agent home, isolated project, non-secret fixture endpoint and second CLI. Record revision, OS/architecture, scale, fonts, agent version, endpoint type, command or actions, expected vs observed result and artifact location for each run. Never capture credentials. Run against the real agent as well as deterministic protocol fixtures.
+
+| Gate | Actions and required result |
+|---|---|
+| Connection | Launch default locally; attach explicit loopback and remote without spawning. Reject bad authentication and incompatible versions. Drop network during write; reconnect without duplicate request. Quit one client; other continues. |
+| Turn | List history, create, stream a real answer with a benign read tool, stop a second long answer, close, reopen and resume. Compare persisted order with CLI. No duplicate tail on backfill or live replay. |
+| Images | Send text/image/text with known PNG and retain its digest only. Remove the disposable source, restart both processes, resume. Match original bytes, order, thumbnail and full preview. Test corrupt, oversized, missing and remote-only images without blocking text. |
+| Performance | Load short and 10k-row histories. Record realized row counts, allocations, latency and layout work during streaming. Verify bounded realization, stable scroll on prepend and no history-wide per-token parse. |
+| Workspace | Switch projects and conversations mid-draft; restore selection, scroll and preview. Resize through pane thresholds. Restart and check agent-specific pins and explicit-open Recents. Verify rename and confirmed deletion on disposable history. |
+| Ownership | Start a child; switch, dismiss and reopen while running. Reconnect and compare task cursor, result and recap. Interrupt agent and check interrupted state. Trigger permission and input requests with two clients: only owner can answer once, observer never gains controls. Test denial, stale prompts and notification focus. |
+| Settings | Open all nine pages, preserve scroll and draft. Patch one field with concurrent unrelated edit; verify agent read-back and restart indication. Exercise mistralrs, unsupported fields, invalid routes and failed saves. No secret exposure. Round-trip built-ins and custom themes, reject invalid imports without loss. |
+| Native | On macOS first, then Windows and Linux: test composition with IME, selection, undo, multiline paste, clipboard images, drag/drop, Enter newline and configured send, file picker, focus, notifications, window restoration, installed icons and high DPI. Record each platform separately. |
+| Regression | Run affected Go and desktop suites, live simultaneous CLI session and packaged app smoke. Compare default and Daylight references without replacing originals. |
+
+| Platform | Revision / device | Result / evidence |
+|---|---|---|
+| macOS | arm64 prototype only | Launch and headless comparison above; interactive checks open |
+| Windows | — | Not run |
+| Linux | — | Not run |
