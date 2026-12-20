@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using Grpc.Core;
+using Grpc.Core.Interceptors;
 using Grpc.Net.Client;
 
 namespace Cercano.Desktop;
@@ -16,16 +17,39 @@ public sealed class AgentSession : IAgentSession
     private readonly Agent.Agent.AgentClient client;
     private readonly bool isolated;
 
-    private AgentSession(GrpcChannel channel, bool isolated)
+    private readonly PinnedHost? pin;
+    private AsyncServerStreamingCall<Agent.StreamProcessResponse>? attachment;
+    public IAsyncStreamReader<Agent.StreamProcessResponse>? Observer => attachment?.ResponseStream;
+    public bool IsPinned => pin != null;
+    public string Address { get; }
+
+    private AgentSession(GrpcChannel channel, bool isolated, string address, PinnedHost? pin)
     {
         this.channel = channel;
         this.isolated = isolated;
-        client = new(channel);
+        Address = address;
+        this.pin = pin;
+        client = pin == null ? new(channel) : new(channel.Intercept(headers =>
+        {
+            foreach (var entry in pin.Headers) headers.Add(entry);
+            return headers;
+        }));
     }
 
-    public static async Task<AgentSession> AttachAsync(string address, CancellationToken token)
+    public static Task<AgentSession> AttachAsync(string address, CancellationToken token) =>
+        ConnectAsync(address, null, token);
+
+    public static async Task<AgentSession> AttachPinnedAsync(string path, CancellationToken token)
     {
-        if (Environment.GetEnvironmentVariable("CERCANO_LAUNCHED_DEVELOPMENT") == "1")
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var host = await Task.Run(() => PinnedHost.Load(path), deadline.Token);
+        return await ConnectAsync(host.Address, host, deadline.Token);
+    }
+
+    private static async Task<AgentSession> ConnectAsync(string address, PinnedHost? pin, CancellationToken token)
+    {
+        if (pin == null && Environment.GetEnvironmentVariable("CERCANO_LAUNCHED_DEVELOPMENT") == "1")
             throw new InvalidOperationException("A pinned development host is required.");
         bool isolated = Environment.GetEnvironmentVariable("CERCANO_DISABLE_CREDENTIALS") switch
         {
@@ -43,7 +67,7 @@ public sealed class AgentSession : IAgentSession
         // Direct h2c, as in DialExisting. Never route agent calls through a system proxy.
         var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false,
             ConnectTimeout = TimeSpan.FromMilliseconds(600) };
-        if (isolated)
+        if (isolated || pin != null)
         {
             // A replacement transport needs its own credential-policy check.
             int opened = 0;
@@ -64,7 +88,7 @@ public sealed class AgentSession : IAgentSession
         {
             HttpHandler = handler, DisposeHttpClient = true,
             MaxSendMessageSize = 64 << 20, MaxReceiveMessageSize = 64 << 20
-        }), isolated);
+        }), isolated, address, pin);
         try
         {
             token.ThrowIfCancellationRequested();
@@ -73,6 +97,24 @@ public sealed class AgentSession : IAgentSession
                 using var call = session.client.GetCredentialPolicyAsync(new(), deadline: DateTime.UtcNow.AddMilliseconds(600), cancellationToken: token);
                 if (!(await call.ResponseAsync).CredentialsDisabled)
                     throw new InvalidOperationException("Agent credentials are not disabled.");
+            }
+            if (pin != null)
+            {
+                // Delivery precedes terminal binding and needs host authentication only.
+                var control = new Agent.Agent.AgentClient(session.channel.Intercept(_ => pin.Authentication));
+                await pin.DeliverAsync(control, token);
+                await pin.ValidateAsync(session.client, token);
+                // Keep the observer open through intentional release. The handshake
+                // timeout bounds startup only, not the lifetime of the stream.
+                session.attachment = session.client.AttachConversation(new() { ConversationId = pin.Conversation });
+                var headers = await session.attachment.ResponseHeadersAsync.WaitAsync(token);
+                var enrolled = headers.Where(h => h.Key == "cercano-terminal-attached").ToArray();
+                if (enrolled.Length != 1 || enrolled[0].Value != "true")
+                {
+                    // Surface the status for a trailers-only rejection.
+                    await session.attachment.ResponseStream.MoveNext(token);
+                    throw new InvalidOperationException("Agent did not confirm terminal attachment.");
+                }
             }
             return session;
         }
@@ -98,5 +140,12 @@ public sealed class AgentSession : IAgentSession
         catch (RpcException) { throw new InvalidOperationException("Could not confirm the profile key update."); }
     }
 
-    public void Dispose() => channel.Dispose();
+    // Only deliberate window closure releases ownership. Dispose is transport-only.
+    public Task ReleaseAsync(CancellationToken token) => pin?.ReleaseAsync(client, token) ?? Task.CompletedTask;
+
+    public void Dispose()
+    {
+        attachment?.Dispose();
+        channel.Dispose();
+    }
 }

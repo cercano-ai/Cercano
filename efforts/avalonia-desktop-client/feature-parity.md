@@ -141,3 +141,5 @@ This is a source audit only: no build, prototype rerender, live agent call or te
 Study references above now resolve under `source/clients/desktop.study`. The new `desktop/MainWindow.axaml` uses compiled bindings, native draft editing and theme resources. Sidebar, preview and footer are partial; history is not connected and sending is disabled. Do not count the study interactions as production features.
 
 Phase 2 update: explicit `--address` selects the endpoint for the sidebar and SetCloudProfileKey service. As requested, ordinary connections follow current terminal behavior, including plaintext on trusted networks; no desktop-only key restriction. Credential isolation and development launcher restrictions remain. Settings UI and authenticated pinned connections pending.
+
+Phase 2: --dev-host now accepts the same selection as the CLI, requires private token verification (macOS/Linux), confirms enrollment and distinguishes deliberate release from disposal. Live macOS test passed; automatic recovery, Windows private-file verification and observer rendering remain open.

@@ -29,7 +29,26 @@ public sealed class DesktopApp : Application
             var window = new MainWindow { DataContext = model };
             var lifetime = new CancellationTokenSource();
             var token = lifetime.Token;
-            IAgentSession? session = null;
+            AgentSession? session = null;
+            bool releasing = false, released = false;
+            window.Closing += async (_, e) =>
+            {
+                if (released || session?.IsPinned != true || e.Cancel) return;
+                e.Cancel = true;
+                if (releasing) return;
+                releasing = true;
+                try
+                {
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                    await session.ReleaseAsync(timeout.Token);
+                }
+                catch (Exception ex) when (ex is Grpc.Core.RpcException or OperationCanceledException or InvalidOperationException or IOException)
+                {
+                    Console.Error.WriteLine("Could not confirm development session release.");
+                }
+                released = true;
+                Avalonia.Threading.Dispatcher.UIThread.Post(window.Close);
+            };
             window.Closed += (_, _) =>
             {
                 lifetime.Cancel();
@@ -40,14 +59,16 @@ public sealed class DesktopApp : Application
             {
                 try
                 {
-                    var address = ExplicitAddress(desktop.Args ?? []) ?? await LocalAgent.DiscoverAsync(token);
-                    var connected = await AgentSession.AttachAsync(address, token);
+                    var target = ParseTarget(desktop.Args ?? []);
+                    var connected = target.Host != null
+                        ? await AgentSession.AttachPinnedAsync(target.Host, token)
+                        : await AgentSession.AttachAsync(target.Address ?? await LocalAgent.DiscoverAsync(token), token);
                     if (token.IsCancellationRequested) { connected.Dispose(); return; }
                     session = connected;
-                    await model.LoadAsync(session, address, token);
+                    await model.LoadAsync(session, connected.Address, token);
                 }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or
-                    Grpc.Core.RpcException or IOException or System.ComponentModel.Win32Exception or OperationCanceledException)
+                    Grpc.Core.RpcException or IOException or InvalidDataException or NotSupportedException or EntryPointNotFoundException or UnauthorizedAccessException or System.Text.Json.JsonException or FormatException or System.ComponentModel.Win32Exception or OperationCanceledException)
                 {
                     if (!token.IsCancellationRequested) model.ConnectionFailed(ex);
                 }
@@ -57,19 +78,25 @@ public sealed class DesktopApp : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    internal static string? ExplicitAddress(string[] args)
+    public static (string? Address, string? Host) ParseTarget(string[] args)
     {
-        string? address = null;
+        string? address = null, host = null;
         for (int i = 0; i < args.Length; ++i)
         {
-            var arg = args[i];
-            if (arg.StartsWith("--dev-host", StringComparison.Ordinal))
-                throw new InvalidOperationException("Pinned connection required.");
-            if (arg == "--address")
-                address = ++i < args.Length ? args[i] : throw new ArgumentException();
-            else if (arg.StartsWith("--address=", StringComparison.Ordinal))
-                address = arg[10..];
+            var parts = args[i].Split('=', 2);
+            if (parts[0] is not ("--address" or "--dev-host"))
+            {
+                if (parts[0].StartsWith("--dev-host", StringComparison.Ordinal)) throw new ArgumentException();
+                continue;
+            }
+            if (address != null || host != null) throw new ArgumentException();
+            var value = parts.Length == 2 ? parts[1] : ++i < args.Length ? args[i] : null;
+            if (string.IsNullOrWhiteSpace(value) || value.StartsWith("--", StringComparison.Ordinal)) throw new ArgumentException();
+            if (parts[0] == "--address") address = value;
+            else host = value;
         }
-        return address;
+        if (host == null && Environment.GetEnvironmentVariable("CERCANO_LAUNCHED_DEVELOPMENT") == "1")
+            throw new InvalidOperationException("A pinned development host is required.");
+        return (address, host);
     }
 }
