@@ -23,6 +23,11 @@ func TestGetTaskMessagesTaskTreeAuthorization(t *testing.T) {
 	seedObservedTask(t, s, "owner", "task", "child")
 	seedObservedTask(t, s, "child", "nested", "grandchild")
 	seedObservedTask(t, s, "foreign", "foreign-task", "foreign-child")
+	seedObservedTask(t, s, "owner", "empty-task", "empty-child")
+	resp, err := s.GetTaskMessages(t.Context(), &proto.GetTaskMessagesRequest{ParentId: "owner", TaskId: "empty-task", ChildId: "empty-child"})
+	if err != nil || resp == nil || len(resp.GetMessages()) != 0 || resp.GetTruncated() {
+		t.Fatalf("authorized empty history: response=%v, err=%v", resp, err)
+	}
 	st := s.persistSvc.Store()
 	tasks := st.(conversation.TaskStore)
 	if err := tasks.InsertTask(t.Context(), conversation.TaskRecord{ID: "bad-link", ParentID: "owner", ChildID: "foreign-child", Status: "accepted", CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
@@ -110,7 +115,7 @@ func TestGetTaskMessagesPreparedGRPC(t *testing.T) {
 	req := &proto.GetTaskMessagesRequest{ParentId: owner.Conversation, TaskId: "nested", ChildId: "grandchild"}
 	deny := func(ctx context.Context, req *proto.GetTaskMessagesRequest, want codes.Code) {
 		t.Helper()
-		if resp, err := client.GetTaskMessages(ctx, req); resp != nil || err == nil || (want != codes.Unknown && status.Code(err) != want) {
+		if resp, err := client.GetTaskMessages(ctx, req); resp != nil || status.Code(err) != want {
 			t.Fatalf("unauthorized response=%v, err=%v; want %v", resp, err, want)
 		}
 	}

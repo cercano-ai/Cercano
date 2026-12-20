@@ -113,6 +113,10 @@ func (m *mockAgentClient) SubscribeEvents(ctx context.Context, in *proto.Subscri
 	return nil, nil
 }
 
+func (m *mockAgentClient) GetTaskMessages(context.Context, *proto.GetTaskMessagesRequest, ...grpc.CallOption) (*proto.GetTaskMessagesResponse, error) {
+	return nil, nil
+}
+
 func (m *mockAgentClient) SubscribeTasks(ctx context.Context, in *proto.SubscribeTasksRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[proto.TaskSubscriptionEvent], error) {
 	return nil, nil
 }
