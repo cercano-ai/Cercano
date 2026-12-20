@@ -120,7 +120,7 @@ public sealed class AgentSessionTests
 
     private static CancellationTokenSource CreateTimeout() => new(TimeSpan.FromSeconds(10));
 
-    private sealed class CredentialEnvironment : IDisposable
+    internal sealed class CredentialEnvironment : IDisposable
     {
         private const string Name = "CERCANO_DISABLE_CREDENTIALS";
         private readonly string? previous = Environment.GetEnvironmentVariable(Name);

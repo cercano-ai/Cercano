@@ -35,12 +35,18 @@
         <TextBox IsVisible="{Binding !Viewing}" Grid.Row="1" Margin="12,0" Text="{Binding Query}" PlaceholderText="Search chats" Background="{DynamicResource Deep}" BorderThickness="0"/>
         <ListBox Grid.Row="2" Background="Transparent" ItemsSource="{Binding Sidebar}">
           <ListBox.ItemTemplate><DataTemplate x:DataType="vm:SidebarEntry">
-            <Grid ColumnDefinitions="*,Auto">
+            <Grid ColumnDefinitions="*,Auto,Auto">
               <TextBlock Classes="label" IsVisible="{Binding Header}" Text="{Binding Label}" Foreground="{DynamicResource Gold}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
               <Button IsVisible="{Binding !Header}" Command="{Binding Open}" HorizontalAlignment="Stretch" Padding="3" Background="Transparent">
                 <TextBlock Classes="label" Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
               </Button>
               <Button IsVisible="{Binding !Header}" Grid.Column="1" Padding="4" Background="Transparent" Foreground="{DynamicResource Muted}" Content="{Binding PinLabel}" Command="{Binding TogglePin}"/>
+              <Button Grid.Column="2" IsVisible="{Binding !Header}" Padding="5,2" Background="Transparent"
+                      AutomationProperties.Name="Chat actions" ToolTip.Tip="Chat actions" Content="…">
+                <Button.Flyout>
+                  <MenuFlyout><MenuItem Header="Rename…" Click="RenameChat"/></MenuFlyout>
+                </Button.Flyout>
+              </Button>
             </Grid>
           </DataTemplate></ListBox.ItemTemplate>
         </ListBox>

@@ -96,3 +96,5 @@ Desktop suite 82 passed, 5 live skipped. Separately, LiveTurnTests passed via Wo
 
 ### Sidebar preferences
 Desktop suite 90 passed, 5 opt-in live skipped. Includes device-local navigation persistence and sidebar tests of explicit opens, search preserving drafts, pinned placement and agent isolation. Native appearance, simultaneous writers and project collapse not verified.
+
+Phase 4 rename: dotnet test source/clients/desktop.tests passed 98, skipped 5 live tests. Includes view model and unsupported loopback endpoint; native dialog and real rename not tested.
