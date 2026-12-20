@@ -43,7 +43,15 @@ func TestPermissionReplyDuringPromptDelivery(t *testing.T) {
 	replies := make(chan bool, 1)
 	stream := &immediatePermissionStream{ctx: ctx, reply: func(prompt *proto.PermissionRequired) {
 		checkLiveNotice(t, srv, "immediate-owner", "permission", true)
-		accepted := srv.permBroker.Resolve("immediate-owner", prompt.ToolUseId, agent.Decision{Allow: true})
+		if !prompt.SupportsExactDecision || prompt.InputRequestId == "" {
+			t.Error("owner missing exact prompt capability")
+		}
+		if prompts := srv.pendingPrompts.snapshot("immediate-owner"); len(prompts) != 1 || prompts[0].SupportsExactDecision {
+			t.Error("observer should receive prompt without owner capability")
+		}
+		allow := true
+		r, err := srv.DecideToolPrompt(ctx, &proto.DecideToolPromptRequest{ConversationId: "immediate-owner", ToolUseId: prompt.ToolUseId, InputRequestId: prompt.InputRequestId, Allow: &allow})
+		accepted := err == nil && r.GetOk()
 		replies <- accepted
 		if !accepted {
 			cancel()

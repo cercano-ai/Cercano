@@ -12,6 +12,23 @@ public sealed class AgentSessionTests
     private const string Profile = "fixture-profile";
     private const string DummyKey = "dummy-key-not-a-credential";
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExactDecisionHasExplicitChoice(bool allow)
+    {
+        using var environment = new CredentialEnvironment(null);
+        using var timeout = CreateTimeout();
+        await using var agent = await LoopbackAgent.StartAsync(timeout.Token);
+        using var session = await AgentSession.AttachAsync(agent.Address, timeout.Token);
+        Assert.True(await session.DecideAsync("chat", "tool", "prompt", allow, timeout.Token));
+        var request = Assert.Single(agent.Decisions);
+        Assert.True(request.HasAllow);
+        Assert.Equal(("chat", "tool", "prompt", allow),
+            (request.ConversationId, request.ToolUseId, request.InputRequestId, request.Allow));
+        Assert.Equal("/agent.Agent/DecideToolPrompt", Assert.Single(agent.Calls));
+    }
+
     [Fact]
     public async Task ListsConversationsAndSendsKeyOnceToTheAttachedEndpoint()
     {

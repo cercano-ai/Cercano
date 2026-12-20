@@ -42,7 +42,8 @@ public sealed class TurnOutput(TranscriptRows rows)
                 break;
             case Payload.PermissionRequired:
                 Completed = false;
-                Append(TranscriptKind.Warning, "Tool permission is required. This client cannot respond to permission requests.");
+                Append(TranscriptKind.Warning, message.PermissionRequired.SupportsExactDecision
+                    ? "Tool permission requested." : "Tool permission is required. This client cannot respond to permission requests.");
                 break;
             case Payload.AuthenticationRequired when !message.AuthenticationRequired.Resolved:
                 Completed = false;

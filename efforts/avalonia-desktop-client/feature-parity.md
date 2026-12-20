@@ -173,3 +173,5 @@ Phase 4: scroll position follows a chat by row ID and inset in memory. Restorati
 Phase 4: automatic projects-first collapse and manual toggles; per-chat native text editors, send gesture property (settings UI pending), saved inline image thumbnails, Fit/100% and per-chat preview selection. Encoded budget 64 MiB per history; decoder limits 32 MiB, 16 megapixels and 16,384 per side. No picker or drop yet.
 
 Owner Send: on Unavailable the desktop attempts bounded same-pin reattachment. Check saved messages stages a full history read before replacing partial output. No replay of interrupted writes. Idle connection loss remains open.
+
+Phase 5 partial: initiating desktop turns offer Allow once and Deny for advertised exact prompts only. DecideToolPrompt matches the pending request under lock. No legacy retry or persistent grants. The terminal retains its existing methods. Background and observer prompts are not actionable here.

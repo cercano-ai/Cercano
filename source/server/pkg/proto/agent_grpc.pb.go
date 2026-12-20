@@ -90,6 +90,7 @@ const (
 	Agent_GetSessionProfile_FullMethodName                     = "/agent.Agent/GetSessionProfile"
 	Agent_SubscribeEvents_FullMethodName                       = "/agent.Agent/SubscribeEvents"
 	Agent_AllowToolCall_FullMethodName                         = "/agent.Agent/AllowToolCall"
+	Agent_DecideToolPrompt_FullMethodName                      = "/agent.Agent/DecideToolPrompt"
 	Agent_DenyToolCall_FullMethodName                          = "/agent.Agent/DenyToolCall"
 	Agent_AcceptRollover_FullMethodName                        = "/agent.Agent/AcceptRollover"
 	Agent_DeclineRollover_FullMethodName                       = "/agent.Agent/DeclineRollover"
@@ -318,6 +319,8 @@ type AgentClient interface {
 	// AllowToolCall + DenyToolCall are how a client replies to a
 	// PermissionRequired stream event.
 	AllowToolCall(ctx context.Context, in *AllowToolCallRequest, opts ...grpc.CallOption) (*AllowToolCallResponse, error)
+	// One-shot decision for the exact live owner-stream prompt.
+	DecideToolPrompt(ctx context.Context, in *DecideToolPromptRequest, opts ...grpc.CallOption) (*DecideToolPromptResponse, error)
 	DenyToolCall(ctx context.Context, in *DenyToolCallRequest, opts ...grpc.CallOption) (*DenyToolCallResponse, error)
 	// AcceptRollover + DeclineRollover are how a client replies to a
 	// RolloverOffered stream event. Accept mints a new conversation seeded by the
@@ -1199,6 +1202,16 @@ func (c *agentClient) AllowToolCall(ctx context.Context, in *AllowToolCallReques
 	return out, nil
 }
 
+func (c *agentClient) DecideToolPrompt(ctx context.Context, in *DecideToolPromptRequest, opts ...grpc.CallOption) (*DecideToolPromptResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DecideToolPromptResponse)
+	err := c.cc.Invoke(ctx, Agent_DecideToolPrompt_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *agentClient) DenyToolCall(ctx context.Context, in *DenyToolCallRequest, opts ...grpc.CallOption) (*DenyToolCallResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DenyToolCallResponse)
@@ -1695,6 +1708,8 @@ type AgentServer interface {
 	// AllowToolCall + DenyToolCall are how a client replies to a
 	// PermissionRequired stream event.
 	AllowToolCall(context.Context, *AllowToolCallRequest) (*AllowToolCallResponse, error)
+	// One-shot decision for the exact live owner-stream prompt.
+	DecideToolPrompt(context.Context, *DecideToolPromptRequest) (*DecideToolPromptResponse, error)
 	DenyToolCall(context.Context, *DenyToolCallRequest) (*DenyToolCallResponse, error)
 	// AcceptRollover + DeclineRollover are how a client replies to a
 	// RolloverOffered stream event. Accept mints a new conversation seeded by the
@@ -1988,6 +2003,9 @@ func (UnimplementedAgentServer) SubscribeEvents(*SubscribeEventsRequest, grpc.Se
 }
 func (UnimplementedAgentServer) AllowToolCall(context.Context, *AllowToolCallRequest) (*AllowToolCallResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AllowToolCall not implemented")
+}
+func (UnimplementedAgentServer) DecideToolPrompt(context.Context, *DecideToolPromptRequest) (*DecideToolPromptResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DecideToolPrompt not implemented")
 }
 func (UnimplementedAgentServer) DenyToolCall(context.Context, *DenyToolCallRequest) (*DenyToolCallResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DenyToolCall not implemented")
@@ -3296,6 +3314,24 @@ func _Agent_AllowToolCall_Handler(srv interface{}, ctx context.Context, dec func
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Agent_DecideToolPrompt_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DecideToolPromptRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).DecideToolPrompt(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_DecideToolPrompt_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).DecideToolPrompt(ctx, req.(*DecideToolPromptRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Agent_DenyToolCall_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DenyToolCallRequest)
 	if err := dec(in); err != nil {
@@ -3986,6 +4022,10 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AllowToolCall",
 			Handler:    _Agent_AllowToolCall_Handler,
+		},
+		{
+			MethodName: "DecideToolPrompt",
+			Handler:    _Agent_DecideToolPrompt_Handler,
 		},
 		{
 			MethodName: "DenyToolCall",

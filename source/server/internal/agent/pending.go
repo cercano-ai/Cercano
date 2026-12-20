@@ -26,18 +26,24 @@ type FollowUpDenial struct{ Message string }
 
 func (e *FollowUpDenial) Error() string { return "user declined with follow-up message" }
 
+type decisionWaiter struct {
+	ctx       context.Context
+	requestID string
+	ch        chan Decision
+}
+
 // PendingDecisions is the permission barrier. It is keyed per conversation:
 // a waiter registers under (conversationID, toolUseID) and only a Resolve
 // carrying the SAME pair delivers the decision. This keeps two live
 // conversations isolated even when their tool-use IDs collide (possible with
 // local models that synthesize sequential ids).
 type PendingDecisions struct {
-	mu       sync.Mutex
-	channels map[string]chan Decision
+	mu      sync.Mutex
+	waiters map[string]*decisionWaiter
 }
 
 func NewPendingDecisions() *PendingDecisions {
-	return &PendingDecisions{channels: map[string]chan Decision{}}
+	return &PendingDecisions{waiters: make(map[string]*decisionWaiter)}
 }
 
 // decisionKey namespaces a tool-use ID by its conversation. The NUL separator
@@ -56,22 +62,27 @@ func (p *PendingDecisions) Wait(ctx context.Context, conversationID, toolUseID s
 // immediate reply (including one from an attaching client) cannot be lost in
 // the gap between notification and waiter registration.
 func (p *PendingDecisions) WaitWithNotify(ctx context.Context, conversationID, toolUseID string, notify func() error) (Decision, error) {
+	return p.WaitPrompt(ctx, conversationID, toolUseID, "", notify)
+}
+
+// WaitPrompt binds the request ID to this particular registration before notify.
+func (p *PendingDecisions) WaitPrompt(ctx context.Context, conversationID, toolUseID, requestID string, notify func() error) (Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return Decision{}, err
 	}
 	key := decisionKey(conversationID, toolUseID)
-	ch := make(chan Decision, 1)
+	w := &decisionWaiter{ctx: ctx, requestID: requestID, ch: make(chan Decision, 1)}
 	p.mu.Lock()
-	if _, exists := p.channels[key]; exists {
+	if _, exists := p.waiters[key]; exists {
 		p.mu.Unlock()
 		return Decision{}, fmt.Errorf("approval already pending for this tool call")
 	}
-	p.channels[key] = ch
+	p.waiters[key] = w
 	p.mu.Unlock()
 	defer func() {
 		p.mu.Lock()
-		if p.channels[key] == ch {
-			delete(p.channels, key)
+		if p.waiters[key] == w {
+			delete(p.waiters, key)
 		}
 		p.mu.Unlock()
 	}()
@@ -81,7 +92,7 @@ func (p *PendingDecisions) WaitWithNotify(ctx context.Context, conversationID, t
 		}
 	}
 	select {
-	case d := <-ch:
+	case d := <-w.ch:
 		if err := ctx.Err(); err != nil {
 			return Decision{}, err
 		}
@@ -94,16 +105,25 @@ func (p *PendingDecisions) WaitWithNotify(ctx context.Context, conversationID, t
 // Resolve delivers a decision to the waiter registered under
 // (conversationID, toolUseID). Returns false when no such waiter exists.
 func (p *PendingDecisions) Resolve(conversationID, toolUseID string, d Decision) bool {
+	return p.resolve(conversationID, toolUseID, "", d)
+}
+
+// ResolvePrompt never falls back to tool-only matching.
+func (p *PendingDecisions) ResolvePrompt(conversationID, toolUseID, requestID string, allow bool) bool {
+	return requestID != "" && p.resolve(conversationID, toolUseID, requestID, Decision{Allow: allow})
+}
+
+func (p *PendingDecisions) resolve(conversationID, toolUseID, requestID string, d Decision) bool {
 	key := decisionKey(conversationID, toolUseID)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	ch, ok := p.channels[key]
-	if !ok {
+	w := p.waiters[key]
+	if w == nil || (requestID != "" && w.requestID != requestID) || w.ctx.Err() != nil {
 		return false
 	}
 	// Resolve is one-shot. Remove the address before delivery so retries cannot
 	// overwrite the decision or block after filling the buffered channel.
-	delete(p.channels, key)
-	ch <- d
+	delete(p.waiters, key)
+	w.ch <- d
 	return true
 }

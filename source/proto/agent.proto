@@ -241,6 +241,8 @@ service Agent {
   // AllowToolCall + DenyToolCall are how a client replies to a
   // PermissionRequired stream event.
   rpc AllowToolCall (AllowToolCallRequest) returns (AllowToolCallResponse) {}
+  // One-shot decision for the exact live owner-stream prompt.
+  rpc DecideToolPrompt (DecideToolPromptRequest) returns (DecideToolPromptResponse) {}
   rpc DenyToolCall  (DenyToolCallRequest)  returns (DenyToolCallResponse)  {}
 
   // AcceptRollover + DeclineRollover are how a client replies to a
@@ -1472,6 +1474,13 @@ message RegenerateContextProgress {
 message AllowToolCallRequest  { string tool_use_id = 1; bool persist = 2; string conversation_id = 3; }
 message AllowToolCallResponse { bool ok = 1; }
 
+message DecideToolPromptRequest {
+  string conversation_id = 1;
+  string tool_use_id = 2;
+  string input_request_id = 3;
+  optional bool allow = 4; // Required: false explicitly denies.
+}
+message DecideToolPromptResponse { bool ok = 1; }
 message DenyToolCallRequest  { string tool_use_id = 1; string conversation_id = 2; string message = 3; }
 message DenyToolCallResponse { bool ok = 1; }
 
@@ -1517,6 +1526,7 @@ message ToolExecComplete {
   int32 start_line = 5;
 }
 message PermissionRequired {
+  bool supports_exact_decision = 24; // Owner stream supports DecideToolPrompt.
   string input_request_id = 23;
   string disclosure = 6; // canonical display-only risk and exact invocation details
   string turn_epoch = 20;

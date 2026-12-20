@@ -81,6 +81,7 @@ import (
 	"cercano/source/server/internal/worker"
 	"cercano/source/server/pkg/config"
 	"cercano/source/server/pkg/proto"
+	protobuf "google.golang.org/protobuf/proto"
 )
 
 // RouterCloudUpdater is the subset of the router interface the gRPC server
@@ -4090,7 +4091,7 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 	defer detach()
 
 	// requester gates a W/X permission prompt: blocks until the client responds
-	// via AllowToolCall / DenyToolCall RPCs. Unchanged from the old closure.
+	// via an exact prompt decision or a legacy terminal RPC.
 	requester := runnersvc.PermissionRequester(func(ctx context.Context, toolUseID, name string, args json.RawMessage, tier llm.Permission, destructive bool) (bool, error) {
 		if s.permBroker == nil || !s.permBroker.HasPending() {
 			return false, nil
@@ -4106,8 +4107,8 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 				forget()
 			}
 		}()
-		d, err := s.waitPermission(ctx, convID, toolUseID, func() error {
-			id := fmt.Sprintf("permission-%d-%s", turnGen, conversation.NewID())
+		id := fmt.Sprintf("permission-%d-%s", turnGen, conversation.NewID())
+		d, err := s.waitPermissionPrompt(ctx, convID, toolUseID, id, func(exact bool) error {
 			owner, source := s.inputOwner(ctx, convID)
 			if source == "" {
 				source = name
@@ -4116,7 +4117,10 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			removePrompt := s.pendingPrompts.publish(convID, prompt)
 			s.inputRequests.openRequest(owner, &proto.InputRequest{Id: id, Source: source, Question: "Allow " + name + "?", Kind: "permission", DecisionConversationId: convID, Permission: prompt})
 			forget = func() { removePrompt(); s.inputRequests.close(owner, id, "permission") }
-			return stream.Send(&proto.StreamProcessResponse{Payload: &proto.StreamProcessResponse_PermissionRequired{PermissionRequired: prompt}})
+			// Observer snapshots must not advertise the owner-stream capability.
+			ownerPrompt := protobuf.Clone(prompt).(*proto.PermissionRequired)
+			ownerPrompt.SupportsExactDecision = exact
+			return stream.Send(&proto.StreamProcessResponse{Payload: &proto.StreamProcessResponse_PermissionRequired{PermissionRequired: ownerPrompt}})
 		})
 		if err != nil {
 			return false, err

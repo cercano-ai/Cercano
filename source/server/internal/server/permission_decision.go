@@ -2,9 +2,12 @@ package server
 
 import (
 	"context"
+	"strings"
 
 	"cercano/source/server/internal/agent"
 	"cercano/source/server/internal/broker"
+	"cercano/source/server/internal/hostsvc/permissions"
+	"cercano/source/server/pkg/proto"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -18,8 +21,22 @@ type permissionGate struct {
 // waitPermission binds only a registered per-turn barrier, never authority
 // inferred from RPC metadata. The notify runs after the broker registers it.
 func (s *Server) waitPermission(ctx context.Context, conv, tool string, notify func() error) (agent.Decision, error) {
+	return s.waitPermissionPrompt(ctx, conv, tool, "", func(bool) error { return notify() })
+}
+
+func validPromptID(id string) bool {
+	return strings.TrimSpace(id) != "" && !strings.ContainsRune(id, 0)
+}
+
+func (s *Server) waitPermissionPrompt(ctx context.Context, conv, tool, requestID string, notify func(bool) error) (agent.Decision, error) {
+	wait := func() (agent.Decision, error) {
+		if exact, ok := s.permBroker.(permissions.ExactPrompts); ok && validPromptID(conv) && validPromptID(tool) && validPromptID(requestID) {
+			return exact.WaitPrompt(ctx, conv, tool, requestID, func() error { return notify(true) })
+		}
+		return s.permBroker.WaitWithNotify(ctx, conv, tool, func() error { return notify(false) })
+	}
 	if s.coexistence == nil {
-		return s.permBroker.WaitWithNotify(ctx, conv, tool, notify)
+		return wait()
 	}
 	cap, err := s.resolvePreparedTaskOwner(ctx, conv)
 	if err != nil {
@@ -46,15 +63,34 @@ func (s *Server) waitPermission(ctx context.Context, conv, tool string, notify f
 			delete(s.permissionGates, key)
 		}
 	}()
-	return s.permBroker.WaitWithNotify(ctx, conv, tool, notify)
+	return wait()
 }
 
 func (s *Server) resolvePermission(ctx context.Context, conv, tool string, decision agent.Decision) (bool, error) {
-	if s.coexistence == nil {
-		if s.permBroker == nil {
-			return false, nil
+	return s.resolvePermissionPrompt(ctx, conv, tool, "", decision)
+}
+
+func (s *Server) DecideToolPrompt(ctx context.Context, req *proto.DecideToolPromptRequest) (*proto.DecideToolPromptResponse, error) {
+	if req == nil || req.Allow == nil || !validPromptID(req.ConversationId) || !validPromptID(req.ToolUseId) || !validPromptID(req.InputRequestId) {
+		return nil, status.Error(codes.InvalidArgument, "conversation_id, tool_use_id, input_request_id and explicit allow are required")
+	}
+	ok, err := s.resolvePermissionPrompt(ctx, req.ConversationId, req.ToolUseId, req.InputRequestId, agent.Decision{Allow: req.GetAllow()})
+	if err != nil {
+		return nil, err
+	}
+	return &proto.DecideToolPromptResponse{Ok: ok}, nil
+}
+
+func (s *Server) resolvePermissionPrompt(ctx context.Context, conv, tool, requestID string, decision agent.Decision) (bool, error) {
+	resolve := func() bool {
+		if requestID != "" {
+			exact, ok := s.permBroker.(permissions.ExactPrompts)
+			return ok && ctx.Err() == nil && exact.ResolvePrompt(conv, tool, requestID, decision.Allow)
 		}
-		return s.permBroker.Resolve(conv, tool, decision), nil
+		return s.permBroker != nil && s.permBroker.Resolve(conv, tool, decision)
+	}
+	if s.coexistence == nil {
+		return resolve(), nil
 	}
 	// Prepared configuration remains frozen: no persisted or shared grants.
 	if decision.Persist {
@@ -86,7 +122,7 @@ func (s *Server) resolvePermission(ctx context.Context, conv, tool string, decis
 	if gate == nil || gate.owner != owner || gate.ctx.Err() != nil {
 		return false, status.Error(codes.FailedPrecondition, "no live permission gate for retained owner")
 	}
-	if s.permBroker == nil || !s.permBroker.Resolve(conv, tool, decision) {
+	if !resolve() {
 		return false, status.Error(codes.FailedPrecondition, "permission decision is no longer pending")
 	}
 	return true, nil

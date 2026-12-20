@@ -46,6 +46,10 @@ func (m *mockAgentClient) StreamProcessRequest(ctx context.Context, in *proto.Pr
 	return nil, nil
 }
 
+func (m *mockAgentClient) ObserveReply(context.Context, *proto.AttachConversationRequest, ...grpc.CallOption) (grpc.ServerStreamingClient[proto.StreamProcessResponse], error) {
+	return nil, nil
+}
+
 func (m *mockAgentClient) AttachConversation(ctx context.Context, in *proto.AttachConversationRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[proto.StreamProcessResponse], error) {
 	return nil, nil
 }
@@ -208,6 +212,10 @@ func (m *mockAgentClient) GetSkill(ctx context.Context, in *proto.GetSkillReques
 		return m.getSkillResp, m.getSkillErr
 	}
 	return &proto.GetSkillResponse{}, m.getSkillErr
+}
+
+func (m *mockAgentClient) DecideToolPrompt(context.Context, *proto.DecideToolPromptRequest, ...grpc.CallOption) (*proto.DecideToolPromptResponse, error) {
+	return &proto.DecideToolPromptResponse{}, nil
 }
 
 func (m *mockAgentClient) AllowToolCall(ctx context.Context, in *proto.AllowToolCallRequest, opts ...grpc.CallOption) (*proto.AllowToolCallResponse, error) {

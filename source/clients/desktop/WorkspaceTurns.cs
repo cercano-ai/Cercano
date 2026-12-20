@@ -29,6 +29,7 @@ public sealed partial class WorkspaceViewModel
 
     private void UpdateActions()
     {
+        Changed(nameof(CurrentPrompt));
         Changed(nameof(CanCheckHistory));
         Changed(nameof(CanStop));
         Changed(nameof(CanSend));
@@ -62,7 +63,11 @@ public sealed partial class WorkspaceViewModel
             UpdateActions();
             rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.User, input));
             await foreach (var message in service.SendAsync(chat.Id, input, stop.Token))
+            {
+                if (message.PermissionRequired is { } prompt)
+                    RequestPermission(chat.Id, service, prompt, rows, stop.Token);
                 output.Apply(message);
+            }
             if (!output.Completed) Interrupted();
         }
         catch (Exception ex) when (ex is RpcException or OperationCanceledException or IOException or InvalidOperationException)
@@ -72,6 +77,7 @@ public sealed partial class WorkspaceViewModel
         finally
         {
             output.Finish();
+            prompts.Remove(chat.Id);
             active.Remove(chat.Id);
             UpdateActions();
         }

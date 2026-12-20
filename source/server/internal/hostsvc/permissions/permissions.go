@@ -116,6 +116,23 @@ func (p *broker) WaitWithNotify(ctx context.Context, conversationID, toolUseID s
 	return p.pending.WaitWithNotify(ctx, conversationID, toolUseID, notify)
 }
 
+// ExactPrompts is optional: older brokers can still serve terminal prompts.
+type ExactPrompts interface {
+	WaitPrompt(ctx context.Context, conversationID, toolUseID, requestID string, notify func() error) (agent.Decision, error)
+	ResolvePrompt(conversationID, toolUseID, requestID string, allow bool) bool
+}
+
+func (p *broker) WaitPrompt(ctx context.Context, conversationID, toolUseID, requestID string, notify func() error) (agent.Decision, error) {
+	if p.pending == nil {
+		return agent.Decision{}, nil
+	}
+	return p.pending.WaitPrompt(ctx, conversationID, toolUseID, requestID, notify)
+}
+
+func (p *broker) ResolvePrompt(conversationID, toolUseID, requestID string, allow bool) bool {
+	return p.pending != nil && p.pending.ResolvePrompt(conversationID, toolUseID, requestID, allow)
+}
+
 func (p *broker) Resolve(conversationID, toolUseID string, d agent.Decision) bool {
 	if p.pending == nil {
 		return false

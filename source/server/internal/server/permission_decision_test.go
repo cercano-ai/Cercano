@@ -97,7 +97,7 @@ func TestPreparedPermissionDecisions(t *testing.T) {
 			ctx, cancel := context.WithTimeout(workctx, 5*time.Second)
 			defer cancel()
 			go func() {
-				d, _ := s.waitPermission(ctx, "c", "tool", func() error { close(ready); return nil })
+				d, _ := s.waitPermissionPrompt(ctx, "c", "tool", "live", func(bool) error { close(ready); return nil })
 				done <- d
 			}()
 			<-ready
@@ -134,6 +134,9 @@ func TestPreparedPermissionDecisions(t *testing.T) {
 			foreign := owner
 			foreign.Host = "other"
 			for _, bad := range []context.Context{context.Background(), binding(old, "terminal"), binding(foreign, "terminal"), binding(owner, "never-attached")} {
+				if _, err := rpc.DecideToolPrompt(bad, &proto.DecideToolPromptRequest{ConversationId: "c", ToolUseId: "tool", InputRequestId: "live", Allow: &allow}); err == nil {
+					t.Fatal("invalid binding accepted for exact prompt")
+				}
 				if _, err := rpc.AllowToolCall(bad, &proto.AllowToolCallRequest{ConversationId: "c", ToolUseId: "tool"}); err == nil {
 					t.Fatal("invalid binding accepted")
 				}
@@ -176,6 +179,24 @@ func TestPreparedPermissionDecisions(t *testing.T) {
 			}
 			if ctx.Err() != nil {
 				t.Fatal("decision canceled the admitted turn")
+			}
+			// The same terminal can decide a new prompt, but not replay the prior ID.
+			d, err := s.waitPermissionPrompt(ctx, "c", "tool", "next", func(exactSupported bool) error {
+				if !exactSupported {
+					t.Fatal("missing exact support")
+				}
+				req := &proto.DecideToolPromptRequest{ConversationId: "c", ToolUseId: "tool", InputRequestId: "live", Allow: &allow}
+				if _, err := rpc.DecideToolPrompt(exact, req); err == nil {
+					t.Fatal("stale ID accepted")
+				}
+				req.InputRequestId = "next"
+				if r, e := rpc.DecideToolPrompt(exact, req); e != nil || !r.GetOk() {
+					t.Fatal(r, e)
+				}
+				return nil
+			})
+			if err != nil || d != (agent.Decision{Allow: allow}) {
+				t.Fatal(d, err)
 			}
 			if err := ticket.Advance(broker.PersistenceWork); err != nil {
 				t.Fatalf("original admitted work cannot continue: %v", err)

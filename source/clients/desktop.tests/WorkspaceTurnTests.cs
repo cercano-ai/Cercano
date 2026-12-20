@@ -105,9 +105,51 @@ public sealed class WorkspaceTurnTests
         finally { File.Delete(path); }
     }
 
-    private sealed class Controlled : IAgentSession, ITurnSession
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task DecisionsAreBoundToTheVisibleOwnerPrompt(bool supported, bool allow)
+    {
+        using var session = new Controlled { Prompt = new()
+        {
+            ToolName = "Write", ToolUseId = "tool", InputRequestId = "unique",
+            SupportsExactDecision = supported, ArgsJson = "sensitive", Disclosure = "exact invocation"
+        }};
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "local", default);
+        vm.Draft = "one";
+        var send = vm.Send();
+        var chat = Assert.Single(vm.Chats);
+        if (supported)
+        {
+            var shown = Assert.IsType<ToolPrompt>(vm.CurrentPrompt);
+            Assert.Contains("exact invocation", shown.Details);
+            vm.NewChat();
+            await shown.AllowOnce();
+            Assert.Empty(session.Decisions);
+            vm.Selected = chat;
+            await (allow ? shown.AllowOnce() : shown.Deny());
+            await shown.AllowOnce();
+            Assert.Equal((chat.Id, "tool", "unique", allow), Assert.Single(session.Decisions));
+        }
+        else Assert.Empty(session.Decisions);
+        Assert.Null(vm.CurrentPrompt);
+        session.End.SetResult();
+        await send;
+        for (var i = 0; i < vm.Transcript.Count; i++) Assert.DoesNotContain("sensitive", vm.Transcript[i].Text);
+    }
+
+    private sealed class Controlled : IAgentSession, ITurnSession, IPromptSession
     {
         public TaskCompletionSource End { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Agent.PermissionRequired? Prompt { get; init; }
+        public List<(string, string, string, bool)> Decisions { get; } = [];
+        public Task<bool> DecideAsync(string chat, string tool, string prompt, bool allow, CancellationToken token)
+        {
+            Decisions.Add((chat, tool, prompt, allow));
+            return Task.FromResult(true);
+        }
         public int Calls { get; private set; }
         public CancellationToken Token { get; private set; }
         public string? PinnedConversation { get; init; }
@@ -119,6 +161,7 @@ public sealed class WorkspaceTurnTests
             Calls++;
             Token = token;
             yield return new() { TokenDelta = new() { Content = "partial" } };
+            if (Prompt != null) yield return new() { PermissionRequired = Prompt };
             await End.Task.WaitAsync(token); // EOF without a final response is ambiguous.
         }
         public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummary>>(

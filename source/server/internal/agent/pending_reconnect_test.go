@@ -10,7 +10,8 @@ import (
 // duplicate must not block the RPC if the waiter has not consumed the first.
 func TestPendingDuplicateResolutionDoesNotBlock(t *testing.T) {
 	p := NewPendingDecisions()
-	p.channels[decisionKey("conv", "tool")] = make(chan Decision, 1)
+	ch := make(chan Decision, 1)
+	p.waiters[decisionKey("conv", "tool")] = &decisionWaiter{ctx: context.Background(), ch: ch}
 	if !p.Resolve("conv", "tool", Decision{Allow: true}) {
 		t.Fatal("first answer not delivered")
 	}
@@ -23,7 +24,7 @@ func TestPendingDuplicateResolutionDoesNotBlock(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		// Unblock the legacy implementation before failing the probe.
-		<-p.channels[decisionKey("conv", "tool")]
+		<-ch
 		<-done
 		t.Fatal("duplicate approval blocks while the original is pending")
 	}

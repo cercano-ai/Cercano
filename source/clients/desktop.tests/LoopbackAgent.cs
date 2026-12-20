@@ -20,6 +20,7 @@ namespace Cercano.Desktop.Tests;
 internal sealed class LoopbackAgent : IAsyncDisposable
 {
     internal const string ListPath = "/agent.Agent/ListConversations";
+    internal ConcurrentQueue<Wire.DecideToolPromptRequest> Decisions { get; } = new();
     internal const string SetKeyPath = "/agent.Agent/SetCloudProfileKey";
     internal const string PolicyPath = "/agent.Agent/GetCredentialPolicy";
     internal const string IdentityPath = "/agent.Agent/GetDevelopmentHostIdentity";
@@ -107,6 +108,10 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                         }
                     }
                 };
+                break;
+            case "/agent.Agent/DecideToolPrompt":
+                Decisions.Enqueue(await ReadUnaryAsync(request, Wire.DecideToolPromptRequest.Parser, context.RequestAborted));
+                reply = new Wire.DecideToolPromptResponse { Ok = true };
                 break;
             case SetKeyPath:
                 KeyRequests.Enqueue(await ReadUnaryAsync(request, Wire.SetCloudProfileKeyRequest.Parser,
