@@ -29,6 +29,8 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         endpoint = address;
         agent = session;
         lifetime = token;
+        inventoryVersion++;
+        recapRequests.Clear();
         connectedStatus = $"{address}  ·  {chats.Count} chats";
         history = chats;
         ChatSummary? owner = null;
@@ -72,6 +74,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         get => selected;
         set
         {
+            if (value != null) value = history.FirstOrDefault(c => c.Id == value.Id) ?? value;
             if (selected == value) return;
             if (selected is { } previous)
             {
@@ -92,6 +95,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             Changed();
             Changed(nameof(Title));
             Changed(nameof(Draft));
+            RecapChanged();
             if (agent != null && !lifetime.IsCancellationRequested)
                 HistoryLoaded = value == null || reply != null ? ClearHistory() : ReadAsync(agent, value.Id, Transcript);
             UpdateActions();

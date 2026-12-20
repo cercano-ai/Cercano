@@ -6,6 +6,8 @@ namespace Cercano.Desktop;
 public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, WorkspaceViewModel Model)
 {
     public bool Header => Chat == null;
+    public string? Recap => WorkspaceViewModel.DisplayRecap(Chat);
+    public bool HasRecap => Recap != null;
     public string PinLabel => Pinned ? "Unpin" : "Pin";
     public void Open() { if (Chat != null) Model.OpenChat(Chat); }
     public void TogglePin() { if (Chat != null) Model.TogglePin(Chat); }

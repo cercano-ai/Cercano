@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Markup.Xaml;
 
 namespace Cercano.Desktop;
 
@@ -17,8 +16,9 @@ public partial class MainWindow : Window
 {
     public MainWindow()
     {
-        AvaloniaXamlLoader.Load(this);
+        InitializeComponent();
         InitializePaneLayout();
+        InitializeSettings();
     }
 
     private void FitImage(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>

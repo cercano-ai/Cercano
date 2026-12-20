@@ -50,9 +50,9 @@ Objective: match live agent activity without granting observers control. Files: 
 
 Objective: make all approved pages functional. Files: desktop Settings, InferenceSettings, WorkspaceSettings, Theme and preferences; canonical proto, server config handlers, generated bindings and tests. Tests: sparse updates, compatibility, restart, theme persistence and page navigation.
 
-- [ ] Preserve shortcut, Back, Escape, page scroll positions and chat state. Connect General, Cloud accounts, Routing, Runtime, Local models and MCP to authoritative services. Test secret handling, routing cycles, all runtimes including mistralrs and restart restrictions.
+- [~] Preserve shortcut, Back, Escape, page scroll positions and chat state. Connect General, Cloud accounts, Routing, Runtime, Local models and MCP to authoritative services. Test secret handling, routing cycles, all runtimes including mistralrs and restart restrictions.
 - [ ] Close verified llama-server control gaps with backward-compatible agent changes and validation. Test old clients and agents, concurrent unrelated edits, failed saves and read-back. Never claim unsupported changes succeeded.
-- [ ] Connect Appearance, Token metrics and Context. Preserve default and Daylight; cover six terminal themes and custom edit, save, clone, import and delete using existing preference conventions. Verify persistence across launch.
+- [~] Connect Appearance, Token metrics and Context. Preserve default and Daylight; cover six terminal themes and custom edit, save, clone, import and delete using existing preference conventions. Verify persistence across launch.
 
 ## Phase 7 — Release verification
 

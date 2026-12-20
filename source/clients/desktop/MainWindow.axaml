@@ -25,12 +25,15 @@
       </Grid>
     </Border>
     <Grid x:Name="WorkspaceGrid" Grid.Row="1" RowDefinitions="*,34" ColumnDefinitions="0,0,*,0,0">
-      <Grid x:Name="ProjectsPane" Grid.RowSpan="2" Background="{DynamicResource Sidebar}" RowDefinitions="Auto,Auto,*" RowSpacing="10">
+      <Grid x:Name="ProjectsPane" Grid.RowSpan="2" Background="{DynamicResource Sidebar}" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
         <Button IsVisible="{Binding !Viewing}" Margin="12,10,12,0" HorizontalAlignment="Stretch" Background="{DynamicResource Create}" Foreground="{DynamicResource Gold}" Command="{Binding NewChat}" Content="{Binding ChatAction}"/>
         <TextBox IsVisible="{Binding !Viewing}" Grid.Row="1" Margin="12,0" Text="{Binding Query}" PlaceholderText="Search chats" Background="{DynamicResource Deep}" BorderThickness="0"/>
         <ListBox Grid.Row="2" Background="Transparent" ItemsSource="{Binding Sidebar}">
           <ListBox.ItemTemplate><DataTemplate x:DataType="vm:SidebarEntry">
-            <Grid ColumnDefinitions="*,Auto,Auto">
+            <Grid ColumnDefinitions="*,Auto,Auto" Background="Transparent" ToolTip.ServiceEnabled="{Binding HasRecap}">
+              <ToolTip.Tip>
+                <TextBlock MaxWidth="360" TextWrapping="Wrap" Text="{Binding Recap}"/>
+              </ToolTip.Tip>
               <TextBlock Classes="label" IsVisible="{Binding Header}" Text="{Binding Label}" Foreground="{DynamicResource Gold}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
               <Button IsVisible="{Binding !Header}" Command="{Binding Open}" HorizontalAlignment="Stretch" Padding="3" Background="Transparent">
                 <TextBlock Classes="label" Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
@@ -45,6 +48,7 @@
             </Grid>
           </DataTemplate></ListBox.ItemTemplate>
         </ListBox>
+        <Button x:Name="SettingsButton" Grid.Row="3" Margin="12" HorizontalAlignment="Stretch" IsVisible="{Binding !Viewing}" Content="Settings"/>
       </Grid>
       <GridSplitter x:Name="ProjectsSplitter" Grid.Column="1" Grid.RowSpan="2" HorizontalAlignment="Stretch"/>
       <Grid Grid.Column="2" RowDefinitions="52,*,Auto,Auto">
@@ -107,14 +111,20 @@
             </DataTemplate>
           </ContentControl.ContentTemplate>
         </ContentControl>
-        <Border IsVisible="{Binding ShowComposer}" Grid.Row="3" Background="{DynamicResource Surface}" Margin="20,8,20,18" Padding="12" CornerRadius="8">
-          <Grid RowDefinitions="Auto,Auto">
-            <vm:ChatEditor x:Name="Composer"/>
-            <Button Grid.Row="1" IsVisible="{Binding CanCheckHistory}" Command="{Binding CheckHistory}">Check saved messages</Button>
-            <Button Grid.Row="1" IsVisible="{Binding CanStop}" Command="{Binding Stop}" HorizontalAlignment="Right">Stop</Button>
-            <Button Grid.Row="1" IsVisible="{Binding !CanStop}" IsEnabled="{Binding CanSend}" Command="{Binding Send}" HorizontalAlignment="Right" Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}">Send</Button>
+        <StackPanel Grid.Row="3" IsVisible="{Binding ShowComposer}">
+          <Grid IsVisible="{Binding HasRecap}" Margin="24,4,24,0" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+            <TextBlock Classes="label" VerticalAlignment="Top" Foreground="{DynamicResource Muted}" Text="recap"/>
+            <TextBlock Grid.Column="1" Foreground="{DynamicResource Gold}" FontStyle="Italic" Text="{Binding Recap}" TextWrapping="Wrap"/>
           </Grid>
-        </Border>
+          <Border Background="{DynamicResource Surface}" Margin="20,8,20,18" Padding="12" CornerRadius="8">
+            <Grid RowDefinitions="Auto,Auto">
+              <vm:ChatEditor x:Name="Composer"/>
+              <Button Grid.Row="1" IsVisible="{Binding CanCheckHistory}" Command="{Binding CheckHistory}">Check saved messages</Button>
+              <Button Grid.Row="1" IsVisible="{Binding CanStop}" Command="{Binding Stop}" HorizontalAlignment="Right">Stop</Button>
+              <Button Grid.Row="1" IsVisible="{Binding !CanStop}" IsEnabled="{Binding CanSend}" Command="{Binding Send}" HorizontalAlignment="Right" Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}">Send</Button>
+            </Grid>
+          </Border>
+        </StackPanel>
       </Grid>
       <GridSplitter x:Name="PreviewSplitter" Grid.Column="3" HorizontalAlignment="Stretch"/>
       <Border x:Name="PreviewPane" Grid.Column="4" Background="{DynamicResource Canvas}" Padding="12">
@@ -131,6 +141,19 @@
       <Border Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="7">
         <TextBlock Classes="label" Text="{Binding Status}" Foreground="{DynamicResource Muted}"/>
       </Border>
+    </Grid>
+    <Grid Grid.Row="1" x:Name="SettingsRoot" IsVisible="False" ColumnDefinitions="266,1,*">
+      <Border Background="{DynamicResource Sidebar}" Padding="14">
+        <StackPanel Spacing="14">
+          <Button x:Name="BackButton" Content="←  Back to chat   esc" Foreground="{DynamicResource Gold}"/>
+          <StackPanel x:Name="SettingsMenu" Spacing="4"/>
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="1" Background="{DynamicResource Line}"/>
+      <Grid Grid.Column="2" RowDefinitions="Auto,*">
+        <TextBlock x:Name="SettingsTitle" Margin="28,16" Classes="label" Foreground="{DynamicResource Gold}"/>
+        <Grid Grid.Row="1" x:Name="PageHost"/>
+      </Grid>
     </Grid>
   </Grid>
 </Window>

@@ -114,3 +114,7 @@ Ordinary exact decisions: desktop.tests 135 passed, 5 live skips; desktop.window
 Task tabs: desktop.tests 150 passed, five live skipped; desktop.windowtests four passed. WorkspaceTaskTests uses a controlled feed to check hidden progress, cursor replay, interrupted status, feed loss, stale tabs and draft retention. Not live task execution.
 
 Saved task message view: 154 desktop tests passed, five opt-in live skips. Four window tests passed after creating the child transcript only when needed. Focused Go TaskMessage|TaskSubscription tests passed in internal/conversation and internal/server. Covers filtered structured blocks, task membership, prepared gRPC and late responses. No native task run.
+
+### Production settings navigation and recaps
+
+`dotnet test source/clients/desktop.tests`: 174 passed, 5 opt-in live tests skipped. `dotnet test source/clients/desktop.windowtests`: 6 passed, including shortcut/Escape with the same editor and draft, Back, period selection retention and cancellation on page switch. Headless only; not native keyboard or screenshot parity. Focused GetTaskMessages, RecentTaskMessages, FilterTaskMessage and ResumePreAuthTimeoutMatrix passed; full Go run not green (inventory uncertainty on macOS and server timeout). The inventory check also failed intermittently in isolation.

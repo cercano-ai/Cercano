@@ -56,6 +56,20 @@ public sealed class AgentSessionTests
     }
 
     [Fact]
+    public async Task ReadsRecapFromMatchingConversationOnly()
+    {
+        using var environment = new CredentialEnvironment(null);
+        using var timeout = CreateTimeout();
+        await using var agent = await LoopbackAgent.StartAsync(timeout.Token);
+        using var session = await AgentSession.AttachAsync(agent.Address, timeout.Token);
+
+        Assert.Equal("Refreshed recap", await session.ReadRecapAsync("fixture-chat", timeout.Token));
+        Assert.Null(await session.ReadRecapAsync("another-chat", timeout.Token));
+        Assert.Equal(["fixture-chat", "another-chat"], agent.ConversationReads);
+        Assert.All(agent.Calls, path => Assert.Equal(LoopbackAgent.GetConversationPath, path));
+    }
+
+    [Fact]
     public async Task UnsuccessfulKeyResponseThrowsWithoutLeakingKeyOrAgentError()
     {
         using var environment = new CredentialEnvironment(null);

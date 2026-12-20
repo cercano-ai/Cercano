@@ -31,6 +31,7 @@ public sealed class WorkspaceTurnTests
         else session.End.SetResult();
         await pending.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(stop, session.Token.IsCancellationRequested);
+        Assert.Equal(0, session.RecapReads);
         Assert.False(vm.CanStop);
         Assert.False(vm.CanSend);
         Assert.Equal(TranscriptKind.Warning, vm.Transcript[2].Kind);
@@ -146,8 +147,15 @@ public sealed class WorkspaceTurnTests
         for (var i = 0; i < vm.Transcript.Count; i++) Assert.DoesNotContain("sensitive", vm.Transcript[i].Text);
     }
 
-    private sealed class Controlled : IAgentSession, ITurnSession, IPromptSession
+    private sealed class Controlled : IAgentSession, ITurnSession, IPromptSession, IChatRecapSession
     {
+        public int RecapReads { get; private set; }
+        public Task<string?> ReadRecapAsync(string id, CancellationToken token)
+        {
+            RecapReads++;
+            return Task.FromResult<string?>("Recap");
+        }
+
         public TaskCompletionSource End { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Agent.PermissionRequired? Prompt { get; init; }
         public List<(string, string, string, bool, ByteString)> Decisions { get; } = [];

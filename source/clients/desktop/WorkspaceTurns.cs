@@ -46,7 +46,12 @@ public sealed partial class WorkspaceViewModel
         var input = Draft;
         var chat = selected ?? new ChatSummary(Guid.NewGuid().ToString(), input.Split('\n', 2)[0].Trim(), "", "");
         var rows = Transcript;
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        var token = lifetime;
+        var version = inventoryVersion;
+        var recapRequest = new object();
+        recapRequests[chat.Id] = recapRequest;
+        var refreshRecap = false;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
         active.Add(chat.Id, new(rows, stop));
         var output = new TurnOutput(rows);
         try
@@ -69,6 +74,7 @@ public sealed partial class WorkspaceViewModel
                 output.Apply(message);
             }
             if (!output.Completed) Interrupted();
+            else refreshRecap = !stop.IsCancellationRequested;
         }
         catch (Exception ex) when (ex is RpcException or OperationCanceledException or IOException or InvalidOperationException)
         {
@@ -79,8 +85,11 @@ public sealed partial class WorkspaceViewModel
             output.Finish();
             prompts.Remove(chat.Id);
             active.Remove(chat.Id);
+            if (!refreshRecap) ForgetRecapRequest(chat.Id, recapRequest);
             UpdateActions();
         }
+
+        if (refreshRecap) await RefreshRecapAsync(service, chat.Id, recapRequest, version, token);
 
         void Interrupted()
         {
