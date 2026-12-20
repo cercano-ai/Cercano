@@ -60,6 +60,39 @@ public sealed class WorkspaceTurnTests
         Assert.False(vm.CanSend);
     }
 
+    [Fact]
+    public async Task SidebarOpensOnlyExplicitlyAndPreservesDraftDuringSearch()
+    {
+        using var session = new Controlled { PinnedConversation = "mine", Listed = true };
+        var vm = new WorkspaceViewModel();
+        var path = Path.GetTempFileName();
+        try
+        {
+            var prefs = new ChatNavigation(path);
+            await vm.ConfigureNavigationAsync("first", prefs);
+            await vm.LoadAsync(session, "local", default);
+            await vm.HistoryLoaded;
+            Assert.DoesNotContain(vm.Sidebar, r => r.Label == "RECENTS");
+            vm.Sidebar.Single(r => r.Label == "Other").Open();
+            await vm.HistoryLoaded;
+            Assert.Equal("Other", vm.Sidebar.Last().Label);
+            Assert.Equal(2, vm.Sidebar.Count(r => r.Label == "Other"));
+            vm.Draft = "keep";
+            vm.Query = "Own";
+            Assert.DoesNotContain(vm.Sidebar, r => r.Label is "RECENTS" or "Other");
+            Assert.Equal("keep", vm.Draft);
+            vm.Query = "";
+            vm.Sidebar.Last().TogglePin();
+            Assert.Equal("PINNED", vm.Sidebar.First().Label);
+            Assert.Single(vm.Sidebar, r => r.Label == "Other");
+            await vm.ConfigureNavigationAsync("second", prefs);
+            Assert.DoesNotContain(vm.Sidebar, r => r.Pinned);
+            await vm.ConfigureNavigationAsync("first", new ChatNavigation(path));
+            Assert.Single(vm.Sidebar, r => r.Pinned);
+        }
+        finally { File.Delete(path); }
+    }
+
     private sealed class Controlled : IAgentSession, ITurnSession
     {
         public TaskCompletionSource End { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

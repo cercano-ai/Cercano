@@ -28,14 +28,13 @@ Objective: prove the full user path before broad parity work. Files: desktop nav
 - [~] Send with StreamProcessRequest, show incremental text, tools, errors and completion. Test explicit owner cancellation separately from closing an observation. Prevent duplicate sends after ambiguous disconnects.
 - [~] Close and reopen, resume, verify exact turn order and counts, reconnect mid-stream and observe a terminal-owned turn without taking control. Record actual agent and model results, not fixture responses.
 - [x] Verify saved inline image recovery early with text/image/text, deleted source file and both processes restarted. Compare PersistedTurn.ContentJson bytes and order; do not depend on ExportImage IDs. Track any discrepancy before extending previews.
-
-Viewer continuity checks passed in agent and desktop integration fixtures. The live viewer also resumed after a forced disconnect during a terminal reply. Owner recovery remains open.
+  Viewer continuity checks passed in agent and desktop integration fixtures. The live viewer also resumed after a forced disconnect during a terminal reply. Owner recovery remains open.
 
 ## Phase 4 — Complete workspace and editing
 
 Objective: preserve independent work across chats. Files: desktop Navigation, Transcript, Preview, composer, preferences and tests. Tests: state transitions, native macOS editing, image limits and visual comparisons.
 
-- [ ] Implement project grouping, filtering, pins and explicit-open Recents per device and agent, rename, delete and remaining audited conversation operations. Test deleted references, agent switches and projects-first collapse.
+- [~] Implement project grouping, filtering, pins and explicit-open Recents per device and agent, rename, delete and remaining audited conversation operations. Test deleted references, agent switches and projects-first collapse.
 - [ ] Preserve drafts, selection, scroll, preview and focus per chat. Test newline, configurable Command/Control+Enter, undo, selection, input methods, clipboard, picker and drop with ordered attachments.
 - [ ] Bound decoding and cache use. Support thumbnail and full preview, explicit selection and extensible preview types without opening server paths. Repeat restart test through the actual interface; distinguish corrupt, unavailable and expired data.
 

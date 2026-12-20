@@ -22,6 +22,7 @@ public sealed partial class AgentSession : IAgentSession
     private AsyncServerStreamingCall<Agent.StreamProcessResponse>? attachment;
     public IAsyncStreamReader<Agent.StreamProcessResponse>? Observer => attachment?.ResponseStream;
     private bool viewer;
+    internal string NavigationIdentity => pin == null ? "address:" + Address : "store:" + pin.StoreIdentity;
     public bool IsPinned => pin != null;
     public string Address { get; }
 

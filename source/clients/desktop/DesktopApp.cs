@@ -66,7 +66,11 @@ public sealed class DesktopApp : Application
                     if (token.IsCancellationRequested) { connected.Dispose(); return; }
                     session = connected;
                     if (target.Observe) await model.WatchAsync(connected, token);
-                    else await model.LoadAsync(session, connected.Address, token);
+                    else
+                    {
+                        await model.ConfigureNavigationAsync(connected.NavigationIdentity);
+                        if (!token.IsCancellationRequested) await model.LoadAsync(session, connected.Address, token);
+                    }
                 }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or
                     Grpc.Core.RpcException or IOException or InvalidDataException or NotSupportedException or EntryPointNotFoundException or UnauthorizedAccessException or System.Text.Json.JsonException or FormatException or System.ComponentModel.Win32Exception or OperationCanceledException)

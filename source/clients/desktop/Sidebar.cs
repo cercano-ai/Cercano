@@ -1,0 +1,86 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Cercano.Desktop;
+
+public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, WorkspaceViewModel Model)
+{
+    public bool Header => Chat == null;
+    public string PinLabel => Pinned ? "Unpin" : "Pin";
+    public void Open() { if (Chat != null) Model.OpenChat(Chat); }
+    public void TogglePin() { if (Chat != null) Model.TogglePin(Chat); }
+}
+
+public sealed partial class WorkspaceViewModel
+{
+    private ChatNavigation? navigation;
+    private string scope = "";
+    private ChatNavigationSnapshot state = new([], []);
+
+    public async Task ConfigureNavigationAsync(string identity, ChatNavigation? preferences = null)
+    {
+        scope = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
+        try
+        {
+            navigation = preferences ?? await Task.Run(() => new ChatNavigation());
+            state = navigation.Get(scope);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            navigation = null;
+            state = new([], []);
+            Status = "Cannot read pins and recent chats.";
+        }
+        Changed(nameof(Sidebar));
+    }
+
+    public IEnumerable<SidebarEntry> Sidebar
+    {
+        get
+        {
+            var visible = Chats.ToDictionary(c => c.Id);
+            SidebarEntry Entry(ChatSummary chat, bool pinned = false) =>
+                new(string.IsNullOrWhiteSpace(chat.Title) ? "Untitled chat" : chat.Title, chat, pinned, this);
+            var pins = state.Pins.Where(visible.ContainsKey).ToArray();
+            if (pins.Length != 0) yield return new("PINNED", null, false, this);
+            foreach (var id in pins)
+            {
+                yield return Entry(visible[id], true);
+                visible.Remove(id);
+            }
+            foreach (var project in visible.Values.GroupBy(c => c.Project))
+            {
+                yield return new(project.Key.Length == 0 ? "No project" : project.Key, null, false, this);
+                foreach (var chat in project) yield return Entry(chat);
+            }
+            if (Query.Length != 0) yield break;
+            var recent = state.Recents.Where(visible.ContainsKey).Take(8).ToArray();
+            if (recent.Length != 0) yield return new("RECENTS", null, false, this);
+            foreach (var id in recent) yield return Entry(visible[id]);
+        }
+    }
+
+    internal void OpenChat(ChatSummary chat)
+    {
+        Selected = chat;
+        SaveNavigation(n => n.RecordExplicitOpen(scope, chat.Id));
+    }
+
+    internal void TogglePin(ChatSummary chat) =>
+        SaveNavigation(n => n.SetPinned(scope, chat.Id, !state.Pins.Contains(chat.Id)));
+
+    private void SaveNavigation(Action<ChatNavigation> save)
+    {
+        if (navigation == null) { Status = "Navigation preferences unavailable."; return; }
+        try
+        {
+            save(navigation);
+            state = navigation.Get(scope);
+            Changed(nameof(Sidebar));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Status = "Could not save pins and recent chats.";
+        }
+    }
+}

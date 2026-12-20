@@ -93,3 +93,6 @@ Signed disposable generation 0c16c0e491de, credentials disabled. LiveViewerTests
 
 ### Pinned owner, signed generation 0c16c0e491de
 Desktop suite 82 passed, 5 live skipped. Separately, LiveTurnTests passed via WorkspaceViewModel.Send with credentials disabled. Reattached after disposal and checked exactly user then assistant with matching content. LiveCancellationTests passed on another fresh selection: explicit cancellation after a delta returned Cancelled, and one matching prompt was present on reattach. Not evidence of native button presses or server inference teardown.
+
+### Sidebar preferences
+Desktop suite 90 passed, 5 opt-in live skipped. Includes device-local navigation persistence and sidebar tests of explicit opens, search preserving drafts, pinned placement and agent isolation. Native appearance, simultaneous writers and project collapse not verified.

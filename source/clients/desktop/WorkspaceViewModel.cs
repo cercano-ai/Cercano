@@ -40,7 +40,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
                 history = [owner, ..chats];
             }
         }
-        Changed(nameof(Chats));
+        Changed(nameof(Chats)); Changed(nameof(Sidebar));
         Changed(nameof(ChatAction));
         Status = connectedStatus;
         if (owner != null) Selected = owner;
@@ -141,7 +141,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     public string Query
     {
         get => query;
-        set { query = value ?? ""; Changed(nameof(Chats)); }
+        set { query = value ?? ""; Changed(nameof(Chats)); Changed(nameof(Sidebar)); }
     }
     public IEnumerable<ChatSummary> Chats => history.Where(c =>
         c.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||

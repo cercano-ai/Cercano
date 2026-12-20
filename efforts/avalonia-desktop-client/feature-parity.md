@@ -163,3 +163,5 @@ Viewer reconnect: bounded resume on the same continuous terminal only. Tested se
 Live read-only reconnect passed with a real terminal and signed agent after dropping only the test viewer connection (see acceptance). Owner recovery remains separate.
 
 Pinned owners open their selected chat and can send after successful history loading. Other chats stay read-only. Live owner send, reattach and explicit cancellation passed. Automatic owner reconnect and creation of additional pinned owners remain open.
+
+Sidebar groups by agent project string, pins above projects, shows up to eight unpinned explicit opens outside search. Device-local preference scope uses hashed endpoint or pinned store identity. Rename, deletion and responsive layout remain pending.
