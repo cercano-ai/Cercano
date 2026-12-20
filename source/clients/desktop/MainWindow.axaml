@@ -31,7 +31,7 @@
         <ColumnDefinition Width="424" MinWidth="298"/>
       </Grid.ColumnDefinitions>
       <Grid Grid.RowSpan="2" Background="{DynamicResource Sidebar}" RowDefinitions="Auto,Auto,*" RowSpacing="10">
-        <Button IsVisible="{Binding !Viewing}" Margin="12,10,12,0" HorizontalAlignment="Stretch" Background="{DynamicResource Create}" Foreground="{DynamicResource Gold}" Command="{Binding NewChat}">＋  New chat</Button>
+        <Button IsVisible="{Binding !Viewing}" Margin="12,10,12,0" HorizontalAlignment="Stretch" Background="{DynamicResource Create}" Foreground="{DynamicResource Gold}" Command="{Binding NewChat}" Content="{Binding ChatAction}"/>
         <TextBox IsVisible="{Binding !Viewing}" Grid.Row="1" Margin="12,0" Text="{Binding Query}" PlaceholderText="Search chats" Background="{DynamicResource Deep}" BorderThickness="0"/>
         <ListBox Grid.Row="2" Background="Transparent" ItemsSource="{Binding Chats}" SelectedItem="{Binding Selected}">
           <ListBox.ItemTemplate><DataTemplate x:DataType="vm:ChatSummary">

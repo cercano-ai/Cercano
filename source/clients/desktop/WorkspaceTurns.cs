@@ -12,7 +12,7 @@ public sealed partial class WorkspaceViewModel
     public bool CanSend => agent is ITurnSession service && !lifetime.IsCancellationRequested &&
         !string.IsNullOrWhiteSpace(Draft) && !CanStop && reading == null &&
         (selected == null ? service.PinnedConversation == null :
-            startedHere.Contains(selected.Id) && !interrupted.Contains(selected.Id));
+            Owns(selected.Id) && !interrupted.Contains(selected.Id));
 
     private void UpdateActions()
     {

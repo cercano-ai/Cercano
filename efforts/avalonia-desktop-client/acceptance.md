@@ -90,3 +90,6 @@ Focused Go broker and server tests (TestObserveReply, TestStreamToolLoop_Autonom
 
 ### Live viewer interruption, macOS arm64
 Signed disposable generation 0c16c0e491de, credentials disabled. LiveViewerTests.FollowTerminalReply with CERCANO_TEST_ACTIVE_TERMINAL set to the active disposable CLI selection and CERCANO_TEST_DROP_VIEWER=1 passed (40 s). The loopback relay dropped the test viewer after its first nonempty delta. It accepted a second connection and the view model received one sealed row matching blue maple, with Send and Stop disabled. The terminal and separate native observer remained running. The test did not interrupt the native window or inspect pixels.
+
+### Pinned owner, signed generation 0c16c0e491de
+Desktop suite 82 passed, 5 live skipped. Separately, LiveTurnTests passed via WorkspaceViewModel.Send with credentials disabled. Reattached after disposal and checked exactly user then assistant with matching content. LiveCancellationTests passed on another fresh selection: explicit cancellation after a delta returned Cancelled, and one matching prompt was present on reattach. Not evidence of native button presses or server inference teardown.

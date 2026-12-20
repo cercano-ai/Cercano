@@ -161,3 +161,5 @@ Live terminal observation: verified foreground text and completion via ObserveRe
 Viewer reconnect: bounded resume on the same continuous terminal only. Tested separately with Go dispatch and desktop HTTP/2 fixture. Not owner-send retry.
 
 Live read-only reconnect passed with a real terminal and signed agent after dropping only the test viewer connection (see acceptance). Owner recovery remains separate.
+
+Pinned owners open their selected chat and can send after successful history loading. Other chats stay read-only. Live owner send, reattach and explicit cancellation passed. Automatic owner reconnect and creation of additional pinned owners remain open.

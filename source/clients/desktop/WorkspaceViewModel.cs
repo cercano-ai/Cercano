@@ -30,8 +30,20 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         lifetime = token;
         connectedStatus = $"{address}  ·  {chats.Count} chats";
         history = chats;
+        ChatSummary? owner = null;
+        if (session is ITurnSession { PinnedConversation: { } id })
+        {
+            owner = chats.FirstOrDefault(c => c.Id == id);
+            if (owner == null)
+            {
+                owner = new(id, "New chat", "", "");
+                history = [owner, ..chats];
+            }
+        }
         Changed(nameof(Chats));
+        Changed(nameof(ChatAction));
         Status = connectedStatus;
+        if (owner != null) Selected = owner;
         UpdateActions();
     }
 
@@ -61,6 +73,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         {
             if (selected == value) return;
             reading?.Cancel();
+            reading = null;
             selected = value;
             var reply = value == null ? null : active.GetValueOrDefault(value.Id);
             Transcript = reply?.Rows ?? new();
@@ -91,6 +104,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     {
         using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         reading = request;
+        interrupted.Add(id);
         Status = "Loading chat…";
         try
         {
@@ -110,7 +124,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             if (!request.IsCancellationRequested)
             {
                 interrupted.Remove(id);
-                Status = startedHere.Contains(id) ? connectedStatus : "Saved chat · read only";
+                Status = Owns(id) ? connectedStatus : "Saved chat · read only";
             }
         }
         catch (Exception ex) when (ex is RpcException or OperationCanceledException or IOException or InvalidDataException or ArgumentException or InvalidOperationException)
@@ -132,7 +146,14 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     public IEnumerable<ChatSummary> Chats => history.Where(c =>
         c.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
         c.Project.Contains(query, StringComparison.OrdinalIgnoreCase));
-    public void NewChat() => Selected = null;
+    private string? OwnerId => (agent as ITurnSession)?.PinnedConversation;
+    private bool Owns(string id) => OwnerId is { } pin ? pin == id : startedHere.Contains(id);
+    public string ChatAction => OwnerId == null ? "＋  New chat" : "Return to my chat";
+    public void NewChat()
+    {
+        Query = "";
+        Selected = OwnerId is { } id ? history.First(c => c.Id == id) : null;
+    }
     private void Changed([CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
