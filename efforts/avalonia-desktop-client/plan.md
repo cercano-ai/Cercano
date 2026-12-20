@@ -9,7 +9,7 @@ Objective: preserve the design and identify every terminal feature before produc
 - [x] Confirm feature branch, clean scope, ancestry of 00c1d3bd2 and 66d38c7af and the exact settings delta from f0b397dd9. Apply that reviewed delta to the feature branch only, preserving planning files; stop on unexpected conflicts.
 - [x] Complete the source and document audit against the running macOS prototype, both workspace images and all nine settings pages in both palettes. Record viewport, scale, fonts and reference paths. Preserve originals.
 - [x] Write architecture.md covering client and agent responsibilities, connection and turn lifetimes, state ownership, rendering, storage, permissions and compatibility. Document actual cancellation and replay behavior from source.
-- [~] Write feature-parity.md mapping terminal commands, shortcuts, menus and flows to desktop interactions, source symbols, protocol support, gaps, implementation and test evidence. Cross-check CLI registration, agent handlers, vision and task documentation. Write acceptance.md with fixtures, procedures, failure cases and platform evidence fields.
+- [x] Write feature-parity.md mapping terminal commands, shortcuts, menus and flows to desktop interactions, source symbols, protocol support, gaps, implementation and test evidence. Cross-check CLI registration, agent handlers, vision and task documentation. Write acceptance.md with fixtures, procedures, failure cases and platform evidence fields.
 
 ## Phase 2 — Connect the native shell
 
