@@ -1,3 +1,4 @@
+using Google.Protobuf;
 using Xunit;
 using Wire = global::Agent;
 
@@ -21,8 +22,13 @@ public sealed class AgentSessionTests
         using var timeout = CreateTimeout();
         await using var agent = await LoopbackAgent.StartAsync(timeout.Token);
         using var session = await AgentSession.AttachAsync(agent.Address, timeout.Token);
-        Assert.True(await session.DecideAsync("chat", "tool", "prompt", allow, timeout.Token));
+        foreach (var length in new[] { 0, 31, 33 })
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.DecideAsync(
+                "chat", "tool", "prompt", allow, ByteString.CopyFrom(new byte[length]), timeout.Token));
+        var proof = ByteString.CopyFrom(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        Assert.True(await session.DecideAsync("chat", "tool", "prompt", allow, proof, timeout.Token));
         var request = Assert.Single(agent.Decisions);
+        Assert.Equal(proof, request.DecisionProof);
         Assert.True(request.HasAllow);
         Assert.Equal(("chat", "tool", "prompt", allow),
             (request.ConversationId, request.ToolUseId, request.InputRequestId, request.Allow));

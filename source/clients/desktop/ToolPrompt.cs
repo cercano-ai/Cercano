@@ -1,24 +1,27 @@
+using Google.Protobuf;
 using Grpc.Core;
 
 namespace Cercano.Desktop;
 
 public interface IPromptSession
 {
-    Task<bool> DecideAsync(string chat, string tool, string prompt, bool allow, CancellationToken token);
+    Task<bool> DecideAsync(string chat, string tool, string prompt, bool allow, ByteString proof, CancellationToken token);
 }
 
 public sealed partial class AgentSession : IPromptSession
 {
-    public async Task<bool> DecideAsync(string chat, string tool, string prompt, bool allow, CancellationToken token)
+    public async Task<bool> DecideAsync(string chat, string tool, string prompt, bool allow, ByteString proof, CancellationToken token)
     {
         if (viewer || (pin != null && pin.Conversation != chat))
             throw new InvalidOperationException("Not the initiating conversation.");
         ArgumentException.ThrowIfNullOrWhiteSpace(chat);
         ArgumentException.ThrowIfNullOrWhiteSpace(tool);
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
+        if (pin == null && proof.Length != 32)
+            throw new InvalidOperationException("Missing initiating stream proof.");
         var result = await client.DecideToolPromptAsync(new()
         {
-            ConversationId = chat, ToolUseId = tool, InputRequestId = prompt, Allow = allow
+            ConversationId = chat, ToolUseId = tool, InputRequestId = prompt, Allow = allow, DecisionProof = proof
         }, deadline: DateTime.UtcNow.AddSeconds(10), cancellationToken: token);
         return result.Ok;
     }
@@ -46,6 +49,14 @@ public sealed partial class WorkspaceViewModel
         if (Viewing || request.BackgroundTurn || !request.SupportsExactDecision ||
             sender is not IPromptSession session || string.IsNullOrWhiteSpace(tool) ||
             string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(request.ToolName)) return;
+        // Capture the immutable value, not the mutable wire message. Never display or save it.
+        var proof = request.DecisionProof;
+        if (sender.PinnedConversation == null && proof.Length != 32)
+        {
+            rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.Warning,
+                "This agent cannot verify the initiating client. Desktop approval is unavailable."));
+            return;
+        }
         var risk = request.Destructive ? "Destructive action · " : "";
         var details = string.IsNullOrEmpty(request.Disclosure) ? request.ArgsJson : request.Disclosure + "\n" + request.ArgsJson;
         prompts[chat] = new($"{risk}Allow {request.ToolName} once?", details, Decide);
@@ -60,7 +71,7 @@ public sealed partial class WorkspaceViewModel
             string outcome;
             try
             {
-                var ok = await session.DecideAsync(chat, tool, id, allow, token);
+                var ok = await session.DecideAsync(chat, tool, id, allow, proof, token);
                 outcome = ok ? (allow ? "Allowed once." : "Denied.") : "This request is no longer pending.";
             }
             catch (RpcException ex) when (ex.StatusCode == StatusCode.FailedPrecondition)

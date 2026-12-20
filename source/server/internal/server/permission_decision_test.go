@@ -97,7 +97,7 @@ func TestPreparedPermissionDecisions(t *testing.T) {
 			ctx, cancel := context.WithTimeout(workctx, 5*time.Second)
 			defer cancel()
 			go func() {
-				d, _ := s.waitPermissionPrompt(ctx, "c", "tool", "live", func(bool) error { close(ready); return nil })
+				d, _ := s.waitPermissionPrompt(ctx, "c", "tool", "live", func(bool, []byte) error { close(ready); return nil })
 				done <- d
 			}()
 			<-ready
@@ -181,7 +181,10 @@ func TestPreparedPermissionDecisions(t *testing.T) {
 				t.Fatal("decision canceled the admitted turn")
 			}
 			// The same terminal can decide a new prompt, but not replay the prior ID.
-			d, err := s.waitPermissionPrompt(ctx, "c", "tool", "next", func(exactSupported bool) error {
+			d, err := s.waitPermissionPrompt(ctx, "c", "tool", "next", func(exactSupported bool, proof []byte) error {
+				if len(proof) != 0 {
+					t.Fatal("pinned prompt received proof")
+				}
 				if !exactSupported {
 					t.Fatal("missing exact support")
 				}

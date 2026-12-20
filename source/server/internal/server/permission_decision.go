@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
 	"strings"
 
 	"cercano/source/server/internal/agent"
@@ -12,6 +13,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+const decisionProofSize = 32
+
 type permissionGateKey struct{ conversation, tool string }
 type permissionGate struct {
 	owner broker.Owner
@@ -21,19 +24,26 @@ type permissionGate struct {
 // waitPermission binds only a registered per-turn barrier, never authority
 // inferred from RPC metadata. The notify runs after the broker registers it.
 func (s *Server) waitPermission(ctx context.Context, conv, tool string, notify func() error) (agent.Decision, error) {
-	return s.waitPermissionPrompt(ctx, conv, tool, "", func(bool) error { return notify() })
+	return s.waitPermissionPrompt(ctx, conv, tool, "", func(bool, []byte) error { return notify() })
 }
 
 func validPromptID(id string) bool {
 	return strings.TrimSpace(id) != "" && !strings.ContainsRune(id, 0)
 }
 
-func (s *Server) waitPermissionPrompt(ctx context.Context, conv, tool, requestID string, notify func(bool) error) (agent.Decision, error) {
+func (s *Server) waitPermissionPrompt(ctx context.Context, conv, tool, requestID string, notify func(bool, []byte) error) (agent.Decision, error) {
 	wait := func() (agent.Decision, error) {
 		if exact, ok := s.permBroker.(permissions.ExactPrompts); ok && validPromptID(conv) && validPromptID(tool) && validPromptID(requestID) {
-			return exact.WaitPrompt(ctx, conv, tool, requestID, func() error { return notify(true) })
+			var proof []byte
+			if s.coexistence == nil {
+				proof = make([]byte, decisionProofSize)
+				if _, err := rand.Read(proof); err != nil {
+					return agent.Decision{}, err
+				}
+			}
+			return exact.WaitPrompt(ctx, conv, tool, requestID, proof, func() error { return notify(true, proof) })
 		}
-		return s.permBroker.WaitWithNotify(ctx, conv, tool, func() error { return notify(false) })
+		return s.permBroker.WaitWithNotify(ctx, conv, tool, func() error { return notify(false, nil) })
 	}
 	if s.coexistence == nil {
 		return wait()
@@ -67,25 +77,30 @@ func (s *Server) waitPermissionPrompt(ctx context.Context, conv, tool, requestID
 }
 
 func (s *Server) resolvePermission(ctx context.Context, conv, tool string, decision agent.Decision) (bool, error) {
-	return s.resolvePermissionPrompt(ctx, conv, tool, "", decision)
+	return s.resolvePermissionPrompt(ctx, conv, tool, "", nil, decision)
 }
 
 func (s *Server) DecideToolPrompt(ctx context.Context, req *proto.DecideToolPromptRequest) (*proto.DecideToolPromptResponse, error) {
 	if req == nil || req.Allow == nil || !validPromptID(req.ConversationId) || !validPromptID(req.ToolUseId) || !validPromptID(req.InputRequestId) {
 		return nil, status.Error(codes.InvalidArgument, "conversation_id, tool_use_id, input_request_id and explicit allow are required")
 	}
-	ok, err := s.resolvePermissionPrompt(ctx, req.ConversationId, req.ToolUseId, req.InputRequestId, agent.Decision{Allow: req.GetAllow()})
+	ok, err := s.resolvePermissionPrompt(ctx, req.ConversationId, req.ToolUseId, req.InputRequestId, req.DecisionProof, agent.Decision{Allow: req.GetAllow()})
 	if err != nil {
 		return nil, err
 	}
 	return &proto.DecideToolPromptResponse{Ok: ok}, nil
 }
 
-func (s *Server) resolvePermissionPrompt(ctx context.Context, conv, tool, requestID string, decision agent.Decision) (bool, error) {
+func (s *Server) resolvePermissionPrompt(ctx context.Context, conv, tool, requestID string, proof []byte, decision agent.Decision) (bool, error) {
 	resolve := func() bool {
 		if requestID != "" {
+			if s.coexistence != nil {
+				proof = nil // Only the retained terminal binding authorizes pinned decisions.
+			} else if len(proof) != decisionProofSize {
+				return false
+			}
 			exact, ok := s.permBroker.(permissions.ExactPrompts)
-			return ok && ctx.Err() == nil && exact.ResolvePrompt(conv, tool, requestID, decision.Allow)
+			return ok && ctx.Err() == nil && exact.ResolvePrompt(conv, tool, requestID, proof, decision.Allow)
 		}
 		return s.permBroker != nil && s.permBroker.Resolve(conv, tool, decision)
 	}

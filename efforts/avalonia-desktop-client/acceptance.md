@@ -108,3 +108,5 @@ Window follow-up: all 4 desktop.windowtests passed after the headless test reque
 Owner recovery: 128 desktop tests passed (5 live skips), 4 production headless window tests passed. Kestrel interruption after partial output verified owner reattachment without rereading selection or repeating Send. Controlled stop and EOF tests verified failed refresh retains transcript and draft; successful refresh restores Send. Live owner network drop not yet verified.
 
 Exact tool decisions: desktop.tests 133 passed, 5 opt-in skips; desktop.windowtests 4 passed. Loopback tests verify explicit false/true and exact identifiers. Workspace tests cover switching, repeated clicks and legacy prompts. Go race tests passed for Prompt|Permission|PendingDecisions in internal/server and internal/agent. No live native approval click tested.
+
+Ordinary exact decisions: desktop.tests 135 passed, 5 live skips; desktop.windowtests 4 passed. Focused Go race tests (Prompt|Permission|PendingDecisions|Proof) passed in internal/server and internal/agent. Loopback tests check proof forwarding and fail-closed handling. Not a native live approval test.

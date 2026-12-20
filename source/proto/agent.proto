@@ -1479,6 +1479,7 @@ message DecideToolPromptRequest {
   string tool_use_id = 2;
   string input_request_id = 3;
   optional bool allow = 4; // Required: false explicitly denies.
+  bytes decision_proof = 5; // Echo the ordinary initiating stream’s one-use proof.
 }
 message DecideToolPromptResponse { bool ok = 1; }
 message DenyToolCallRequest  { string tool_use_id = 1; string conversation_id = 2; string message = 3; }
@@ -1526,6 +1527,7 @@ message ToolExecComplete {
   int32 start_line = 5;
 }
 message PermissionRequired {
+  bytes decision_proof = 25; // Private to the ordinary initiating stream. Never log or forward.
   bool supports_exact_decision = 24; // Owner stream supports DecideToolPrompt.
   string input_request_id = 23;
   string disclosure = 6; // canonical display-only risk and exact invocation details

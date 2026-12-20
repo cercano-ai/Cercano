@@ -175,3 +175,5 @@ Phase 4: automatic projects-first collapse and manual toggles; per-chat native t
 Owner Send: on Unavailable the desktop attempts bounded same-pin reattachment. Check saved messages stages a full history read before replacing partial output. No replay of interrupted writes. Idle connection loss remains open.
 
 Phase 5 partial: initiating desktop turns offer Allow once and Deny for advertised exact prompts only. DecideToolPrompt matches the pending request under lock. No legacy retry or persistent grants. The terminal retains its existing methods. Background and observer prompts are not actionable here.
+
+Ordinary DecideToolPrompt requires a private 32-byte one-use proof on the initiating stream. Pinned sessions retain terminal checks. No fallback to legacy approval. This does not secure legacy methods or encrypt the transport.

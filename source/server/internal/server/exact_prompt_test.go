@@ -28,31 +28,50 @@ func TestDecideToolPromptValidationAndCancellation(t *testing.T) {
 			t.Fatalf("%v: %v", req, err)
 		}
 	}
-	decide := func(id string, want bool) {
+	decide := func(id string, proof []byte, want bool) {
 		t.Helper()
-		r, err := rpc.DecideToolPrompt(ctx, &proto.DecideToolPromptRequest{ConversationId: "c", ToolUseId: "tool", InputRequestId: id, Allow: &allow})
+		r, err := rpc.DecideToolPrompt(ctx, &proto.DecideToolPromptRequest{ConversationId: "c", ToolUseId: "tool", InputRequestId: id, DecisionProof: proof, Allow: &allow})
 		if err != nil || r.GetOk() != want {
 			t.Fatalf("%s: %v %v", id, r, err)
 		}
 	}
 	waiter, stop := context.WithCancel(ctx)
 	defer stop()
-	_, err := s.waitPermissionPrompt(waiter, "c", "tool", "old", func(bool) error {
+	_, err := s.waitPermissionPrompt(waiter, "c", "tool", "old", func(_ bool, proof []byte) error {
 		stop()
-		decide("old", false) // Still registered: cleanup cannot run until notify returns.
+		decide("old", proof, false) // Still registered: cleanup cannot run until notify returns.
 		return nil
 	})
 	if err != context.Canceled {
 		t.Fatal(err)
 	}
-	d, err := s.waitPermissionPrompt(ctx, "c", "tool", "live", func(bool) error {
-		decide("old", false)
+	var used []byte
+	d, err := s.waitPermissionPrompt(ctx, "c", "tool", "live", func(_ bool, proof []byte) error {
+		if len(proof) != 32 {
+			t.Fatal("expected 32-byte proof")
+		}
+		used = proof
+		decide("old", proof, false)
 		allow = false
-		decide("live", true)
-		decide("live", false)
+		decide("live", nil, false)
+		wrong := append([]byte(nil), proof...)
+		wrong[0] ^= 1
+		decide("live", wrong, false)
+		decide("live", proof, true)
+		decide("live", proof, false)
 		return nil
 	})
 	if err != nil || d != (agent.Decision{}) {
+		t.Fatal(d, err)
+	}
+	// Reusing every public ID must not make a consumed proof valid again.
+	allow = true
+	d, err = s.waitPermissionPrompt(ctx, "c", "tool", "live", func(_ bool, proof []byte) error {
+		decide("live", used, false)
+		decide("live", proof, true)
+		return nil
+	})
+	if err != nil || d != (agent.Decision{Allow: true}) {
 		t.Fatal(d, err)
 	}
 }
@@ -61,10 +80,10 @@ func TestDecideToolPromptNoLegacyFallback(t *testing.T) {
 	s := &Server{permBroker: struct{ permissions.Broker }{permissions.New(nil, agent.NewPendingDecisions(), nil)}}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	d, err := s.waitPermissionPrompt(ctx, "c", "tool", "live", func(exact bool) error {
+	d, err := s.waitPermissionPrompt(ctx, "c", "tool", "live", func(exact bool, proof []byte) error {
 		allow := true
 		r, e := s.DecideToolPrompt(ctx, &proto.DecideToolPromptRequest{ConversationId: "c", ToolUseId: "tool", InputRequestId: "live", Allow: &allow})
-		if exact || e != nil || r.GetOk() {
+		if exact || len(proof) != 0 || e != nil || r.GetOk() {
 			t.Fatal(exact, r, e)
 		}
 		_, e = s.DenyToolCall(ctx, &proto.DenyToolCallRequest{ConversationId: "c", ToolUseId: "tool", Message: "redirect"})

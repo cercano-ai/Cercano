@@ -1,3 +1,4 @@
+using Google.Protobuf;
 using System.Runtime.CompilerServices;
 using Xunit;
 
@@ -109,21 +110,26 @@ public sealed class WorkspaceTurnTests
     [InlineData(true, true)]
     [InlineData(true, false)]
     [InlineData(false, false)]
-    public async Task DecisionsAreBoundToTheVisibleOwnerPrompt(bool supported, bool allow)
+    [InlineData(true, true, 0)]
+    [InlineData(true, false, 31)]
+    public async Task DecisionsAreBoundToTheVisibleOwnerPrompt(bool supported, bool allow, int length = 32)
     {
+        var proof = ByteString.CopyFrom(System.Security.Cryptography.RandomNumberGenerator.GetBytes(length));
         using var session = new Controlled { Prompt = new()
         {
             ToolName = "Write", ToolUseId = "tool", InputRequestId = "unique",
-            SupportsExactDecision = supported, ArgsJson = "sensitive", Disclosure = "exact invocation"
+            DecisionProof = proof, SupportsExactDecision = supported, ArgsJson = "sensitive", Disclosure = "exact invocation"
         }};
         var vm = new WorkspaceViewModel();
         await vm.LoadAsync(session, "local", default);
         vm.Draft = "one";
         var send = vm.Send();
         var chat = Assert.Single(vm.Chats);
-        if (supported)
+        if (supported && length == 32)
         {
             var shown = Assert.IsType<ToolPrompt>(vm.CurrentPrompt);
+            Assert.DoesNotContain(proof.ToBase64(), shown.Details);
+            session.Prompt.DecisionProof = ByteString.Empty;
             Assert.Contains("exact invocation", shown.Details);
             vm.NewChat();
             await shown.AllowOnce();
@@ -131,7 +137,7 @@ public sealed class WorkspaceTurnTests
             vm.Selected = chat;
             await (allow ? shown.AllowOnce() : shown.Deny());
             await shown.AllowOnce();
-            Assert.Equal((chat.Id, "tool", "unique", allow), Assert.Single(session.Decisions));
+            Assert.Equal((chat.Id, "tool", "unique", allow, proof), Assert.Single(session.Decisions));
         }
         else Assert.Empty(session.Decisions);
         Assert.Null(vm.CurrentPrompt);
@@ -144,10 +150,10 @@ public sealed class WorkspaceTurnTests
     {
         public TaskCompletionSource End { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Agent.PermissionRequired? Prompt { get; init; }
-        public List<(string, string, string, bool)> Decisions { get; } = [];
-        public Task<bool> DecideAsync(string chat, string tool, string prompt, bool allow, CancellationToken token)
+        public List<(string, string, string, bool, ByteString)> Decisions { get; } = [];
+        public Task<bool> DecideAsync(string chat, string tool, string prompt, bool allow, ByteString proof, CancellationToken token)
         {
-            Decisions.Add((chat, tool, prompt, allow));
+            Decisions.Add((chat, tool, prompt, allow, proof));
             return Task.FromResult(true);
         }
         public int Calls { get; private set; }

@@ -4108,7 +4108,7 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			}
 		}()
 		id := fmt.Sprintf("permission-%d-%s", turnGen, conversation.NewID())
-		d, err := s.waitPermissionPrompt(ctx, convID, toolUseID, id, func(exact bool) error {
+		d, err := s.waitPermissionPrompt(ctx, convID, toolUseID, id, func(exact bool, proof []byte) error {
 			owner, source := s.inputOwner(ctx, convID)
 			if source == "" {
 				source = name
@@ -4120,6 +4120,7 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			// Observer snapshots must not advertise the owner-stream capability.
 			ownerPrompt := protobuf.Clone(prompt).(*proto.PermissionRequired)
 			ownerPrompt.SupportsExactDecision = exact
+			ownerPrompt.DecisionProof = proof
 			return stream.Send(&proto.StreamProcessResponse{Payload: &proto.StreamProcessResponse_PermissionRequired{PermissionRequired: ownerPrompt}})
 		})
 		if err != nil {

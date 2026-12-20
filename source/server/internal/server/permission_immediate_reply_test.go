@@ -43,14 +43,21 @@ func TestPermissionReplyDuringPromptDelivery(t *testing.T) {
 	replies := make(chan bool, 1)
 	stream := &immediatePermissionStream{ctx: ctx, reply: func(prompt *proto.PermissionRequired) {
 		checkLiveNotice(t, srv, "immediate-owner", "permission", true)
-		if !prompt.SupportsExactDecision || prompt.InputRequestId == "" {
+		if !prompt.SupportsExactDecision || prompt.InputRequestId == "" || len(prompt.DecisionProof) != 32 {
 			t.Error("owner missing exact prompt capability")
 		}
-		if prompts := srv.pendingPrompts.snapshot("immediate-owner"); len(prompts) != 1 || prompts[0].SupportsExactDecision {
+		if prompts := srv.pendingPrompts.snapshot("immediate-owner"); len(prompts) != 1 || prompts[0].SupportsExactDecision || len(prompts[0].DecisionProof) != 0 {
 			t.Error("observer should receive prompt without owner capability")
 		}
+		notices, detach := srv.inputRequests.subscribe("immediate-owner")
+		defer detach()
+		for _, notice := range (<-notices).Opened {
+			if len(notice.GetPermission().GetDecisionProof()) != 0 {
+				t.Error("proof leaked to input observer")
+			}
+		}
 		allow := true
-		r, err := srv.DecideToolPrompt(ctx, &proto.DecideToolPromptRequest{ConversationId: "immediate-owner", ToolUseId: prompt.ToolUseId, InputRequestId: prompt.InputRequestId, Allow: &allow})
+		r, err := srv.DecideToolPrompt(ctx, &proto.DecideToolPromptRequest{ConversationId: "immediate-owner", ToolUseId: prompt.ToolUseId, InputRequestId: prompt.InputRequestId, DecisionProof: prompt.DecisionProof, Allow: &allow})
 		accepted := err == nil && r.GetOk()
 		replies <- accepted
 		if !accepted {

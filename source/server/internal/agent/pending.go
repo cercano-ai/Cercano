@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"sync"
 )
@@ -29,6 +31,7 @@ func (e *FollowUpDenial) Error() string { return "user declined with follow-up m
 type decisionWaiter struct {
 	ctx       context.Context
 	requestID string
+	proof     []byte
 	ch        chan Decision
 }
 
@@ -62,16 +65,16 @@ func (p *PendingDecisions) Wait(ctx context.Context, conversationID, toolUseID s
 // immediate reply (including one from an attaching client) cannot be lost in
 // the gap between notification and waiter registration.
 func (p *PendingDecisions) WaitWithNotify(ctx context.Context, conversationID, toolUseID string, notify func() error) (Decision, error) {
-	return p.WaitPrompt(ctx, conversationID, toolUseID, "", notify)
+	return p.WaitPrompt(ctx, conversationID, toolUseID, "", nil, notify)
 }
 
-// WaitPrompt binds the request ID to this particular registration before notify.
-func (p *PendingDecisions) WaitPrompt(ctx context.Context, conversationID, toolUseID, requestID string, notify func() error) (Decision, error) {
+// WaitPrompt binds the request ID and optional proof to this particular registration before notify.
+func (p *PendingDecisions) WaitPrompt(ctx context.Context, conversationID, toolUseID, requestID string, proof []byte, notify func() error) (Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return Decision{}, err
 	}
 	key := decisionKey(conversationID, toolUseID)
-	w := &decisionWaiter{ctx: ctx, requestID: requestID, ch: make(chan Decision, 1)}
+	w := &decisionWaiter{ctx: ctx, requestID: requestID, proof: bytes.Clone(proof), ch: make(chan Decision, 1)}
 	p.mu.Lock()
 	if _, exists := p.waiters[key]; exists {
 		p.mu.Unlock()
@@ -105,20 +108,24 @@ func (p *PendingDecisions) WaitPrompt(ctx context.Context, conversationID, toolU
 // Resolve delivers a decision to the waiter registered under
 // (conversationID, toolUseID). Returns false when no such waiter exists.
 func (p *PendingDecisions) Resolve(conversationID, toolUseID string, d Decision) bool {
-	return p.resolve(conversationID, toolUseID, "", d)
+	return p.resolve(conversationID, toolUseID, "", nil, d)
 }
 
 // ResolvePrompt never falls back to tool-only matching.
-func (p *PendingDecisions) ResolvePrompt(conversationID, toolUseID, requestID string, allow bool) bool {
-	return requestID != "" && p.resolve(conversationID, toolUseID, requestID, Decision{Allow: allow})
+func (p *PendingDecisions) ResolvePrompt(conversationID, toolUseID, requestID string, proof []byte, allow bool) bool {
+	return requestID != "" && p.resolve(conversationID, toolUseID, requestID, proof, Decision{Allow: allow})
 }
 
-func (p *PendingDecisions) resolve(conversationID, toolUseID, requestID string, d Decision) bool {
+func (p *PendingDecisions) resolve(conversationID, toolUseID, requestID string, proof []byte, d Decision) bool {
 	key := decisionKey(conversationID, toolUseID)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	w := p.waiters[key]
-	if w == nil || (requestID != "" && w.requestID != requestID) || w.ctx.Err() != nil {
+	if w == nil || w.ctx.Err() != nil {
+		return false
+	}
+	// Legacy decisions remain tool-scoped. Pinned exact decisions use an empty proof.
+	if requestID != "" && (w.requestID != requestID || subtle.ConstantTimeCompare(w.proof, proof) != 1) {
 		return false
 	}
 	// Resolve is one-shot. Remove the address before delivery so retries cannot

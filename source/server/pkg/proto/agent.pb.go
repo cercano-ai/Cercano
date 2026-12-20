@@ -9869,7 +9869,8 @@ type DecideToolPromptRequest struct {
 	ConversationId string                 `protobuf:"bytes,1,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
 	ToolUseId      string                 `protobuf:"bytes,2,opt,name=tool_use_id,json=toolUseId,proto3" json:"tool_use_id,omitempty"`
 	InputRequestId string                 `protobuf:"bytes,3,opt,name=input_request_id,json=inputRequestId,proto3" json:"input_request_id,omitempty"`
-	Allow          *bool                  `protobuf:"varint,4,opt,name=allow,proto3,oneof" json:"allow,omitempty"` // Required: false explicitly denies.
+	Allow          *bool                  `protobuf:"varint,4,opt,name=allow,proto3,oneof" json:"allow,omitempty"`                               // Required: false explicitly denies.
+	DecisionProof  []byte                 `protobuf:"bytes,5,opt,name=decision_proof,json=decisionProof,proto3" json:"decision_proof,omitempty"` // Echo the ordinary initiating stream’s one-use proof.
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -9930,6 +9931,13 @@ func (x *DecideToolPromptRequest) GetAllow() bool {
 		return *x.Allow
 	}
 	return false
+}
+
+func (x *DecideToolPromptRequest) GetDecisionProof() []byte {
+	if x != nil {
+		return x.DecisionProof
+	}
+	return nil
 }
 
 type DecideToolPromptResponse struct {
@@ -10642,6 +10650,7 @@ func (x *ToolExecComplete) GetStartLine() int32 {
 
 type PermissionRequired struct {
 	state                 protoimpl.MessageState `protogen:"open.v1"`
+	DecisionProof         []byte                 `protobuf:"bytes,25,opt,name=decision_proof,json=decisionProof,proto3" json:"decision_proof,omitempty"`                            // Private to the ordinary initiating stream. Never log or forward.
 	SupportsExactDecision bool                   `protobuf:"varint,24,opt,name=supports_exact_decision,json=supportsExactDecision,proto3" json:"supports_exact_decision,omitempty"` // Owner stream supports DecideToolPrompt.
 	InputRequestId        string                 `protobuf:"bytes,23,opt,name=input_request_id,json=inputRequestId,proto3" json:"input_request_id,omitempty"`
 	Disclosure            string                 `protobuf:"bytes,6,opt,name=disclosure,proto3" json:"disclosure,omitempty"` // canonical display-only risk and exact invocation details
@@ -10685,6 +10694,13 @@ func (x *PermissionRequired) ProtoReflect() protoreflect.Message {
 // Deprecated: Use PermissionRequired.ProtoReflect.Descriptor instead.
 func (*PermissionRequired) Descriptor() ([]byte, []int) {
 	return file_agent_proto_rawDescGZIP(), []int{146}
+}
+
+func (x *PermissionRequired) GetDecisionProof() []byte {
+	if x != nil {
+		return x.DecisionProof
+	}
+	return nil
 }
 
 func (x *PermissionRequired) GetSupportsExactDecision() bool {
@@ -23270,12 +23286,13 @@ const file_agent_proto_rawDesc = "" +
 	"\apersist\x18\x02 \x01(\bR\apersist\x12'\n" +
 	"\x0fconversation_id\x18\x03 \x01(\tR\x0econversationId\"'\n" +
 	"\x15AllowToolCallResponse\x12\x0e\n" +
-	"\x02ok\x18\x01 \x01(\bR\x02ok\"\xb1\x01\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\"\xd8\x01\n" +
 	"\x17DecideToolPromptRequest\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x1e\n" +
 	"\vtool_use_id\x18\x02 \x01(\tR\ttoolUseId\x12(\n" +
 	"\x10input_request_id\x18\x03 \x01(\tR\x0einputRequestId\x12\x19\n" +
-	"\x05allow\x18\x04 \x01(\bH\x00R\x05allow\x88\x01\x01B\b\n" +
+	"\x05allow\x18\x04 \x01(\bH\x00R\x05allow\x88\x01\x01\x12%\n" +
+	"\x0edecision_proof\x18\x05 \x01(\fR\rdecisionProofB\b\n" +
 	"\x06_allow\"*\n" +
 	"\x18DecideToolPromptResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\"x\n" +
@@ -23318,8 +23335,9 @@ const file_agent_proto_rawDesc = "" +
 	"\bis_error\x18\x03 \x01(\bR\aisError\x12\x16\n" +
 	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x1d\n" +
 	"\n" +
-	"start_line\x18\x05 \x01(\x05R\tstartLine\"\x97\x03\n" +
-	"\x12PermissionRequired\x126\n" +
+	"start_line\x18\x05 \x01(\x05R\tstartLine\"\xbe\x03\n" +
+	"\x12PermissionRequired\x12%\n" +
+	"\x0edecision_proof\x18\x19 \x01(\fR\rdecisionProof\x126\n" +
 	"\x17supports_exact_decision\x18\x18 \x01(\bR\x15supportsExactDecision\x12(\n" +
 	"\x10input_request_id\x18\x17 \x01(\tR\x0einputRequestId\x12\x1e\n" +
 	"\n" +
