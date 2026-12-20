@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.14" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.14" />
+    <PackageReference Include="Avalonia.Headless" Version="11.3.14" />
+    <None Include="../cli/internal/theme/palette.go" Link="palette.go" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../website/public/hero-tui.png" Link="hero-tui.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
