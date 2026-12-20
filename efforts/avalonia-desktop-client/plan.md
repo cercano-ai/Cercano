@@ -35,8 +35,8 @@ Objective: prove the full user path before broad parity work. Files: desktop nav
 Objective: preserve independent work across chats. Files: desktop Navigation, Transcript, Preview, composer, preferences and tests. Tests: state transitions, native macOS editing, image limits and visual comparisons.
 
 - [~] Implement project grouping, filtering, pins and explicit-open Recents per device and agent, rename, delete and remaining audited conversation operations. Test deleted references, agent switches and projects-first collapse.
-- [ ] Preserve drafts, selection, scroll, preview and focus per chat. Test newline, configurable Command/Control+Enter, undo, selection, input methods, clipboard, picker and drop with ordered attachments.
-- [ ] Bound decoding and cache use. Support thumbnail and full preview, explicit selection and extensible preview types without opening server paths. Repeat restart test through the actual interface; distinguish corrupt, unavailable and expired data.
+- [~] Preserve drafts, selection, scroll, preview and focus per chat. Test newline, configurable Command/Control+Enter, undo, selection, input methods, clipboard, picker and drop with ordered attachments.
+- [~] Bound decoding and cache use. Support thumbnail and full preview, explicit selection and extensible preview types without opening server paths. Repeat restart test through the actual interface; distinguish corrupt, unavailable and expired data.
 
 ## Phase 5 — Tasks, approvals and status
 
