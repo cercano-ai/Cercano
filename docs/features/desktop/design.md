@@ -27,7 +27,7 @@ The sample transcript shows a completed shortcut check, an export retry and a fa
 
 ## Interaction decisions
 
-- **Left** — group recent conversations by workspace root. The sample has two projects and session-only pins. In the live client, show unread requests next to the conversation even when its project is collapsed.
+- **Left** — group recent conversations by workspace root. The sample has two projects and session-only pins. Recents sits below Projects and shows up to eight unpinned conversations across projects in last-opened order. Switching agent tabs does not reorder it. Search hides Recents to avoid duplicate results. In the live client, show unread requests next to the conversation even when its project is collapsed.
 - **Center** — keep Main first. Child tabs observe execution. Retain completed work, distinguish queued, running, paused, failed and interrupted, and mark liveness unknown on feed loss. Dismiss hides a view. Stop targets a specific task. Never let closing a tab cancel work. Show input requests on Main without stealing focus. Approvals use their own controls.
 - **Right** — show the selected image until the user picks another. New output should never replace a zoomed image mid-inspection. Keep thumbnail, full preview and model attachment linked by ID. Missing bytes require a visible reattach action. The sample includes a selectable source file. General file navigation and diffs are future work.
 - **Appearance** — use the CLI cr4k3r_j4x palette for deep and surface backgrounds, navy prompts, orange identity, lime focus and cyan activity. Try warm off-white proportional prose for longer reading. Keep code, tools, model routing and context counts monospaced. Compare this against all-amber transcript text in a long session.

@@ -39,6 +39,9 @@ partial class Workspace
     readonly List<string> groups=["Cercano","Cercano","Cercano"];
     readonly HashSet<int> pinned=[0,4];
     readonly HashSet<string> collapsed=[];
+    // Seed the prototype with sample conversation history, newest first.
+    readonly List<int> recentlyOpened = [0, 2, 5, 1];
+    IEnumerable<int> RecentChats => recentlyOpened.Where(id => !pinned.Contains(id)).Take(8);
     readonly TextBox search=new(){Watermark="Search chats",FontSize=14,Background=Ink(Deep),BorderThickness=new(0)};
     readonly TextBlock heading=Label("",Muted,13);
     readonly Border sidebar=new(){Background=Ink("Sidebar"),Padding=new(12),ClipToBounds=true};
@@ -203,6 +206,12 @@ partial class Workspace
                 RefreshSidebar();
             },Gold),IconButton(Plus,"New chat in "+group,()=>NewChat(group))));
             if(!folded)foreach(int id in members.Where(i=>!pinned.Contains(i)))Row(id);
+        }
+        if (query.Length == 0)
+        {
+            Section("RECENTS");
+            foreach (int id in RecentChats) Row(id);
+            if (!RecentChats.Any()) projects.Children.Add(Label(" No recent chats"));
         }
         if(ids.Count==0)projects.Children.Add(Label(" No matching chats"));
     }

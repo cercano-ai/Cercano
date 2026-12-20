@@ -150,6 +150,8 @@ partial class Workspace : Window
         Select(1,0);
         if(!string.IsNullOrEmpty(editor.Text) || showPreview) throw new InvalidOperationException();
         Select(0,0);
+        if (RecentChats.First() != 1 || RecentChats.Count(id => id == 1) != 1)
+            throw new InvalidOperationException("Recents order or duplicate");
         if(editor.Text!="draft ↗") throw new InvalidOperationException();
         Send();
         if(!string.IsNullOrEmpty(editor.Text)) throw new InvalidOperationException();
@@ -165,7 +167,9 @@ partial class Workspace : Window
         OpenPreview(sourcePreview);
         if(!source.IsVisible || Current.Items.Count!=2) throw new InvalidOperationException();
         NewChat("Developer docs");
+        if (RecentChats.First() != chat) throw new InvalidOperationException("New chat missing from Recents");
         TogglePin(chat);
+        if (RecentChats.Contains(chat)) throw new InvalidOperationException("Pinned chat duplicated in Recents");
         if(recap.IsVisible || !pinned.Contains(chat) || Current.Items.Count!=0) throw new InvalidOperationException();
         Select(0,0);
         if(!recap.IsVisible || Current.Active!=sourcePreview) throw new InvalidOperationException();
@@ -202,6 +206,8 @@ partial class Workspace : Window
         if(next!=chat)
         {
             chat=next;
+            recentlyOpened.Remove(chat);
+            recentlyOpened.Insert(0, chat);
             showPreview=Current.Visible;
             ResizePanes();
             RenderPreview();
