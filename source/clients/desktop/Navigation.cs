@@ -215,19 +215,4 @@ partial class Workspace
         }
         if(ids.Count==0)projects.Children.Add(Label(" No matching chats"));
     }
-    void ShowSettings()
-    {
-        var size=new Slider{Minimum=12,Maximum=24,Value=editor.FontSize,TickFrequency=1,IsSnapToTickEnabled=true};
-        size.ValueChanged+=(_,_)=>{foreach(var input in editors)input.FontSize=size.Value;};
-        var dialog=new Window{Title="Cercano settings",Width=365,Height=272,CanResize=false,WindowStartupLocation=WindowStartupLocation.CenterOwner};
-        var theme = new ComboBox
-        {
-            ItemsSource = new[] { "cr4k3r_j4x", "Daylight" },
-            SelectedIndex = isDaylight ? 1 : 0,
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
-        theme.SelectionChanged += (_, _) => SetDaylight(theme.SelectedIndex == 1);
-        dialog.Content=Box(Stack(false,12,Label("Theme",Gold),theme,Label("Composer font size",Gold),size,ActionButton("Done",dialog.Close)),Deep,20);
-        _=dialog.ShowDialog(this);
-    }
 }

@@ -20,12 +20,17 @@ class App : Application
         var builder = AppBuilder.Configure<App>();
         bool daylight = args.Contains("--daylight");
         args = args.Where(arg => arg != "--daylight").ToArray();
-        if (args is ["--render", var path])
+        if (args is ["--render" or "--render-settings", var path])
         {
             builder.UseSkia().UseHeadless(new() { UseHeadlessDrawing = false }).SetupWithoutStarting();
             Workspace.SetDaylight(daylight);
             var demo = new Workspace();
             demo.Show();
+            if (args[0] == "--render-settings")
+            {
+                demo.RenderSettings(path);
+                return;
+            }
             using var frame = demo.CaptureRenderedFrame();
             frame!.Save(path);
             demo.CheckNavigation();
@@ -37,7 +42,10 @@ class App : Application
     public override void Initialize()
     {
         RequestedThemeVariant = ThemeVariant.Dark;
-        Styles.Add(new FluentTheme());
+        var fluent = new FluentTheme();
+        fluent.Palettes[ThemeVariant.Dark] = new ColorPaletteResources { Accent = Color.Parse("#BDF000") };
+        fluent.Palettes[ThemeVariant.Light] = new ColorPaletteResources { Accent = Color.Parse("#1E7A3C") };
+        Styles.Add(fluent);
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -110,7 +118,9 @@ partial class Workspace : Window
         Width=1440; Height=860; MinWidth=1060; MinHeight=650;
         Background=Ink(Deep);
         shell=BuildWorkspace();
-        Content=Layout("50,*",false,BuildHeader(),shell);
+        workspaceView=Layout("50,*",false,BuildHeader(),shell);
+        Content=new Grid { Children={ workspaceView, settingsView } };
+        KeyDown+=SettingsShortcut;
         Closed+=(_,_)=>ClearExports();
         logs[0].Spacing=16;
         logs[0].Children.Add(Prompt("Check the desktop layout against this TUI and export a screenshot.",[(sample,"hero-tui.png")]));
