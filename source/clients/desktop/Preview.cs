@@ -90,7 +90,7 @@ partial class Workspace
         {
             exports??=Directory.CreateTempSubdirectory("Cercano-");
             var path=Path.Combine(exports.FullName,Guid.NewGuid().ToString("N")+(item.Image==null?".txt":".png"));
-            if(item.Image is {} image)image.Save(path);
+            if(item.Image is {} image)image.Save(path, new PngBitmapEncoderOptions());
             else File.WriteAllText(path,source.Text);
             var file=await StorageProvider.TryGetFileFromPathAsync(new Uri(path));
             if(file==null || !await Launcher.LaunchFileAsync(file))notice.Text="No external viewer";

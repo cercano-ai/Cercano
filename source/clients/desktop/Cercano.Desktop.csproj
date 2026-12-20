@@ -10,9 +10,9 @@
     <AvaloniaResource Include="Icons/Cercano.png" />
     <None Update="Icons/Cercano.icns" CopyToPublishDirectory="PreserveNewest" Condition="'$(RuntimeIdentifier)' == 'osx-arm64' Or '$(RuntimeIdentifier)' == 'osx-x64'" />
     <None Update="Icons/Cercano.png" CopyToPublishDirectory="PreserveNewest" />
-    <PackageReference Include="Avalonia.Desktop" Version="11.3.14" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.14" />
-    <PackageReference Include="Avalonia.Headless" Version="11.3.14" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
     <None Include="../cli/internal/theme/palette.go" Link="palette.go" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../../website/public/hero-tui.png" Link="hero-tui.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

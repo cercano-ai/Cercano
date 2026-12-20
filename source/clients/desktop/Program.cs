@@ -32,7 +32,7 @@ class App : Application
                 return;
             }
             using var frame = demo.CaptureRenderedFrame();
-            frame!.Save(path);
+            frame!.Save(path, new PngBitmapEncoderOptions());
             demo.CheckNavigation();
             return;
         }
@@ -46,6 +46,9 @@ class App : Application
         fluent.Palettes[ThemeVariant.Dark] = new ColorPaletteResources { Accent = Color.Parse("#BDF000") };
         fluent.Palettes[ThemeVariant.Light] = new ColorPaletteResources { Accent = Color.Parse("#1E7A3C") };
         Styles.Add(fluent);
+        // The template already applies 50% opacity to the placeholder.
+        Resources.ThemeDictionaries[ThemeVariant.Dark] = new ResourceDictionary { ["TextControlPlaceholderForeground"] = Brushes.White };
+        Resources.ThemeDictionaries[ThemeVariant.Light] = new ResourceDictionary { ["TextControlPlaceholderForeground"] = Brushes.Black };
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -104,7 +107,7 @@ partial class Workspace : Window
     readonly Grid shell;
     readonly List<TextBox> editors=[CreateEditor(),CreateEditor(),CreateEditor()];
     TextBox editor=>editors[chat];
-    static TextBox CreateEditor()=>new(){AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,Watermark="Message Cercano…",
+    static TextBox CreateEditor()=>new(){AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,PlaceholderText="Message Cercano…",
         MinHeight=68,MaxHeight=170,FontSize=16,Background=Ink(Surface),BorderThickness=new(0)};
     readonly List<StackPanel> logs=[new(){Spacing=18},new(){Spacing=18},new(){Spacing=18}];
     readonly List<string> titles=["Desktop workspace","Attachment lifecycle","Keyboard shortcuts"];

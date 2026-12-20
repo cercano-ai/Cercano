@@ -22,9 +22,9 @@ partial class Workspace
         }
         Add("Filesystem", "stdio  ·  Project workspace");
         Add("Documentation", "HTTP  ·  docs.example.com/mcp");
-        var name = new TextBox { Watermark = "Server name", MaxLength = 60 };
+        var name = new TextBox { PlaceholderText = "Server name", MaxLength = 60 };
         var transport = Choice(0, "stdio", "HTTP");
-        var endpoint = new TextBox { Watermark = "Command or endpoint" };
+        var endpoint = new TextBox { PlaceholderText = "Command or endpoint" };
         form.Child = PanelBox(Stack(false, 12, Label("New server", Gold), name, transport, endpoint,
             Stack(true, 10, ActionButton("Add to demo", () =>
             {

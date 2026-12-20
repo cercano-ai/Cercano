@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 
 partial class Workspace
 {
@@ -166,7 +167,8 @@ partial class Workspace
             UpdateLayout();
             using var frame = this.CaptureRenderedFrame();
             var name = pageNames[i].ToLowerInvariant().Replace(' ', '-');
-            frame!.Save(Path.Combine(folder, name + (isDaylight ? "-daylight" : "") + ".png"));
+            frame!.Save(Path.Combine(folder, name + (isDaylight ? "-daylight" : "") + ".png"),
+                new PngBitmapEncoderOptions());
         }
         BackToChat();
         if (editor.Text != "Draft before settings" || Current.Items.Count != 2 || !workspaceView.IsVisible)

@@ -20,6 +20,10 @@ for ref in docs/features/desktop/*.png docs/features/desktop/settings/*.png; do
 done
 ```
 
+## Avalonia 12.2.2 comparison
+
+NuGet stable Desktop, Headless and Themes.Fluent 12.2.2 on .NET 10: clean build and navigation smoke. Same capture commands, count pixels with any RGB channel different, no tolerance or reference replacement. Restored original placeholder contrast via theme resources. Default / Daylight: workspace 2548 / 2550 differing pixels of 1238400 (including symbol spacing), General 99 / 113, Appearance 1 / 2, Context 60 / 60, Token metrics 72 / 72. Other ten settings images match. **Open:** resolve visual drift against original references in production controls; not an exact visual pass.
+
 ## Platform branding
 
 Use website/app/icon.svg (the website header mark). Verify macOS Finder and Dock, Windows Explorer and taskbar, Linux launcher and window at small and high-density sizes in installed builds. Pending on all platforms.

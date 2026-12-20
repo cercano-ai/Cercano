@@ -42,7 +42,7 @@ partial class Workspace
     // Seed the prototype with sample conversation history, newest first.
     readonly List<int> recentlyOpened = [0, 2, 5, 1];
     IEnumerable<int> RecentChats => recentlyOpened.Where(id => !pinned.Contains(id)).Take(8);
-    readonly TextBox search=new(){Watermark="Search chats",FontSize=14,Background=Ink(Deep),BorderThickness=new(0)};
+    readonly TextBox search=new(){PlaceholderText="Search chats",FontSize=14,Background=Ink(Deep),BorderThickness=new(0)};
     readonly TextBlock heading=Label("",Muted,13);
     readonly Border sidebar=new(){Background=Ink("Sidebar"),Padding=new(12),ClipToBounds=true};
     readonly Border navButton=new(), previewButton=new();
