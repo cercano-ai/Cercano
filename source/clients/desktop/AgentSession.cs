@@ -21,6 +21,7 @@ public sealed partial class AgentSession : IAgentSession
     private readonly PinnedHost? pin;
     private AsyncServerStreamingCall<Agent.StreamProcessResponse>? attachment;
     public IAsyncStreamReader<Agent.StreamProcessResponse>? Observer => attachment?.ResponseStream;
+    private bool viewer;
     public bool IsPinned => pin != null;
     public string Address { get; }
 
@@ -40,15 +41,15 @@ public sealed partial class AgentSession : IAgentSession
     public static Task<AgentSession> AttachAsync(string address, CancellationToken token) =>
         ConnectAsync(address, null, token);
 
-    public static async Task<AgentSession> AttachPinnedAsync(string path, CancellationToken token)
+    public static async Task<AgentSession> AttachPinnedAsync(string path, CancellationToken token, bool observe = false)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         var host = await Task.Run(() => PinnedHost.Load(path), deadline.Token);
-        return await ConnectAsync(host.Address, host, deadline.Token);
+        return await ConnectAsync(host.Address, host, deadline.Token, observe);
     }
 
-    private static async Task<AgentSession> ConnectAsync(string address, PinnedHost? pin, CancellationToken token)
+    private static async Task<AgentSession> ConnectAsync(string address, PinnedHost? pin, CancellationToken token, bool observe = false)
     {
         if (pin == null && Environment.GetEnvironmentVariable("CERCANO_LAUNCHED_DEVELOPMENT") == "1")
             throw new InvalidOperationException("A pinned development host is required.");
@@ -101,6 +102,12 @@ public sealed partial class AgentSession : IAgentSession
             }
             if (pin != null)
             {
+                if (observe)
+                {
+                    session.viewer = true;
+                    await pin.ValidateAsync(session.client, token);
+                    return session;
+                }
                 // Delivery precedes terminal binding and needs host authentication only.
                 var control = new Agent.Agent.AgentClient(session.channel.Intercept(_ => pin.Authentication));
                 await pin.DeliverAsync(control, token);
@@ -123,17 +130,18 @@ public sealed partial class AgentSession : IAgentSession
     }
 
     public IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, CancellationToken token) =>
-        HistoryReader.ReadAsync(client, id, token);
+        viewer ? throw new InvalidOperationException() : HistoryReader.ReadAsync(client, id, token);
 
     public async Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token)
     {
+        if (viewer) throw new InvalidOperationException();
         using var call = client.ListConversationsAsync(new(), deadline: DateTime.UtcNow.AddSeconds(15), cancellationToken: token);
         return (await call.ResponseAsync).Conversations.Select(c => new ChatSummary(c.Id, c.Title, c.ProjectDir, c.Recap)).ToArray();
     }
 
     public async Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token)
     {
-        if (isolated) throw new InvalidOperationException("Credentials are disabled.");
+        if (viewer || isolated) throw new InvalidOperationException("Credentials are disabled.");
         try
         {
             using var call = client.SetCloudProfileKeyAsync(new() { Name = name, ApiKey = key },
@@ -145,7 +153,7 @@ public sealed partial class AgentSession : IAgentSession
     }
 
     // Only deliberate window closure releases ownership. Dispose is transport-only.
-    public Task ReleaseAsync(CancellationToken token) => pin?.ReleaseAsync(client, token) ?? Task.CompletedTask;
+    public Task ReleaseAsync(CancellationToken token) => viewer ? Task.CompletedTask : pin?.ReleaseAsync(client, token) ?? Task.CompletedTask;
 
     public void Dispose()
     {

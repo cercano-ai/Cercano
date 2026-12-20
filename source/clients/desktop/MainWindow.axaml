@@ -31,8 +31,8 @@
         <ColumnDefinition Width="424" MinWidth="298"/>
       </Grid.ColumnDefinitions>
       <Grid Grid.RowSpan="2" Background="{DynamicResource Sidebar}" RowDefinitions="Auto,Auto,*" RowSpacing="10">
-        <Button Margin="12,10,12,0" HorizontalAlignment="Stretch" Background="{DynamicResource Create}" Foreground="{DynamicResource Gold}" Command="{Binding NewChat}">＋  New chat</Button>
-        <TextBox Grid.Row="1" Margin="12,0" Text="{Binding Query}" PlaceholderText="Search chats" Background="{DynamicResource Deep}" BorderThickness="0"/>
+        <Button IsVisible="{Binding !Viewing}" Margin="12,10,12,0" HorizontalAlignment="Stretch" Background="{DynamicResource Create}" Foreground="{DynamicResource Gold}" Command="{Binding NewChat}">＋  New chat</Button>
+        <TextBox IsVisible="{Binding !Viewing}" Grid.Row="1" Margin="12,0" Text="{Binding Query}" PlaceholderText="Search chats" Background="{DynamicResource Deep}" BorderThickness="0"/>
         <ListBox Grid.Row="2" Background="Transparent" ItemsSource="{Binding Chats}" SelectedItem="{Binding Selected}">
           <ListBox.ItemTemplate><DataTemplate x:DataType="vm:ChatSummary">
             <TextBlock Classes="label" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
@@ -51,7 +51,7 @@
             </DataTemplate>
           </ContentControl.ContentTemplate>
         </ContentControl>
-        <Border Grid.Row="2" Background="{DynamicResource Surface}" Margin="20,8,20,18" Padding="12" CornerRadius="8">
+        <Border IsVisible="{Binding !Viewing}" Grid.Row="2" Background="{DynamicResource Surface}" Margin="20,8,20,18" Padding="12" CornerRadius="8">
           <Grid RowDefinitions="Auto,Auto">
             <TextBox Text="{Binding Draft}" PlaceholderText="Message Cercano…" AcceptsReturn="True" TextWrapping="Wrap" FontSize="16" MinHeight="68" MaxHeight="170" BorderThickness="0" Background="{DynamicResource Surface}"/>
             <Button Grid.Row="1" IsVisible="{Binding CanStop}" Command="{Binding Stop}" HorizontalAlignment="Right">Stop</Button>

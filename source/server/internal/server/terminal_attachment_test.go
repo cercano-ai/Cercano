@@ -41,7 +41,8 @@ func TestParseTerminalBinding(t *testing.T) {
 	}
 }
 
-func TestTerminalPreparedBinding(t *testing.T) {
+func preparedTerminalOwner(t *testing.T) (*Server, broker.Owner) {
+	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "fixture.db")
@@ -72,6 +73,12 @@ func TestTerminalPreparedBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return s, owner
+}
+
+func TestTerminalPreparedBinding(t *testing.T) {
+	ctx := context.Background()
+	s, owner := preparedTerminalOwner(t)
 	binding := func(o broker.Owner) context.Context {
 		return metadata.NewIncomingContext(ctx, metadata.Pairs(agentclient.PinnedHostMetadata, o.Host, agentclient.PinnedConversationMetadata, o.Conversation, agentclient.PinnedEpochMetadata, o.Epoch, agentclient.PinnedTerminalMetadata, "terminal"))
 	}

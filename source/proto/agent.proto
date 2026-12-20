@@ -319,6 +319,11 @@ service Agent {
   // expected after restart/resume or for an unknown ID; callers must treat
   // found=false as a recoverable "reattach the image" condition, not an error.
   rpc ExportImage(ExportImageRequest) returns (ExportImageResponse) {}
+
+  // Pinned read-only viewer while another terminal owns the active attachment.
+  // Replay cursor as in AttachConversation; observe_input_requests is ignored.
+  // Only token_delta.content and empty final_response with turn/event identity.
+  rpc ObserveReply(AttachConversationRequest) returns (stream StreamProcessResponse);
 }
 
 // ExportImageRequest identifies one attached image. If conversation_id is

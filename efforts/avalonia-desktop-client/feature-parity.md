@@ -153,3 +153,5 @@ Phase 3 partial: ordinary new chat Send uses StreamProcessRequest, Stop cancels 
 Live desktop service: local llama-server stream and same-process saved text resume passed (see acceptance). Pinned Send from the window remains separate.
 
 Image persistence: verified live ordered text/PNG/text and byte recovery after both processes restarted. Graphical integration remains open.
+
+Phase 3: explicit pinned --observe viewer uses new ObserveReply (97th Agent method) without acquiring control. No viewer writes. Live text and saved fallback tested separately; reconnect and native simultaneous use pending.

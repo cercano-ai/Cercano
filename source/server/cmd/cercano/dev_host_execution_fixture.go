@@ -55,6 +55,7 @@ func devHostExecutionAllowed(method string) bool {
 	switch method {
 	case proto.Agent_StreamProcessRequest_FullMethodName,
 		proto.Agent_AttachConversation_FullMethodName,
+		proto.Agent_ObserveReply_FullMethodName,
 		proto.Agent_SubscribeTasks_FullMethodName,
 		proto.Agent_StreamResumeConversationViewportFirst_FullMethodName:
 		return true

@@ -43,7 +43,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         InvalidOperationException => "Cannot connect. Check development host and credential settings.",
         _ => "Agent connection failed. Check the address and agent status."
     };
-    public string Title => Selected?.Title ?? "New chat";
+    public string Title => Viewing ? "Terminal reply · read only" : Selected?.Title ?? "New chat";
     public string Draft
     {
         get => drafts.GetValueOrDefault(Selected?.Id ?? "", "");

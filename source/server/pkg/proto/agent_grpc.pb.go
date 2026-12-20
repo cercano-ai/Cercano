@@ -115,6 +115,7 @@ const (
 	Agent_ReauthenticateCloud_FullMethodName                   = "/agent.Agent/ReauthenticateCloud"
 	Agent_ResolveAuthentication_FullMethodName                 = "/agent.Agent/ResolveAuthentication"
 	Agent_ExportImage_FullMethodName                           = "/agent.Agent/ExportImage"
+	Agent_ObserveReply_FullMethodName                          = "/agent.Agent/ObserveReply"
 )
 
 // AgentClient is the client API for Agent service.
@@ -384,6 +385,10 @@ type AgentClient interface {
 	// expected after restart/resume or for an unknown ID; callers must treat
 	// found=false as a recoverable "reattach the image" condition, not an error.
 	ExportImage(ctx context.Context, in *ExportImageRequest, opts ...grpc.CallOption) (*ExportImageResponse, error)
+	// Pinned read-only viewer while another terminal owns the active attachment.
+	// Replay cursor as in AttachConversation; observe_input_requests is ignored.
+	// Only token_delta.content and empty final_response with turn/event identity.
+	ObserveReply(ctx context.Context, in *AttachConversationRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamProcessResponse], error)
 }
 
 type agentClient struct {
@@ -1471,6 +1476,25 @@ func (c *agentClient) ExportImage(ctx context.Context, in *ExportImageRequest, o
 	return out, nil
 }
 
+func (c *agentClient) ObserveReply(ctx context.Context, in *AttachConversationRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamProcessResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &Agent_ServiceDesc.Streams[13], Agent_ObserveReply_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[AttachConversationRequest, StreamProcessResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Agent_ObserveReplyClient = grpc.ServerStreamingClient[StreamProcessResponse]
+
 // AgentServer is the server API for Agent service.
 // All implementations must embed UnimplementedAgentServer
 // for forward compatibility.
@@ -1738,6 +1762,10 @@ type AgentServer interface {
 	// expected after restart/resume or for an unknown ID; callers must treat
 	// found=false as a recoverable "reattach the image" condition, not an error.
 	ExportImage(context.Context, *ExportImageRequest) (*ExportImageResponse, error)
+	// Pinned read-only viewer while another terminal owns the active attachment.
+	// Replay cursor as in AttachConversation; observe_input_requests is ignored.
+	// Only token_delta.content and empty final_response with turn/event identity.
+	ObserveReply(*AttachConversationRequest, grpc.ServerStreamingServer[StreamProcessResponse]) error
 	mustEmbedUnimplementedAgentServer()
 }
 
@@ -2035,6 +2063,9 @@ func (UnimplementedAgentServer) ResolveAuthentication(context.Context, *Authenti
 }
 func (UnimplementedAgentServer) ExportImage(context.Context, *ExportImageRequest) (*ExportImageResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ExportImage not implemented")
+}
+func (UnimplementedAgentServer) ObserveReply(*AttachConversationRequest, grpc.ServerStreamingServer[StreamProcessResponse]) error {
+	return status.Error(codes.Unimplemented, "method ObserveReply not implemented")
 }
 func (UnimplementedAgentServer) mustEmbedUnimplementedAgentServer() {}
 func (UnimplementedAgentServer) testEmbeddedByValue()               {}
@@ -3694,6 +3725,17 @@ func _Agent_ExportImage_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Agent_ObserveReply_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(AttachConversationRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(AgentServer).ObserveReply(m, &grpc.GenericServerStream[AttachConversationRequest, StreamProcessResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Agent_ObserveReplyServer = grpc.ServerStreamingServer[StreamProcessResponse]
+
 // Agent_ServiceDesc is the grpc.ServiceDesc for Agent service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -4098,6 +4140,11 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "ReauthenticateCloud",
 			Handler:       _Agent_ReauthenticateCloud_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "ObserveReply",
+			Handler:       _Agent_ObserveReply_Handler,
 			ServerStreams: true,
 		},
 	},

@@ -19,6 +19,7 @@ public sealed partial class AgentSession : ITurnSession
         IReadOnlyList<Agent.InlineImage> images,
         [EnumeratorCancellation] CancellationToken token)
     {
+        if (viewer) throw new InvalidOperationException("Read-only viewer.");
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         if (pin != null && pin.Conversation != id) throw new InvalidOperationException("Wrong pinned conversation.");

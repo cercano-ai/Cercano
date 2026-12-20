@@ -61,11 +61,12 @@ public sealed class DesktopApp : Application
                 {
                     var target = ParseTarget(desktop.Args ?? []);
                     var connected = target.Host != null
-                        ? await AgentSession.AttachPinnedAsync(target.Host, token)
+                        ? await AgentSession.AttachPinnedAsync(target.Host, token, target.Observe)
                         : await AgentSession.AttachAsync(target.Address ?? await LocalAgent.DiscoverAsync(token), token);
                     if (token.IsCancellationRequested) { connected.Dispose(); return; }
                     session = connected;
-                    await model.LoadAsync(session, connected.Address, token);
+                    if (target.Observe) await model.WatchAsync(connected, token);
+                    else await model.LoadAsync(session, connected.Address, token);
                 }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or
                     Grpc.Core.RpcException or IOException or InvalidDataException or NotSupportedException or EntryPointNotFoundException or UnauthorizedAccessException or System.Text.Json.JsonException or FormatException or System.ComponentModel.Win32Exception or OperationCanceledException)
@@ -78,11 +79,18 @@ public sealed class DesktopApp : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    public static (string? Address, string? Host) ParseTarget(string[] args)
+    public static (string? Address, string? Host, bool Observe) ParseTarget(string[] args)
     {
         string? address = null, host = null;
+        bool observe = false;
         for (int i = 0; i < args.Length; ++i)
         {
+            if (args[i].StartsWith("--observe", StringComparison.Ordinal))
+            {
+                if (observe || args[i] != "--observe") throw new ArgumentException();
+                observe = true;
+                continue;
+            }
             var parts = args[i].Split('=', 2);
             if (parts[0] is not ("--address" or "--dev-host"))
             {
@@ -95,8 +103,9 @@ public sealed class DesktopApp : Application
             if (parts[0] == "--address") address = value;
             else host = value;
         }
+        if (observe && host == null) throw new ArgumentException();
         if (host == null && Environment.GetEnvironmentVariable("CERCANO_LAUNCHED_DEVELOPMENT") == "1")
             throw new InvalidOperationException("A pinned development host is required.");
-        return (address, host);
+        return (address, host, observe);
     }
 }

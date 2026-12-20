@@ -41,6 +41,7 @@ type admissionSession struct {
 	attachments    map[*Attachment]bool
 	terminals      map[string]int
 	activeTerminal string
+	viewerEnd      chan struct{}
 	revoked        map[string]bool
 	work           map[*WorkTicket]bool
 }
@@ -195,6 +196,7 @@ func (a *Admission) TakeoverTerminal(o Owner, id, expected string) (*Attachment,
 	if expected == "" || s.activeTerminal != expected || id == expected {
 		return nil, &TerminalConflictError{Current: s.activeTerminal}
 	}
+	s.endViewersLocked()
 	s.revoked[expected] = true
 	for t := range s.attachments {
 		if t.terminal == expected {
@@ -233,6 +235,7 @@ func (t *Attachment) Detach() {
 		if t.s.terminals[t.terminal] == 0 {
 			delete(t.s.terminals, t.terminal)
 			if t.s.activeTerminal == t.terminal {
+				t.s.endViewersLocked()
 				t.s.activeTerminal = ""
 			}
 		}
@@ -705,4 +708,26 @@ func (a *Admission) HasAttachments() bool {
 		}
 	}
 	return false
+}
+
+// ReplyViewerEnd shares a lifetime signal, never an attachment or work ticket.
+// Even a same-ID reconnect after last detach starts a different lifetime.
+func (a *Admission) ReplyViewerEnd(o Owner, viewer string) <-chan struct{} {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.sessionLocked(o)
+	if s == nil || a.retired || s.closed || viewer == "" || s.revoked[viewer] || s.activeTerminal == "" || s.activeTerminal == viewer || s.terminals[s.activeTerminal] == 0 {
+		return nil
+	}
+	if s.viewerEnd == nil {
+		s.viewerEnd = make(chan struct{})
+	}
+	return s.viewerEnd
+}
+
+func (s *admissionSession) endViewersLocked() {
+	if s.viewerEnd != nil {
+		close(s.viewerEnd)
+		s.viewerEnd = nil
+	}
 }

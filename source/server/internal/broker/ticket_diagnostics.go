@@ -133,6 +133,7 @@ func (a *Admission) ticketEventLocked(t *WorkTicket, transition string) *Diagnos
 	return a.recordDiagnosticLocked(DiagnosticEvent{Transition: transition, Ticket: &d})
 }
 func (a *Admission) closureLocked(s *admissionSession, origin string) *Closure {
+	s.endViewersLocked()
 	c := &Closure{a: a, s: s, diagnostic: ClosureDiagnostic{ID: a.nextDiagnosticIDLocked(), Owner: s.owner, Created: time.Now().UTC(), Origin: origin, State: "reserved"}}
 	a.recordDiagnosticLocked(DiagnosticEvent{Transition: "reserved", Closure: &c.diagnostic})
 	return c
