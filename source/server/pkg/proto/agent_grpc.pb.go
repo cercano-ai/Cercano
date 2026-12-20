@@ -40,6 +40,7 @@ const (
 	Agent_StreamProcessRequest_FullMethodName                  = "/agent.Agent/StreamProcessRequest"
 	Agent_AttachConversation_FullMethodName                    = "/agent.Agent/AttachConversation"
 	Agent_SubscribeTasks_FullMethodName                        = "/agent.Agent/SubscribeTasks"
+	Agent_GetTaskMessages_FullMethodName                       = "/agent.Agent/GetTaskMessages"
 	Agent_UpdateConfig_FullMethodName                          = "/agent.Agent/UpdateConfig"
 	Agent_ResetSetup_FullMethodName                            = "/agent.Agent/ResetSetup"
 	Agent_ShutdownAgent_FullMethodName                         = "/agent.Agent/ShutdownAgent"
@@ -163,6 +164,8 @@ type AgentClient interface {
 	// Independent task snapshot plus durable progress replay, scoped to one parent.
 	// Canceling this observation stream never stops task execution.
 	SubscribeTasks(ctx context.Context, in *SubscribeTasksRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[TaskSubscriptionEvent], error)
+	// Read a bounded, filtered view of saved child messages in the parent's task tree.
+	GetTaskMessages(ctx context.Context, in *GetTaskMessagesRequest, opts ...grpc.CallOption) (*GetTaskMessagesResponse, error)
 	// UpdateConfig updates runtime configuration (model, provider). Some changes
 	// (notably open_runtime swaps) require an agent restart before all worker-side
 	// providers and model-tier mappings are rebuilt.
@@ -638,6 +641,16 @@ func (c *agentClient) SubscribeTasks(ctx context.Context, in *SubscribeTasksRequ
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Agent_SubscribeTasksClient = grpc.ServerStreamingClient[TaskSubscriptionEvent]
+
+func (c *agentClient) GetTaskMessages(ctx context.Context, in *GetTaskMessagesRequest, opts ...grpc.CallOption) (*GetTaskMessagesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetTaskMessagesResponse)
+	err := c.cc.Invoke(ctx, Agent_GetTaskMessages_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
 
 func (c *agentClient) UpdateConfig(ctx context.Context, in *UpdateConfigRequest, opts ...grpc.CallOption) (*UpdateConfigResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -1552,6 +1565,8 @@ type AgentServer interface {
 	// Independent task snapshot plus durable progress replay, scoped to one parent.
 	// Canceling this observation stream never stops task execution.
 	SubscribeTasks(*SubscribeTasksRequest, grpc.ServerStreamingServer[TaskSubscriptionEvent]) error
+	// Read a bounded, filtered view of saved child messages in the parent's task tree.
+	GetTaskMessages(context.Context, *GetTaskMessagesRequest) (*GetTaskMessagesResponse, error)
 	// UpdateConfig updates runtime configuration (model, provider). Some changes
 	// (notably open_runtime swaps) require an agent restart before all worker-side
 	// providers and model-tier mappings are rebuilt.
@@ -1853,6 +1868,9 @@ func (UnimplementedAgentServer) AttachConversation(*AttachConversationRequest, g
 }
 func (UnimplementedAgentServer) SubscribeTasks(*SubscribeTasksRequest, grpc.ServerStreamingServer[TaskSubscriptionEvent]) error {
 	return status.Error(codes.Unimplemented, "method SubscribeTasks not implemented")
+}
+func (UnimplementedAgentServer) GetTaskMessages(context.Context, *GetTaskMessagesRequest) (*GetTaskMessagesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetTaskMessages not implemented")
 }
 func (UnimplementedAgentServer) UpdateConfig(context.Context, *UpdateConfigRequest) (*UpdateConfigResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateConfig not implemented")
@@ -2462,6 +2480,24 @@ func _Agent_SubscribeTasks_Handler(srv interface{}, stream grpc.ServerStream) er
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Agent_SubscribeTasksServer = grpc.ServerStreamingServer[TaskSubscriptionEvent]
+
+func _Agent_GetTaskMessages_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetTaskMessagesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).GetTaskMessages(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_GetTaskMessages_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).GetTaskMessages(ctx, req.(*GetTaskMessagesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
 
 func _Agent_UpdateConfig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(UpdateConfigRequest)
@@ -3850,6 +3886,10 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ProcessRequest",
 			Handler:    _Agent_ProcessRequest_Handler,
+		},
+		{
+			MethodName: "GetTaskMessages",
+			Handler:    _Agent_GetTaskMessages_Handler,
 		},
 		{
 			MethodName: "UpdateConfig",

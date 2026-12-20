@@ -179,3 +179,5 @@ Phase 5 partial: initiating desktop turns offer Allow once and Deny for advertis
 Ordinary DecideToolPrompt requires a private 32-byte one-use proof on the initiating stream. Pinned sessions retain terminal checks. No fallback to legacy approval. This does not secure legacy methods or encrypt the transport.
 
 SubscribeTasks: partial. Read-only task progress, local Close and Reopen tabs per window (user choice), no dismissal or stop on close. Feed loss shows unknown status and offers cursor retry. Saved child transcripts and explicit shared visibility commands remain open.
+
+Saved task messages: GetTaskMessages reads a bounded recent window for an exact parent/task/child. Tool payloads and reasoning excluded; ordinary message text is not a general secret scrubber. Older agents remain progress-only.

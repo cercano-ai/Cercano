@@ -112,3 +112,5 @@ Exact tool decisions: desktop.tests 133 passed, 5 opt-in skips; desktop.windowte
 Ordinary exact decisions: desktop.tests 135 passed, 5 live skips; desktop.windowtests 4 passed. Focused Go race tests (Prompt|Permission|PendingDecisions|Proof) passed in internal/server and internal/agent. Loopback tests check proof forwarding and fail-closed handling. Not a native live approval test.
 
 Task tabs: desktop.tests 150 passed, five live skipped; desktop.windowtests four passed. WorkspaceTaskTests uses a controlled feed to check hidden progress, cursor replay, interrupted status, feed loss, stale tabs and draft retention. Not live task execution.
+
+Saved task message view: 154 desktop tests passed, five opt-in live skips. Four window tests passed after creating the child transcript only when needed. Focused Go TaskMessage|TaskSubscription tests passed in internal/conversation and internal/server. Covers filtered structured blocks, task membership, prepared gRPC and late responses. No native task run.

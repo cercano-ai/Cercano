@@ -52,6 +52,8 @@ service Agent {
   // Canceling this observation stream never stops task execution.
   rpc SubscribeTasks (SubscribeTasksRequest) returns (stream TaskSubscriptionEvent) {}
 
+  // Read a bounded, filtered view of saved child messages in the parent's task tree.
+  rpc GetTaskMessages (GetTaskMessagesRequest) returns (GetTaskMessagesResponse) {}
 
   // UpdateConfig updates runtime configuration (model, provider). Some changes
   // (notably open_runtime swaps) require an agent restart before all worker-side
@@ -2737,6 +2739,21 @@ message TaskProgressCursor { string task_id = 1; int64 sequence = 2; }
 message SubscribeTasksRequest {
  string parent_id = 1;
  repeated TaskProgressCursor cursors = 2;
+}
+message GetTaskMessagesRequest {
+ string parent_id = 1;
+ string task_id = 2;
+ string child_id = 3;
+}
+message GetTaskMessagesResponse {
+ // Oldest to newest within the bounded recent window.
+ repeated TaskMessage messages = 1;
+ // Older saved turns or oversized content were omitted by the read limits.
+ bool truncated = 2;
+}
+message TaskMessage {
+ string role = 1;
+ string text = 2;
 }
 message TaskLifecycleSnapshot {
  string task_id = 1;

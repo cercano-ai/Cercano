@@ -74,16 +74,18 @@
                           AutomationProperties.Name="Preview pane" ToolTip.Tip="Show or hide preview"/>
           </Grid>
         </Border>
-        <ContentControl Grid.Row="1" IsVisible="{Binding !MainVisible}" Content="{Binding ActiveTask}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
-          <ContentControl.ContentTemplate>
-            <DataTemplate x:DataType="vm:TaskTab">
-              <Grid RowDefinitions="Auto,*">
-                <TextBlock Margin="12" Text="Task progress · Read only"/>
-                <vm:HistoryView Grid.Row="1" DataContext="{Binding Rows}"/>
-              </Grid>
-            </DataTemplate>
-          </ContentControl.ContentTemplate>
-        </ContentControl>
+        <Grid Grid.Row="1" IsVisible="{Binding !MainVisible}" RowDefinitions="Auto,*">
+          <StackPanel Orientation="Horizontal" Margin="12" Spacing="8">
+            <Button Content="Progress" Command="{Binding ShowProgress}"/>
+            <Button Content="Saved messages" Command="{Binding ShowTaskMessages}"/>
+            <TextBlock VerticalAlignment="Center" Text="Read only"/>
+          </StackPanel>
+          <ContentControl Grid.Row="1" Content="{Binding TaskRows}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+            <ContentControl.ContentTemplate>
+              <DataTemplate DataType="vm:TranscriptRows"><vm:HistoryView/></DataTemplate>
+            </ContentControl.ContentTemplate>
+          </ContentControl>
+        </Grid>
         <ContentControl Grid.Row="1" IsVisible="{Binding MainVisible}" Content="{Binding Transcript}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
           <ContentControl.ContentTemplate>
             <DataTemplate DataType="vm:TranscriptRows">

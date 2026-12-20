@@ -37,6 +37,7 @@ public sealed partial class WorkspaceViewModel
     private void SwitchTab(TaskTab? tab)
     {
         ActiveTask = tab;
+        ShowProgress();
         Changed(nameof(ActiveTask)); Changed(nameof(MainVisible)); Changed(nameof(ShowComposer));
         UpdateActions();
     }
