@@ -16,7 +16,7 @@ Objective: preserve the design and identify every terminal feature before produc
 Objective: open a real agent session without changing the approved appearance. Files: source/clients/desktop project, Program.cs, Theme.cs, views, view models, services and desktop tests; source/proto/agent.proto as generation input. Tests: build, reference renders, binding generation, handshake and lifecycle integration.
 
 - [x] Verify latest stable compatible Avalonia against .NET, control and headless dependencies. Pin compatible versions and compare prototype renders before and after upgrade.
-- [ ] Generate C# gRPC types from canonical definitions. Compose injectable services and reusable controls with compiled bindings and resource-backed themes. Isolate sample data, local sends and fixture assets in tests or design mode.
+- [~] Generate C# gRPC types from canonical definitions. Compose injectable services and reusable controls with compiled bindings and resource-backed themes. Isolate sample data, local sends and fixture assets in tests or design mode.
 - [ ] Match source/server/pkg/agentclient and CLI discovery, launch, authentication, version negotiation and reconnect. Test local launch, explicit loopback and remote attach without launch, rejected credentials, incompatible agents and simultaneous CLI use. Preserve release versus disconnect and shutdown rules.
 - [ ] Prove virtualized variable-height history and incremental text updates with long mixed transcripts. Instrument realized rows and updates per chunk; verify stable scroll anchors and no whole-history reparse.
 

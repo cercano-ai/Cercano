@@ -1,4 +1,8 @@
-# Desktop feature parity — Phase 1
+# Desktop feature parity
+
+**Phase 2 update:** Avalonia 12.2.2 comparison in acceptance.md supersedes the original render counts. Desktop now builds client-only bindings from source/proto/agent.proto. Generated AgentGrpc.cs method names match all 108 declarations (96 Agent, 6 Worker, 6 Enterprise); no live calls tested. Native icons use the website artwork; macOS arm64 publish copied PNG and ICNS unchanged before the upgrade. Installed appearance pending.
+
+## Phase 1 snapshot
 
 **Baseline:** 20/20 byte-identical prototype reference renders, recorded in [acceptance.md](acceptance.md): workspace and nine settings pages, each in default and Daylight, Skia headless at 1440 × 860, 1×. No live desktop features. **Local** means implemented against prototype state only; **Demo** means sample data or illustrative controls; **Missing** means no equivalent control or flow was found. Desktop interaction names below are proposed wherever the functionality is not already local. A Go handler is evidence of a server entry point, not a desktop integration or a passing test. The desktop project (`source/clients/desktop/Cercano.Desktop.csproj`) references Avalonia, not generated agent bindings; `Workspace.Send` adds a local `Prompt`.
 
@@ -6,7 +10,7 @@ Source shorthand: **CLI** = `source/clients/cli`; **UI** = `CLI/internal/ui`; **
 
 ## Registered CLI commands
 
-Cross-check: `UI/model.go` constructs the registry via `Register*` and switches on `slash.Result*`; `slash/registry.go` dispatches exact names and aliases case-insensitively, suggests prefixes without executing them, and completes sorted canonical names. No terminal emulation or slash parser is required on desktop if the same operations are accessible in native controls. This inventory includes names produced by loops in `model.go` and `permissions.go` under **slash**.
+Cross-check: `UI/model.go` constructs the registry via `Register*` and switches on `slash.Result*`; `slash/registry.go` dispatches exact names and aliases case-insensitively, suggests prefixes without executing them, and completes sorted canonical names. No terminal emulation or slash parser is required on desktop if the same operations are accessible in native controls. The inventory contains 39 canonical commands plus four aliases, including the loop-generated names in `slash/model.go` and `slash/permissions.go`.
 
 | CLI command(s) | CLI implementation and behavior | Desktop equivalent / baseline | Agent support |
 |---|---|---|---|
@@ -21,7 +25,7 @@ Cross-check: `UI/model.go` constructs the registry via `Register*` and switches 
 | `/cloud [list]`, `/cloud use <profile>`, `/cloud key …` | `config.go` lists profiles, activates a profile, sets a profile key | Cloud accounts list, activation and credential editor — Demo | `GetCloudProfiles`, `SetActiveCloudProfile`, `SetCloudProfileKey` |
 | `/setup` | `setup.go`, `UI/wizard_page.go` onboarding/repair, provider and local runtime selection | Guided setup — Missing | Config, cloud, routing, runtime/install and setup reset handlers; not a single wizard RPC |
 | `/color <token>` | `color.go`, `UI/model.go` applies prompt border color; palette aliases and hex | Appearance → prompt accent — no live/persisted equivalent | Local theme state, not inference config |
-| `/locus [mode]` | `locus.go` reads/updates reasoning locus (`cloud_only`, `cloud_primary`, `open_primary`, `open_only`) | Routing → explicit locus selector — Missing | `GetConfig`, `UpdateConfig` |
+| `/locus [mode]` | `locus.go` reads/updates reasoning locus (`cloud_only`, `cloud_primary`, `open_primary`, `open_only`); help and errors incorrectly advertise `local_primary`/`local_only` | Routing → explicit locus selector — Missing | `GetConfig`, `UpdateConfig` |
 | `/model [status]`, `/model models <profile>`, `/model set <profile> <exact-model-id>`, `/model clear`; `/escalate`, `/ultrathink` | `model.go`, `UI/model.go`, `UI/session_tier_picker.go`: inspect/discover/override/clear main-chat route; shortcuts select Premium | Model/status picker — Demo footer and tier slots, no session override | `SessionModel`; `ListCloudProfileModels` for discovery; do not replace saved routing to implement session override |
 | `/strict`, `/permissive`, `/bypass`, `/mode <mode>` | `permissions.go`, `UI/model.go`: active permission mode | General permissions and session permission selector — Demo | `GetPermissionMode`, `SetPermissionMode`; decisions are separate scoped RPCs |
 | `/plan [off\|profile]` | `plan.go`, `UI/model.go` applies read-only planning / session profile; `off`, `default`, `none`, `exit` leave planning | Composer mode / plan badge — Missing | `GetSessionProfile`, `SetSessionProfile` |
@@ -30,7 +34,7 @@ Cross-check: `UI/model.go` constructs the registry via `Register*` and switches 
 | `/context-regen`, `/compact`, `/clear-compacted-context`, `/elide-context` | `context.go`, `UI/model.go`, AC: rebuild from raw turns, incremental digest, clear derived compaction without regenerating, or stub existing tool results in current in-memory send-view | Context actions with progress and scope/confirmation — Missing | `RegenerateContext` (three modes), `ElideContext`; raw history is not deleted by those actions |
 | `/export trajectory [path]`, `/traj [path]` | `export.go`, `UI/model.go` opens trajectory export view | Export dialog — Missing; Preview external-open exports only local samples | `ExportTrajectory`; save returned data on client, not at a presumed local server path |
 | `/tools`, `/tool <name> [args JSON]` | `tools.go`, `UI/model.go` list and direct invocation, rendering text/rows/JSON | Capability browser and explicit invocation — Missing | `ListTools`, `InvokeTool`; `InvokeCapability` is separately exposed; retain scope and policy checks. CLI help distinguishes direct unary invocation (no confirmation stream) from normal model-driven approval |
-| `/mcp [list]`, `/mcp add`, `/mcp remove`, `/mcp restart` | `mcp.go`: bare opens dashboard, explicit verbs operate on hosted MCP servers | MCP page — Demo | `ListMcpServers`, `AddMcpServer`, `RemoveMcpServer`, `RestartMcpServer` |
+| `/mcp [list]`, `/mcp add`, `/mcp remove`, `/mcp restart` | `mcp.go`: bare opens dashboard; `list`, `add <name> <cmd> [args…]`, `remove <name>` and `restart <name>` operate on hosted MCP servers | MCP page — Demo | `ListMcpServers`, `AddMcpServer`, `RemoveMcpServer`, `RestartMcpServer` |
 | `/d [repo-path]`, `/dev` | `dev.go` resolves repo (explicit, cwd, `CERCANO_REPO`); `UI/model.go` switches development context/presentation | Explicit development-host diagnostics/actions — Missing | Dev-host identity/lifecycle where selected; repo discovery is client-local, not a remote filesystem operation |
 | `/restart-agent`, `/bounce` | `restart_agent.go`, `UI/model.go` restart flow, not ordinary exit | Restart agent with warning and connection-state recovery — Missing | `ShutdownAgent` plus authorized local relaunch or appropriate managed host lifecycle; not generic remote relaunch |
 | `/version` | `version.go`, `UI/model.go` shows TUI and connected development host identity | About / Connection diagnostics — Missing | Client build version plus `GetDevelopmentHostIdentity` on applicable host |
