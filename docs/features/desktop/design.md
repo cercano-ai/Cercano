@@ -4,7 +4,7 @@
 
 ![Avalonia workspace in Daylight](daylight.png)
 
-Switch between cr4k3r_j4x and Daylight in Settings → Theme. The selection lasts for this session. Launch directly with `dotnet run --project source/clients/desktop -- --daylight`. Append `--daylight` to the headless render command to capture the light variant. The CLI palette supplies the main colors. Desktop-specific shades distinguish the sidebar, selected chats and preview canvas.
+Switch between cr4k3r_j4x and Daylight in Settings → Appearance → Theme. The selection lasts for this session. Launch directly with `dotnet run --project source/clients/desktop -- --daylight`. Append `--daylight` to the headless render command to capture the light variant. The CLI palette supplies the main colors. Desktop-specific shades distinguish the sidebar, selected chats and preview canvas.
 
 The unit of navigation is a conversation. The project list changes conversations, the tab strip changes whose work you see, and the preview follows an explicit selection. This lets you compare what a worker says against the same screenshot while writing a reply to Main.
 
@@ -12,7 +12,7 @@ The unit of navigation is a conversation. The project list changes conversations
 
 From the Cercano repository root, run `dotnet run --project source/clients/desktop` with .NET 10. This study uses cached Avalonia 11.3.14. Test migration to 12.2.2 before building out the production controls. Pass `-- --render /tmp/workspace.png` to render headlessly and run navigation checks.
 
-1. Search chat titles or project names. Pin a chat to move it above the project groups, or unpin it to return it to its project. New chat uses the active project. Each project has its own + button. Settings adjusts the composer font size for this session.
+1. Search chat titles or project names. Pin a chat to move it above the project groups, or unpin it to return it to its project. New chat uses the active project. Each project has its own + button. Open [Settings](settings.md) to explore the nine configuration pages.
 2. Toggle the left sidebar icon to hide or dock navigation. The adjacent arrow floats navigation over the conversation until you choose a chat. The bottom bar starts at the center column.
 3. Select palette.go and hero-tui.png in the right pane. The top-right pane icon hides and restores all tabs. Each tab has a separate external viewer action and a close action. External viewers receive temporary PNG or plain-text snapshots that the prototype cleans up on exit. Changes to those snapshots do not update the workspace.
 4. Type a few lines in Main. Enter adds a line. Use + Image or paste a screenshot. Select a thumbnail to inspect it, resize the divider and compare Fit with 100%.
