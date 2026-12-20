@@ -55,3 +55,5 @@ Use a disposable agent home, isolated project, non-secret fixture endpoint and s
 ## Production isolation
 
 For current study captures use `source/clients/desktop.study` and `Cercano.Desktop.Study.dll` instead of the historical project and assembly above. Default study capture matches the upgraded workspace byte-for-byte. `dotnet publish -r osx-arm64 --self-contained false` of desktop: ICNS copied unchanged, no palette.go, hero-tui.png or Avalonia.Headless.dll. Native process started. Production window has no example data; the live design comparison is pending.
+
+Phase 2: `dotnet test source/clients/desktop.tests` passed 10 tests with Kestrel HTTP/2 on loopback. Checked list and dummy-key destination, one write, error redaction, bad addresses, isolation attestation and pinned launcher refusal. No real key or external agent used. Live remote and simultaneous terminal checks are still open.

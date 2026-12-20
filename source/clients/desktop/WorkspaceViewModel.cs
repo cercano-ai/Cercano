@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+using Grpc.Core;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
@@ -13,7 +13,31 @@ public sealed class WorkspaceViewModel : INotifyPropertyChanged
     private string query = "";
     private IReadOnlyList<ChatSummary> history = [];
     public event PropertyChangedEventHandler? PropertyChanged;
-    public string Status => "Not connected";
+    private string status = "Not connected";
+    public string Status
+    {
+        get => status;
+        private set { status = value; Changed(); }
+    }
+
+    public async Task LoadAsync(IAgentSession session, string address, CancellationToken token)
+    {
+        Status = $"Connecting to {address}…";
+        var chats = await session.ListAsync(token);
+        if (token.IsCancellationRequested) return;
+        history = chats;
+        Changed(nameof(Chats));
+        Status = $"{address}  ·  {history.Count} chats";
+    }
+
+    internal void ConnectionFailed(Exception error) => Status = error switch
+    {
+        ArgumentException => "Use --address host:port.",
+        RpcException { StatusCode: StatusCode.Unimplemented } => "Agent does not support this operation.",
+        RpcException { StatusCode: StatusCode.PermissionDenied or StatusCode.Unauthenticated } => "Agent denied access.",
+        InvalidOperationException => "Cannot connect. Check development host and credential settings.",
+        _ => "Agent connection failed. Check the address and agent status."
+    };
     public string Title => Selected?.Title ?? "New chat";
     public string Draft
     {
