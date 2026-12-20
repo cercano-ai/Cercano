@@ -7,6 +7,7 @@ namespace Cercano.Desktop;
 
 public interface IAgentSession : IDisposable
 {
+    IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, CancellationToken token);
     Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token);
     Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token);
 }
@@ -120,6 +121,9 @@ public sealed class AgentSession : IAgentSession
         }
         catch { session.Dispose(); throw; }
     }
+
+    public IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, CancellationToken token) =>
+        HistoryReader.ReadAsync(client, id, token);
 
     public async Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token)
     {

@@ -25,9 +25,12 @@ public sealed class WorkspaceViewModel : INotifyPropertyChanged
         Status = $"Connecting to {address}…";
         var chats = await session.ListAsync(token);
         if (token.IsCancellationRequested) return;
+        agent = session;
+        lifetime = token;
+        connectedStatus = $"{address}  ·  {chats.Count} chats";
         history = chats;
         Changed(nameof(Chats));
-        Status = $"{address}  ·  {history.Count} chats";
+        Status = connectedStatus;
     }
 
     internal void ConnectionFailed(Exception error) => Status = error switch
@@ -50,12 +53,62 @@ public sealed class WorkspaceViewModel : INotifyPropertyChanged
         set
         {
             if (selected == value) return;
+            reading?.Cancel();
             selected = value;
+            Transcript = new();
+            Changed(nameof(Transcript));
             Changed();
             Changed(nameof(Title));
             Changed(nameof(Draft));
+            if (agent != null && !lifetime.IsCancellationRequested)
+                HistoryLoaded = value == null ? ClearHistory() : ReadAsync(agent, value.Id, Transcript);
         }
     }
+    private IAgentSession? agent;
+    private CancellationToken lifetime;
+    private CancellationTokenSource? reading;
+    private string connectedStatus = "";
+    public TranscriptRows Transcript { get; private set; } = new();
+    public Task HistoryLoaded { get; private set; } = Task.CompletedTask;
+
+    private Task ClearHistory()
+    {
+        Status = connectedStatus;
+        return Task.CompletedTask;
+    }
+
+    private async Task ReadAsync(IAgentSession session, string id, TranscriptRows rows)
+    {
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        reading = request;
+        Status = "Loading chat…";
+        try
+        {
+            await foreach (var page in session.ReadHistoryAsync(id, request.Token))
+            {
+                if (request.IsCancellationRequested) return;
+                var items = page.Turns.Select(turn => new TranscriptRow(turn.Id, turn.Role switch
+                {
+                    "user" => TranscriptKind.User,
+                    "assistant" => TranscriptKind.Assistant,
+                    "tool" => TranscriptKind.Tool,
+                    _ => TranscriptKind.Info
+                }, turn.Content));
+                if (page.Prepend) rows.Prepend(items);
+                else foreach (var row in items) rows.Append(row);
+            }
+            if (!request.IsCancellationRequested) Status = connectedStatus;
+        }
+        catch (Exception ex) when (ex is RpcException or OperationCanceledException or IOException or InvalidDataException or ArgumentException or InvalidOperationException)
+        {
+            if (!request.IsCancellationRequested) Status = "Could not load the full chat. Reopen it to try again.";
+        }
+        finally
+        {
+            if (reading == request) reading = null;
+        }
+    }
+
     public string Query
     {
         get => query;

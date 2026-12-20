@@ -15,7 +15,7 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     private double inset;
     private double width;
 
-    public TranscriptRows Rows { get; } = new();
+    public TranscriptRows Rows { get; }
     public bool Following { get; private set; } = true;
     public (string Id, double Inset)? Anchor => Rows.Count == 0 ? null : (Rows[first].Id, inset);
     public int RealizedCount => realized.Count;
@@ -23,8 +23,11 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     public long RowMeasures { get; private set; }
     public long ViewUpdates { get; private set; }
 
-    public TranscriptControl()
+    public TranscriptControl() : this(new TranscriptRows()) { }
+
+    public TranscriptControl(TranscriptRows rows)
     {
+        Rows = rows;
         ClipToBounds = true;
         Rows.Inserted += prepended =>
         {
