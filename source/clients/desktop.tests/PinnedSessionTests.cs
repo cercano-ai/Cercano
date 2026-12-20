@@ -32,6 +32,13 @@ public sealed class PinnedSessionTests
         }
     }
 
+    private sealed class TemporarySelection : IDisposable
+    {
+        public string Root { get; } = Directory.CreateTempSubdirectory("desktop-host-").FullName;
+        public string PathName => Path.Combine(Root, "selection.json");
+        public void Dispose() => Directory.Delete(Root, recursive: true);
+    }
+
     [DisposableHostFact]
     public async Task LivePinnedHistoryAfterTransportLoss()
     {
@@ -39,6 +46,28 @@ public sealed class PinnedSessionTests
         var path = Environment.GetEnvironmentVariable("CERCANO_TEST_DISPOSABLE_SELECTION")!;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
+        // Reject invalid credentials and contract *before* accepting a new launch.
+        // Only the supplied disposable host is used. Never edit its selection or token.
+        if (!OperatingSystem.IsWindows())
+        {
+            var copy = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path, token))!;
+            copy.AsObject().Remove("LaunchOperation");
+            using var temp = new TemporarySelection();
+            var original = copy["TokenFile"]!.GetValue<string>();
+            var dummy = Path.Combine(temp.Root, "dummy");
+            await File.WriteAllTextAsync(dummy, new string('0', 64), token);
+            File.SetUnixFileMode(dummy, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            copy["TokenFile"] = dummy;
+            await File.WriteAllTextAsync(temp.PathName, copy.ToJsonString(), token);
+            var refused = await Assert.ThrowsAsync<Grpc.Core.RpcException>(() => AgentSession.AttachPinnedAsync(temp.PathName, token));
+            Assert.Contains(refused.StatusCode, new[] { Grpc.Core.StatusCode.Unauthenticated, Grpc.Core.StatusCode.PermissionDenied });
+            copy["TokenFile"] = original;
+            var identity = copy["Identity"]!.AsObject();
+            identity[identity.Single(pair => pair.Key.Equals("contract", StringComparison.OrdinalIgnoreCase)).Key] = "incompatible-test-contract";
+            await File.WriteAllTextAsync(temp.PathName, copy.ToJsonString(), token);
+            var mismatch = await Assert.ThrowsAsync<InvalidOperationException>(() => AgentSession.AttachPinnedAsync(temp.PathName, token));
+            Assert.Contains("mismatch", mismatch.Message);
+        }
         using (var first = await AgentSession.AttachPinnedAsync(path, token))
         {
             Assert.True(first.IsPinned);
