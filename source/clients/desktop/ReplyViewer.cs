@@ -102,6 +102,7 @@ public sealed partial class WorkspaceViewModel
         if (Viewing || agent != null) throw new InvalidOperationException();
         Viewing = true;
         Changed(nameof(Viewing));
+        Changed(nameof(ShowComposer));
         Changed(nameof(Title));
         Status = "Read only · waiting for terminal reply";
         var output = new TurnOutput(Transcript);

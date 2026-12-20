@@ -177,3 +177,5 @@ Owner Send: on Unavailable the desktop attempts bounded same-pin reattachment. C
 Phase 5 partial: initiating desktop turns offer Allow once and Deny for advertised exact prompts only. DecideToolPrompt matches the pending request under lock. No legacy retry or persistent grants. The terminal retains its existing methods. Background and observer prompts are not actionable here.
 
 Ordinary DecideToolPrompt requires a private 32-byte one-use proof on the initiating stream. Pinned sessions retain terminal checks. No fallback to legacy approval. This does not secure legacy methods or encrypt the transport.
+
+SubscribeTasks: partial. Read-only task progress, local Close and Reopen tabs per window (user choice), no dismissal or stop on close. Feed loss shows unknown status and offers cursor retry. Saved child transcripts and explicit shared visibility commands remain open.

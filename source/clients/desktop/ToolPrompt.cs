@@ -39,7 +39,7 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
 public sealed partial class WorkspaceViewModel
 {
     private readonly Dictionary<string, ToolPrompt> prompts = new();
-    public ToolPrompt? CurrentPrompt => selected == null ? null : prompts.GetValueOrDefault(selected.Id);
+    public ToolPrompt? CurrentPrompt => !MainVisible || selected == null ? null : prompts.GetValueOrDefault(selected.Id);
 
     private void RequestPermission(string chat, ITurnSession sender, Agent.PermissionRequired request,
         TranscriptRows rows, CancellationToken token)

@@ -81,6 +81,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             reading?.Cancel();
             reading = null;
             selected = value;
+            ResetTasks();
             var reply = value == null ? null : active.GetValueOrDefault(value.Id);
             Transcript = reply?.Rows ?? new();
             Transcript.ScrollBookmark = value != null && scrollBookmarks.TryGetValue(value.Id, out var saved)

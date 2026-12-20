@@ -8,13 +8,13 @@ public sealed partial class WorkspaceViewModel
     private readonly Dictionary<string, Reply> active = new();
     private readonly HashSet<string> startedHere = new();
     private readonly HashSet<string> interrupted = new();
-    public bool CanStop => selected != null && active.ContainsKey(selected.Id);
-    public bool CanSend => agent is ITurnSession service && !lifetime.IsCancellationRequested &&
+    public bool CanStop => MainVisible && selected != null && active.ContainsKey(selected.Id);
+    public bool CanSend => MainVisible && agent is ITurnSession service && !lifetime.IsCancellationRequested &&
         !string.IsNullOrWhiteSpace(Draft) && !CanStop && reading == null &&
         (selected == null ? service.PinnedConversation == null :
             Owns(selected.Id) && !interrupted.Contains(selected.Id));
 
-    public bool CanCheckHistory => selected != null && interrupted.Contains(selected.Id) &&
+    public bool CanCheckHistory => MainVisible && selected != null && interrupted.Contains(selected.Id) &&
         !CanStop && reading == null && agent != null && !lifetime.IsCancellationRequested;
 
     public async Task CheckHistory()
@@ -37,7 +37,7 @@ public sealed partial class WorkspaceViewModel
 
     public void Stop()
     {
-        if (selected != null && active.TryGetValue(selected.Id, out var reply)) reply.Stop.Cancel();
+        if (CanStop && selected != null && active.TryGetValue(selected.Id, out var reply)) reply.Stop.Cancel();
     }
 
     public async Task Send()

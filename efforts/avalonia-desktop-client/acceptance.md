@@ -110,3 +110,5 @@ Owner recovery: 128 desktop tests passed (5 live skips), 4 production headless w
 Exact tool decisions: desktop.tests 133 passed, 5 opt-in skips; desktop.windowtests 4 passed. Loopback tests verify explicit false/true and exact identifiers. Workspace tests cover switching, repeated clicks and legacy prompts. Go race tests passed for Prompt|Permission|PendingDecisions in internal/server and internal/agent. No live native approval click tested.
 
 Ordinary exact decisions: desktop.tests 135 passed, 5 live skips; desktop.windowtests 4 passed. Focused Go race tests (Prompt|Permission|PendingDecisions|Proof) passed in internal/server and internal/agent. Loopback tests check proof forwarding and fail-closed handling. Not a native live approval test.
+
+Task tabs: desktop.tests 150 passed, five live skipped; desktop.windowtests four passed. WorkspaceTaskTests uses a controlled feed to check hidden progress, cursor replay, interrupted status, feed loss, stale tabs and draft retention. Not live task execution.
