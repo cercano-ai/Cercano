@@ -197,3 +197,5 @@ Appearance: six built-ins, 12–24 DIP composer size, platform send chord with o
 Appearance imports terminal YAML from the file picker. Same-name imports automatically replace custom themes in the shared themes directory per user instruction. Built-ins reserved. Flat hex color maps only, 64 KiB limit.
 
 Theme selection and import persist immediately. Delete removes the selected custom YAML without confirmation and persists cr4k3r_j4x on desktop, matching settings_page.go. Font and shortcut changes still require Save.
+
+Appearance edits and saves all 28 CLI color keys. Built-ins require Save As. Only keys mapped in Palette affect the desktop preview.

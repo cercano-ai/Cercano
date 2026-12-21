@@ -52,7 +52,7 @@ public sealed class CustomThemes(string directory)
                 var key = parser.Consume<Scalar>().Value;
                 var value = parser.Consume<Scalar>().Value;
                 if (key.Length is 0 or > 64 || !key.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') ||
-                    value.Length != 7 || value[0] != '#' || !value[1..].All(Uri.IsHexDigit) || !colors.TryAdd(key, value))
+                    !IsColor(value) || !colors.TryAdd(key, value))
                     throw new InvalidDataException();
             }
             parser.Consume<MappingEnd>(); parser.Consume<DocumentEnd>(); parser.Consume<StreamEnd>();
@@ -63,6 +63,8 @@ public sealed class CustomThemes(string directory)
         catch (Exception e) when (e is YamlException or DecoderFallbackException) { throw new InvalidDataException("Invalid theme.", e); }
     }
 
+    internal static bool IsColor(string value) => value.Length == 7 && value[0] == '#' && value[1..].All(Uri.IsHexDigit);
+
     public void Delete(string name) => File.Delete(Destination(name));
 
     public string Import(string fileName, byte[] yaml)
@@ -70,17 +72,25 @@ public sealed class CustomThemes(string directory)
         if (!Valid(fileName) || !new[] { ".yaml", ".yml" }.Contains(Path.GetExtension(fileName), StringComparer.OrdinalIgnoreCase))
             throw new InvalidDataException();
         var name = Path.GetFileNameWithoutExtension(fileName);
+        return Save(name, Parse(yaml));
+    }
+
+    public string Save(string name, IReadOnlyDictionary<string,string> colors)
+    {
         var destination = Destination(name);
-        var colors = Parse(yaml);
+        var text = new StringBuilder("colors:\n");
+        foreach (var (key, value) in colors)
+        {
+            if (!key.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') || !IsColor(value)) throw new InvalidDataException();
+            text.Append($"  {key}: \"{value}\"\n");
+        }
+        var bytes = Encoding.UTF8.GetBytes(text.ToString());
+        Parse(bytes);
         Directory.CreateDirectory(directory);
         var temp = Path.Combine(directory, $".{Guid.NewGuid():N}.tmp");
         try
         {
-            using (var output = new StreamWriter(new FileStream(temp, FileMode.CreateNew, FileAccess.Write)))
-            {
-                output.WriteLine("colors:");
-                foreach (var (key, value) in colors) output.WriteLine($"  {key}: \"{value}\"");
-            }
+            using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write)) output.Write(bytes);
             File.Move(temp, destination, overwrite: true);
             return name;
         }

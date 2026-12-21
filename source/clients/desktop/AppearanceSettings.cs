@@ -90,10 +90,32 @@ public partial class MainWindow
             var label = new TextBlock { Text = $"Composer font size · {initial.Size}" };
             var save = new Button { Content = "Save preferences" };
             var status = new TextBlock();
+            var working = new Dictionary<string,string>();
+            var role = new ComboBox { Name = "ThemeRole" };
+            var hex = new TextBox { Name = "ThemeColor", PlaceholderText = "#RRGGBB", MaxLength = 7 };
+            var clone = new TextBox { Name = "ThemeName", PlaceholderText = "New theme name", MaxLength = 128 };
+            var saveTheme = new Button { Content = "Save theme" };
+            var saveAs = new Button { Content = "Save as" };
+            var apply = new Button { Content = "Apply color" };
+            role.SelectionChanged += (_, _) => hex.Text = role.SelectedItem is string key ? working[key] : "";
+            void LoadRoles(string name)
+            {
+                working = ThemeRoles.Builtin(window.colors.ContainsKey(name) ? Palette.Names[0] : name);
+                if (window.colors.TryGetValue(name, out var custom))
+                    foreach (var pair in custom) working[pair.Key] = pair.Value;
+                saveTheme.IsEnabled = custom != null;
+                role.SelectedIndex = -1;
+                role.ItemsSource = working.Keys.Order(StringComparer.Ordinal).ToArray();
+                role.SelectedItem = "primary";
+                clone.Text = "";
+            }
+            LoadRoles(initial.Theme);
             Content = new StackPanel { Spacing = 14, Children = {
                 new TextBlock { Text = "Appearance", FontSize = 24 }, new TextBlock { Text = "Workspace theme" }, theme,
                 new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { import, delete } },
                 new TextBlock { Text = "Imports replace custom themes with the same name in both clients." },
+                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { role, hex, apply, saveTheme } },
+                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { clone, saveAs } },
                 label, size, sample, new TextBlock { Text = "Send shortcut · Enter adds a line" }, shortcut, save, status } };
             void Preview()
             {
@@ -106,6 +128,7 @@ public partial class MainWindow
             }
             void SelectTheme(string name, string message)
             {
+                LoadRoles(name);
                 delete.IsEnabled = window.colors.ContainsKey(name);
                 Preview();
                 status.Text = window.appearancePath is string path && (Appearance.Load(path) with { Theme = name }).Save(path)
@@ -123,6 +146,36 @@ public partial class MainWindow
             {
                 if (theme.SelectedItem is string name) SelectTheme(name, $"Theme: {name}");
             }
+            bool ApplyColor()
+            {
+                if (role.SelectedItem is not string key || !CustomThemes.IsColor(hex.Text ?? ""))
+                {
+                    status.Text = "Enter a color such as #0088FF.";
+                    return false;
+                }
+                working[key] = hex.Text!;
+                Palette.Apply(window, window.appearance.Theme, working);
+                status.Text = "Color preview · save the theme to keep changes.";
+                return true;
+            }
+            apply.Click += (_, _) => ApplyColor();
+            void SaveTheme(string name)
+            {
+                if (!ApplyColor()) return;
+                try
+                {
+                    window.themes.Save(name, working);
+                    window.colors[name] = new(working);
+                    RefreshNames(name, $"Saved {name}.");
+                }
+                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+                { status.Text = "Could not save. Check the name and theme folder permissions."; }
+            }
+            saveAs.Click += (_, _) => SaveTheme(clone.Text?.Trim() ?? "");
+            saveTheme.Click += (_, _) =>
+            {
+                if (theme.SelectedItem is string name && window.colors.ContainsKey(name)) SaveTheme(name);
+            };
             delete.Click += (_, _) =>
             {
                 if (theme.SelectedItem is not string name || !window.colors.ContainsKey(name)) return;

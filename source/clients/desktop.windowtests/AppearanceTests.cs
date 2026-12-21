@@ -9,6 +9,36 @@ namespace Cercano.Desktop.WindowTests;
 public class AppearanceTests
 {
     [AvaloniaFact]
+    public void CloneAndEditWithoutChangingTheBuiltin()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, Guid.NewGuid().ToString("N")));
+        var store = new CustomThemes(dir.FullName);
+        var window = new MainWindow { DataContext = new WorkspaceViewModel() };
+        try
+        {
+            window.LoadAppearance(Path.Combine(dir.FullName, "prefs.json"), customThemes: store);
+            window.Show();
+            void Click(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Button Find(string name) => window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, name));
+            Click(window.FindControl<Button>("SettingsButton")!);
+            Click(Find("Appearance"));
+            window.UpdateLayout();
+            Assert.False(Find("Save theme").IsEnabled);
+            var boxes = window.GetVisualDescendants().OfType<TextBox>();
+            boxes.Single(b => b.Name == "ThemeName").Text = "Night";
+            Click(Find("Save as"));
+            Assert.Equal(ThemeRoles.Builtin("cr4k3r_j4x"), store.Read("Night"));
+            Assert.True(Find("Save theme").IsEnabled);
+            boxes.Single(b => b.Name == "ThemeColor").Text = "#123456";
+            Click(Find("Apply color"));
+            Assert.NotEqual("#123456", store.Read("Night")["primary"]);
+            Click(Find("Save theme"));
+            Assert.Equal("#123456", store.Read("Night")["primary"]);
+        }
+        finally { window.Close(); dir.Delete(true); }
+    }
+
+    [AvaloniaFact]
     public void SavedThemePicksUpAutomaticReplacement()
     {
         var dir = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, Guid.NewGuid().ToString("N")));
