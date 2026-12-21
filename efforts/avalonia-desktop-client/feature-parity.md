@@ -253,3 +253,5 @@ Cloud accounts: masked, undo-disabled key entry for existing API profiles via Se
 Local models: select a managed download to download, retry, cancel or confirm permanent deletion. The confirmation names the agent, runtime and model. Ambiguous display names disable deletion. Progress is refreshed on demand.
 
 Runtime: explicit confirmation identifies the agent before InstallOpenRuntime for llama_server. Progress counts only; independent readiness probe. No automatic switch, restart, retry or pinned installation.
+
+Runtime → Ollama: user chose plain HTTP(S) host and optional port only. Confirm agent and inference destination, recheck and read back OllamaUrl separately from runtime selection. Other saved formats hidden and read-only. No atomic compare-and-set or connectivity claim. Agent logging unchanged.
