@@ -222,3 +222,5 @@ Work directory (2026-12-21): loopback request reproduced empty WorkDir before fi
 Development mode (2026-12-21): CLI internal/slash and server cmd/desktop-launch passed. Release desktop 398 passed / 6 skipped, windows 80 passed / 1 skipped. Both aliases exercised via the real helper with temporary repo markers and fake turn service; invalid explicit path did not send.
 
 Pinned New chat: Release desktop 404 passed / 6 skipped, windows 80 passed / 1 skipped. Loopback acquisition and release, rejected responses, view-model replacement, repeated clicks and per-chat draft checks. No real user session acquired. Native close during pending acquisition not exercised.
+
+Resume chat: Release desktop 427 passed / 6 skipped, headless windows 84 passed / 1 skipped. Loopback only: ordinary reopen, contained recovery, declined/invalid offers, changed publication, ambiguous confirmation, isolation and result rejection. Window tests exercise warning and Y vs N/Escape/Enter; workspace tests cover duplicate actions, cancel, successful replacement and draft preservation. No live host termination or native interaction tested.

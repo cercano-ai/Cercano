@@ -43,6 +43,7 @@ public sealed partial class WorkspaceViewModel
     private void UpdateActions()
     {
         Changed(nameof(ChangingChat));
+        Changed(nameof(CanResumeChat));
         Changed(nameof(ChatAction));
         Changed(nameof(WorkingFolder));
         Changed(nameof(CurrentPrompt));

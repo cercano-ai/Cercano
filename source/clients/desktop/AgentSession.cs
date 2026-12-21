@@ -14,12 +14,12 @@ public interface IAgentSession : IDisposable
 
 public sealed partial class AgentSession : IAgentSession
 {
-    private sealed class Transport(GrpcChannel channel, PinnedHost? pin) : IDisposable
+    private sealed class Transport(GrpcChannel channel, Metadata? metadata) : IDisposable
     {
         public GrpcChannel Channel { get; } = channel;
-        public Agent.Agent.AgentClient Client { get; } = pin == null ? new(channel) : new(channel.Intercept(headers =>
+        public Agent.Agent.AgentClient Client { get; } = metadata == null ? new(channel) : new(channel.Intercept(headers =>
         {
-            foreach (var entry in pin.Headers) headers.Add(entry);
+            foreach (var entry in metadata) headers.Add(entry);
             return headers;
         }));
         public AsyncServerStreamingCall<Agent.StreamProcessResponse>? Attachment { get; set; }
@@ -76,14 +76,8 @@ public sealed partial class AgentSession : IAgentSession
     {
         if (pin == null && Environment.GetEnvironmentVariable("CERCANO_LAUNCHED_DEVELOPMENT") == "1")
             throw new InvalidOperationException("A pinned development host is required.");
-        bool isolated = Environment.GetEnvironmentVariable("CERCANO_DISABLE_CREDENTIALS") switch
-        {
-            null or "0" => false,
-            "1" => true,
-            _ => throw new InvalidOperationException("Invalid CERCANO_DISABLE_CREDENTIALS setting.")
-        };
-        isolated |= requireIsolation;
-        var transport = CreateTransport(address, pin, isolated);
+        bool isolated = IsolationRequested() || requireIsolation;
+        var transport = CreateTransport(address, pin?.Headers, isolated);
         try
         {
             token.ThrowIfCancellationRequested();
@@ -104,7 +98,14 @@ public sealed partial class AgentSession : IAgentSession
         catch { transport.Dispose(); throw; }
     }
 
-    private static Transport CreateTransport(string address, PinnedHost? pin, bool isolated)
+    private static bool IsolationRequested() => Environment.GetEnvironmentVariable("CERCANO_DISABLE_CREDENTIALS") switch
+        {
+            null or "0" => false,
+            "1" => true,
+            _ => throw new InvalidOperationException("Invalid CERCANO_DISABLE_CREDENTIALS setting.")
+        };
+
+    private static Transport CreateTransport(string address, Metadata? headers, bool isolated)
     {
         var split = address.LastIndexOf(':');
         if (split <= 0 || address.Any(char.IsWhiteSpace) || address.IndexOfAny(['/', '\\', '@', '?', '#']) >= 0 ||
@@ -116,7 +117,7 @@ public sealed partial class AgentSession : IAgentSession
         // Direct h2c, as in DialExisting. Never route agent calls through a system proxy.
         var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false,
             ConnectTimeout = TimeSpan.FromMilliseconds(600) };
-        if (isolated || pin != null)
+        if (isolated || headers != null)
         {
             // A replacement transport needs its own credential-policy check.
             int opened = 0;
@@ -139,7 +140,7 @@ public sealed partial class AgentSession : IAgentSession
             {
                 HttpHandler = handler, DisposeHttpClient = true,
                 MaxSendMessageSize = 64 << 20, MaxReceiveMessageSize = 64 << 20
-            }), pin);
+            }), headers);
         }
         catch { handler.Dispose(); throw; }
     }
@@ -214,7 +215,7 @@ public sealed partial class AgentSession : IAgentSession
                 for (int attempt = 1; ; attempt++)
                 {
                     recoveryToken.ThrowIfCancellationRequested();
-                    Transport? replacement = CreateTransport(Address, ownerPin, isolated);
+                    Transport? replacement = CreateTransport(Address, ownerPin.Headers, isolated);
                     try
                     {
                         await CheckCredentialIsolationAsync(replacement, isolated, recoveryToken).ConfigureAwait(false);

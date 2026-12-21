@@ -78,33 +78,38 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         set
         {
             if (value != null) value = history.FirstOrDefault(c => c.Id == value.Id) ?? value;
-            if (selected == value) return;
-            if (selected is { } previous)
-            {
-                if (Transcript.ScrollBookmark is { } bookmark) scrollBookmarks[previous.Id] = bookmark;
-                else scrollBookmarks.Remove(previous.Id);
-            }
-            reading?.Cancel();
-            reading = null;
-            CloseProjectContext();
-            selected = value;
-            ResetTasks();
-            var reply = value == null ? null : active.GetValueOrDefault(value.Id);
-            Transcript = reply?.Rows ?? new();
-            Transcript.ScrollBookmark = value != null && scrollBookmarks.TryGetValue(value.Id, out var saved)
-                ? saved : null;
-            SetPreviewImage(null);
-            if (reply != null) RestorePreview();
-            Changed(nameof(Transcript));
-            Changed();
-            Changed(nameof(Title));
-            RefreshImages();
-            Changed(nameof(Draft));
-            RecapChanged();
-            if (agent != null && !lifetime.IsCancellationRequested)
-                HistoryLoaded = value == null || reply != null ? ClearHistory() : ReadAsync(agent, value.Id, Transcript);
-            UpdateActions();
+            SelectChat(value);
         }
+    }
+
+    private void SelectChat(ChatSummary? value, bool reload = false)
+    {
+        if (!reload && selected == value) return;
+        if (selected is { } previous)
+        {
+            if (Transcript.ScrollBookmark is { } bookmark) scrollBookmarks[previous.Id] = bookmark;
+            else scrollBookmarks.Remove(previous.Id);
+        }
+        reading?.Cancel();
+        reading = null;
+        CloseProjectContext();
+        selected = value;
+        ResetTasks();
+        var reply = value == null ? null : active.GetValueOrDefault(value.Id);
+        Transcript = reply?.Rows ?? new();
+        Transcript.ScrollBookmark = value != null && scrollBookmarks.TryGetValue(value.Id, out var saved)
+            ? saved : null;
+        SetPreviewImage(null);
+        if (reply != null) RestorePreview();
+        Changed(nameof(Transcript));
+        Changed();
+        Changed(nameof(Title));
+        RefreshImages();
+        Changed(nameof(Draft));
+        RecapChanged();
+        if (agent != null && !lifetime.IsCancellationRequested)
+            HistoryLoaded = value == null || reply != null ? ClearHistory() : ReadAsync(agent, value.Id, Transcript);
+        UpdateActions();
     }
     private IAgentSession? agent;
     private CancellationToken lifetime;
@@ -194,6 +199,13 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     private bool FreshOwner => AcquireChat != null && OwnerId != null && OwnerId == Selected?.Id;
     public string ChatAction => OwnerId == null || FreshOwner ? "＋  New chat" : "Return to my chat";
 
+    internal Func<string, CancellationToken, Task<IAgentSession>>? ResumeOwner { get; set; }
+    public bool CanResumeChat => !Viewing && !ChangingChat && MainVisible && OwnerId != null &&
+        ResumeOwner != null && Selected is { } chat && chat.Id != OwnerId && reading == null &&
+        active.Count == 0 && !resolvingRepo && sessionModelPicker == null && !lifetime.IsCancellationRequested;
+
+    public Task ResumeChat() => CanResumeChat ? ChangeOwner(Selected!) : Task.CompletedTask;
+
     public async Task StartChat()
     {
         if (Viewing || ChangingChat || lifetime.IsCancellationRequested) return;
@@ -203,34 +215,46 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             Status = "Finish the current action before starting a new chat.";
             return;
         }
+        await ChangeOwner(null);
+    }
+
+    private async Task ChangeOwner(ChatSummary? resume)
+    {
         var previous = agent;
-        var acquire = AcquireChat!;
+        var generation = inventoryVersion;
         var adopt = AdoptChat!;
         ChangingChat = true;
         UpdateActions();
-        Status = "Opening a new chat…";
+        Status = resume == null ? "Opening a new chat…" : "Checking chat ownership…";
         IAgentSession? fresh = null;
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
-            timeout.CancelAfter(TimeSpan.FromSeconds(15));
-            fresh = await acquire(timeout.Token);
-            if (lifetime.IsCancellationRequested || agent != previous) return;
-            if (fresh is not ITurnSession { PinnedConversation: { Length: > 0 } id } || id == OwnerId)
+            if (resume == null) timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            fresh = resume == null ? await AcquireChat!(timeout.Token) : await ResumeOwner!(resume.Id, timeout.Token);
+            if (lifetime.IsCancellationRequested || agent != previous || generation != inventoryVersion) return;
+            if (fresh is not ITurnSession { PinnedConversation: { Length: > 0 } id } || id == OwnerId ||
+                (resume != null && (id != resume.Id || Selected?.Id != id)))
                 throw new InvalidOperationException();
             adopt(fresh);
+            if (fresh is AgentSession connected) endpoint = connected.Address;
             agent = fresh;
             fresh = null;
             inventoryVersion++;
             previous?.Dispose(); // detach only, as in the terminal's reopen path
             recapRequests.Clear();
             _ = FollowRuntimeAsync();
-            var chat = new ChatSummary(id, "New chat", "", "");
-            history = [chat, ..history];
+            var chat = resume ?? new ChatSummary(id, "New chat", "", "");
+            if (resume == null) history = [chat, ..history];
             connectedStatus = $"{endpoint}  ·  {history.Count} chats";
             Query = "";
             Changed(nameof(Chats)); Changed(nameof(Sidebar));
-            Selected = chat;
+            SelectChat(chat, reload: true);
+        }
+        catch (Exception e) when (resume != null && e is RpcException or IOException or InvalidOperationException or
+            OperationCanceledException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException or NotSupportedException or FormatException)
+        {
+            Status = "Chat not resumed. Check ownership before trying again. Nothing was replayed.";
         }
         catch (Exception e) when (e is RpcException or IOException or InvalidOperationException or OperationCanceledException or InvalidDataException)
         {

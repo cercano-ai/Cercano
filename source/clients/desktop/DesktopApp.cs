@@ -77,6 +77,17 @@ public sealed class DesktopApp : Application
                         {
                             model.AcquireChat = async cancellation => releasing
                                 ? throw new InvalidOperationException() : await session!.AcquireFreshAsync(cancellation);
+                            model.ResumeOwner = async (id, cancellation) =>
+                            {
+                                if (releasing) throw new InvalidOperationException();
+                                var origin = session!;
+                                return await origin.ReopenAsync(id, warning =>
+                                    Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
+                                        !releasing && !cancellation.IsCancellationRequested && session == origin &&
+                                        model.Selected?.Id == id && warning.Conversation == id &&
+                                        await new RecoveryDialog(warning).ShowDialog<bool>(window) &&
+                                        model.Selected?.Id == id && session == origin && !releasing && !cancellation.IsCancellationRequested), cancellation);
+                            };
                             model.AdoptChat = replacement => session = (AgentSession)replacement;
                         }
                         await model.ConfigureNavigationAsync(connected.NavigationIdentity);

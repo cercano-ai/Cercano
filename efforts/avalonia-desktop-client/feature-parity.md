@@ -267,3 +267,5 @@ Main chat sends use the process working directory like the terminal unless viewp
 Development mode: /d and /dev use the shared Go repository resolver and kickoff through desktop-launch --dev-repo. No discovery on this path. Applies to idle text commands; busy queue and /debug controls are separate gaps.
 
 Pinned New chat acquires and attaches a fresh owner on the same agent before switching. Old transport detaches without deleting or releasing history. Return to my chat remains available from saved history. No implicit stop of active foreground work. Folder shown in footer; /debug simulation commands not forwarded.
+
+Managed chat resume: explicit Resume chat on saved history targets the latest compatible publication. Contained recovery matches terminal confirmation (host-wide interruption, single-use, destination recheck, no automatic retry). Selecting history alone does not transfer control. Separate same-host terminal takeover is not implied.

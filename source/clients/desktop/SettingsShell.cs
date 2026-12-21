@@ -77,7 +77,7 @@ public partial class MainWindow
 
     private void OpenSettings()
     {
-        if (SettingsRoot.IsVisible || DataContext is not WorkspaceViewModel { Viewing: false }) return;
+        if (SettingsRoot.IsVisible || DataContext is not WorkspaceViewModel { Viewing: false, ChangingChat: false }) return;
         previousFocus = FocusManager?.GetFocusedElement();
         WorkspaceGrid.IsVisible = false;
         SettingsRoot.IsVisible = true;

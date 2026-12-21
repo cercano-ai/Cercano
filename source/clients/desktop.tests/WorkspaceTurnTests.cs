@@ -239,6 +239,44 @@ public sealed class WorkspaceTurnTests
         Assert.Equal(1, calls);
     }
 
+    [Fact]
+    public async Task ResumeRequiresExplicitActionAndVerifiedOwner()
+    {
+        using var first = new Controlled { PinnedConversation = "mine", Listed = true };
+        using var next = new Controlled { PinnedConversation = "other" };
+        IAgentSession current = first;
+        int requests = 0;
+        var result = new TaskCompletionSource<IAgentSession>();
+        var vm = new WorkspaceViewModel { AdoptChat = s => current = s,
+            ResumeOwner = (id, _) => { Assert.Equal("other", id); requests++; return result.Task; } };
+        await vm.LoadAsync(first, "test", default);
+        await vm.HistoryLoaded;
+        vm.Selected = vm.Chats.Single(c => c.Id == "other");
+        await vm.HistoryLoaded;
+        vm.Draft = "keep";
+        var before = vm.Transcript;
+        Assert.Equal(0, requests);
+        Assert.False(vm.CanSend);
+        var pending = vm.ResumeChat();
+        await vm.ResumeChat();
+        Assert.Equal(1, requests);
+        result.SetCanceled();
+        await pending;
+        Assert.Same(first, current);
+        Assert.Same(before, vm.Transcript);
+        Assert.True(vm.CanResumeChat);
+        result = new();
+        result.SetResult(next);
+        await vm.ResumeChat();
+        await vm.HistoryLoaded;
+        Assert.Same(next, current);
+        Assert.Equal(2, requests);
+        Assert.Equal("keep", vm.Draft);
+        Assert.True(vm.CanSend);
+        Assert.False(vm.CanResumeChat);
+        Assert.Equal(2, vm.Chats.Count());
+    }
+
     private sealed class Controlled : IAgentSession, IWorkspaceTurnSession, IPromptSession, IChatRecapSession
     {
         public int RecapReads { get; private set; }

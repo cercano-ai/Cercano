@@ -27,15 +27,18 @@ internal sealed class PinnedHost
     private readonly Agent.LifecycleIdentity identity;
     private readonly Agent.LifecycleOwner owner;
     private readonly string secret;
+    private readonly bool installed;
+    internal Agent.LifecycleIdentity Requester => identity.Clone();
     private readonly string terminal = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
     private readonly SemaphoreSlim deliveryGate = new(1, 1);
     private string? launchOperation, operationFile;
 
     private PinnedHost(string address, string secret, Agent.LifecycleIdentity identity, Agent.LifecycleOwner owner,
-        string? launchOperation = null, string? operationFile = null)
+        string? launchOperation = null, string? operationFile = null, bool installed = false)
     {
         Address = address;
         this.secret = secret;
+        this.installed = installed;
         this.identity = identity;
         this.owner = owner;
         this.launchOperation = launchOperation;
@@ -63,7 +66,7 @@ internal sealed class PinnedHost
         { "cercano-terminal-attachment", terminal }
     };
 
-    public static PinnedHost Load(string path, bool installed = false)
+    private static Selection ReadSelection(string path, bool installed)
     {
         var selection = JsonSerializer.Deserialize<Selection>(File.ReadAllBytes(path),
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
@@ -72,17 +75,48 @@ internal sealed class PinnedHost
         if (selection?.Identity is not { Host.Length: > 0, Build.Length: > 0, Contract.Length: > 0,
                 Schema: > 0, Store.Length: > 0 })
             throw new InvalidDataException("Complete exact development host identity required.");
+        return selection;
+    }
+
+    public static PinnedHost Load(string path, bool installed = false)
+    {
+        var selection = ReadSelection(path, installed);
         if (string.IsNullOrEmpty(selection.Conversation) || string.IsNullOrEmpty(selection.Epoch))
             throw new InvalidDataException("Incomplete pinned session; preserve any launch receipt.");
         if (string.IsNullOrEmpty(selection.TokenFile) || selection.TokenFile.Contains('\0'))
             throw new InvalidDataException("Development token file required.");
         var address = LoopbackAddress(selection.Endpoint ?? "");
-        return new(address, ReadToken(selection.TokenFile), selection.Identity,
-            new() { Host = selection.Identity.Host, Conversation = selection.Conversation, Epoch = selection.Epoch },
-            selection.LaunchOperation, selection.OperationFile);
+        return new(address, ReadToken(selection.TokenFile), selection.Identity!,
+            new() { Host = selection.Identity!.Host, Conversation = selection.Conversation, Epoch = selection.Epoch },
+            selection.LaunchOperation, selection.OperationFile, installed);
     }
 
-    private static string LoopbackAddress(string endpoint)
+    // Publication selects a coordinator, never a conversation or launch receipt.
+    internal Agent.LifecycleRecoverySelection LatestDestination()
+    {
+        if (!Path.IsPathFullyQualified(identity.Store))
+            throw new InvalidOperationException("Reopen requires an absolute store path.");
+        var directory = Path.GetDirectoryName(Path.GetFullPath(identity.Store)) ?? Path.GetPathRoot(identity.Store)!;
+        var latest = ReadSelection(Path.Combine(directory, "current-target.json"), installed);
+        var target = latest.Identity!;
+        if (target.Store != identity.Store || target.Contract != identity.Contract || target.Schema != identity.Schema)
+            throw new InvalidDataException("Latest host has incompatible store or contract.");
+        if (string.IsNullOrEmpty(latest.TokenFile) || latest.TokenFile.Contains('\0'))
+            throw new InvalidDataException("Development token file required.");
+        _ = LoopbackAddress(latest.Endpoint ?? "");
+        return new() { Identity = target, Endpoint = latest.Endpoint!, TokenFile = latest.TokenFile };
+    }
+
+    internal PinnedHost Destination(Agent.LifecycleRecoverySelection target, Agent.LifecycleOwner owner) =>
+        new(LoopbackAddress(target.Endpoint), ReadToken(target.TokenFile), target.Identity.Clone(), owner.Clone(), installed: installed);
+
+    internal static Metadata ControlAuthentication(Agent.LifecycleRecoverySelection target) => new()
+    {
+        { "x-cercano-development-host", target.Identity.Host },
+        { "x-cercano-development-token", ReadToken(target.TokenFile) }
+    };
+
+    internal static string LoopbackAddress(string endpoint)
     {
         var split = endpoint.LastIndexOf(':');
         var host = split > 0 ? endpoint[..split] : "";
@@ -188,7 +222,7 @@ internal sealed class PinnedHost
             throw new InvalidOperationException("Fresh acquisition returned invalid ownership.");
 
         // New owner and terminal, but the same in-memory authority; no launch receipt to deliver.
-        return new(Address, secret, identity.Clone(), acquired.Clone());
+        return new(Address, secret, identity.Clone(), acquired.Clone(), installed: installed);
     }
 
     public async Task ValidateAsync(Agent.Agent.AgentClient client, CancellationToken token)
