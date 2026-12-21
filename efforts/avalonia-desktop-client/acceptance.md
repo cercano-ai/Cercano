@@ -124,3 +124,5 @@ General settings: desktop build clean; dotnet test desktop.tests 192 passed, 5 l
 Cloud accounts: 200 desktop tests passed (5 live skipped), 13 headless window tests passed. Fixture-only automatic open once after starting ChatGPT or Claude login, manual Claude link and paste, cancellation, and invalid URL rejection. No external browser, credentials or real account changes tested.
 
 Account inventory: 206 desktop tests passed, 5 live skipped. All 13 window tests passed after a non-incremental rebuild (previous window-test assembly differed and lacked compiled MainWindow XAML). Checked active account display and duplicate name refusal.
+
+Cloud activation and removal: 218 desktop tests passed, 5 live skipped, 14 headless window tests passed. Both activation flags tested on both login streams. Account removal tests cover cancellation, stale and repeated confirmation, and uncertain results. Fixture only; no real account changes.

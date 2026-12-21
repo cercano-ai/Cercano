@@ -56,8 +56,43 @@ public class CloudAccountTests
         finally { window.Close(); }
     }
 
-    private sealed class Fake(string url, bool active) : IAgentSession, ICloudLoginSession, ICloudInventory
+    [AvaloniaFact]
+    public async Task RemovalRequiresCurrentConfirmation()
     {
+        using var session = new Fake("", true);
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, session.Address, default);
+        var page = new CloudAccounts(vm);
+        var window = new Window { Content = page };
+        window.Show();
+        try
+        {
+            await page.RefreshAsync(default);
+            Button Find(string text) => page.GetVisualDescendants().OfType<Button>().Single(x => Equals(x.Content, text));
+            void Click(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Click(Find("Remove account"));
+            var stale = Find("Confirm removal");
+            Click(Find("Keep account"));
+            Click(stale);
+            Assert.Empty(session.Removed);
+            Click(Find("Remove account"));
+            var confirm = Find("Confirm removal");
+            Click(confirm);
+            Click(confirm);
+            Assert.Equal("work", Assert.Single(session.Removed));
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text?.StartsWith("Removal not confirmed") == true);
+        }
+        finally { window.Close(); }
+    }
+
+    private sealed class Fake(string url, bool active) : IAgentSession, ICloudLoginSession, ICloudInventory, ICloudRemoval
+    {
+        public List<string> Removed = new();
+        public Task<bool> RemoveAccountAsync(string name, CancellationToken token)
+        {
+            Removed.Add(name);
+            return Task.FromResult(false);
+        }
         public const string Manual = "https://claude.ai/oauth/authorize?manual=true";
         public Task<IReadOnlyList<CloudAccount>> AccountsAsync(CancellationToken token) =>
             Task.FromResult<IReadOnlyList<CloudAccount>>([new("work", "provider", active)]);

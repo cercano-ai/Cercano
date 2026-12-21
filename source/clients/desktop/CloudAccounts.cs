@@ -11,12 +11,13 @@ public sealed partial class WorkspaceViewModel
     internal CancellationToken LoginLifetime => lifetime;
 }
 
-public sealed class CloudAccounts : UserControl, ISettingsPage
+public sealed partial class CloudAccounts : UserControl, ISettingsPage
 {
     private readonly WorkspaceViewModel workspace;
     private readonly Func<Uri, Task<bool>> launch;
     private readonly StackPanel inventory = new() { Spacing = 8 };
     private readonly HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+    private readonly StackPanel review = new() { Spacing = 8 };
     private readonly TextBox profile = new() { PlaceholderText = "New account name", MaxLength = 128 };
     private readonly Button chat = new() { Content = "Sign in with ChatGPT" };
     private readonly Button claude = new() { Content = "Sign in with Claude" };
@@ -41,7 +42,7 @@ public sealed class CloudAccounts : UserControl, ISettingsPage
         launch = launcher ?? (uri => TopLevel.GetTopLevel(this)!.Launcher.LaunchUriAsync(uri));
         Content = new StackPanel { Spacing = 14, MaxWidth = 740, HorizontalAlignment = HorizontalAlignment.Left, Children =
         {
-            new TextBlock { Text = "Cloud accounts", FontSize = 24 }, destination, inventory, profile,
+            new TextBlock { Text = "Cloud accounts", FontSize = 24 }, destination, inventory, review, profile,
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { chat, claude } },
             status, device, link, open, code, submit, cancel
         }};
@@ -67,6 +68,7 @@ public sealed class CloudAccounts : UserControl, ISettingsPage
     private async Task LoadInventory(CancellationToken token)
     {
         inventory.Children.Clear();
+        review.Children.Clear();
         names.Clear();
         activateNew = false;
         if (workspace.LoginSession is not ICloudInventory source) return;
@@ -82,6 +84,7 @@ public sealed class CloudAccounts : UserControl, ISettingsPage
                 names.Add(account.Name);
                 inventory.Children.Add(new TextBlock { Text = $"{account.Name}  ·  {account.Provider}" +
                     (account.Active ? "  ·  Active" : ""), TextWrapping = TextWrapping.Wrap });
+                AddRemoval(account, token);
             }
             if (accounts.Count == 0) inventory.Children.Add(new TextBlock { Text = "No accounts configured." });
         }
@@ -98,6 +101,8 @@ public sealed class CloudAccounts : UserControl, ISettingsPage
         var old = attempt;
         attempt = null;
         old?.Cancel();
+        review.Children.Clear();
+        inventory.IsEnabled = true;
         loginId = "";
         manual = null;
         device.Text = link.Text = code.Text = "";
@@ -130,6 +135,8 @@ public sealed class CloudAccounts : UserControl, ISettingsPage
         if (string.IsNullOrEmpty(name)) { status.Text = "Enter a new account name."; return; }
         if (names.Contains(name)) { status.Text = "This name is already in use."; return; }
         using var current = CancellationTokenSource.CreateLinkedTokenSource(page, workspace.LoginLifetime);
+        review.Children.Clear();
+        inventory.IsEnabled = false;
         attempt = current;
         chat.IsEnabled = claude.IsEnabled = profile.IsEnabled = false;
         cancel.IsVisible = true;

@@ -189,3 +189,5 @@ General: watchdog and shutdown use sparse patches and read-back; pinned configur
 Cloud accounts (partial): create-only ChatGPT and Claude sign-in follows terminal auto-open on user initiation, with manual fallback and selected agent shown. Account management remains open.
 
 Cloud inventory: GetCloudProfiles supplies names, providers and active selection. Account editing, removal and routing remain separate.
+
+New sign-ins request activation when no active account was listed. Removal follows the terminal confirmation and RemoveCloudProfile call, refreshes the list after uncertainty, and never retries automatically.
