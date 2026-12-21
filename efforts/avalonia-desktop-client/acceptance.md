@@ -130,3 +130,5 @@ Cloud activation and removal: 218 desktop tests passed, 5 live skipped, 14 headl
 Appearance: desktop.windowtests 15 passed; desktop.tests 218 passed, 5 skipped. Headless window checked six background colors, invalid preferences fallback, draft preservation and second-window reload of Daylight, 21 DIP font and button-only send. Not a native relaunch or full visual comparison.
 
 Custom theme import: 221 desktop tests passed, 5 live skipped; 16 headless window tests passed. Isolated same-name replacement and restart of a window verified. Native picker not exercised.
+
+One-click shared theme deletion: isolated headless window verified file removal, picker reset, persisted cr4k3r_j4x and disabled built-in deletion. 17 window and 224 desktop tests passed; 5 live skipped.

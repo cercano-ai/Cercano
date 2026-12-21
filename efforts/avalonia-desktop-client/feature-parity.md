@@ -195,3 +195,5 @@ New sign-ins request activation when no active account was listed. Removal follo
 Appearance: six built-ins, 12–24 DIP composer size, platform send chord with optional Shift or button only. Explicit device-local save independent of terminal configuration. Custom themes pending.
 
 Appearance imports terminal YAML from the file picker. Same-name imports automatically replace custom themes in the shared themes directory per user instruction. Built-ins reserved. Flat hex color maps only, 64 KiB limit.
+
+Theme selection and import persist immediately. Delete removes the selected custom YAML without confirmation and persists cr4k3r_j4x on desktop, matching settings_page.go. Font and shortcut changes still require Save.

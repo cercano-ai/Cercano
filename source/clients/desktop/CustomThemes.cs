@@ -63,6 +63,8 @@ public sealed class CustomThemes(string directory)
         catch (Exception e) when (e is YamlException or DecoderFallbackException) { throw new InvalidDataException("Invalid theme.", e); }
     }
 
+    public void Delete(string name) => File.Delete(Destination(name));
+
     public string Import(string fileName, byte[] yaml)
     {
         if (!Valid(fileName) || !new[] { ".yaml", ".yml" }.Contains(Path.GetExtension(fileName), StringComparer.OrdinalIgnoreCase))

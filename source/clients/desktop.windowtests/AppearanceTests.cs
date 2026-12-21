@@ -34,6 +34,57 @@ public class AppearanceTests
     }
 
     [AvaloniaFact]
+    public void DeleteThemeImmediatelyResetsSavedAppearanceAndDisablesDeleteForBuiltIns()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, Guid.NewGuid().ToString("N")));
+        try
+        {
+            var themesDir = Path.Combine(dir.FullName, "themes");
+            var store = new CustomThemes(themesDir);
+            var themePath = Path.Combine(themesDir, "Forest.yaml");
+            store.Import("Forest.yaml", "colors: {bg_deep: '#102030'}"u8.ToArray());
+            var path = Path.Combine(dir.FullName, "appearance.json");
+            File.WriteAllText(path, """{"Theme":"Forest","Size":16,"Shortcut":0}""");
+            var window = new MainWindow { DataContext = new WorkspaceViewModel() };
+            try
+            {
+                window.LoadAppearance(path, customThemes: store);
+                window.Show();
+                void Click(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Button Find(string name) => window.GetVisualDescendants().OfType<Button>()
+                    .Single(b => b.IsEffectivelyVisible && Equals(b.Content, name));
+                Click(window.FindControl<Button>("SettingsButton")!);
+                Click(Find("Appearance"));
+                window.UpdateLayout();
+                var themes = window.GetVisualDescendants().OfType<ComboBox>()
+                    .Single(c => c.IsEffectivelyVisible && Equals(c.SelectedItem, "Forest"));
+                var delete = Find("Delete theme");
+                Assert.True(delete.IsEffectivelyEnabled);
+                Assert.True(File.Exists(themePath));
+                Assert.Equal(Color.Parse("#102030"), Assert.IsAssignableFrom<ISolidColorBrush>(window.Background).Color);
+
+                Click(delete);
+
+                Assert.False(File.Exists(themePath));
+                Assert.DoesNotContain("Forest", themes.Items.OfType<string>());
+                Assert.Equal("cr4k3r_j4x", themes.SelectedItem);
+                Assert.Equal(Color.Parse("#1A1A1A"), Assert.IsAssignableFrom<ISolidColorBrush>(window.Background).Color);
+                using var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+                Assert.Equal("cr4k3r_j4x", saved.RootElement.GetProperty("Theme").GetString());
+                Assert.False(delete.IsEffectivelyEnabled);
+                foreach (var builtIn in new[] { "phosphor", "synthwave", "daylight", "meadow", "dawnwave" })
+                {
+                    themes.SelectedItem = builtIn;
+                    Assert.Equal(builtIn, themes.SelectedItem);
+                    Assert.False(delete.IsEffectivelyEnabled);
+                }
+            }
+            finally { window.Close(); }
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [AvaloniaFact]
     public void PreviewAndReloadDevicePreferences()
     {
         var path = Path.Combine(AppContext.BaseDirectory, Guid.NewGuid() + ".json");
@@ -57,7 +108,10 @@ public class AppearanceTests
             }
             choices.Single(c => c.ItemCount == 3).SelectedIndex = 2;
             window.GetVisualDescendants().OfType<Slider>().Single(c => c.IsEffectivelyVisible).Value = 21;
-            Assert.Equal("invalid", File.ReadAllText(path));
+            using var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            Assert.Equal("daylight", saved.RootElement.GetProperty("Theme").GetString());
+            Assert.Equal(16, saved.RootElement.GetProperty("Size").GetInt32());
+            Assert.Equal(0, saved.RootElement.GetProperty("Shortcut").GetInt32());
             Click(Find("Save preferences"));
             Assert.Equal("keep", Assert.IsAssignableFrom<TextBox>(window.FindControl<ChatEditor>("Composer")!.Child).Text);
             window.Close();

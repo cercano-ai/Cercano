@@ -18,6 +18,15 @@ public sealed class CustomThemeTests : IDisposable
         _themes = new CustomThemes(_themeDirectory);
     }
 
+    [Theory]
+    [InlineData("daylight")]
+    [InlineData("CR4K3R_J4X")]
+    [InlineData("../outside")]
+    public void DeleteRejectsReservedAndEscapingNames(string name)
+    {
+        Assert.Throws<InvalidDataException>(() => _themes.Delete(name));
+    }
+
     [Fact]
     public void ImportReplacesSameNameAutomatically()
     {

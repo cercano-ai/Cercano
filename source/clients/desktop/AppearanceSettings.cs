@@ -80,6 +80,7 @@ public partial class MainWindow
             var initial = window.appearance;
             string[] Names() => [.. Palette.Names, .. window.colors.Keys.Order(StringComparer.Ordinal)];
             var import = new Button { Content = "Import theme…" };
+            var delete = new Button { Content = "Delete theme", IsEnabled = window.colors.ContainsKey(initial.Theme) };
             var theme = new ComboBox { ItemsSource = Names(), SelectedItem = initial.Theme };
             var size = new Slider { Minimum = 12, Maximum = 24, Value = initial.Size, TickFrequency = 1,
                 IsSnapToTickEnabled = true, Width = 180 };
@@ -90,7 +91,8 @@ public partial class MainWindow
             var save = new Button { Content = "Save preferences" };
             var status = new TextBlock();
             Content = new StackPanel { Spacing = 14, Children = {
-                new TextBlock { Text = "Appearance", FontSize = 24 }, new TextBlock { Text = "Workspace theme" }, theme, import,
+                new TextBlock { Text = "Appearance", FontSize = 24 }, new TextBlock { Text = "Workspace theme" }, theme,
+                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { import, delete } },
                 new TextBlock { Text = "Imports replace custom themes with the same name in both clients." },
                 label, size, sample, new TextBlock { Text = "Send shortcut · Enter adds a line" }, shortcut, save, status } };
             void Preview()
@@ -102,6 +104,37 @@ public partial class MainWindow
                 label.Text = $"Composer font size · {value.Size}";
                 status.Text = "Preview · not saved";
             }
+            void SelectTheme(string name, string message)
+            {
+                delete.IsEnabled = window.colors.ContainsKey(name);
+                Preview();
+                status.Text = window.appearancePath is string path && (Appearance.Load(path) with { Theme = name }).Save(path)
+                    ? message : message + " Could not save the startup selection.";
+            }
+            void RefreshNames(string name, string message)
+            {
+                theme.SelectionChanged -= SelectionChanged;
+                theme.ItemsSource = Names();
+                theme.SelectedItem = name;
+                theme.SelectionChanged += SelectionChanged;
+                SelectTheme(name, message);
+            }
+            void SelectionChanged(object? sender, SelectionChangedEventArgs args)
+            {
+                if (theme.SelectedItem is string name) SelectTheme(name, $"Theme: {name}");
+            }
+            delete.Click += (_, _) =>
+            {
+                if (theme.SelectedItem is not string name || !window.colors.ContainsKey(name)) return;
+                try { window.themes.Delete(name); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    status.Text = "Could not delete the shared theme.";
+                    return;
+                }
+                window.colors.Remove(name);
+                RefreshNames(Palette.Names[0], $"Deleted {name}.");
+            };
             import.Click += async (_, _) =>
             {
                 import.IsEnabled = false;
@@ -119,16 +152,13 @@ public partial class MainWindow
                     int count = await stream.ReadAtLeastAsync(data, data.Length, throwOnEndOfStream: false);
                     var name = window.themes.Import(file.Name, data[..count]);
                     window.colors[name] = window.themes.Read(name);
-                    theme.ItemsSource = Names();
-                    theme.SelectedItem = name;
-                    Preview();
-                    status.Text = "Imported. Save preferences to use this theme at startup.";
+                    RefreshNames(name, $"Imported {name}.");
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
                 { status.Text = "Could not import theme. Check the YAML colors and folder permissions."; }
                 finally { import.IsEnabled = true; }
             };
-            theme.SelectionChanged += (_, _) => Preview();
+            theme.SelectionChanged += SelectionChanged;
             shortcut.SelectionChanged += (_, _) => Preview();
             size.ValueChanged += (_, _) => Preview();
             save.Click += (_, _) => status.Text = window.appearancePath is string path && window.appearance.Save(path)
