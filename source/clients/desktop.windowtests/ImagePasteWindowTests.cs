@@ -10,6 +10,36 @@ namespace Cercano.Desktop.WindowTests;
 public class ImagePasteWindowTests
 {
     [AvaloniaFact]
+    public async Task ClipboardBitmapBecomesPngInCurrentDraft()
+    {
+        var vm = new WorkspaceViewModel();
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            using var bitmap = new SKBitmap(24, 10);
+            bitmap.Erase(SKColors.Blue);
+            using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            using var source = new Avalonia.Media.Imaging.Bitmap(png.AsStream());
+            await window.Clipboard!.SetBitmapAsync(source);
+            var box = (TextBox)window.FindControl<ChatEditor>("Composer")!.Child!;
+            box.Focus();
+            box.Paste();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!vm.HasThumbnails) await Task.Delay(10, timeout.Token);
+            var image = Assert.Single(vm.Thumbnails);
+            Assert.Equal("image/png", image.Block.MediaType);
+            using var decoded = SKBitmap.Decode(image.Block.Data!);
+            Assert.Equal(SKColors.Blue, decoded.GetPixel(23, 9));
+            vm.Selected = new("other", "Other", "", "");
+            Assert.Empty(vm.Thumbnails);
+            vm.NewChat();
+            Assert.Same(image, Assert.Single(vm.Thumbnails));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task PathPastePreviewsAndSendsOnlyReferencedImages()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));

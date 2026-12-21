@@ -140,3 +140,5 @@ Runtime: seven fixture checks passed. 18 headless window tests passed. Desktop s
 Desktop workflow: YAML parsed. Release commands run locally on macOS arm64: generated role check passed, 246 desktop and 18 window tests passed, five live skipped. No hosted run, Windows or Linux native session.
 
 Image path paste: Release desktop.tests 259 passed / 5 live skipped; desktop.windowtests 19 passed. Headless clipboard test exercised mixed literal text, two quoted paths, source deletion, marker removal, rendered thumbnail source, preview action and ordered Send to a fixture. Native clipboard not verified.
+
+Direct bitmap paste: headless clipboard test checks PNG color and isolation across chat switches. Not a test of the macOS system clipboard.

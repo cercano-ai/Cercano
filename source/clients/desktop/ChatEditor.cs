@@ -8,6 +8,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Utilities;
 using Avalonia.VisualTree;
 
@@ -110,8 +111,27 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
         try
         {
             var text = await clipboard.TryGetTextAsync();
-            if (string.IsNullOrEmpty(text)) return;
-            var images = await ImagePaste.ReadAsync(text, CancellationToken.None);
+            IReadOnlyList<SavedBlock> images;
+            if (string.IsNullOrEmpty(text))
+            {
+                using var bitmap = await clipboard.TryGetBitmapAsync();
+                if (bitmap == null) return;
+                var size = bitmap.PixelSize;
+                if (size.Width > 16384 || size.Height > 16384 || (long)size.Width * size.Height > 16_000_000)
+                {
+                    model.PasteFailed();
+                    return;
+                }
+                using var png = new MemoryStream();
+                await Task.Run(() => bitmap.Save(png, new PngBitmapEncoderOptions()));
+                if (png.Length > 20 << 20)
+                {
+                    model.PasteFailed();
+                    return;
+                }
+                images = [new("", "image/png", png.ToArray())];
+            }
+            else images = await ImagePaste.ReadAsync(text, CancellationToken.None);
             if (!IsCurrent(model, box) || !IsEffectivelyVisible || box.IsReadOnly ||
                 before != (box.Text, box.SelectionStart, box.SelectionEnd)) return;
             var insertion = images.Count == 0 ? text : model.RegisterImages(images);
