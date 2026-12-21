@@ -118,6 +118,7 @@ const (
 	Agent_ResolveAuthentication_FullMethodName                 = "/agent.Agent/ResolveAuthentication"
 	Agent_ExportImage_FullMethodName                           = "/agent.Agent/ExportImage"
 	Agent_ObserveReply_FullMethodName                          = "/agent.Agent/ObserveReply"
+	Agent_CreateMcpServer_FullMethodName                       = "/agent.Agent/CreateMcpServer"
 )
 
 // AgentClient is the client API for Agent service.
@@ -395,6 +396,8 @@ type AgentClient interface {
 	// Replay cursor as in AttachConversation; observe_input_requests is ignored.
 	// Only token_delta.content and empty final_response with turn/event identity.
 	ObserveReply(ctx context.Context, in *AttachConversationRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamProcessResponse], error)
+	// Like AddMcpServer, but returns AlreadyExists without replacing a hosted or configured name.
+	CreateMcpServer(ctx context.Context, in *AddMcpServerRequest, opts ...grpc.CallOption) (*AddMcpServerResponse, error)
 }
 
 type agentClient struct {
@@ -1521,6 +1524,16 @@ func (c *agentClient) ObserveReply(ctx context.Context, in *AttachConversationRe
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Agent_ObserveReplyClient = grpc.ServerStreamingClient[StreamProcessResponse]
 
+func (c *agentClient) CreateMcpServer(ctx context.Context, in *AddMcpServerRequest, opts ...grpc.CallOption) (*AddMcpServerResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AddMcpServerResponse)
+	err := c.cc.Invoke(ctx, Agent_CreateMcpServer_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentServer is the server API for Agent service.
 // All implementations must embed UnimplementedAgentServer
 // for forward compatibility.
@@ -1796,6 +1809,8 @@ type AgentServer interface {
 	// Replay cursor as in AttachConversation; observe_input_requests is ignored.
 	// Only token_delta.content and empty final_response with turn/event identity.
 	ObserveReply(*AttachConversationRequest, grpc.ServerStreamingServer[StreamProcessResponse]) error
+	// Like AddMcpServer, but returns AlreadyExists without replacing a hosted or configured name.
+	CreateMcpServer(context.Context, *AddMcpServerRequest) (*AddMcpServerResponse, error)
 	mustEmbedUnimplementedAgentServer()
 }
 
@@ -2102,6 +2117,9 @@ func (UnimplementedAgentServer) ExportImage(context.Context, *ExportImageRequest
 }
 func (UnimplementedAgentServer) ObserveReply(*AttachConversationRequest, grpc.ServerStreamingServer[StreamProcessResponse]) error {
 	return status.Error(codes.Unimplemented, "method ObserveReply not implemented")
+}
+func (UnimplementedAgentServer) CreateMcpServer(context.Context, *AddMcpServerRequest) (*AddMcpServerResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateMcpServer not implemented")
 }
 func (UnimplementedAgentServer) mustEmbedUnimplementedAgentServer() {}
 func (UnimplementedAgentServer) testEmbeddedByValue()               {}
@@ -3808,6 +3826,24 @@ func _Agent_ObserveReply_Handler(srv interface{}, stream grpc.ServerStream) erro
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Agent_ObserveReplyServer = grpc.ServerStreamingServer[StreamProcessResponse]
 
+func _Agent_CreateMcpServer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AddMcpServerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).CreateMcpServer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_CreateMcpServer_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).CreateMcpServer(ctx, req.(*AddMcpServerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Agent_ServiceDesc is the grpc.ServiceDesc for Agent service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -4154,6 +4190,10 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ExportImage",
 			Handler:    _Agent_ExportImage_Handler,
+		},
+		{
+			MethodName: "CreateMcpServer",
+			Handler:    _Agent_CreateMcpServer_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

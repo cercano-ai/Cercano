@@ -146,3 +146,5 @@ Direct bitmap paste: headless clipboard test checks PNG color and isolation acro
 Native macOS arm64 clipboard: `dotnet run -c Release --project source/clients/desktop.nativecheck -- --replace-system-clipboard` passed. Explicit opt-in replaces the system clipboard. Native editor Paste and preview command produced visible image controls with 192×80 and 384×160 sources, each blue at center. Not physical Cmd+V, screen capture, or agent submission.
 
 Release suites: 262 desktop passed (5 live skipped), 21 window passed. Headless file selection checked delayed response across chat switch, caret insertion and exact bytes; local file tests checked mixed rejection, special characters, 16/17 boundary. Native picker and drag gestures untested.
+
+MCP create-only: Release desktop 266 passed (5 live skipped), 22 headless window passed. Loopback covers exact create request, duplicate, unsupported without legacy retry and list projection. Headless review covers cancel, stale command, repeat click and duplicate. Focused go test -race passed for internal/mcp_host and internal/server (ManagerCreate and CreateMcpServer). Isolated fixtures, not native process setup.

@@ -32,6 +32,9 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal ConcurrentQueue<string> Terminals { get; } = new();
     internal const string ObservePath = "/agent.Agent/ObserveReply";
     internal const string LifetimeHeader = "cercano-viewer-lifetime";
+    internal const string CreateMcpPath = "/agent.Agent/CreateMcpServer";
+    internal const string ListMcpPath = "/agent.Agent/ListMcpServers";
+    private const string AddMcpPath = "/agent.Agent/AddMcpServer";
 
     internal sealed record ObserveReply(string? Lifetime, StatusCode Status,
         params Wire.StreamProcessResponse[] Messages);
@@ -48,21 +51,27 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal ConcurrentQueue<Wire.CheckRetainedSessionRequest> RetainedRequests { get; } = new();
     internal ConcurrentQueue<(Wire.AttachConversationRequest Request, string? Lifetime)> ObserveRequests { get; } = new();
 
+    internal sealed record McpScript(StatusCode CreateStatus = StatusCode.OK,
+        Wire.ListMcpServersResponse? ListReply = null);
+    internal ConcurrentQueue<Wire.AddMcpServerRequest> CreateMcpRequests { get; } = new();
+
     // null emulates an older agent that does not implement the policy RPC.
-    private LoopbackAgent(bool? credentialsDisabled, Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer)
+    private LoopbackAgent(bool? credentialsDisabled, Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer,
+        McpScript? mcp)
     {
         host = new HostBuilder().ConfigureWebHost(web => web
             .UseKestrel(options => options.Listen(IPAddress.Loopback, 0,
                 listener => listener.Protocols = HttpProtocols.Http2))
-            .Configure(app => app.Run(context => HandleAsync(context, credentialsDisabled, keyReply, viewer))))
+            .Configure(app => app.Run(context => HandleAsync(context, credentialsDisabled, keyReply, viewer, mcp))))
             .Build();
     }
 
     internal static async Task<LoopbackAgent> StartAsync(CancellationToken token,
-        bool? credentialsDisabled = false, Wire.SetCloudProfileKeyResponse? keyReply = null, ViewerScript? viewer = null)
+        bool? credentialsDisabled = false, Wire.SetCloudProfileKeyResponse? keyReply = null, ViewerScript? viewer = null,
+        McpScript? mcp = null)
     {
         var agent = new LoopbackAgent(credentialsDisabled,
-            keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true }, viewer);
+            keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true }, viewer, mcp);
         try
         {
             await agent.host.StartAsync(token);
@@ -79,7 +88,7 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     }
 
     private async Task HandleAsync(HttpContext context, bool? credentialsDisabled,
-        Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer)
+        Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer, McpScript? mcp)
     {
         var request = context.Request;
         var response = context.Response;
@@ -155,6 +164,26 @@ internal sealed class LoopbackAgent : IAsyncDisposable
             case ObservePath when viewer != null:
                 await ObserveAsync(context, viewer);
                 return;
+            case CreateMcpPath when mcp != null:
+                CreateMcpRequests.Enqueue(await ReadUnaryAsync(request, Wire.AddMcpServerRequest.Parser,
+                    context.RequestAborted));
+                if (mcp.CreateStatus != StatusCode.OK)
+                {
+                    response.ContentType = "application/grpc";
+                    response.Headers["grpc-status"] = ((int)mcp.CreateStatus).ToString(CultureInfo.InvariantCulture);
+                    return;
+                }
+                reply = new Wire.AddMcpServerResponse { Ok = true };
+                break;
+            case AddMcpPath when mcp != null:
+                // The legacy RPC succeeds if called, even when CreateMcpServer is unavailable.
+                await ReadUnaryAsync(request, Wire.AddMcpServerRequest.Parser, context.RequestAborted);
+                reply = new Wire.AddMcpServerResponse { Ok = true };
+                break;
+            case ListMcpPath when mcp?.ListReply is { } listReply:
+                await ReadUnaryAsync(request, Wire.ListMcpServersRequest.Parser, context.RequestAborted);
+                reply = listReply;
+                break;
             default:
                 response.ContentType = "application/grpc";
                 response.Headers["grpc-status"] = "12"; // Trailers-only UNIMPLEMENTED.

@@ -3,6 +3,7 @@ package mcphost
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"os/exec"
@@ -15,6 +16,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gopkg.in/yaml.v3"
 )
+
+// ErrServerExists means Create found a hosted or configured name.
+var ErrServerExists = errors.New("MCP server already exists")
 
 // ServerState describes the lifecycle state of a hosted MCP server.
 type ServerState string
@@ -57,12 +61,13 @@ type serverHandle struct {
 // Manager connects to external MCP servers, lists their tools, and registers
 // them into an agenttools.Registry. Each server lifecycle is independent.
 type Manager struct {
-	reg      *agenttools.Registry
-	dir      string
-	callWait time.Duration
-	mu       sync.Mutex
-	servers  map[string]*serverHandle
-	dialFn   func(ctx context.Context, cfg ServerConfig) (*conn, error)
+	reg        *agenttools.Registry
+	dir        string
+	callWait   time.Duration
+	mutationMu sync.Mutex // serializes lifecycle changes and config read-modify-write; acquired before mu
+	mu         sync.Mutex
+	servers    map[string]*serverHandle
+	dialFn     func(ctx context.Context, cfg ServerConfig) (*conn, error)
 }
 
 // New creates a Manager. dir is the config directory (mcp.yaml lives there).
@@ -108,7 +113,26 @@ func (m *Manager) stdioDial(ctx context.Context, cfg ServerConfig) (*conn, error
 	return dial(ctx, &mcp.CommandTransport{Command: cmd})
 }
 
-// startServer connects to one server, lists its tools, and registers them.
+// startServer publishes and connects a server synchronously.
+func (m *Manager) startServer(ctx context.Context, name string, cfg ServerConfig) {
+	cctx, h := m.publish(ctx, name, cfg)
+	m.connect(cctx, h)
+}
+
+// publish reserves the name before background startup can race a mutation.
+func (m *Manager) publish(ctx context.Context, name string, cfg ServerConfig) (context.Context, *serverHandle) {
+	h := &serverHandle{name: name, cfg: cfg, state: StateWarming, readyCh: make(chan struct{})}
+	// Derive a cancellable context so teardown can abort a slow dial/listTools.
+	// h.cancel is set before publishing h to m.servers, so teardown always finds it set.
+	cctx, cancel := context.WithCancel(ctx)
+	h.cancel = cancel
+	m.mu.Lock()
+	m.servers[name] = h
+	m.mu.Unlock()
+	return cctx, h
+}
+
+// connect connects to one server, lists its tools, and registers them.
 // Synchronous: callers that want background warm-up invoke it in a goroutine
 // (see Start). A failed connect marks the server failed and registers nothing.
 //
@@ -121,16 +145,8 @@ func (m *Manager) stdioDial(ctx context.Context, cfg ServerConfig) (*conn, error
 // cancellation from teardown calling h.cancel). They return before the h.mu.Lock()
 // block, so they never race with paths 3/4. Paths 3 and 4 are mutually exclusive
 // inside the same h.mu.Lock() block (if/else). One close per handle, guaranteed.
-func (m *Manager) startServer(ctx context.Context, name string, cfg ServerConfig) {
-	h := &serverHandle{name: name, cfg: cfg, state: StateWarming, readyCh: make(chan struct{})}
-	// Derive a cancellable context so teardown can abort a slow dial/listTools.
-	// h.cancel is set before publishing h to m.servers, so teardown always finds it set.
-	cctx, cancel := context.WithCancel(ctx)
-	h.cancel = cancel
-	m.mu.Lock()
-	m.servers[name] = h
-	m.mu.Unlock()
-
+func (m *Manager) connect(cctx context.Context, h *serverHandle) {
+	name, cfg := h.name, h.cfg
 	log.Printf("[mcphost] %q: connecting (command=%q args=%v)", name, cfg.Command, cfg.Args)
 
 	c, err := m.dialFn(cctx, cfg) // path 1 on error
@@ -248,6 +264,9 @@ func (m *Manager) List() []ServerStatus {
 // Stop tears down every hosted server: cancels in-flight connects, closes
 // connections, and unregisters their tools. Safe to call once at agent exit.
 func (m *Manager) Stop() {
+	m.mutationMu.Lock()
+	defer m.mutationMu.Unlock()
+
 	m.mu.Lock()
 	handles := make([]*serverHandle, 0, len(m.servers))
 	for _, h := range m.servers {
@@ -263,20 +282,57 @@ func (m *Manager) Stop() {
 // Start connects to every configured server in the background. Returns
 // immediately; tools appear in the registry as each server finishes listing.
 func (m *Manager) Start(ctx context.Context) {
+	m.mutationMu.Lock()
+	defer m.mutationMu.Unlock()
+
 	cfg, err := LoadConfig(m.dir)
 	if err != nil {
 		log.Printf("mcphost: load config: %v", err)
 	}
 	for name, sc := range cfg.Servers {
-		name, sc := name, sc
-		go m.startServer(ctx, name, sc)
+		if m.hosted(name) { // A concurrent Add or Create may have completed first.
+			continue
+		}
+		cctx, h := m.publish(ctx, name, sc)
+		go m.connect(cctx, h)
 	}
+}
+
+func (m *Manager) hosted(name string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.servers[name]
+	return ok
+}
+
+// Create rejects duplicates before launching a process or changing any state.
+func (m *Manager) Create(ctx context.Context, name string, cfg ServerConfig) error {
+	m.mutationMu.Lock()
+	defer m.mutationMu.Unlock()
+
+	if m.hosted(name) {
+		return ErrServerExists
+	}
+	c, err := LoadConfig(m.dir)
+	if err != nil {
+		return err
+	}
+	if _, configured := c.Servers[name]; configured {
+		return ErrServerExists
+	}
+
+	m.startServer(ctx, name, cfg)
+	c.Servers[name] = cfg
+	return m.writeYAML(c)
 }
 
 // Add connects a new server now and persists it to mcp.yaml.
 // If a server with the same name already exists, it is torn down before the
 // new one starts (prevents a leaked connection and orphaned tool registrations).
 func (m *Manager) Add(ctx context.Context, name string, cfg ServerConfig) error {
+	m.mutationMu.Lock()
+	defer m.mutationMu.Unlock()
+
 	log.Printf("[mcphost] Add %q requested", name)
 	m.mu.Lock()
 	old := m.servers[name]
@@ -314,6 +370,9 @@ func (m *Manager) status(name string) *ServerStatus {
 
 // Remove stops a server, unregisters its tools, and drops it from mcp.yaml.
 func (m *Manager) Remove(ctx context.Context, name string) error {
+	m.mutationMu.Lock()
+	defer m.mutationMu.Unlock()
+
 	log.Printf("[mcphost] Remove %q requested", name)
 	m.mu.Lock()
 	h := m.servers[name]
@@ -327,6 +386,9 @@ func (m *Manager) Remove(ctx context.Context, name string) error {
 
 // Restart stops a server (keeping its config) and reconnects it.
 func (m *Manager) Restart(ctx context.Context, name string) error {
+	m.mutationMu.Lock()
+	defer m.mutationMu.Unlock()
+
 	m.mu.Lock()
 	h := m.servers[name]
 	m.mu.Unlock()
@@ -346,7 +408,7 @@ func (m *Manager) Restart(ctx context.Context, name string) error {
 
 // teardown unregisters a server's tools and closes its connection.
 // It marks h.defunct and cancels h's dial/listTools context so any in-flight
-// startServer goroutine for this handle will bail without registering. The tool
+// connect goroutine for this handle will bail without registering. The tool
 // names and connection are captured under h.mu, then the lock is released before
 // the per-tool Unregister calls (which take the registry lock) and the conn
 // close — so a concurrent ready() on this handle isn't stalled for the whole

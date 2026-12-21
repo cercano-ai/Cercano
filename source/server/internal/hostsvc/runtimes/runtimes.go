@@ -24,6 +24,7 @@ import (
 type McpManager interface {
 	List() []mcphost.ServerStatus
 	Add(ctx context.Context, name string, cfg mcphost.ServerConfig) error
+	Create(ctx context.Context, name string, cfg mcphost.ServerConfig) error
 	Remove(ctx context.Context, name string) error
 	Restart(ctx context.Context, name string) error
 }

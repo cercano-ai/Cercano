@@ -207,3 +207,5 @@ Composer: pasted local image paths use CLI-style markers with ordered thumbnails
 Bitmap clipboard paste verified on macOS arm64 with native window and generated bitmap; physical shortcut pending.
 
 Attach images and editor file drops share local validation and insert ordered markers at the editor selection. Desktop does not request a move. Native picker/drop interaction pending.
+
+MCP: desktop lists state and tool counts and uses CreateMcpServer after explicit review for stdio commands and arguments. Duplicate guard covers hosted and persisted names under the manager mutation lock. No fallback to replacing Add on older agents. Legacy clients unchanged. Environment editing, remove and restart pending.

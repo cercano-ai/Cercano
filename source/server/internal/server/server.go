@@ -108,6 +108,7 @@ type requestAccountingSnapshot struct {
 type McpManager interface {
 	List() []mcphost.ServerStatus
 	Add(ctx context.Context, name string, cfg mcphost.ServerConfig) error
+	Create(ctx context.Context, name string, cfg mcphost.ServerConfig) error
 	Remove(ctx context.Context, name string) error
 	Restart(ctx context.Context, name string) error
 }
@@ -518,13 +519,29 @@ func (s *Server) ListMcpServers(ctx context.Context, _ *proto.ListMcpServersRequ
 
 // AddMcpServer implements proto.AgentServer — connects a new MCP server and persists it.
 func (s *Server) AddMcpServer(ctx context.Context, req *proto.AddMcpServerRequest) (*proto.AddMcpServerResponse, error) {
+	return s.addMcpServer(ctx, req, false)
+}
+
+// CreateMcpServer adds a hosted server only if the name is unused.
+func (s *Server) CreateMcpServer(ctx context.Context, req *proto.AddMcpServerRequest) (*proto.AddMcpServerResponse, error) {
+	return s.addMcpServer(ctx, req, true)
+}
+
+func (s *Server) addMcpServer(ctx context.Context, req *proto.AddMcpServerRequest, createOnly bool) (*proto.AddMcpServerResponse, error) {
 	mgr := s.mcpMgr()
 	if mgr == nil {
 		return &proto.AddMcpServerResponse{Ok: false, Error: "mcp host not enabled"}, nil
 	}
-	err := mgr.Add(ctx, req.GetName(), mcphost.ServerConfig{
+	add := mgr.Add
+	if createOnly {
+		add = mgr.Create
+	}
+	err := add(ctx, req.GetName(), mcphost.ServerConfig{
 		Command: req.GetCommand(), Args: req.GetArgs(), Env: req.GetEnv(),
 	})
+	if createOnly && errors.Is(err, mcphost.ErrServerExists) {
+		return nil, grpcstatus.Error(codes.AlreadyExists, err.Error())
+	}
 	if err != nil {
 		return &proto.AddMcpServerResponse{Ok: false, Error: err.Error()}, nil
 	}

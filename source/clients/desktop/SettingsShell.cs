@@ -34,7 +34,7 @@ public partial class MainWindow
         foreach (var name in new[] { "General", "Cloud accounts", "Routing", "Runtime", "Local models", "MCP", "Appearance", "Token metrics", "Context" })
         {
             var button = new Button { Content = name, HorizontalAlignment = HorizontalAlignment.Stretch,
-                IsEnabled = name is "Runtime" or "General" or "Cloud accounts" or "Appearance" or "Token metrics" or "Context" };
+                IsEnabled = name is "MCP" or "Runtime" or "General" or "Cloud accounts" or "Appearance" or "Token metrics" or "Context" };
             button.Click += (_, _) => SelectPage(name);
             SettingsMenu.Children.Add(button);
         }
@@ -79,6 +79,7 @@ public partial class MainWindow
             {
                 "Appearance" => new AppearanceSettings(this),
                 "Cloud accounts" => new CloudAccounts(workspace),
+                "MCP" => new McpSettings(workspace),
                 "Runtime" => new RuntimeSettings(workspace),
                 "General" => new GeneralSettings(workspace),
                 "Token metrics" or "Context" => new UsageSettings(workspace, name == "Context"),

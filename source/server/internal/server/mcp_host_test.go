@@ -4,11 +4,15 @@ import (
 	"context"
 	"testing"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	mcphost "cercano/source/server/internal/mcp_host"
 	"cercano/source/server/pkg/proto"
 )
 
 type fakeMgr struct {
+	created   string
 	added     string
 	removed   string
 	restarted string
@@ -19,6 +23,13 @@ func (f *fakeMgr) List() []mcphost.ServerStatus {
 }
 func (f *fakeMgr) Add(_ context.Context, name string, _ mcphost.ServerConfig) error {
 	f.added = name
+	return nil
+}
+func (f *fakeMgr) Create(_ context.Context, name string, _ mcphost.ServerConfig) error {
+	if name == f.created {
+		return mcphost.ErrServerExists
+	}
+	f.created = name
 	return nil
 }
 func (f *fakeMgr) Remove(_ context.Context, name string) error  { f.removed = name; return nil }
@@ -83,5 +94,22 @@ func TestMcpHandlersNilManager(t *testing.T) {
 	}
 	if resp, _ := s.RestartMcpServer(context.Background(), &proto.RestartMcpServerRequest{Name: "x"}); resp.GetOk() {
 		t.Fatal("nil manager Restart should not be ok")
+	}
+}
+
+func TestCreateMcpServer(t *testing.T) {
+	ctx := context.Background()
+	s := &Server{}
+	req := &proto.AddMcpServerRequest{Name: "fs", Command: "fixture"}
+	if resp, err := s.CreateMcpServer(ctx, req); err != nil || resp.GetOk() || resp.GetError() != "mcp host not enabled" {
+		t.Fatalf("disabled: %v, %v", resp, err)
+	}
+	fm := &fakeMgr{}
+	s.SetMcpManager(fm)
+	if resp, err := s.CreateMcpServer(ctx, req); err != nil || !resp.GetOk() || fm.created != "fs" {
+		t.Fatalf("create: %v, %v", resp, err)
+	}
+	if _, err := s.CreateMcpServer(ctx, req); status.Code(err) != codes.AlreadyExists || fm.added != "" {
+		t.Fatalf("duplicate: %v, added=%q", err, fm.added)
 	}
 }

@@ -285,6 +285,9 @@ func (m *mockAgentClient) ListMcpServers(ctx context.Context, in *proto.ListMcpS
 func (m *mockAgentClient) AddMcpServer(ctx context.Context, in *proto.AddMcpServerRequest, opts ...grpc.CallOption) (*proto.AddMcpServerResponse, error) {
 	return &proto.AddMcpServerResponse{}, nil
 }
+func (m *mockAgentClient) CreateMcpServer(ctx context.Context, in *proto.AddMcpServerRequest, opts ...grpc.CallOption) (*proto.AddMcpServerResponse, error) {
+	return &proto.AddMcpServerResponse{}, nil
+}
 
 func (m *mockAgentClient) RemoveMcpServer(ctx context.Context, in *proto.RemoveMcpServerRequest, opts ...grpc.CallOption) (*proto.RemoveMcpServerResponse, error) {
 	return &proto.RemoveMcpServerResponse{}, nil

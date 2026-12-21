@@ -328,6 +328,8 @@ service Agent {
   // Replay cursor as in AttachConversation; observe_input_requests is ignored.
   // Only token_delta.content and empty final_response with turn/event identity.
   rpc ObserveReply(AttachConversationRequest) returns (stream StreamProcessResponse);
+  // Like AddMcpServer, but returns AlreadyExists without replacing a hosted or configured name.
+  rpc CreateMcpServer (AddMcpServerRequest) returns (AddMcpServerResponse) {}
 }
 
 // ExportImageRequest identifies one attached image. If conversation_id is
