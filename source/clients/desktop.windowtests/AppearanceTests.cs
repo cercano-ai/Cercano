@@ -8,6 +8,9 @@ namespace Cercano.Desktop.WindowTests;
 
 public class AppearanceTests
 {
+    private static Button AppearancePage(MainWindow window) => window.FindControl<StackPanel>("SettingsMenu")!
+        .Children.OfType<Button>().Single(button => Equals(button.Content, "Appearance"));
+
     [AvaloniaFact]
     public void CloneAndEditWithoutChangingTheBuiltin()
     {
@@ -21,7 +24,7 @@ public class AppearanceTests
             void Click(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Button Find(string name) => window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, name));
             Click(window.FindControl<Button>("SettingsButton")!);
-            Click(Find("Appearance"));
+            Click(AppearancePage(window));
             window.UpdateLayout();
             Assert.False(Find("Save theme").IsEnabled);
             var boxes = window.GetVisualDescendants().OfType<TextBox>();
@@ -84,7 +87,7 @@ public class AppearanceTests
                 Button Find(string name) => window.GetVisualDescendants().OfType<Button>()
                     .Single(b => b.IsEffectivelyVisible && Equals(b.Content, name));
                 Click(window.FindControl<Button>("SettingsButton")!);
-                Click(Find("Appearance"));
+                Click(AppearancePage(window));
                 window.UpdateLayout();
                 var themes = window.GetVisualDescendants().OfType<ComboBox>()
                     .Single(c => c.IsEffectivelyVisible && Equals(c.SelectedItem, "Forest"));
@@ -127,7 +130,7 @@ public class AppearanceTests
             void Click(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Button Find(string name) => window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, name));
             Click(window.FindControl<Button>("SettingsButton")!);
-            Click(Find("Appearance"));
+            Click(AppearancePage(window));
             window.UpdateLayout();
             var choices = window.GetVisualDescendants().OfType<ComboBox>().Where(c => c.IsEffectivelyVisible).ToArray();
             var themes = choices.Single(c => c.ItemCount == 6);

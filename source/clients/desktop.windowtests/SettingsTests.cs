@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.VisualTree;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -33,6 +34,32 @@ public class SettingsTests
         }
         finally { window.Close(); }
     }
+    [AvaloniaFact]
+    public void SidebarScrollsToLastPageAtMinimumHeight()
+    {
+        var window = new MainWindow { Height = 650, DataContext = new WorkspaceViewModel() };
+        window.Show();
+        try
+        {
+            ClickButton(window, window.FindControl<Button>("SettingsButton")!);
+            var sidebar = window.FindControl<ScrollViewer>("SettingsSidebar")!;
+            var menu = window.FindControl<StackPanel>("SettingsMenu")!;
+            var context = Assert.Single(menu.Children.OfType<Button>(), button => Equals(button.Content, "Context"));
+            Assert.Same(menu, sidebar.Content);
+            Assert.True(sidebar.Extent.Height > sidebar.Viewport.Height);
+            context.BringIntoView();
+            window.UpdateLayout();
+            Assert.True(sidebar.Offset.Y > 0);
+            var point = context.TranslatePoint(new Avalonia.Point(context.Bounds.Width / 2, context.Bounds.Height / 2), window);
+            Assert.True(point.HasValue);
+            window.MouseMove(point.Value);
+            window.MouseDown(point.Value, MouseButton.Left);
+            window.MouseUp(point.Value, MouseButton.Left);
+            Assert.Equal("Settings  /  Context", window.FindControl<TextBlock>("SettingsTitle")!.Text);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaFact]
     public async Task PageSwitchCancelsPeriodReadAndBackKeepsSelection()
     {

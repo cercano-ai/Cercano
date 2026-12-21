@@ -176,3 +176,5 @@ Owned model changes: Go race tests for OwnedSessionModel, SessionModel, ObserveR
 Release after picker integration: desktop.tests 299 passed, 6 skipped; desktop.windowtests 32 passed, 1 skipped. Full Go internal/server, internal/chatroute and pkg/proto passed. No live account change or native picker interaction tested.
 
 Individual task stop: Release desktop 317 passed / 6 skipped, window 32 passed / 1 skipped. Go internal/server, internal/taskrun, pkg/proto and internal/mcp passed. Focused stop and subscription race checks passed three runs. The prepared server used two controlled tasks to check wrong child, observer, duplicate, takeover and sibling isolation. No live user task or native confirmation was exercised.
+
+Native macOS composition: deferred by user request. Unconfirmed text with the send shortcut remains unverified. No keyboard settings changed.

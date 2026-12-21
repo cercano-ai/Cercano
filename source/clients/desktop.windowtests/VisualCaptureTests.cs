@@ -3,8 +3,11 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using Xunit;
+using NavIcon = Avalonia.Controls.Shapes.Path;
 
 namespace Cercano.Desktop.WindowTests;
 
@@ -50,15 +53,34 @@ public class VisualCaptureTests
                     Click(window, Named<Button>(window, "SettingsButton"));
                     var menu = Named<StackPanel>(window, "SettingsMenu");
                     var title = Named<TextBlock>(window, "SettingsTitle");
+                    var back = Named<Button>(window, "BackButton");
                     var pageHost = Named<Grid>(window, "PageHost");
+                    Assert.True(title.IsEffectivelyVisible);
+                    Assert.Same(title.Parent, back.Parent);
+                    Assert.Equal(new[] { "WORKSPACE", "INFERENCE", "INTEGRATIONS", "INTERFACE", "INSPECTION" },
+                        menu.Children.OfType<TextBlock>().Select(group => group.Text));
+                    var buttons = menu.Children.OfType<Button>().ToArray();
+                    Assert.Equal(Pages.Select(page => page.Label), buttons.Select(button => Assert.IsType<string>(button.Content)));
                     var suffix = daylight ? "-daylight.png" : ".png";
                     foreach (var (label, fileStem) in Pages)
                     {
-                        Click(window, Assert.Single(menu.Children.OfType<Button>(), b => Equals(b.Content, label)));
+                        var item = Assert.Single(buttons, b => Equals(b.Content, label));
+                        Click(window, item);
                         Assert.Equal($"Settings  /  {label}", title.Text);
+                        Assert.Same(item, Assert.Single(buttons, b => b.Classes.Contains("active")));
+                        Assert.Equal(Color.Parse(daylight ? "#E6D7B0" : "#393939"),
+                            Assert.IsAssignableFrom<ISolidColorBrush>(item.Background).Color);
+                        var icon = Assert.Single(item.GetVisualDescendants().OfType<NavIcon>());
+                        Assert.NotNull(icon.Data);
+                        Assert.Equal(Color.Parse(daylight ? "#7A4E0A" : "#FFB84D"),
+                            Assert.IsAssignableFrom<ISolidColorBrush>(icon.Stroke).Color);
                         Assert.Single(pageHost.Children, page => page.IsEffectivelyVisible);
                         Save(window, Path.Combine(settingsOutput, fileStem + suffix));
                     }
+                    Click(window, back);
+                    Assert.False(title.IsEffectivelyVisible);
+                    Assert.False(back.IsEffectivelyVisible);
+                    Assert.True(Named<Grid>(window, "WorkspaceGrid").IsEffectivelyVisible);
                 }
                 finally { window.Close(); }
             }
