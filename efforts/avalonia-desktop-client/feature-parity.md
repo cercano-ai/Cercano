@@ -209,3 +209,5 @@ Bitmap clipboard paste verified on macOS arm64 with native window and generated 
 Attach images and editor file drops share local validation and insert ordered markers at the editor selection. Desktop does not request a move. Native picker/drop interaction pending.
 
 MCP: desktop lists state and tool counts and uses CreateMcpServer after explicit review for stdio commands and arguments. Duplicate guard covers hosted and persisted names under the manager mutation lock. No fallback to replacing Add on older agents. Legacy clients unchanged. Environment editing, remove and restart pending.
+
+MCP Remove and Restart now require review and the listed registration ID. Older agents without the ID show no actions. Agent checks hosted ID and saved launch config under its mutation lock. No retry by name. This does not lock out external file editors.

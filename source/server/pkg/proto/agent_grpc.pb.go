@@ -119,6 +119,8 @@ const (
 	Agent_ExportImage_FullMethodName                           = "/agent.Agent/ExportImage"
 	Agent_ObserveReply_FullMethodName                          = "/agent.Agent/ObserveReply"
 	Agent_CreateMcpServer_FullMethodName                       = "/agent.Agent/CreateMcpServer"
+	Agent_RemoveMcpRegistration_FullMethodName                 = "/agent.Agent/RemoveMcpRegistration"
+	Agent_RestartMcpRegistration_FullMethodName                = "/agent.Agent/RestartMcpRegistration"
 )
 
 // AgentClient is the client API for Agent service.
@@ -398,6 +400,8 @@ type AgentClient interface {
 	ObserveReply(ctx context.Context, in *AttachConversationRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamProcessResponse], error)
 	// Like AddMcpServer, but returns AlreadyExists without replacing a hosted or configured name.
 	CreateMcpServer(ctx context.Context, in *AddMcpServerRequest, opts ...grpc.CallOption) (*AddMcpServerResponse, error)
+	RemoveMcpRegistration(ctx context.Context, in *McpRegistrationRequest, opts ...grpc.CallOption) (*RemoveMcpServerResponse, error)
+	RestartMcpRegistration(ctx context.Context, in *McpRegistrationRequest, opts ...grpc.CallOption) (*RestartMcpServerResponse, error)
 }
 
 type agentClient struct {
@@ -1534,6 +1538,26 @@ func (c *agentClient) CreateMcpServer(ctx context.Context, in *AddMcpServerReque
 	return out, nil
 }
 
+func (c *agentClient) RemoveMcpRegistration(ctx context.Context, in *McpRegistrationRequest, opts ...grpc.CallOption) (*RemoveMcpServerResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveMcpServerResponse)
+	err := c.cc.Invoke(ctx, Agent_RemoveMcpRegistration_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentClient) RestartMcpRegistration(ctx context.Context, in *McpRegistrationRequest, opts ...grpc.CallOption) (*RestartMcpServerResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RestartMcpServerResponse)
+	err := c.cc.Invoke(ctx, Agent_RestartMcpRegistration_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentServer is the server API for Agent service.
 // All implementations must embed UnimplementedAgentServer
 // for forward compatibility.
@@ -1811,6 +1835,8 @@ type AgentServer interface {
 	ObserveReply(*AttachConversationRequest, grpc.ServerStreamingServer[StreamProcessResponse]) error
 	// Like AddMcpServer, but returns AlreadyExists without replacing a hosted or configured name.
 	CreateMcpServer(context.Context, *AddMcpServerRequest) (*AddMcpServerResponse, error)
+	RemoveMcpRegistration(context.Context, *McpRegistrationRequest) (*RemoveMcpServerResponse, error)
+	RestartMcpRegistration(context.Context, *McpRegistrationRequest) (*RestartMcpServerResponse, error)
 	mustEmbedUnimplementedAgentServer()
 }
 
@@ -2120,6 +2146,12 @@ func (UnimplementedAgentServer) ObserveReply(*AttachConversationRequest, grpc.Se
 }
 func (UnimplementedAgentServer) CreateMcpServer(context.Context, *AddMcpServerRequest) (*AddMcpServerResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateMcpServer not implemented")
+}
+func (UnimplementedAgentServer) RemoveMcpRegistration(context.Context, *McpRegistrationRequest) (*RemoveMcpServerResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveMcpRegistration not implemented")
+}
+func (UnimplementedAgentServer) RestartMcpRegistration(context.Context, *McpRegistrationRequest) (*RestartMcpServerResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RestartMcpRegistration not implemented")
 }
 func (UnimplementedAgentServer) mustEmbedUnimplementedAgentServer() {}
 func (UnimplementedAgentServer) testEmbeddedByValue()               {}
@@ -3844,6 +3876,42 @@ func _Agent_CreateMcpServer_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Agent_RemoveMcpRegistration_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(McpRegistrationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).RemoveMcpRegistration(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_RemoveMcpRegistration_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).RemoveMcpRegistration(ctx, req.(*McpRegistrationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Agent_RestartMcpRegistration_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(McpRegistrationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).RestartMcpRegistration(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_RestartMcpRegistration_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).RestartMcpRegistration(ctx, req.(*McpRegistrationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Agent_ServiceDesc is the grpc.ServiceDesc for Agent service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -4194,6 +4262,14 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CreateMcpServer",
 			Handler:    _Agent_CreateMcpServer_Handler,
+		},
+		{
+			MethodName: "RemoveMcpRegistration",
+			Handler:    _Agent_RemoveMcpRegistration_Handler,
+		},
+		{
+			MethodName: "RestartMcpRegistration",
+			Handler:    _Agent_RestartMcpRegistration_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

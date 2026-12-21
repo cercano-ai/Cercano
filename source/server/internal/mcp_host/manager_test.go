@@ -257,3 +257,101 @@ func TestManagerCreateConcurrent(t *testing.T) {
 		}
 	}
 }
+
+func TestManagerGuardedRegistration(t *testing.T) {
+	ctx := t.Context()
+	m := New(agenttools.NewRegistry(), t.TempDir(), time.Second)
+	defer m.Stop()
+	dials := 0
+	m.dialFn = func(ctx context.Context, _ ServerConfig) (*conn, error) {
+		dials++
+		return dial(ctx, startTestServer(t, ctx))
+	}
+	cfg := ServerConfig{Command: "fixture", Args: []string{"arg"}, Env: map[string]string{"KEY": "value"}}
+	if err := m.Create(ctx, "test", cfg); err != nil {
+		t.Fatal(err)
+	}
+	old := m.List()[0].RegistrationID
+	if err := m.Add(ctx, "test", cfg); err != nil {
+		t.Fatal(err)
+	}
+	current := m.List()[0]
+	id := current.RegistrationID
+	if old == "" || id == "" || old == id {
+		t.Fatal("same-config replacement reused registration")
+	}
+	// Neither caller-owned nor listed config should alias the hosted snapshot.
+	cfg.Args[0] = "changed"
+	current.Env["KEY"] = "changed"
+	path := filepath.Join(m.dir, "mcp.yaml")
+	read := func() string {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	write := func(data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	original := read()
+	reject := func(token string) {
+		t.Helper()
+		before := read()
+		if err := m.RemoveRegistration(ctx, "test", token); !errors.Is(err, ErrStaleRegistration) {
+			t.Fatalf("remove: %v", err)
+		}
+		if _, err := m.RestartRegistration(ctx, "test", token); !errors.Is(err, ErrStaleRegistration) {
+			t.Fatalf("restart: %v", err)
+		}
+		if _, ok := m.reg.Get("mcp__test__echo"); !ok || dials != 2 || read() != before || m.List()[0].RegistrationID != id {
+			t.Fatal("rejection changed hosted or persisted state")
+		}
+	}
+	reject("")
+	reject(old)
+	for _, data := range []string{"mcpServers: [", "mcpServers: {}", "mcpServers: {test: {command: other, args: [arg], env: {KEY: value}}}", "mcpServers: {test: {command: fixture, args: [changed], env: {KEY: value}}}", "mcpServers: {test: {command: fixture, args: [arg], env: {KEY: changed}}}"} {
+		write(data)
+		reject(id)
+	}
+	write(original)
+	if count, err := m.RestartRegistration(ctx, "test", id); err != nil || count == 0 || dials != 3 {
+		t.Fatal(count, err)
+	}
+	next := m.List()[0].RegistrationID
+	if next == id || read() != original {
+		t.Fatal("restart must rotate ID without rewriting config")
+	}
+	if err := m.RemoveRegistration(ctx, "test", next); err != nil {
+		t.Fatal(err)
+	}
+	persisted, err := LoadConfig(m.dir)
+	if err != nil || len(persisted.Servers) != 0 || len(m.List()) != 0 || len(m.reg.All()) != 0 {
+		t.Fatal("remove did not clear registration", err)
+	}
+}
+
+func TestManagerConcurrentGuardedRegistration(t *testing.T) {
+	ctx := t.Context()
+	m := New(agenttools.NewRegistry(), t.TempDir(), time.Second)
+	defer m.Stop()
+	m.dialFn = func(context.Context, ServerConfig) (*conn, error) { return nil, errors.New("fixture") }
+	if err := m.Add(ctx, "test", ServerConfig{Command: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	id := m.List()[0].RegistrationID
+	results := make(chan error, 2)
+	go func() { results <- m.RemoveRegistration(ctx, "test", id) }()
+	go func() { _, err := m.RestartRegistration(ctx, "test", id); results <- err }()
+	first, second := <-results, <-results
+	if first != nil {
+		first, second = second, first
+	}
+	if first != nil || !errors.Is(second, ErrStaleRegistration) {
+		t.Fatalf("want one success and one stale rejection: %v, %v", first, second)
+	}
+}

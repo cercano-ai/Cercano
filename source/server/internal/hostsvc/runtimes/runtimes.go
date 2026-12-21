@@ -27,6 +27,8 @@ type McpManager interface {
 	Create(ctx context.Context, name string, cfg mcphost.ServerConfig) error
 	Remove(ctx context.Context, name string) error
 	Restart(ctx context.Context, name string) error
+	RemoveRegistration(ctx context.Context, name, id string) error
+	RestartRegistration(ctx context.Context, name, id string) (int, error)
 }
 
 // Supervisors is the interface the front door (Server) depends on for

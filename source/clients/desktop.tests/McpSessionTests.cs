@@ -20,6 +20,49 @@ public sealed class McpSessionTests
     public Task CreateUnimplementedReturnsUnsupportedWithoutLegacyFallback() =>
         AssertCreateAsync(StatusCode.Unimplemented, McpOutcome.Unsupported);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangeWithoutRegistrationIdReturnsUnsupportedWithoutRpc(bool restart)
+    {
+        using var environment = new AgentSessionTests.CredentialEnvironment(null);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var agent = await LoopbackAgent.StartAsync(timeout.Token, mcp: new());
+        using var session = await AgentSession.AttachAsync(agent.Address, timeout.Token);
+        var entry = new McpEntry("fixture-server", "running", 2);
+        var action = restart ? McpAction.Restart : McpAction.Remove;
+
+        Assert.Equal(McpOutcome.Unsupported, await session.ChangeServerAsync(entry, action, timeout.Token));
+
+        Assert.Empty(agent.Calls);
+    }
+
+    [Theory]
+    [InlineData(false, StatusCode.OK, McpOutcome.Changed)]
+    [InlineData(true, StatusCode.OK, McpOutcome.Changed)]
+    [InlineData(false, StatusCode.Unimplemented, McpOutcome.Unsupported)]
+    [InlineData(true, StatusCode.Unimplemented, McpOutcome.Unsupported)]
+    [InlineData(false, StatusCode.Internal, McpOutcome.Unknown)]
+    [InlineData(true, StatusCode.Internal, McpOutcome.Unknown)]
+    public async Task ChangeSendsExactRegistrationRequestOnceWithoutLegacyFallback(
+        bool restart, StatusCode status, McpOutcome expected)
+    {
+        using var environment = new AgentSessionTests.CredentialEnvironment(null);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var agent = await LoopbackAgent.StartAsync(timeout.Token, mcp: new(ChangeStatus: status));
+        using var session = await AgentSession.AttachAsync(agent.Address, timeout.Token);
+        var entry = new McpEntry("fixture-server", "running", 2, "fixture-registration-id");
+        var action = restart ? McpAction.Restart : McpAction.Remove;
+        var path = restart ? LoopbackAgent.RestartMcpRegistrationPath : LoopbackAgent.RemoveMcpRegistrationPath;
+        var sent = new Wire.McpRegistrationRequest { Name = entry.Name, RegistrationId = entry.RegistrationId! };
+
+        Assert.Equal(expected, await session.ChangeServerAsync(entry, action, timeout.Token));
+
+        Assert.Equal(sent, Assert.Single(agent.ChangeMcpRequests));
+        // Even on UNIMPLEMENTED, neither of the available legacy RPCs may be called.
+        Assert.Equal(path, Assert.Single(agent.Calls));
+    }
+
     [Fact]
     public async Task ListReturnsSummaryWithoutLaunchConfigurationOrErrorDetails()
     {

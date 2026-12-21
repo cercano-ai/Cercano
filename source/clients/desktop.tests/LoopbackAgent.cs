@@ -35,6 +35,10 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal const string CreateMcpPath = "/agent.Agent/CreateMcpServer";
     internal const string ListMcpPath = "/agent.Agent/ListMcpServers";
     private const string AddMcpPath = "/agent.Agent/AddMcpServer";
+    internal const string RemoveMcpRegistrationPath = "/agent.Agent/RemoveMcpRegistration";
+    internal const string RestartMcpRegistrationPath = "/agent.Agent/RestartMcpRegistration";
+    private const string RemoveMcpPath = "/agent.Agent/RemoveMcpServer";
+    private const string RestartMcpPath = "/agent.Agent/RestartMcpServer";
 
     internal sealed record ObserveReply(string? Lifetime, StatusCode Status,
         params Wire.StreamProcessResponse[] Messages);
@@ -52,8 +56,9 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal ConcurrentQueue<(Wire.AttachConversationRequest Request, string? Lifetime)> ObserveRequests { get; } = new();
 
     internal sealed record McpScript(StatusCode CreateStatus = StatusCode.OK,
-        Wire.ListMcpServersResponse? ListReply = null);
+        Wire.ListMcpServersResponse? ListReply = null, StatusCode ChangeStatus = StatusCode.OK);
     internal ConcurrentQueue<Wire.AddMcpServerRequest> CreateMcpRequests { get; } = new();
+    internal ConcurrentQueue<Wire.McpRegistrationRequest> ChangeMcpRequests { get; } = new();
 
     // null emulates an older agent that does not implement the policy RPC.
     private LoopbackAgent(bool? credentialsDisabled, Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer,
@@ -179,6 +184,29 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 // The legacy RPC succeeds if called, even when CreateMcpServer is unavailable.
                 await ReadUnaryAsync(request, Wire.AddMcpServerRequest.Parser, context.RequestAborted);
                 reply = new Wire.AddMcpServerResponse { Ok = true };
+                break;
+            case RemoveMcpRegistrationPath when mcp != null:
+            case RestartMcpRegistrationPath when mcp != null:
+                ChangeMcpRequests.Enqueue(await ReadUnaryAsync(request, Wire.McpRegistrationRequest.Parser,
+                    context.RequestAborted));
+                if (mcp.ChangeStatus != StatusCode.OK)
+                {
+                    response.ContentType = "application/grpc";
+                    response.Headers["grpc-status"] = ((int)mcp.ChangeStatus).ToString(CultureInfo.InvariantCulture);
+                    return;
+                }
+                reply = path == RemoveMcpRegistrationPath
+                    ? new Wire.RemoveMcpServerResponse { Ok = true }
+                    : new Wire.RestartMcpServerResponse { Ok = true };
+                break;
+            case RemoveMcpPath when mcp != null:
+                // Legacy changes succeed if called, even when registration RPCs are unavailable.
+                await ReadUnaryAsync(request, Wire.RemoveMcpServerRequest.Parser, context.RequestAborted);
+                reply = new Wire.RemoveMcpServerResponse { Ok = true };
+                break;
+            case RestartMcpPath when mcp != null:
+                await ReadUnaryAsync(request, Wire.RestartMcpServerRequest.Parser, context.RequestAborted);
+                reply = new Wire.RestartMcpServerResponse { Ok = true };
                 break;
             case ListMcpPath when mcp?.ListReply is { } listReply:
                 await ReadUnaryAsync(request, Wire.ListMcpServersRequest.Parser, context.RequestAborted);

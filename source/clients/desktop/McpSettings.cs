@@ -38,6 +38,8 @@ internal sealed class McpSettings : UserControl, ISettingsPage
     {
         var current = ++revision;
         confirm.Command = null;
+        confirm.Content = "Save and start";
+        servers.IsEnabled = true;
         var scope = workspace.CaptureGeneralScope();
         servers.Children.Clear();
         status.Text = "Loading servers…";
@@ -59,7 +61,19 @@ internal sealed class McpSettings : UserControl, ISettingsPage
         }
         if (!Current()) return;
         foreach (var entry in entries)
-            servers.Children.Add(Label($"{entry.Name}  ·  {entry.State}  ·  {entry.ToolCount} tools"));
+        {
+            var row = new StackPanel { Spacing = 6 };
+            row.Children.Add(Label($"{entry.Name}  ·  {entry.State}  ·  {entry.ToolCount} tools"));
+            if (!string.IsNullOrWhiteSpace(entry.RegistrationId))
+            {
+                var actions = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
+                foreach (var action in new[] { McpAction.Restart, McpAction.Remove })
+                    actions.Children.Add(new Button { Content = action.ToString(), Command = new ActionCommand(() => Review(entry, action)) });
+                row.Children.Add(actions);
+            }
+            else row.Children.Add(Label("Update the agent to enable Restart and Remove."));
+            servers.Children.Add(row);
+        }
         if (entries.Count == 0) servers.Children.Add(Label("No servers listed."));
         status.Text = $"Agent: {session.Address}. Commands and arguments are saved as plain text. Do not enter secrets.";
         form.IsEnabled = refresh.IsEnabled = true;
@@ -76,19 +90,34 @@ internal sealed class McpSettings : UserControl, ISettingsPage
             }
             if (entries.Any(s => s.Name == request.Name)) { status.Text = Duplicate; return; }
             request.Args.Add((arguments.Text ?? "").ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries));
-            form.IsEnabled = refresh.IsEnabled = false;
+            servers.IsEnabled = form.IsEnabled = refresh.IsEnabled = false;
             confirm.IsVisible = cancel.IsVisible = true;
             status.Text = $"Run the command above on {session.Address}? The agent saves it and its arguments in plain text and starts it now and on future launches. Only run commands you trust.";
-            confirm.Command = new ActionCommand(() => { if (Current() && confirm.IsVisible) _ = Create(request); });
+            confirm.Command = new ActionCommand(() => { if (Current() && confirm.IsVisible) _ = Execute(ct => session.CreateServerAsync(request, ct)); });
         });
 
-        async Task Create(Agent.AddMcpServerRequest request)
+        void Review(McpEntry entry, McpAction action)
+        {
+            if (!Current() || !servers.IsEnabled) return;
+            servers.IsEnabled = form.IsEnabled = refresh.IsEnabled = false;
+            confirm.IsVisible = cancel.IsVisible = true;
+            confirm.Content = $"Confirm {action}";
+            status.Text = $"{action} {entry.Name} on {session.Address}? " + (action == McpAction.Remove
+                ? "This stops the server and deletes its saved settings for all clients."
+                : "This interrupts current use and runs the saved command again on the agent.");
+            confirm.Command = new ActionCommand(() =>
+            {
+                if (Current() && confirm.IsVisible) _ = Execute(ct => session.ChangeServerAsync(entry, action, ct), action);
+            });
+        }
+
+        async Task Execute(Func<CancellationToken, Task<McpOutcome>> change, McpAction? action = null)
         {
             confirm.IsVisible = cancel.IsVisible = false;
-            status.Text = "Adding server…";
+            status.Text = "Updating servers…";
             using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, scope.Lifetime);
             McpOutcome outcome;
-            try { outcome = await session.CreateServerAsync(request, operation.Token); }
+            try { outcome = await change(operation.Token); }
             catch (Exception e) when (e is RpcException or IOException or OperationCanceledException or InvalidOperationException)
             { outcome = McpOutcome.Unknown; }
             if (!Current()) return;
@@ -96,10 +125,12 @@ internal sealed class McpSettings : UserControl, ISettingsPage
             await RefreshAsync(token);
             if (token.IsCancellationRequested || revision != current + 1 || !scope.Matches(workspace.CaptureGeneralScope())) return;
             status.Text = (outcome switch {
+                McpOutcome.Changed => action == McpAction.Remove ? "Server removed." : "Server restarted. Check its connection state.",
                 McpOutcome.Created => "Server added. Check its connection state.",
                 McpOutcome.Duplicate => Duplicate,
+                McpOutcome.Unsupported when action != null => "Update the agent to change this server.",
                 McpOutcome.Unsupported => "Update the agent to add servers without replacing existing ones.",
-                _ => "Add not confirmed. Check the agent before trying again."
+                _ => $"{action?.ToString() ?? "Add"} not confirmed. Review the current server before trying again."
             }) + (refresh.IsEnabled ? "" : " Could not refresh the server list.");
         }
     }

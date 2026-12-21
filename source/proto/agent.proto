@@ -330,6 +330,8 @@ service Agent {
   rpc ObserveReply(AttachConversationRequest) returns (stream StreamProcessResponse);
   // Like AddMcpServer, but returns AlreadyExists without replacing a hosted or configured name.
   rpc CreateMcpServer (AddMcpServerRequest) returns (AddMcpServerResponse) {}
+  rpc RemoveMcpRegistration (McpRegistrationRequest) returns (RemoveMcpServerResponse) {}
+  rpc RestartMcpRegistration (McpRegistrationRequest) returns (RestartMcpServerResponse) {}
 }
 
 // ExportImageRequest identifies one attached image. If conversation_id is
@@ -1557,6 +1559,8 @@ message McpServerInfo {
   string          command = 5;
   repeated string args    = 6;
   map<string, string> env = 7;
+  // Opaque hosted instance ID. Re-list after replacement or restart.
+  string registration_id = 8;
 }
 message ListMcpServersRequest  {}
 message ListMcpServersResponse { repeated McpServerInfo servers = 1; }
@@ -2969,4 +2973,10 @@ message WorkerInputResponse {
   uint64 id = 1;
   string result = 2;
   string error = 3;
+}
+
+// Both fields are required; never falls back to a name-only mutation.
+message McpRegistrationRequest {
+  string name = 1;
+  string registration_id = 2;
 }

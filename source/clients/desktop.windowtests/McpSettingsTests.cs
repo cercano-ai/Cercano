@@ -49,12 +49,53 @@ public sealed class McpSettingsTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public async Task RestartAndRemoveRequireFreshReview()
+    {
+        using var agent = new Fixture();
+        var model = new WorkspaceViewModel();
+        await model.LoadAsync(agent, agent.Address, CancellationToken.None);
+        var window = new MainWindow { DataContext = model };
+        window.Show();
+        try
+        {
+            Button Find(string label)
+            {
+                window.UpdateLayout();
+                return window.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && Equals(b.Content, label));
+            }
+            window.FindControl<Button>("SettingsButton")!.RaiseEvent(new(Button.ClickEvent));
+            Find("MCP").RaiseEvent(new(Button.ClickEvent));
+            Find("Remove").Command!.Execute(null);
+            var stale = Find("Confirm Remove").Command!;
+            Find("Cancel").Command!.Execute(null);
+            Find("Restart").Command!.Execute(null);
+            stale.Execute(null);
+            Assert.Empty(agent.Changes);
+            var restart = Find("Confirm Restart").Command!;
+            restart.Execute(null);
+            restart.Execute(null);
+            Assert.Equal(("original", McpAction.Restart), Assert.Single(agent.Changes));
+            Find("Remove").Command!.Execute(null);
+            Find("Confirm Remove").Command!.Execute(null);
+            Assert.Equal(2, agent.Changes.Count);
+            Assert.Equal(("replacement", McpAction.Remove), agent.Changes[1]);
+        }
+        finally { window.Close(); }
+    }
+
     private sealed class Fixture : IMcpSession, IAgentSession
     {
+        public List<(string, McpAction)> Changes { get; } = [];
+        public Task<McpOutcome> ChangeServerAsync(McpEntry entry, McpAction action, CancellationToken token)
+        {
+            Changes.Add((entry.RegistrationId, action));
+            return Task.FromResult(McpOutcome.Unknown);
+        }
         public string Address => "fixture:123";
         public List<Agent.AddMcpServerRequest> Requests { get; } = [];
         public Task<IReadOnlyList<McpEntry>> ListServersAsync(CancellationToken token) =>
-            Task.FromResult<IReadOnlyList<McpEntry>>([new("existing", "ready", 3)]);
+            Task.FromResult<IReadOnlyList<McpEntry>>([new("existing", "ready", 3, Changes.Count == 0 ? "original" : "replacement")]);
         public Task<McpOutcome> CreateServerAsync(Agent.AddMcpServerRequest request, CancellationToken token)
         {
             Requests.Add(request);

@@ -148,3 +148,5 @@ Native macOS arm64 clipboard: `dotnet run -c Release --project source/clients/de
 Release suites: 262 desktop passed (5 live skipped), 21 window passed. Headless file selection checked delayed response across chat switch, caret insertion and exact bytes; local file tests checked mixed rejection, special characters, 16/17 boundary. Native picker and drag gestures untested.
 
 MCP create-only: Release desktop 266 passed (5 live skipped), 22 headless window passed. Loopback covers exact create request, duplicate, unsupported without legacy retry and list projection. Headless review covers cancel, stale command, repeat click and duplicate. Focused go test -race passed for internal/mcp_host and internal/server (ManagerCreate and CreateMcpServer). Isolated fixtures, not native process setup.
+
+Guarded MCP removal and restart: Release desktop 274 passed, 5 live skipped; 23 headless window tests passed. Focused Go race tests passed for Registration|ManagerCreate|CreateMcpServer in internal/mcp_host and internal/server. Isolated fixtures only. No live server removed or restarted.

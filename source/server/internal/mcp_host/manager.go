@@ -3,11 +3,15 @@ package mcphost
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,6 +23,8 @@ import (
 
 // ErrServerExists means Create found a hosted or configured name.
 var ErrServerExists = errors.New("MCP server already exists")
+
+var ErrStaleRegistration = errors.New("MCP registration missing or changed; refresh the server list")
 
 // ServerState describes the lifecycle state of a hosted MCP server.
 type ServerState string
@@ -33,29 +39,31 @@ const (
 // launch config (Command/Args/Env) so clients can render server details and
 // reconstruct the server if it is later removed.
 type ServerStatus struct {
-	Name      string
-	State     ServerState
-	ToolCount int
-	Err       string
-	Command   string
-	Args      []string
-	Env       map[string]string
+	RegistrationID string
+	Name           string
+	State          ServerState
+	ToolCount      int
+	Err            string
+	Command        string
+	Args           []string
+	Env            map[string]string
 }
 
 // serverHandle tracks the live state of one hosted server.
 // Lock ordering: Manager.mu must always be acquired before serverHandle.mu.
 // Never acquire Manager.mu while holding a serverHandle.mu.
 type serverHandle struct {
-	name    string
-	cfg     ServerConfig
-	mu      sync.Mutex
-	conn    *conn
-	state   ServerState
-	err     string
-	tools   []string           // registered tool names (for unregister on remove/restart)
-	readyCh chan struct{}      // closed once state reaches Ready or Failed
-	defunct bool               // set by teardown; goroutine must not register if true
-	cancel  context.CancelFunc // cancels the in-flight dialFn/listTools context
+	registrationID string
+	name           string
+	cfg            ServerConfig
+	mu             sync.Mutex
+	conn           *conn
+	state          ServerState
+	err            string
+	tools          []string           // registered tool names (for unregister on remove/restart)
+	readyCh        chan struct{}      // closed once state reaches Ready or Failed
+	defunct        bool               // set by teardown; goroutine must not register if true
+	cancel         context.CancelFunc // cancels the in-flight dialFn/listTools context
 }
 
 // Manager connects to external MCP servers, lists their tools, and registers
@@ -121,7 +129,9 @@ func (m *Manager) startServer(ctx context.Context, name string, cfg ServerConfig
 
 // publish reserves the name before background startup can race a mutation.
 func (m *Manager) publish(ctx context.Context, name string, cfg ServerConfig) (context.Context, *serverHandle) {
-	h := &serverHandle{name: name, cfg: cfg, state: StateWarming, readyCh: make(chan struct{})}
+	cfg.Args = slices.Clone(cfg.Args)
+	cfg.Env = maps.Clone(cfg.Env)
+	h := &serverHandle{registrationID: rand.Text(), name: name, cfg: cfg, state: StateWarming, readyCh: make(chan struct{})}
 	// Derive a cancellable context so teardown can abort a slow dial/listTools.
 	// h.cancel is set before publishing h to m.servers, so teardown always finds it set.
 	cctx, cancel := context.WithCancel(ctx)
@@ -248,13 +258,13 @@ func (m *Manager) List() []ServerStatus {
 	for _, h := range handles {
 		h.mu.Lock()
 		out = append(out, ServerStatus{
-			Name:      h.name,
+			Name: h.name, RegistrationID: h.registrationID,
 			State:     h.state,
 			ToolCount: len(h.tools),
 			Err:       h.err,
 			Command:   h.cfg.Command,
-			Args:      h.cfg.Args,
-			Env:       h.cfg.Env,
+			Args:      slices.Clone(h.cfg.Args),
+			Env:       maps.Clone(h.cfg.Env),
 		})
 		h.mu.Unlock()
 	}
@@ -368,11 +378,60 @@ func (m *Manager) status(name string) *ServerStatus {
 	return nil
 }
 
+// checkRegistrationLocked checks the effective launch config as well as the
+// hosted instance. Hold mutationMu from this check through the mutation.
+func (m *Manager) checkRegistrationLocked(name, id string) (Config, error) {
+	m.mu.Lock()
+	h := m.servers[name]
+	m.mu.Unlock()
+	if strings.TrimSpace(name) == "" || id == "" || h == nil || h.registrationID != id {
+		return Config{}, ErrStaleRegistration
+	}
+	c, err := LoadConfig(m.dir)
+	sc, ok := c.Servers[name]
+	if err != nil || !ok || sc.Command != h.cfg.Command || !slices.Equal(sc.Args, h.cfg.Args) || !maps.Equal(sc.Env, h.cfg.Env) {
+		return Config{}, ErrStaleRegistration
+	}
+	return c, nil
+}
+
+func (m *Manager) RemoveRegistration(ctx context.Context, name, id string) error {
+	m.mutationMu.Lock()
+	defer m.mutationMu.Unlock()
+	c, err := m.checkRegistrationLocked(name, id)
+	if err != nil {
+		return err
+	}
+	delete(c.Servers, name)
+	if err := m.writeYAML(c); err != nil {
+		return err
+	}
+	m.removeLocked(name)
+	return nil
+}
+
+func (m *Manager) RestartRegistration(ctx context.Context, name, id string) (int, error) {
+	m.mutationMu.Lock()
+	defer m.mutationMu.Unlock()
+	if _, err := m.checkRegistrationLocked(name, id); err != nil {
+		return 0, err
+	}
+	if err := m.restartLocked(ctx, name); err != nil {
+		return 0, err
+	}
+	return m.status(name).ToolCount, nil
+}
+
 // Remove stops a server, unregisters its tools, and drops it from mcp.yaml.
 func (m *Manager) Remove(ctx context.Context, name string) error {
 	m.mutationMu.Lock()
 	defer m.mutationMu.Unlock()
 
+	m.removeLocked(name)
+	return m.persistRemove(name)
+}
+
+func (m *Manager) removeLocked(name string) {
 	log.Printf("[mcphost] Remove %q requested", name)
 	m.mu.Lock()
 	h := m.servers[name]
@@ -381,14 +440,16 @@ func (m *Manager) Remove(ctx context.Context, name string) error {
 	if h != nil {
 		m.teardown(h)
 	}
-	return m.persistRemove(name)
 }
 
 // Restart stops a server (keeping its config) and reconnects it.
 func (m *Manager) Restart(ctx context.Context, name string) error {
 	m.mutationMu.Lock()
 	defer m.mutationMu.Unlock()
+	return m.restartLocked(ctx, name)
+}
 
+func (m *Manager) restartLocked(ctx context.Context, name string) error {
 	m.mu.Lock()
 	h := m.servers[name]
 	m.mu.Unlock()

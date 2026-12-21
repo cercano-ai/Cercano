@@ -297,6 +297,14 @@ func (m *mockAgentClient) RestartMcpServer(ctx context.Context, in *proto.Restar
 	return &proto.RestartMcpServerResponse{}, nil
 }
 
+func (m *mockAgentClient) RemoveMcpRegistration(ctx context.Context, in *proto.McpRegistrationRequest, opts ...grpc.CallOption) (*proto.RemoveMcpServerResponse, error) {
+	return &proto.RemoveMcpServerResponse{}, nil
+}
+
+func (m *mockAgentClient) RestartMcpRegistration(ctx context.Context, in *proto.McpRegistrationRequest, opts ...grpc.CallOption) (*proto.RestartMcpServerResponse, error) {
+	return &proto.RestartMcpServerResponse{}, nil
+}
+
 func (m *mockAgentClient) GetCloudProfiles(ctx context.Context, in *proto.GetCloudProfilesRequest, opts ...grpc.CallOption) (*proto.GetCloudProfilesResponse, error) {
 	return &proto.GetCloudProfilesResponse{}, nil
 }

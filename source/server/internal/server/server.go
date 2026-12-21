@@ -105,13 +105,7 @@ type requestAccountingSnapshot struct {
 
 // McpManager is the subset of *mcphost.Manager the RPC handlers use. An
 // interface so tests can inject a fake.
-type McpManager interface {
-	List() []mcphost.ServerStatus
-	Add(ctx context.Context, name string, cfg mcphost.ServerConfig) error
-	Create(ctx context.Context, name string, cfg mcphost.ServerConfig) error
-	Remove(ctx context.Context, name string) error
-	Restart(ctx context.Context, name string) error
-}
+type McpManager = runtimessvc.McpManager
 
 // Server is the gRPC server for the Agent service.
 type Server struct {
@@ -510,7 +504,7 @@ func (s *Server) ListMcpServers(ctx context.Context, _ *proto.ListMcpServersRequ
 	}
 	for _, st := range mgr.List() {
 		out.Servers = append(out.Servers, &proto.McpServerInfo{
-			Name: st.Name, State: string(st.State), ToolCount: int32(st.ToolCount), Error: st.Err,
+			RegistrationId: st.RegistrationID, Name: st.Name, State: string(st.State), ToolCount: int32(st.ToolCount), Error: st.Err,
 			Command: st.Command, Args: st.Args, Env: st.Env,
 		})
 	}
@@ -546,6 +540,41 @@ func (s *Server) addMcpServer(ctx context.Context, req *proto.AddMcpServerReques
 		return &proto.AddMcpServerResponse{Ok: false, Error: err.Error()}, nil
 	}
 	return &proto.AddMcpServerResponse{Ok: true}, nil
+}
+
+func (s *Server) RemoveMcpRegistration(ctx context.Context, req *proto.McpRegistrationRequest) (*proto.RemoveMcpServerResponse, error) {
+	mgr := s.mcpMgr()
+	if mgr == nil {
+		return &proto.RemoveMcpServerResponse{Error: "mcp host not enabled"}, nil
+	}
+	err := mgr.RemoveRegistration(ctx, req.GetName(), req.GetRegistrationId())
+	if errors.Is(err, mcphost.ErrStaleRegistration) {
+		return nil, grpcstatus.Error(codes.FailedPrecondition, err.Error())
+	}
+	if err != nil {
+		return &proto.RemoveMcpServerResponse{Error: err.Error()}, nil
+	}
+	return &proto.RemoveMcpServerResponse{Ok: true}, nil
+}
+
+func (s *Server) RestartMcpRegistration(ctx context.Context, req *proto.McpRegistrationRequest) (*proto.RestartMcpServerResponse, error) {
+	ctx, work, err := s.beginOrdinaryServiceWork(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	defer work.finish()
+	mgr := s.mcpMgr()
+	if mgr == nil {
+		return &proto.RestartMcpServerResponse{Error: "mcp host not enabled"}, nil
+	}
+	count, err := mgr.RestartRegistration(ctx, req.GetName(), req.GetRegistrationId())
+	if errors.Is(err, mcphost.ErrStaleRegistration) {
+		return nil, grpcstatus.Error(codes.FailedPrecondition, err.Error())
+	}
+	if err != nil {
+		return &proto.RestartMcpServerResponse{Error: err.Error()}, nil
+	}
+	return &proto.RestartMcpServerResponse{Ok: true, ToolCount: int32(count)}, nil
 }
 
 // RemoveMcpServer implements proto.AgentServer — stops an MCP server and removes it from config.

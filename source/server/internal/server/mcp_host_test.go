@@ -19,7 +19,7 @@ type fakeMgr struct {
 }
 
 func (f *fakeMgr) List() []mcphost.ServerStatus {
-	return []mcphost.ServerStatus{{Name: "github", State: mcphost.StateReady, ToolCount: 3}}
+	return []mcphost.ServerStatus{{Name: "github", RegistrationID: "current", State: mcphost.StateReady, ToolCount: 3}}
 }
 func (f *fakeMgr) Add(_ context.Context, name string, _ mcphost.ServerConfig) error {
 	f.added = name
@@ -111,5 +111,48 @@ func TestCreateMcpServer(t *testing.T) {
 	}
 	if _, err := s.CreateMcpServer(ctx, req); status.Code(err) != codes.AlreadyExists || fm.added != "" {
 		t.Fatalf("duplicate: %v, added=%q", err, fm.added)
+	}
+}
+
+func (f *fakeMgr) RemoveRegistration(_ context.Context, name, id string) error {
+	if name != "github" || id != "current" {
+		return mcphost.ErrStaleRegistration
+	}
+	return nil
+}
+func (f *fakeMgr) RestartRegistration(_ context.Context, name, id string) (int, error) {
+	if name != "github" || id != "current" {
+		return 0, mcphost.ErrStaleRegistration
+	}
+	return 4, nil
+}
+
+func TestGuardedMcpRegistration(t *testing.T) {
+	ctx := t.Context()
+	s := &Server{}
+	f := &fakeMgr{}
+	s.SetMcpManager(f)
+	for _, id := range []string{"", "old"} {
+		req := &proto.McpRegistrationRequest{Name: "github", RegistrationId: id}
+		if _, err := s.RemoveMcpRegistration(ctx, req); status.Code(err) != codes.FailedPrecondition {
+			t.Fatal(err)
+		}
+		if _, err := s.RestartMcpRegistration(ctx, req); status.Code(err) != codes.FailedPrecondition {
+			t.Fatal(err)
+		}
+	}
+	list, err := s.ListMcpServers(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &proto.McpRegistrationRequest{Name: "github", RegistrationId: list.Servers[0].RegistrationId}
+	if resp, err := s.RestartMcpRegistration(ctx, req); err != nil || !resp.GetOk() || resp.GetToolCount() != 4 {
+		t.Fatal(resp, err)
+	}
+	if resp, err := s.RemoveMcpRegistration(ctx, req); err != nil || !resp.GetOk() {
+		t.Fatal(resp, err)
+	}
+	if f.removed != "" || f.restarted != "" {
+		t.Fatal("name-only fallback")
 	}
 }
