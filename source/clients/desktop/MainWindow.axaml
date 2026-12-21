@@ -156,6 +156,9 @@
           </ContentControl.ContentTemplate>
         </ContentControl>
         <StackPanel Grid.Row="3" IsVisible="{Binding ShowComposer}">
+          <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <vm:AuthPanel DataContext="{Binding CurrentAuth}"/>
+          </ScrollViewer>
           <Grid IsVisible="{Binding HasRecap}" Margin="24,4,24,0" ColumnDefinitions="Auto,*" ColumnSpacing="8">
             <TextBlock Classes="label" VerticalAlignment="Top" Foreground="{DynamicResource Muted}" Text="recap"/>
             <TextBlock Grid.Column="1" Foreground="{DynamicResource Gold}" FontStyle="Italic" Text="{Binding Recap}" TextWrapping="Wrap"/>

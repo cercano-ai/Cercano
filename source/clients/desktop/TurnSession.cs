@@ -30,7 +30,7 @@ public sealed partial class AgentSession : IImageTurnSession
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         if (pin != null && pin.Conversation != id) throw new InvalidOperationException("Wrong pinned conversation.");
-        var request = new Agent.ProcessRequestRequest { ConversationId = id, Input = text };
+        var request = new Agent.ProcessRequestRequest { ConversationId = id, Input = text, SupportsAuthRecovery = CanLogin };
         request.Images.AddRange(images);
         var sendingTransport = CurrentTransport;
         AsyncServerStreamingCall<Agent.StreamProcessResponse>? call = null;

@@ -31,6 +31,7 @@ public sealed partial class WorkspaceViewModel
     private void UpdateActions()
     {
         Changed(nameof(CurrentPrompt));
+        Changed(nameof(CurrentAuth));
         Changed(nameof(HasHiddenApproval));
         Changed(nameof(CanCheckHistory));
         Changed(nameof(CanStop));
@@ -76,6 +77,13 @@ public sealed partial class WorkspaceViewModel
             {
                 if (message.PermissionRequired is { } prompt)
                     RequestPermission(chat.Id, service, prompt, rows, stop.Token);
+                if (message.AuthenticationRequired is {} challenge && !message.BackgroundTurn &&
+                    service is ITurnAuthSession { CanLogin: true } auth && challenge.ConversationId == chat.Id &&
+                    !string.IsNullOrWhiteSpace(challenge.RequestId))
+                {
+                    UpdateAuth(chat.Id, auth, challenge, stop.Token);
+                    continue;
+                }
                 output.Apply(message);
             }
             if (!output.Completed) Interrupted();
@@ -88,6 +96,7 @@ public sealed partial class WorkspaceViewModel
         finally
         {
             output.Finish();
+            ClearAuth(chat.Id);
             prompts.Remove(chat.Id);
             active.Remove(chat.Id);
             if (!refreshRecap) ForgetRecapRequest(chat.Id, recapRequest);

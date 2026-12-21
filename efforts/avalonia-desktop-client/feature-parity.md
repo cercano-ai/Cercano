@@ -237,3 +237,5 @@ Approval alerts: In the packaged Cercano.app, press Command-comma and select Gen
 Runtime footer update: supersedes the earlier resubscription gap for transient Unavailable. Retry the read pair after 0.5, 1 and 2 seconds on the same session. No runtime process or transport replacement by the status reader. Long outages can still leave updates unavailable.
 
 Shared multi-client and profile concerns are [deferred for joint review](multi-client-followup.md), not desktop parity blockers.
+
+In-turn authentication: desktop advertises recovery for credential-enabled sends. Uses existing ReauthenticateCloud, ResolveAuthentication and manual Claude code flow. Retry-safe fallback only; no agent changes or replay of interrupted turns.

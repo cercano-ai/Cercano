@@ -40,6 +40,7 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
     {
         this.workspace = workspace;
         launch = launcher ?? (uri => TopLevel.GetTopLevel(this)!.Launcher.LaunchUriAsync(uri));
+        BindLoginActions();
         Content = new StackPanel { Spacing = 14, MaxWidth = 740, HorizontalAlignment = HorizontalAlignment.Left, Children =
         {
             new TextBlock { Text = "Cloud accounts", FontSize = 24 }, destination, inventory, review, profile,
@@ -49,9 +50,13 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
         chat.Click += async (_, _) => await Start(false);
         claude.Click += async (_, _) => await Start(true);
         cancel.Click += (_, _) => Reset("Sign-in stopped. Check accounts before trying again.");
+        Reset("");
+    }
+
+    private void BindLoginActions()
+    {
         submit.Click += async (_, _) => await Submit();
         open.Click += async (_, _) => { if (attempt is {} a && manual != null) await Launch(a, manual); };
-        Reset("");
     }
 
     public Task RefreshAsync(CancellationToken token)
@@ -134,6 +139,12 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
         var name = profile.Text?.Trim();
         if (string.IsNullOrEmpty(name)) { status.Text = "Enter a new account name."; return; }
         if (names.Contains(name)) { status.Text = "This name is already in use."; return; }
+        await RunLogin(agent, isClaude, token => agent.LoginAsync(isClaude, name, activateNew, token), true);
+    }
+
+    private async Task RunLogin(ICloudLoginSession agent, bool isClaude,
+        Func<CancellationToken, IAsyncEnumerable<LoginStep>> begin, bool creating)
+    {
         using var current = CancellationTokenSource.CreateLinkedTokenSource(page, workspace.LoginLifetime);
         review.Children.Clear();
         inventory.IsEnabled = false;
@@ -145,7 +156,7 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
         var result = "Sign-in not confirmed. Check accounts before trying again.";
         try
         {
-            await foreach (var step in agent.LoginAsync(isClaude, name, activateNew, current.Token))
+            await foreach (var step in begin(current.Token))
             {
                 if (attempt != current || current.IsCancellationRequested || workspace.LoginSession != agent) return;
                 if (step.Done) { if (step.Ok) { signedIn = true; result = "Signed in."; } break; }
@@ -164,7 +175,7 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
         }
         catch (Exception e) when (e is RpcException or IOException or InvalidDataException or OperationCanceledException or InvalidOperationException) { }
         finally { if (attempt == current) Reset(result); }
-        if (signedIn && !page.IsCancellationRequested && workspace.LoginSession == agent) await LoadInventory(page);
+        if (creating && signedIn && !page.IsCancellationRequested && workspace.LoginSession == agent) await LoadInventory(page);
     }
 
     private async Task Submit()
