@@ -208,3 +208,5 @@ Model transfers: Release desktop 371 passed / 6 skipped, window 58 passed / 1 sk
 Runtime installer: Release desktop 390 passed, 6 skipped; windows (headless) 59 passed, 1 skipped. Loopback installer stream and simulated UI only; cancellation, stale confirmation, duplicate clicks, pinned refusal and independent readiness covered. No software installed.
 
 Ollama address: Release desktop 390 passed / 6 skipped; headless windows 73 passed / 1 skipped. Fixture confirmation, sparse update and readback, stale and repeated clicks, pinned refusal, hidden saved credentials, and plain origin validation. No real destination changed.
+
+Sidebar: production captures vs study at (0,50,266,136) differ by 501 pixels per theme, confined to New chat label. Search matches in this region. Release window tests 73 passed, 1 skipped. Not a full visual pass.
