@@ -5,10 +5,15 @@ using Avalonia.Layout;
 
 namespace Cercano.Desktop;
 
+public interface ISettingsPage
+{
+    Task RefreshAsync(CancellationToken token);
+}
+
 public partial class MainWindow
 {
     private readonly Dictionary<string, ScrollViewer> settingsPages = new();
-    private string currentPage = "Token metrics";
+    private string currentPage = "General";
     private CancellationTokenSource? settingsRead;
     private IInputElement? previousFocus;
 
@@ -29,7 +34,7 @@ public partial class MainWindow
         foreach (var name in new[] { "General", "Cloud accounts", "Routing", "Runtime", "Local models", "MCP", "Appearance", "Token metrics", "Context" })
         {
             var button = new Button { Content = name, HorizontalAlignment = HorizontalAlignment.Stretch,
-                IsEnabled = name is "Token metrics" or "Context" };
+                IsEnabled = name is "General" or "Token metrics" or "Context" };
             button.Click += (_, _) => SelectPage(name);
             SettingsMenu.Children.Add(button);
         }
@@ -70,7 +75,8 @@ public partial class MainWindow
         SettingsTitle.Text = $"Settings  /  {name}";
         if (!settingsPages.TryGetValue(name, out var page))
         {
-            var content = new UsageSettings(workspace, name == "Context") { Margin = new Thickness(28) };
+            Control content = name == "General" ? new GeneralSettings(workspace) : new UsageSettings(workspace, name == "Context");
+            content.Margin = new Thickness(28);
             page = new ScrollViewer { Content = content };
             settingsPages.Add(name, page);
             PageHost.Children.Add(page);
@@ -78,7 +84,7 @@ public partial class MainWindow
         foreach (var item in settingsPages.Values) item.IsVisible = item == page;
         var read = new CancellationTokenSource();
         settingsRead = read;
-        try { await ((UsageSettings)page.Content!).RefreshAsync(read.Token); }
+        try { await ((ISettingsPage)page.Content!).RefreshAsync(read.Token); }
         catch (OperationCanceledException) when (read.IsCancellationRequested) { }
     }
 }

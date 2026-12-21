@@ -183,3 +183,5 @@ SubscribeTasks: partial. Read-only task progress, local Close and Reopen tabs pe
 Saved task messages: GetTaskMessages reads a bounded recent window for an exact parent/task/child. Tool payloads and reasoning excluded; ordinary message text is not a general secret scrubber. Older agents remain progress-only.
 
 Production update: selected conversation recap and sidebar tooltip use agent text with best-effort post-turn refresh. Settings retains the workspace, caches separate scroll viewers and uses GetTokenMetrics and GetContextUsage. Other pages remain disabled at this checkpoint. Page control retention tested; exact scroll offsets and native focus still need verification.
+
+General: watchdog and shutdown use sparse patches and read-back; pinned configuration stays read-only. Approval mode uses a separate agent-wide confirmation, recheck and read-back. Viewers excluded. No atomic compare-and-set or continuous mode updates.

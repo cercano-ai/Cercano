@@ -136,7 +136,7 @@ internal sealed class UsageRefresh(WorkspaceViewModel workspace, bool context, A
 }
 
 /// <summary>Read-only agent usage pages. The settings shell owns scrolling and starts refreshes.</summary>
-public sealed class UsageSettings : UserControl
+public sealed class UsageSettings : UserControl, ISettingsPage
 {
     private static readonly string[] Presets = ["today", "7d", "30d", "all"];
     private readonly WorkspaceViewModel workspace;

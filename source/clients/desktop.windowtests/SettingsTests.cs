@@ -41,19 +41,16 @@ public class SettingsTests
         await vm.LoadAsync(agent, "fixture", default);
         var window = new MainWindow { DataContext = vm };
         window.Show();
-        void Click(Button button)
-        {
-            button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            window.UpdateLayout();
-        }
+        void Click(Button button) => ClickButton(window, button);
         Button Page(string name) => window.FindControl<StackPanel>("SettingsMenu")!.Children.OfType<Button>().Single(b => Equals(b.Content, name));
+        ComboBox Period() => Assert.Single(Assert.Single(PageHost(window).GetVisualDescendants()
+            .OfType<UsageSettings>(), page => page.IsEffectivelyVisible).GetVisualDescendants().OfType<ComboBox>());
         try
         {
             var settings = window.FindControl<Button>("SettingsButton")!;
             Click(settings);
             Click(Page("Token metrics"));
-            var host = window.FindControl<Grid>("PageHost")!;
-            var period = Assert.Single(host.GetVisualDescendants().OfType<ComboBox>());
+            var period = Period();
             period.SelectedIndex = 2;
             Assert.Equal("30d", agent.Preset);
             var pending = agent.Pending;
@@ -66,15 +63,119 @@ public class SettingsTests
             Assert.True(agent.Pending.IsCancellationRequested);
             Assert.True(window.FindControl<Grid>("WorkspaceGrid")!.IsVisible);
             Click(settings);
-            Assert.Same(period, Assert.Single(host.GetVisualDescendants().OfType<ComboBox>()));
+            Assert.Same(period, Period());
         }
         finally { window.Close(); }
     }
 
-    private sealed class Metrics : IAgentSession, IUsageSession
+    [AvaloniaFact]
+    public Task ReviewBypassNamesAgentAndAllClientsAndCancelDoesNotWrite() =>
+        WithGeneralSettingsAsync((window, agent) =>
+        {
+            ReviewBypass(window, agent);
+            var confirmation = string.Join("\n", PageHost(window).GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text));
+            Assert.Contains(agent.Address, confirmation);
+            Assert.Contains("all clients", confirmation, StringComparison.OrdinalIgnoreCase);
+
+            ClickButton(window, ApprovalButton(window, "Cancel"));
+            AssertNoApprovalWrites(agent);
+            Assert.Equal("strict", agent.ApprovalMode);
+            Assert.DoesNotContain(PageHost(window).GetVisualDescendants().OfType<Button>(),
+                button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && Equals(button.Content, "Confirm change"));
+        });
+
+    [AvaloniaFact]
+    public Task ConfirmBypassRechecksThenWritesOnceAndReadsBack() =>
+        WithGeneralSettingsAsync((window, agent) =>
+        {
+            ReviewBypass(window, agent);
+            var beforeConfirm = agent.ApprovalCalls.Count;
+
+            ClickButton(window, ApprovalButton(window, "Confirm change"));
+
+            Assert.Equal(new[] { "read:strict", "write:bypass", "read:bypass" }, agent.ApprovalCalls.Skip(beforeConfirm));
+            Assert.Equal("bypass", agent.ApprovalMode);
+        });
+
+    [AvaloniaFact]
+    public Task ConcurrentApprovalChangeBeforeConfirmPreventsWrite() =>
+        WithGeneralSettingsAsync((window, agent) =>
+        {
+            ReviewBypass(window, agent);
+            agent.ApprovalMode = "permissive";
+            var beforeConfirm = agent.ApprovalCalls.Count;
+
+            ClickButton(window, ApprovalButton(window, "Confirm change"));
+
+            Assert.Contains("read:permissive", agent.ApprovalCalls.Skip(beforeConfirm));
+            AssertNoApprovalWrites(agent);
+            Assert.Equal("permissive", agent.ApprovalMode);
+        });
+
+    private static async Task WithGeneralSettingsAsync(Action<MainWindow, Metrics> test)
+    {
+        using var agent = new Metrics();
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(agent, agent.Address, default);
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            ClickButton(window, window.FindControl<Button>("SettingsButton")!);
+            test(window, agent);
+        }
+        finally { window.Close(); }
+    }
+
+    private static void ReviewBypass(MainWindow window, Metrics agent)
+    {
+        var mode = Assert.Single(PageHost(window).GetVisualDescendants().OfType<ComboBox>(),
+            box => box.IsEffectivelyVisible && box.Name == "ApprovalMode");
+        Assert.True(mode.IsEffectivelyEnabled);
+        Assert.Equal(0, mode.SelectedIndex);
+        Assert.Contains("read:strict", agent.ApprovalCalls);
+        mode.SelectedIndex = 2;
+        AssertNoApprovalWrites(agent);
+
+        ClickButton(window, ApprovalButton(window, "Review change"));
+        AssertNoApprovalWrites(agent);
+        Assert.True(ApprovalButton(window, "Confirm change").IsEffectivelyEnabled);
+    }
+
+    private static Grid PageHost(MainWindow window) => window.FindControl<Grid>("PageHost")!;
+
+    private static Button ApprovalButton(MainWindow window, string label) =>
+        Assert.Single(PageHost(window).GetVisualDescendants().OfType<Button>(),
+            button => button.IsEffectivelyVisible && Equals(button.Content, label));
+
+    private static void ClickButton(MainWindow window, Button button)
+    {
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        window.UpdateLayout();
+    }
+
+    private static void AssertNoApprovalWrites(Metrics agent) =>
+        Assert.DoesNotContain(agent.ApprovalCalls, call => call.StartsWith("write:", StringComparison.Ordinal));
+
+    private sealed class Metrics : IAgentSession, IUsageSession, IApprovalSession
     {
         public string? Preset;
         public CancellationToken Pending;
+        public string Address => "fixture-agent.example:7319";
+        public string ApprovalMode { get; set; } = "strict";
+        public List<string> ApprovalCalls { get; } = [];
+        public Task<string> ReadApprovalAsync(CancellationToken token)
+        {
+            ApprovalCalls.Add($"read:{ApprovalMode}");
+            return Task.FromResult(ApprovalMode);
+        }
+        public Task<bool> WriteApprovalAsync(string mode, CancellationToken token)
+        {
+            ApprovalCalls.Add($"write:{mode}");
+            ApprovalMode = mode;
+            return Task.FromResult(true);
+        }
         public Task<Agent.GetTokenMetricsResponse> ReadTokenMetricsAsync(string preset, CancellationToken token)
         {
             Preset = preset;
