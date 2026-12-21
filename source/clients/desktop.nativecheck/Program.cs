@@ -7,10 +7,11 @@ using SkiaSharp;
 using Bitmap = Avalonia.Media.Imaging.Bitmap;
 
 // No classic application lifetime: use production styles without starting discovery.
-var layout = args is ["--layout"];
+var keyboard = args is ["--keyboard"];
+var layout = keyboard || args is ["--layout"];
 if (!layout && args is not ["--replace-system-clipboard"])
 {
-    Console.Error.WriteLine("Use --layout or --replace-system-clipboard (discards your current clipboard item).");
+    Console.Error.WriteLine("Use --layout, --keyboard or --replace-system-clipboard (discards your current clipboard item).");
     return 2;
 }
 AppBuilder.Configure<DesktopApp>().UsePlatformDetect().SetupWithoutStarting();
@@ -40,6 +41,17 @@ window.Opened += async (_, _) =>
                 Console.WriteLine($"{width}: projects={left}, preview={right}, selection={draft.SelectionStart}:{draft.SelectionEnd}");
                 if (left != projects || right != preview || composer.Child != draft || draft.Text != "first line\nsecond line" ||
                     draft.SelectionStart != 2 || draft.SelectionEnd != 7) throw new InvalidOperationException();
+            }
+            if (keyboard)
+            {
+                draft.Focus();
+                var settings = window.FindControl<Grid>("SettingsRoot")!;
+                Console.WriteLine("Ready for Command-comma");
+                while (!settings.IsVisible) await Task.Delay(25, timeout.Token);
+                Console.WriteLine("Ready for Escape");
+                while (settings.IsVisible) await Task.Delay(25, timeout.Token);
+                if (composer.Child != draft || draft.Text != "first line\nsecond line") throw new InvalidOperationException();
+                Console.WriteLine("Back to chat with draft");
             }
             passed = true;
             return;
