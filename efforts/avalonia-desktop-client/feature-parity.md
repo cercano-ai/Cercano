@@ -257,3 +257,5 @@ Runtime: explicit confirmation identifies the agent before InstallOpenRuntime fo
 Runtime → Ollama: user chose plain HTTP(S) host and optional port only. Confirm agent and inference destination, recheck and read back OllamaUrl separately from runtime selection. Other saved formats hidden and read-only. No atomic compare-and-set or connectivity claim. Agent logging unchanged.
 
 Installed startup: both clients use agentclient.DiscoverInstalledEntry and SelectInstalledSession. Resolve cercano from the process PATH and follow symlinks. Finder may have a different PATH. No singleton fallback on selection or authentication failure. Explicit endpoints bypass discovery.
+
+Startup update: explicit `--session` reopens a pinned selection without discovery. The development launcher still requires `--dev-host`. Packaged macOS default discovery and release passed with staged installed layout; see acceptance for worker cleanup and Finder limitations.
