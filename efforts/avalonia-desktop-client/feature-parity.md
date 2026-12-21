@@ -232,4 +232,4 @@ Local models: select or clear the active runtime’s six tier slots through spar
 
 Native restart: production MainWindow restored the ordered image and both bitmap sizes after source removal and agent and client restart. See acceptance.md for the two-process procedure.
 
-Approval alerts: General → This Mac → Approval alerts defaults off in packaged macOS builds. Only explicit enable requests authorization. Generic inactive-window alert only; Review approval in the workspace switches to the pending chat on demand. No notification actions.
+Approval alerts: In the packaged Cercano.app, press Command-comma and select General. Look for the Approval alerts switch below the This Mac heading. This Mac is not a submenu. The switch defaults to off and is hidden when the native notification library is absent (including ordinary dotnet run builds). The separate macOS System Settings → Notifications page controls system permission, not this preference. Only explicit enable requests authorization. Generic inactive-window alert only; Review approval in the workspace switches to the pending chat on demand. No notification actions.
