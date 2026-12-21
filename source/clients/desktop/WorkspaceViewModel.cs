@@ -86,6 +86,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             }
             reading?.Cancel();
             reading = null;
+            CloseProjectContext();
             selected = value;
             ResetTasks();
             var reply = value == null ? null : active.GetValueOrDefault(value.Id);

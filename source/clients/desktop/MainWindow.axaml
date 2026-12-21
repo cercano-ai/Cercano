@@ -167,6 +167,13 @@
           <Button x:Name="MainJumpToLatest" Classes="jump-to-latest" Content="Jump to latest"
                   IsVisible="{Binding !#MainHistory.((vm:TranscriptControl)Content).Following, FallbackValue=False}"
                   Click="JumpTranscriptToLatest"/>
+          <Grid RowDefinitions="Auto,*" IsVisible="{Binding ShowingProjectContext}" Background="{DynamicResource Deep}">
+            <DockPanel Margin="16,8">
+              <Button DockPanel.Dock="Right" Content="Close" Command="{Binding CloseProjectContext}"/>
+              <TextBlock Classes="label" Text="Project context · Local file"/>
+            </DockPanel>
+            <ScrollViewer Grid.Row="1" Padding="16"><SelectableTextBlock TextWrapping="Wrap" Text="{Binding ProjectContextText}"/></ScrollViewer>
+          </Grid>
         </Grid>
         <ContentControl Grid.Row="3" Content="{Binding CurrentPrompt}" HorizontalContentAlignment="Stretch">
           <ContentControl.ContentTemplate>
@@ -258,6 +265,7 @@
         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
           <StackPanel Spacing="10">
             <TextBlock TextWrapping="Wrap" Text="F1 or Help opens this reference. Escape closes it."/>
+            <TextBlock TextWrapping="Wrap" Text="/context — Select your local .cercano/context.md to view it without sending it. To create one, run cercano setup."/>
             <TextBlock x:Name="HelpSend" TextWrapping="Wrap"/>
             <TextBlock x:Name="HelpFind" TextWrapping="Wrap"/>
             <TextBlock x:Name="HelpSettings" TextWrapping="Wrap"/>

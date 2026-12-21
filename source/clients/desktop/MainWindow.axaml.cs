@@ -24,6 +24,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        DataContextChanged += (_, _) =>
+        {
+            if (DataContext is WorkspaceViewModel model) model.PickProjectContext ??= ChooseProjectContext;
+        };
         InitializePaneLayout();
         InitializeHelp();
         InitializeSettings();

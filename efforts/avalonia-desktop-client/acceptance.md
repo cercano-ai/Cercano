@@ -198,3 +198,5 @@ Find in chat: Release desktop 358 passed / 6 skipped; headless windows 45 passed
 Dense Find and Jump to latest: 48 Release headless window tests passed, one skipped. Two rows with 100,001 matches support wrapping and crossing rows. Jump resumes following for the displayed transcript only.
 
 Desktop Help: Release window suite 51 passed, one skipped. Help, Find and Settings use shared shortcut definitions. No native F1 test.
+
+Project context: Release desktop 358 passed / 6 skipped; window 53 passed / 1 skipped. Injected stream tests verify offline /context, UTF-8 text, no transcript row, dismissal and picker cancellation. Native file selection not exercised.

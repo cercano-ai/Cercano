@@ -9,7 +9,9 @@ public sealed partial class WorkspaceViewModel
     private readonly HashSet<string> startedHere = new();
     private readonly HashSet<string> interrupted = new();
     public bool CanStop => MainVisible && selected != null && active.ContainsKey(selected.Id);
-    public bool CanSend => MainVisible && agent is ITurnSession service && !lifetime.IsCancellationRequested &&
+    public bool CanSend => ContextCommand
+        ? MainVisible && !Viewing && !openingContext && !CanStop && !lifetime.IsCancellationRequested && PickProjectContext != null
+        : MainVisible && agent is ITurnSession service && !lifetime.IsCancellationRequested &&
         (!HasThumbnails || service is IImageTurnSession && !imagesTooLarge) &&
         !string.IsNullOrWhiteSpace(Draft) && !CanStop && reading == null &&
         (selected == null ? service.PinnedConversation == null :
@@ -45,7 +47,10 @@ public sealed partial class WorkspaceViewModel
 
     public async Task Send()
     {
-        if (!CanSend || agent is not ITurnSession service) return;
+        if (!CanSend) return;
+        if (ContextCommand) { await OpenProjectContext(); return; }
+        if (agent is not ITurnSession service) return;
+        CloseProjectContext();
         var input = Draft;
         var chat = selected ?? new ChatSummary(Guid.NewGuid().ToString(), input.Split('\n', 2)[0].Trim(), "", "");
         var rows = Transcript;
