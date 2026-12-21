@@ -10,6 +10,36 @@
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
+    <Style Selector="Button.settings-nav">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="Padding" Value="14,11"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    </Style>
+    <Style Selector="Button.settings-nav.active">
+      <Setter Property="Background" Value="{DynamicResource Selected}"/>
+    </Style>
+    <Style Selector="Button.settings-nav.active:pointerover:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Selected}"/>
+    </Style>
+    <Style Selector="Button.settings-nav TextBlock.label">
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Foreground" Value="{DynamicResource Chat}"/>
+    </Style>
+    <Style Selector="Button.settings-nav Path">
+      <Setter Property="Stroke" Value="{DynamicResource Muted}"/>
+    </Style>
+    <Style Selector="Button.settings-nav.active TextBlock.label">
+      <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
+    </Style>
+    <Style Selector="Button.settings-nav.active Path">
+      <Setter Property="Stroke" Value="{DynamicResource Gold}"/>
+    </Style>
+    <Style Selector="TextBlock.settings-group">
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+      <Setter Property="Margin" Value="14,20,0,6"/>
+    </Style>
     <Style Selector="GridSplitter">
       <Setter Property="Background" Value="{DynamicResource Line}"/>
       <Setter Property="ResizeDirection" Value="Columns"/>
@@ -18,12 +48,20 @@
   </Window.Styles>
   <Grid RowDefinitions="50,*">
     <!-- Keep the native macOS traffic lights in the same 50 DIP row as the app header. -->
-    <Border Background="Transparent" WindowDecorationProperties.ElementRole="TitleBar">
-      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" Margin="{OnPlatform macOS='84,8,8,8', Default=8}">
-        <TextBlock Classes="label" Text="  ▒▒ CERCANO   " FontSize="17" Foreground="{DynamicResource Orange}"/>
-        <TextBlock Grid.Column="1" Classes="label" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+    <Grid>
+      <Border Background="Transparent" WindowDecorationProperties.ElementRole="TitleBar"/>
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14" Margin="{OnPlatform macOS='84,8,8,8', Default=8}">
+        <TextBlock Classes="label" Text="  ▒▒ CERCANO   " FontSize="17" Foreground="{DynamicResource Orange}" IsHitTestVisible="False"/>
+        <TextBlock Grid.Column="1" Classes="label" Text="{Binding Title}" TextTrimming="CharacterEllipsis"
+                   IsHitTestVisible="False" IsVisible="{Binding !#SettingsRoot.IsVisible}"/>
+        <TextBlock Grid.Column="1" x:Name="SettingsTitle" Classes="label" Foreground="{DynamicResource Muted}"
+                   TextTrimming="CharacterEllipsis" IsHitTestVisible="False" IsVisible="{Binding #SettingsRoot.IsVisible}"/>
+        <!-- The interactive Back button is a sibling of the drag surface. -->
+        <Button Grid.Column="2" x:Name="BackButton" Content="←  Back to chat   esc" FontFamily="Menlo, Consolas, monospace"
+                FontSize="13" Background="Transparent" Foreground="{DynamicResource Gold}" BorderThickness="0"
+                CornerRadius="5" Padding="10,7" VerticalAlignment="Center" IsVisible="{Binding #SettingsRoot.IsVisible}"/>
       </Grid>
-    </Border>
+    </Grid>
     <Grid x:Name="WorkspaceGrid" Grid.Row="1" RowDefinitions="*,34" ColumnDefinitions="0,0,*,0,0">
       <Grid x:Name="ProjectsPane" Grid.RowSpan="2" Background="{DynamicResource Sidebar}" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
         <Button IsVisible="{Binding !Viewing}" Margin="12,10,12,0" HorizontalAlignment="Stretch" Background="{DynamicResource Create}" Foreground="{DynamicResource Gold}" Command="{Binding NewChat}" Content="{Binding ChatAction}"/>
@@ -161,16 +199,12 @@
     </Grid>
     <Grid Grid.Row="1" x:Name="SettingsRoot" IsVisible="False" ColumnDefinitions="266,1,*">
       <Border Background="{DynamicResource Sidebar}" Padding="14">
-        <StackPanel Spacing="14">
-          <Button x:Name="BackButton" Content="←  Back to chat   esc" Foreground="{DynamicResource Gold}"/>
+        <ScrollViewer x:Name="SettingsSidebar" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
           <StackPanel x:Name="SettingsMenu" Spacing="4"/>
-        </StackPanel>
+        </ScrollViewer>
       </Border>
       <Border Grid.Column="1" Background="{DynamicResource Line}"/>
-      <Grid Grid.Column="2" RowDefinitions="Auto,*">
-        <TextBlock x:Name="SettingsTitle" Margin="28,16" Classes="label" Foreground="{DynamicResource Gold}"/>
-        <Grid Grid.Row="1" x:Name="PageHost"/>
-      </Grid>
+      <Grid Grid.Column="2" x:Name="PageHost"/>
     </Grid>
   </Grid>
 </Window>

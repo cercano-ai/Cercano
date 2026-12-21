@@ -215,3 +215,5 @@ MCP Remove and Restart now require review and the listed registration ID. Older 
 All nine Settings pages now open. Routing reads GetCloudProviders, guards whole-draft changes with CompareAndUpdateRouting, checks cycles and reads back. Pinned sessions read only; no unguarded fallback. Local models has searchable, virtualized read-only inventory; lifecycle actions, downloads and slot changes not covered. This does not establish visual or functional parity.
 
 Production offline captures compared across both themes; settings navigation and layout differ from the study. See acceptance.md.
+
+Restored grouped Settings menu, icon paths, selection highlight and top navigation. Offline page contents still differ from study.
