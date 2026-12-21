@@ -50,8 +50,17 @@ public sealed partial class WorkspaceViewModel
         if (!CanSend) return;
         if (ContextCommand) { await OpenProjectContext(); return; }
         if (agent is not ITurnSession service) return;
-        CloseProjectContext();
+        // These terminal commands can carry credentials. Never put their arguments
+        // in the transcript, new chat title, or inference request.
         var input = Draft;
+        var command = input.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        if (string.Equals(command, "/cloud", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(command, "/config", StringComparison.OrdinalIgnoreCase))
+        {
+            Status = "Not sent. Use Settings for account and configuration changes.";
+            return;
+        }
+        CloseProjectContext();
         var chat = selected ?? new ChatSummary(Guid.NewGuid().ToString(), input.Split('\n', 2)[0].Trim(), "", "");
         var rows = Transcript;
         var token = lifetime;

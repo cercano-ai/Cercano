@@ -7,6 +7,26 @@ namespace Cercano.Desktop.Tests;
 public sealed class WorkspaceTurnTests
 {
     [Theory]
+    [InlineData("/cloud key work dummy-value")]
+    [InlineData("/config cloud-api-key dummy-value")]
+    [InlineData("  /CONFIG\tcloud_api_key dummy-value")]
+    public async Task AccountCommandsNeverBecomeMessages(string input)
+    {
+        using var session = new Controlled();
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "local", default);
+        vm.Draft = input;
+        var send = vm.Send();
+        session.End.TrySetResult();
+        await send;
+        Assert.Equal(0, session.Calls);
+        Assert.Equal(0, vm.Transcript.Count);
+        Assert.Null(vm.Selected);
+        Assert.Empty(vm.Chats);
+        Assert.DoesNotContain("dummy-value", vm.Status);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task SwitchingKeepsTurnAndOnlyExplicitStopCancels(bool stop)
