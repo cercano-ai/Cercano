@@ -42,6 +42,7 @@ const (
 	Agent_AttachConversation_FullMethodName                    = "/agent.Agent/AttachConversation"
 	Agent_SubscribeTasks_FullMethodName                        = "/agent.Agent/SubscribeTasks"
 	Agent_GetTaskMessages_FullMethodName                       = "/agent.Agent/GetTaskMessages"
+	Agent_StopOwnedTask_FullMethodName                         = "/agent.Agent/StopOwnedTask"
 	Agent_UpdateConfig_FullMethodName                          = "/agent.Agent/UpdateConfig"
 	Agent_ResetSetup_FullMethodName                            = "/agent.Agent/ResetSetup"
 	Agent_ShutdownAgent_FullMethodName                         = "/agent.Agent/ShutdownAgent"
@@ -173,6 +174,9 @@ type AgentClient interface {
 	SubscribeTasks(ctx context.Context, in *SubscribeTasksRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[TaskSubscriptionEvent], error)
 	// Read a bounded, filtered view of saved child messages in the parent's task tree.
 	GetTaskMessages(ctx context.Context, in *GetTaskMessagesRequest, opts ...grpc.CallOption) (*GetTaskMessagesResponse, error)
+	// Only the exact attached owner may request a stop for a direct running child.
+	// Do not retry this RPC.
+	StopOwnedTask(ctx context.Context, in *StopOwnedTaskRequest, opts ...grpc.CallOption) (*StopOwnedTaskResponse, error)
 	// UpdateConfig updates runtime configuration (model, provider). Some changes
 	// (notably open_runtime swaps) require an agent restart before all worker-side
 	// providers and model-tier mappings are rebuilt.
@@ -669,6 +673,16 @@ func (c *agentClient) GetTaskMessages(ctx context.Context, in *GetTaskMessagesRe
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetTaskMessagesResponse)
 	err := c.cc.Invoke(ctx, Agent_GetTaskMessages_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentClient) StopOwnedTask(ctx context.Context, in *StopOwnedTaskRequest, opts ...grpc.CallOption) (*StopOwnedTaskResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StopOwnedTaskResponse)
+	err := c.cc.Invoke(ctx, Agent_StopOwnedTask_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1632,6 +1646,9 @@ type AgentServer interface {
 	SubscribeTasks(*SubscribeTasksRequest, grpc.ServerStreamingServer[TaskSubscriptionEvent]) error
 	// Read a bounded, filtered view of saved child messages in the parent's task tree.
 	GetTaskMessages(context.Context, *GetTaskMessagesRequest) (*GetTaskMessagesResponse, error)
+	// Only the exact attached owner may request a stop for a direct running child.
+	// Do not retry this RPC.
+	StopOwnedTask(context.Context, *StopOwnedTaskRequest) (*StopOwnedTaskResponse, error)
 	// UpdateConfig updates runtime configuration (model, provider). Some changes
 	// (notably open_runtime swaps) require an agent restart before all worker-side
 	// providers and model-tier mappings are rebuilt.
@@ -1945,6 +1962,9 @@ func (UnimplementedAgentServer) SubscribeTasks(*SubscribeTasksRequest, grpc.Serv
 }
 func (UnimplementedAgentServer) GetTaskMessages(context.Context, *GetTaskMessagesRequest) (*GetTaskMessagesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetTaskMessages not implemented")
+}
+func (UnimplementedAgentServer) StopOwnedTask(context.Context, *StopOwnedTaskRequest) (*StopOwnedTaskResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method StopOwnedTask not implemented")
 }
 func (UnimplementedAgentServer) UpdateConfig(context.Context, *UpdateConfigRequest) (*UpdateConfigResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateConfig not implemented")
@@ -2599,6 +2619,24 @@ func _Agent_GetTaskMessages_Handler(srv interface{}, ctx context.Context, dec fu
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AgentServer).GetTaskMessages(ctx, req.(*GetTaskMessagesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Agent_StopOwnedTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StopOwnedTaskRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).StopOwnedTask(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_StopOwnedTask_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).StopOwnedTask(ctx, req.(*StopOwnedTaskRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -4070,6 +4108,10 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetTaskMessages",
 			Handler:    _Agent_GetTaskMessages_Handler,
+		},
+		{
+			MethodName: "StopOwnedTask",
+			Handler:    _Agent_StopOwnedTask_Handler,
 		},
 		{
 			MethodName: "UpdateConfig",

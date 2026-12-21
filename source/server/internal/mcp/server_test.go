@@ -117,6 +117,10 @@ func (m *mockAgentClient) GetTaskMessages(context.Context, *proto.GetTaskMessage
 	return nil, nil
 }
 
+func (m *mockAgentClient) StopOwnedTask(context.Context, *proto.StopOwnedTaskRequest, ...grpc.CallOption) (*proto.StopOwnedTaskResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "StopOwnedTask is not implemented")
+}
+
 func (m *mockAgentClient) SubscribeTasks(ctx context.Context, in *proto.SubscribeTasksRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[proto.TaskSubscriptionEvent], error) {
 	return nil, nil
 }

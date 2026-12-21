@@ -61,6 +61,7 @@ func (s *Server) SubscribeTasks(req *proto.SubscribeTasksRequest, stream proto.A
 			}
 			for _, task := range tasks {
 				snapshot := &proto.TaskLifecycleSnapshot{TaskId: task.ID, ChildId: task.ChildID, ParentId: task.ParentID, Status: task.Status, Task: task.Task, Error: task.Error}
+				snapshot.SupportsOwnedStop = s.coexistence != nil && task.ParentID == parent && task.Status == "running" && s.taskRunManager() != nil
 				if task.Status == "failed" && len(task.PauseJSON) != 0 {
 					// The durable review outcome supplies display status. Leave the
 					// full handoff in the task record for inspection, and replay

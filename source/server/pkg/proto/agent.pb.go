@@ -20825,6 +20825,110 @@ func (x *TaskMessage) GetText() string {
 	return ""
 }
 
+type StopOwnedTaskRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ParentId      string                 `protobuf:"bytes,1,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
+	TaskId        string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	ChildId       string                 `protobuf:"bytes,3,opt,name=child_id,json=childId,proto3" json:"child_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StopOwnedTaskRequest) Reset() {
+	*x = StopOwnedTaskRequest{}
+	mi := &file_agent_proto_msgTypes[265]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StopOwnedTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StopOwnedTaskRequest) ProtoMessage() {}
+
+func (x *StopOwnedTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[265]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StopOwnedTaskRequest.ProtoReflect.Descriptor instead.
+func (*StopOwnedTaskRequest) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{265}
+}
+
+func (x *StopOwnedTaskRequest) GetParentId() string {
+	if x != nil {
+		return x.ParentId
+	}
+	return ""
+}
+
+func (x *StopOwnedTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *StopOwnedTaskRequest) GetChildId() string {
+	if x != nil {
+		return x.ChildId
+	}
+	return ""
+}
+
+type StopOwnedTaskResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Requested     bool                   `protobuf:"varint,1,opt,name=requested,proto3" json:"requested,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StopOwnedTaskResponse) Reset() {
+	*x = StopOwnedTaskResponse{}
+	mi := &file_agent_proto_msgTypes[266]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StopOwnedTaskResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StopOwnedTaskResponse) ProtoMessage() {}
+
+func (x *StopOwnedTaskResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[266]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StopOwnedTaskResponse.ProtoReflect.Descriptor instead.
+func (*StopOwnedTaskResponse) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{266}
+}
+
+func (x *StopOwnedTaskResponse) GetRequested() bool {
+	if x != nil {
+		return x.Requested
+	}
+	return false
+}
+
 type TaskLifecycleSnapshot struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	TaskId  string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
@@ -20835,14 +20939,15 @@ type TaskLifecycleSnapshot struct {
 	// Immediate parent, not the root observing chat.
 	ParentId string `protobuf:"bytes,6,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
 	// Failed after the immediate parent explicitly declined a budget request.
-	BudgetDenied  bool `protobuf:"varint,7,opt,name=budget_denied,json=budgetDenied,proto3" json:"budget_denied,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	BudgetDenied      bool `protobuf:"varint,7,opt,name=budget_denied,json=budgetDenied,proto3" json:"budget_denied,omitempty"`
+	SupportsOwnedStop bool `protobuf:"varint,8,opt,name=supports_owned_stop,json=supportsOwnedStop,proto3" json:"supports_owned_stop,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *TaskLifecycleSnapshot) Reset() {
 	*x = TaskLifecycleSnapshot{}
-	mi := &file_agent_proto_msgTypes[265]
+	mi := &file_agent_proto_msgTypes[267]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20854,7 +20959,7 @@ func (x *TaskLifecycleSnapshot) String() string {
 func (*TaskLifecycleSnapshot) ProtoMessage() {}
 
 func (x *TaskLifecycleSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[265]
+	mi := &file_agent_proto_msgTypes[267]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20867,7 +20972,7 @@ func (x *TaskLifecycleSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskLifecycleSnapshot.ProtoReflect.Descriptor instead.
 func (*TaskLifecycleSnapshot) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{265}
+	return file_agent_proto_rawDescGZIP(), []int{267}
 }
 
 func (x *TaskLifecycleSnapshot) GetTaskId() string {
@@ -20919,6 +21024,13 @@ func (x *TaskLifecycleSnapshot) GetBudgetDenied() bool {
 	return false
 }
 
+func (x *TaskLifecycleSnapshot) GetSupportsOwnedStop() bool {
+	if x != nil {
+		return x.SupportsOwnedStop
+	}
+	return false
+}
+
 type TaskProgressRecord struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
@@ -20933,7 +21045,7 @@ type TaskProgressRecord struct {
 
 func (x *TaskProgressRecord) Reset() {
 	*x = TaskProgressRecord{}
-	mi := &file_agent_proto_msgTypes[266]
+	mi := &file_agent_proto_msgTypes[268]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20945,7 +21057,7 @@ func (x *TaskProgressRecord) String() string {
 func (*TaskProgressRecord) ProtoMessage() {}
 
 func (x *TaskProgressRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[266]
+	mi := &file_agent_proto_msgTypes[268]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20958,7 +21070,7 @@ func (x *TaskProgressRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskProgressRecord.ProtoReflect.Descriptor instead.
 func (*TaskProgressRecord) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{266}
+	return file_agent_proto_rawDescGZIP(), []int{268}
 }
 
 func (x *TaskProgressRecord) GetTaskId() string {
@@ -21017,7 +21129,7 @@ type TaskSubscriptionEvent struct {
 
 func (x *TaskSubscriptionEvent) Reset() {
 	*x = TaskSubscriptionEvent{}
-	mi := &file_agent_proto_msgTypes[267]
+	mi := &file_agent_proto_msgTypes[269]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21029,7 +21141,7 @@ func (x *TaskSubscriptionEvent) String() string {
 func (*TaskSubscriptionEvent) ProtoMessage() {}
 
 func (x *TaskSubscriptionEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[267]
+	mi := &file_agent_proto_msgTypes[269]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21042,7 +21154,7 @@ func (x *TaskSubscriptionEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskSubscriptionEvent.ProtoReflect.Descriptor instead.
 func (*TaskSubscriptionEvent) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{267}
+	return file_agent_proto_rawDescGZIP(), []int{269}
 }
 
 func (x *TaskSubscriptionEvent) GetPayload() isTaskSubscriptionEvent_Payload {
@@ -21110,7 +21222,7 @@ type GetCredentialPolicyRequest struct {
 
 func (x *GetCredentialPolicyRequest) Reset() {
 	*x = GetCredentialPolicyRequest{}
-	mi := &file_agent_proto_msgTypes[268]
+	mi := &file_agent_proto_msgTypes[270]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21122,7 +21234,7 @@ func (x *GetCredentialPolicyRequest) String() string {
 func (*GetCredentialPolicyRequest) ProtoMessage() {}
 
 func (x *GetCredentialPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[268]
+	mi := &file_agent_proto_msgTypes[270]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21135,7 +21247,7 @@ func (x *GetCredentialPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCredentialPolicyRequest.ProtoReflect.Descriptor instead.
 func (*GetCredentialPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{268}
+	return file_agent_proto_rawDescGZIP(), []int{270}
 }
 
 type GetCredentialPolicyResponse struct {
@@ -21147,7 +21259,7 @@ type GetCredentialPolicyResponse struct {
 
 func (x *GetCredentialPolicyResponse) Reset() {
 	*x = GetCredentialPolicyResponse{}
-	mi := &file_agent_proto_msgTypes[269]
+	mi := &file_agent_proto_msgTypes[271]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21159,7 +21271,7 @@ func (x *GetCredentialPolicyResponse) String() string {
 func (*GetCredentialPolicyResponse) ProtoMessage() {}
 
 func (x *GetCredentialPolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[269]
+	mi := &file_agent_proto_msgTypes[271]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21172,7 +21284,7 @@ func (x *GetCredentialPolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCredentialPolicyResponse.ProtoReflect.Descriptor instead.
 func (*GetCredentialPolicyResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{269}
+	return file_agent_proto_rawDescGZIP(), []int{271}
 }
 
 func (x *GetCredentialPolicyResponse) GetCredentialsDisabled() bool {
@@ -21191,7 +21303,7 @@ type GetDevelopmentHostIdentityRequest struct {
 
 func (x *GetDevelopmentHostIdentityRequest) Reset() {
 	*x = GetDevelopmentHostIdentityRequest{}
-	mi := &file_agent_proto_msgTypes[270]
+	mi := &file_agent_proto_msgTypes[272]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21203,7 +21315,7 @@ func (x *GetDevelopmentHostIdentityRequest) String() string {
 func (*GetDevelopmentHostIdentityRequest) ProtoMessage() {}
 
 func (x *GetDevelopmentHostIdentityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[270]
+	mi := &file_agent_proto_msgTypes[272]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21216,7 +21328,7 @@ func (x *GetDevelopmentHostIdentityRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetDevelopmentHostIdentityRequest.ProtoReflect.Descriptor instead.
 func (*GetDevelopmentHostIdentityRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{270}
+	return file_agent_proto_rawDescGZIP(), []int{272}
 }
 
 type GetDevelopmentHostIdentityResponse struct {
@@ -21232,7 +21344,7 @@ type GetDevelopmentHostIdentityResponse struct {
 
 func (x *GetDevelopmentHostIdentityResponse) Reset() {
 	*x = GetDevelopmentHostIdentityResponse{}
-	mi := &file_agent_proto_msgTypes[271]
+	mi := &file_agent_proto_msgTypes[273]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21244,7 +21356,7 @@ func (x *GetDevelopmentHostIdentityResponse) String() string {
 func (*GetDevelopmentHostIdentityResponse) ProtoMessage() {}
 
 func (x *GetDevelopmentHostIdentityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[271]
+	mi := &file_agent_proto_msgTypes[273]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21257,7 +21369,7 @@ func (x *GetDevelopmentHostIdentityResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use GetDevelopmentHostIdentityResponse.ProtoReflect.Descriptor instead.
 func (*GetDevelopmentHostIdentityResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{271}
+	return file_agent_proto_rawDescGZIP(), []int{273}
 }
 
 func (x *GetDevelopmentHostIdentityResponse) GetHostInstance() string {
@@ -21306,7 +21418,7 @@ type CheckRetainedSessionRequest struct {
 
 func (x *CheckRetainedSessionRequest) Reset() {
 	*x = CheckRetainedSessionRequest{}
-	mi := &file_agent_proto_msgTypes[272]
+	mi := &file_agent_proto_msgTypes[274]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21318,7 +21430,7 @@ func (x *CheckRetainedSessionRequest) String() string {
 func (*CheckRetainedSessionRequest) ProtoMessage() {}
 
 func (x *CheckRetainedSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[272]
+	mi := &file_agent_proto_msgTypes[274]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21331,7 +21443,7 @@ func (x *CheckRetainedSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckRetainedSessionRequest.ProtoReflect.Descriptor instead.
 func (*CheckRetainedSessionRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{272}
+	return file_agent_proto_rawDescGZIP(), []int{274}
 }
 
 func (x *CheckRetainedSessionRequest) GetHostInstance() string {
@@ -21364,7 +21476,7 @@ type CheckRetainedSessionResponse struct {
 
 func (x *CheckRetainedSessionResponse) Reset() {
 	*x = CheckRetainedSessionResponse{}
-	mi := &file_agent_proto_msgTypes[273]
+	mi := &file_agent_proto_msgTypes[275]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21376,7 +21488,7 @@ func (x *CheckRetainedSessionResponse) String() string {
 func (*CheckRetainedSessionResponse) ProtoMessage() {}
 
 func (x *CheckRetainedSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[273]
+	mi := &file_agent_proto_msgTypes[275]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21389,7 +21501,7 @@ func (x *CheckRetainedSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckRetainedSessionResponse.ProtoReflect.Descriptor instead.
 func (*CheckRetainedSessionResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{273}
+	return file_agent_proto_rawDescGZIP(), []int{275}
 }
 
 func (x *CheckRetainedSessionResponse) GetState() RetainedSessionState {
@@ -21413,7 +21525,7 @@ type LifecycleIdentity struct {
 
 func (x *LifecycleIdentity) Reset() {
 	*x = LifecycleIdentity{}
-	mi := &file_agent_proto_msgTypes[274]
+	mi := &file_agent_proto_msgTypes[276]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21425,7 +21537,7 @@ func (x *LifecycleIdentity) String() string {
 func (*LifecycleIdentity) ProtoMessage() {}
 
 func (x *LifecycleIdentity) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[274]
+	mi := &file_agent_proto_msgTypes[276]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21438,7 +21550,7 @@ func (x *LifecycleIdentity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleIdentity.ProtoReflect.Descriptor instead.
 func (*LifecycleIdentity) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{274}
+	return file_agent_proto_rawDescGZIP(), []int{276}
 }
 
 func (x *LifecycleIdentity) GetHost() string {
@@ -21487,7 +21599,7 @@ type LifecycleOwner struct {
 
 func (x *LifecycleOwner) Reset() {
 	*x = LifecycleOwner{}
-	mi := &file_agent_proto_msgTypes[275]
+	mi := &file_agent_proto_msgTypes[277]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21499,7 +21611,7 @@ func (x *LifecycleOwner) String() string {
 func (*LifecycleOwner) ProtoMessage() {}
 
 func (x *LifecycleOwner) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[275]
+	mi := &file_agent_proto_msgTypes[277]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21512,7 +21624,7 @@ func (x *LifecycleOwner) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleOwner.ProtoReflect.Descriptor instead.
 func (*LifecycleOwner) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{275}
+	return file_agent_proto_rawDescGZIP(), []int{277}
 }
 
 func (x *LifecycleOwner) GetConversation() string {
@@ -21564,7 +21676,7 @@ type LifecycleControlRequest struct {
 
 func (x *LifecycleControlRequest) Reset() {
 	*x = LifecycleControlRequest{}
-	mi := &file_agent_proto_msgTypes[276]
+	mi := &file_agent_proto_msgTypes[278]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21576,7 +21688,7 @@ func (x *LifecycleControlRequest) String() string {
 func (*LifecycleControlRequest) ProtoMessage() {}
 
 func (x *LifecycleControlRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[276]
+	mi := &file_agent_proto_msgTypes[278]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21589,7 +21701,7 @@ func (x *LifecycleControlRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleControlRequest.ProtoReflect.Descriptor instead.
 func (*LifecycleControlRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{276}
+	return file_agent_proto_rawDescGZIP(), []int{278}
 }
 
 func (x *LifecycleControlRequest) GetTarget() *LifecycleIdentity {
@@ -21726,7 +21838,7 @@ type LifecycleControlResponse struct {
 
 func (x *LifecycleControlResponse) Reset() {
 	*x = LifecycleControlResponse{}
-	mi := &file_agent_proto_msgTypes[277]
+	mi := &file_agent_proto_msgTypes[279]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21738,7 +21850,7 @@ func (x *LifecycleControlResponse) String() string {
 func (*LifecycleControlResponse) ProtoMessage() {}
 
 func (x *LifecycleControlResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[277]
+	mi := &file_agent_proto_msgTypes[279]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21751,7 +21863,7 @@ func (x *LifecycleControlResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleControlResponse.ProtoReflect.Descriptor instead.
 func (*LifecycleControlResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{277}
+	return file_agent_proto_rawDescGZIP(), []int{279}
 }
 
 func (x *LifecycleControlResponse) GetIdentity() *LifecycleIdentity {
@@ -21874,7 +21986,7 @@ type ConversationHistoryRequest struct {
 
 func (x *ConversationHistoryRequest) Reset() {
 	*x = ConversationHistoryRequest{}
-	mi := &file_agent_proto_msgTypes[278]
+	mi := &file_agent_proto_msgTypes[280]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21886,7 +21998,7 @@ func (x *ConversationHistoryRequest) String() string {
 func (*ConversationHistoryRequest) ProtoMessage() {}
 
 func (x *ConversationHistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[278]
+	mi := &file_agent_proto_msgTypes[280]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21899,7 +22011,7 @@ func (x *ConversationHistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConversationHistoryRequest.ProtoReflect.Descriptor instead.
 func (*ConversationHistoryRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{278}
+	return file_agent_proto_rawDescGZIP(), []int{280}
 }
 
 func (x *ConversationHistoryRequest) GetId() string {
@@ -21948,7 +22060,7 @@ type ConversationHistoryResponse struct {
 
 func (x *ConversationHistoryResponse) Reset() {
 	*x = ConversationHistoryResponse{}
-	mi := &file_agent_proto_msgTypes[279]
+	mi := &file_agent_proto_msgTypes[281]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21960,7 +22072,7 @@ func (x *ConversationHistoryResponse) String() string {
 func (*ConversationHistoryResponse) ProtoMessage() {}
 
 func (x *ConversationHistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[279]
+	mi := &file_agent_proto_msgTypes[281]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21973,7 +22085,7 @@ func (x *ConversationHistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConversationHistoryResponse.ProtoReflect.Descriptor instead.
 func (*ConversationHistoryResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{279}
+	return file_agent_proto_rawDescGZIP(), []int{281}
 }
 
 func (x *ConversationHistoryResponse) GetId() string {
@@ -22007,7 +22119,7 @@ type ReopenSubAgentRequest struct {
 
 func (x *ReopenSubAgentRequest) Reset() {
 	*x = ReopenSubAgentRequest{}
-	mi := &file_agent_proto_msgTypes[280]
+	mi := &file_agent_proto_msgTypes[282]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22019,7 +22131,7 @@ func (x *ReopenSubAgentRequest) String() string {
 func (*ReopenSubAgentRequest) ProtoMessage() {}
 
 func (x *ReopenSubAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[280]
+	mi := &file_agent_proto_msgTypes[282]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22032,7 +22144,7 @@ func (x *ReopenSubAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReopenSubAgentRequest.ProtoReflect.Descriptor instead.
 func (*ReopenSubAgentRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{280}
+	return file_agent_proto_rawDescGZIP(), []int{282}
 }
 
 func (x *ReopenSubAgentRequest) GetConversationId() string {
@@ -22050,7 +22162,7 @@ type ReopenSubAgentResponse struct {
 
 func (x *ReopenSubAgentResponse) Reset() {
 	*x = ReopenSubAgentResponse{}
-	mi := &file_agent_proto_msgTypes[281]
+	mi := &file_agent_proto_msgTypes[283]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22062,7 +22174,7 @@ func (x *ReopenSubAgentResponse) String() string {
 func (*ReopenSubAgentResponse) ProtoMessage() {}
 
 func (x *ReopenSubAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[281]
+	mi := &file_agent_proto_msgTypes[283]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22075,7 +22187,7 @@ func (x *ReopenSubAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReopenSubAgentResponse.ProtoReflect.Descriptor instead.
 func (*ReopenSubAgentResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{281}
+	return file_agent_proto_rawDescGZIP(), []int{283}
 }
 
 // Dead-owner recovery is destination-authorized, not a source RPC.
@@ -22091,7 +22203,7 @@ type LifecycleRecoverRequest struct {
 
 func (x *LifecycleRecoverRequest) Reset() {
 	*x = LifecycleRecoverRequest{}
-	mi := &file_agent_proto_msgTypes[282]
+	mi := &file_agent_proto_msgTypes[284]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22103,7 +22215,7 @@ func (x *LifecycleRecoverRequest) String() string {
 func (*LifecycleRecoverRequest) ProtoMessage() {}
 
 func (x *LifecycleRecoverRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[282]
+	mi := &file_agent_proto_msgTypes[284]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22116,7 +22228,7 @@ func (x *LifecycleRecoverRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleRecoverRequest.ProtoReflect.Descriptor instead.
 func (*LifecycleRecoverRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{282}
+	return file_agent_proto_rawDescGZIP(), []int{284}
 }
 
 func (x *LifecycleRecoverRequest) GetTarget() *LifecycleIdentity {
@@ -22159,7 +22271,7 @@ type LifecycleRecoverySelection struct {
 
 func (x *LifecycleRecoverySelection) Reset() {
 	*x = LifecycleRecoverySelection{}
-	mi := &file_agent_proto_msgTypes[283]
+	mi := &file_agent_proto_msgTypes[285]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22171,7 +22283,7 @@ func (x *LifecycleRecoverySelection) String() string {
 func (*LifecycleRecoverySelection) ProtoMessage() {}
 
 func (x *LifecycleRecoverySelection) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[283]
+	mi := &file_agent_proto_msgTypes[285]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22184,7 +22296,7 @@ func (x *LifecycleRecoverySelection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleRecoverySelection.ProtoReflect.Descriptor instead.
 func (*LifecycleRecoverySelection) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{283}
+	return file_agent_proto_rawDescGZIP(), []int{285}
 }
 
 func (x *LifecycleRecoverySelection) GetIdentity() *LifecycleIdentity {
@@ -22225,7 +22337,7 @@ type LifecycleOriginalRecovery struct {
 
 func (x *LifecycleOriginalRecovery) Reset() {
 	*x = LifecycleOriginalRecovery{}
-	mi := &file_agent_proto_msgTypes[284]
+	mi := &file_agent_proto_msgTypes[286]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22237,7 +22349,7 @@ func (x *LifecycleOriginalRecovery) String() string {
 func (*LifecycleOriginalRecovery) ProtoMessage() {}
 
 func (x *LifecycleOriginalRecovery) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[284]
+	mi := &file_agent_proto_msgTypes[286]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22250,7 +22362,7 @@ func (x *LifecycleOriginalRecovery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleOriginalRecovery.ProtoReflect.Descriptor instead.
 func (*LifecycleOriginalRecovery) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{284}
+	return file_agent_proto_rawDescGZIP(), []int{286}
 }
 
 func (x *LifecycleOriginalRecovery) GetOperation() *LifecycleControlRequest {
@@ -22298,7 +22410,7 @@ type ObserveTerminalCloseRequest struct {
 
 func (x *ObserveTerminalCloseRequest) Reset() {
 	*x = ObserveTerminalCloseRequest{}
-	mi := &file_agent_proto_msgTypes[285]
+	mi := &file_agent_proto_msgTypes[287]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22310,7 +22422,7 @@ func (x *ObserveTerminalCloseRequest) String() string {
 func (*ObserveTerminalCloseRequest) ProtoMessage() {}
 
 func (x *ObserveTerminalCloseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[285]
+	mi := &file_agent_proto_msgTypes[287]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22323,7 +22435,7 @@ func (x *ObserveTerminalCloseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObserveTerminalCloseRequest.ProtoReflect.Descriptor instead.
 func (*ObserveTerminalCloseRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{285}
+	return file_agent_proto_rawDescGZIP(), []int{287}
 }
 
 func (x *ObserveTerminalCloseRequest) GetTarget() *LifecycleIdentity {
@@ -22350,7 +22462,7 @@ type ObserveTerminalCloseResponse struct {
 
 func (x *ObserveTerminalCloseResponse) Reset() {
 	*x = ObserveTerminalCloseResponse{}
-	mi := &file_agent_proto_msgTypes[286]
+	mi := &file_agent_proto_msgTypes[288]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22362,7 +22474,7 @@ func (x *ObserveTerminalCloseResponse) String() string {
 func (*ObserveTerminalCloseResponse) ProtoMessage() {}
 
 func (x *ObserveTerminalCloseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[286]
+	mi := &file_agent_proto_msgTypes[288]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22375,7 +22487,7 @@ func (x *ObserveTerminalCloseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObserveTerminalCloseResponse.ProtoReflect.Descriptor instead.
 func (*ObserveTerminalCloseResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{286}
+	return file_agent_proto_rawDescGZIP(), []int{288}
 }
 
 func (x *ObserveTerminalCloseResponse) GetState() TerminalCloseState {
@@ -22409,7 +22521,7 @@ type InputRequest struct {
 
 func (x *InputRequest) Reset() {
 	*x = InputRequest{}
-	mi := &file_agent_proto_msgTypes[287]
+	mi := &file_agent_proto_msgTypes[289]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22421,7 +22533,7 @@ func (x *InputRequest) String() string {
 func (*InputRequest) ProtoMessage() {}
 
 func (x *InputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[287]
+	mi := &file_agent_proto_msgTypes[289]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22434,7 +22546,7 @@ func (x *InputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputRequest.ProtoReflect.Descriptor instead.
 func (*InputRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{287}
+	return file_agent_proto_rawDescGZIP(), []int{289}
 }
 
 func (x *InputRequest) GetDecisionConversationId() string {
@@ -22498,7 +22610,7 @@ type InputRequestState struct {
 
 func (x *InputRequestState) Reset() {
 	*x = InputRequestState{}
-	mi := &file_agent_proto_msgTypes[288]
+	mi := &file_agent_proto_msgTypes[290]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22510,7 +22622,7 @@ func (x *InputRequestState) String() string {
 func (*InputRequestState) ProtoMessage() {}
 
 func (x *InputRequestState) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[288]
+	mi := &file_agent_proto_msgTypes[290]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22523,7 +22635,7 @@ func (x *InputRequestState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputRequestState.ProtoReflect.Descriptor instead.
 func (*InputRequestState) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{288}
+	return file_agent_proto_rawDescGZIP(), []int{290}
 }
 
 func (x *InputRequestState) GetConversationId() string {
@@ -22570,7 +22682,7 @@ type WorkerInputOperation struct {
 
 func (x *WorkerInputOperation) Reset() {
 	*x = WorkerInputOperation{}
-	mi := &file_agent_proto_msgTypes[289]
+	mi := &file_agent_proto_msgTypes[291]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22582,7 +22694,7 @@ func (x *WorkerInputOperation) String() string {
 func (*WorkerInputOperation) ProtoMessage() {}
 
 func (x *WorkerInputOperation) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[289]
+	mi := &file_agent_proto_msgTypes[291]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22595,7 +22707,7 @@ func (x *WorkerInputOperation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerInputOperation.ProtoReflect.Descriptor instead.
 func (*WorkerInputOperation) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{289}
+	return file_agent_proto_rawDescGZIP(), []int{291}
 }
 
 func (x *WorkerInputOperation) GetId() uint64 {
@@ -22658,7 +22770,7 @@ type WorkerInputResponse struct {
 
 func (x *WorkerInputResponse) Reset() {
 	*x = WorkerInputResponse{}
-	mi := &file_agent_proto_msgTypes[290]
+	mi := &file_agent_proto_msgTypes[292]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22670,7 +22782,7 @@ func (x *WorkerInputResponse) String() string {
 func (*WorkerInputResponse) ProtoMessage() {}
 
 func (x *WorkerInputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[290]
+	mi := &file_agent_proto_msgTypes[292]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22683,7 +22795,7 @@ func (x *WorkerInputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerInputResponse.ProtoReflect.Descriptor instead.
 func (*WorkerInputResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{290}
+	return file_agent_proto_rawDescGZIP(), []int{292}
 }
 
 func (x *WorkerInputResponse) GetId() uint64 {
@@ -22718,7 +22830,7 @@ type McpRegistrationRequest struct {
 
 func (x *McpRegistrationRequest) Reset() {
 	*x = McpRegistrationRequest{}
-	mi := &file_agent_proto_msgTypes[291]
+	mi := &file_agent_proto_msgTypes[293]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22730,7 +22842,7 @@ func (x *McpRegistrationRequest) String() string {
 func (*McpRegistrationRequest) ProtoMessage() {}
 
 func (x *McpRegistrationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[291]
+	mi := &file_agent_proto_msgTypes[293]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22743,7 +22855,7 @@ func (x *McpRegistrationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use McpRegistrationRequest.ProtoReflect.Descriptor instead.
 func (*McpRegistrationRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{291}
+	return file_agent_proto_rawDescGZIP(), []int{293}
 }
 
 func (x *McpRegistrationRequest) GetName() string {
@@ -22770,7 +22882,7 @@ type CompareAndUpdateRoutingRequest struct {
 
 func (x *CompareAndUpdateRoutingRequest) Reset() {
 	*x = CompareAndUpdateRoutingRequest{}
-	mi := &file_agent_proto_msgTypes[292]
+	mi := &file_agent_proto_msgTypes[294]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22782,7 +22894,7 @@ func (x *CompareAndUpdateRoutingRequest) String() string {
 func (*CompareAndUpdateRoutingRequest) ProtoMessage() {}
 
 func (x *CompareAndUpdateRoutingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[292]
+	mi := &file_agent_proto_msgTypes[294]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22795,7 +22907,7 @@ func (x *CompareAndUpdateRoutingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompareAndUpdateRoutingRequest.ProtoReflect.Descriptor instead.
 func (*CompareAndUpdateRoutingRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{292}
+	return file_agent_proto_rawDescGZIP(), []int{294}
 }
 
 func (x *CompareAndUpdateRoutingRequest) GetExpected() *RoutingAssignments {
@@ -24544,7 +24656,13 @@ const file_agent_proto_rawDesc = "" +
 	"\ttruncated\x18\x02 \x01(\bR\ttruncated\"5\n" +
 	"\vTaskMessage\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\xcf\x01\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"g\n" +
+	"\x14StopOwnedTaskRequest\x12\x1b\n" +
+	"\tparent_id\x18\x01 \x01(\tR\bparentId\x12\x17\n" +
+	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\x19\n" +
+	"\bchild_id\x18\x03 \x01(\tR\achildId\"5\n" +
+	"\x15StopOwnedTaskResponse\x12\x1c\n" +
+	"\trequested\x18\x01 \x01(\bR\trequested\"\xff\x01\n" +
 	"\x15TaskLifecycleSnapshot\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
 	"\bchild_id\x18\x02 \x01(\tR\achildId\x12\x16\n" +
@@ -24552,7 +24670,8 @@ const file_agent_proto_rawDesc = "" +
 	"\x04task\x18\x04 \x01(\tR\x04task\x12\x14\n" +
 	"\x05error\x18\x05 \x01(\tR\x05error\x12\x1b\n" +
 	"\tparent_id\x18\x06 \x01(\tR\bparentId\x12#\n" +
-	"\rbudget_denied\x18\a \x01(\bR\fbudgetDenied\"\xb9\x01\n" +
+	"\rbudget_denied\x18\a \x01(\bR\fbudgetDenied\x12.\n" +
+	"\x13supports_owned_stop\x18\b \x01(\bR\x11supportsOwnedStop\"\xb9\x01\n" +
 	"\x12TaskProgressRecord\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
 	"\bchild_id\x18\x02 \x01(\tR\achildId\x12\x1a\n" +
@@ -24739,7 +24858,7 @@ const file_agent_proto_rawDesc = "" +
 	" TERMINAL_CLOSE_STATE_NO_EVIDENCE\x10\x00\x12 \n" +
 	"\x1cTERMINAL_CLOSE_STATE_PENDING\x10\x01\x12 \n" +
 	"\x1cTERMINAL_CLOSE_STATE_BLOCKED\x10\x02\x12!\n" +
-	"\x1dTERMINAL_CLOSE_STATE_COMPLETE\x10\x032\xddG\n" +
+	"\x1dTERMINAL_CLOSE_STATE_COMPLETE\x10\x032\xabH\n" +
 	"\x05Agent\x12T\n" +
 	"\x0fLifecycleResume\x12\x1e.agent.LifecycleControlRequest\x1a\x1f.agent.LifecycleControlResponse\"\x00\x12U\n" +
 	"\x10LifecycleAcquire\x12\x1e.agent.LifecycleControlRequest\x1a\x1f.agent.LifecycleControlResponse\"\x00\x12U\n" +
@@ -24763,7 +24882,8 @@ const file_agent_proto_rawDesc = "" +
 	"\x14StreamProcessRequest\x12\x1c.agent.ProcessRequestRequest\x1a\x1c.agent.StreamProcessResponse\"\x000\x01\x12X\n" +
 	"\x12AttachConversation\x12 .agent.AttachConversationRequest\x1a\x1c.agent.StreamProcessResponse\"\x000\x01\x12P\n" +
 	"\x0eSubscribeTasks\x12\x1c.agent.SubscribeTasksRequest\x1a\x1c.agent.TaskSubscriptionEvent\"\x000\x01\x12R\n" +
-	"\x0fGetTaskMessages\x12\x1d.agent.GetTaskMessagesRequest\x1a\x1e.agent.GetTaskMessagesResponse\"\x00\x12I\n" +
+	"\x0fGetTaskMessages\x12\x1d.agent.GetTaskMessagesRequest\x1a\x1e.agent.GetTaskMessagesResponse\"\x00\x12L\n" +
+	"\rStopOwnedTask\x12\x1b.agent.StopOwnedTaskRequest\x1a\x1c.agent.StopOwnedTaskResponse\"\x00\x12I\n" +
 	"\fUpdateConfig\x12\x1a.agent.UpdateConfigRequest\x1a\x1b.agent.UpdateConfigResponse\"\x00\x12C\n" +
 	"\n" +
 	"ResetSetup\x12\x18.agent.ResetSetupRequest\x1a\x19.agent.ResetSetupResponse\"\x00\x12L\n" +
@@ -24879,7 +24999,7 @@ func file_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 301)
+var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 303)
 var file_agent_proto_goTypes = []any{
 	(ProgressKind)(0),                              // 0: agent.ProgressKind
 	(FileAction)(0),                                // 1: agent.FileAction
@@ -25154,42 +25274,44 @@ var file_agent_proto_goTypes = []any{
 	(*GetTaskMessagesRequest)(nil),                 // 270: agent.GetTaskMessagesRequest
 	(*GetTaskMessagesResponse)(nil),                // 271: agent.GetTaskMessagesResponse
 	(*TaskMessage)(nil),                            // 272: agent.TaskMessage
-	(*TaskLifecycleSnapshot)(nil),                  // 273: agent.TaskLifecycleSnapshot
-	(*TaskProgressRecord)(nil),                     // 274: agent.TaskProgressRecord
-	(*TaskSubscriptionEvent)(nil),                  // 275: agent.TaskSubscriptionEvent
-	(*GetCredentialPolicyRequest)(nil),             // 276: agent.GetCredentialPolicyRequest
-	(*GetCredentialPolicyResponse)(nil),            // 277: agent.GetCredentialPolicyResponse
-	(*GetDevelopmentHostIdentityRequest)(nil),      // 278: agent.GetDevelopmentHostIdentityRequest
-	(*GetDevelopmentHostIdentityResponse)(nil),     // 279: agent.GetDevelopmentHostIdentityResponse
-	(*CheckRetainedSessionRequest)(nil),            // 280: agent.CheckRetainedSessionRequest
-	(*CheckRetainedSessionResponse)(nil),           // 281: agent.CheckRetainedSessionResponse
-	(*LifecycleIdentity)(nil),                      // 282: agent.LifecycleIdentity
-	(*LifecycleOwner)(nil),                         // 283: agent.LifecycleOwner
-	(*LifecycleControlRequest)(nil),                // 284: agent.LifecycleControlRequest
-	(*LifecycleControlResponse)(nil),               // 285: agent.LifecycleControlResponse
-	(*ConversationHistoryRequest)(nil),             // 286: agent.ConversationHistoryRequest
-	(*ConversationHistoryResponse)(nil),            // 287: agent.ConversationHistoryResponse
-	(*ReopenSubAgentRequest)(nil),                  // 288: agent.ReopenSubAgentRequest
-	(*ReopenSubAgentResponse)(nil),                 // 289: agent.ReopenSubAgentResponse
-	(*LifecycleRecoverRequest)(nil),                // 290: agent.LifecycleRecoverRequest
-	(*LifecycleRecoverySelection)(nil),             // 291: agent.LifecycleRecoverySelection
-	(*LifecycleOriginalRecovery)(nil),              // 292: agent.LifecycleOriginalRecovery
-	(*ObserveTerminalCloseRequest)(nil),            // 293: agent.ObserveTerminalCloseRequest
-	(*ObserveTerminalCloseResponse)(nil),           // 294: agent.ObserveTerminalCloseResponse
-	(*InputRequest)(nil),                           // 295: agent.InputRequest
-	(*InputRequestState)(nil),                      // 296: agent.InputRequestState
-	(*WorkerInputOperation)(nil),                   // 297: agent.WorkerInputOperation
-	(*WorkerInputResponse)(nil),                    // 298: agent.WorkerInputResponse
-	(*McpRegistrationRequest)(nil),                 // 299: agent.McpRegistrationRequest
-	(*CompareAndUpdateRoutingRequest)(nil),         // 300: agent.CompareAndUpdateRoutingRequest
-	nil,                                            // 301: agent.ListRuntimeModelsResponse.RecommendedOpenModelsEntry
-	nil,                                            // 302: agent.GetConfigResponse.ModelTiersEntry
-	nil,                                            // 303: agent.McpServerInfo.EnvEntry
-	nil,                                            // 304: agent.AddMcpServerRequest.EnvEntry
-	nil,                                            // 305: agent.ProfileModelChoices.TierOverridesEntry
-	nil,                                            // 306: agent.RoutingAssignments.TasksEntry
-	nil,                                            // 307: agent.CloudProfileInfo.EffectiveQualityModelsEntry
-	nil,                                            // 308: agent.CloudProfileInfo.RecommendedQualityModelsEntry
+	(*StopOwnedTaskRequest)(nil),                   // 273: agent.StopOwnedTaskRequest
+	(*StopOwnedTaskResponse)(nil),                  // 274: agent.StopOwnedTaskResponse
+	(*TaskLifecycleSnapshot)(nil),                  // 275: agent.TaskLifecycleSnapshot
+	(*TaskProgressRecord)(nil),                     // 276: agent.TaskProgressRecord
+	(*TaskSubscriptionEvent)(nil),                  // 277: agent.TaskSubscriptionEvent
+	(*GetCredentialPolicyRequest)(nil),             // 278: agent.GetCredentialPolicyRequest
+	(*GetCredentialPolicyResponse)(nil),            // 279: agent.GetCredentialPolicyResponse
+	(*GetDevelopmentHostIdentityRequest)(nil),      // 280: agent.GetDevelopmentHostIdentityRequest
+	(*GetDevelopmentHostIdentityResponse)(nil),     // 281: agent.GetDevelopmentHostIdentityResponse
+	(*CheckRetainedSessionRequest)(nil),            // 282: agent.CheckRetainedSessionRequest
+	(*CheckRetainedSessionResponse)(nil),           // 283: agent.CheckRetainedSessionResponse
+	(*LifecycleIdentity)(nil),                      // 284: agent.LifecycleIdentity
+	(*LifecycleOwner)(nil),                         // 285: agent.LifecycleOwner
+	(*LifecycleControlRequest)(nil),                // 286: agent.LifecycleControlRequest
+	(*LifecycleControlResponse)(nil),               // 287: agent.LifecycleControlResponse
+	(*ConversationHistoryRequest)(nil),             // 288: agent.ConversationHistoryRequest
+	(*ConversationHistoryResponse)(nil),            // 289: agent.ConversationHistoryResponse
+	(*ReopenSubAgentRequest)(nil),                  // 290: agent.ReopenSubAgentRequest
+	(*ReopenSubAgentResponse)(nil),                 // 291: agent.ReopenSubAgentResponse
+	(*LifecycleRecoverRequest)(nil),                // 292: agent.LifecycleRecoverRequest
+	(*LifecycleRecoverySelection)(nil),             // 293: agent.LifecycleRecoverySelection
+	(*LifecycleOriginalRecovery)(nil),              // 294: agent.LifecycleOriginalRecovery
+	(*ObserveTerminalCloseRequest)(nil),            // 295: agent.ObserveTerminalCloseRequest
+	(*ObserveTerminalCloseResponse)(nil),           // 296: agent.ObserveTerminalCloseResponse
+	(*InputRequest)(nil),                           // 297: agent.InputRequest
+	(*InputRequestState)(nil),                      // 298: agent.InputRequestState
+	(*WorkerInputOperation)(nil),                   // 299: agent.WorkerInputOperation
+	(*WorkerInputResponse)(nil),                    // 300: agent.WorkerInputResponse
+	(*McpRegistrationRequest)(nil),                 // 301: agent.McpRegistrationRequest
+	(*CompareAndUpdateRoutingRequest)(nil),         // 302: agent.CompareAndUpdateRoutingRequest
+	nil,                                            // 303: agent.ListRuntimeModelsResponse.RecommendedOpenModelsEntry
+	nil,                                            // 304: agent.GetConfigResponse.ModelTiersEntry
+	nil,                                            // 305: agent.McpServerInfo.EnvEntry
+	nil,                                            // 306: agent.AddMcpServerRequest.EnvEntry
+	nil,                                            // 307: agent.ProfileModelChoices.TierOverridesEntry
+	nil,                                            // 308: agent.RoutingAssignments.TasksEntry
+	nil,                                            // 309: agent.CloudProfileInfo.EffectiveQualityModelsEntry
+	nil,                                            // 310: agent.CloudProfileInfo.RecommendedQualityModelsEntry
 }
 var file_agent_proto_depIdxs = []int32{
 	17,  // 0: agent.StreamProcessResponse.progress:type_name -> agent.ProgressUpdate
@@ -25206,7 +25328,7 @@ var file_agent_proto_depIdxs = []int32{
 	14,  // 11: agent.StreamProcessResponse.rollover_offered:type_name -> agent.RolloverOffered
 	13,  // 12: agent.StreamProcessResponse.task_change:type_name -> agent.TaskChange
 	231, // 13: agent.StreamProcessResponse.authentication_required:type_name -> agent.AuthenticationRequired
-	296, // 14: agent.StreamProcessResponse.input_requests:type_name -> agent.InputRequestState
+	298, // 14: agent.StreamProcessResponse.input_requests:type_name -> agent.InputRequestState
 	12,  // 15: agent.TaskNode.children:type_name -> agent.TaskNode
 	12,  // 16: agent.TaskChange.task:type_name -> agent.TaskNode
 	0,   // 17: agent.ProgressUpdate.kind:type_name -> agent.ProgressKind
@@ -25223,7 +25345,7 @@ var file_agent_proto_depIdxs = []int32{
 	34,  // 28: agent.GetRuntimeStatusResponse.logs:type_name -> agent.RuntimeLogEntry
 	191, // 29: agent.ListRuntimeModelsResponse.catalog_account_status:type_name -> agent.CatalogAccountStatus
 	31,  // 30: agent.ListRuntimeModelsResponse.models:type_name -> agent.RuntimeModel
-	301, // 31: agent.ListRuntimeModelsResponse.recommended_open_models:type_name -> agent.ListRuntimeModelsResponse.RecommendedOpenModelsEntry
+	303, // 31: agent.ListRuntimeModelsResponse.recommended_open_models:type_name -> agent.ListRuntimeModelsResponse.RecommendedOpenModelsEntry
 	39,  // 32: agent.ListRuntimeModelsResponse.gpus:type_name -> agent.GPUMemory
 	33,  // 33: agent.ListRuntimeEndpointsResponse.endpoints:type_name -> agent.RuntimeEndpoint
 	32,  // 34: agent.StartRuntimeModelResponse.instance:type_name -> agent.RuntimeInstance
@@ -25242,7 +25364,7 @@ var file_agent_proto_depIdxs = []int32{
 	92,  // 47: agent.ExportTrajectoryEvent.failed:type_name -> agent.ExportTrajectoryFailed
 	98,  // 48: agent.GetConversationTurnsResponse.turns:type_name -> agent.ContextTurn
 	103, // 49: agent.ListToolsResponse.tools:type_name -> agent.BuiltinTool
-	302, // 50: agent.GetConfigResponse.model_tiers:type_name -> agent.GetConfigResponse.ModelTiersEntry
+	304, // 50: agent.GetConfigResponse.model_tiers:type_name -> agent.GetConfigResponse.ModelTiersEntry
 	113, // 51: agent.ListSkillsResponse.skills:type_name -> agent.SkillInfo
 	127, // 52: agent.ClientEvent.permission_mode_changed:type_name -> agent.PermissionModeChanged
 	129, // 53: agent.ClientEvent.config_changed:type_name -> agent.ConfigChanged
@@ -25250,16 +25372,16 @@ var file_agent_proto_depIdxs = []int32{
 	128, // 55: agent.ClientEvent.session_profile_changed:type_name -> agent.SessionProfileChanged
 	130, // 56: agent.OpenRuntimeStatusChanged.status:type_name -> agent.OpenRuntimeStatus
 	130, // 57: agent.GetOpenRuntimeStatusResponse.status:type_name -> agent.OpenRuntimeStatus
-	303, // 58: agent.McpServerInfo.env:type_name -> agent.McpServerInfo.EnvEntry
+	305, // 58: agent.McpServerInfo.env:type_name -> agent.McpServerInfo.EnvEntry
 	155, // 59: agent.ListMcpServersResponse.servers:type_name -> agent.McpServerInfo
-	304, // 60: agent.AddMcpServerRequest.env:type_name -> agent.AddMcpServerRequest.EnvEntry
-	305, // 61: agent.ProfileModelChoices.tier_overrides:type_name -> agent.ProfileModelChoices.TierOverridesEntry
-	306, // 62: agent.RoutingAssignments.tasks:type_name -> agent.RoutingAssignments.TasksEntry
+	306, // 60: agent.AddMcpServerRequest.env:type_name -> agent.AddMcpServerRequest.EnvEntry
+	307, // 61: agent.ProfileModelChoices.tier_overrides:type_name -> agent.ProfileModelChoices.TierOverridesEntry
+	308, // 62: agent.RoutingAssignments.tasks:type_name -> agent.RoutingAssignments.TasksEntry
 	166, // 63: agent.RoutingSnapshot.assignments:type_name -> agent.RoutingAssignments
 	168, // 64: agent.RoutingSnapshot.profiles:type_name -> agent.CloudProfileInfo
 	164, // 65: agent.CloudProfileInfo.model_choices:type_name -> agent.ProfileModelChoices
-	307, // 66: agent.CloudProfileInfo.effective_quality_models:type_name -> agent.CloudProfileInfo.EffectiveQualityModelsEntry
-	308, // 67: agent.CloudProfileInfo.recommended_quality_models:type_name -> agent.CloudProfileInfo.RecommendedQualityModelsEntry
+	309, // 66: agent.CloudProfileInfo.effective_quality_models:type_name -> agent.CloudProfileInfo.EffectiveQualityModelsEntry
+	310, // 67: agent.CloudProfileInfo.recommended_quality_models:type_name -> agent.CloudProfileInfo.RecommendedQualityModelsEntry
 	168, // 68: agent.GetCloudProfilesResponse.profiles:type_name -> agent.CloudProfileInfo
 	168, // 69: agent.CloudProvider.profiles:type_name -> agent.CloudProfileInfo
 	171, // 70: agent.GetCloudProvidersResponse.providers:type_name -> agent.CloudProvider
@@ -25291,8 +25413,8 @@ var file_agent_proto_depIdxs = []int32{
 	261, // 96: agent.HostToWorker.session_model_response:type_name -> agent.SessionModelResponse
 	204, // 97: agent.HostToWorker.model_authorization_response:type_name -> agent.WorkerModelAuthorizationResponse
 	267, // 98: agent.HostToWorker.task_control_response:type_name -> agent.TaskControlResponse
-	287, // 99: agent.HostToWorker.history_response:type_name -> agent.ConversationHistoryResponse
-	298, // 100: agent.HostToWorker.input_response:type_name -> agent.WorkerInputResponse
+	289, // 99: agent.HostToWorker.history_response:type_name -> agent.ConversationHistoryResponse
+	300, // 100: agent.HostToWorker.input_response:type_name -> agent.WorkerInputResponse
 	206, // 101: agent.WorkerToHost.event:type_name -> agent.WorkerEvent
 	207, // 102: agent.WorkerToHost.perm_request:type_name -> agent.PermissionRequest
 	211, // 103: agent.WorkerToHost.persist:type_name -> agent.PersistTurn
@@ -25311,8 +25433,8 @@ var file_agent_proto_depIdxs = []int32{
 	260, // 116: agent.WorkerToHost.session_model_request:type_name -> agent.SessionModelRequest
 	203, // 117: agent.WorkerToHost.model_authorization_request:type_name -> agent.WorkerModelAuthorizationRequest
 	266, // 118: agent.WorkerToHost.task_control_request:type_name -> agent.TaskControlRequest
-	286, // 119: agent.WorkerToHost.history_request:type_name -> agent.ConversationHistoryRequest
-	297, // 120: agent.WorkerToHost.input_operation:type_name -> agent.WorkerInputOperation
+	288, // 119: agent.WorkerToHost.history_request:type_name -> agent.ConversationHistoryRequest
+	299, // 120: agent.WorkerToHost.input_operation:type_name -> agent.WorkerInputOperation
 	251, // 121: agent.StartTurn.accounting:type_name -> agent.AccountingWork
 	20,  // 122: agent.StartTurn.images:type_name -> agent.InlineImage
 	216, // 123: agent.StartTurn.config:type_name -> agent.ConfigSnapshot
@@ -25349,50 +25471,50 @@ var file_agent_proto_depIdxs = []int32{
 	257, // 154: agent.GetTokenMetricsResponse.health:type_name -> agent.TokenMetricsHealth
 	268, // 155: agent.SubscribeTasksRequest.cursors:type_name -> agent.TaskProgressCursor
 	272, // 156: agent.GetTaskMessagesResponse.messages:type_name -> agent.TaskMessage
-	273, // 157: agent.TaskSubscriptionEvent.task:type_name -> agent.TaskLifecycleSnapshot
-	274, // 158: agent.TaskSubscriptionEvent.progress:type_name -> agent.TaskProgressRecord
+	275, // 157: agent.TaskSubscriptionEvent.task:type_name -> agent.TaskLifecycleSnapshot
+	276, // 158: agent.TaskSubscriptionEvent.progress:type_name -> agent.TaskProgressRecord
 	4,   // 159: agent.CheckRetainedSessionResponse.state:type_name -> agent.RetainedSessionState
-	282, // 160: agent.LifecycleControlRequest.target:type_name -> agent.LifecycleIdentity
-	282, // 161: agent.LifecycleControlRequest.source:type_name -> agent.LifecycleIdentity
-	283, // 162: agent.LifecycleControlRequest.owner:type_name -> agent.LifecycleOwner
-	282, // 163: agent.LifecycleControlRequest.destination:type_name -> agent.LifecycleIdentity
-	282, // 164: agent.LifecycleControlRequest.requester:type_name -> agent.LifecycleIdentity
-	282, // 165: agent.LifecycleControlResponse.identity:type_name -> agent.LifecycleIdentity
-	283, // 166: agent.LifecycleControlResponse.owner:type_name -> agent.LifecycleOwner
-	283, // 167: agent.LifecycleControlResponse.retained:type_name -> agent.LifecycleOwner
-	283, // 168: agent.LifecycleControlResponse.open_owners:type_name -> agent.LifecycleOwner
-	282, // 169: agent.LifecycleControlResponse.source:type_name -> agent.LifecycleIdentity
-	292, // 170: agent.LifecycleControlResponse.original_recovery:type_name -> agent.LifecycleOriginalRecovery
-	282, // 171: agent.LifecycleRecoverRequest.target:type_name -> agent.LifecycleIdentity
-	283, // 172: agent.LifecycleRecoverRequest.expected_owner:type_name -> agent.LifecycleOwner
-	282, // 173: agent.LifecycleRecoverySelection.identity:type_name -> agent.LifecycleIdentity
-	284, // 174: agent.LifecycleOriginalRecovery.operation:type_name -> agent.LifecycleControlRequest
-	291, // 175: agent.LifecycleOriginalRecovery.selection:type_name -> agent.LifecycleRecoverySelection
-	282, // 176: agent.ObserveTerminalCloseRequest.target:type_name -> agent.LifecycleIdentity
-	283, // 177: agent.ObserveTerminalCloseRequest.owner:type_name -> agent.LifecycleOwner
+	284, // 160: agent.LifecycleControlRequest.target:type_name -> agent.LifecycleIdentity
+	284, // 161: agent.LifecycleControlRequest.source:type_name -> agent.LifecycleIdentity
+	285, // 162: agent.LifecycleControlRequest.owner:type_name -> agent.LifecycleOwner
+	284, // 163: agent.LifecycleControlRequest.destination:type_name -> agent.LifecycleIdentity
+	284, // 164: agent.LifecycleControlRequest.requester:type_name -> agent.LifecycleIdentity
+	284, // 165: agent.LifecycleControlResponse.identity:type_name -> agent.LifecycleIdentity
+	285, // 166: agent.LifecycleControlResponse.owner:type_name -> agent.LifecycleOwner
+	285, // 167: agent.LifecycleControlResponse.retained:type_name -> agent.LifecycleOwner
+	285, // 168: agent.LifecycleControlResponse.open_owners:type_name -> agent.LifecycleOwner
+	284, // 169: agent.LifecycleControlResponse.source:type_name -> agent.LifecycleIdentity
+	294, // 170: agent.LifecycleControlResponse.original_recovery:type_name -> agent.LifecycleOriginalRecovery
+	284, // 171: agent.LifecycleRecoverRequest.target:type_name -> agent.LifecycleIdentity
+	285, // 172: agent.LifecycleRecoverRequest.expected_owner:type_name -> agent.LifecycleOwner
+	284, // 173: agent.LifecycleRecoverySelection.identity:type_name -> agent.LifecycleIdentity
+	286, // 174: agent.LifecycleOriginalRecovery.operation:type_name -> agent.LifecycleControlRequest
+	293, // 175: agent.LifecycleOriginalRecovery.selection:type_name -> agent.LifecycleRecoverySelection
+	284, // 176: agent.ObserveTerminalCloseRequest.target:type_name -> agent.LifecycleIdentity
+	285, // 177: agent.ObserveTerminalCloseRequest.owner:type_name -> agent.LifecycleOwner
 	5,   // 178: agent.ObserveTerminalCloseResponse.state:type_name -> agent.TerminalCloseState
 	154, // 179: agent.InputRequest.permission:type_name -> agent.PermissionRequired
 	231, // 180: agent.InputRequest.authentication:type_name -> agent.AuthenticationRequired
-	295, // 181: agent.InputRequestState.opened:type_name -> agent.InputRequest
+	297, // 181: agent.InputRequestState.opened:type_name -> agent.InputRequest
 	166, // 182: agent.CompareAndUpdateRoutingRequest.expected:type_name -> agent.RoutingAssignments
 	166, // 183: agent.CompareAndUpdateRoutingRequest.assignments:type_name -> agent.RoutingAssignments
 	165, // 184: agent.RoutingAssignments.TasksEntry.value:type_name -> agent.TaskModelAssignment
-	284, // 185: agent.Agent.LifecycleResume:input_type -> agent.LifecycleControlRequest
-	284, // 186: agent.Agent.LifecycleAcquire:input_type -> agent.LifecycleControlRequest
-	284, // 187: agent.Agent.LifecycleRelease:input_type -> agent.LifecycleControlRequest
-	293, // 188: agent.Agent.ObserveTerminalClose:input_type -> agent.ObserveTerminalCloseRequest
-	284, // 189: agent.Agent.CancelClosingTasks:input_type -> agent.LifecycleControlRequest
-	284, // 190: agent.Agent.LifecyclePrepare:input_type -> agent.LifecycleControlRequest
-	284, // 191: agent.Agent.LifecycleValidateReceipt:input_type -> agent.LifecycleControlRequest
-	284, // 192: agent.Agent.LifecycleRelinquish:input_type -> agent.LifecycleControlRequest
-	290, // 193: agent.Agent.LifecycleRecover:input_type -> agent.LifecycleRecoverRequest
-	284, // 194: agent.Agent.LifecycleForceRelinquish:input_type -> agent.LifecycleControlRequest
-	284, // 195: agent.Agent.LifecycleClaim:input_type -> agent.LifecycleControlRequest
-	284, // 196: agent.Agent.LifecycleList:input_type -> agent.LifecycleControlRequest
-	284, // 197: agent.Agent.LifecycleRetire:input_type -> agent.LifecycleControlRequest
-	278, // 198: agent.Agent.GetDevelopmentHostIdentity:input_type -> agent.GetDevelopmentHostIdentityRequest
-	280, // 199: agent.Agent.CheckRetainedSession:input_type -> agent.CheckRetainedSessionRequest
-	276, // 200: agent.Agent.GetCredentialPolicy:input_type -> agent.GetCredentialPolicyRequest
+	286, // 185: agent.Agent.LifecycleResume:input_type -> agent.LifecycleControlRequest
+	286, // 186: agent.Agent.LifecycleAcquire:input_type -> agent.LifecycleControlRequest
+	286, // 187: agent.Agent.LifecycleRelease:input_type -> agent.LifecycleControlRequest
+	295, // 188: agent.Agent.ObserveTerminalClose:input_type -> agent.ObserveTerminalCloseRequest
+	286, // 189: agent.Agent.CancelClosingTasks:input_type -> agent.LifecycleControlRequest
+	286, // 190: agent.Agent.LifecyclePrepare:input_type -> agent.LifecycleControlRequest
+	286, // 191: agent.Agent.LifecycleValidateReceipt:input_type -> agent.LifecycleControlRequest
+	286, // 192: agent.Agent.LifecycleRelinquish:input_type -> agent.LifecycleControlRequest
+	292, // 193: agent.Agent.LifecycleRecover:input_type -> agent.LifecycleRecoverRequest
+	286, // 194: agent.Agent.LifecycleForceRelinquish:input_type -> agent.LifecycleControlRequest
+	286, // 195: agent.Agent.LifecycleClaim:input_type -> agent.LifecycleControlRequest
+	286, // 196: agent.Agent.LifecycleList:input_type -> agent.LifecycleControlRequest
+	286, // 197: agent.Agent.LifecycleRetire:input_type -> agent.LifecycleControlRequest
+	280, // 198: agent.Agent.GetDevelopmentHostIdentity:input_type -> agent.GetDevelopmentHostIdentityRequest
+	282, // 199: agent.Agent.CheckRetainedSession:input_type -> agent.CheckRetainedSessionRequest
+	278, // 200: agent.Agent.GetCredentialPolicy:input_type -> agent.GetCredentialPolicyRequest
 	260, // 201: agent.Agent.SessionModel:input_type -> agent.SessionModelRequest
 	260, // 202: agent.Agent.ChangeOwnedSessionModel:input_type -> agent.SessionModelRequest
 	19,  // 203: agent.Agent.ProcessRequest:input_type -> agent.ProcessRequestRequest
@@ -25400,217 +25522,219 @@ var file_agent_proto_depIdxs = []int32{
 	198, // 205: agent.Agent.AttachConversation:input_type -> agent.AttachConversationRequest
 	269, // 206: agent.Agent.SubscribeTasks:input_type -> agent.SubscribeTasksRequest
 	270, // 207: agent.Agent.GetTaskMessages:input_type -> agent.GetTaskMessagesRequest
-	21,  // 208: agent.Agent.UpdateConfig:input_type -> agent.UpdateConfigRequest
-	245, // 209: agent.Agent.ResetSetup:input_type -> agent.ResetSetupRequest
-	23,  // 210: agent.Agent.ShutdownAgent:input_type -> agent.ShutdownAgentRequest
-	110, // 211: agent.Agent.GetConfig:input_type -> agent.GetConfigRequest
-	61,  // 212: agent.Agent.ListConversations:input_type -> agent.ListConversationsRequest
-	63,  // 213: agent.Agent.ResumeConversation:input_type -> agent.ResumeConversationRequest
-	63,  // 214: agent.Agent.StreamResumeConversation:input_type -> agent.ResumeConversationRequest
-	66,  // 215: agent.Agent.StreamResumeConversationViewportFirst:input_type -> agent.ResumeConversationViewportFirstRequest
-	68,  // 216: agent.Agent.DeleteConversation:input_type -> agent.DeleteConversationRequest
-	70,  // 217: agent.Agent.RenameConversation:input_type -> agent.RenameConversationRequest
-	72,  // 218: agent.Agent.GetConversation:input_type -> agent.GetConversationRequest
-	73,  // 219: agent.Agent.ListSubAgents:input_type -> agent.ListSubAgentsRequest
-	75,  // 220: agent.Agent.DismissSubAgent:input_type -> agent.DismissSubAgentRequest
-	288, // 221: agent.Agent.ReopenSubAgent:input_type -> agent.ReopenSubAgentRequest
-	78,  // 222: agent.Agent.GetContextUsage:input_type -> agent.GetContextUsageRequest
-	252, // 223: agent.Agent.GetTokenMetrics:input_type -> agent.GetTokenMetricsRequest
-	82,  // 224: agent.Agent.GetCompactionState:input_type -> agent.GetCompactionStateRequest
-	84,  // 225: agent.Agent.ElideContext:input_type -> agent.ElideContextRequest
-	80,  // 226: agent.Agent.SuggestNextPrompt:input_type -> agent.SuggestNextPromptRequest
-	132, // 227: agent.Agent.GetOpenRuntimeStatus:input_type -> agent.GetOpenRuntimeStatusRequest
-	134, // 228: agent.Agent.InstallOpenRuntime:input_type -> agent.InstallOpenRuntimeRequest
-	136, // 229: agent.Agent.RegenerateContext:input_type -> agent.RegenerateContextRequest
-	86,  // 230: agent.Agent.ExportContext:input_type -> agent.ExportContextRequest
-	88,  // 231: agent.Agent.ExportTrajectory:input_type -> agent.ExportTrajectoryRequest
-	94,  // 232: agent.Agent.GetConversationTurns:input_type -> agent.GetConversationTurnsRequest
-	96,  // 233: agent.Agent.GetToolCall:input_type -> agent.GetToolCallRequest
-	104, // 234: agent.Agent.ListTools:input_type -> agent.ListToolsRequest
-	106, // 235: agent.Agent.InvokeTool:input_type -> agent.InvokeToolRequest
-	108, // 236: agent.Agent.InvokeCapability:input_type -> agent.InvokeCapabilityRequest
-	28,  // 237: agent.Agent.ListModels:input_type -> agent.ListModelsRequest
-	35,  // 238: agent.Agent.GetRuntimeStatus:input_type -> agent.GetRuntimeStatusRequest
-	37,  // 239: agent.Agent.ListRuntimeModels:input_type -> agent.ListRuntimeModelsRequest
-	44,  // 240: agent.Agent.ListRuntimeEndpoints:input_type -> agent.ListRuntimeEndpointsRequest
-	46,  // 241: agent.Agent.StartRuntimeModel:input_type -> agent.StartRuntimeModelRequest
-	48,  // 242: agent.Agent.StopRuntimeModel:input_type -> agent.StopRuntimeModelRequest
-	50,  // 243: agent.Agent.RestartRuntime:input_type -> agent.RestartRuntimeRequest
-	52,  // 244: agent.Agent.DownloadRuntimeModel:input_type -> agent.DownloadRuntimeModelRequest
-	54,  // 245: agent.Agent.CancelRuntimeModelDownload:input_type -> agent.CancelRuntimeModelDownloadRequest
-	56,  // 246: agent.Agent.DeleteRuntimeModel:input_type -> agent.DeleteRuntimeModelRequest
-	42,  // 247: agent.Agent.RefreshOnlineCatalog:input_type -> agent.RefreshOnlineCatalogRequest
-	40,  // 248: agent.Agent.GetModelRAMEstimate:input_type -> agent.GetModelRAMEstimateRequest
-	58,  // 249: agent.Agent.StreamRuntimeLogs:input_type -> agent.StreamRuntimeLogsRequest
-	112, // 250: agent.Agent.ListSkills:input_type -> agent.ListSkillsRequest
-	115, // 251: agent.Agent.GetSkill:input_type -> agent.GetSkillRequest
-	117, // 252: agent.Agent.SetPermissionMode:input_type -> agent.SetPermissionModeRequest
-	119, // 253: agent.Agent.GetPermissionMode:input_type -> agent.GetPermissionModeRequest
-	121, // 254: agent.Agent.SetSessionProfile:input_type -> agent.SetSessionProfileRequest
-	123, // 255: agent.Agent.GetSessionProfile:input_type -> agent.GetSessionProfileRequest
-	125, // 256: agent.Agent.SubscribeEvents:input_type -> agent.SubscribeEventsRequest
-	138, // 257: agent.Agent.AllowToolCall:input_type -> agent.AllowToolCallRequest
-	140, // 258: agent.Agent.DecideToolPrompt:input_type -> agent.DecideToolPromptRequest
-	142, // 259: agent.Agent.DenyToolCall:input_type -> agent.DenyToolCallRequest
-	144, // 260: agent.Agent.AcceptRollover:input_type -> agent.AcceptRolloverRequest
-	146, // 261: agent.Agent.DeclineRollover:input_type -> agent.DeclineRolloverRequest
-	148, // 262: agent.Agent.GetProviderCapabilities:input_type -> agent.GetProviderCapabilitiesRequest
-	99,  // 263: agent.Agent.ProposeContextEdit:input_type -> agent.ProposeContextEditRequest
-	101, // 264: agent.Agent.DeleteConversationTurns:input_type -> agent.DeleteConversationTurnsRequest
-	156, // 265: agent.Agent.ListMcpServers:input_type -> agent.ListMcpServersRequest
-	158, // 266: agent.Agent.AddMcpServer:input_type -> agent.AddMcpServerRequest
-	160, // 267: agent.Agent.RemoveMcpServer:input_type -> agent.RemoveMcpServerRequest
-	162, // 268: agent.Agent.RestartMcpServer:input_type -> agent.RestartMcpServerRequest
-	169, // 269: agent.Agent.GetCloudProfiles:input_type -> agent.GetCloudProfilesRequest
-	172, // 270: agent.Agent.GetCloudProviders:input_type -> agent.GetCloudProvidersRequest
-	174, // 271: agent.Agent.UpdateRoutingAssignments:input_type -> agent.UpdateRoutingAssignmentsRequest
-	176, // 272: agent.Agent.SetActiveCloudProfile:input_type -> agent.SetActiveCloudProfileRequest
-	178, // 273: agent.Agent.SetBackupCloudProfile:input_type -> agent.SetBackupCloudProfileRequest
-	180, // 274: agent.Agent.SetCloudProfileKey:input_type -> agent.SetCloudProfileKeyRequest
-	182, // 275: agent.Agent.UpsertCloudProfile:input_type -> agent.UpsertCloudProfileRequest
-	184, // 276: agent.Agent.RemoveCloudProfile:input_type -> agent.RemoveCloudProfileRequest
-	187, // 277: agent.Agent.ListCloudProfileModels:input_type -> agent.ListCloudProfileModelsRequest
-	192, // 278: agent.Agent.StartChatGPTLogin:input_type -> agent.StartChatGPTLoginRequest
-	194, // 279: agent.Agent.StartClaudeLogin:input_type -> agent.StartClaudeLoginRequest
-	196, // 280: agent.Agent.SubmitClaudeLoginCode:input_type -> agent.SubmitClaudeLoginCodeRequest
-	228, // 281: agent.Agent.ReauthenticateCloud:input_type -> agent.CloudReauthenticationRequest
-	232, // 282: agent.Agent.ResolveAuthentication:input_type -> agent.AuthenticationDecisionRequest
-	8,   // 283: agent.Agent.ExportImage:input_type -> agent.ExportImageRequest
-	198, // 284: agent.Agent.ObserveReply:input_type -> agent.AttachConversationRequest
-	158, // 285: agent.Agent.CreateMcpServer:input_type -> agent.AddMcpServerRequest
-	299, // 286: agent.Agent.RemoveMcpRegistration:input_type -> agent.McpRegistrationRequest
-	299, // 287: agent.Agent.RestartMcpRegistration:input_type -> agent.McpRegistrationRequest
-	300, // 288: agent.Agent.CompareAndUpdateRouting:input_type -> agent.CompareAndUpdateRoutingRequest
-	249, // 289: agent.Worker.Accounting:input_type -> agent.WorkerAccountingReceipt
-	199, // 290: agent.Worker.RunTurn:input_type -> agent.HostToWorker
-	199, // 291: agent.Worker.RunTurnWithAuthentication:input_type -> agent.HostToWorker
-	199, // 292: agent.Worker.RunManagedTurn:input_type -> agent.HostToWorker
-	199, // 293: agent.Worker.RunManagedTurnWithSettings:input_type -> agent.HostToWorker
-	199, // 294: agent.Worker.RunManagedTurnWithSelection:input_type -> agent.HostToWorker
-	262, // 295: agent.Enterprise.Login:input_type -> agent.EnterpriseLoginRequest
-	263, // 296: agent.Enterprise.GetStatus:input_type -> agent.EnterpriseControlRequest
-	263, // 297: agent.Enterprise.Synchronize:input_type -> agent.EnterpriseControlRequest
-	263, // 298: agent.Enterprise.GetPolicy:input_type -> agent.EnterpriseControlRequest
-	263, // 299: agent.Enterprise.Logout:input_type -> agent.EnterpriseControlRequest
-	263, // 300: agent.Enterprise.UseStandalone:input_type -> agent.EnterpriseControlRequest
-	285, // 301: agent.Agent.LifecycleResume:output_type -> agent.LifecycleControlResponse
-	285, // 302: agent.Agent.LifecycleAcquire:output_type -> agent.LifecycleControlResponse
-	285, // 303: agent.Agent.LifecycleRelease:output_type -> agent.LifecycleControlResponse
-	294, // 304: agent.Agent.ObserveTerminalClose:output_type -> agent.ObserveTerminalCloseResponse
-	285, // 305: agent.Agent.CancelClosingTasks:output_type -> agent.LifecycleControlResponse
-	285, // 306: agent.Agent.LifecyclePrepare:output_type -> agent.LifecycleControlResponse
-	285, // 307: agent.Agent.LifecycleValidateReceipt:output_type -> agent.LifecycleControlResponse
-	285, // 308: agent.Agent.LifecycleRelinquish:output_type -> agent.LifecycleControlResponse
-	285, // 309: agent.Agent.LifecycleRecover:output_type -> agent.LifecycleControlResponse
-	285, // 310: agent.Agent.LifecycleForceRelinquish:output_type -> agent.LifecycleControlResponse
-	285, // 311: agent.Agent.LifecycleClaim:output_type -> agent.LifecycleControlResponse
-	285, // 312: agent.Agent.LifecycleList:output_type -> agent.LifecycleControlResponse
-	285, // 313: agent.Agent.LifecycleRetire:output_type -> agent.LifecycleControlResponse
-	279, // 314: agent.Agent.GetDevelopmentHostIdentity:output_type -> agent.GetDevelopmentHostIdentityResponse
-	281, // 315: agent.Agent.CheckRetainedSession:output_type -> agent.CheckRetainedSessionResponse
-	277, // 316: agent.Agent.GetCredentialPolicy:output_type -> agent.GetCredentialPolicyResponse
-	261, // 317: agent.Agent.SessionModel:output_type -> agent.SessionModelResponse
-	261, // 318: agent.Agent.ChangeOwnedSessionModel:output_type -> agent.SessionModelResponse
-	25,  // 319: agent.Agent.ProcessRequest:output_type -> agent.ProcessRequestResponse
-	11,  // 320: agent.Agent.StreamProcessRequest:output_type -> agent.StreamProcessResponse
-	11,  // 321: agent.Agent.AttachConversation:output_type -> agent.StreamProcessResponse
-	275, // 322: agent.Agent.SubscribeTasks:output_type -> agent.TaskSubscriptionEvent
-	271, // 323: agent.Agent.GetTaskMessages:output_type -> agent.GetTaskMessagesResponse
-	22,  // 324: agent.Agent.UpdateConfig:output_type -> agent.UpdateConfigResponse
-	246, // 325: agent.Agent.ResetSetup:output_type -> agent.ResetSetupResponse
-	24,  // 326: agent.Agent.ShutdownAgent:output_type -> agent.ShutdownAgentResponse
-	111, // 327: agent.Agent.GetConfig:output_type -> agent.GetConfigResponse
-	62,  // 328: agent.Agent.ListConversations:output_type -> agent.ListConversationsResponse
-	64,  // 329: agent.Agent.ResumeConversation:output_type -> agent.ResumeConversationResponse
-	65,  // 330: agent.Agent.StreamResumeConversation:output_type -> agent.ResumeConversationChunk
-	67,  // 331: agent.Agent.StreamResumeConversationViewportFirst:output_type -> agent.ResumeConversationViewportFirstEvent
-	69,  // 332: agent.Agent.DeleteConversation:output_type -> agent.DeleteConversationResponse
-	71,  // 333: agent.Agent.RenameConversation:output_type -> agent.RenameConversationResponse
-	59,  // 334: agent.Agent.GetConversation:output_type -> agent.Conversation
-	74,  // 335: agent.Agent.ListSubAgents:output_type -> agent.ListSubAgentsResponse
-	76,  // 336: agent.Agent.DismissSubAgent:output_type -> agent.DismissSubAgentResponse
-	289, // 337: agent.Agent.ReopenSubAgent:output_type -> agent.ReopenSubAgentResponse
-	79,  // 338: agent.Agent.GetContextUsage:output_type -> agent.GetContextUsageResponse
-	258, // 339: agent.Agent.GetTokenMetrics:output_type -> agent.GetTokenMetricsResponse
-	83,  // 340: agent.Agent.GetCompactionState:output_type -> agent.GetCompactionStateResponse
-	85,  // 341: agent.Agent.ElideContext:output_type -> agent.ElideContextResponse
-	81,  // 342: agent.Agent.SuggestNextPrompt:output_type -> agent.SuggestNextPromptResponse
-	133, // 343: agent.Agent.GetOpenRuntimeStatus:output_type -> agent.GetOpenRuntimeStatusResponse
-	135, // 344: agent.Agent.InstallOpenRuntime:output_type -> agent.InstallProgress
-	137, // 345: agent.Agent.RegenerateContext:output_type -> agent.RegenerateContextProgress
-	87,  // 346: agent.Agent.ExportContext:output_type -> agent.ExportContextResponse
-	93,  // 347: agent.Agent.ExportTrajectory:output_type -> agent.ExportTrajectoryEvent
-	95,  // 348: agent.Agent.GetConversationTurns:output_type -> agent.GetConversationTurnsResponse
-	97,  // 349: agent.Agent.GetToolCall:output_type -> agent.GetToolCallResponse
-	105, // 350: agent.Agent.ListTools:output_type -> agent.ListToolsResponse
-	107, // 351: agent.Agent.InvokeTool:output_type -> agent.InvokeToolResponse
-	109, // 352: agent.Agent.InvokeCapability:output_type -> agent.InvokeCapabilityResponse
-	30,  // 353: agent.Agent.ListModels:output_type -> agent.ListModelsResponse
-	36,  // 354: agent.Agent.GetRuntimeStatus:output_type -> agent.GetRuntimeStatusResponse
-	38,  // 355: agent.Agent.ListRuntimeModels:output_type -> agent.ListRuntimeModelsResponse
-	45,  // 356: agent.Agent.ListRuntimeEndpoints:output_type -> agent.ListRuntimeEndpointsResponse
-	47,  // 357: agent.Agent.StartRuntimeModel:output_type -> agent.StartRuntimeModelResponse
-	49,  // 358: agent.Agent.StopRuntimeModel:output_type -> agent.StopRuntimeModelResponse
-	51,  // 359: agent.Agent.RestartRuntime:output_type -> agent.RestartRuntimeResponse
-	53,  // 360: agent.Agent.DownloadRuntimeModel:output_type -> agent.DownloadRuntimeModelResponse
-	55,  // 361: agent.Agent.CancelRuntimeModelDownload:output_type -> agent.CancelRuntimeModelDownloadResponse
-	57,  // 362: agent.Agent.DeleteRuntimeModel:output_type -> agent.DeleteRuntimeModelResponse
-	43,  // 363: agent.Agent.RefreshOnlineCatalog:output_type -> agent.RefreshOnlineCatalogResponse
-	41,  // 364: agent.Agent.GetModelRAMEstimate:output_type -> agent.GetModelRAMEstimateResponse
-	34,  // 365: agent.Agent.StreamRuntimeLogs:output_type -> agent.RuntimeLogEntry
-	114, // 366: agent.Agent.ListSkills:output_type -> agent.ListSkillsResponse
-	116, // 367: agent.Agent.GetSkill:output_type -> agent.GetSkillResponse
-	118, // 368: agent.Agent.SetPermissionMode:output_type -> agent.SetPermissionModeResponse
-	120, // 369: agent.Agent.GetPermissionMode:output_type -> agent.GetPermissionModeResponse
-	122, // 370: agent.Agent.SetSessionProfile:output_type -> agent.SetSessionProfileResponse
-	124, // 371: agent.Agent.GetSessionProfile:output_type -> agent.GetSessionProfileResponse
-	126, // 372: agent.Agent.SubscribeEvents:output_type -> agent.ClientEvent
-	139, // 373: agent.Agent.AllowToolCall:output_type -> agent.AllowToolCallResponse
-	141, // 374: agent.Agent.DecideToolPrompt:output_type -> agent.DecideToolPromptResponse
-	143, // 375: agent.Agent.DenyToolCall:output_type -> agent.DenyToolCallResponse
-	145, // 376: agent.Agent.AcceptRollover:output_type -> agent.AcceptRolloverResponse
-	147, // 377: agent.Agent.DeclineRollover:output_type -> agent.DeclineRolloverResponse
-	149, // 378: agent.Agent.GetProviderCapabilities:output_type -> agent.GetProviderCapabilitiesResponse
-	100, // 379: agent.Agent.ProposeContextEdit:output_type -> agent.ProposeContextEditResponse
-	102, // 380: agent.Agent.DeleteConversationTurns:output_type -> agent.DeleteConversationTurnsResponse
-	157, // 381: agent.Agent.ListMcpServers:output_type -> agent.ListMcpServersResponse
-	159, // 382: agent.Agent.AddMcpServer:output_type -> agent.AddMcpServerResponse
-	161, // 383: agent.Agent.RemoveMcpServer:output_type -> agent.RemoveMcpServerResponse
-	163, // 384: agent.Agent.RestartMcpServer:output_type -> agent.RestartMcpServerResponse
-	170, // 385: agent.Agent.GetCloudProfiles:output_type -> agent.GetCloudProfilesResponse
-	173, // 386: agent.Agent.GetCloudProviders:output_type -> agent.GetCloudProvidersResponse
-	175, // 387: agent.Agent.UpdateRoutingAssignments:output_type -> agent.UpdateRoutingAssignmentsResponse
-	177, // 388: agent.Agent.SetActiveCloudProfile:output_type -> agent.SetActiveCloudProfileResponse
-	179, // 389: agent.Agent.SetBackupCloudProfile:output_type -> agent.SetBackupCloudProfileResponse
-	181, // 390: agent.Agent.SetCloudProfileKey:output_type -> agent.SetCloudProfileKeyResponse
-	183, // 391: agent.Agent.UpsertCloudProfile:output_type -> agent.UpsertCloudProfileResponse
-	185, // 392: agent.Agent.RemoveCloudProfile:output_type -> agent.RemoveCloudProfileResponse
-	188, // 393: agent.Agent.ListCloudProfileModels:output_type -> agent.ListCloudProfileModelsResponse
-	193, // 394: agent.Agent.StartChatGPTLogin:output_type -> agent.StartChatGPTLoginEvent
-	195, // 395: agent.Agent.StartClaudeLogin:output_type -> agent.StartClaudeLoginEvent
-	197, // 396: agent.Agent.SubmitClaudeLoginCode:output_type -> agent.SubmitClaudeLoginCodeResponse
-	229, // 397: agent.Agent.ReauthenticateCloud:output_type -> agent.CloudLoginEvent
-	235, // 398: agent.Agent.ResolveAuthentication:output_type -> agent.AuthenticationDecisionResponse
-	9,   // 399: agent.Agent.ExportImage:output_type -> agent.ExportImageResponse
-	11,  // 400: agent.Agent.ObserveReply:output_type -> agent.StreamProcessResponse
-	159, // 401: agent.Agent.CreateMcpServer:output_type -> agent.AddMcpServerResponse
-	161, // 402: agent.Agent.RemoveMcpRegistration:output_type -> agent.RemoveMcpServerResponse
-	163, // 403: agent.Agent.RestartMcpRegistration:output_type -> agent.RestartMcpServerResponse
-	175, // 404: agent.Agent.CompareAndUpdateRouting:output_type -> agent.UpdateRoutingAssignmentsResponse
-	248, // 405: agent.Worker.Accounting:output_type -> agent.WorkerAccountingBatch
-	201, // 406: agent.Worker.RunTurn:output_type -> agent.WorkerToHost
-	201, // 407: agent.Worker.RunTurnWithAuthentication:output_type -> agent.WorkerToHost
-	201, // 408: agent.Worker.RunManagedTurn:output_type -> agent.WorkerToHost
-	201, // 409: agent.Worker.RunManagedTurnWithSettings:output_type -> agent.WorkerToHost
-	201, // 410: agent.Worker.RunManagedTurnWithSelection:output_type -> agent.WorkerToHost
-	264, // 411: agent.Enterprise.Login:output_type -> agent.EnterpriseStatus
-	264, // 412: agent.Enterprise.GetStatus:output_type -> agent.EnterpriseStatus
-	264, // 413: agent.Enterprise.Synchronize:output_type -> agent.EnterpriseStatus
-	265, // 414: agent.Enterprise.GetPolicy:output_type -> agent.EnterprisePolicy
-	264, // 415: agent.Enterprise.Logout:output_type -> agent.EnterpriseStatus
-	264, // 416: agent.Enterprise.UseStandalone:output_type -> agent.EnterpriseStatus
-	301, // [301:417] is the sub-list for method output_type
-	185, // [185:301] is the sub-list for method input_type
+	273, // 208: agent.Agent.StopOwnedTask:input_type -> agent.StopOwnedTaskRequest
+	21,  // 209: agent.Agent.UpdateConfig:input_type -> agent.UpdateConfigRequest
+	245, // 210: agent.Agent.ResetSetup:input_type -> agent.ResetSetupRequest
+	23,  // 211: agent.Agent.ShutdownAgent:input_type -> agent.ShutdownAgentRequest
+	110, // 212: agent.Agent.GetConfig:input_type -> agent.GetConfigRequest
+	61,  // 213: agent.Agent.ListConversations:input_type -> agent.ListConversationsRequest
+	63,  // 214: agent.Agent.ResumeConversation:input_type -> agent.ResumeConversationRequest
+	63,  // 215: agent.Agent.StreamResumeConversation:input_type -> agent.ResumeConversationRequest
+	66,  // 216: agent.Agent.StreamResumeConversationViewportFirst:input_type -> agent.ResumeConversationViewportFirstRequest
+	68,  // 217: agent.Agent.DeleteConversation:input_type -> agent.DeleteConversationRequest
+	70,  // 218: agent.Agent.RenameConversation:input_type -> agent.RenameConversationRequest
+	72,  // 219: agent.Agent.GetConversation:input_type -> agent.GetConversationRequest
+	73,  // 220: agent.Agent.ListSubAgents:input_type -> agent.ListSubAgentsRequest
+	75,  // 221: agent.Agent.DismissSubAgent:input_type -> agent.DismissSubAgentRequest
+	290, // 222: agent.Agent.ReopenSubAgent:input_type -> agent.ReopenSubAgentRequest
+	78,  // 223: agent.Agent.GetContextUsage:input_type -> agent.GetContextUsageRequest
+	252, // 224: agent.Agent.GetTokenMetrics:input_type -> agent.GetTokenMetricsRequest
+	82,  // 225: agent.Agent.GetCompactionState:input_type -> agent.GetCompactionStateRequest
+	84,  // 226: agent.Agent.ElideContext:input_type -> agent.ElideContextRequest
+	80,  // 227: agent.Agent.SuggestNextPrompt:input_type -> agent.SuggestNextPromptRequest
+	132, // 228: agent.Agent.GetOpenRuntimeStatus:input_type -> agent.GetOpenRuntimeStatusRequest
+	134, // 229: agent.Agent.InstallOpenRuntime:input_type -> agent.InstallOpenRuntimeRequest
+	136, // 230: agent.Agent.RegenerateContext:input_type -> agent.RegenerateContextRequest
+	86,  // 231: agent.Agent.ExportContext:input_type -> agent.ExportContextRequest
+	88,  // 232: agent.Agent.ExportTrajectory:input_type -> agent.ExportTrajectoryRequest
+	94,  // 233: agent.Agent.GetConversationTurns:input_type -> agent.GetConversationTurnsRequest
+	96,  // 234: agent.Agent.GetToolCall:input_type -> agent.GetToolCallRequest
+	104, // 235: agent.Agent.ListTools:input_type -> agent.ListToolsRequest
+	106, // 236: agent.Agent.InvokeTool:input_type -> agent.InvokeToolRequest
+	108, // 237: agent.Agent.InvokeCapability:input_type -> agent.InvokeCapabilityRequest
+	28,  // 238: agent.Agent.ListModels:input_type -> agent.ListModelsRequest
+	35,  // 239: agent.Agent.GetRuntimeStatus:input_type -> agent.GetRuntimeStatusRequest
+	37,  // 240: agent.Agent.ListRuntimeModels:input_type -> agent.ListRuntimeModelsRequest
+	44,  // 241: agent.Agent.ListRuntimeEndpoints:input_type -> agent.ListRuntimeEndpointsRequest
+	46,  // 242: agent.Agent.StartRuntimeModel:input_type -> agent.StartRuntimeModelRequest
+	48,  // 243: agent.Agent.StopRuntimeModel:input_type -> agent.StopRuntimeModelRequest
+	50,  // 244: agent.Agent.RestartRuntime:input_type -> agent.RestartRuntimeRequest
+	52,  // 245: agent.Agent.DownloadRuntimeModel:input_type -> agent.DownloadRuntimeModelRequest
+	54,  // 246: agent.Agent.CancelRuntimeModelDownload:input_type -> agent.CancelRuntimeModelDownloadRequest
+	56,  // 247: agent.Agent.DeleteRuntimeModel:input_type -> agent.DeleteRuntimeModelRequest
+	42,  // 248: agent.Agent.RefreshOnlineCatalog:input_type -> agent.RefreshOnlineCatalogRequest
+	40,  // 249: agent.Agent.GetModelRAMEstimate:input_type -> agent.GetModelRAMEstimateRequest
+	58,  // 250: agent.Agent.StreamRuntimeLogs:input_type -> agent.StreamRuntimeLogsRequest
+	112, // 251: agent.Agent.ListSkills:input_type -> agent.ListSkillsRequest
+	115, // 252: agent.Agent.GetSkill:input_type -> agent.GetSkillRequest
+	117, // 253: agent.Agent.SetPermissionMode:input_type -> agent.SetPermissionModeRequest
+	119, // 254: agent.Agent.GetPermissionMode:input_type -> agent.GetPermissionModeRequest
+	121, // 255: agent.Agent.SetSessionProfile:input_type -> agent.SetSessionProfileRequest
+	123, // 256: agent.Agent.GetSessionProfile:input_type -> agent.GetSessionProfileRequest
+	125, // 257: agent.Agent.SubscribeEvents:input_type -> agent.SubscribeEventsRequest
+	138, // 258: agent.Agent.AllowToolCall:input_type -> agent.AllowToolCallRequest
+	140, // 259: agent.Agent.DecideToolPrompt:input_type -> agent.DecideToolPromptRequest
+	142, // 260: agent.Agent.DenyToolCall:input_type -> agent.DenyToolCallRequest
+	144, // 261: agent.Agent.AcceptRollover:input_type -> agent.AcceptRolloverRequest
+	146, // 262: agent.Agent.DeclineRollover:input_type -> agent.DeclineRolloverRequest
+	148, // 263: agent.Agent.GetProviderCapabilities:input_type -> agent.GetProviderCapabilitiesRequest
+	99,  // 264: agent.Agent.ProposeContextEdit:input_type -> agent.ProposeContextEditRequest
+	101, // 265: agent.Agent.DeleteConversationTurns:input_type -> agent.DeleteConversationTurnsRequest
+	156, // 266: agent.Agent.ListMcpServers:input_type -> agent.ListMcpServersRequest
+	158, // 267: agent.Agent.AddMcpServer:input_type -> agent.AddMcpServerRequest
+	160, // 268: agent.Agent.RemoveMcpServer:input_type -> agent.RemoveMcpServerRequest
+	162, // 269: agent.Agent.RestartMcpServer:input_type -> agent.RestartMcpServerRequest
+	169, // 270: agent.Agent.GetCloudProfiles:input_type -> agent.GetCloudProfilesRequest
+	172, // 271: agent.Agent.GetCloudProviders:input_type -> agent.GetCloudProvidersRequest
+	174, // 272: agent.Agent.UpdateRoutingAssignments:input_type -> agent.UpdateRoutingAssignmentsRequest
+	176, // 273: agent.Agent.SetActiveCloudProfile:input_type -> agent.SetActiveCloudProfileRequest
+	178, // 274: agent.Agent.SetBackupCloudProfile:input_type -> agent.SetBackupCloudProfileRequest
+	180, // 275: agent.Agent.SetCloudProfileKey:input_type -> agent.SetCloudProfileKeyRequest
+	182, // 276: agent.Agent.UpsertCloudProfile:input_type -> agent.UpsertCloudProfileRequest
+	184, // 277: agent.Agent.RemoveCloudProfile:input_type -> agent.RemoveCloudProfileRequest
+	187, // 278: agent.Agent.ListCloudProfileModels:input_type -> agent.ListCloudProfileModelsRequest
+	192, // 279: agent.Agent.StartChatGPTLogin:input_type -> agent.StartChatGPTLoginRequest
+	194, // 280: agent.Agent.StartClaudeLogin:input_type -> agent.StartClaudeLoginRequest
+	196, // 281: agent.Agent.SubmitClaudeLoginCode:input_type -> agent.SubmitClaudeLoginCodeRequest
+	228, // 282: agent.Agent.ReauthenticateCloud:input_type -> agent.CloudReauthenticationRequest
+	232, // 283: agent.Agent.ResolveAuthentication:input_type -> agent.AuthenticationDecisionRequest
+	8,   // 284: agent.Agent.ExportImage:input_type -> agent.ExportImageRequest
+	198, // 285: agent.Agent.ObserveReply:input_type -> agent.AttachConversationRequest
+	158, // 286: agent.Agent.CreateMcpServer:input_type -> agent.AddMcpServerRequest
+	301, // 287: agent.Agent.RemoveMcpRegistration:input_type -> agent.McpRegistrationRequest
+	301, // 288: agent.Agent.RestartMcpRegistration:input_type -> agent.McpRegistrationRequest
+	302, // 289: agent.Agent.CompareAndUpdateRouting:input_type -> agent.CompareAndUpdateRoutingRequest
+	249, // 290: agent.Worker.Accounting:input_type -> agent.WorkerAccountingReceipt
+	199, // 291: agent.Worker.RunTurn:input_type -> agent.HostToWorker
+	199, // 292: agent.Worker.RunTurnWithAuthentication:input_type -> agent.HostToWorker
+	199, // 293: agent.Worker.RunManagedTurn:input_type -> agent.HostToWorker
+	199, // 294: agent.Worker.RunManagedTurnWithSettings:input_type -> agent.HostToWorker
+	199, // 295: agent.Worker.RunManagedTurnWithSelection:input_type -> agent.HostToWorker
+	262, // 296: agent.Enterprise.Login:input_type -> agent.EnterpriseLoginRequest
+	263, // 297: agent.Enterprise.GetStatus:input_type -> agent.EnterpriseControlRequest
+	263, // 298: agent.Enterprise.Synchronize:input_type -> agent.EnterpriseControlRequest
+	263, // 299: agent.Enterprise.GetPolicy:input_type -> agent.EnterpriseControlRequest
+	263, // 300: agent.Enterprise.Logout:input_type -> agent.EnterpriseControlRequest
+	263, // 301: agent.Enterprise.UseStandalone:input_type -> agent.EnterpriseControlRequest
+	287, // 302: agent.Agent.LifecycleResume:output_type -> agent.LifecycleControlResponse
+	287, // 303: agent.Agent.LifecycleAcquire:output_type -> agent.LifecycleControlResponse
+	287, // 304: agent.Agent.LifecycleRelease:output_type -> agent.LifecycleControlResponse
+	296, // 305: agent.Agent.ObserveTerminalClose:output_type -> agent.ObserveTerminalCloseResponse
+	287, // 306: agent.Agent.CancelClosingTasks:output_type -> agent.LifecycleControlResponse
+	287, // 307: agent.Agent.LifecyclePrepare:output_type -> agent.LifecycleControlResponse
+	287, // 308: agent.Agent.LifecycleValidateReceipt:output_type -> agent.LifecycleControlResponse
+	287, // 309: agent.Agent.LifecycleRelinquish:output_type -> agent.LifecycleControlResponse
+	287, // 310: agent.Agent.LifecycleRecover:output_type -> agent.LifecycleControlResponse
+	287, // 311: agent.Agent.LifecycleForceRelinquish:output_type -> agent.LifecycleControlResponse
+	287, // 312: agent.Agent.LifecycleClaim:output_type -> agent.LifecycleControlResponse
+	287, // 313: agent.Agent.LifecycleList:output_type -> agent.LifecycleControlResponse
+	287, // 314: agent.Agent.LifecycleRetire:output_type -> agent.LifecycleControlResponse
+	281, // 315: agent.Agent.GetDevelopmentHostIdentity:output_type -> agent.GetDevelopmentHostIdentityResponse
+	283, // 316: agent.Agent.CheckRetainedSession:output_type -> agent.CheckRetainedSessionResponse
+	279, // 317: agent.Agent.GetCredentialPolicy:output_type -> agent.GetCredentialPolicyResponse
+	261, // 318: agent.Agent.SessionModel:output_type -> agent.SessionModelResponse
+	261, // 319: agent.Agent.ChangeOwnedSessionModel:output_type -> agent.SessionModelResponse
+	25,  // 320: agent.Agent.ProcessRequest:output_type -> agent.ProcessRequestResponse
+	11,  // 321: agent.Agent.StreamProcessRequest:output_type -> agent.StreamProcessResponse
+	11,  // 322: agent.Agent.AttachConversation:output_type -> agent.StreamProcessResponse
+	277, // 323: agent.Agent.SubscribeTasks:output_type -> agent.TaskSubscriptionEvent
+	271, // 324: agent.Agent.GetTaskMessages:output_type -> agent.GetTaskMessagesResponse
+	274, // 325: agent.Agent.StopOwnedTask:output_type -> agent.StopOwnedTaskResponse
+	22,  // 326: agent.Agent.UpdateConfig:output_type -> agent.UpdateConfigResponse
+	246, // 327: agent.Agent.ResetSetup:output_type -> agent.ResetSetupResponse
+	24,  // 328: agent.Agent.ShutdownAgent:output_type -> agent.ShutdownAgentResponse
+	111, // 329: agent.Agent.GetConfig:output_type -> agent.GetConfigResponse
+	62,  // 330: agent.Agent.ListConversations:output_type -> agent.ListConversationsResponse
+	64,  // 331: agent.Agent.ResumeConversation:output_type -> agent.ResumeConversationResponse
+	65,  // 332: agent.Agent.StreamResumeConversation:output_type -> agent.ResumeConversationChunk
+	67,  // 333: agent.Agent.StreamResumeConversationViewportFirst:output_type -> agent.ResumeConversationViewportFirstEvent
+	69,  // 334: agent.Agent.DeleteConversation:output_type -> agent.DeleteConversationResponse
+	71,  // 335: agent.Agent.RenameConversation:output_type -> agent.RenameConversationResponse
+	59,  // 336: agent.Agent.GetConversation:output_type -> agent.Conversation
+	74,  // 337: agent.Agent.ListSubAgents:output_type -> agent.ListSubAgentsResponse
+	76,  // 338: agent.Agent.DismissSubAgent:output_type -> agent.DismissSubAgentResponse
+	291, // 339: agent.Agent.ReopenSubAgent:output_type -> agent.ReopenSubAgentResponse
+	79,  // 340: agent.Agent.GetContextUsage:output_type -> agent.GetContextUsageResponse
+	258, // 341: agent.Agent.GetTokenMetrics:output_type -> agent.GetTokenMetricsResponse
+	83,  // 342: agent.Agent.GetCompactionState:output_type -> agent.GetCompactionStateResponse
+	85,  // 343: agent.Agent.ElideContext:output_type -> agent.ElideContextResponse
+	81,  // 344: agent.Agent.SuggestNextPrompt:output_type -> agent.SuggestNextPromptResponse
+	133, // 345: agent.Agent.GetOpenRuntimeStatus:output_type -> agent.GetOpenRuntimeStatusResponse
+	135, // 346: agent.Agent.InstallOpenRuntime:output_type -> agent.InstallProgress
+	137, // 347: agent.Agent.RegenerateContext:output_type -> agent.RegenerateContextProgress
+	87,  // 348: agent.Agent.ExportContext:output_type -> agent.ExportContextResponse
+	93,  // 349: agent.Agent.ExportTrajectory:output_type -> agent.ExportTrajectoryEvent
+	95,  // 350: agent.Agent.GetConversationTurns:output_type -> agent.GetConversationTurnsResponse
+	97,  // 351: agent.Agent.GetToolCall:output_type -> agent.GetToolCallResponse
+	105, // 352: agent.Agent.ListTools:output_type -> agent.ListToolsResponse
+	107, // 353: agent.Agent.InvokeTool:output_type -> agent.InvokeToolResponse
+	109, // 354: agent.Agent.InvokeCapability:output_type -> agent.InvokeCapabilityResponse
+	30,  // 355: agent.Agent.ListModels:output_type -> agent.ListModelsResponse
+	36,  // 356: agent.Agent.GetRuntimeStatus:output_type -> agent.GetRuntimeStatusResponse
+	38,  // 357: agent.Agent.ListRuntimeModels:output_type -> agent.ListRuntimeModelsResponse
+	45,  // 358: agent.Agent.ListRuntimeEndpoints:output_type -> agent.ListRuntimeEndpointsResponse
+	47,  // 359: agent.Agent.StartRuntimeModel:output_type -> agent.StartRuntimeModelResponse
+	49,  // 360: agent.Agent.StopRuntimeModel:output_type -> agent.StopRuntimeModelResponse
+	51,  // 361: agent.Agent.RestartRuntime:output_type -> agent.RestartRuntimeResponse
+	53,  // 362: agent.Agent.DownloadRuntimeModel:output_type -> agent.DownloadRuntimeModelResponse
+	55,  // 363: agent.Agent.CancelRuntimeModelDownload:output_type -> agent.CancelRuntimeModelDownloadResponse
+	57,  // 364: agent.Agent.DeleteRuntimeModel:output_type -> agent.DeleteRuntimeModelResponse
+	43,  // 365: agent.Agent.RefreshOnlineCatalog:output_type -> agent.RefreshOnlineCatalogResponse
+	41,  // 366: agent.Agent.GetModelRAMEstimate:output_type -> agent.GetModelRAMEstimateResponse
+	34,  // 367: agent.Agent.StreamRuntimeLogs:output_type -> agent.RuntimeLogEntry
+	114, // 368: agent.Agent.ListSkills:output_type -> agent.ListSkillsResponse
+	116, // 369: agent.Agent.GetSkill:output_type -> agent.GetSkillResponse
+	118, // 370: agent.Agent.SetPermissionMode:output_type -> agent.SetPermissionModeResponse
+	120, // 371: agent.Agent.GetPermissionMode:output_type -> agent.GetPermissionModeResponse
+	122, // 372: agent.Agent.SetSessionProfile:output_type -> agent.SetSessionProfileResponse
+	124, // 373: agent.Agent.GetSessionProfile:output_type -> agent.GetSessionProfileResponse
+	126, // 374: agent.Agent.SubscribeEvents:output_type -> agent.ClientEvent
+	139, // 375: agent.Agent.AllowToolCall:output_type -> agent.AllowToolCallResponse
+	141, // 376: agent.Agent.DecideToolPrompt:output_type -> agent.DecideToolPromptResponse
+	143, // 377: agent.Agent.DenyToolCall:output_type -> agent.DenyToolCallResponse
+	145, // 378: agent.Agent.AcceptRollover:output_type -> agent.AcceptRolloverResponse
+	147, // 379: agent.Agent.DeclineRollover:output_type -> agent.DeclineRolloverResponse
+	149, // 380: agent.Agent.GetProviderCapabilities:output_type -> agent.GetProviderCapabilitiesResponse
+	100, // 381: agent.Agent.ProposeContextEdit:output_type -> agent.ProposeContextEditResponse
+	102, // 382: agent.Agent.DeleteConversationTurns:output_type -> agent.DeleteConversationTurnsResponse
+	157, // 383: agent.Agent.ListMcpServers:output_type -> agent.ListMcpServersResponse
+	159, // 384: agent.Agent.AddMcpServer:output_type -> agent.AddMcpServerResponse
+	161, // 385: agent.Agent.RemoveMcpServer:output_type -> agent.RemoveMcpServerResponse
+	163, // 386: agent.Agent.RestartMcpServer:output_type -> agent.RestartMcpServerResponse
+	170, // 387: agent.Agent.GetCloudProfiles:output_type -> agent.GetCloudProfilesResponse
+	173, // 388: agent.Agent.GetCloudProviders:output_type -> agent.GetCloudProvidersResponse
+	175, // 389: agent.Agent.UpdateRoutingAssignments:output_type -> agent.UpdateRoutingAssignmentsResponse
+	177, // 390: agent.Agent.SetActiveCloudProfile:output_type -> agent.SetActiveCloudProfileResponse
+	179, // 391: agent.Agent.SetBackupCloudProfile:output_type -> agent.SetBackupCloudProfileResponse
+	181, // 392: agent.Agent.SetCloudProfileKey:output_type -> agent.SetCloudProfileKeyResponse
+	183, // 393: agent.Agent.UpsertCloudProfile:output_type -> agent.UpsertCloudProfileResponse
+	185, // 394: agent.Agent.RemoveCloudProfile:output_type -> agent.RemoveCloudProfileResponse
+	188, // 395: agent.Agent.ListCloudProfileModels:output_type -> agent.ListCloudProfileModelsResponse
+	193, // 396: agent.Agent.StartChatGPTLogin:output_type -> agent.StartChatGPTLoginEvent
+	195, // 397: agent.Agent.StartClaudeLogin:output_type -> agent.StartClaudeLoginEvent
+	197, // 398: agent.Agent.SubmitClaudeLoginCode:output_type -> agent.SubmitClaudeLoginCodeResponse
+	229, // 399: agent.Agent.ReauthenticateCloud:output_type -> agent.CloudLoginEvent
+	235, // 400: agent.Agent.ResolveAuthentication:output_type -> agent.AuthenticationDecisionResponse
+	9,   // 401: agent.Agent.ExportImage:output_type -> agent.ExportImageResponse
+	11,  // 402: agent.Agent.ObserveReply:output_type -> agent.StreamProcessResponse
+	159, // 403: agent.Agent.CreateMcpServer:output_type -> agent.AddMcpServerResponse
+	161, // 404: agent.Agent.RemoveMcpRegistration:output_type -> agent.RemoveMcpServerResponse
+	163, // 405: agent.Agent.RestartMcpRegistration:output_type -> agent.RestartMcpServerResponse
+	175, // 406: agent.Agent.CompareAndUpdateRouting:output_type -> agent.UpdateRoutingAssignmentsResponse
+	248, // 407: agent.Worker.Accounting:output_type -> agent.WorkerAccountingBatch
+	201, // 408: agent.Worker.RunTurn:output_type -> agent.WorkerToHost
+	201, // 409: agent.Worker.RunTurnWithAuthentication:output_type -> agent.WorkerToHost
+	201, // 410: agent.Worker.RunManagedTurn:output_type -> agent.WorkerToHost
+	201, // 411: agent.Worker.RunManagedTurnWithSettings:output_type -> agent.WorkerToHost
+	201, // 412: agent.Worker.RunManagedTurnWithSelection:output_type -> agent.WorkerToHost
+	264, // 413: agent.Enterprise.Login:output_type -> agent.EnterpriseStatus
+	264, // 414: agent.Enterprise.GetStatus:output_type -> agent.EnterpriseStatus
+	264, // 415: agent.Enterprise.Synchronize:output_type -> agent.EnterpriseStatus
+	265, // 416: agent.Enterprise.GetPolicy:output_type -> agent.EnterprisePolicy
+	264, // 417: agent.Enterprise.Logout:output_type -> agent.EnterpriseStatus
+	264, // 418: agent.Enterprise.UseStandalone:output_type -> agent.EnterpriseStatus
+	302, // [302:419] is the sub-list for method output_type
+	185, // [185:302] is the sub-list for method input_type
 	185, // [185:185] is the sub-list for extension type_name
 	185, // [185:185] is the sub-list for extension extendee
 	0,   // [0:185] is the sub-list for field type_name
@@ -25703,7 +25827,7 @@ func file_agent_proto_init() {
 	file_agent_proto_msgTypes[239].OneofWrappers = []any{}
 	file_agent_proto_msgTypes[242].OneofWrappers = []any{}
 	file_agent_proto_msgTypes[244].OneofWrappers = []any{}
-	file_agent_proto_msgTypes[267].OneofWrappers = []any{
+	file_agent_proto_msgTypes[269].OneofWrappers = []any{
 		(*TaskSubscriptionEvent_Task)(nil),
 		(*TaskSubscriptionEvent_Progress)(nil),
 		(*TaskSubscriptionEvent_SnapshotComplete)(nil),
@@ -25714,7 +25838,7 @@ func file_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_proto_rawDesc), len(file_agent_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   301,
+			NumMessages:   303,
 			NumExtensions: 0,
 			NumServices:   3,
 		},
