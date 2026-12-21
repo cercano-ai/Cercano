@@ -90,6 +90,16 @@ internal sealed class TranscriptTemplate : Border
                     var text = new SelectableTextBlock { Text = block.Text, FontSize = 16, LineHeight = 25, TextWrapping = TextWrapping.Wrap };
                     text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
                     stack.Children.Add(text);
+                    if (SavedBlocks.NeedsReplacement(block))
+                    {
+                        var replace = new Button { Content = "Attach replacement to draft…" };
+                        replace.Click += (_, args) =>
+                        {
+                            if (TopLevel.GetTopLevel(replace) is MainWindow { DataContext: WorkspaceViewModel { ShowComposer: true } } window)
+                                window.ChooseImages(replace, args);
+                        };
+                        stack.Children.Add(replace);
+                    }
                     continue;
                 }
                 var index = i;

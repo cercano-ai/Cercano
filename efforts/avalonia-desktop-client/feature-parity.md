@@ -239,3 +239,5 @@ Runtime footer update: supersedes the earlier resubscription gap for transient U
 Shared multi-client and profile concerns are [deferred for joint review](multi-client-followup.md), not desktop parity blockers.
 
 In-turn authentication: desktop advertises recovery for credential-enabled sends. Uses existing ReauthenticateCloud, ResolveAuthentication and manual Claude code flow. Retry-safe fallback only; no agent changes or replay of interrupted turns.
+
+Saved images: missing and malformed data offer replacement in the draft, separate from turn and history limits. No expiry inferred.

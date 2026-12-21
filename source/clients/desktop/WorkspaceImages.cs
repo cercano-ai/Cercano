@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Cercano.Desktop;
 
 public sealed partial class WorkspaceViewModel
@@ -75,41 +73,18 @@ public sealed partial class WorkspaceViewModel
 
     private static IReadOnlyList<SavedBlock>? ProjectUserBlocks(global::Agent.PersistedTurn turn, ref int remaining)
     {
-        var blocks = SavedBlocks.Read(turn);
+        var blocks = SavedBlocks.Read(turn, out var hasImageBlocks);
+        if (!hasImageBlocks) return null;
+
         SavedBlock[]? capped = null;
-        var hasImage = false;
         foreach (var (block, index) in blocks.Select((block, index) => (block, index)))
         {
             if (block.Data is not { } data) continue;
-            hasImage = true;
             if (data.Length <= remaining)
                 remaining -= data.Length; // Encoded raster bytes, not decoded bitmap memory.
             else
                 (capped ??= blocks.ToArray())[index] = HistoryImageLimit;
         }
-        if (capped != null) return Array.AsReadOnly(capped);
-        return hasImage || HasImagePlaceholder(blocks, turn.ContentJson) ? blocks : null;
-    }
-
-    private static bool HasImagePlaceholder(IReadOnlyList<SavedBlock> blocks, string json)
-    {
-        // SavedBlocks represents placeholders as plain text. Check the source block type only in
-        // the ambiguous case, so user text that happens to match a placeholder stays flat.
-        if (!blocks.Any(block => block.Text is "[Image unavailable]" or "[Image exceeds saved turn limit]"))
-            return false;
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            if (document.RootElement.ValueKind != JsonValueKind.Array) return false;
-            foreach (var block in document.RootElement.EnumerateArray())
-            {
-                if (block.ValueKind != JsonValueKind.Object || !block.TryGetProperty("type", out var type) ||
-                    type.ValueKind != JsonValueKind.String) continue;
-                try { if (type.ValueEquals("image"u8)) return true; }
-                catch (InvalidOperationException) { /* Invalid escaped surrogate, as in SavedBlocks.Read. */ }
-            }
-        }
-        catch (JsonException) { /* SavedBlocks fell back to flat text. */ }
-        return false;
+        return capped != null ? Array.AsReadOnly(capped) : blocks;
     }
 }

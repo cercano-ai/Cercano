@@ -188,3 +188,5 @@ Approval alerts: Release desktop 335 passed / 6 skipped, windows 37 passed / 1 s
 Runtime status recovery: Release RuntimeFeedTests 3/3 passed on loopback. First SubscribeEvents Unavailable now prompts a second snapshot and live update, without writes. PermissionDenied stops after one subscription. Not a test of physical transport replacement.
 
 Turn sign-in: Release suites 350 desktop and 39 window passes, 6 and 1 skips respectively. Final focused TurnAuth service run 16 passed. Simulated challenges and loopback only; no real sign-in.
+
+MainWindowTests: 3 Release cases passed, including a missing image alongside literal placeholder text. No native picker interaction in this check.

@@ -246,7 +246,24 @@ public sealed class MainWindowTests
     private static Button ButtonWithText(MainWindow window, string text) =>
         Assert.Single(window.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, text));
 
-    private sealed class HistorySession : IAgentSession
+    [AvaloniaFact]
+    public async Task OnlyMissingImageOffersReplacement()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var agent = new HistorySession(true);
+        var model = new WorkspaceViewModel();
+        await model.LoadAsync(agent, "fixture", timeout.Token);
+        var window = new MainWindow { DataContext = model };
+        window.Show();
+        try
+        {
+            await OpenChatAsync(window, model, "Image chat", timeout.Token);
+            Assert.True(ButtonWithText(window, "Attach replacement to draft…").IsEffectivelyVisible);
+        }
+        finally { window.Close(); }
+    }
+
+    private sealed class HistorySession(bool missing = false) : IAgentSession
     {
         public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) =>
             Task.FromResult<IReadOnlyList<ChatSummary>>([new("image", "Image chat", "", ""), new("other", "Other chat", "", "")]);
@@ -257,7 +274,8 @@ public sealed class MainWindowTests
             token.ThrowIfCancellationRequested();
             yield return new(false, [id switch
             {
-                "image" => new() { Id = "image-turn", Role = "user", ContentJson = ImageContent() },
+                "image" => new() { Id = "image-turn", Role = "user", ContentJson = missing
+                    ? """[{"type":"text","text":"[Image unavailable]"},{"type":"image"}]""" : ImageContent() },
                 "other" => new() { Id = "other-turn", Role = "assistant", Content = "Other history" },
                 _ => throw new ArgumentOutOfRangeException(nameof(id), id, null)
             }]);

@@ -38,7 +38,71 @@ public sealed class WorkspaceImageTests
         Assert.Null(vm.PreviewImage);
     }
 
-    private sealed class History : IAgentSession
+    [Fact]
+    public async Task ProjectsRejectedImagesWithoutTreatingMatchingUserTextAsAnImage()
+    {
+        using var session = new History(new HistoryPage(false, [
+            new() { Id = "invalid", Role = "user", Content = "flat summary", ContentJson = """
+                [{"type":"text","text":"before"},{"type":"image","media_type":"image/png","image_data":"private!"},
+                 {"type":"image","media_type":"image/png","image_url":"https://example.test/private"},
+                 {"type":"text","text":"after"}]
+                """ },
+            new() { Id = "literal", Role = "user", Content = "[Image has malformed base64]",
+                ContentJson = """[{"type":"text","text":"[Image has malformed base64]"}]""" }
+        ]));
+        var vm = await OpenHistoryAsync(session);
+
+        var row = vm.Transcript[0];
+        Assert.Collection(row.Blocks!,
+            block => Assert.Equal("before", block.Text),
+            block => Assert.Equal(new SavedBlock("[Image has malformed base64]", "text/plain", null), block),
+            block => Assert.Equal(new SavedBlock("[Image unavailable]", "text/plain", null), block),
+            block => Assert.Equal("after", block.Text));
+        row.OpenImage(1);
+        row.OpenImage(2);
+        Assert.Null(vm.PreviewImage);
+        Assert.Null(vm.Transcript[1].Blocks);
+    }
+
+    [Fact]
+    public async Task UsesHistoryLimitPlaceholderAcrossPagesWithoutChargingRejectedImage()
+    {
+        // Each image fits its turn budget, but three 22 MiB images exceed the history budget.
+        var encoded = new string('A', ((22 * 1024 * 1024) / 3) * 4);
+        var largeImage = $$"""[{"type":"image","media_type":"image/png","image_data":"{{encoded}}"}]""";
+        using var session = new History(
+            new(false, [
+                new() { Id = "first", Role = "user", ContentJson = largeImage },
+                new() { Id = "second", Role = "user", ContentJson = largeImage }
+            ]),
+            new(false, [
+                new() { Id = "capped", Role = "user", ContentJson = largeImage },
+                new() { Id = "small", Role = "user", ContentJson = """
+                    [{"type":"image","media_type":"image/png","image_data":"AQ=="}]
+                    """ }
+            ]));
+        var vm = await OpenHistoryAsync(session);
+
+        Assert.NotNull(Assert.Single(vm.Transcript[0].Blocks!).Data);
+        Assert.NotNull(Assert.Single(vm.Transcript[1].Blocks!).Data);
+        var capped = vm.Transcript[2];
+        Assert.Equal(new SavedBlock("[Image exceeds saved history limit]", "text/plain", null),
+            Assert.Single(capped.Blocks!));
+        capped.OpenImage(0);
+        Assert.Null(vm.PreviewImage);
+        Assert.Equal(new byte[] { 1 }, Assert.Single(vm.Transcript[3].Blocks!).Data);
+    }
+
+    private static async Task<WorkspaceViewModel> OpenHistoryAsync(History session)
+    {
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "local", default);
+        vm.Selected = new ChatSummary("saved", "saved", "", "");
+        await vm.HistoryLoaded;
+        return vm;
+    }
+
+    private sealed class History(params HistoryPage[] pages) : IAgentSession
     {
         public void Dispose() { }
         public Task SetCloudProfileKeyAsync(string name,string key,CancellationToken token) => throw new NotSupportedException();
@@ -46,6 +110,11 @@ public sealed class WorkspaceImageTests
         public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
         {
             await Task.Yield();
+            if (pages.Length != 0)
+            {
+                foreach (var page in pages) yield return page;
+                yield break;
+            }
             yield return new(false, [new() { Id = "same-id", Role = "user", ContentJson = """
                 [{"type":"text","text":"before"},{"type":"image","media_type":"image/png","image_data":"AQ=="},
                  {"type":"text","text":"after"},{"type":"image","url":"https://invalid.invalid"}]

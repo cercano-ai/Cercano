@@ -10,11 +10,18 @@ public static class SavedBlocks
 {
     private const int ImageBudget = 32 * 1024 * 1024;
     private static readonly SavedBlock UnavailableImage = new("[Image unavailable]", "text/plain", null);
+    private static readonly SavedBlock MalformedImage = new("[Image has malformed base64]", "text/plain", null);
     private static readonly SavedBlock OversizeImage = new("[Image exceeds saved turn limit]", "text/plain", null);
 
-    public static IReadOnlyList<SavedBlock> Read(global::Agent.PersistedTurn turn)
+    internal static bool NeedsReplacement(SavedBlock block) =>
+        ReferenceEquals(block, UnavailableImage) || ReferenceEquals(block, MalformedImage);
+
+    public static IReadOnlyList<SavedBlock> Read(global::Agent.PersistedTurn turn) => Read(turn, out _);
+
+    internal static IReadOnlyList<SavedBlock> Read(global::Agent.PersistedTurn turn, out bool hasImageBlocks)
     {
         ArgumentNullException.ThrowIfNull(turn);
+        hasImageBlocks = false;
         if (!string.IsNullOrWhiteSpace(turn.ContentJson))
         {
             try
@@ -32,6 +39,7 @@ public static class SavedBlocks
                                 blocks.Add(new(text, "text/plain", null));
                                 break;
                             case "image":
+                                hasImageBlocks = true;
                                 blocks.Add(ReadImage(block, ref remaining));
                                 break;
                         }
@@ -57,8 +65,13 @@ public static class SavedBlocks
         if (mediaType is not ("image/png" or "image/jpeg" or "image/gif" or "image/webp"))
             return UnavailableImage;
 
-        var encoded = StringProperty(block, "image_data");
-        if (encoded is null || !Base64.IsValid(encoded.AsSpan(), out var length) || length == 0)
+        if (!block.TryGetProperty("image_data", out var payload) || payload.ValueKind != JsonValueKind.String)
+            return UnavailableImage;
+
+        var encoded = ReadString(payload);
+        if (encoded is null || !Base64.IsValid(encoded.AsSpan(), out var length))
+            return MalformedImage;
+        if (length == 0)
             return UnavailableImage;
 
         // Check the exact decoded size, including padding, before allocating the byte buffer.
@@ -67,18 +80,21 @@ public static class SavedBlocks
 
         var data = new byte[length];
         if (!Convert.TryFromBase64Chars(encoded.AsSpan(), data, out var written) || written != length)
-            return UnavailableImage;
+            return MalformedImage;
 
         remaining -= length;
         return new("", mediaType, data);
     }
 
-    private static string? StringProperty(JsonElement block, string name)
+    private static string? StringProperty(JsonElement block, string name) =>
+        block.ValueKind == JsonValueKind.Object && block.TryGetProperty(name, out var property)
+            && property.ValueKind == JsonValueKind.String ? ReadString(property) : null;
+
+    private static string? ReadString(JsonElement property)
     {
         try
         {
-            return block.ValueKind == JsonValueKind.Object && block.TryGetProperty(name, out var property)
-                && property.ValueKind == JsonValueKind.String ? property.GetString() : null;
+            return property.GetString();
         }
         catch (InvalidOperationException)
         {

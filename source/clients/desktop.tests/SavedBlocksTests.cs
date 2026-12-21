@@ -49,14 +49,17 @@ public sealed class SavedBlocksTests
     }
 
     [Theory]
-    [InlineData("\"media_type\":\"image/png\",\"image_url\":\"https://example.test/private\"")]
-    [InlineData("\"media_type\":\"image/png\",\"image_data\":\"private!\"")]
-    [InlineData("\"media_type\":\"image/png\",\"image_data\":\"\\uD800\"")]
-    [InlineData("\"media_type\":\"image/png\",\"image_data\":\"\"")]
-    [InlineData("\"media_type\":\"image/png\",\"image_data\":{\"private\":true}")]
-    [InlineData("\"media_type\":\"image/svg+xml\",\"image_data\":\"QUJD\"")]
-    [InlineData("\"image_data\":\"QUJD\"")]
-    public void UsesSafeInOrderPlaceholderForInvalidOrExternalImages(string imageFields)
+    [InlineData("\"media_type\":\"image/png\",\"image_url\":\"https://example.test/private\"", "[Image unavailable]")]
+    [InlineData("\"media_type\":\"image/png\",\"image_data\":\"private!\"", "[Image has malformed base64]")]
+    [InlineData("\"media_type\":\"image/png\",\"image_data\":\"AQ=\"", "[Image has malformed base64]")]
+    [InlineData("\"media_type\":\"image/png\",\"image_data\":\"\\uD800\"", "[Image has malformed base64]")]
+    [InlineData("\"media_type\":\"image/png\",\"image_data\":\"\"", "[Image unavailable]")]
+    [InlineData("\"media_type\":\"image/png\",\"image_data\":\" \\t\"", "[Image unavailable]")]
+    [InlineData("\"media_type\":\"image/png\",\"image_data\":null", "[Image unavailable]")]
+    [InlineData("\"media_type\":\"image/png\",\"image_data\":{\"private\":true}", "[Image unavailable]")]
+    [InlineData("\"media_type\":\"image/svg+xml\",\"image_data\":\"private!\"", "[Image unavailable]")]
+    [InlineData("\"image_data\":\"QUJD\"", "[Image unavailable]")]
+    public void UsesSafeInOrderPlaceholderForInvalidOrExternalImages(string imageFields, string placeholder)
     {
         var turn = new Wire.PersistedTurn
         {
@@ -67,7 +70,7 @@ public sealed class SavedBlocksTests
         };
 
         Assert.Collection(SavedBlocks.Read(turn),
-            block => AssertText(block, "[Image unavailable]"),
+            block => AssertText(block, placeholder),
             block => AssertText(block, "after"));
     }
 
