@@ -5,7 +5,22 @@ namespace Cercano.Desktop.Tests;
 [Collection("Credential environment")]
 public sealed class PinnedSessionTests
 {
+    [Fact]
+    public void ExplicitSessionBypassesDiscovery()
+    {
+        using var env = new AgentSessionTests.CredentialEnvironment("1");
+        var target = DesktopApp.ParseTarget(["--session", "saved.json"]);
+        Assert.Equal("saved.json", target.Host);
+        Assert.Null(target.Address);
+        Environment.SetEnvironmentVariable("CERCANO_LAUNCHED_DEVELOPMENT", "1");
+        Assert.Throws<InvalidOperationException>(() => DesktopApp.ParseTarget(["--session=saved.json"]));
+    }
+
     [Theory]
+    [InlineData("--session=one", "--address=localhost:1234")]
+    [InlineData("--session=one", "--dev-host=two")]
+    [InlineData("--session=", "--daylight")]
+    [InlineData("--installed-state=/tmp", "--session=one")]
     [InlineData("--address=localhost:1234", "--dev-host=file")]
     [InlineData("--dev-host=file", "--address=localhost:1234")]
     [InlineData("--dev-host", "--daylight")]

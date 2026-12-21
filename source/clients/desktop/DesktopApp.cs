@@ -91,7 +91,7 @@ public sealed class DesktopApp : Application
     public static (string? Address, string? Host, bool Observe) ParseTarget(string[] args)
     {
         string? address = null, host = null;
-        bool observe = false;
+        bool observe = false, developmentHost = false;
         for (int i = 0; i < args.Length; ++i)
         {
             if (args[i].StartsWith("--observe", StringComparison.Ordinal))
@@ -101,19 +101,19 @@ public sealed class DesktopApp : Application
                 continue;
             }
             var parts = args[i].Split('=', 2);
-            if (parts[0] is not ("--address" or "--dev-host"))
+            if (parts[0] is not ("--address" or "--dev-host" or "--session"))
             {
-                if (parts[0].StartsWith("--dev-host", StringComparison.Ordinal)) throw new ArgumentException();
+                if (parts[0].StartsWith("--", StringComparison.Ordinal) && parts[0] != "--daylight") throw new ArgumentException();
                 continue;
             }
             if (address != null || host != null) throw new ArgumentException();
             var value = parts.Length == 2 ? parts[1] : ++i < args.Length ? args[i] : null;
             if (string.IsNullOrWhiteSpace(value) || value.StartsWith("--", StringComparison.Ordinal)) throw new ArgumentException();
             if (parts[0] == "--address") address = value;
-            else host = value;
+            else { host = value; developmentHost = parts[0] == "--dev-host"; }
         }
         if (observe && host == null) throw new ArgumentException();
-        if (host == null && Environment.GetEnvironmentVariable("CERCANO_LAUNCHED_DEVELOPMENT") == "1")
+        if (!developmentHost && Environment.GetEnvironmentVariable("CERCANO_LAUNCHED_DEVELOPMENT") == "1")
             throw new InvalidOperationException("A pinned development host is required.");
         return (address, host, observe);
     }
