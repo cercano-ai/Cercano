@@ -44,12 +44,28 @@ public sealed partial class WorkspaceViewModel
         runtimeReader = read;
         try
         {
-            await foreach (var state in source.RuntimeUpdates(read.Token))
+            // A retry starts a new read pair on this session. Only the connection
+            // owner can replace a failed pinned transport and revalidate authority.
+            for (int retry = 0; !read.IsCancellationRequested && !Viewing; retry++)
             {
-                if (read.IsCancellationRequested || Viewing) return;
-                RuntimeLabel = state == null || !RuntimeConfig.Names.Contains(state.Runtime) ? "Runtime unknown" :
-                    state.Runtime + " · " + (state.Downloading ? "downloading" : state.Ok ? "ready" : "not ready");
-                Changed(nameof(RuntimeLabel));
+                try
+                {
+                    await foreach (var state in source.RuntimeUpdates(read.Token))
+                    {
+                        if (read.IsCancellationRequested || Viewing) return;
+                        RuntimeLabel = state == null || !RuntimeConfig.Names.Contains(state.Runtime) ? "Runtime unknown" :
+                            state.Runtime + " · " + (state.Downloading ? "downloading" : state.Ok ? "ready" : "not ready");
+                        Changed(nameof(RuntimeLabel));
+                    }
+                    return;
+                }
+                catch (RpcException error) when (error.StatusCode == StatusCode.Unavailable && retry < 3)
+                {
+                    if (read.IsCancellationRequested || Viewing) return;
+                    RuntimeLabel = "Reconnecting runtime updates…";
+                    Changed(nameof(RuntimeLabel));
+                    await Task.Delay(500 << retry, read.Token);
+                }
             }
         }
         catch (Exception e) when (e is RpcException or IOException or InvalidOperationException or OperationCanceledException) { }

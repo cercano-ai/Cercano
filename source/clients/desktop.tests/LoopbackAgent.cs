@@ -53,6 +53,7 @@ internal sealed class LoopbackAgent : IAsyncDisposable
 
     private readonly IHost host;
     private int observeCount;
+    private int runtimeSubscriptionCount;
 
     internal string Address { get; private set; } = "";
     internal ConcurrentQueue<string> Calls { get; } = new();
@@ -73,22 +74,24 @@ internal sealed class LoopbackAgent : IAsyncDisposable
 
     // null emulates an older agent that does not implement the policy RPC.
     private LoopbackAgent(bool? credentialsDisabled, Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer,
-        McpScript? mcp, RoutingScript? routing, bool runtimeFeed)
+        McpScript? mcp, RoutingScript? routing, bool runtimeFeed, StatusCode firstSubscribeStatus)
     {
         host = new HostBuilder().ConfigureWebHost(web => web
             .UseKestrel(options => options.Listen(IPAddress.Loopback, 0,
                 listener => listener.Protocols = HttpProtocols.Http2))
             .Configure(app => app.Run(context => HandleAsync(context, credentialsDisabled, keyReply, viewer, mcp,
-                routing, runtimeFeed))))
+                routing, runtimeFeed, firstSubscribeStatus))))
             .Build();
     }
 
     internal static async Task<LoopbackAgent> StartAsync(CancellationToken token,
         bool? credentialsDisabled = false, Wire.SetCloudProfileKeyResponse? keyReply = null, ViewerScript? viewer = null,
-        McpScript? mcp = null, RoutingScript? routing = null, bool runtimeFeed = false)
+        McpScript? mcp = null, RoutingScript? routing = null, bool runtimeFeed = false,
+        StatusCode firstSubscribeStatus = StatusCode.OK)
     {
         var agent = new LoopbackAgent(credentialsDisabled,
-            keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true }, viewer, mcp, routing, runtimeFeed);
+            keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true }, viewer, mcp, routing, runtimeFeed,
+            firstSubscribeStatus);
         try
         {
             await agent.host.StartAsync(token);
@@ -106,7 +109,7 @@ internal sealed class LoopbackAgent : IAsyncDisposable
 
     private async Task HandleAsync(HttpContext context, bool? credentialsDisabled,
         Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer, McpScript? mcp, RoutingScript? routing,
-        bool runtimeFeed)
+        bool runtimeFeed, StatusCode firstSubscribeStatus)
     {
         var request = context.Request;
         var response = context.Response;
@@ -187,11 +190,18 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                     context.RequestAborted));
                 reply = new Wire.GetOpenRuntimeStatusResponse
                 {
-                    Status = new() { Runtime = "llama_server", Downloading = true }
+                    // Give a scripted retry a distinguishable snapshot before the normal live event.
+                    Status = new()
+                    {
+                        Runtime = "llama_server",
+                        Downloading = firstSubscribeStatus == StatusCode.OK || RuntimeStatusRequests.Count == 1
+                    }
                 };
                 break;
             case SubscribeEventsPath when runtimeFeed:
-                await StreamRuntimeEventsAsync(context);
+                var subscribeStatus = firstSubscribeStatus != StatusCode.OK &&
+                    Interlocked.Increment(ref runtimeSubscriptionCount) == 1 ? firstSubscribeStatus : StatusCode.OK;
+                await StreamRuntimeEventsAsync(context, subscribeStatus);
                 return;
             case CreateMcpPath when mcp != null:
                 CreateMcpRequests.Enqueue(await ReadUnaryAsync(request, Wire.AddMcpServerRequest.Parser,
@@ -298,12 +308,18 @@ internal sealed class LoopbackAgent : IAsyncDisposable
         response.AppendTrailer("grpc-status", ((int)reply.Status).ToString(CultureInfo.InvariantCulture));
     }
 
-    private static async Task StreamRuntimeEventsAsync(HttpContext context)
+    private static async Task StreamRuntimeEventsAsync(HttpContext context, StatusCode status)
     {
         var token = context.RequestAborted;
         await ReadUnaryAsync(context.Request, Wire.SubscribeEventsRequest.Parser, token);
         var response = context.Response;
         response.ContentType = "application/grpc";
+        if (status != StatusCode.OK)
+        {
+            response.Headers["grpc-status"] = ((int)status).ToString(CultureInfo.InvariantCulture);
+            return;
+        }
+
         await WriteMessageAsync(response, new Wire.ClientEvent
         {
             ConfigChanged = new() { Field = "cloud_model", Value = "fixture-model" }
