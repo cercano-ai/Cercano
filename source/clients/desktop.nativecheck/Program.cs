@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Platform.Storage;
+using Avalonia.Interactivity;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.VisualTree;
@@ -9,13 +11,15 @@ using Bitmap = Avalonia.Media.Imaging.Bitmap;
 // No classic application lifetime: use production styles without starting discovery.
 var keyboard = args is ["--keyboard"];
 var layout = keyboard || args is ["--layout"];
-if (!layout && args is not ["--replace-system-clipboard"])
+var restart = args is ["--send-image" or "--recover-image", _, _];
+if (restart && Environment.GetEnvironmentVariable("CERCANO_DISABLE_CREDENTIALS") != "1") return 2;
+if (!restart && !layout && args is not ["--replace-system-clipboard"])
 {
     Console.Error.WriteLine("Use --layout, --keyboard or --replace-system-clipboard (discards your current clipboard item).");
     return 2;
 }
 AppBuilder.Configure<DesktopApp>().UsePlatformDetect().SetupWithoutStarting();
-using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(restart ? 150 : 15));
 var vm = new WorkspaceViewModel();
 var window = new MainWindow { DataContext = vm };
 var passed = false;
@@ -59,6 +63,12 @@ window.Opened += async (_, _) =>
         using var pixels = new SKBitmap(384, 160);
         pixels.Erase(SKColors.Blue);
         using var data = pixels.Encode(SKEncodedImageFormat.Png, 100);
+        if (restart)
+        {
+            await ImageRestart(data.ToArray());
+            passed = true;
+            return;
+        }
         using var source = new Bitmap(data.AsStream());
         var editor = (TextBox)window.FindControl<ChatEditor>("Composer")!.Child!;
         editor.Focus();
@@ -94,5 +104,57 @@ async Task Check(bool thumbnail, int width, int height)
         Console.WriteLine($"Thumbnail={thumbnail}: {result.Width}x{result.Height} blue={color == SKColors.Blue}");
         if (result.Width != width || result.Height != height || color != SKColors.Blue) throw new InvalidDataException();
         return;
+    }
+}
+
+// Only for two fresh selections on a disposable local-only store. The second
+// invocation must run after restarting the agent, with the first chat ID.
+async Task ImageRestart(byte[] png)
+{
+    const string before = "Do not inspect this image or use tools. ";
+    const string after = " Reply only with OK.";
+    var token = timeout.Token;
+    using var session = await AgentSession.AttachPinnedAsync(args[1], token);
+    try
+    {
+        await vm.LoadAsync(session, session.Address, token);
+        await vm.HistoryLoaded;
+        if (args[0] == "--send-image")
+        {
+            if (vm.Transcript.Count != 0) throw new InvalidOperationException();
+            var path = Path.GetFullPath(args[2]);
+            using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write)) output.Write(png);
+            try
+            {
+                vm.Draft = before + after;
+                var editor = window.FindControl<ChatEditor>("Composer")!;
+                ((TextBox)editor.Child!).CaretIndex = before.Length;
+                using var file = await window.StorageProvider.TryGetFileFromPathAsync(new Uri(path))
+                    ?? throw new IOException();
+                await editor.AttachFilesAsync(() => Task.FromResult<IReadOnlyList<IStorageItem>>([file]));
+                if (!vm.CanSend || vm.Draft != before + "[image 1]" + after) throw new InvalidDataException();
+                await vm.Send();
+                if (vm.CanCheckHistory) throw new InvalidOperationException();
+            }
+            finally { File.Delete(path); }
+            Console.WriteLine("Sent image and removed source");
+            return;
+        }
+        if (args[2] == session.PinnedConversation) throw new InvalidOperationException();
+        vm.Selected = vm.Chats.Single(chat => chat.Id == args[2]);
+        await vm.HistoryLoaded;
+        var blocks = Enumerable.Range(0, vm.Transcript.Count).Select(i => vm.Transcript[i])
+            .Single(row => row.Kind == TranscriptKind.User).Blocks;
+        if (blocks is not [{ Text: before }, { MediaType: "image/png", Data: { } bytes }, { Text: after }]
+            || !bytes.SequenceEqual(png)) throw new InvalidDataException();
+        Console.WriteLine("Recovered exact text / PNG / text");
+        await Check(true, 192, 80);
+        Surface(true)!.FindAncestorOfType<Button>()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Check(false, 384, 160);
+    }
+    finally
+    {
+        using var close = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await session.ReleaseAsync(close.Token);
     }
 }

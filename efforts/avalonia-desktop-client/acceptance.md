@@ -180,3 +180,5 @@ Individual task stop: Release desktop 317 passed / 6 skipped, window 32 passed /
 Native macOS composition: deferred by user request. Unconfirmed text with the send shortcut remains unverified. No keyboard settings changed.
 
 Local model tiers: Release desktop 334 passed, 6 skipped. Release headless window tests with CERCANO_CAPTURE_VISUALS=1: 37 passed. Tier edits used fixtures only; no live configuration writes. Native composition remains deferred.
+
+Native image restart — macOS arm64, Release desktop.nativecheck, signed generation 69e8fc759ff0, isolated open_only llama_server, credentials disabled. Run --send-image SELECTION NEW_PNG_PATH with a fresh owner, then verify source removal, restart the host on the same store and check changed host identity. Run --recover-image NEW_SELECTION ORIGINAL_CHAT_ID in a new process. Passed: production MainWindow composer attachment at caret, Send, exact text / PNG bytes / text on reopening, visible thumbnail 192x80 and preview 384x160, blue center pixel in both bitmaps. Programmatic file selection and click event, not physical gestures or a screen capture.

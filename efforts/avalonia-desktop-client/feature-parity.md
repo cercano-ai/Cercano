@@ -229,3 +229,5 @@ Desktop Chat model: hydrated idle pinned owner may confirm tier or clear. Older 
 Individual task stop: StopOwnedTask is available only to an attached pinned owner for a direct running child. Confirm the exact target. The feed reports the outcome; closing a tab does not stop work. Older agents offer no direct button.
 
 Local models: select or clear the active runtime’s six tier slots through sparse UpdateConfig. Viewer and pinned writes blocked. Recheck inventory and effective assignment before writing; no atomic compare-and-set. Clear reports the effective value, not proof of override absence.
+
+Native restart: production MainWindow restored the ordered image and both bitmap sizes after source removal and agent and client restart. See acceptance.md for the two-process procedure.
