@@ -211,3 +211,5 @@ Attach images and editor file drops share local validation and insert ordered ma
 MCP: desktop lists state and tool counts and uses CreateMcpServer after explicit review for stdio commands and arguments. Duplicate guard covers hosted and persisted names under the manager mutation lock. No fallback to replacing Add on older agents. Legacy clients unchanged. Environment editing, remove and restart pending.
 
 MCP Remove and Restart now require review and the listed registration ID. Older agents without the ID show no actions. Agent checks hosted ID and saved launch config under its mutation lock. No retry by name. This does not lock out external file editors.
+
+All nine Settings pages now open. Routing reads GetCloudProviders, guards whole-draft changes with CompareAndUpdateRouting, checks cycles and reads back. Pinned sessions read only; no unguarded fallback. Local models has searchable, virtualized read-only inventory; lifecycle actions, downloads and slot changes not covered. This does not establish visual or functional parity.

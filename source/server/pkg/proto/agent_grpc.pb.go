@@ -121,6 +121,7 @@ const (
 	Agent_CreateMcpServer_FullMethodName                       = "/agent.Agent/CreateMcpServer"
 	Agent_RemoveMcpRegistration_FullMethodName                 = "/agent.Agent/RemoveMcpRegistration"
 	Agent_RestartMcpRegistration_FullMethodName                = "/agent.Agent/RestartMcpRegistration"
+	Agent_CompareAndUpdateRouting_FullMethodName               = "/agent.Agent/CompareAndUpdateRouting"
 )
 
 // AgentClient is the client API for Agent service.
@@ -402,6 +403,8 @@ type AgentClient interface {
 	CreateMcpServer(ctx context.Context, in *AddMcpServerRequest, opts ...grpc.CallOption) (*AddMcpServerResponse, error)
 	RemoveMcpRegistration(ctx context.Context, in *McpRegistrationRequest, opts ...grpc.CallOption) (*RemoveMcpServerResponse, error)
 	RestartMcpRegistration(ctx context.Context, in *McpRegistrationRequest, opts ...grpc.CallOption) (*RestartMcpServerResponse, error)
+	// Both drafts are required. Returns ABORTED if the saved assignments changed.
+	CompareAndUpdateRouting(ctx context.Context, in *CompareAndUpdateRoutingRequest, opts ...grpc.CallOption) (*UpdateRoutingAssignmentsResponse, error)
 }
 
 type agentClient struct {
@@ -1558,6 +1561,16 @@ func (c *agentClient) RestartMcpRegistration(ctx context.Context, in *McpRegistr
 	return out, nil
 }
 
+func (c *agentClient) CompareAndUpdateRouting(ctx context.Context, in *CompareAndUpdateRoutingRequest, opts ...grpc.CallOption) (*UpdateRoutingAssignmentsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateRoutingAssignmentsResponse)
+	err := c.cc.Invoke(ctx, Agent_CompareAndUpdateRouting_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentServer is the server API for Agent service.
 // All implementations must embed UnimplementedAgentServer
 // for forward compatibility.
@@ -1837,6 +1850,8 @@ type AgentServer interface {
 	CreateMcpServer(context.Context, *AddMcpServerRequest) (*AddMcpServerResponse, error)
 	RemoveMcpRegistration(context.Context, *McpRegistrationRequest) (*RemoveMcpServerResponse, error)
 	RestartMcpRegistration(context.Context, *McpRegistrationRequest) (*RestartMcpServerResponse, error)
+	// Both drafts are required. Returns ABORTED if the saved assignments changed.
+	CompareAndUpdateRouting(context.Context, *CompareAndUpdateRoutingRequest) (*UpdateRoutingAssignmentsResponse, error)
 	mustEmbedUnimplementedAgentServer()
 }
 
@@ -2152,6 +2167,9 @@ func (UnimplementedAgentServer) RemoveMcpRegistration(context.Context, *McpRegis
 }
 func (UnimplementedAgentServer) RestartMcpRegistration(context.Context, *McpRegistrationRequest) (*RestartMcpServerResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RestartMcpRegistration not implemented")
+}
+func (UnimplementedAgentServer) CompareAndUpdateRouting(context.Context, *CompareAndUpdateRoutingRequest) (*UpdateRoutingAssignmentsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CompareAndUpdateRouting not implemented")
 }
 func (UnimplementedAgentServer) mustEmbedUnimplementedAgentServer() {}
 func (UnimplementedAgentServer) testEmbeddedByValue()               {}
@@ -3912,6 +3930,24 @@ func _Agent_RestartMcpRegistration_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Agent_CompareAndUpdateRouting_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CompareAndUpdateRoutingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).CompareAndUpdateRouting(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_CompareAndUpdateRouting_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).CompareAndUpdateRouting(ctx, req.(*CompareAndUpdateRoutingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Agent_ServiceDesc is the grpc.ServiceDesc for Agent service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -4270,6 +4306,10 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RestartMcpRegistration",
 			Handler:    _Agent_RestartMcpRegistration_Handler,
+		},
+		{
+			MethodName: "CompareAndUpdateRouting",
+			Handler:    _Agent_CompareAndUpdateRouting_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

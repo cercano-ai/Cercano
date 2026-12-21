@@ -4,9 +4,13 @@ import (
 	"cercano/source/server/internal/credentialtest"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
+	"cercano/source/server/internal/routingwire"
 	"cercano/source/server/pkg/config"
 	"cercano/source/server/pkg/proto"
 	"context"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	pb "google.golang.org/protobuf/proto"
 	"testing"
 )
 
@@ -137,5 +141,75 @@ func TestTaskTaxonomySettingsAtomicityAndReset(t *testing.T) {
 		if got := s.cfgSvc.Get().TaskAssignment(def.Task); got != def.Default {
 			t.Fatalf("reset %s=%+v", def.Task, got)
 		}
+	}
+}
+
+func TestCompareAndUpdateRouting(t *testing.T) {
+	credentialtest.Enable(t)
+	s := routingUpdateServer(t, "open_only")
+	ctx := t.Context()
+	view, err := s.GetCloudProviders(ctx, &proto.GetCloudProvidersRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := view.GetAssignments()
+	empty := &proto.RoutingAssignments{}
+	for _, req := range []*proto.CompareAndUpdateRoutingRequest{{Expected: expected}, {Assignments: empty}} {
+		if _, err := s.CompareAndUpdateRouting(ctx, req); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("missing draft: %v", err)
+		}
+	}
+	cycle := &proto.RoutingAssignments{SecondaryRedirect: "local", LocalRedirect: "secondary"}
+	resp, err := s.CompareAndUpdateRouting(ctx, &proto.CompareAndUpdateRoutingRequest{Expected: expected, Assignments: cycle})
+	if err != nil || resp.GetOk() || resp.GetError() == "" {
+		t.Fatalf("cycle: %v %v", resp, err)
+	}
+	draft := &proto.RoutingAssignments{Tasks: map[string]*proto.TaskModelAssignment{"dispatch": {Destination: "secondary", Quality: "standard"}}}
+	resp, err = s.CompareAndUpdateRouting(ctx, &proto.CompareAndUpdateRoutingRequest{Expected: expected, Assignments: draft})
+	if err != nil || !resp.GetOk() {
+		t.Fatalf("save: %v %v", resp, err)
+	}
+	// Only the task map differs from this stale expectation.
+	_, err = s.CompareAndUpdateRouting(ctx, &proto.CompareAndUpdateRoutingRequest{Expected: empty, Assignments: empty})
+	if status.Code(err) != codes.Aborted {
+		t.Fatalf("stale: %v", err)
+	}
+	saved, err := config.Load(s.cfgSvc.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pb.Equal(draft, routingwire.Assignments(saved)) || !pb.Equal(draft, routingwire.Assignments(s.cfgSvc.Get())) {
+		t.Fatal("stale request changed saved routing")
+	}
+}
+
+func TestCompareAndUpdateRoutingConcurrent(t *testing.T) {
+	credentialtest.Enable(t)
+	s := routingUpdateServer(t, "open_only")
+	expected := routingwire.Assignments(s.cfgSvc.Get())
+	type result struct {
+		draft *proto.RoutingAssignments
+		resp  *proto.UpdateRoutingAssignmentsResponse
+		err   error
+	}
+	start := make(chan struct{})
+	results := make(chan result, 2)
+	for _, draft := range []*proto.RoutingAssignments{{}, {SecondaryRedirect: "local"}} {
+		go func() {
+			<-start
+			resp, err := s.CompareAndUpdateRouting(t.Context(), &proto.CompareAndUpdateRoutingRequest{Expected: expected, Assignments: draft})
+			results <- result{draft, resp, err}
+		}()
+	}
+	close(start)
+	winner, loser := <-results, <-results
+	if winner.err != nil {
+		winner, loser = loser, winner
+	}
+	if winner.err != nil || !winner.resp.GetOk() || status.Code(loser.err) != codes.Aborted {
+		t.Fatalf("want one success and one conflict, got %+v and %+v", winner, loser)
+	}
+	if got := routingwire.Assignments(s.cfgSvc.Get()); !pb.Equal(got, winner.draft) {
+		t.Fatalf("saved %v, winner %v", got, winner.draft)
 	}
 }

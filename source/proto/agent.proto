@@ -332,6 +332,8 @@ service Agent {
   rpc CreateMcpServer (AddMcpServerRequest) returns (AddMcpServerResponse) {}
   rpc RemoveMcpRegistration (McpRegistrationRequest) returns (RemoveMcpServerResponse) {}
   rpc RestartMcpRegistration (McpRegistrationRequest) returns (RestartMcpServerResponse) {}
+  // Both drafts are required. Returns ABORTED if the saved assignments changed.
+  rpc CompareAndUpdateRouting(CompareAndUpdateRoutingRequest) returns (UpdateRoutingAssignmentsResponse) {}
 }
 
 // ExportImageRequest identifies one attached image. If conversation_id is
@@ -2979,4 +2981,9 @@ message WorkerInputResponse {
 message McpRegistrationRequest {
   string name = 1;
   string registration_id = 2;
+}
+
+message CompareAndUpdateRoutingRequest {
+  RoutingAssignments expected = 1;
+  RoutingAssignments assignments = 2;
 }

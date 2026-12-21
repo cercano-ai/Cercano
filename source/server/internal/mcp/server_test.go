@@ -1576,6 +1576,10 @@ func (m *mockAgentClient) UpdateRoutingAssignments(context.Context, *proto.Updat
 	return nil, status.Error(codes.Unimplemented, "not used in MCP fixture")
 }
 
+func (m *mockAgentClient) CompareAndUpdateRouting(context.Context, *proto.CompareAndUpdateRoutingRequest, ...grpc.CallOption) (*proto.UpdateRoutingAssignmentsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "not used in MCP fixture")
+}
+
 func (m *mockAgentClient) ResetSetup(context.Context, *proto.ResetSetupRequest, ...grpc.CallOption) (*proto.ResetSetupResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "setup reset is not an MCP tool")
 }

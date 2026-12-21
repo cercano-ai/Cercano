@@ -39,6 +39,9 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal const string RestartMcpRegistrationPath = "/agent.Agent/RestartMcpRegistration";
     private const string RemoveMcpPath = "/agent.Agent/RemoveMcpServer";
     private const string RestartMcpPath = "/agent.Agent/RestartMcpServer";
+    internal const string GetCloudProvidersPath = "/agent.Agent/GetCloudProviders";
+    internal const string CompareAndUpdateRoutingPath = "/agent.Agent/CompareAndUpdateRouting";
+    private const string UpdateRoutingAssignmentsPath = "/agent.Agent/UpdateRoutingAssignments";
 
     internal sealed record ObserveReply(string? Lifetime, StatusCode Status,
         params Wire.StreamProcessResponse[] Messages);
@@ -60,23 +63,28 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal ConcurrentQueue<Wire.AddMcpServerRequest> CreateMcpRequests { get; } = new();
     internal ConcurrentQueue<Wire.McpRegistrationRequest> ChangeMcpRequests { get; } = new();
 
+    internal sealed record RoutingScript(Wire.RoutingSnapshot Initial, Wire.RoutingSnapshot? Readback = null,
+        StatusCode UpdateStatus = StatusCode.OK, string Warning = "");
+    internal ConcurrentQueue<Wire.CompareAndUpdateRoutingRequest> RoutingUpdates { get; } = new();
+    private int routingReadCount;
+
     // null emulates an older agent that does not implement the policy RPC.
     private LoopbackAgent(bool? credentialsDisabled, Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer,
-        McpScript? mcp)
+        McpScript? mcp, RoutingScript? routing)
     {
         host = new HostBuilder().ConfigureWebHost(web => web
             .UseKestrel(options => options.Listen(IPAddress.Loopback, 0,
                 listener => listener.Protocols = HttpProtocols.Http2))
-            .Configure(app => app.Run(context => HandleAsync(context, credentialsDisabled, keyReply, viewer, mcp))))
+            .Configure(app => app.Run(context => HandleAsync(context, credentialsDisabled, keyReply, viewer, mcp, routing))))
             .Build();
     }
 
     internal static async Task<LoopbackAgent> StartAsync(CancellationToken token,
         bool? credentialsDisabled = false, Wire.SetCloudProfileKeyResponse? keyReply = null, ViewerScript? viewer = null,
-        McpScript? mcp = null)
+        McpScript? mcp = null, RoutingScript? routing = null)
     {
         var agent = new LoopbackAgent(credentialsDisabled,
-            keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true }, viewer, mcp);
+            keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true }, viewer, mcp, routing);
         try
         {
             await agent.host.StartAsync(token);
@@ -93,7 +101,7 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     }
 
     private async Task HandleAsync(HttpContext context, bool? credentialsDisabled,
-        Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer, McpScript? mcp)
+        Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer, McpScript? mcp, RoutingScript? routing)
     {
         var request = context.Request;
         var response = context.Response;
@@ -211,6 +219,33 @@ internal sealed class LoopbackAgent : IAsyncDisposable
             case ListMcpPath when mcp?.ListReply is { } listReply:
                 await ReadUnaryAsync(request, Wire.ListMcpServersRequest.Parser, context.RequestAborted);
                 reply = listReply;
+                break;
+            case GetCloudProvidersPath when routing != null:
+                await ReadUnaryAsync(request, Wire.GetCloudProvidersRequest.Parser, context.RequestAborted);
+                var snapshot = Interlocked.Increment(ref routingReadCount) == 1 ? routing.Initial : routing.Readback;
+                var config = new Wire.GetCloudProvidersResponse();
+                if (snapshot != null)
+                {
+                    config.Assignments = snapshot.Assignments;
+                    config.CustomProfiles.Add(snapshot.Profiles);
+                }
+                reply = config;
+                break;
+            case CompareAndUpdateRoutingPath when routing != null:
+                RoutingUpdates.Enqueue(await ReadUnaryAsync(request, Wire.CompareAndUpdateRoutingRequest.Parser,
+                    context.RequestAborted));
+                if (routing.UpdateStatus != StatusCode.OK)
+                {
+                    response.ContentType = "application/grpc";
+                    response.Headers["grpc-status"] = ((int)routing.UpdateStatus).ToString(CultureInfo.InvariantCulture);
+                    return;
+                }
+                reply = new Wire.UpdateRoutingAssignmentsResponse { Ok = true, Warning = routing.Warning };
+                break;
+            case UpdateRoutingAssignmentsPath when routing != null:
+                // The legacy write would succeed, but must never be used as a fallback.
+                await ReadUnaryAsync(request, Wire.UpdateRoutingAssignmentsRequest.Parser, context.RequestAborted);
+                reply = new Wire.UpdateRoutingAssignmentsResponse { Ok = true };
                 break;
             default:
                 response.ContentType = "application/grpc";

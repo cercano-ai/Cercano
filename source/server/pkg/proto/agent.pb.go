@@ -22752,6 +22752,58 @@ func (x *McpRegistrationRequest) GetRegistrationId() string {
 	return ""
 }
 
+type CompareAndUpdateRoutingRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Expected      *RoutingAssignments    `protobuf:"bytes,1,opt,name=expected,proto3" json:"expected,omitempty"`
+	Assignments   *RoutingAssignments    `protobuf:"bytes,2,opt,name=assignments,proto3" json:"assignments,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompareAndUpdateRoutingRequest) Reset() {
+	*x = CompareAndUpdateRoutingRequest{}
+	mi := &file_agent_proto_msgTypes[292]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompareAndUpdateRoutingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompareAndUpdateRoutingRequest) ProtoMessage() {}
+
+func (x *CompareAndUpdateRoutingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[292]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompareAndUpdateRoutingRequest.ProtoReflect.Descriptor instead.
+func (*CompareAndUpdateRoutingRequest) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{292}
+}
+
+func (x *CompareAndUpdateRoutingRequest) GetExpected() *RoutingAssignments {
+	if x != nil {
+		return x.Expected
+	}
+	return nil
+}
+
+func (x *CompareAndUpdateRoutingRequest) GetAssignments() *RoutingAssignments {
+	if x != nil {
+		return x.Assignments
+	}
+	return nil
+}
+
 var File_agent_proto protoreflect.FileDescriptor
 
 const file_agent_proto_rawDesc = "" +
@@ -24634,7 +24686,10 @@ const file_agent_proto_rawDesc = "" +
 	"\x05error\x18\x03 \x01(\tR\x05error\"U\n" +
 	"\x16McpRegistrationRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
-	"\x0fregistration_id\x18\x02 \x01(\tR\x0eregistrationId*o\n" +
+	"\x0fregistration_id\x18\x02 \x01(\tR\x0eregistrationId\"\x94\x01\n" +
+	"\x1eCompareAndUpdateRoutingRequest\x125\n" +
+	"\bexpected\x18\x01 \x01(\v2\x19.agent.RoutingAssignmentsR\bexpected\x12;\n" +
+	"\vassignments\x18\x02 \x01(\v2\x19.agent.RoutingAssignmentsR\vassignments*o\n" +
 	"\fProgressKind\x12\x1d\n" +
 	"\x19PROGRESS_KIND_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bPROGRESS_KIND_TOOL_ACTIVITY\x10\x01\x12\x1f\n" +
@@ -24675,7 +24730,7 @@ const file_agent_proto_rawDesc = "" +
 	" TERMINAL_CLOSE_STATE_NO_EVIDENCE\x10\x00\x12 \n" +
 	"\x1cTERMINAL_CLOSE_STATE_PENDING\x10\x01\x12 \n" +
 	"\x1cTERMINAL_CLOSE_STATE_BLOCKED\x10\x02\x12!\n" +
-	"\x1dTERMINAL_CLOSE_STATE_COMPLETE\x10\x032\x9aF\n" +
+	"\x1dTERMINAL_CLOSE_STATE_COMPLETE\x10\x032\x87G\n" +
 	"\x05Agent\x12T\n" +
 	"\x0fLifecycleResume\x12\x1e.agent.LifecycleControlRequest\x1a\x1f.agent.LifecycleControlResponse\"\x00\x12U\n" +
 	"\x10LifecycleAcquire\x12\x1e.agent.LifecycleControlRequest\x1a\x1f.agent.LifecycleControlResponse\"\x00\x12U\n" +
@@ -24782,7 +24837,8 @@ const file_agent_proto_rawDesc = "" +
 	"\fObserveReply\x12 .agent.AttachConversationRequest\x1a\x1c.agent.StreamProcessResponse0\x01\x12L\n" +
 	"\x0fCreateMcpServer\x12\x1a.agent.AddMcpServerRequest\x1a\x1b.agent.AddMcpServerResponse\"\x00\x12X\n" +
 	"\x15RemoveMcpRegistration\x12\x1d.agent.McpRegistrationRequest\x1a\x1e.agent.RemoveMcpServerResponse\"\x00\x12Z\n" +
-	"\x16RestartMcpRegistration\x12\x1d.agent.McpRegistrationRequest\x1a\x1f.agent.RestartMcpServerResponse\"\x002\xbf\x03\n" +
+	"\x16RestartMcpRegistration\x12\x1d.agent.McpRegistrationRequest\x1a\x1f.agent.RestartMcpServerResponse\"\x00\x12k\n" +
+	"\x17CompareAndUpdateRouting\x12%.agent.CompareAndUpdateRoutingRequest\x1a'.agent.UpdateRoutingAssignmentsResponse\"\x002\xbf\x03\n" +
 	"\x06Worker\x12N\n" +
 	"\n" +
 	"Accounting\x12\x1e.agent.WorkerAccountingReceipt\x1a\x1c.agent.WorkerAccountingBatch(\x010\x01\x129\n" +
@@ -24813,7 +24869,7 @@ func file_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 300)
+var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 301)
 var file_agent_proto_goTypes = []any{
 	(ProgressKind)(0),                              // 0: agent.ProgressKind
 	(FileAction)(0),                                // 1: agent.FileAction
@@ -25115,14 +25171,15 @@ var file_agent_proto_goTypes = []any{
 	(*WorkerInputOperation)(nil),                   // 297: agent.WorkerInputOperation
 	(*WorkerInputResponse)(nil),                    // 298: agent.WorkerInputResponse
 	(*McpRegistrationRequest)(nil),                 // 299: agent.McpRegistrationRequest
-	nil,                                            // 300: agent.ListRuntimeModelsResponse.RecommendedOpenModelsEntry
-	nil,                                            // 301: agent.GetConfigResponse.ModelTiersEntry
-	nil,                                            // 302: agent.McpServerInfo.EnvEntry
-	nil,                                            // 303: agent.AddMcpServerRequest.EnvEntry
-	nil,                                            // 304: agent.ProfileModelChoices.TierOverridesEntry
-	nil,                                            // 305: agent.RoutingAssignments.TasksEntry
-	nil,                                            // 306: agent.CloudProfileInfo.EffectiveQualityModelsEntry
-	nil,                                            // 307: agent.CloudProfileInfo.RecommendedQualityModelsEntry
+	(*CompareAndUpdateRoutingRequest)(nil),         // 300: agent.CompareAndUpdateRoutingRequest
+	nil,                                            // 301: agent.ListRuntimeModelsResponse.RecommendedOpenModelsEntry
+	nil,                                            // 302: agent.GetConfigResponse.ModelTiersEntry
+	nil,                                            // 303: agent.McpServerInfo.EnvEntry
+	nil,                                            // 304: agent.AddMcpServerRequest.EnvEntry
+	nil,                                            // 305: agent.ProfileModelChoices.TierOverridesEntry
+	nil,                                            // 306: agent.RoutingAssignments.TasksEntry
+	nil,                                            // 307: agent.CloudProfileInfo.EffectiveQualityModelsEntry
+	nil,                                            // 308: agent.CloudProfileInfo.RecommendedQualityModelsEntry
 }
 var file_agent_proto_depIdxs = []int32{
 	17,  // 0: agent.StreamProcessResponse.progress:type_name -> agent.ProgressUpdate
@@ -25156,7 +25213,7 @@ var file_agent_proto_depIdxs = []int32{
 	34,  // 28: agent.GetRuntimeStatusResponse.logs:type_name -> agent.RuntimeLogEntry
 	191, // 29: agent.ListRuntimeModelsResponse.catalog_account_status:type_name -> agent.CatalogAccountStatus
 	31,  // 30: agent.ListRuntimeModelsResponse.models:type_name -> agent.RuntimeModel
-	300, // 31: agent.ListRuntimeModelsResponse.recommended_open_models:type_name -> agent.ListRuntimeModelsResponse.RecommendedOpenModelsEntry
+	301, // 31: agent.ListRuntimeModelsResponse.recommended_open_models:type_name -> agent.ListRuntimeModelsResponse.RecommendedOpenModelsEntry
 	39,  // 32: agent.ListRuntimeModelsResponse.gpus:type_name -> agent.GPUMemory
 	33,  // 33: agent.ListRuntimeEndpointsResponse.endpoints:type_name -> agent.RuntimeEndpoint
 	32,  // 34: agent.StartRuntimeModelResponse.instance:type_name -> agent.RuntimeInstance
@@ -25175,7 +25232,7 @@ var file_agent_proto_depIdxs = []int32{
 	92,  // 47: agent.ExportTrajectoryEvent.failed:type_name -> agent.ExportTrajectoryFailed
 	98,  // 48: agent.GetConversationTurnsResponse.turns:type_name -> agent.ContextTurn
 	103, // 49: agent.ListToolsResponse.tools:type_name -> agent.BuiltinTool
-	301, // 50: agent.GetConfigResponse.model_tiers:type_name -> agent.GetConfigResponse.ModelTiersEntry
+	302, // 50: agent.GetConfigResponse.model_tiers:type_name -> agent.GetConfigResponse.ModelTiersEntry
 	113, // 51: agent.ListSkillsResponse.skills:type_name -> agent.SkillInfo
 	127, // 52: agent.ClientEvent.permission_mode_changed:type_name -> agent.PermissionModeChanged
 	129, // 53: agent.ClientEvent.config_changed:type_name -> agent.ConfigChanged
@@ -25183,16 +25240,16 @@ var file_agent_proto_depIdxs = []int32{
 	128, // 55: agent.ClientEvent.session_profile_changed:type_name -> agent.SessionProfileChanged
 	130, // 56: agent.OpenRuntimeStatusChanged.status:type_name -> agent.OpenRuntimeStatus
 	130, // 57: agent.GetOpenRuntimeStatusResponse.status:type_name -> agent.OpenRuntimeStatus
-	302, // 58: agent.McpServerInfo.env:type_name -> agent.McpServerInfo.EnvEntry
+	303, // 58: agent.McpServerInfo.env:type_name -> agent.McpServerInfo.EnvEntry
 	155, // 59: agent.ListMcpServersResponse.servers:type_name -> agent.McpServerInfo
-	303, // 60: agent.AddMcpServerRequest.env:type_name -> agent.AddMcpServerRequest.EnvEntry
-	304, // 61: agent.ProfileModelChoices.tier_overrides:type_name -> agent.ProfileModelChoices.TierOverridesEntry
-	305, // 62: agent.RoutingAssignments.tasks:type_name -> agent.RoutingAssignments.TasksEntry
+	304, // 60: agent.AddMcpServerRequest.env:type_name -> agent.AddMcpServerRequest.EnvEntry
+	305, // 61: agent.ProfileModelChoices.tier_overrides:type_name -> agent.ProfileModelChoices.TierOverridesEntry
+	306, // 62: agent.RoutingAssignments.tasks:type_name -> agent.RoutingAssignments.TasksEntry
 	166, // 63: agent.RoutingSnapshot.assignments:type_name -> agent.RoutingAssignments
 	168, // 64: agent.RoutingSnapshot.profiles:type_name -> agent.CloudProfileInfo
 	164, // 65: agent.CloudProfileInfo.model_choices:type_name -> agent.ProfileModelChoices
-	306, // 66: agent.CloudProfileInfo.effective_quality_models:type_name -> agent.CloudProfileInfo.EffectiveQualityModelsEntry
-	307, // 67: agent.CloudProfileInfo.recommended_quality_models:type_name -> agent.CloudProfileInfo.RecommendedQualityModelsEntry
+	307, // 66: agent.CloudProfileInfo.effective_quality_models:type_name -> agent.CloudProfileInfo.EffectiveQualityModelsEntry
+	308, // 67: agent.CloudProfileInfo.recommended_quality_models:type_name -> agent.CloudProfileInfo.RecommendedQualityModelsEntry
 	168, // 68: agent.GetCloudProfilesResponse.profiles:type_name -> agent.CloudProfileInfo
 	168, // 69: agent.CloudProvider.profiles:type_name -> agent.CloudProfileInfo
 	171, // 70: agent.GetCloudProvidersResponse.providers:type_name -> agent.CloudProvider
@@ -25307,240 +25364,244 @@ var file_agent_proto_depIdxs = []int32{
 	154, // 179: agent.InputRequest.permission:type_name -> agent.PermissionRequired
 	231, // 180: agent.InputRequest.authentication:type_name -> agent.AuthenticationRequired
 	295, // 181: agent.InputRequestState.opened:type_name -> agent.InputRequest
-	165, // 182: agent.RoutingAssignments.TasksEntry.value:type_name -> agent.TaskModelAssignment
-	284, // 183: agent.Agent.LifecycleResume:input_type -> agent.LifecycleControlRequest
-	284, // 184: agent.Agent.LifecycleAcquire:input_type -> agent.LifecycleControlRequest
-	284, // 185: agent.Agent.LifecycleRelease:input_type -> agent.LifecycleControlRequest
-	293, // 186: agent.Agent.ObserveTerminalClose:input_type -> agent.ObserveTerminalCloseRequest
-	284, // 187: agent.Agent.CancelClosingTasks:input_type -> agent.LifecycleControlRequest
-	284, // 188: agent.Agent.LifecyclePrepare:input_type -> agent.LifecycleControlRequest
-	284, // 189: agent.Agent.LifecycleValidateReceipt:input_type -> agent.LifecycleControlRequest
-	284, // 190: agent.Agent.LifecycleRelinquish:input_type -> agent.LifecycleControlRequest
-	290, // 191: agent.Agent.LifecycleRecover:input_type -> agent.LifecycleRecoverRequest
-	284, // 192: agent.Agent.LifecycleForceRelinquish:input_type -> agent.LifecycleControlRequest
-	284, // 193: agent.Agent.LifecycleClaim:input_type -> agent.LifecycleControlRequest
-	284, // 194: agent.Agent.LifecycleList:input_type -> agent.LifecycleControlRequest
-	284, // 195: agent.Agent.LifecycleRetire:input_type -> agent.LifecycleControlRequest
-	278, // 196: agent.Agent.GetDevelopmentHostIdentity:input_type -> agent.GetDevelopmentHostIdentityRequest
-	280, // 197: agent.Agent.CheckRetainedSession:input_type -> agent.CheckRetainedSessionRequest
-	276, // 198: agent.Agent.GetCredentialPolicy:input_type -> agent.GetCredentialPolicyRequest
-	260, // 199: agent.Agent.SessionModel:input_type -> agent.SessionModelRequest
-	19,  // 200: agent.Agent.ProcessRequest:input_type -> agent.ProcessRequestRequest
-	19,  // 201: agent.Agent.StreamProcessRequest:input_type -> agent.ProcessRequestRequest
-	198, // 202: agent.Agent.AttachConversation:input_type -> agent.AttachConversationRequest
-	269, // 203: agent.Agent.SubscribeTasks:input_type -> agent.SubscribeTasksRequest
-	270, // 204: agent.Agent.GetTaskMessages:input_type -> agent.GetTaskMessagesRequest
-	21,  // 205: agent.Agent.UpdateConfig:input_type -> agent.UpdateConfigRequest
-	245, // 206: agent.Agent.ResetSetup:input_type -> agent.ResetSetupRequest
-	23,  // 207: agent.Agent.ShutdownAgent:input_type -> agent.ShutdownAgentRequest
-	110, // 208: agent.Agent.GetConfig:input_type -> agent.GetConfigRequest
-	61,  // 209: agent.Agent.ListConversations:input_type -> agent.ListConversationsRequest
-	63,  // 210: agent.Agent.ResumeConversation:input_type -> agent.ResumeConversationRequest
-	63,  // 211: agent.Agent.StreamResumeConversation:input_type -> agent.ResumeConversationRequest
-	66,  // 212: agent.Agent.StreamResumeConversationViewportFirst:input_type -> agent.ResumeConversationViewportFirstRequest
-	68,  // 213: agent.Agent.DeleteConversation:input_type -> agent.DeleteConversationRequest
-	70,  // 214: agent.Agent.RenameConversation:input_type -> agent.RenameConversationRequest
-	72,  // 215: agent.Agent.GetConversation:input_type -> agent.GetConversationRequest
-	73,  // 216: agent.Agent.ListSubAgents:input_type -> agent.ListSubAgentsRequest
-	75,  // 217: agent.Agent.DismissSubAgent:input_type -> agent.DismissSubAgentRequest
-	288, // 218: agent.Agent.ReopenSubAgent:input_type -> agent.ReopenSubAgentRequest
-	78,  // 219: agent.Agent.GetContextUsage:input_type -> agent.GetContextUsageRequest
-	252, // 220: agent.Agent.GetTokenMetrics:input_type -> agent.GetTokenMetricsRequest
-	82,  // 221: agent.Agent.GetCompactionState:input_type -> agent.GetCompactionStateRequest
-	84,  // 222: agent.Agent.ElideContext:input_type -> agent.ElideContextRequest
-	80,  // 223: agent.Agent.SuggestNextPrompt:input_type -> agent.SuggestNextPromptRequest
-	132, // 224: agent.Agent.GetOpenRuntimeStatus:input_type -> agent.GetOpenRuntimeStatusRequest
-	134, // 225: agent.Agent.InstallOpenRuntime:input_type -> agent.InstallOpenRuntimeRequest
-	136, // 226: agent.Agent.RegenerateContext:input_type -> agent.RegenerateContextRequest
-	86,  // 227: agent.Agent.ExportContext:input_type -> agent.ExportContextRequest
-	88,  // 228: agent.Agent.ExportTrajectory:input_type -> agent.ExportTrajectoryRequest
-	94,  // 229: agent.Agent.GetConversationTurns:input_type -> agent.GetConversationTurnsRequest
-	96,  // 230: agent.Agent.GetToolCall:input_type -> agent.GetToolCallRequest
-	104, // 231: agent.Agent.ListTools:input_type -> agent.ListToolsRequest
-	106, // 232: agent.Agent.InvokeTool:input_type -> agent.InvokeToolRequest
-	108, // 233: agent.Agent.InvokeCapability:input_type -> agent.InvokeCapabilityRequest
-	28,  // 234: agent.Agent.ListModels:input_type -> agent.ListModelsRequest
-	35,  // 235: agent.Agent.GetRuntimeStatus:input_type -> agent.GetRuntimeStatusRequest
-	37,  // 236: agent.Agent.ListRuntimeModels:input_type -> agent.ListRuntimeModelsRequest
-	44,  // 237: agent.Agent.ListRuntimeEndpoints:input_type -> agent.ListRuntimeEndpointsRequest
-	46,  // 238: agent.Agent.StartRuntimeModel:input_type -> agent.StartRuntimeModelRequest
-	48,  // 239: agent.Agent.StopRuntimeModel:input_type -> agent.StopRuntimeModelRequest
-	50,  // 240: agent.Agent.RestartRuntime:input_type -> agent.RestartRuntimeRequest
-	52,  // 241: agent.Agent.DownloadRuntimeModel:input_type -> agent.DownloadRuntimeModelRequest
-	54,  // 242: agent.Agent.CancelRuntimeModelDownload:input_type -> agent.CancelRuntimeModelDownloadRequest
-	56,  // 243: agent.Agent.DeleteRuntimeModel:input_type -> agent.DeleteRuntimeModelRequest
-	42,  // 244: agent.Agent.RefreshOnlineCatalog:input_type -> agent.RefreshOnlineCatalogRequest
-	40,  // 245: agent.Agent.GetModelRAMEstimate:input_type -> agent.GetModelRAMEstimateRequest
-	58,  // 246: agent.Agent.StreamRuntimeLogs:input_type -> agent.StreamRuntimeLogsRequest
-	112, // 247: agent.Agent.ListSkills:input_type -> agent.ListSkillsRequest
-	115, // 248: agent.Agent.GetSkill:input_type -> agent.GetSkillRequest
-	117, // 249: agent.Agent.SetPermissionMode:input_type -> agent.SetPermissionModeRequest
-	119, // 250: agent.Agent.GetPermissionMode:input_type -> agent.GetPermissionModeRequest
-	121, // 251: agent.Agent.SetSessionProfile:input_type -> agent.SetSessionProfileRequest
-	123, // 252: agent.Agent.GetSessionProfile:input_type -> agent.GetSessionProfileRequest
-	125, // 253: agent.Agent.SubscribeEvents:input_type -> agent.SubscribeEventsRequest
-	138, // 254: agent.Agent.AllowToolCall:input_type -> agent.AllowToolCallRequest
-	140, // 255: agent.Agent.DecideToolPrompt:input_type -> agent.DecideToolPromptRequest
-	142, // 256: agent.Agent.DenyToolCall:input_type -> agent.DenyToolCallRequest
-	144, // 257: agent.Agent.AcceptRollover:input_type -> agent.AcceptRolloverRequest
-	146, // 258: agent.Agent.DeclineRollover:input_type -> agent.DeclineRolloverRequest
-	148, // 259: agent.Agent.GetProviderCapabilities:input_type -> agent.GetProviderCapabilitiesRequest
-	99,  // 260: agent.Agent.ProposeContextEdit:input_type -> agent.ProposeContextEditRequest
-	101, // 261: agent.Agent.DeleteConversationTurns:input_type -> agent.DeleteConversationTurnsRequest
-	156, // 262: agent.Agent.ListMcpServers:input_type -> agent.ListMcpServersRequest
-	158, // 263: agent.Agent.AddMcpServer:input_type -> agent.AddMcpServerRequest
-	160, // 264: agent.Agent.RemoveMcpServer:input_type -> agent.RemoveMcpServerRequest
-	162, // 265: agent.Agent.RestartMcpServer:input_type -> agent.RestartMcpServerRequest
-	169, // 266: agent.Agent.GetCloudProfiles:input_type -> agent.GetCloudProfilesRequest
-	172, // 267: agent.Agent.GetCloudProviders:input_type -> agent.GetCloudProvidersRequest
-	174, // 268: agent.Agent.UpdateRoutingAssignments:input_type -> agent.UpdateRoutingAssignmentsRequest
-	176, // 269: agent.Agent.SetActiveCloudProfile:input_type -> agent.SetActiveCloudProfileRequest
-	178, // 270: agent.Agent.SetBackupCloudProfile:input_type -> agent.SetBackupCloudProfileRequest
-	180, // 271: agent.Agent.SetCloudProfileKey:input_type -> agent.SetCloudProfileKeyRequest
-	182, // 272: agent.Agent.UpsertCloudProfile:input_type -> agent.UpsertCloudProfileRequest
-	184, // 273: agent.Agent.RemoveCloudProfile:input_type -> agent.RemoveCloudProfileRequest
-	187, // 274: agent.Agent.ListCloudProfileModels:input_type -> agent.ListCloudProfileModelsRequest
-	192, // 275: agent.Agent.StartChatGPTLogin:input_type -> agent.StartChatGPTLoginRequest
-	194, // 276: agent.Agent.StartClaudeLogin:input_type -> agent.StartClaudeLoginRequest
-	196, // 277: agent.Agent.SubmitClaudeLoginCode:input_type -> agent.SubmitClaudeLoginCodeRequest
-	228, // 278: agent.Agent.ReauthenticateCloud:input_type -> agent.CloudReauthenticationRequest
-	232, // 279: agent.Agent.ResolveAuthentication:input_type -> agent.AuthenticationDecisionRequest
-	8,   // 280: agent.Agent.ExportImage:input_type -> agent.ExportImageRequest
-	198, // 281: agent.Agent.ObserveReply:input_type -> agent.AttachConversationRequest
-	158, // 282: agent.Agent.CreateMcpServer:input_type -> agent.AddMcpServerRequest
-	299, // 283: agent.Agent.RemoveMcpRegistration:input_type -> agent.McpRegistrationRequest
-	299, // 284: agent.Agent.RestartMcpRegistration:input_type -> agent.McpRegistrationRequest
-	249, // 285: agent.Worker.Accounting:input_type -> agent.WorkerAccountingReceipt
-	199, // 286: agent.Worker.RunTurn:input_type -> agent.HostToWorker
-	199, // 287: agent.Worker.RunTurnWithAuthentication:input_type -> agent.HostToWorker
-	199, // 288: agent.Worker.RunManagedTurn:input_type -> agent.HostToWorker
-	199, // 289: agent.Worker.RunManagedTurnWithSettings:input_type -> agent.HostToWorker
-	199, // 290: agent.Worker.RunManagedTurnWithSelection:input_type -> agent.HostToWorker
-	262, // 291: agent.Enterprise.Login:input_type -> agent.EnterpriseLoginRequest
-	263, // 292: agent.Enterprise.GetStatus:input_type -> agent.EnterpriseControlRequest
-	263, // 293: agent.Enterprise.Synchronize:input_type -> agent.EnterpriseControlRequest
-	263, // 294: agent.Enterprise.GetPolicy:input_type -> agent.EnterpriseControlRequest
-	263, // 295: agent.Enterprise.Logout:input_type -> agent.EnterpriseControlRequest
-	263, // 296: agent.Enterprise.UseStandalone:input_type -> agent.EnterpriseControlRequest
-	285, // 297: agent.Agent.LifecycleResume:output_type -> agent.LifecycleControlResponse
-	285, // 298: agent.Agent.LifecycleAcquire:output_type -> agent.LifecycleControlResponse
-	285, // 299: agent.Agent.LifecycleRelease:output_type -> agent.LifecycleControlResponse
-	294, // 300: agent.Agent.ObserveTerminalClose:output_type -> agent.ObserveTerminalCloseResponse
-	285, // 301: agent.Agent.CancelClosingTasks:output_type -> agent.LifecycleControlResponse
-	285, // 302: agent.Agent.LifecyclePrepare:output_type -> agent.LifecycleControlResponse
-	285, // 303: agent.Agent.LifecycleValidateReceipt:output_type -> agent.LifecycleControlResponse
-	285, // 304: agent.Agent.LifecycleRelinquish:output_type -> agent.LifecycleControlResponse
-	285, // 305: agent.Agent.LifecycleRecover:output_type -> agent.LifecycleControlResponse
-	285, // 306: agent.Agent.LifecycleForceRelinquish:output_type -> agent.LifecycleControlResponse
-	285, // 307: agent.Agent.LifecycleClaim:output_type -> agent.LifecycleControlResponse
-	285, // 308: agent.Agent.LifecycleList:output_type -> agent.LifecycleControlResponse
-	285, // 309: agent.Agent.LifecycleRetire:output_type -> agent.LifecycleControlResponse
-	279, // 310: agent.Agent.GetDevelopmentHostIdentity:output_type -> agent.GetDevelopmentHostIdentityResponse
-	281, // 311: agent.Agent.CheckRetainedSession:output_type -> agent.CheckRetainedSessionResponse
-	277, // 312: agent.Agent.GetCredentialPolicy:output_type -> agent.GetCredentialPolicyResponse
-	261, // 313: agent.Agent.SessionModel:output_type -> agent.SessionModelResponse
-	25,  // 314: agent.Agent.ProcessRequest:output_type -> agent.ProcessRequestResponse
-	11,  // 315: agent.Agent.StreamProcessRequest:output_type -> agent.StreamProcessResponse
-	11,  // 316: agent.Agent.AttachConversation:output_type -> agent.StreamProcessResponse
-	275, // 317: agent.Agent.SubscribeTasks:output_type -> agent.TaskSubscriptionEvent
-	271, // 318: agent.Agent.GetTaskMessages:output_type -> agent.GetTaskMessagesResponse
-	22,  // 319: agent.Agent.UpdateConfig:output_type -> agent.UpdateConfigResponse
-	246, // 320: agent.Agent.ResetSetup:output_type -> agent.ResetSetupResponse
-	24,  // 321: agent.Agent.ShutdownAgent:output_type -> agent.ShutdownAgentResponse
-	111, // 322: agent.Agent.GetConfig:output_type -> agent.GetConfigResponse
-	62,  // 323: agent.Agent.ListConversations:output_type -> agent.ListConversationsResponse
-	64,  // 324: agent.Agent.ResumeConversation:output_type -> agent.ResumeConversationResponse
-	65,  // 325: agent.Agent.StreamResumeConversation:output_type -> agent.ResumeConversationChunk
-	67,  // 326: agent.Agent.StreamResumeConversationViewportFirst:output_type -> agent.ResumeConversationViewportFirstEvent
-	69,  // 327: agent.Agent.DeleteConversation:output_type -> agent.DeleteConversationResponse
-	71,  // 328: agent.Agent.RenameConversation:output_type -> agent.RenameConversationResponse
-	59,  // 329: agent.Agent.GetConversation:output_type -> agent.Conversation
-	74,  // 330: agent.Agent.ListSubAgents:output_type -> agent.ListSubAgentsResponse
-	76,  // 331: agent.Agent.DismissSubAgent:output_type -> agent.DismissSubAgentResponse
-	289, // 332: agent.Agent.ReopenSubAgent:output_type -> agent.ReopenSubAgentResponse
-	79,  // 333: agent.Agent.GetContextUsage:output_type -> agent.GetContextUsageResponse
-	258, // 334: agent.Agent.GetTokenMetrics:output_type -> agent.GetTokenMetricsResponse
-	83,  // 335: agent.Agent.GetCompactionState:output_type -> agent.GetCompactionStateResponse
-	85,  // 336: agent.Agent.ElideContext:output_type -> agent.ElideContextResponse
-	81,  // 337: agent.Agent.SuggestNextPrompt:output_type -> agent.SuggestNextPromptResponse
-	133, // 338: agent.Agent.GetOpenRuntimeStatus:output_type -> agent.GetOpenRuntimeStatusResponse
-	135, // 339: agent.Agent.InstallOpenRuntime:output_type -> agent.InstallProgress
-	137, // 340: agent.Agent.RegenerateContext:output_type -> agent.RegenerateContextProgress
-	87,  // 341: agent.Agent.ExportContext:output_type -> agent.ExportContextResponse
-	93,  // 342: agent.Agent.ExportTrajectory:output_type -> agent.ExportTrajectoryEvent
-	95,  // 343: agent.Agent.GetConversationTurns:output_type -> agent.GetConversationTurnsResponse
-	97,  // 344: agent.Agent.GetToolCall:output_type -> agent.GetToolCallResponse
-	105, // 345: agent.Agent.ListTools:output_type -> agent.ListToolsResponse
-	107, // 346: agent.Agent.InvokeTool:output_type -> agent.InvokeToolResponse
-	109, // 347: agent.Agent.InvokeCapability:output_type -> agent.InvokeCapabilityResponse
-	30,  // 348: agent.Agent.ListModels:output_type -> agent.ListModelsResponse
-	36,  // 349: agent.Agent.GetRuntimeStatus:output_type -> agent.GetRuntimeStatusResponse
-	38,  // 350: agent.Agent.ListRuntimeModels:output_type -> agent.ListRuntimeModelsResponse
-	45,  // 351: agent.Agent.ListRuntimeEndpoints:output_type -> agent.ListRuntimeEndpointsResponse
-	47,  // 352: agent.Agent.StartRuntimeModel:output_type -> agent.StartRuntimeModelResponse
-	49,  // 353: agent.Agent.StopRuntimeModel:output_type -> agent.StopRuntimeModelResponse
-	51,  // 354: agent.Agent.RestartRuntime:output_type -> agent.RestartRuntimeResponse
-	53,  // 355: agent.Agent.DownloadRuntimeModel:output_type -> agent.DownloadRuntimeModelResponse
-	55,  // 356: agent.Agent.CancelRuntimeModelDownload:output_type -> agent.CancelRuntimeModelDownloadResponse
-	57,  // 357: agent.Agent.DeleteRuntimeModel:output_type -> agent.DeleteRuntimeModelResponse
-	43,  // 358: agent.Agent.RefreshOnlineCatalog:output_type -> agent.RefreshOnlineCatalogResponse
-	41,  // 359: agent.Agent.GetModelRAMEstimate:output_type -> agent.GetModelRAMEstimateResponse
-	34,  // 360: agent.Agent.StreamRuntimeLogs:output_type -> agent.RuntimeLogEntry
-	114, // 361: agent.Agent.ListSkills:output_type -> agent.ListSkillsResponse
-	116, // 362: agent.Agent.GetSkill:output_type -> agent.GetSkillResponse
-	118, // 363: agent.Agent.SetPermissionMode:output_type -> agent.SetPermissionModeResponse
-	120, // 364: agent.Agent.GetPermissionMode:output_type -> agent.GetPermissionModeResponse
-	122, // 365: agent.Agent.SetSessionProfile:output_type -> agent.SetSessionProfileResponse
-	124, // 366: agent.Agent.GetSessionProfile:output_type -> agent.GetSessionProfileResponse
-	126, // 367: agent.Agent.SubscribeEvents:output_type -> agent.ClientEvent
-	139, // 368: agent.Agent.AllowToolCall:output_type -> agent.AllowToolCallResponse
-	141, // 369: agent.Agent.DecideToolPrompt:output_type -> agent.DecideToolPromptResponse
-	143, // 370: agent.Agent.DenyToolCall:output_type -> agent.DenyToolCallResponse
-	145, // 371: agent.Agent.AcceptRollover:output_type -> agent.AcceptRolloverResponse
-	147, // 372: agent.Agent.DeclineRollover:output_type -> agent.DeclineRolloverResponse
-	149, // 373: agent.Agent.GetProviderCapabilities:output_type -> agent.GetProviderCapabilitiesResponse
-	100, // 374: agent.Agent.ProposeContextEdit:output_type -> agent.ProposeContextEditResponse
-	102, // 375: agent.Agent.DeleteConversationTurns:output_type -> agent.DeleteConversationTurnsResponse
-	157, // 376: agent.Agent.ListMcpServers:output_type -> agent.ListMcpServersResponse
-	159, // 377: agent.Agent.AddMcpServer:output_type -> agent.AddMcpServerResponse
-	161, // 378: agent.Agent.RemoveMcpServer:output_type -> agent.RemoveMcpServerResponse
-	163, // 379: agent.Agent.RestartMcpServer:output_type -> agent.RestartMcpServerResponse
-	170, // 380: agent.Agent.GetCloudProfiles:output_type -> agent.GetCloudProfilesResponse
-	173, // 381: agent.Agent.GetCloudProviders:output_type -> agent.GetCloudProvidersResponse
-	175, // 382: agent.Agent.UpdateRoutingAssignments:output_type -> agent.UpdateRoutingAssignmentsResponse
-	177, // 383: agent.Agent.SetActiveCloudProfile:output_type -> agent.SetActiveCloudProfileResponse
-	179, // 384: agent.Agent.SetBackupCloudProfile:output_type -> agent.SetBackupCloudProfileResponse
-	181, // 385: agent.Agent.SetCloudProfileKey:output_type -> agent.SetCloudProfileKeyResponse
-	183, // 386: agent.Agent.UpsertCloudProfile:output_type -> agent.UpsertCloudProfileResponse
-	185, // 387: agent.Agent.RemoveCloudProfile:output_type -> agent.RemoveCloudProfileResponse
-	188, // 388: agent.Agent.ListCloudProfileModels:output_type -> agent.ListCloudProfileModelsResponse
-	193, // 389: agent.Agent.StartChatGPTLogin:output_type -> agent.StartChatGPTLoginEvent
-	195, // 390: agent.Agent.StartClaudeLogin:output_type -> agent.StartClaudeLoginEvent
-	197, // 391: agent.Agent.SubmitClaudeLoginCode:output_type -> agent.SubmitClaudeLoginCodeResponse
-	229, // 392: agent.Agent.ReauthenticateCloud:output_type -> agent.CloudLoginEvent
-	235, // 393: agent.Agent.ResolveAuthentication:output_type -> agent.AuthenticationDecisionResponse
-	9,   // 394: agent.Agent.ExportImage:output_type -> agent.ExportImageResponse
-	11,  // 395: agent.Agent.ObserveReply:output_type -> agent.StreamProcessResponse
-	159, // 396: agent.Agent.CreateMcpServer:output_type -> agent.AddMcpServerResponse
-	161, // 397: agent.Agent.RemoveMcpRegistration:output_type -> agent.RemoveMcpServerResponse
-	163, // 398: agent.Agent.RestartMcpRegistration:output_type -> agent.RestartMcpServerResponse
-	248, // 399: agent.Worker.Accounting:output_type -> agent.WorkerAccountingBatch
-	201, // 400: agent.Worker.RunTurn:output_type -> agent.WorkerToHost
-	201, // 401: agent.Worker.RunTurnWithAuthentication:output_type -> agent.WorkerToHost
-	201, // 402: agent.Worker.RunManagedTurn:output_type -> agent.WorkerToHost
-	201, // 403: agent.Worker.RunManagedTurnWithSettings:output_type -> agent.WorkerToHost
-	201, // 404: agent.Worker.RunManagedTurnWithSelection:output_type -> agent.WorkerToHost
-	264, // 405: agent.Enterprise.Login:output_type -> agent.EnterpriseStatus
-	264, // 406: agent.Enterprise.GetStatus:output_type -> agent.EnterpriseStatus
-	264, // 407: agent.Enterprise.Synchronize:output_type -> agent.EnterpriseStatus
-	265, // 408: agent.Enterprise.GetPolicy:output_type -> agent.EnterprisePolicy
-	264, // 409: agent.Enterprise.Logout:output_type -> agent.EnterpriseStatus
-	264, // 410: agent.Enterprise.UseStandalone:output_type -> agent.EnterpriseStatus
-	297, // [297:411] is the sub-list for method output_type
-	183, // [183:297] is the sub-list for method input_type
-	183, // [183:183] is the sub-list for extension type_name
-	183, // [183:183] is the sub-list for extension extendee
-	0,   // [0:183] is the sub-list for field type_name
+	166, // 182: agent.CompareAndUpdateRoutingRequest.expected:type_name -> agent.RoutingAssignments
+	166, // 183: agent.CompareAndUpdateRoutingRequest.assignments:type_name -> agent.RoutingAssignments
+	165, // 184: agent.RoutingAssignments.TasksEntry.value:type_name -> agent.TaskModelAssignment
+	284, // 185: agent.Agent.LifecycleResume:input_type -> agent.LifecycleControlRequest
+	284, // 186: agent.Agent.LifecycleAcquire:input_type -> agent.LifecycleControlRequest
+	284, // 187: agent.Agent.LifecycleRelease:input_type -> agent.LifecycleControlRequest
+	293, // 188: agent.Agent.ObserveTerminalClose:input_type -> agent.ObserveTerminalCloseRequest
+	284, // 189: agent.Agent.CancelClosingTasks:input_type -> agent.LifecycleControlRequest
+	284, // 190: agent.Agent.LifecyclePrepare:input_type -> agent.LifecycleControlRequest
+	284, // 191: agent.Agent.LifecycleValidateReceipt:input_type -> agent.LifecycleControlRequest
+	284, // 192: agent.Agent.LifecycleRelinquish:input_type -> agent.LifecycleControlRequest
+	290, // 193: agent.Agent.LifecycleRecover:input_type -> agent.LifecycleRecoverRequest
+	284, // 194: agent.Agent.LifecycleForceRelinquish:input_type -> agent.LifecycleControlRequest
+	284, // 195: agent.Agent.LifecycleClaim:input_type -> agent.LifecycleControlRequest
+	284, // 196: agent.Agent.LifecycleList:input_type -> agent.LifecycleControlRequest
+	284, // 197: agent.Agent.LifecycleRetire:input_type -> agent.LifecycleControlRequest
+	278, // 198: agent.Agent.GetDevelopmentHostIdentity:input_type -> agent.GetDevelopmentHostIdentityRequest
+	280, // 199: agent.Agent.CheckRetainedSession:input_type -> agent.CheckRetainedSessionRequest
+	276, // 200: agent.Agent.GetCredentialPolicy:input_type -> agent.GetCredentialPolicyRequest
+	260, // 201: agent.Agent.SessionModel:input_type -> agent.SessionModelRequest
+	19,  // 202: agent.Agent.ProcessRequest:input_type -> agent.ProcessRequestRequest
+	19,  // 203: agent.Agent.StreamProcessRequest:input_type -> agent.ProcessRequestRequest
+	198, // 204: agent.Agent.AttachConversation:input_type -> agent.AttachConversationRequest
+	269, // 205: agent.Agent.SubscribeTasks:input_type -> agent.SubscribeTasksRequest
+	270, // 206: agent.Agent.GetTaskMessages:input_type -> agent.GetTaskMessagesRequest
+	21,  // 207: agent.Agent.UpdateConfig:input_type -> agent.UpdateConfigRequest
+	245, // 208: agent.Agent.ResetSetup:input_type -> agent.ResetSetupRequest
+	23,  // 209: agent.Agent.ShutdownAgent:input_type -> agent.ShutdownAgentRequest
+	110, // 210: agent.Agent.GetConfig:input_type -> agent.GetConfigRequest
+	61,  // 211: agent.Agent.ListConversations:input_type -> agent.ListConversationsRequest
+	63,  // 212: agent.Agent.ResumeConversation:input_type -> agent.ResumeConversationRequest
+	63,  // 213: agent.Agent.StreamResumeConversation:input_type -> agent.ResumeConversationRequest
+	66,  // 214: agent.Agent.StreamResumeConversationViewportFirst:input_type -> agent.ResumeConversationViewportFirstRequest
+	68,  // 215: agent.Agent.DeleteConversation:input_type -> agent.DeleteConversationRequest
+	70,  // 216: agent.Agent.RenameConversation:input_type -> agent.RenameConversationRequest
+	72,  // 217: agent.Agent.GetConversation:input_type -> agent.GetConversationRequest
+	73,  // 218: agent.Agent.ListSubAgents:input_type -> agent.ListSubAgentsRequest
+	75,  // 219: agent.Agent.DismissSubAgent:input_type -> agent.DismissSubAgentRequest
+	288, // 220: agent.Agent.ReopenSubAgent:input_type -> agent.ReopenSubAgentRequest
+	78,  // 221: agent.Agent.GetContextUsage:input_type -> agent.GetContextUsageRequest
+	252, // 222: agent.Agent.GetTokenMetrics:input_type -> agent.GetTokenMetricsRequest
+	82,  // 223: agent.Agent.GetCompactionState:input_type -> agent.GetCompactionStateRequest
+	84,  // 224: agent.Agent.ElideContext:input_type -> agent.ElideContextRequest
+	80,  // 225: agent.Agent.SuggestNextPrompt:input_type -> agent.SuggestNextPromptRequest
+	132, // 226: agent.Agent.GetOpenRuntimeStatus:input_type -> agent.GetOpenRuntimeStatusRequest
+	134, // 227: agent.Agent.InstallOpenRuntime:input_type -> agent.InstallOpenRuntimeRequest
+	136, // 228: agent.Agent.RegenerateContext:input_type -> agent.RegenerateContextRequest
+	86,  // 229: agent.Agent.ExportContext:input_type -> agent.ExportContextRequest
+	88,  // 230: agent.Agent.ExportTrajectory:input_type -> agent.ExportTrajectoryRequest
+	94,  // 231: agent.Agent.GetConversationTurns:input_type -> agent.GetConversationTurnsRequest
+	96,  // 232: agent.Agent.GetToolCall:input_type -> agent.GetToolCallRequest
+	104, // 233: agent.Agent.ListTools:input_type -> agent.ListToolsRequest
+	106, // 234: agent.Agent.InvokeTool:input_type -> agent.InvokeToolRequest
+	108, // 235: agent.Agent.InvokeCapability:input_type -> agent.InvokeCapabilityRequest
+	28,  // 236: agent.Agent.ListModels:input_type -> agent.ListModelsRequest
+	35,  // 237: agent.Agent.GetRuntimeStatus:input_type -> agent.GetRuntimeStatusRequest
+	37,  // 238: agent.Agent.ListRuntimeModels:input_type -> agent.ListRuntimeModelsRequest
+	44,  // 239: agent.Agent.ListRuntimeEndpoints:input_type -> agent.ListRuntimeEndpointsRequest
+	46,  // 240: agent.Agent.StartRuntimeModel:input_type -> agent.StartRuntimeModelRequest
+	48,  // 241: agent.Agent.StopRuntimeModel:input_type -> agent.StopRuntimeModelRequest
+	50,  // 242: agent.Agent.RestartRuntime:input_type -> agent.RestartRuntimeRequest
+	52,  // 243: agent.Agent.DownloadRuntimeModel:input_type -> agent.DownloadRuntimeModelRequest
+	54,  // 244: agent.Agent.CancelRuntimeModelDownload:input_type -> agent.CancelRuntimeModelDownloadRequest
+	56,  // 245: agent.Agent.DeleteRuntimeModel:input_type -> agent.DeleteRuntimeModelRequest
+	42,  // 246: agent.Agent.RefreshOnlineCatalog:input_type -> agent.RefreshOnlineCatalogRequest
+	40,  // 247: agent.Agent.GetModelRAMEstimate:input_type -> agent.GetModelRAMEstimateRequest
+	58,  // 248: agent.Agent.StreamRuntimeLogs:input_type -> agent.StreamRuntimeLogsRequest
+	112, // 249: agent.Agent.ListSkills:input_type -> agent.ListSkillsRequest
+	115, // 250: agent.Agent.GetSkill:input_type -> agent.GetSkillRequest
+	117, // 251: agent.Agent.SetPermissionMode:input_type -> agent.SetPermissionModeRequest
+	119, // 252: agent.Agent.GetPermissionMode:input_type -> agent.GetPermissionModeRequest
+	121, // 253: agent.Agent.SetSessionProfile:input_type -> agent.SetSessionProfileRequest
+	123, // 254: agent.Agent.GetSessionProfile:input_type -> agent.GetSessionProfileRequest
+	125, // 255: agent.Agent.SubscribeEvents:input_type -> agent.SubscribeEventsRequest
+	138, // 256: agent.Agent.AllowToolCall:input_type -> agent.AllowToolCallRequest
+	140, // 257: agent.Agent.DecideToolPrompt:input_type -> agent.DecideToolPromptRequest
+	142, // 258: agent.Agent.DenyToolCall:input_type -> agent.DenyToolCallRequest
+	144, // 259: agent.Agent.AcceptRollover:input_type -> agent.AcceptRolloverRequest
+	146, // 260: agent.Agent.DeclineRollover:input_type -> agent.DeclineRolloverRequest
+	148, // 261: agent.Agent.GetProviderCapabilities:input_type -> agent.GetProviderCapabilitiesRequest
+	99,  // 262: agent.Agent.ProposeContextEdit:input_type -> agent.ProposeContextEditRequest
+	101, // 263: agent.Agent.DeleteConversationTurns:input_type -> agent.DeleteConversationTurnsRequest
+	156, // 264: agent.Agent.ListMcpServers:input_type -> agent.ListMcpServersRequest
+	158, // 265: agent.Agent.AddMcpServer:input_type -> agent.AddMcpServerRequest
+	160, // 266: agent.Agent.RemoveMcpServer:input_type -> agent.RemoveMcpServerRequest
+	162, // 267: agent.Agent.RestartMcpServer:input_type -> agent.RestartMcpServerRequest
+	169, // 268: agent.Agent.GetCloudProfiles:input_type -> agent.GetCloudProfilesRequest
+	172, // 269: agent.Agent.GetCloudProviders:input_type -> agent.GetCloudProvidersRequest
+	174, // 270: agent.Agent.UpdateRoutingAssignments:input_type -> agent.UpdateRoutingAssignmentsRequest
+	176, // 271: agent.Agent.SetActiveCloudProfile:input_type -> agent.SetActiveCloudProfileRequest
+	178, // 272: agent.Agent.SetBackupCloudProfile:input_type -> agent.SetBackupCloudProfileRequest
+	180, // 273: agent.Agent.SetCloudProfileKey:input_type -> agent.SetCloudProfileKeyRequest
+	182, // 274: agent.Agent.UpsertCloudProfile:input_type -> agent.UpsertCloudProfileRequest
+	184, // 275: agent.Agent.RemoveCloudProfile:input_type -> agent.RemoveCloudProfileRequest
+	187, // 276: agent.Agent.ListCloudProfileModels:input_type -> agent.ListCloudProfileModelsRequest
+	192, // 277: agent.Agent.StartChatGPTLogin:input_type -> agent.StartChatGPTLoginRequest
+	194, // 278: agent.Agent.StartClaudeLogin:input_type -> agent.StartClaudeLoginRequest
+	196, // 279: agent.Agent.SubmitClaudeLoginCode:input_type -> agent.SubmitClaudeLoginCodeRequest
+	228, // 280: agent.Agent.ReauthenticateCloud:input_type -> agent.CloudReauthenticationRequest
+	232, // 281: agent.Agent.ResolveAuthentication:input_type -> agent.AuthenticationDecisionRequest
+	8,   // 282: agent.Agent.ExportImage:input_type -> agent.ExportImageRequest
+	198, // 283: agent.Agent.ObserveReply:input_type -> agent.AttachConversationRequest
+	158, // 284: agent.Agent.CreateMcpServer:input_type -> agent.AddMcpServerRequest
+	299, // 285: agent.Agent.RemoveMcpRegistration:input_type -> agent.McpRegistrationRequest
+	299, // 286: agent.Agent.RestartMcpRegistration:input_type -> agent.McpRegistrationRequest
+	300, // 287: agent.Agent.CompareAndUpdateRouting:input_type -> agent.CompareAndUpdateRoutingRequest
+	249, // 288: agent.Worker.Accounting:input_type -> agent.WorkerAccountingReceipt
+	199, // 289: agent.Worker.RunTurn:input_type -> agent.HostToWorker
+	199, // 290: agent.Worker.RunTurnWithAuthentication:input_type -> agent.HostToWorker
+	199, // 291: agent.Worker.RunManagedTurn:input_type -> agent.HostToWorker
+	199, // 292: agent.Worker.RunManagedTurnWithSettings:input_type -> agent.HostToWorker
+	199, // 293: agent.Worker.RunManagedTurnWithSelection:input_type -> agent.HostToWorker
+	262, // 294: agent.Enterprise.Login:input_type -> agent.EnterpriseLoginRequest
+	263, // 295: agent.Enterprise.GetStatus:input_type -> agent.EnterpriseControlRequest
+	263, // 296: agent.Enterprise.Synchronize:input_type -> agent.EnterpriseControlRequest
+	263, // 297: agent.Enterprise.GetPolicy:input_type -> agent.EnterpriseControlRequest
+	263, // 298: agent.Enterprise.Logout:input_type -> agent.EnterpriseControlRequest
+	263, // 299: agent.Enterprise.UseStandalone:input_type -> agent.EnterpriseControlRequest
+	285, // 300: agent.Agent.LifecycleResume:output_type -> agent.LifecycleControlResponse
+	285, // 301: agent.Agent.LifecycleAcquire:output_type -> agent.LifecycleControlResponse
+	285, // 302: agent.Agent.LifecycleRelease:output_type -> agent.LifecycleControlResponse
+	294, // 303: agent.Agent.ObserveTerminalClose:output_type -> agent.ObserveTerminalCloseResponse
+	285, // 304: agent.Agent.CancelClosingTasks:output_type -> agent.LifecycleControlResponse
+	285, // 305: agent.Agent.LifecyclePrepare:output_type -> agent.LifecycleControlResponse
+	285, // 306: agent.Agent.LifecycleValidateReceipt:output_type -> agent.LifecycleControlResponse
+	285, // 307: agent.Agent.LifecycleRelinquish:output_type -> agent.LifecycleControlResponse
+	285, // 308: agent.Agent.LifecycleRecover:output_type -> agent.LifecycleControlResponse
+	285, // 309: agent.Agent.LifecycleForceRelinquish:output_type -> agent.LifecycleControlResponse
+	285, // 310: agent.Agent.LifecycleClaim:output_type -> agent.LifecycleControlResponse
+	285, // 311: agent.Agent.LifecycleList:output_type -> agent.LifecycleControlResponse
+	285, // 312: agent.Agent.LifecycleRetire:output_type -> agent.LifecycleControlResponse
+	279, // 313: agent.Agent.GetDevelopmentHostIdentity:output_type -> agent.GetDevelopmentHostIdentityResponse
+	281, // 314: agent.Agent.CheckRetainedSession:output_type -> agent.CheckRetainedSessionResponse
+	277, // 315: agent.Agent.GetCredentialPolicy:output_type -> agent.GetCredentialPolicyResponse
+	261, // 316: agent.Agent.SessionModel:output_type -> agent.SessionModelResponse
+	25,  // 317: agent.Agent.ProcessRequest:output_type -> agent.ProcessRequestResponse
+	11,  // 318: agent.Agent.StreamProcessRequest:output_type -> agent.StreamProcessResponse
+	11,  // 319: agent.Agent.AttachConversation:output_type -> agent.StreamProcessResponse
+	275, // 320: agent.Agent.SubscribeTasks:output_type -> agent.TaskSubscriptionEvent
+	271, // 321: agent.Agent.GetTaskMessages:output_type -> agent.GetTaskMessagesResponse
+	22,  // 322: agent.Agent.UpdateConfig:output_type -> agent.UpdateConfigResponse
+	246, // 323: agent.Agent.ResetSetup:output_type -> agent.ResetSetupResponse
+	24,  // 324: agent.Agent.ShutdownAgent:output_type -> agent.ShutdownAgentResponse
+	111, // 325: agent.Agent.GetConfig:output_type -> agent.GetConfigResponse
+	62,  // 326: agent.Agent.ListConversations:output_type -> agent.ListConversationsResponse
+	64,  // 327: agent.Agent.ResumeConversation:output_type -> agent.ResumeConversationResponse
+	65,  // 328: agent.Agent.StreamResumeConversation:output_type -> agent.ResumeConversationChunk
+	67,  // 329: agent.Agent.StreamResumeConversationViewportFirst:output_type -> agent.ResumeConversationViewportFirstEvent
+	69,  // 330: agent.Agent.DeleteConversation:output_type -> agent.DeleteConversationResponse
+	71,  // 331: agent.Agent.RenameConversation:output_type -> agent.RenameConversationResponse
+	59,  // 332: agent.Agent.GetConversation:output_type -> agent.Conversation
+	74,  // 333: agent.Agent.ListSubAgents:output_type -> agent.ListSubAgentsResponse
+	76,  // 334: agent.Agent.DismissSubAgent:output_type -> agent.DismissSubAgentResponse
+	289, // 335: agent.Agent.ReopenSubAgent:output_type -> agent.ReopenSubAgentResponse
+	79,  // 336: agent.Agent.GetContextUsage:output_type -> agent.GetContextUsageResponse
+	258, // 337: agent.Agent.GetTokenMetrics:output_type -> agent.GetTokenMetricsResponse
+	83,  // 338: agent.Agent.GetCompactionState:output_type -> agent.GetCompactionStateResponse
+	85,  // 339: agent.Agent.ElideContext:output_type -> agent.ElideContextResponse
+	81,  // 340: agent.Agent.SuggestNextPrompt:output_type -> agent.SuggestNextPromptResponse
+	133, // 341: agent.Agent.GetOpenRuntimeStatus:output_type -> agent.GetOpenRuntimeStatusResponse
+	135, // 342: agent.Agent.InstallOpenRuntime:output_type -> agent.InstallProgress
+	137, // 343: agent.Agent.RegenerateContext:output_type -> agent.RegenerateContextProgress
+	87,  // 344: agent.Agent.ExportContext:output_type -> agent.ExportContextResponse
+	93,  // 345: agent.Agent.ExportTrajectory:output_type -> agent.ExportTrajectoryEvent
+	95,  // 346: agent.Agent.GetConversationTurns:output_type -> agent.GetConversationTurnsResponse
+	97,  // 347: agent.Agent.GetToolCall:output_type -> agent.GetToolCallResponse
+	105, // 348: agent.Agent.ListTools:output_type -> agent.ListToolsResponse
+	107, // 349: agent.Agent.InvokeTool:output_type -> agent.InvokeToolResponse
+	109, // 350: agent.Agent.InvokeCapability:output_type -> agent.InvokeCapabilityResponse
+	30,  // 351: agent.Agent.ListModels:output_type -> agent.ListModelsResponse
+	36,  // 352: agent.Agent.GetRuntimeStatus:output_type -> agent.GetRuntimeStatusResponse
+	38,  // 353: agent.Agent.ListRuntimeModels:output_type -> agent.ListRuntimeModelsResponse
+	45,  // 354: agent.Agent.ListRuntimeEndpoints:output_type -> agent.ListRuntimeEndpointsResponse
+	47,  // 355: agent.Agent.StartRuntimeModel:output_type -> agent.StartRuntimeModelResponse
+	49,  // 356: agent.Agent.StopRuntimeModel:output_type -> agent.StopRuntimeModelResponse
+	51,  // 357: agent.Agent.RestartRuntime:output_type -> agent.RestartRuntimeResponse
+	53,  // 358: agent.Agent.DownloadRuntimeModel:output_type -> agent.DownloadRuntimeModelResponse
+	55,  // 359: agent.Agent.CancelRuntimeModelDownload:output_type -> agent.CancelRuntimeModelDownloadResponse
+	57,  // 360: agent.Agent.DeleteRuntimeModel:output_type -> agent.DeleteRuntimeModelResponse
+	43,  // 361: agent.Agent.RefreshOnlineCatalog:output_type -> agent.RefreshOnlineCatalogResponse
+	41,  // 362: agent.Agent.GetModelRAMEstimate:output_type -> agent.GetModelRAMEstimateResponse
+	34,  // 363: agent.Agent.StreamRuntimeLogs:output_type -> agent.RuntimeLogEntry
+	114, // 364: agent.Agent.ListSkills:output_type -> agent.ListSkillsResponse
+	116, // 365: agent.Agent.GetSkill:output_type -> agent.GetSkillResponse
+	118, // 366: agent.Agent.SetPermissionMode:output_type -> agent.SetPermissionModeResponse
+	120, // 367: agent.Agent.GetPermissionMode:output_type -> agent.GetPermissionModeResponse
+	122, // 368: agent.Agent.SetSessionProfile:output_type -> agent.SetSessionProfileResponse
+	124, // 369: agent.Agent.GetSessionProfile:output_type -> agent.GetSessionProfileResponse
+	126, // 370: agent.Agent.SubscribeEvents:output_type -> agent.ClientEvent
+	139, // 371: agent.Agent.AllowToolCall:output_type -> agent.AllowToolCallResponse
+	141, // 372: agent.Agent.DecideToolPrompt:output_type -> agent.DecideToolPromptResponse
+	143, // 373: agent.Agent.DenyToolCall:output_type -> agent.DenyToolCallResponse
+	145, // 374: agent.Agent.AcceptRollover:output_type -> agent.AcceptRolloverResponse
+	147, // 375: agent.Agent.DeclineRollover:output_type -> agent.DeclineRolloverResponse
+	149, // 376: agent.Agent.GetProviderCapabilities:output_type -> agent.GetProviderCapabilitiesResponse
+	100, // 377: agent.Agent.ProposeContextEdit:output_type -> agent.ProposeContextEditResponse
+	102, // 378: agent.Agent.DeleteConversationTurns:output_type -> agent.DeleteConversationTurnsResponse
+	157, // 379: agent.Agent.ListMcpServers:output_type -> agent.ListMcpServersResponse
+	159, // 380: agent.Agent.AddMcpServer:output_type -> agent.AddMcpServerResponse
+	161, // 381: agent.Agent.RemoveMcpServer:output_type -> agent.RemoveMcpServerResponse
+	163, // 382: agent.Agent.RestartMcpServer:output_type -> agent.RestartMcpServerResponse
+	170, // 383: agent.Agent.GetCloudProfiles:output_type -> agent.GetCloudProfilesResponse
+	173, // 384: agent.Agent.GetCloudProviders:output_type -> agent.GetCloudProvidersResponse
+	175, // 385: agent.Agent.UpdateRoutingAssignments:output_type -> agent.UpdateRoutingAssignmentsResponse
+	177, // 386: agent.Agent.SetActiveCloudProfile:output_type -> agent.SetActiveCloudProfileResponse
+	179, // 387: agent.Agent.SetBackupCloudProfile:output_type -> agent.SetBackupCloudProfileResponse
+	181, // 388: agent.Agent.SetCloudProfileKey:output_type -> agent.SetCloudProfileKeyResponse
+	183, // 389: agent.Agent.UpsertCloudProfile:output_type -> agent.UpsertCloudProfileResponse
+	185, // 390: agent.Agent.RemoveCloudProfile:output_type -> agent.RemoveCloudProfileResponse
+	188, // 391: agent.Agent.ListCloudProfileModels:output_type -> agent.ListCloudProfileModelsResponse
+	193, // 392: agent.Agent.StartChatGPTLogin:output_type -> agent.StartChatGPTLoginEvent
+	195, // 393: agent.Agent.StartClaudeLogin:output_type -> agent.StartClaudeLoginEvent
+	197, // 394: agent.Agent.SubmitClaudeLoginCode:output_type -> agent.SubmitClaudeLoginCodeResponse
+	229, // 395: agent.Agent.ReauthenticateCloud:output_type -> agent.CloudLoginEvent
+	235, // 396: agent.Agent.ResolveAuthentication:output_type -> agent.AuthenticationDecisionResponse
+	9,   // 397: agent.Agent.ExportImage:output_type -> agent.ExportImageResponse
+	11,  // 398: agent.Agent.ObserveReply:output_type -> agent.StreamProcessResponse
+	159, // 399: agent.Agent.CreateMcpServer:output_type -> agent.AddMcpServerResponse
+	161, // 400: agent.Agent.RemoveMcpRegistration:output_type -> agent.RemoveMcpServerResponse
+	163, // 401: agent.Agent.RestartMcpRegistration:output_type -> agent.RestartMcpServerResponse
+	175, // 402: agent.Agent.CompareAndUpdateRouting:output_type -> agent.UpdateRoutingAssignmentsResponse
+	248, // 403: agent.Worker.Accounting:output_type -> agent.WorkerAccountingBatch
+	201, // 404: agent.Worker.RunTurn:output_type -> agent.WorkerToHost
+	201, // 405: agent.Worker.RunTurnWithAuthentication:output_type -> agent.WorkerToHost
+	201, // 406: agent.Worker.RunManagedTurn:output_type -> agent.WorkerToHost
+	201, // 407: agent.Worker.RunManagedTurnWithSettings:output_type -> agent.WorkerToHost
+	201, // 408: agent.Worker.RunManagedTurnWithSelection:output_type -> agent.WorkerToHost
+	264, // 409: agent.Enterprise.Login:output_type -> agent.EnterpriseStatus
+	264, // 410: agent.Enterprise.GetStatus:output_type -> agent.EnterpriseStatus
+	264, // 411: agent.Enterprise.Synchronize:output_type -> agent.EnterpriseStatus
+	265, // 412: agent.Enterprise.GetPolicy:output_type -> agent.EnterprisePolicy
+	264, // 413: agent.Enterprise.Logout:output_type -> agent.EnterpriseStatus
+	264, // 414: agent.Enterprise.UseStandalone:output_type -> agent.EnterpriseStatus
+	300, // [300:415] is the sub-list for method output_type
+	185, // [185:300] is the sub-list for method input_type
+	185, // [185:185] is the sub-list for extension type_name
+	185, // [185:185] is the sub-list for extension extendee
+	0,   // [0:185] is the sub-list for field type_name
 }
 
 func init() { file_agent_proto_init() }
@@ -25641,7 +25702,7 @@ func file_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_proto_rawDesc), len(file_agent_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   300,
+			NumMessages:   301,
 			NumExtensions: 0,
 			NumServices:   3,
 		},
