@@ -34,7 +34,7 @@ public partial class MainWindow
         foreach (var name in new[] { "General", "Cloud accounts", "Routing", "Runtime", "Local models", "MCP", "Appearance", "Token metrics", "Context" })
         {
             var button = new Button { Content = name, HorizontalAlignment = HorizontalAlignment.Stretch,
-                IsEnabled = name is "General" or "Token metrics" or "Context" };
+                IsEnabled = name is "General" or "Cloud accounts" or "Token metrics" or "Context" };
             button.Click += (_, _) => SelectPage(name);
             SettingsMenu.Children.Add(button);
         }
@@ -75,7 +75,7 @@ public partial class MainWindow
         SettingsTitle.Text = $"Settings  /  {name}";
         if (!settingsPages.TryGetValue(name, out var page))
         {
-            Control content = name == "General" ? new GeneralSettings(workspace) : new UsageSettings(workspace, name == "Context");
+            Control content = name == "Cloud accounts" ? new CloudAccounts(workspace) : name == "General" ? new GeneralSettings(workspace) : new UsageSettings(workspace, name == "Context");
             content.Margin = new Thickness(28);
             page = new ScrollViewer { Content = content };
             settingsPages.Add(name, page);

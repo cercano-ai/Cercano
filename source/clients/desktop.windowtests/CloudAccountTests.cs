@@ -1,0 +1,79 @@
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
+using Xunit;
+
+namespace Cercano.Desktop.WindowTests;
+
+public class CloudAccountTests
+{
+    [AvaloniaTheory]
+    [InlineData(false, "https://auth.openai.com/codex/device", true)]
+    [InlineData(true, "https://claude.ai/oauth/authorize?state=test", true)]
+    [InlineData(true, "https://claude.ai.example.com/oauth/authorize", false)]
+    [InlineData(false, "file:///tmp/test", false)]
+    public async Task LaunchOnceOnSignIn(bool claude, string url, bool allowed)
+    {
+        using var session = new Fake(url);
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, session.Address, default);
+        var launches = new List<Uri>();
+        var page = new CloudAccounts(vm, uri => { launches.Add(uri); return Task.FromResult(true); });
+        using var stop = new CancellationTokenSource();
+        var window = new Window { Content = page };
+        window.Show();
+        try
+        {
+            await page.RefreshAsync(stop.Token);
+            Assert.Empty(launches);
+            var controls = page.GetVisualDescendants();
+            controls.OfType<TextBox>().Single(x => x.PlaceholderText == "New account name").Text = "test";
+            void Click(string label) => controls.OfType<Button>().Single(x => Equals(x.Content, label))
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Click(claude ? "Sign in with Claude" : "Sign in with ChatGPT");
+            if (!allowed) { Assert.Empty(launches); return; }
+            Assert.Equal(url, Assert.Single(launches).AbsoluteUri);
+            if (claude)
+            {
+                Click("Open in browser");
+                Assert.Equal(Fake.Manual, launches.Last().AbsoluteUri);
+                var field = controls.OfType<TextBox>().Single(x => x.PasswordChar == '•');
+                field.Text = "sample#test";
+                Click("Submit code");
+                Assert.Equal("login:sample#test", session.Submitted);
+                Assert.Empty(field.Text!);
+            }
+            stop.Cancel();
+            Assert.True(session.Token.IsCancellationRequested);
+            Assert.All(controls.OfType<SelectableTextBlock>(), x => Assert.True(string.IsNullOrEmpty(x.Text)));
+        }
+        finally { window.Close(); }
+    }
+
+    private sealed class Fake(string url) : IAgentSession, ICloudLoginSession
+    {
+        public const string Manual = "https://claude.ai/oauth/authorize?manual=true";
+        public string Address => "fixture:123";
+        public bool CanLogin => true;
+        public CancellationToken Token;
+        public string? Submitted;
+        public async IAsyncEnumerable<LoginStep> LoginAsync(bool claude, string profile,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+        {
+            Token = token;
+            var step = new LoginStep(url, claude ? Manual : "", "device", "login", false, false);
+            yield return step;
+            yield return step;
+            await Task.Delay(Timeout.Infinite, token);
+        }
+        public Task<bool> SubmitCodeAsync(string id, string code, CancellationToken token)
+        {
+            Submitted = id + ":" + code;
+            return Task.FromResult(true);
+        }
+        public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummary>>([]);
+        public IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, CancellationToken token) => throw new NotSupportedException();
+        public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) => throw new NotSupportedException();
+        public void Dispose() { }
+    }
+}
