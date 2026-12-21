@@ -85,6 +85,35 @@ public class FindInChatTests
     }
 
     [AvaloniaFact]
+    public void NavigatesAcrossRowsWithMoreThanOneHundredThousandMatches()
+    {
+        var vm = new WorkspaceViewModel();
+        var rows = vm.Transcript;
+        rows.Append(new("many", TranscriptKind.Assistant, new string('x', 100_000)));
+        rows.Append(new("last", TranscriptKind.Assistant, "x"));
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            Key(window, PhysicalKey.F, Shortcut);
+            SetQuery(window.FindControl<TextBox>("FindQuery")!, "x");
+            Assert.Equal("1 of 100001", Count(window));
+            Assert.Equal("many", rows.ScrollBookmark?.Id);
+
+            Key(window, PhysicalKey.Enter, RawInputModifiers.Shift);
+            Assert.Equal("100001 of 100001", Count(window));
+            Assert.Equal("last", rows.ScrollBookmark?.Id);
+            Key(window, PhysicalKey.Enter, RawInputModifiers.Shift);
+            Assert.Equal("100000 of 100001", Count(window));
+            Assert.Equal("many", rows.ScrollBookmark?.Id);
+            Key(window, PhysicalKey.Enter);
+            Assert.Equal("100001 of 100001", Count(window));
+            Assert.Equal("last", rows.ScrollBookmark?.Id);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void UpdatesPreserveTheActiveOccurrenceAndChatReplacementDropsOldMatches()
     {
         var vm = new WorkspaceViewModel { Selected = new("one", "One", "", "") };

@@ -13,9 +13,10 @@ public partial class MainWindow
     private TranscriptRows? findRows;
     private IInputElement? findReturnFocus;
     private readonly Dictionary<TranscriptRow, int> findCounts = new();
-    private readonly List<(int Row, TranscriptRow Entry, int Occurrence)> findMatches = new();
+    private readonly List<(int Row, TranscriptRow Entry, long Start, int Count)> findMatches = new();
     private string findText = "";
-    private int findActive = -1;
+    private int findActive = -1, findOccurrence;
+    private long findTotal;
     private bool findRefreshPending;
     private bool findRowsChanged;
 
@@ -88,6 +89,7 @@ public partial class MainWindow
         findCounts.Clear();
         findMatches.Clear();
         findActive = -1;
+        findTotal = 0;
         if (rows == null) return;
         rows.Inserted += FindRowsInserted;
         rows.Updated += FindRowUpdated;
@@ -140,6 +142,7 @@ public partial class MainWindow
         var previous = findActive < 0 ? default : findMatches[findActive];
         findMatches.Clear();
         findActive = -1;
+        findTotal = 0;
         if (query.Length != 0 && findRows is { } rows)
         {
             for (int i = 0; i < rows.Count; i++)
@@ -147,15 +150,16 @@ public partial class MainWindow
                 var row = rows[i];
                 if (!findCounts.TryGetValue(row, out var count))
                     findCounts[row] = count = CountFindMatches(row, query);
-                if (row == previous.Entry && previous.Occurrence < count)
-                    findActive = findMatches.Count + previous.Occurrence;
-                for (int occurrence = 0; occurrence < count; occurrence++)
-                    findMatches.Add((i, row, occurrence));
+                if (count == 0) continue;
+                if (row == previous.Entry && findOccurrence < count)
+                    findActive = findMatches.Count;
+                findMatches.Add((i, row, findTotal, count));
+                findTotal += count;
             }
         }
         if (findActive < 0 && findMatches.Count > 0)
         {
-            findActive = 0;
+            findActive = findOccurrence = 0;
             transcript?.ScrollToRow(findMatches[0].Row);
         }
         UpdateFindCount();
@@ -165,7 +169,17 @@ public partial class MainWindow
     {
         RefreshFind();
         if (!FindBar.IsVisible || !WorkspaceGrid.IsVisible || findMatches.Count == 0) return;
-        findActive = (findActive + direction + findMatches.Count) % findMatches.Count;
+        findOccurrence += direction;
+        if (findOccurrence < 0)
+        {
+            findActive = findActive == 0 ? findMatches.Count - 1 : findActive - 1;
+            findOccurrence = findMatches[findActive].Count - 1;
+        }
+        else if (findOccurrence >= findMatches[findActive].Count)
+        {
+            findActive = (findActive + 1) % findMatches.Count;
+            findOccurrence = 0;
+        }
         VisibleTranscript?.ScrollToRow(findMatches[findActive].Row);
         UpdateFindCount();
     }
@@ -173,7 +187,7 @@ public partial class MainWindow
     private void UpdateFindCount()
     {
         FindCount.Text = findText.Length == 0 ? "" : findMatches.Count == 0 ? "No matches"
-            : $"{findActive + 1} of {findMatches.Count}";
+            : $"{findMatches[findActive].Start + findOccurrence + 1} of {findTotal}";
         FindPrevious.IsEnabled = FindNext.IsEnabled = findMatches.Count != 0;
     }
 
