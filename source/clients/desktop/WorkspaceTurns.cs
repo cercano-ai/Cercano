@@ -9,6 +9,15 @@ public sealed partial class WorkspaceViewModel
     private readonly HashSet<string> startedHere = new();
     private readonly HashSet<string> interrupted = new();
     public bool CanStop => MainVisible && selected != null && active.ContainsKey(selected.Id);
+    public string WorkingFolder
+    {
+        get
+        {
+            if (Viewing || agent is not IWorkspaceTurnSession) return "";
+            var (folder, debug) = AgentSession.ResolveFolder(Transcript.DevWorkDir);
+            return (debug ? "DEV · " : "Folder · ") + folder;
+        }
+    }
     private bool resolvingRepo;
     public bool CanSend => !resolvingRepo && (ContextCommand
         ? MainVisible && !Viewing && !openingContext && !CanStop && !lifetime.IsCancellationRequested && PickProjectContext != null
@@ -33,6 +42,7 @@ public sealed partial class WorkspaceViewModel
 
     private void UpdateActions()
     {
+        Changed(nameof(WorkingFolder));
         Changed(nameof(CurrentPrompt));
         Changed(nameof(CurrentAuth));
         Changed(nameof(HasHiddenApproval));
@@ -59,6 +69,11 @@ public sealed partial class WorkspaceViewModel
             string.Equals(command, "/config", StringComparison.OrdinalIgnoreCase))
         {
             Status = "Not sent. Use Settings for account and configuration changes.";
+            return;
+        }
+        if (string.Equals(command, "/debug", StringComparison.OrdinalIgnoreCase))
+        {
+            Status = "Not sent. Task pane simulations are available only in the terminal.";
             return;
         }
         if (command is "/d" or "/dev")

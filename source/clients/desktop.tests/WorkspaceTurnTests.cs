@@ -7,10 +7,11 @@ namespace Cercano.Desktop.Tests;
 public sealed class WorkspaceTurnTests
 {
     [Theory]
+    [InlineData("/debug task add id pending dummy-value")]
     [InlineData("/cloud key work dummy-value")]
     [InlineData("/config cloud-api-key dummy-value")]
     [InlineData("  /CONFIG\tcloud_api_key dummy-value")]
-    public async Task AccountCommandsNeverBecomeMessages(string input)
+    public async Task LocalCommandsNeverBecomeMessages(string input)
     {
         using var session = new Controlled();
         var vm = new WorkspaceViewModel();
@@ -192,10 +193,12 @@ public sealed class WorkspaceTurnTests
             await vm.Send();
             Assert.Equal(1, session.Calls);
             Assert.Equal(root.FullName, session.Repo);
+            Assert.Equal("DEV · " + root.FullName, vm.WorkingFolder);
             Assert.StartsWith("You are now in Cercano development mode", vm.Transcript[0].Text);
             Assert.Contains(root.FullName, vm.Transcript[0].Text);
             vm.NewChat();
             Assert.Empty(vm.Transcript.DevWorkDir);
+            Assert.Equal("Folder · " + Environment.CurrentDirectory, vm.WorkingFolder);
         }
         finally { root.Delete(true); }
     }
