@@ -8,7 +8,7 @@ public interface ICloudLoginSession
 {
     string Address { get; }
     bool CanLogin { get; }
-    IAsyncEnumerable<LoginStep> LoginAsync(bool claude, string profile, CancellationToken token);
+    IAsyncEnumerable<LoginStep> LoginAsync(bool claude, string profile, bool setActive, CancellationToken token);
     Task<bool> SubmitCodeAsync(string id, string code, CancellationToken token);
 }
 
@@ -18,7 +18,7 @@ public sealed partial class AgentSession : ICloudLoginSession
 {
     public bool CanLogin => !isolated && !viewer;
 
-    public async IAsyncEnumerable<LoginStep> LoginAsync(bool claude, string profile,
+    public async IAsyncEnumerable<LoginStep> LoginAsync(bool claude, string profile, bool setActive,
         [EnumeratorCancellation] CancellationToken token)
     {
         EnsureCloudLoginAllowed();
@@ -28,10 +28,10 @@ public sealed partial class AgentSession : ICloudLoginSession
 
         var steps = claude
             ? ReadLoginStepsAsync(
-                () => client.StartClaudeLogin(new Wire.StartClaudeLoginRequest { ProfileName = profile, CreateOnly = true }, cancellationToken: ct),
+                () => client.StartClaudeLogin(new Wire.StartClaudeLoginRequest { ProfileName = profile, CreateOnly = true, SetActive = setActive }, cancellationToken: ct),
                 static e => new LoginStep(e.AuthorizeUrl, e.ManualAuthorizeUrl, "", e.LoginId, e.Done, e.Ok), ct)
             : ReadLoginStepsAsync(
-                () => client.StartChatGPTLogin(new Wire.StartChatGPTLoginRequest { ProfileName = profile, CreateOnly = true }, cancellationToken: ct),
+                () => client.StartChatGPTLogin(new Wire.StartChatGPTLoginRequest { ProfileName = profile, CreateOnly = true, SetActive = setActive }, cancellationToken: ct),
                 static e => new LoginStep(e.VerificationUrl, "", e.UserCode, "", e.Done, e.Ok), ct);
 
         await foreach (var step in steps.ConfigureAwait(false))

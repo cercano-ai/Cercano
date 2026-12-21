@@ -31,6 +31,7 @@ public sealed class CloudAccounts : UserControl, ISettingsPage
     private CancellationToken page;
     private CancellationTokenRegistration registration;
     private CancellationTokenSource? attempt;
+    private bool activateNew;
     private string loginId = "";
     private Uri? manual;
 
@@ -67,6 +68,7 @@ public sealed class CloudAccounts : UserControl, ISettingsPage
     {
         inventory.Children.Clear();
         names.Clear();
+        activateNew = false;
         if (workspace.LoginSession is not ICloudInventory source) return;
         inventory.Children.Add(new TextBlock { Text = "Loading accounts…" });
         try
@@ -74,6 +76,7 @@ public sealed class CloudAccounts : UserControl, ISettingsPage
             var accounts = await source.AccountsAsync(token);
             if (token.IsCancellationRequested || workspace.LoginSession != source) return;
             inventory.Children.Clear();
+            activateNew = !accounts.Any(account => account.Active);
             foreach (var account in accounts)
             {
                 names.Add(account.Name);
@@ -135,7 +138,7 @@ public sealed class CloudAccounts : UserControl, ISettingsPage
         var result = "Sign-in not confirmed. Check accounts before trying again.";
         try
         {
-            await foreach (var step in agent.LoginAsync(isClaude, name, current.Token))
+            await foreach (var step in agent.LoginAsync(isClaude, name, activateNew, current.Token))
             {
                 if (attempt != current || current.IsCancellationRequested || workspace.LoginSession != agent) return;
                 if (step.Done) { if (step.Ok) { signedIn = true; result = "Signed in."; } break; }

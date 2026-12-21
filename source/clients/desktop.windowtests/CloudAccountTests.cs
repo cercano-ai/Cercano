@@ -14,7 +14,7 @@ public class CloudAccountTests
     [InlineData(false, "file:///tmp/test", false)]
     public async Task LaunchOnceOnSignIn(bool claude, string url, bool allowed)
     {
-        using var session = new Fake(url);
+        using var session = new Fake(url, !claude);
         var vm = new WorkspaceViewModel();
         await vm.LoadAsync(session, session.Address, default);
         var launches = new List<Uri>();
@@ -27,7 +27,7 @@ public class CloudAccountTests
             await page.RefreshAsync(stop.Token);
             Assert.Empty(launches);
             var controls = page.GetVisualDescendants();
-            Assert.Contains(controls.OfType<TextBlock>(), x => x.Text == "work  ·  provider  ·  Active");
+            if (!claude) Assert.Contains(controls.OfType<TextBlock>(), x => x.Text == "work  ·  provider  ·  Active");
             var name = controls.OfType<TextBox>().Single(x => x.PlaceholderText == "New account name");
             name.Text = "work";
             Click("Sign in with ChatGPT");
@@ -36,6 +36,7 @@ public class CloudAccountTests
             void Click(string label) => controls.OfType<Button>().Single(x => Equals(x.Content, label))
                 .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Click(claude ? "Sign in with Claude" : "Sign in with ChatGPT");
+            Assert.Equal(claude, session.Activate);
             if (!allowed) { Assert.Empty(launches); return; }
             Assert.Equal(url, Assert.Single(launches).AbsoluteUri);
             if (claude)
@@ -55,18 +56,20 @@ public class CloudAccountTests
         finally { window.Close(); }
     }
 
-    private sealed class Fake(string url) : IAgentSession, ICloudLoginSession, ICloudInventory
+    private sealed class Fake(string url, bool active) : IAgentSession, ICloudLoginSession, ICloudInventory
     {
         public const string Manual = "https://claude.ai/oauth/authorize?manual=true";
         public Task<IReadOnlyList<CloudAccount>> AccountsAsync(CancellationToken token) =>
-            Task.FromResult<IReadOnlyList<CloudAccount>>([new("work", "provider", true)]);
+            Task.FromResult<IReadOnlyList<CloudAccount>>([new("work", "provider", active)]);
         public string Address => "fixture:123";
         public bool CanLogin => true;
+        public bool? Activate;
         public CancellationToken Token;
         public string? Submitted;
-        public async IAsyncEnumerable<LoginStep> LoginAsync(bool claude, string profile,
+        public async IAsyncEnumerable<LoginStep> LoginAsync(bool claude, string profile, bool setActive,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
         {
+            Activate = setActive;
             Token = token;
             var step = new LoginStep(url, claude ? Manual : "", "device", "login", false, false);
             yield return step;

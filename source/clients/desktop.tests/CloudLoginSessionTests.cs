@@ -26,10 +26,12 @@ public sealed class CloudLoginSessionTests
     private const string PastedCode = "fixture-code#fixture-state";
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    public async Task MapsTypedCreateOnlyLoginFrames(bool claude, bool ok)
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    public async Task MapsTypedCreateOnlyLoginFrames(bool claude, bool ok, bool setActive)
     {
         using var environment = new AgentSessionTests.CredentialEnvironment(null);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -66,12 +68,12 @@ public sealed class CloudLoginSessionTests
         {
             claude ? new LoginStep(Url, ManualUrl, "", Id, false, false) : new LoginStep(Url, "", UserCode, "", false, false),
             new LoginStep("", "", "", "", true, ok)
-        }, await CollectAsync(login.LoginAsync(claude, Profile, timeout.Token)));
+        }, await CollectAsync(login.LoginAsync(claude, Profile, setActive, timeout.Token)));
         var call = Assert.Single(calls);
         Assert.Equal(path, call.Item1);
         IMessage expected = claude
-            ? new Wire.StartClaudeLoginRequest { ProfileName = Profile, CreateOnly = true }
-            : new Wire.StartChatGPTLoginRequest { ProfileName = Profile, CreateOnly = true };
+            ? new Wire.StartClaudeLoginRequest { ProfileName = Profile, CreateOnly = true, SetActive = setActive }
+            : new Wire.StartChatGPTLoginRequest { ProfileName = Profile, CreateOnly = true, SetActive = setActive };
         Assert.Equal(expected, call.Item2);
     }
 
@@ -113,7 +115,7 @@ public sealed class CloudLoginSessionTests
             catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested) { }
         }, timeout.Token);
         using var session = await AgentSession.AttachAsync(Address(fixture), timeout.Token);
-        await using var steps = session.LoginAsync(false, Profile, timeout.Token).GetAsyncEnumerator(stop.Token);
+        await using var steps = session.LoginAsync(false, Profile, setActive: false, timeout.Token).GetAsyncEnumerator(stop.Token);
         Assert.True(await steps.MoveNextAsync());
         var pending = steps.MoveNextAsync().AsTask();
         stop.Cancel();
@@ -185,7 +187,7 @@ public sealed class CloudLoginSessionTests
     {
         Assert.False(session.CanLogin);
         foreach (var claude in new[] { false, true })
-            await Assert.ThrowsAsync<InvalidOperationException>(() => CollectAsync(session.LoginAsync(claude, Profile, token)));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => CollectAsync(session.LoginAsync(claude, Profile, setActive: false, token)));
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.SubmitCodeAsync(Id, PastedCode, token));
     }
 
