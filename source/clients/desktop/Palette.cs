@@ -12,7 +12,7 @@ internal static class Palette
     internal static ResourceDictionary Dark => Create(false);
     internal static ResourceDictionary Daylight => Create(true);
 
-    internal static void Apply(Window window, string name)
+    internal static void Apply(Window window, string name, Dictionary<string,string>? custom = null)
     {
         bool light = name is "daylight" or "meadow" or "dawnwave";
         var palette = name switch
@@ -40,6 +40,19 @@ internal static class Palette
                 bufferCode: "#7A46BE", bufferUserBg: "#ECD8F0"),
             _ => Dark,
         };
+
+        if (custom != null)
+        {
+            string Get(string key, string fallback) => custom.GetValueOrDefault(key, fallback);
+            var deep = Get("bg_deep", "#1A1A1A");
+            var bg = Color.Parse(deep);
+            light = bg.R * 299 + bg.G * 587 + bg.B * 114 >= 128000;
+            palette = FromCli(light, deep, Get("surface", "#252525"), Get("border_dim", "#434343"),
+                Get("primary", "#EA8212"), Get("bright", "#FFB84D"), Get("dim", "#8A5810"), Get("accent", "#BDF000"),
+                Get("info", "#00C8E8"), Get("muted", "#767676"), Get("success", "#6FCF6F"), Get("warn", "#FFD24D"),
+                Get("error", "#E84D4D"), Get("buffer_code", "#D9F4FF"), Get("buffer_user_bg", "#1F4163"));
+            palette["Selected"] = Brush(Get("selection_bg", "#58829E"));
+        }
 
         // All palettes supply the same keys, so switching replaces every override.
         foreach (var entry in palette)
