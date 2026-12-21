@@ -106,6 +106,35 @@ jobs:
           path: test/e2e/artifacts/
           if-no-files-found: ignore
 
+  desktop:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: source/server/go.mod
+          cache-dependency-path: |
+            source/server/go.sum
+            source/clients/cli/go.sum
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Check generated desktop theme roles
+        run: python3 source/clients/desktop/generate_theme_roles.py --check
+
+      - name: Run desktop tests
+        run: dotnet test source/clients/desktop.tests --configuration Release
+
+      - name: Run desktop window tests
+        run: dotnet test source/clients/desktop.windowtests --configuration Release
+
   recovery-darwin-acceptance:
     # Test-owned native processes, real CLI model consent and history hydration.
     # Synthetic inference dependencies; no installed service or terminal driver.

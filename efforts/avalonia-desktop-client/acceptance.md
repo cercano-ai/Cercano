@@ -136,3 +136,5 @@ One-click shared theme deletion: isolated headless window verified file removal,
 Theme edit and Save As: generator --check, 239 desktop tests passed (5 live skips), 18 headless window tests passed, including clone, preview and save to isolated YAML. No native relaunch check.
 
 Runtime: seven fixture checks passed. 18 headless window tests passed. Desktop suite had one cancellation failure in CloudLoginSessionTests, passed alone and on full repeat (246 passed, 5 live skipped). No live change or restart.
+
+Desktop workflow: YAML parsed. Release commands run locally on macOS arm64: generated role check passed, 246 desktop and 18 window tests passed, five live skipped. No hosted run, Windows or Linux native session.
