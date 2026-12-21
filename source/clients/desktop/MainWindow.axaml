@@ -159,9 +159,9 @@
           <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <vm:AuthPanel DataContext="{Binding CurrentAuth}"/>
           </ScrollViewer>
-          <Grid IsVisible="{Binding HasRecap}" Margin="24,4,24,0" ColumnDefinitions="Auto,*" ColumnSpacing="8">
-            <TextBlock Classes="label" VerticalAlignment="Top" Foreground="{DynamicResource Muted}" Text="recap"/>
-            <TextBlock Grid.Column="1" Foreground="{DynamicResource Gold}" FontStyle="Italic" Text="{Binding Recap}" TextWrapping="Wrap"/>
+          <Grid IsVisible="{Binding HasRecap}" Margin="22,10,22,4" ColumnDefinitions="Auto,*">
+            <TextBlock Classes="label" VerticalAlignment="Top" Margin="0,2,12,0" FontSize="14" Foreground="{DynamicResource Lime}" Text="recap"/>
+            <SelectableTextBlock Grid.Column="1" Foreground="{DynamicResource Gold}" FontSize="15" LineHeight="21" FontStyle="Italic" Text="{Binding Recap}" TextWrapping="Wrap"/>
           </Grid>
           <Border Background="{DynamicResource Surface}" Margin="20,8,20,18" Padding="12" CornerRadius="8">
             <Grid RowDefinitions="Auto,Auto">
