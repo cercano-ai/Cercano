@@ -1,4 +1,5 @@
-// Command desktop-launch connects to or starts the default local Cercano agent.
+// Command desktop-launch connects to or starts the default local Cercano agent,
+// or resolves development-mode setup without launching an agent.
 package main
 
 import (
@@ -16,6 +17,7 @@ import (
 	"cercano/source/server/internal/secrets"
 	"cercano/source/server/pkg/agentclient"
 	"cercano/source/server/pkg/config"
+	"cercano/source/server/pkg/devmode"
 )
 
 const launchTimeout = 15 * time.Second
@@ -27,6 +29,10 @@ func main() {
 }
 
 func launch(ctx context.Context, args []string, out, diagnostics io.Writer, selectSession func(context.Context, string, string) (string, error)) int {
+	// Repo setup is standalone: it must not discover or start an agent.
+	if len(args) > 0 && args[0] == "--dev-repo" {
+		return resolveDevRepo(args[1:], out, diagnostics)
+	}
 	if len(args) != 0 || os.Getenv("CERCANO_LAUNCHED_DEVELOPMENT") == "1" {
 		return run(ctx, args, out, diagnostics, os.Getenv, loadLocalPort, dialLocalAgent)
 	}
@@ -54,6 +60,27 @@ func launch(ctx context.Context, args []string, out, diagnostics io.Writer, sele
 	if err := json.NewEncoder(out).Encode(struct {
 		Session string `json:"session"`
 	}{path}); err != nil {
+		return 1
+	}
+	return 0
+}
+
+func resolveDevRepo(args []string, out, diagnostics io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(diagnostics, "desktop-launch: expected --dev-repo <path-or-empty>")
+		return 2
+	}
+	cwd, _ := os.Getwd()
+	repo, err := devmode.ResolveDevRepo(args[0], cwd, os.Getenv("CERCANO_REPO"))
+	if err != nil {
+		fmt.Fprintln(diagnostics, "desktop-launch: could not resolve the Cercano repo; pass a repo root, run inside the repo, or set CERCANO_REPO")
+		return 1
+	}
+	if err := json.NewEncoder(out).Encode(struct {
+		Repo   string `json:"repo"`
+		Prompt string `json:"prompt"`
+	}{repo, devmode.DevKickoff(repo)}); err != nil {
+		fmt.Fprintln(diagnostics, "desktop-launch: could not write development-mode setup")
 		return 1
 	}
 	return 0

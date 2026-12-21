@@ -170,7 +170,37 @@ public sealed class WorkspaceTurnTests
         for (var i = 0; i < vm.Transcript.Count; i++) Assert.DoesNotContain("sensitive", vm.Transcript[i].Text);
     }
 
-    private sealed class Controlled : IAgentSession, ITurnSession, IPromptSession, IChatRecapSession
+    [Theory]
+    [InlineData("/d")]
+    [InlineData("/dev")]
+    public async Task DevelopmentUsesCliRepositoryAndPrompt(string command)
+    {
+        var root = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "dev test " + Guid.NewGuid()));
+        try
+        {
+            using var session = new Controlled();
+            var vm = new WorkspaceViewModel();
+            await vm.LoadAsync(session, "test", CancellationToken.None);
+            vm.Draft = command + " " + root.FullName;
+            await vm.Send();
+            Assert.Equal(0, session.Calls);
+            Assert.NotEmpty(vm.Draft);
+            root.CreateSubdirectory("source/server/cmd/cercano");
+            var cli = root.CreateSubdirectory("source/clients/cli");
+            File.WriteAllText(Path.Combine(cli.FullName, "main.go"), "");
+            session.End.SetResult();
+            await vm.Send();
+            Assert.Equal(1, session.Calls);
+            Assert.Equal(root.FullName, session.Repo);
+            Assert.StartsWith("You are now in Cercano development mode", vm.Transcript[0].Text);
+            Assert.Contains(root.FullName, vm.Transcript[0].Text);
+            vm.NewChat();
+            Assert.Empty(vm.Transcript.DevWorkDir);
+        }
+        finally { root.Delete(true); }
+    }
+
+    private sealed class Controlled : IAgentSession, IWorkspaceTurnSession, IPromptSession, IChatRecapSession
     {
         public int RecapReads { get; private set; }
         public Task<string?> ReadRecapAsync(string id, CancellationToken token)
@@ -187,6 +217,15 @@ public sealed class WorkspaceTurnTests
             Decisions.Add((chat, tool, prompt, allow, proof));
             return Task.FromResult(true);
         }
+        public string? Repo { get; private set; }
+        public IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
+            IReadOnlyList<Agent.InlineImage> images, string devWorkDir, CancellationToken token)
+        {
+            Repo = devWorkDir;
+            return SendAsync(id, text, token);
+        }
+        public IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
+            IReadOnlyList<Agent.InlineImage> images, CancellationToken token) => SendAsync(id, text, token);
         public int Calls { get; private set; }
         public CancellationToken Token { get; private set; }
         public string? PinnedConversation { get; init; }

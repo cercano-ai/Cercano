@@ -9,13 +9,14 @@ public sealed partial class WorkspaceViewModel
     private readonly HashSet<string> startedHere = new();
     private readonly HashSet<string> interrupted = new();
     public bool CanStop => MainVisible && selected != null && active.ContainsKey(selected.Id);
-    public bool CanSend => ContextCommand
+    private bool resolvingRepo;
+    public bool CanSend => !resolvingRepo && (ContextCommand
         ? MainVisible && !Viewing && !openingContext && !CanStop && !lifetime.IsCancellationRequested && PickProjectContext != null
         : MainVisible && agent is ITurnSession service && !lifetime.IsCancellationRequested &&
         (!HasThumbnails || service is IImageTurnSession && !imagesTooLarge) &&
         !string.IsNullOrWhiteSpace(Draft) && !CanStop && reading == null &&
         (selected == null ? service.PinnedConversation == null :
-            Owns(selected.Id) && !interrupted.Contains(selected.Id));
+            Owns(selected.Id) && !interrupted.Contains(selected.Id)));
 
     public bool CanCheckHistory => MainVisible && selected != null && interrupted.Contains(selected.Id) &&
         !CanStop && reading == null && agent != null && !lifetime.IsCancellationRequested;
@@ -59,6 +60,33 @@ public sealed partial class WorkspaceViewModel
         {
             Status = "Not sent. Use Settings for account and configuration changes.";
             return;
+        }
+        if (command is "/d" or "/dev")
+        {
+            if (HasThumbnails || service is not IWorkspaceTurnSession)
+            {
+                Status = "Development mode requires a text command without attachments.";
+                return;
+            }
+            var path = input.TrimStart()[command.Length..].Trim();
+            var original = Transcript;
+            var generation = inventoryVersion;
+            resolvingRepo = true;
+            UpdateActions();
+            (string Repo, string Prompt) dev;
+            try { dev = await LocalAgent.DevelopmentAsync(path, lifetime); }
+            catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException
+                or System.ComponentModel.Win32Exception or System.Text.Json.JsonException or KeyNotFoundException
+                or InvalidDataException or ArgumentException)
+            {
+                if (original == Transcript && generation == inventoryVersion)
+                    Status = "Cannot find a Cercano checkout. Try /d followed by its local folder.";
+                return;
+            }
+            finally { resolvingRepo = false; UpdateActions(); }
+            if (!CanSend || original != Transcript || generation != inventoryVersion || Draft != input || !ReferenceEquals(service, agent)) return;
+            original.DevWorkDir = dev.Repo;
+            input = dev.Prompt;
         }
         CloseProjectContext();
         var chat = selected ?? new ChatSummary(Guid.NewGuid().ToString(), input.Split('\n', 2)[0].Trim(), "", "");

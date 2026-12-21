@@ -7,12 +7,34 @@ internal static class LocalAgent
 {
     public static async Task<AgentSession> ConnectAsync(CancellationToken token)
     {
+        var output = await RunAsync(null, token);
+        return await ConnectOutputAsync(output.Trim(), token);
+    }
+
+    internal static async Task<(string Repo, string Prompt)> DevelopmentAsync(string path, CancellationToken token)
+    {
+        var output = await RunAsync(path, token);
+        using var result = System.Text.Json.JsonDocument.Parse(output);
+        var repo = result.RootElement.GetProperty("repo").GetString();
+        var prompt = result.RootElement.GetProperty("prompt").GetString();
+        if (string.IsNullOrEmpty(repo) || !Path.IsPathFullyQualified(repo) || string.IsNullOrWhiteSpace(prompt))
+            throw new InvalidDataException();
+        return (repo, prompt);
+    }
+
+    private static async Task<string> RunAsync(string? repo, CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
         var name = OperatingSystem.IsWindows() ? "desktop-launch.exe" : "desktop-launch";
         using var helper = new Process { StartInfo = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, name))
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true
         }};
+        if (repo != null)
+        {
+            helper.StartInfo.ArgumentList.Add("--dev-repo");
+            helper.StartInfo.ArgumentList.Add(repo);
+        }
         if (!helper.Start()) throw new IOException("Cannot start local agent launcher.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(40));
@@ -21,7 +43,7 @@ internal static class LocalAgent
             var output = await helper.StandardOutput.ReadToEndAsync(timeout.Token);
             await helper.WaitForExitAsync(timeout.Token);
             if (helper.ExitCode != 0) throw new IOException("Local agent unavailable.");
-            return await ConnectOutputAsync(output.Trim(), token);
+            return output;
         }
         catch (OperationCanceledException)
         {

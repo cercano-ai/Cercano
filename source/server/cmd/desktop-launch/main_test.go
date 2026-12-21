@@ -10,7 +10,81 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"cercano/source/server/pkg/devmode"
 )
+
+func TestLaunchDevRepo(t *testing.T) {
+	// Repo setup does not use launch policy or select a session.
+	t.Setenv("CERCANO_LAUNCHED_DEVELOPMENT", "1")
+	t.Setenv("CERCANO_DISABLE_CREDENTIALS", "invalid")
+	selectSession := func(context.Context, string, string) (string, error) {
+		t.Fatal("repo setup selected a session")
+		return "", nil
+	}
+
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeRepo := func(name string) string {
+		repo := filepath.Join(base, name)
+		if err := os.MkdirAll(filepath.Join(repo, "source", "server", "cmd", "cercano"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		cli := filepath.Join(repo, "source", "clients", "cli")
+		if err := os.MkdirAll(cli, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cli, "main.go"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return repo
+	}
+	cwdRepo := makeRepo("cwd repo")
+	cwd := filepath.Join(cwdRepo, "source", "server")
+	envRepo := makeRepo("env repo")
+	explicitRepo := makeRepo("explicit repo")
+
+	for _, tc := range []struct {
+		name, cwd, env, wantRepo string
+		args                     []string
+		wantStatus               int
+	}{
+		{name: "explicit wins", cwd: cwd, env: envRepo, args: []string{"--dev-repo", explicitRepo}, wantRepo: explicitRepo},
+		{name: "walk up before env", cwd: cwd, env: envRepo, args: []string{"--dev-repo", ""}, wantRepo: cwdRepo},
+		{name: "env fallback", cwd: base, env: envRepo, args: []string{"--dev-repo", ""}, wantRepo: envRepo},
+		{name: "invalid explicit does not fall back", cwd: cwd, env: envRepo, args: []string{"--dev-repo", base}, wantStatus: 1},
+		{name: "not found", cwd: base, args: []string{"--dev-repo", ""}, wantStatus: 1},
+		{name: "missing value", cwd: cwd, args: []string{"--dev-repo"}, wantStatus: 2},
+		{name: "extra value", cwd: cwd, args: []string{"--dev-repo", "", explicitRepo}, wantStatus: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(tc.cwd)
+			t.Setenv("CERCANO_REPO", tc.env)
+			var out, diagnostic bytes.Buffer
+			if code := launch(context.Background(), tc.args, &out, &diagnostic, selectSession); code != tc.wantStatus {
+				t.Fatalf("exit %d, want %d; stderr: %q", code, tc.wantStatus, diagnostic.String())
+			}
+			if tc.wantStatus != 0 {
+				if out.Len() != 0 || diagnostic.Len() == 0 {
+					t.Fatalf("stdout = %q, stderr = %q; want only a diagnostic", out.String(), diagnostic.String())
+				}
+				return
+			}
+			if diagnostic.Len() != 0 {
+				t.Fatalf("unexpected stderr: %q", diagnostic.String())
+			}
+			var result map[string]string
+			if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if len(result) != 2 || result["repo"] != tc.wantRepo || result["prompt"] != devmode.DevKickoff(tc.wantRepo) {
+				t.Fatalf("unexpected development-mode setup: %s", out.String())
+			}
+		})
+	}
+}
 
 func TestRun(t *testing.T) {
 	secretErr := errors.New("secret-value")
