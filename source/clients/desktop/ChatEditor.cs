@@ -34,6 +34,13 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
             return () => model.PropertyChanged -= forward;
         });
 
+    private int textSize = 16;
+    internal void SetTextSize(int size)
+    {
+        textSize = size;
+        foreach (var box in editors.Values) box.FontSize = size;
+    }
+
     private readonly Dictionary<string, DraftBox> editors = new(StringComparer.Ordinal);
     private readonly HashSet<(PhysicalKey Physical, Key Logical)> down = [];
     private WorkspaceViewModel? workspace;
@@ -69,7 +76,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
         var id = DraftId(model);
         if (!editors.TryGetValue(id, out var editor))
         {
-            editor = new DraftBox(id);
+            editor = new DraftBox(id) { FontSize = textSize };
             editor.Bind(TextBox.BackgroundProperty, new DynamicResourceExtension("Surface"));
             // Capture the owner and key, never give a retained TextBox a TwoWay binding
             // to a Draft path whose target changes with the workspace selection.

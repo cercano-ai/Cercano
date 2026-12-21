@@ -27,6 +27,8 @@ public sealed class DesktopApp : Application
                 ? ThemeVariant.Light : ThemeVariant.Dark;
             var model = new WorkspaceViewModel();
             var window = new MainWindow { DataContext = model };
+            window.LoadAppearance(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Cercano", "appearance.json"), desktop.Args?.Contains("--daylight") == true);
             var lifetime = new CancellationTokenSource();
             var token = lifetime.Token;
             AgentSession? session = null;

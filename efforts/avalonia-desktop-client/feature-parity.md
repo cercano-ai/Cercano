@@ -191,3 +191,5 @@ Cloud accounts (partial): create-only ChatGPT and Claude sign-in follows termina
 Cloud inventory: GetCloudProfiles supplies names, providers and active selection. Account editing, removal and routing remain separate.
 
 New sign-ins request activation when no active account was listed. Removal follows the terminal confirmation and RemoveCloudProfile call, refreshes the list after uncertainty, and never retries automatically.
+
+Appearance: six built-ins, 12–24 DIP composer size, platform send chord with optional Shift or button only. Explicit device-local save independent of terminal configuration. Custom themes pending.

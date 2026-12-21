@@ -1,16 +1,87 @@
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Styling;
 
 namespace Cercano.Desktop;
 
 internal static class Palette
 {
+    internal static readonly string[] Names =
+        ["cr4k3r_j4x", "phosphor", "synthwave", "daylight", "meadow", "dawnwave"];
+
     internal static ResourceDictionary Dark => Create(false);
     internal static ResourceDictionary Daylight => Create(true);
 
+    internal static void Apply(Window window, string name)
+    {
+        bool light = name is "daylight" or "meadow" or "dawnwave";
+        var palette = name switch
+        {
+            "phosphor" => FromCli(light,
+                bgDeep: "#0A0F0A", surface: "#11180F", borderDim: "#1F3A1F",
+                primary: "#33FF33", bright: "#9CFF9C", dim: "#0E3A0E", accent: "#7CFF4D",
+                info: "#33CFAF", muted: "#5C8C5C", success: "#6FCF6F", warn: "#CFCF4D", error: "#E86F6F",
+                bufferCode: "#9CE0A0", bufferUserBg: "#11331A"),
+            "synthwave" => FromCli(light,
+                bgDeep: "#1A1033", surface: "#241640", borderDim: "#3A2A66",
+                primary: "#FF6AD5", bright: "#FFC2F0", dim: "#4D2A66", accent: "#36E0E0",
+                info: "#8A6AFF", muted: "#9B86C9", success: "#6FE0B0", warn: "#FFD24D", error: "#FF5C8A",
+                bufferCode: "#C2A6FF", bufferUserBg: "#2E2057"),
+            "daylight" => Daylight,
+            "meadow" => FromCli(light,
+                bgDeep: "#EDF6E9", surface: "#E0EED9", borderDim: "#C4DCB8",
+                primary: "#14571A", bright: "#1F7A28", dim: "#B6D3AA", accent: "#3C7A1E",
+                info: "#1A7A6E", muted: "#5F704F", success: "#2E7D32", warn: "#805E00", error: "#B23A3A",
+                bufferCode: "#5A6A24", bufferUserBg: "#DAEAD1"),
+            "dawnwave" => FromCli(light,
+                bgDeep: "#F7EEFA", surface: "#EEDFF5", borderDim: "#D9BFE7",
+                primary: "#7A2A6A", bright: "#A62E80", dim: "#D2B6DE", accent: "#0B6D85",
+                info: "#6A3FC0", muted: "#7A6685", success: "#2A6E50", warn: "#8A5600", error: "#C13060",
+                bufferCode: "#7A46BE", bufferUserBg: "#ECD8F0"),
+            _ => Dark,
+        };
+
+        // All palettes supply the same keys, so switching replaces every override.
+        foreach (var entry in palette)
+            window.Resources[entry.Key] = entry.Value;
+        window.RequestedThemeVariant = light ? ThemeVariant.Light : ThemeVariant.Dark;
+    }
+
+    private static SolidColorBrush Brush(string color) => new(Color.Parse(color));
+
+    // Map the CLI roles in internal/theme/builtins.go to the desktop resource keys.
+    private static ResourceDictionary FromCli(bool light,
+        string bgDeep, string surface, string borderDim,
+        string primary, string bright, string dim, string accent,
+        string info, string muted, string success, string warn, string error,
+        string bufferCode, string bufferUserBg) => new()
+    {
+        ["TextControlPlaceholderForeground"] = light ? Brushes.Black : Brushes.White,
+        ["Deep"] = Brush(bgDeep),
+        ["Surface"] = Brush(surface),
+        ["Line"] = Brush(borderDim),
+        ["Orange"] = Brush(primary),
+        ["Gold"] = Brush(bright),
+        ["Lime"] = Brush(accent),
+        ["Cyan"] = Brush(info),
+        ["Muted"] = Brush(muted),
+        ["Navy"] = Brush(bufferUserBg),
+        ["Body"] = Brush(light ? primary : bright),
+        ["Strong"] = Brush(light ? primary : bright),
+        ["Error"] = Brush(error),
+        ["Warning"] = Brush(warn),
+        ["Success"] = Brush(success),
+        ["Attachment"] = Brush(bufferCode),
+        ["Sidebar"] = Brush(surface),
+        ["Create"] = Brush(dim),
+        ["Chat"] = Brush(light ? primary : bufferCode),
+        ["Pin"] = Brush(muted),
+        ["Selected"] = Brush("#58829E"), // SelectionBg is shared by these CLI palettes.
+        ["Canvas"] = Brush(bgDeep),
+    };
+
     private static ResourceDictionary Create(bool daylight)
     {
-        static SolidColorBrush Brush(string color) => new(Color.Parse(color));
         return new ResourceDictionary
         {
             ["TextControlPlaceholderForeground"] = daylight ? Brushes.Black : Brushes.White,
