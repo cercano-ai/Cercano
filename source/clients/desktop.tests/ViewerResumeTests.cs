@@ -186,6 +186,138 @@ public sealed class ViewerResumeTests(ITestOutputHelper output)
         finally { root.Delete(recursive: true); }
     }
 
+    [UnixPinTheory]
+    [InlineData("success")]
+    [InlineData("unavailable")]
+    [InlineData("wrong identity")]
+    [InlineData("stale owner")]
+    public async Task FreshAcquisitionLeavesOriginalOwnerAttached(string scenario)
+    {
+        using var environment = new AgentSessionTests.CredentialEnvironment("1");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = timeout.Token;
+        var root = Directory.CreateTempSubdirectory("owner-fresh-");
+        try
+        {
+            const string freshEpoch = "fresh-epoch";
+            var identity = new Wire.LifecycleIdentity
+            {
+                Host = "fixture-host", Build = "fixture-build", Contract = "fixture-contract", Schema = 1, Store = "fixture-store"
+            };
+            var script = new LoopbackAgent.ViewerScript(new()
+            {
+                HostInstance = identity.Host, Build = identity.Build, Contract = identity.Contract, SchemaVersion = identity.Schema
+            })
+            {
+                Fresh = new(freshEpoch, scenario == "unavailable" ? StatusCode.Unavailable : StatusCode.OK,
+                    WrongIdentity: scenario == "wrong identity", Stale: scenario == "stale owner")
+            };
+            await using var agent = await LoopbackAgent.StartAsync(token, credentialsDisabled: true, viewer: script);
+            var tokenFile = Path.Combine(root.FullName, "development-token");
+            var pinFile = Path.Combine(root.FullName, "selection.json");
+            await WritePrivateFileAsync(tokenFile, DevelopmentToken, token);
+            await WritePrivateFileAsync(pinFile, JsonSerializer.Serialize(new
+            {
+                Endpoint = agent.Address, TokenFile = tokenFile, Conversation, Epoch = OwnershipEpoch, Identity = identity
+            }), token);
+
+            using (var viewer = await AgentSession.AttachPinnedAsync(pinFile, token, observe: true))
+                await Assert.ThrowsAsync<InvalidOperationException>(() => viewer.AcquireFreshAsync(token));
+            using (var unpinned = await AgentSession.AttachAsync(agent.Address, token))
+                await Assert.ThrowsAsync<InvalidOperationException>(() => unpinned.AcquireFreshAsync(token));
+            Assert.Empty(agent.AcquireCalls);
+            agent.Calls.Clear();
+            agent.ViewerCalls.Clear();
+            agent.RetainedRequests.Clear();
+
+            using var session = await AgentSession.AttachPinnedAsync(pinFile, token);
+            var originalObserver = session.Observer;
+            Assert.NotNull(originalObserver);
+            File.Delete(pinFile);
+            File.Delete(tokenFile);
+            using var isolationSettingChanged = new AgentSessionTests.CredentialEnvironment("0");
+            if (scenario == "success")
+            {
+                using var fresh = await session.AcquireFreshAsync(token);
+                Assert.True(fresh.IsPinned);
+                Assert.Equal(session.Address, fresh.Address);
+                Assert.Equal(session.NavigationIdentity, fresh.NavigationIdentity);
+                Assert.NotNull(fresh.Observer);
+                Assert.NotSame(originalObserver, fresh.Observer);
+                Assert.Equal(Assert.Single(agent.AcquireCalls).Request.Owner.Conversation, fresh.PinnedConversation);
+                await Assert.ThrowsAsync<InvalidOperationException>(() => fresh.SetCloudProfileKeyAsync("fixture", "dummy", token));
+                await fresh.ReleaseAsync(token);
+            }
+            else if (scenario == "unavailable")
+            {
+                var error = await Assert.ThrowsAsync<RpcException>(() => session.AcquireFreshAsync(token));
+                Assert.Equal(StatusCode.Unavailable, error.StatusCode);
+            }
+            else
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() => session.AcquireFreshAsync(token));
+            }
+
+            Assert.Equal(Conversation, session.PinnedConversation);
+            Assert.Same(originalObserver, session.Observer);
+            Assert.Single(await session.ListAsync(token));
+            var acquisition = Assert.Single(agent.AcquireCalls);
+            var freshConversation = acquisition.Request.Owner.Conversation;
+            Assert.True(Guid.TryParse(freshConversation, out var id));
+            Assert.NotEqual(Guid.Empty, id);
+            Assert.NotEqual(Conversation, freshConversation);
+            Assert.Equal(new Wire.LifecycleControlRequest { Target = identity, Owner = new() { Conversation = freshConversation } },
+                acquisition.Request);
+            Assert.Equal(2, acquisition.Headers.Count);
+            Assert.Equal(identity.Host, acquisition.Headers["x-cercano-development-host"]);
+            Assert.Equal(DevelopmentToken, acquisition.Headers["x-cercano-development-token"]);
+
+            string[] originalAttach = [LoopbackAgent.PolicyPath, LoopbackAgent.IdentityPath, LoopbackAgent.RetainedPath, LoopbackAgent.OwnerAttach];
+            string[] freshCalls = scenario switch
+            {
+                "success" => [.. originalAttach, LoopbackAgent.ReleasePath],
+                "stale owner" => [.. originalAttach[..3]],
+                _ => []
+            };
+            Assert.Equal([.. originalAttach, LoopbackAgent.AcquirePath, .. freshCalls, LoopbackAgent.ListPath], agent.Calls.ToArray());
+            var calls = agent.ViewerCalls.ToArray();
+            Assert.All(calls, call => Assert.Equal(DevelopmentToken, call.Token));
+            var onOriginal = Assert.Single(calls[..(originalAttach.Length + 1)].Select(c => c.ConnectionId).Distinct());
+            Assert.Equal(onOriginal, calls[^1].ConnectionId);
+            if (freshCalls.Length > 0)
+            {
+                var onFresh = Assert.Single(calls[(originalAttach.Length + 1)..^1].Select(c => c.ConnectionId).Distinct());
+                Assert.NotEqual(onOriginal, onFresh);
+                Assert.Equal(new Wire.CheckRetainedSessionRequest
+                {
+                    HostInstance = identity.Host, ConversationId = freshConversation, OwnershipEpoch = freshEpoch
+                }, agent.RetainedRequests.Last());
+            }
+            if (scenario == "success")
+            {
+                var release = Assert.Single(agent.ReleaseCalls);
+                Assert.Equal(new Wire.LifecycleControlRequest
+                {
+                    Target = identity, Source = identity,
+                    Owner = new() { Host = identity.Host, Conversation = freshConversation, Epoch = freshEpoch }
+                }, release.Request);
+                Assert.Equal(freshConversation, release.Headers["cercano-conversation-id"]);
+                Assert.Equal(freshEpoch, release.Headers["cercano-ownership-epoch"]);
+                var terminals = agent.Terminals.ToArray();
+                Assert.Equal(2, terminals.Length);
+                Assert.All(terminals, terminal => Assert.NotEmpty(terminal));
+                Assert.NotEqual(terminals[0], terminals[1]);
+                Assert.Equal(terminals[1], release.Headers["cercano-terminal-attachment"]);
+            }
+            else
+            {
+                Assert.Empty(agent.ReleaseCalls);
+                Assert.Single(agent.Terminals);
+            }
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     [Fact]
     public async Task InstalledSelectionRejectsFixtureAndRelativePath()
     {

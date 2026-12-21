@@ -265,3 +265,5 @@ Runtime scope clarification (2026-12-21): approved extension to GetConfig and Up
 Main chat sends use the process working directory like the terminal unless viewport resume provides an absolute DevWorkDir. Debug advertisement follows that override; sidebar ProjectDir is not execution authority. Finder may supply a different working directory than a shell.
 
 Development mode: /d and /dev use the shared Go repository resolver and kickoff through desktop-launch --dev-repo. No discovery on this path. Applies to idle text commands; busy queue and /debug controls are separate gaps.
+
+Pinned New chat acquires and attaches a fresh owner on the same agent before switching. Old transport detaches without deleting or releasing history. Return to my chat remains available from saved history. No implicit stop of active foreground work. Folder shown in footer; /debug simulation commands not forwarded.

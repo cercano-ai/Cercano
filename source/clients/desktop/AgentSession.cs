@@ -243,6 +243,24 @@ public sealed partial class AgentSession : IAgentSession
         }
     }
 
+    /// <summary>Acquires a new conversation on this pinned owner session's host without replacing this session.</summary>
+    public async Task<AgentSession> AcquireFreshAsync(CancellationToken token)
+    {
+        if (viewer || pin == null) throw new InvalidOperationException("Fresh acquisition requires a pinned owner session.");
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token, closingToken);
+        budget.CancelAfter(TimeSpan.FromSeconds(15));
+        // Dispose may synchronously wait for the gate on the UI thread.
+        await transportGate.WaitAsync(budget.Token).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        try
+        {
+            if (releaseStarted) throw new InvalidOperationException("Session release has already started.");
+            var control = new Agent.Agent.AgentClient(CurrentTransport.Channel.Intercept(_ => pin.Authentication));
+            var fresh = await pin.AcquireFreshAsync(control, budget.Token).ConfigureAwait(false);
+            return await ConnectAsync(fresh.Address, fresh, budget.Token, requireIsolation: isolated).ConfigureAwait(false);
+        }
+        finally { transportGate.Release(); }
+    }
+
     // Only deliberate window closure releases ownership. Dispose is transport-only.
     public async Task ReleaseAsync(CancellationToken token)
     {

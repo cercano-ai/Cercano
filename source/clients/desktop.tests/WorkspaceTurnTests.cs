@@ -203,6 +203,42 @@ public sealed class WorkspaceTurnTests
         finally { root.Delete(true); }
     }
 
+    [Fact]
+    public async Task FreshOwnerIsAdoptedOnlyAfterSuccess()
+    {
+        using var first = new Controlled { PinnedConversation = "mine", Listed = true };
+        using var next = new Controlled { PinnedConversation = "new" };
+        IAgentSession current = first;
+        var vm = new WorkspaceViewModel { AdoptChat = value => current = value,
+            AcquireChat = _ => throw new IOException() };
+        await vm.LoadAsync(first, "test", default);
+        await vm.HistoryLoaded;
+        vm.Draft = "keep";
+        await vm.StartChat();
+        Assert.Same(first, current);
+        Assert.Equal("keep", vm.Draft);
+        var acquired = new TaskCompletionSource<IAgentSession>();
+        int calls = 0;
+        vm.AcquireChat = _ => { calls++; return acquired.Task; };
+        var opening = vm.StartChat();
+        await vm.StartChat();
+        Assert.Equal(1, calls);
+        Assert.False(vm.CanSend);
+        acquired.SetResult(next);
+        await opening;
+        await vm.HistoryLoaded;
+        Assert.Same(next, current);
+        Assert.Equal("new", vm.Selected?.Id);
+        Assert.Empty(vm.Draft);
+        vm.Selected = vm.Chats.Single(c => c.Id == "mine");
+        await vm.HistoryLoaded;
+        Assert.Equal("keep", vm.Draft);
+        Assert.False(vm.CanSend);
+        await vm.StartChat();
+        Assert.Equal("new", vm.Selected?.Id);
+        Assert.Equal(1, calls);
+    }
+
     private sealed class Controlled : IAgentSession, IWorkspaceTurnSession, IPromptSession, IChatRecapSession
     {
         public int RecapReads { get; private set; }

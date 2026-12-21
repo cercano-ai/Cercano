@@ -19,7 +19,7 @@ public sealed partial class WorkspaceViewModel
         }
     }
     private bool resolvingRepo;
-    public bool CanSend => !resolvingRepo && (ContextCommand
+    public bool CanSend => !ChangingChat && !resolvingRepo && (ContextCommand
         ? MainVisible && !Viewing && !openingContext && !CanStop && !lifetime.IsCancellationRequested && PickProjectContext != null
         : MainVisible && agent is ITurnSession service && !lifetime.IsCancellationRequested &&
         (!HasThumbnails || service is IImageTurnSession && !imagesTooLarge) &&
@@ -42,6 +42,8 @@ public sealed partial class WorkspaceViewModel
 
     private void UpdateActions()
     {
+        Changed(nameof(ChangingChat));
+        Changed(nameof(ChatAction));
         Changed(nameof(WorkingFolder));
         Changed(nameof(CurrentPrompt));
         Changed(nameof(CurrentAuth));

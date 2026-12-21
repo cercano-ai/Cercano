@@ -220,3 +220,5 @@ Llama-server settings (2026-12-21): Release desktop 396 passed / 6 skipped, wind
 Work directory (2026-12-21): loopback request reproduced empty WorkDir before fix. Release desktop 396 passed / 6 skipped and windows 80 passed / 1 skipped after fix, including default folder on wire, viewport override normalization, late page and new-chat isolation. Not a Finder or remote file operation check.
 
 Development mode (2026-12-21): CLI internal/slash and server cmd/desktop-launch passed. Release desktop 398 passed / 6 skipped, windows 80 passed / 1 skipped. Both aliases exercised via the real helper with temporary repo markers and fake turn service; invalid explicit path did not send.
+
+Pinned New chat: Release desktop 404 passed / 6 skipped, windows 80 passed / 1 skipped. Loopback acquisition and release, rejected responses, view-model replacement, repeated clicks and per-chat draft checks. No real user session acquired. Native close during pending acquisition not exercised.

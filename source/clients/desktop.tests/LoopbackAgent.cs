@@ -27,6 +27,8 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal const string PolicyPath = "/agent.Agent/GetCredentialPolicy";
     internal const string IdentityPath = "/agent.Agent/GetDevelopmentHostIdentity";
     internal const string RetainedPath = "/agent.Agent/CheckRetainedSession";
+    internal const string AcquirePath = "/agent.Agent/LifecycleAcquire";
+    internal const string ReleasePath = "/agent.Agent/LifecycleRelease";
     internal const string OwnerAttach = "/agent.Agent/AttachConversation";
     internal const string OwnerSend = "/agent.Agent/StreamProcessRequest";
     internal ConcurrentQueue<Wire.ProcessRequestRequest> OwnerSendRequests { get; } = new();
@@ -50,7 +52,15 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal sealed record ObserveReply(string? Lifetime, StatusCode Status,
         params Wire.StreamProcessResponse[] Messages);
     internal sealed record ViewerScript(Wire.GetDevelopmentHostIdentityResponse Identity,
-        params ObserveReply[] Replies);
+        params ObserveReply[] Replies)
+    {
+        internal FreshScript? Fresh { get; init; }
+    }
+    internal sealed record FreshScript(string Epoch, StatusCode AcquireStatus = StatusCode.OK,
+        bool WrongIdentity = false, bool Stale = false);
+    internal sealed record LifecycleCall(Wire.LifecycleControlRequest Request, IReadOnlyDictionary<string, string> Headers);
+    internal ConcurrentQueue<LifecycleCall> AcquireCalls { get; } = new();
+    internal ConcurrentQueue<LifecycleCall> ReleaseCalls { get; } = new();
 
     private readonly IHost host;
     private int observeCount;
@@ -164,10 +174,34 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 await ReadUnaryAsync(request, Wire.GetDevelopmentHostIdentityRequest.Parser, context.RequestAborted);
                 reply = viewer.Identity;
                 break;
+            case AcquirePath when viewer?.Fresh is { } fresh:
+                var acquisition = await ReadUnaryAsync(request, Wire.LifecycleControlRequest.Parser, context.RequestAborted);
+                AcquireCalls.Enqueue(new(acquisition, LifecycleHeaders(request)));
+                if (fresh.AcquireStatus != StatusCode.OK)
+                {
+                    response.ContentType = "application/grpc";
+                    response.Headers["grpc-status"] = ((int)fresh.AcquireStatus).ToString(CultureInfo.InvariantCulture);
+                    return;
+                }
+                var identity = acquisition.Target.Clone();
+                if (fresh.WrongIdentity) identity.Store += "-different";
+                reply = new Wire.LifecycleControlResponse
+                {
+                    Identity = identity,
+                    Owner = new() { Host = viewer.Identity.HostInstance, Conversation = acquisition.Owner.Conversation, Epoch = fresh.Epoch }
+                };
+                break;
+            case ReleasePath when viewer?.Fresh != null:
+                var release = await ReadUnaryAsync(request, Wire.LifecycleControlRequest.Parser, context.RequestAborted);
+                ReleaseCalls.Enqueue(new(release, LifecycleHeaders(request)));
+                reply = new Wire.LifecycleControlResponse();
+                break;
             case RetainedPath when viewer != null:
-                RetainedRequests.Enqueue(await ReadUnaryAsync(request, Wire.CheckRetainedSessionRequest.Parser,
-                    context.RequestAborted));
-                reply = new Wire.CheckRetainedSessionResponse { State = Wire.RetainedSessionState.Retained };
+                var retained = await ReadUnaryAsync(request, Wire.CheckRetainedSessionRequest.Parser, context.RequestAborted);
+                RetainedRequests.Enqueue(retained);
+                var state = viewer.Fresh is { Stale: true } stale && retained.OwnershipEpoch == stale.Epoch
+                    ? Wire.RetainedSessionState.Stale : Wire.RetainedSessionState.Retained;
+                reply = new Wire.CheckRetainedSessionResponse { State = state };
                 break;
             case OwnerAttach when viewer != null:
                 await ReadUnaryAsync(request, Wire.AttachConversationRequest.Parser, context.RequestAborted);
@@ -285,6 +319,11 @@ internal sealed class LoopbackAgent : IAsyncDisposable
         await WriteMessageAsync(response, reply, context.RequestAborted);
         response.AppendTrailer("grpc-status", "0");
     }
+
+    private static IReadOnlyDictionary<string, string> LifecycleHeaders(HttpRequest request) => request.Headers
+        .Where(h => h.Key.StartsWith("cercano-", StringComparison.OrdinalIgnoreCase) ||
+            h.Key.StartsWith("x-cercano-", StringComparison.OrdinalIgnoreCase))
+        .ToDictionary(h => h.Key.ToLowerInvariant(), h => h.Value.ToString());
 
     private async Task ObserveAsync(HttpContext context, ViewerScript viewer)
     {

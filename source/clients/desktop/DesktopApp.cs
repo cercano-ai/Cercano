@@ -38,7 +38,7 @@ public sealed class DesktopApp : Application
             {
                 if (released || session?.IsPinned != true || e.Cancel) return;
                 e.Cancel = true;
-                if (releasing) return;
+                if (releasing || model.ChangingChat) return;
                 releasing = true;
                 try
                 {
@@ -73,6 +73,12 @@ public sealed class DesktopApp : Application
                     if (target.Observe) await model.WatchAsync(connected, token);
                     else
                     {
+                        if (connected.IsPinned)
+                        {
+                            model.AcquireChat = async cancellation => releasing
+                                ? throw new InvalidOperationException() : await session!.AcquireFreshAsync(cancellation);
+                            model.AdoptChat = replacement => session = (AgentSession)replacement;
+                        }
                         await model.ConfigureNavigationAsync(connected.NavigationIdentity);
                         if (!token.IsCancellationRequested) await model.LoadAsync(session, connected.Address, token);
                     }

@@ -31,14 +31,15 @@ internal sealed class PinnedHost
     private readonly SemaphoreSlim deliveryGate = new(1, 1);
     private string? launchOperation, operationFile;
 
-    private PinnedHost(Selection selection, string address, string secret)
+    private PinnedHost(string address, string secret, Agent.LifecycleIdentity identity, Agent.LifecycleOwner owner,
+        string? launchOperation = null, string? operationFile = null)
     {
         Address = address;
         this.secret = secret;
-        identity = selection.Identity!;
-        owner = new() { Host = identity.Host, Conversation = selection.Conversation!, Epoch = selection.Epoch! };
-        launchOperation = selection.LaunchOperation;
-        operationFile = selection.OperationFile;
+        this.identity = identity;
+        this.owner = owner;
+        this.launchOperation = launchOperation;
+        this.operationFile = operationFile;
     }
 
     public string Address { get; }
@@ -76,7 +77,9 @@ internal sealed class PinnedHost
         if (string.IsNullOrEmpty(selection.TokenFile) || selection.TokenFile.Contains('\0'))
             throw new InvalidDataException("Development token file required.");
         var address = LoopbackAddress(selection.Endpoint ?? "");
-        return new(selection, address, ReadToken(selection.TokenFile));
+        return new(address, ReadToken(selection.TokenFile), selection.Identity,
+            new() { Host = selection.Identity.Host, Conversation = selection.Conversation, Epoch = selection.Epoch },
+            selection.LaunchOperation, selection.OperationFile);
     }
 
     private static string LoopbackAddress(string endpoint)
@@ -168,6 +171,24 @@ internal sealed class PinnedHost
             throw;
         }
         finally { deliveryGate.Release(); }
+    }
+
+    public async Task<PinnedHost> AcquireFreshAsync(Agent.Agent.AgentClient control, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var conversation = Guid.NewGuid().ToString();
+        using var call = control.LifecycleAcquireAsync(new()
+        {
+            Target = identity.Clone(), Owner = new() { Conversation = conversation }
+        }, deadline: DateTime.UtcNow.AddSeconds(10), cancellationToken: token);
+        var reply = await call.ResponseAsync.ConfigureAwait(false);
+        if (reply is null || reply.Pending || !identity.Equals(reply.Identity) ||
+            reply.Owner is not { Epoch.Length: > 0 } acquired ||
+            acquired.Conversation != conversation || acquired.Host != identity.Host)
+            throw new InvalidOperationException("Fresh acquisition returned invalid ownership.");
+
+        // New owner and terminal, but the same in-memory authority; no launch receipt to deliver.
+        return new(Address, secret, identity.Clone(), acquired.Clone());
     }
 
     public async Task ValidateAsync(Agent.Agent.AgentClient client, CancellationToken token)

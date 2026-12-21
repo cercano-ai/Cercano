@@ -188,7 +188,61 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         c.Project.Contains(query, StringComparison.OrdinalIgnoreCase));
     private string? OwnerId => (agent as ITurnSession)?.PinnedConversation;
     private bool Owns(string id) => OwnerId is { } pin ? pin == id : startedHere.Contains(id);
-    public string ChatAction => OwnerId == null ? "＋  New chat" : "Return to my chat";
+    internal Func<CancellationToken, Task<IAgentSession>>? AcquireChat { get; set; }
+    internal Action<IAgentSession>? AdoptChat { get; set; }
+    public bool ChangingChat { get; private set; }
+    private bool FreshOwner => AcquireChat != null && OwnerId != null && OwnerId == Selected?.Id;
+    public string ChatAction => OwnerId == null || FreshOwner ? "＋  New chat" : "Return to my chat";
+
+    public async Task StartChat()
+    {
+        if (Viewing || ChangingChat || lifetime.IsCancellationRequested) return;
+        if (!FreshOwner) { NewChat(); return; }
+        if (active.Count > 0 || resolvingRepo || sessionModelPicker != null || reading != null)
+        {
+            Status = "Finish the current action before starting a new chat.";
+            return;
+        }
+        var previous = agent;
+        var acquire = AcquireChat!;
+        var adopt = AdoptChat!;
+        ChangingChat = true;
+        UpdateActions();
+        Status = "Opening a new chat…";
+        IAgentSession? fresh = null;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            fresh = await acquire(timeout.Token);
+            if (lifetime.IsCancellationRequested || agent != previous) return;
+            if (fresh is not ITurnSession { PinnedConversation: { Length: > 0 } id } || id == OwnerId)
+                throw new InvalidOperationException();
+            adopt(fresh);
+            agent = fresh;
+            fresh = null;
+            inventoryVersion++;
+            previous?.Dispose(); // detach only, as in the terminal's reopen path
+            recapRequests.Clear();
+            _ = FollowRuntimeAsync();
+            var chat = new ChatSummary(id, "New chat", "", "");
+            history = [chat, ..history];
+            connectedStatus = $"{endpoint}  ·  {history.Count} chats";
+            Query = "";
+            Changed(nameof(Chats)); Changed(nameof(Sidebar));
+            Selected = chat;
+        }
+        catch (Exception e) when (e is RpcException or IOException or InvalidOperationException or OperationCanceledException or InvalidDataException)
+        {
+            Status = "Could not confirm a new chat. Check the agent before trying again.";
+        }
+        finally
+        {
+            fresh?.Dispose();
+            ChangingChat = false;
+            UpdateActions();
+        }
+    }
     public void NewChat()
     {
         Query = "";
