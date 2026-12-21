@@ -178,3 +178,5 @@ Release after picker integration: desktop.tests 299 passed, 6 skipped; desktop.w
 Individual task stop: Release desktop 317 passed / 6 skipped, window 32 passed / 1 skipped. Go internal/server, internal/taskrun, pkg/proto and internal/mcp passed. Focused stop and subscription race checks passed three runs. The prepared server used two controlled tasks to check wrong child, observer, duplicate, takeover and sibling isolation. No live user task or native confirmation was exercised.
 
 Native macOS composition: deferred by user request. Unconfirmed text with the send shortcut remains unverified. No keyboard settings changed.
+
+Local model tiers: Release desktop 334 passed, 6 skipped. Release headless window tests with CERCANO_CAPTURE_VISUALS=1: 37 passed. Tier edits used fixtures only; no live configuration writes. Native composition remains deferred.

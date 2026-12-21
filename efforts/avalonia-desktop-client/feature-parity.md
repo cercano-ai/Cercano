@@ -227,3 +227,5 @@ Chat model: ChangeOwnedSessionModel requires an existing attached owner and rech
 Desktop Chat model: hydrated idle pinned owner may confirm tier or clear. Older status without supports_owned_change stays read-only; no legacy mutation fallback. Direct catalog selection remains separate.
 
 Individual task stop: StopOwnedTask is available only to an attached pinned owner for a direct running child. Confirm the exact target. The feed reports the outcome; closing a tab does not stop work. Older agents offer no direct button.
+
+Local models: select or clear the active runtime’s six tier slots through sparse UpdateConfig. Viewer and pinned writes blocked. Recheck inventory and effective assignment before writing; no atomic compare-and-set. Clear reports the effective value, not proof of override absence.
