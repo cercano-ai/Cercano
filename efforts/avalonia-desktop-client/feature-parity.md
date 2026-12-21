@@ -255,3 +255,5 @@ Local models: select a managed download to download, retry, cancel or confirm pe
 Runtime: explicit confirmation identifies the agent before InstallOpenRuntime for llama_server. Progress counts only; independent readiness probe. No automatic switch, restart, retry or pinned installation.
 
 Runtime → Ollama: user chose plain HTTP(S) host and optional port only. Confirm agent and inference destination, recheck and read back OllamaUrl separately from runtime selection. Other saved formats hidden and read-only. No atomic compare-and-set or connectivity claim. Agent logging unchanged.
+
+Installed startup: both clients use agentclient.DiscoverInstalledEntry and SelectInstalledSession. Resolve cercano from the process PATH and follow symlinks. Finder may have a different PATH. No singleton fallback on selection or authentication failure. Explicit endpoints bypass discovery.

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -117,5 +118,38 @@ func TestLoadLocalPort(t *testing.T) {
 	}
 	if _, err := loadLocalPort(); !errors.Is(err, errPinnedRequired) {
 		t.Fatalf("load with prepared runtime: got %v, want pinned-selection refusal", err)
+	}
+}
+
+func TestPreparedDesktopLaunch(t *testing.T) {
+	t.Setenv("CERCANO_LAUNCHED_DEVELOPMENT", "0")
+	t.Setenv("CERCANO_DISABLE_CREDENTIALS", "1")
+	t.Setenv("CERCANO_RUNTIME_ROOT", t.TempDir())
+	path := filepath.Join(t.TempDir(), "a session.json")
+	var out, diagnostic bytes.Buffer
+	calls := 0
+	selectSession := func(ctx context.Context, state, root string) (string, error) {
+		calls++
+		if _, ok := ctx.Deadline(); !ok || state != "" || root != "" {
+			t.Fatal("expected bounded environmental discovery")
+		}
+		if calls == 1 {
+			return "", errors.New("private-detail")
+		}
+		return path, nil
+	}
+	if launch(context.Background(), nil, &out, &diagnostic, selectSession) != 78 || calls != 1 || out.Len() != 0 || strings.Contains(diagnostic.String(), "private-detail") {
+		t.Fatal("unexpected fallback or disclosure")
+	}
+	if launch(context.Background(), nil, &out, &diagnostic, selectSession) != 0 || calls != 2 {
+		t.Fatal("selection failed")
+	}
+	var result struct{ Session string }
+	if json.Unmarshal(out.Bytes(), &result) != nil || result.Session != path {
+		t.Fatal("wrong session")
+	}
+	t.Setenv("CERCANO_LAUNCHED_DEVELOPMENT", "1")
+	if launch(context.Background(), nil, &out, &diagnostic, selectSession) != 78 || calls != 2 {
+		t.Fatal("bypassed explicit pin requirement")
 	}
 }

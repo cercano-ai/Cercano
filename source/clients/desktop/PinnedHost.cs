@@ -62,10 +62,12 @@ internal sealed class PinnedHost
         { "cercano-terminal-attachment", terminal }
     };
 
-    public static PinnedHost Load(string path)
+    public static PinnedHost Load(string path, bool installed = false)
     {
         var selection = JsonSerializer.Deserialize<Selection>(File.ReadAllBytes(path),
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        if (installed && selection?.Fixture == true)
+            throw new InvalidDataException("Installed sessions cannot use fixture hosts.");
         if (selection?.Identity is not { Host.Length: > 0, Build.Length: > 0, Contract.Length: > 0,
                 Schema: > 0, Store.Length: > 0 })
             throw new InvalidDataException("Complete exact development host identity required.");

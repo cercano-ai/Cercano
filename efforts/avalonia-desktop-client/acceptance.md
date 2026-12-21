@@ -210,3 +210,5 @@ Runtime installer: Release desktop 390 passed, 6 skipped; windows (headless) 59 
 Ollama address: Release desktop 390 passed / 6 skipped; headless windows 73 passed / 1 skipped. Fixture confirmation, sparse update and readback, stale and repeated clicks, pinned refusal, hidden saved credentials, and plain origin validation. No real destination changed.
 
 Sidebar: production captures vs study at (0,50,266,136) differ by 501 pixels per theme, confined to New chat label. Search matches in this region. Release window tests 73 passed, 1 skipped. Not a full visual pass.
+
+Installed lookup: focused Go CLI, launcher and agentclient tests passed. Release helper with isolated PATH selected a symlinked test binary and refused missing binary and fixture selection. Loopback desktop accepted a session path and checked authentication and attachment. Release desktop 391 passed/6 skipped, window 73 passed/1 skipped. No real installed state used.

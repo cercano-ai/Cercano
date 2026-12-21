@@ -150,7 +150,9 @@ public sealed class ViewerResumeTests
                 }
             }), token);
 
-            using var session = await AgentSession.AttachPinnedAsync(pinFile, token);
+            using var session = interrupt
+                ? await AgentSession.AttachPinnedAsync(pinFile, token)
+                : await LocalAgent.ConnectOutputAsync(JsonSerializer.Serialize(new { session = pinFile }), token);
             File.Delete(pinFile); // recovery must use the original validated selection
             if (interrupt)
             {
@@ -172,6 +174,22 @@ public sealed class ViewerResumeTests
             Assert.All(agent.ViewerCalls, call => Assert.Equal(DevelopmentToken, call.Token));
         }
         finally { root.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task InstalledSelectionRejectsFixtureAndRelativePath()
+    {
+        await Assert.ThrowsAsync<InvalidDataException>(() => LocalAgent.ConnectOutputAsync(
+            JsonSerializer.Serialize(new { session = "relative.json" }), default));
+        var file = Path.Combine(AppContext.BaseDirectory, Guid.NewGuid() + ".json");
+        try
+        {
+            await File.WriteAllTextAsync(file, "{\"Fixture\":true}");
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() => LocalAgent.ConnectOutputAsync(
+                JsonSerializer.Serialize(new { session = file }), default));
+            Assert.Contains("fixture", error.Message);
+        }
+        finally { File.Delete(file); }
     }
 
     private static Wire.StreamProcessResponse Delta(ulong sequence, string text) => new()

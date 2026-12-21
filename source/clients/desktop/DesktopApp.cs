@@ -65,7 +65,9 @@ public sealed class DesktopApp : Application
                     var target = ParseTarget(desktop.Args ?? []);
                     var connected = target.Host != null
                         ? await AgentSession.AttachPinnedAsync(target.Host, token, target.Observe)
-                        : await AgentSession.AttachAsync(target.Address ?? await LocalAgent.DiscoverAsync(token), token);
+                        : target.Address != null
+                            ? await AgentSession.AttachAsync(target.Address, token)
+                            : await LocalAgent.ConnectAsync(token);
                     if (token.IsCancellationRequested) { connected.Dispose(); return; }
                     session = connected;
                     if (target.Observe) await model.WatchAsync(connected, token);

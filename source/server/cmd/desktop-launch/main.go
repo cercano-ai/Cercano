@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"time"
 
+	"cercano/source/server/internal/secrets"
 	"cercano/source/server/pkg/agentclient"
 	"cercano/source/server/pkg/config"
 )
@@ -21,7 +23,40 @@ const launchTimeout = 15 * time.Second
 var errPinnedRequired = errors.New("pinned agent selection is required; local launch refused")
 
 func main() {
-	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr, os.Getenv, loadLocalPort, dialLocalAgent))
+	os.Exit(launch(context.Background(), os.Args[1:], os.Stdout, os.Stderr, agentclient.SelectInstalledSession))
+}
+
+func launch(ctx context.Context, args []string, out, diagnostics io.Writer, selectSession func(context.Context, string, string) (string, error)) int {
+	if len(args) != 0 || os.Getenv("CERCANO_LAUNCHED_DEVELOPMENT") == "1" {
+		return run(ctx, args, out, diagnostics, os.Getenv, loadLocalPort, dialLocalAgent)
+	}
+	if secrets.ValidateEnvironment() != nil {
+		fmt.Fprintln(diagnostics, "desktop-launch: invalid credential policy")
+		return 78
+	}
+	prepared, err := agentclient.DiscoverInstalledEntry()
+	if err != nil {
+		fmt.Fprintln(diagnostics, "desktop-launch: cannot inspect local installation")
+		return 78
+	}
+	if !prepared {
+		// run checks the record again before loading legacy settings.
+		return run(ctx, args, out, diagnostics, os.Getenv, loadLocalPort, dialLocalAgent)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	path, err := selectSession(ctx, "", "")
+	if err != nil || !filepath.IsAbs(path) || ctx.Err() != nil {
+		// Do not forward launcher diagnostics or try the singleton on an ambiguous result.
+		fmt.Fprintln(diagnostics, "desktop-launch: installed session unavailable")
+		return 78
+	}
+	if err := json.NewEncoder(out).Encode(struct {
+		Session string `json:"session"`
+	}{path}); err != nil {
+		return 1
+	}
+	return 0
 }
 
 func loadLocalPort() (string, error) {

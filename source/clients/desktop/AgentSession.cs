@@ -64,11 +64,11 @@ public sealed partial class AgentSession : IAgentSession
     public static Task<AgentSession> AttachAsync(string address, CancellationToken token) =>
         ConnectAsync(address, null, token);
 
-    public static async Task<AgentSession> AttachPinnedAsync(string path, CancellationToken token, bool observe = false)
+    public static async Task<AgentSession> AttachPinnedAsync(string path, CancellationToken token, bool observe = false, bool installed = false)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
-        var host = await Task.Run(() => PinnedHost.Load(path), deadline.Token);
+        var host = await Task.Run(() => PinnedHost.Load(path, installed), deadline.Token);
         return await ConnectAsync(host.Address, host, deadline.Token, observe);
     }
 
