@@ -7,9 +7,10 @@ using SkiaSharp;
 using Bitmap = Avalonia.Media.Imaging.Bitmap;
 
 // No classic application lifetime: use production styles without starting discovery.
-if (args is not ["--replace-system-clipboard"])
+var layout = args is ["--layout"];
+if (!layout && args is not ["--replace-system-clipboard"])
 {
-    Console.Error.WriteLine("Requires --replace-system-clipboard (discards your current clipboard item).");
+    Console.Error.WriteLine("Use --layout or --replace-system-clipboard (discards your current clipboard item).");
     return 2;
 }
 AppBuilder.Configure<DesktopApp>().UsePlatformDetect().SetupWithoutStarting();
@@ -21,6 +22,28 @@ window.Opened += async (_, _) =>
 {
     try
     {
+        if (layout)
+        {
+            var composer = window.FindControl<ChatEditor>("Composer")!;
+            var draft = (TextBox)composer.Child!;
+            vm.Draft = "first line\nsecond line";
+            draft.SelectionStart = 2;
+            draft.SelectionEnd = 7;
+            foreach (var (width, projects, preview) in new[] { (1050, false, true), (820, false, false), (1200, true, true) })
+            {
+                window.Width = width;
+                while (Math.Abs(window.ClientSize.Width - width) > 1)
+                    await Task.Delay(25, timeout.Token);
+                window.UpdateLayout();
+                var left = window.FindControl<Grid>("ProjectsPane")!.IsVisible;
+                var right = window.FindControl<Border>("PreviewPane")!.IsVisible;
+                Console.WriteLine($"{width}: projects={left}, preview={right}, selection={draft.SelectionStart}:{draft.SelectionEnd}");
+                if (left != projects || right != preview || composer.Child != draft || draft.Text != "first line\nsecond line" ||
+                    draft.SelectionStart != 2 || draft.SelectionEnd != 7) throw new InvalidOperationException();
+            }
+            passed = true;
+            return;
+        }
         using var pixels = new SKBitmap(384, 160);
         pixels.Erase(SKColors.Blue);
         using var data = pixels.Encode(SKEncodedImageFormat.Png, 100);

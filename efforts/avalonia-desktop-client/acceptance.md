@@ -152,3 +152,9 @@ MCP create-only: Release desktop 266 passed (5 live skipped), 22 headless window
 Guarded MCP removal and restart: Release desktop 274 passed, 5 live skipped; 23 headless window tests passed. Focused Go race tests passed for Registration|ManagerCreate|CreateMcpServer in internal/mcp_host and internal/server. Isolated fixtures only. No live server removed or restarted.
 
 Routing and Local models: Release desktop 282 passed, 5 opt-in live skipped; Release headless windows 31 passed after correcting model list recycling (null template row). Focused server race tests passed for CompareAndUpdateRouting, RoutingSettingsAtomicPresence and DestinationRedirectSettingsAtomicity. Loopback routing reads GetCloudProviders and verifies guarded writes; model list used fixtures, not a live catalog.
+
+### Native verification scope — macOS only for now
+
+Windows and Linux deferred by user, unverified. macOS 26.5.2 arm64, application revision 031c9c2b6: `build-mac-app.sh` produced a framework-dependent app with valid plist, matching ICNS and executable discovery helper. Launched the packaged executable with credentials disabled and an intentionally absent explicit host selection. AppKit reported launch complete and Core Graphics reported a visible 1440 × 860 window. Offline startup only.
+
+`dotnet run --project source/clients/desktop.nativecheck -- --layout` passed on the native Mac backend without clipboard access or discovery. At widths 1050 / 820 / 1200, Projects and Preview visibility was off/on, off/off and on/on. The same editor retained multiline text and selection 2–7. Programmatic resize does not verify physical keyboard input, input method composition, native picker or Finder drop gestures.
