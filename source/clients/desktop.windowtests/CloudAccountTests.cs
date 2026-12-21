@@ -27,7 +27,12 @@ public class CloudAccountTests
             await page.RefreshAsync(stop.Token);
             Assert.Empty(launches);
             var controls = page.GetVisualDescendants();
-            controls.OfType<TextBox>().Single(x => x.PlaceholderText == "New account name").Text = "test";
+            Assert.Contains(controls.OfType<TextBlock>(), x => x.Text == "work  ·  provider  ·  Active");
+            var name = controls.OfType<TextBox>().Single(x => x.PlaceholderText == "New account name");
+            name.Text = "work";
+            Click("Sign in with ChatGPT");
+            Assert.Empty(launches);
+            name.Text = "test";
             void Click(string label) => controls.OfType<Button>().Single(x => Equals(x.Content, label))
                 .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Click(claude ? "Sign in with Claude" : "Sign in with ChatGPT");
@@ -50,9 +55,11 @@ public class CloudAccountTests
         finally { window.Close(); }
     }
 
-    private sealed class Fake(string url) : IAgentSession, ICloudLoginSession
+    private sealed class Fake(string url) : IAgentSession, ICloudLoginSession, ICloudInventory
     {
         public const string Manual = "https://claude.ai/oauth/authorize?manual=true";
+        public Task<IReadOnlyList<CloudAccount>> AccountsAsync(CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<CloudAccount>>([new("work", "provider", true)]);
         public string Address => "fixture:123";
         public bool CanLogin => true;
         public CancellationToken Token;

@@ -187,3 +187,5 @@ Production update: selected conversation recap and sidebar tooltip use agent tex
 General: watchdog and shutdown use sparse patches and read-back; pinned configuration stays read-only. Approval mode uses a separate agent-wide confirmation, recheck and read-back. Viewers excluded. No atomic compare-and-set or continuous mode updates.
 
 Cloud accounts (partial): create-only ChatGPT and Claude sign-in follows terminal auto-open on user initiation, with manual fallback and selected agent shown. Account management remains open.
+
+Cloud inventory: GetCloudProfiles supplies names, providers and active selection. Account editing, removal and routing remain separate.

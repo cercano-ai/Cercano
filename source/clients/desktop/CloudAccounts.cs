@@ -15,6 +15,8 @@ public sealed class CloudAccounts : UserControl, ISettingsPage
 {
     private readonly WorkspaceViewModel workspace;
     private readonly Func<Uri, Task<bool>> launch;
+    private readonly StackPanel inventory = new() { Spacing = 8 };
+    private readonly HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
     private readonly TextBox profile = new() { PlaceholderText = "New account name", MaxLength = 128 };
     private readonly Button chat = new() { Content = "Sign in with ChatGPT" };
     private readonly Button claude = new() { Content = "Sign in with Claude" };
@@ -38,7 +40,7 @@ public sealed class CloudAccounts : UserControl, ISettingsPage
         launch = launcher ?? (uri => TopLevel.GetTopLevel(this)!.Launcher.LaunchUriAsync(uri));
         Content = new StackPanel { Spacing = 14, MaxWidth = 740, HorizontalAlignment = HorizontalAlignment.Left, Children =
         {
-            new TextBlock { Text = "Cloud accounts", FontSize = 24 }, destination, profile,
+            new TextBlock { Text = "Cloud accounts", FontSize = 24 }, destination, inventory, profile,
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { chat, claude } },
             status, device, link, open, code, submit, cancel
         }};
@@ -58,7 +60,34 @@ public sealed class CloudAccounts : UserControl, ISettingsPage
         destination.Text = agent == null ? "Not connected" : $"The agent at {agent.Address} stores the sign-in.";
         Reset(agent?.CanLogin == true ? "" : "Sign-in is unavailable.");
         registration = token.Register(() => Reset(""));
-        return Task.CompletedTask;
+        return LoadInventory(token);
+    }
+
+    private async Task LoadInventory(CancellationToken token)
+    {
+        inventory.Children.Clear();
+        names.Clear();
+        if (workspace.LoginSession is not ICloudInventory source) return;
+        inventory.Children.Add(new TextBlock { Text = "Loading accounts…" });
+        try
+        {
+            var accounts = await source.AccountsAsync(token);
+            if (token.IsCancellationRequested || workspace.LoginSession != source) return;
+            inventory.Children.Clear();
+            foreach (var account in accounts)
+            {
+                names.Add(account.Name);
+                inventory.Children.Add(new TextBlock { Text = $"{account.Name}  ·  {account.Provider}" +
+                    (account.Active ? "  ·  Active" : ""), TextWrapping = TextWrapping.Wrap });
+            }
+            if (accounts.Count == 0) inventory.Children.Add(new TextBlock { Text = "No accounts configured." });
+        }
+        catch (Exception e) when (e is RpcException or IOException or OperationCanceledException or InvalidOperationException)
+        {
+            if (token.IsCancellationRequested || workspace.LoginSession != source) return;
+            inventory.Children.Clear();
+            inventory.Children.Add(new TextBlock { Text = "Could not load accounts." });
+        }
     }
 
     private void Reset(string message)
@@ -96,18 +125,20 @@ public sealed class CloudAccounts : UserControl, ISettingsPage
         if (attempt != null || page.IsCancellationRequested || workspace.LoginSession is not { CanLogin: true } agent) return;
         var name = profile.Text?.Trim();
         if (string.IsNullOrEmpty(name)) { status.Text = "Enter a new account name."; return; }
+        if (names.Contains(name)) { status.Text = "This name is already in use."; return; }
         using var current = CancellationTokenSource.CreateLinkedTokenSource(page, workspace.LoginLifetime);
         attempt = current;
         chat.IsEnabled = claude.IsEnabled = profile.IsEnabled = false;
         cancel.IsVisible = true;
         status.Text = "Starting sign-in…";
+        bool signedIn = false;
         var result = "Sign-in not confirmed. Check accounts before trying again.";
         try
         {
             await foreach (var step in agent.LoginAsync(isClaude, name, current.Token))
             {
                 if (attempt != current || current.IsCancellationRequested || workspace.LoginSession != agent) return;
-                if (step.Done) { if (step.Ok) result = "Signed in."; break; }
+                if (step.Done) { if (step.Ok) { signedIn = true; result = "Signed in."; } break; }
                 if (manual != null) continue;
                 var url = ProviderPage(step.Url, isClaude);
                 manual = isClaude && step.ManualUrl.Length > 0 ? ProviderPage(step.ManualUrl, true) : url;
@@ -123,6 +154,7 @@ public sealed class CloudAccounts : UserControl, ISettingsPage
         }
         catch (Exception e) when (e is RpcException or IOException or InvalidDataException or OperationCanceledException or InvalidOperationException) { }
         finally { if (attempt == current) Reset(result); }
+        if (signedIn && !page.IsCancellationRequested && workspace.LoginSession == agent) await LoadInventory(page);
     }
 
     private async Task Submit()

@@ -122,3 +122,5 @@ Saved task message view: 154 desktop tests passed, five opt-in live skips. Four 
 General settings: desktop build clean; dotnet test desktop.tests 192 passed, 5 live skipped; desktop.windowtests 9 passed including fake agent cancellation, review, confirmation, stale mode refusal and read-back. No live configuration changes or native verification.
 
 Cloud accounts: 200 desktop tests passed (5 live skipped), 13 headless window tests passed. Fixture-only automatic open once after starting ChatGPT or Claude login, manual Claude link and paste, cancellation, and invalid URL rejection. No external browser, credentials or real account changes tested.
+
+Account inventory: 206 desktop tests passed, 5 live skipped. All 13 window tests passed after a non-incremental rebuild (previous window-test assembly differed and lacked compiled MainWindow XAML). Checked active account display and duplicate name refusal.
