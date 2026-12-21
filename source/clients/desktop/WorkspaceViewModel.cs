@@ -47,7 +47,8 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         Changed(nameof(Chats)); Changed(nameof(Sidebar));
         Changed(nameof(ChatAction));
         Status = connectedStatus;
-        if (owner != null) Selected = owner;
+        if (owner != null && owner != selected) Selected = owner;
+        else ResetTasks();
         UpdateActions();
     }
 

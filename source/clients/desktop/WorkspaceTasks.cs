@@ -9,6 +9,7 @@ public sealed class TaskTab(int number, string id, string child, TranscriptRows 
     public string Child => child;
     public TranscriptRows Rows => rows;
     public string Label { get; internal set; } = "";
+    internal string? StopParent { get; set; }
     public long Sequence { get; internal set; }
     public void Open() => open();
     public void Close() => close();
@@ -37,18 +38,21 @@ public sealed partial class WorkspaceViewModel
     private void SwitchTab(TaskTab? tab)
     {
         ActiveTask = tab;
+        RefreshTaskStop();
         ShowProgress();
         Changed(nameof(ActiveTask)); Changed(nameof(MainVisible)); Changed(nameof(ShowComposer));
         UpdateActions();
     }
     private void RefreshTabs()
     {
+        RefreshTaskStop();
         Changed(nameof(TaskTabs)); Changed(nameof(HasClosedTabs)); Changed(nameof(TaskFeedLost));
     }
     private void ResetTasks()
     {
         taskRead?.Cancel();
         taskRead = null;
+        liveTaskFeed = null;
         tasks.Clear();
         nextTask = 0;
         TaskFeedLost = false;
@@ -100,6 +104,9 @@ public sealed partial class WorkspaceViewModel
                         }
                     }
                     if (tab.Child != snapshot.ChildId) throw new InvalidDataException();
+                    tab.StopParent = snapshot.SupportsOwnedStop && snapshot.Status == "running" &&
+                        snapshot.ParentId == parent && tab.Child != parent && !string.IsNullOrWhiteSpace(tab.Child)
+                        ? parent : null;
                     tab.Label = $"Task {tab.Number} · {snapshot.Status}";
                     RefreshTabs();
                 }
@@ -116,6 +123,7 @@ public sealed partial class WorkspaceViewModel
                 {
                     foreach (var id in tasks.Keys.Except(seen).ToArray())
                         if (tasks.Remove(id, out var removed) && removed == ActiveTask) ShowMain();
+                    liveTaskFeed = feed;
                     TaskFeedLost = false;
                     RefreshTabs();
                 }
@@ -128,6 +136,7 @@ public sealed partial class WorkspaceViewModel
             if (request == taskRead)
             {
                 taskRead = null;
+                liveTaskFeed = null;
                 TaskFeedLost = !request.IsCancellationRequested;
                 RefreshTabs();
             }

@@ -174,3 +174,5 @@ LiveToolTests.ReadFileAndResumeAnswer passed in Release (72 s), disposable crede
 Owned model changes: Go race tests for OwnedSessionModel, SessionModel, ObserveReply and TerminalPreparedBinding passed twice. Authenticated in-memory gRPC and prepared SQLite fixture: unauthenticated, unattached and stale bindings refused; takeover during resolution preserved the first route, old set/tier/clear denied, new terminal cleared it. No external provider contacted.
 
 Release after picker integration: desktop.tests 299 passed, 6 skipped; desktop.windowtests 32 passed, 1 skipped. Full Go internal/server, internal/chatroute and pkg/proto passed. No live account change or native picker interaction tested.
+
+Individual task stop: Release desktop 317 passed / 6 skipped, window 32 passed / 1 skipped. Go internal/server, internal/taskrun, pkg/proto and internal/mcp passed. Focused stop and subscription race checks passed three runs. The prepared server used two controlled tasks to check wrong child, observer, duplicate, takeover and sibling isolation. No live user task or native confirmation was exercised.

@@ -225,3 +225,5 @@ Live tool presentation: Read and answer verified through workspace and saved rep
 Chat model: ChangeOwnedSessionModel requires an existing attached owner and rechecks before persistence under the takeover lock. SessionModel advertises support; legacy commands unchanged. This is not a retrofit of legacy authorization.
 
 Desktop Chat model: hydrated idle pinned owner may confirm tier or clear. Older status without supports_owned_change stays read-only; no legacy mutation fallback. Direct catalog selection remains separate.
+
+Individual task stop: StopOwnedTask is available only to an attached pinned owner for a direct running child. Confirm the exact target. The feed reports the outcome; closing a tab does not stop work. Older agents offer no direct button.
