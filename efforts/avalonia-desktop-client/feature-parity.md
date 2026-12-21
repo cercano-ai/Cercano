@@ -217,3 +217,5 @@ All nine Settings pages now open. Routing reads GetCloudProviders, guards whole-
 Production offline captures compared across both themes; settings navigation and layout differ from the study. See acceptance.md.
 
 Restored grouped Settings menu, icon paths, selection highlight and top navigation. Offline page contents still differ from study.
+
+Runtime footer: GetOpenRuntimeStatus and SubscribeEvents report shared agent readiness, not process activity. Lost updates are marked unavailable; automatic resubscription remains open. No independent startup policy or desktop process control. Prototype autostart remains unsupported.

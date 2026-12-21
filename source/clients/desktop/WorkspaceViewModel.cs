@@ -30,6 +30,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         agent = session;
         lifetime = token;
         inventoryVersion++;
+        _ = FollowRuntimeAsync();
         recapRequests.Clear();
         connectedStatus = $"{address}  ·  {chats.Count} chats";
         history = chats;

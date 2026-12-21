@@ -42,6 +42,9 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal const string GetCloudProvidersPath = "/agent.Agent/GetCloudProviders";
     internal const string CompareAndUpdateRoutingPath = "/agent.Agent/CompareAndUpdateRouting";
     private const string UpdateRoutingAssignmentsPath = "/agent.Agent/UpdateRoutingAssignments";
+    internal const string GetOpenRuntimeStatusPath = "/agent.Agent/GetOpenRuntimeStatus";
+    internal const string SubscribeEventsPath = "/agent.Agent/SubscribeEvents";
+    internal ConcurrentQueue<Wire.GetOpenRuntimeStatusRequest> RuntimeStatusRequests { get; } = new();
 
     internal sealed record ObserveReply(string? Lifetime, StatusCode Status,
         params Wire.StreamProcessResponse[] Messages);
@@ -70,21 +73,22 @@ internal sealed class LoopbackAgent : IAsyncDisposable
 
     // null emulates an older agent that does not implement the policy RPC.
     private LoopbackAgent(bool? credentialsDisabled, Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer,
-        McpScript? mcp, RoutingScript? routing)
+        McpScript? mcp, RoutingScript? routing, bool runtimeFeed)
     {
         host = new HostBuilder().ConfigureWebHost(web => web
             .UseKestrel(options => options.Listen(IPAddress.Loopback, 0,
                 listener => listener.Protocols = HttpProtocols.Http2))
-            .Configure(app => app.Run(context => HandleAsync(context, credentialsDisabled, keyReply, viewer, mcp, routing))))
+            .Configure(app => app.Run(context => HandleAsync(context, credentialsDisabled, keyReply, viewer, mcp,
+                routing, runtimeFeed))))
             .Build();
     }
 
     internal static async Task<LoopbackAgent> StartAsync(CancellationToken token,
         bool? credentialsDisabled = false, Wire.SetCloudProfileKeyResponse? keyReply = null, ViewerScript? viewer = null,
-        McpScript? mcp = null, RoutingScript? routing = null)
+        McpScript? mcp = null, RoutingScript? routing = null, bool runtimeFeed = false)
     {
         var agent = new LoopbackAgent(credentialsDisabled,
-            keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true }, viewer, mcp, routing);
+            keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true }, viewer, mcp, routing, runtimeFeed);
         try
         {
             await agent.host.StartAsync(token);
@@ -101,7 +105,8 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     }
 
     private async Task HandleAsync(HttpContext context, bool? credentialsDisabled,
-        Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer, McpScript? mcp, RoutingScript? routing)
+        Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer, McpScript? mcp, RoutingScript? routing,
+        bool runtimeFeed)
     {
         var request = context.Request;
         var response = context.Response;
@@ -176,6 +181,17 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 return;
             case ObservePath when viewer != null:
                 await ObserveAsync(context, viewer);
+                return;
+            case GetOpenRuntimeStatusPath when runtimeFeed:
+                RuntimeStatusRequests.Enqueue(await ReadUnaryAsync(request, Wire.GetOpenRuntimeStatusRequest.Parser,
+                    context.RequestAborted));
+                reply = new Wire.GetOpenRuntimeStatusResponse
+                {
+                    Status = new() { Runtime = "llama_server", Downloading = true }
+                };
+                break;
+            case SubscribeEventsPath when runtimeFeed:
+                await StreamRuntimeEventsAsync(context);
                 return;
             case CreateMcpPath when mcp != null:
                 CreateMcpRequests.Enqueue(await ReadUnaryAsync(request, Wire.AddMcpServerRequest.Parser,
@@ -280,6 +296,27 @@ internal sealed class LoopbackAgent : IAsyncDisposable
         foreach (var message in reply.Messages)
             await WriteMessageAsync(response, message, token);
         response.AppendTrailer("grpc-status", ((int)reply.Status).ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static async Task StreamRuntimeEventsAsync(HttpContext context)
+    {
+        var token = context.RequestAborted;
+        await ReadUnaryAsync(context.Request, Wire.SubscribeEventsRequest.Parser, token);
+        var response = context.Response;
+        response.ContentType = "application/grpc";
+        await WriteMessageAsync(response, new Wire.ClientEvent
+        {
+            ConfigChanged = new() { Field = "cloud_model", Value = "fixture-model" }
+        }, token);
+        await WriteMessageAsync(response, new Wire.ClientEvent
+        {
+            OpenRuntimeStatusChanged = new()
+            {
+                Status = new() { Runtime = "mistralrs", Ok = true, Message = "fixture-secret-not-a-credential" }
+            }
+        }, token);
+        await response.Body.FlushAsync(token);
+        await Task.Delay(Timeout.Infinite, token);
     }
 
     private static async Task WriteMessageAsync(HttpResponse response, IMessage message, CancellationToken token)

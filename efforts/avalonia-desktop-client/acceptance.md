@@ -166,3 +166,5 @@ Deferred by user: further Mac keyboard checks, including physical input and whet
 Production offline comparison: `CERCANO_CAPTURE_VISUALS=1 dotnet test source/clients/desktop.windowtests --filter FullyQualifiedName~VisualCaptureTests` then `python3 source/clients/desktop.windowtests/compare_visuals.py` (Pillow). 20 captures at 1440×860. All differ: workspace 319068/319150 RGB pixels, settings 282489–464459. Offline content differs by design, but General also lacks the study navigation structure. Not a visual pass. Release TranscriptTests passed 2/2 including 10k rows.
 
 Settings navigation: 17 focused Release window tests passed with captures enabled. General sidebar region x=0..265, y=50..709, default / Daylight RGB differences fell from 66812 / 66851 to 374 / 369. Full General still differs by 386121 / 386286 pixels. References unchanged.
+
+Shared runtime footer: Release build clean. Desktop 283 passed / 5 skipped; headless windows 32 passed / 1 skipped. RuntimeFeedTests used isolated loopback, checked empty runtime selector, streamed mistralrs ready and exact read-only call inventory. Not a live runtime switch.

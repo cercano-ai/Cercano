@@ -44,7 +44,7 @@ Objective: match live agent activity without granting observers control. Files: 
 
 - [~] Integrate SubscribeTasks snapshots and progress, child transcripts, dismissal and reopen. Test feed loss, restart interruption, tab changes and close without stopping execution. Keep task tools distinct from public RPCs.
 - [~] Show server recaps, events and pending questions without stealing focus. Resolve only authorized approvals, including deny, stale and already-resolved cases. Test observer restrictions and redaction.
-- [ ] Wire model selection, connection, usage and status. Complete outstanding terminal actions from the matrix. Keep machine-control features behind the shared broker; record unavailable dependencies rather than simulating them.
+- [~] Wire model selection, connection, usage and status. Complete outstanding terminal actions from the matrix. Keep machine-control features behind the shared broker; record unavailable dependencies rather than simulating them.
 
 ## Phase 6 — Native settings and themes
 

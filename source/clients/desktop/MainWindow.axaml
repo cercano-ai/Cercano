@@ -194,7 +194,11 @@
         </Grid>
       </Border>
       <Border Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="7">
-        <TextBlock Classes="label" Text="{Binding Status}" Foreground="{DynamicResource Muted}"/>
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Classes="label" Text="{Binding Status}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}"/>
+          <TextBlock Grid.Column="1" Classes="label" Text="{Binding RuntimeLabel}" Foreground="{DynamicResource Muted}"
+                     ToolTip.Tip="Agent runtime readiness, not model process activity"/>
+        </Grid>
       </Border>
     </Grid>
     <Grid Grid.Row="1" x:Name="SettingsRoot" IsVisible="False" ColumnDefinitions="266,1,*">
