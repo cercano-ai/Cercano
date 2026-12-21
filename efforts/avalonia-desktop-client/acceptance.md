@@ -202,3 +202,5 @@ Desktop Help: Release window suite 51 passed, one skipped. Help, Find and Settin
 Project context: Release desktop 358 passed / 6 skipped; window 53 passed / 1 skipped. Injected stream tests verify offline /context, UTF-8 text, no transcript row, dismissal and picker cancellation. Native file selection not exercised.
 
 Masked key entry: Release desktop 361 passed / 6 skipped; window 57 passed / 1 skipped. Dummy keys only. Tested cancellation, single submission and sanitized failure. No live account changes.
+
+Model transfers: Release desktop 371 passed / 6 skipped, window 58 passed / 1 skipped. Fixture tests only. Checked cancellation, invalidated and repeated confirmation, and refreshed inventory. No real model files removed.

@@ -99,8 +99,58 @@ public sealed class LocalModelsSettingsTests
         Assert.Equal(0, agent.Reads);
     }
 
-    private sealed class Fixture : IAgentSession, ILocalModelsSession, IReplyViewer
+    [AvaloniaFact]
+    public async Task DeleteRequiresCurrentSelectionAndConfirmation()
     {
+        using var agent = new Fixture();
+        var inventory = new Agent.ListRuntimeModelsResponse();
+        foreach (var state in new[] { "downloaded", "downloading", "failed", "not_downloaded" })
+            inventory.Models.Add(new Agent.RuntimeModel { Id = state, Runtime = "llama_server", DisplayName = "Model " + inventory.Models.Count,
+                DownloadState = state, DownloadUrl = "https://private.invalid" });
+        agent.Result = Task.FromResult(inventory);
+        var workspace = new WorkspaceViewModel();
+        await workspace.LoadAsync(agent, agent.Address, default);
+        var page = new LocalModelsSettings(workspace);
+        var window = new Window { Content = page, Width = 800, Height = 900 };
+        window.Show();
+        try
+        {
+            await page.RefreshAsync(default);
+            var list = page.GetVisualDescendants().OfType<ListBox>().Single();
+            Button Get(string title) => page.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, title));
+            void Click(string title) => Get(title).RaiseEvent(new(Button.ClickEvent));
+            list.SelectedIndex = 0;
+            Click("Delete…");
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("Model 0 (llama.cpp) from fixture:123") == true);
+            Click("Keep files");
+            Click("Delete…");
+            var stale = Get("Delete permanently");
+            list.SelectedIndex = 1;
+            stale.RaiseEvent(new(Button.ClickEvent));
+            Assert.Empty(agent.Changes);
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Delete…"));
+            Click("Cancel download");
+            list.SelectedIndex = 2;
+            Click("Delete…");
+            var confirm = Get("Delete permanently");
+            confirm.RaiseEvent(new(Button.ClickEvent));
+            confirm.RaiseEvent(new(Button.ClickEvent));
+            list.SelectedIndex = 3;
+            Click("Download");
+            Assert.Equal(new[] { (ModelAction.Cancel, "downloading"), (ModelAction.Delete, "failed"), (ModelAction.Download, "not_downloaded") }, agent.Changes);
+            Assert.Equal(4, agent.Reads);
+        }
+        finally { window.Close(); }
+    }
+
+    private sealed class Fixture : IAgentSession, ILocalModelsSession, IReplyViewer, IModelTransfer
+    {
+        public List<(ModelAction, string)> Changes { get; } = [];
+        public Task<bool> TransferAsync(ModelAction action, Agent.RuntimeModel model, CancellationToken token)
+        {
+            Changes.Add((action, model.Id));
+            return Task.FromResult(true);
+        }
         public string Address => "fixture:123";
         public int Reads { get; private set; }
         public CancellationToken Token { get; private set; }

@@ -28,7 +28,7 @@ public sealed partial class AgentSession : ILocalModelsSession
     }
 }
 
-public sealed class LocalModelsSettings : UserControl, ISettingsPage
+public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
 {
     private sealed record Row(string Name, string Runtime, string Details, string State, bool Active, bool Recommended);
     private readonly WorkspaceViewModel workspace;
@@ -91,7 +91,8 @@ public sealed class LocalModelsSettings : UserControl, ISettingsPage
         tierSection.Children.Add(tierStatus);
         Content = new StackPanel { Spacing = 14, Children = {
             Label("Local models", 24, "Body"), Label("Inventory and open model tiers on the selected agent"),
-            summary, tools, status, inventory, tierSection } };
+            summary, tools, status, inventory, transferPanel, transferResult, tierSection } };
+        inventory.SelectionChanged += (_, _) => ShowTransfers();
         tier.SelectionChanged += (_, _) => ShowSlot();
         model.SelectionChanged += (_, _) => UpdateActions();
         assign.Click += async (_, _) => await ApplyTierAsync(false);
@@ -111,6 +112,9 @@ public sealed class LocalModelsSettings : UserControl, ISettingsPage
     {
         var read = ++revision;
         var captured = workspace.CaptureGeneralScope();
+        targets.Clear();
+        transferPanel.Children.Clear();
+        transferResult.Text = "";
         rows = null;
         inventory.ItemsSource = null;
         summary.Text = "";
@@ -143,7 +147,11 @@ public sealed class LocalModelsSettings : UserControl, ISettingsPage
                 if (!StillCurrent()) return;
                 var picks = result.RecommendedOpenModels.Values.Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal);
                 rows = result.Models.Where(m => m.Acquisition is "" or "download")
-                    .Select(m => Project(m, picks.Contains(m.Id))).OrderByDescending(r => r.Active)
+                    .Select(m => {
+                        var row = Project(m, picks.Contains(m.Id));
+                        targets.Add(row, m.Clone());
+                        return row;
+                    }).OrderByDescending(r => r.Active)
                     .ThenByDescending(r => r.Recommended).ToArray();
                 summary.Text = $"{rows.Length} models   ·   {rows.Count(r => r.Active)} active" +
                     (result.SystemRamBytes > 0 ? $"   ·   {Size(result.SystemRamBytes)} system RAM" : "");
@@ -210,6 +218,7 @@ public sealed class LocalModelsSettings : UserControl, ISettingsPage
     {
         var current = Current() && scope.Session is ILocalModelsSession;
         refresh.IsEnabled = current && !reading && !saving;
+        transferPanel.IsEnabled = refresh.IsEnabled;
         tier.IsEnabled = current && !reading && !saving && tiers != null;
         var editable = tier.IsEnabled && tierEditable && tier.SelectedItem is LocalModelTiers.Slot &&
             scope.Session is IGeneralConfigSession { IsPinned: false };
@@ -277,6 +286,7 @@ public sealed class LocalModelsSettings : UserControl, ISettingsPage
         var query = search.Text?.Trim() ?? "";
         var matches = rows.Where(row => (runtime.SelectedIndex <= 0 || Equals(runtime.SelectedItem, row.Runtime)) &&
             row.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        inventory.SelectedIndex = -1;
         inventory.ItemsSource = matches;
         status.Text = rows.Length == 0 ? "No local models available." : matches.Length == 0 ? "No matching models." :
             $"Showing {matches.Length} of {rows.Length}";
@@ -296,6 +306,8 @@ public sealed class LocalModelsSettings : UserControl, ISettingsPage
             "failed" => "Download failed", "cancelled" => "Cancelled", _ => "Unknown"
         };
         var bytes = model.SizeBytes > 0 ? model.SizeBytes : model.DownloadTotalBytes;
+        if (model.DownloadState == "downloading" && model.DownloadedBytes > 0)
+            state += $" · {Size(model.DownloadedBytes)} received";
         var details = engine + (bytes > 0 ? $"   ·   {Size(bytes)}" : "");
         if (bytes > 0 && model.KvBytesPerToken > 0 && model.MaxContextTokens > 0)
         {
