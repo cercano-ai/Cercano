@@ -575,6 +575,9 @@ message UpdateConfigRequest {
   // Agent lifecycle. Sparse-patch: "" = unchanged, "true"/"false".
   // Controls whether a CLI-auto-launched agent exits when its last client detaches.
   string agent_shutdown_on_last_client = 28;
+  // llama-server launch settings. Empty leaves unchanged; changes take effect on restart.
+  string llama_context_size = 30; // "auto" clears the override; otherwise a positive decimal integer.
+  string llama_gpu_layers = 31;   // "auto", "all", or a non-negative decimal integer.
 }
 
 // Runtime configuration update response.
@@ -1301,6 +1304,10 @@ message GetConfigResponse {
   string mistralrs_pa_memory_mb = 31;
   // Agent lifecycle.
   bool agent_shutdown_on_last_client = 30;
+  // Saved llama-server launch settings, independent of the active runtime.
+  string llama_context_size = 32; // "auto" when no override is configured.
+  string llama_gpu_layers = 33;
+  bool supports_llama_settings = 34; // Server recognizes these fields.
 }
 
 message ListSkillsRequest {}

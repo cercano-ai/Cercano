@@ -1788,8 +1788,11 @@ type UpdateConfigRequest struct {
 	// Agent lifecycle. Sparse-patch: "" = unchanged, "true"/"false".
 	// Controls whether a CLI-auto-launched agent exits when its last client detaches.
 	AgentShutdownOnLastClient string `protobuf:"bytes,28,opt,name=agent_shutdown_on_last_client,json=agentShutdownOnLastClient,proto3" json:"agent_shutdown_on_last_client,omitempty"`
-	unknownFields             protoimpl.UnknownFields
-	sizeCache                 protoimpl.SizeCache
+	// llama-server launch settings. Empty leaves unchanged; changes take effect on restart.
+	LlamaContextSize string `protobuf:"bytes,30,opt,name=llama_context_size,json=llamaContextSize,proto3" json:"llama_context_size,omitempty"` // "auto" clears the override; otherwise a positive decimal integer.
+	LlamaGpuLayers   string `protobuf:"bytes,31,opt,name=llama_gpu_layers,json=llamaGpuLayers,proto3" json:"llama_gpu_layers,omitempty"`       // "auto", "all", or a non-negative decimal integer.
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *UpdateConfigRequest) Reset() {
@@ -2022,6 +2025,20 @@ func (x *UpdateConfigRequest) GetMistralrsPaMemoryMb() string {
 func (x *UpdateConfigRequest) GetAgentShutdownOnLastClient() string {
 	if x != nil {
 		return x.AgentShutdownOnLastClient
+	}
+	return ""
+}
+
+func (x *UpdateConfigRequest) GetLlamaContextSize() string {
+	if x != nil {
+		return x.LlamaContextSize
+	}
+	return ""
+}
+
+func (x *UpdateConfigRequest) GetLlamaGpuLayers() string {
+	if x != nil {
+		return x.LlamaGpuLayers
 	}
 	return ""
 }
@@ -8010,8 +8027,12 @@ type GetConfigResponse struct {
 	MistralrsPaMemoryMb       string `protobuf:"bytes,31,opt,name=mistralrs_pa_memory_mb,json=mistralrsPaMemoryMb,proto3" json:"mistralrs_pa_memory_mb,omitempty"`
 	// Agent lifecycle.
 	AgentShutdownOnLastClient bool `protobuf:"varint,30,opt,name=agent_shutdown_on_last_client,json=agentShutdownOnLastClient,proto3" json:"agent_shutdown_on_last_client,omitempty"`
-	unknownFields             protoimpl.UnknownFields
-	sizeCache                 protoimpl.SizeCache
+	// Saved llama-server launch settings, independent of the active runtime.
+	LlamaContextSize      string `protobuf:"bytes,32,opt,name=llama_context_size,json=llamaContextSize,proto3" json:"llama_context_size,omitempty"` // "auto" when no override is configured.
+	LlamaGpuLayers        string `protobuf:"bytes,33,opt,name=llama_gpu_layers,json=llamaGpuLayers,proto3" json:"llama_gpu_layers,omitempty"`
+	SupportsLlamaSettings bool   `protobuf:"varint,34,opt,name=supports_llama_settings,json=supportsLlamaSettings,proto3" json:"supports_llama_settings,omitempty"` // Server recognizes these fields.
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *GetConfigResponse) Reset() {
@@ -8250,6 +8271,27 @@ func (x *GetConfigResponse) GetMistralrsPaMemoryMb() string {
 func (x *GetConfigResponse) GetAgentShutdownOnLastClient() bool {
 	if x != nil {
 		return x.AgentShutdownOnLastClient
+	}
+	return false
+}
+
+func (x *GetConfigResponse) GetLlamaContextSize() string {
+	if x != nil {
+		return x.LlamaContextSize
+	}
+	return ""
+}
+
+func (x *GetConfigResponse) GetLlamaGpuLayers() string {
+	if x != nil {
+		return x.LlamaGpuLayers
+	}
+	return ""
+}
+
+func (x *GetConfigResponse) GetSupportsLlamaSettings() bool {
+	if x != nil {
+		return x.SupportsLlamaSettings
 	}
 	return false
 }
@@ -23033,7 +23075,7 @@ const file_agent_proto_rawDesc = "" +
 	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\x12\x1d\n" +
 	"\n" +
-	"media_type\x18\x03 \x01(\tR\tmediaType\"\x89\n" +
+	"media_type\x18\x03 \x01(\tR\tmediaType\"\xe1\n" +
 	"\n" +
 	"\x13UpdateConfigRequest\x12\x1d\n" +
 	"\n" +
@@ -23069,7 +23111,9 @@ const file_agent_proto_rawDesc = "" +
 	"\x14mistralrs_paged_attn\x18\x19 \x01(\tR\x12mistralrsPagedAttn\x12?\n" +
 	"\x1cmistralrs_pa_memory_fraction\x18\x1a \x01(\tR\x19mistralrsPaMemoryFraction\x123\n" +
 	"\x16mistralrs_pa_memory_mb\x18\x1d \x01(\tR\x13mistralrsPaMemoryMb\x12@\n" +
-	"\x1dagent_shutdown_on_last_client\x18\x1c \x01(\tR\x19agentShutdownOnLastClient\"J\n" +
+	"\x1dagent_shutdown_on_last_client\x18\x1c \x01(\tR\x19agentShutdownOnLastClient\x12,\n" +
+	"\x12llama_context_size\x18\x1e \x01(\tR\x10llamaContextSize\x12(\n" +
+	"\x10llama_gpu_layers\x18\x1f \x01(\tR\x0ellamaGpuLayers\"J\n" +
 	"\x14UpdateConfigResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"O\n" +
@@ -23552,7 +23596,7 @@ const file_agent_proto_rawDesc = "" +
 	"resultJson\x12\x19\n" +
 	"\bis_error\x18\x02 \x01(\bR\aisError\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\"\x12\n" +
-	"\x10GetConfigRequest\"\x93\v\n" +
+	"\x10GetConfigRequest\"\xa3\f\n" +
 	"\x11GetConfigResponse\x12\x1d\n" +
 	"\n" +
 	"ollama_url\x18\x01 \x01(\tR\tollamaUrl\x12\x1d\n" +
@@ -23590,7 +23634,10 @@ const file_agent_proto_rawDesc = "" +
 	"\x14mistralrs_paged_attn\x18\x1b \x01(\tR\x12mistralrsPagedAttn\x12?\n" +
 	"\x1cmistralrs_pa_memory_fraction\x18\x1c \x01(\tR\x19mistralrsPaMemoryFraction\x123\n" +
 	"\x16mistralrs_pa_memory_mb\x18\x1f \x01(\tR\x13mistralrsPaMemoryMb\x12@\n" +
-	"\x1dagent_shutdown_on_last_client\x18\x1e \x01(\bR\x19agentShutdownOnLastClient\x1a=\n" +
+	"\x1dagent_shutdown_on_last_client\x18\x1e \x01(\bR\x19agentShutdownOnLastClient\x12,\n" +
+	"\x12llama_context_size\x18  \x01(\tR\x10llamaContextSize\x12(\n" +
+	"\x10llama_gpu_layers\x18! \x01(\tR\x0ellamaGpuLayers\x126\n" +
+	"\x17supports_llama_settings\x18\" \x01(\bR\x15supportsLlamaSettings\x1a=\n" +
 	"\x0fModelTiersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x18\x10\x19R\x17models_default_provider\"\x13\n" +

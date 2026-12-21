@@ -52,11 +52,12 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
     {
         this.workspace = workspace;
         InitializeAddress();
+        InitializeLlama();
         Content = new StackPanel { Spacing = 14, Children = {
             new TextBlock { Text = "Runtime", FontSize = 24 },
             new TextBlock { Text = "Open-weight runtime on the selected agent" }, runtime,
             new TextBlock { Text = "Changes require an agent restart. Saving does not restart the agent.",
-                TextWrapping = Avalonia.Media.TextWrapping.Wrap }, apply, ollama, install, review, status } };
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap }, apply, ollama, llama, install, review, status } };
         install.Click += (_, _) => ReviewInstall();
         runtime.SelectionChanged += (_, _) => UpdateButton();
         apply.Click += async (_, _) => await RunAsync(true);
@@ -65,6 +66,7 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
     private void UpdateButton()
     {
         review.Children.Clear();
+        UpdateLlama();
         ollama.IsVisible = runtime.SelectedItem as string == "ollama";
         ollama.IsEnabled = runtime.IsEnabled && scope.Session is IOllamaEndpoint && !hiddenAddress;
         apply.IsEnabled = runtime.IsEnabled && previous != null &&
@@ -85,6 +87,7 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
             runtime.SelectedItem as string == "llama_server";
         if (!Current()) return;
         runtime.IsEnabled = apply.IsEnabled = install.IsVisible = false;
+        UpdateLlama();
         var cancel = new Button { Content = "Cancel" };
         var confirm = new Button { Content = "Confirm installation" };
         review.Children.Add(new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap,
@@ -146,6 +149,7 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
         var target = runtime.SelectedItem as string;
         review.Children.Clear();
         runtime.IsEnabled = apply.IsEnabled = install.IsVisible = false;
+        UpdateLlama();
         status.Text = "Runtime unavailable.";
         ollama.IsEnabled = false;
         if (!save) { runtime.SelectedIndex = -1; endpoint.Text = savedAddress = ""; }
@@ -171,6 +175,7 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
                 var config = await session.ReadGeneralConfigAsync(request.Token);
                 if (!Current()) return;
                 if (!RuntimeConfig.Names.Contains(config.OpenRuntime)) { status.Text = "Unsupported runtime."; return; }
+                LoadLlama(config);
                 hiddenAddress = config.OllamaUrl.Length > 0 && !IsPlainAddress(config.OllamaUrl);
                 savedAddress = hiddenAddress ? "" : config.OllamaUrl;
                 endpoint.Text = savedAddress;

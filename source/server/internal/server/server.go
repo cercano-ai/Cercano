@@ -1861,6 +1861,41 @@ func (s *Server) updateConfigLocked(ctx context.Context, req *proto.UpdateConfig
 	var effects []func()
 	var cloudEffect func() error
 
+	// Persist llama-server launch settings without starting or restarting it.
+	if req.LlamaContextSize != "" {
+		v := strings.ToLower(strings.TrimSpace(req.LlamaContextSize))
+		if v == "auto" {
+			c.LlamaServer.ContextSize = nil
+		} else {
+			n, err := strconv.ParseUint(v, 10, strconv.IntSize-1)
+			if err != nil || n == 0 {
+				return &proto.UpdateConfigResponse{
+					Success: false,
+					Message: fmt.Sprintf("invalid llama_context_size %q: expected auto or a positive decimal integer", req.LlamaContextSize),
+				}, nil
+			}
+			size := int(n)
+			c.LlamaServer.ContextSize = &size
+			v = strconv.Itoa(size)
+		}
+		changes = append(changes, "llama_server.context_size="+v+" (takes effect on runtime restart)")
+	}
+	if req.LlamaGpuLayers != "" {
+		v := strings.ToLower(strings.TrimSpace(req.LlamaGpuLayers))
+		if v != "auto" && v != "all" {
+			n, err := strconv.ParseUint(v, 10, strconv.IntSize-1)
+			if err != nil {
+				return &proto.UpdateConfigResponse{
+					Success: false,
+					Message: fmt.Sprintf("invalid llama_gpu_layers %q: expected auto, all, or a non-negative decimal integer", req.LlamaGpuLayers),
+				}, nil
+			}
+			v = strconv.FormatUint(n, 10)
+		}
+		c.LlamaServer.GPULayers = v
+		changes = append(changes, "llama_server.gpu_layers="+v+" (takes effect on runtime restart)")
+	}
+
 	if req.OllamaUrl != "" {
 		u, err := url.ParseRequestURI(req.OllamaUrl)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -2920,7 +2955,18 @@ func (s *Server) GetConfig(ctx context.Context, req *proto.GetConfigRequest) (*p
 			cloudBaseURL = p.BaseURL
 		}
 	}
+	llamaContextSize := "auto"
+	if size := cfg.LlamaServer.ContextSize; size != nil {
+		llamaContextSize = strconv.Itoa(*size)
+	}
+	llamaGPULayers := cfg.LlamaServer.GPULayers
+	if llamaGPULayers == "" {
+		llamaGPULayers = "auto"
+	}
 	return &proto.GetConfigResponse{
+		LlamaContextSize:          llamaContextSize,
+		LlamaGpuLayers:            llamaGPULayers,
+		SupportsLlamaSettings:     true,
 		OllamaUrl:                 cfg.OllamaURL,
 		OpenModel:                 s.openModels.Model(config.TierEveryday),
 		EmbeddingModel:            s.openModels.Model(config.TierEmbedding),
