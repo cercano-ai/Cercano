@@ -102,6 +102,84 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task ProjectHeadersCollapseOnlyTheirGroupAndSearchTemporarilyRevealsMatches()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var agent = new HistorySession(chats:
+        [
+            new("image", "Image chat", "Project A", ""),
+            new("other", "Other chat", "Project A", ""),
+            new("pin", "Pinned chat", "Project A", ""),
+            new("unassigned", "Unassigned chat", "", "")
+        ]);
+        var root = Directory.CreateTempSubdirectory("desktop-sidebar-");
+        var path = Path.Combine(root.FullName, "navigation.json");
+        var model = new WorkspaceViewModel();
+        var window = new MainWindow { DataContext = model, Width = 1440 };
+        try
+        {
+            await model.LoadAsync(agent, "fixture", timeout.Token);
+            await model.ConfigureNavigationAsync("fixture", new ChatNavigation(path));
+            model.Sidebar.Single(e => e.Chat?.Id == "pin").TogglePin();
+            model.Sidebar.Single(e => e.Chat?.Id == "other").Open();
+            await model.HistoryLoaded.WaitAsync(timeout.Token);
+            model.Selected = model.Chats.Single(c => c.Id == "image");
+            await model.HistoryLoaded.WaitAsync(timeout.Token);
+            model.Draft = "Keep this draft";
+            var selected = model.Selected;
+            var transcript = model.Transcript;
+            var preferences = File.ReadAllText(path);
+
+            window.Show();
+            var pane = Named<Grid>(window, "ProjectsPane");
+            var search = Descendant<TextBox>(pane);
+            Assert.Equal(1, CountChatButtons("Image chat"));
+            Assert.Equal(2, CountChatButtons("Other chat"));
+            Click(window, Header("Collapse Project A"));
+            Assert.Equal(0, CountChatButtons("Image chat"));
+            Assert.Equal(1, CountChatButtons("Other chat")); // Still in Recents.
+            Assert.Equal(1, CountChatButtons("Pinned chat"));
+            Assert.Equal(1, CountChatButtons("Unassigned chat"));
+            Click(window, Header("Collapse No project"));
+            Assert.Equal(0, CountChatButtons("Unassigned chat"));
+
+            search.Text = "Image";
+            Assert.Equal(1, CountChatButtons("Image chat"));
+            Assert.Equal(0, CountChatButtons("Other chat"));
+            Assert.DoesNotContain(model.Sidebar, e => e.Label == "RECENTS");
+            Assert.NotNull(Header("Collapse Project A"));
+            search.Text = "";
+            Assert.Equal(0, CountChatButtons("Image chat"));
+            Click(window, Header("Expand Project A"));
+            Assert.Equal(1, CountChatButtons("Image chat"));
+            Assert.Equal(2, CountChatButtons("Other chat"));
+            Assert.Equal(0, CountChatButtons("Unassigned chat"));
+            Assert.Same(selected, model.Selected);
+            Assert.Same(transcript, model.Transcript);
+            Assert.Equal("Keep this draft", model.Draft);
+            Assert.Equal(preferences, File.ReadAllText(path));
+
+            var otherWindowModel = new WorkspaceViewModel();
+            await otherWindowModel.LoadAsync(agent, "fixture", timeout.Token);
+            await otherWindowModel.ConfigureNavigationAsync("fixture", new ChatNavigation(path));
+            Assert.Contains(otherWindowModel.Sidebar, e => e.Chat?.Id == "unassigned");
+
+            IEnumerable<Button> VisibleButtons()
+            {
+                window.UpdateLayout();
+                return pane.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible);
+            }
+            Button Header(string action) => Assert.Single(VisibleButtons(), b => AutomationProperties.GetName(b) == action);
+            int CountChatButtons(string title) => VisibleButtons().Count(b => b.Content is TextBlock text && text.Text == title);
+        }
+        finally
+        {
+            window.Close();
+            root.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
     public void ResizingUpdatesBothPaneTogglesAndRespectsManualOverrides()
     {
         var window = new MainWindow { DataContext = new WorkspaceViewModel() };
@@ -263,10 +341,10 @@ public sealed class MainWindowTests
         finally { window.Close(); }
     }
 
-    private sealed class HistorySession(bool missing = false) : IAgentSession
+    private sealed class HistorySession(bool missing = false, IReadOnlyList<ChatSummary>? chats = null) : IAgentSession
     {
         public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) =>
-            Task.FromResult<IReadOnlyList<ChatSummary>>([new("image", "Image chat", "", ""), new("other", "Other chat", "", "")]);
+            Task.FromResult<IReadOnlyList<ChatSummary>>(chats ?? [new("image", "Image chat", "", ""), new("other", "Other chat", "", "")]);
 
         public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [EnumeratorCancellation] CancellationToken token)
         {

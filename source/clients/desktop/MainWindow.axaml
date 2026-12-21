@@ -72,7 +72,15 @@
               <ToolTip.Tip>
                 <TextBlock MaxWidth="360" TextWrapping="Wrap" Text="{Binding Recap}"/>
               </ToolTip.Tip>
-              <TextBlock Classes="label" IsVisible="{Binding Header}" Text="{Binding Label}" Foreground="{DynamicResource Gold}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+              <TextBlock Classes="label" IsVisible="{Binding SectionHeader}" Text="{Binding Label}" Foreground="{DynamicResource Gold}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}"/>
+              <Button IsVisible="{Binding ProjectHeader}" Command="{Binding ToggleProject}"
+                      HorizontalAlignment="Stretch" Padding="3" Background="Transparent" Foreground="{DynamicResource Gold}"
+                      AutomationProperties.Name="{Binding ProjectAction}" ToolTip.Tip="{Binding ProjectAction}">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                  <TextBlock Classes="label" Text="{Binding ProjectChevron}"/>
+                  <TextBlock Grid.Column="1" Classes="label" Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                </Grid>
+              </Button>
               <Button IsVisible="{Binding !Header}" Command="{Binding Open}" HorizontalAlignment="Stretch" Padding="3" Background="Transparent">
                 <TextBlock Classes="label" Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
               </Button>

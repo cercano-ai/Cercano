@@ -5,16 +5,24 @@ namespace Cercano.Desktop;
 
 public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, WorkspaceViewModel Model)
 {
+    public string? ProjectKey { get; init; }
+    public bool Collapsed { get; init; }
     public bool Header => Chat == null;
+    public bool ProjectHeader => ProjectKey != null;
+    public bool SectionHeader => Header && !ProjectHeader;
+    public string ProjectChevron => Collapsed ? "›" : "⌄";
+    public string ProjectAction => $"{(Collapsed ? "Expand" : "Collapse")} {Label}";
     public string? Recap => WorkspaceViewModel.DisplayRecap(Chat);
     public bool HasRecap => Recap != null;
     public string PinLabel => Pinned ? "Unpin" : "Pin";
     public void Open() { if (Chat != null) Model.OpenChat(Chat); }
     public void TogglePin() { if (Chat != null) Model.TogglePin(Chat); }
+    public void ToggleProject() { if (ProjectKey is { } project) Model.ToggleProject(project); }
 }
 
 public sealed partial class WorkspaceViewModel
 {
+    private readonly HashSet<string> collapsedProjects = new(StringComparer.Ordinal);
     private ChatNavigation? navigation;
     private string scope = "";
     private ChatNavigationSnapshot state = new([], []);
@@ -50,16 +58,30 @@ public sealed partial class WorkspaceViewModel
                 yield return Entry(visible[id], true);
                 visible.Remove(id);
             }
+            // Search reveals matching project rows without resetting the window's folds.
+            var searching = Query.Length != 0;
             foreach (var project in visible.Values.GroupBy(c => c.Project))
             {
-                yield return new(project.Key.Length == 0 ? "No project" : project.Key, null, false, this);
-                foreach (var chat in project) yield return Entry(chat);
+                var collapsed = !searching && collapsedProjects.Contains(project.Key);
+                yield return new(project.Key.Length == 0 ? "No project" : project.Key, null, false, this)
+                {
+                    ProjectKey = project.Key,
+                    Collapsed = collapsed
+                };
+                if (!collapsed)
+                    foreach (var chat in project) yield return Entry(chat);
             }
-            if (Query.Length != 0) yield break;
+            if (searching) yield break;
             var recent = state.Recents.Where(visible.ContainsKey).Take(8).ToArray();
             if (recent.Length != 0) yield return new("RECENTS", null, false, this);
             foreach (var id in recent) yield return Entry(visible[id]);
         }
+    }
+
+    internal void ToggleProject(string project)
+    {
+        if (!collapsedProjects.Remove(project)) collapsedProjects.Add(project);
+        Changed(nameof(Sidebar));
     }
 
     internal void OpenChat(ChatSummary chat)

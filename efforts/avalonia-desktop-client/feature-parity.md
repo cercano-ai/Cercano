@@ -241,3 +241,5 @@ Shared multi-client and profile concerns are [deferred for joint review](multi-c
 In-turn authentication: desktop advertises recovery for credential-enabled sends. Uses existing ReauthenticateCloud, ResolveAuthentication and manual Claude code flow. Retry-safe fallback only; no agent changes or replay of interrupted turns.
 
 Saved images: missing and malformed data offer replacement in the draft, separate from turn and history limits. No expiry inferred.
+
+Project groups fold per window; search reveals matches without changing stored folding. Recap uses study margins and selectable text.

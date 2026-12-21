@@ -190,3 +190,5 @@ Runtime status recovery: Release RuntimeFeedTests 3/3 passed on loopback. First 
 Turn sign-in: Release suites 350 desktop and 39 window passes, 6 and 1 skips respectively. Final focused TurnAuth service run 16 passed. Simulated challenges and loopback only; no real sign-in.
 
 MainWindowTests: 3 Release cases passed, including a missing image alongside literal placeholder text. No native picker interaction in this check.
+
+Project controls and recap: Release desktop 358 passed, 6 skipped; window 41 passed, 1 skipped. Not a full visual pass.
