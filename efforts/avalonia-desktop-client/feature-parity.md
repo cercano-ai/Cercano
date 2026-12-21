@@ -251,3 +251,5 @@ Jump to latest: main and task transcripts expose this action while not following
 Cloud accounts: masked, undo-disabled key entry for existing API profiles via SetCloudProfileKey. No stored key read. Use the named account rather than entering /cloud or /config in chat. Agent transport unchanged.
 
 Local models: select a managed download to download, retry, cancel or confirm permanent deletion. The confirmation names the agent, runtime and model. Ambiguous display names disable deletion. Progress is refreshed on demand.
+
+Runtime: explicit confirmation identifies the agent before InstallOpenRuntime for llama_server. Progress counts only; independent readiness probe. No automatic switch, restart, retry or pinned installation.

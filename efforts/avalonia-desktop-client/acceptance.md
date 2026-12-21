@@ -204,3 +204,5 @@ Project context: Release desktop 358 passed / 6 skipped; window 53 passed / 1 sk
 Masked key entry: Release desktop 361 passed / 6 skipped; window 57 passed / 1 skipped. Dummy keys only. Tested cancellation, single submission and sanitized failure. No live account changes.
 
 Model transfers: Release desktop 371 passed / 6 skipped, window 58 passed / 1 skipped. Fixture tests only. Checked cancellation, invalidated and repeated confirmation, and refreshed inventory. No real model files removed.
+
+Runtime installer: Release desktop 390 passed, 6 skipped; windows (headless) 59 passed, 1 skipped. Loopback installer stream and simulated UI only; cancellation, stale confirmation, duplicate clicks, pinned refusal and independent readiness covered. No software installed.

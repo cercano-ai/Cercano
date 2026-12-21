@@ -41,6 +41,8 @@ internal sealed class RuntimeSettings : UserControl, ISettingsPage
     private readonly ComboBox runtime = new() { ItemsSource = RuntimeConfig.Names };
     private readonly Button apply = new() { Content = "Save runtime" };
     private readonly TextBlock status = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+    private readonly Button install = new() { Content = "Install llama-server…", IsVisible = false };
+    private readonly StackPanel review = new() { Spacing = 10 };
     private string? previous;
     private GeneralScope scope;
     private CancellationToken page;
@@ -52,13 +54,76 @@ internal sealed class RuntimeSettings : UserControl, ISettingsPage
             new TextBlock { Text = "Runtime", FontSize = 24 },
             new TextBlock { Text = "Open-weight runtime on the selected agent" }, runtime,
             new TextBlock { Text = "Changes require an agent restart. Saving does not restart the agent.",
-                TextWrapping = Avalonia.Media.TextWrapping.Wrap }, apply, status } };
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap }, apply, install, review, status } };
+        install.Click += (_, _) => ReviewInstall();
         runtime.SelectionChanged += (_, _) => UpdateButton();
         apply.Click += async (_, _) => await RunAsync(true);
     }
 
-    private void UpdateButton() => apply.IsEnabled = runtime.IsEnabled && previous != null &&
-        runtime.SelectedItem is string target && target != previous;
+    private void UpdateButton()
+    {
+        review.Children.Clear();
+        apply.IsEnabled = runtime.IsEnabled && previous != null &&
+            runtime.SelectedItem is string target && target != previous;
+        install.IsVisible = runtime.IsEnabled && runtime.SelectedItem as string == "llama_server" &&
+            scope.Session is IRuntimeInstaller and IRuntimeProbe;
+    }
+
+    private void ReviewInstall()
+    {
+        var captured = scope;
+        var token = page;
+        if (!install.IsVisible || captured.Viewing || captured.Session is not IGeneralConfigSession { IsPinned: false }
+            || captured.Session is not IRuntimeInstaller installer || captured.Session is not IRuntimeProbe probe) return;
+        var address = installer.Address;
+        bool Current() => page == token && !token.IsCancellationRequested && !captured.Lifetime.IsCancellationRequested &&
+            captured.Matches(workspace.CaptureGeneralScope()) && installer.Address == address &&
+            runtime.SelectedItem as string == "llama_server";
+        if (!Current()) return;
+        runtime.IsEnabled = apply.IsEnabled = install.IsVisible = false;
+        var cancel = new Button { Content = "Cancel" };
+        var confirm = new Button { Content = "Confirm installation" };
+        review.Children.Add(new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Text = $"Install llama-server on {address}? The agent will run its package manager on that computer. " +
+                "This can change shared runtime settings. Leaving this page can interrupt installation without undoing changes." });
+        review.Children.Add(cancel);
+        review.Children.Add(confirm);
+        void Restore()
+        {
+            runtime.IsEnabled = true;
+            UpdateButton();
+        }
+        cancel.Click += (_, _) => { if (Current() && review.Children.Contains(cancel)) Restore(); };
+        confirm.Click += async (_, _) =>
+        {
+            if (!Current() || !review.Children.Contains(confirm)) return;
+            review.Children.Clear();
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(token, captured.Lifetime);
+            var streaming = true;
+            var progress = new Progress<int>(count =>
+            {
+                if (streaming && Current()) status.Text = $"Installing llama-server… {count} updates received.";
+            });
+            status.Text = "Installing llama-server…";
+            var outcome = "Installation not confirmed. Check the agent before trying again.";
+            try
+            {
+                var installed = await installer.InstallLlamaAsync(progress, request.Token);
+                streaming = false;
+                if (!Current()) return;
+                status.Text = "Checking llama-server readiness…";
+                var ready = await probe.ReadyAsync("llama_server", request.Token);
+                outcome = (installed ? "Installation complete. " : "Installation not confirmed. ") +
+                    (ready ? "llama-server is ready." : "llama-server is not ready. Check runtime setup.");
+            }
+            catch (Exception e) when (e is RpcException or IOException or OperationCanceledException or InvalidOperationException) { }
+            finally
+            {
+                streaming = false;
+                if (Current()) { status.Text = outcome; Restore(); }
+            }
+        };
+    }
 
     public Task RefreshAsync(CancellationToken token)
     {
@@ -75,7 +140,8 @@ internal sealed class RuntimeSettings : UserControl, ISettingsPage
             captured.Matches(workspace.CaptureGeneralScope());
         if (save && (!apply.IsEnabled || !Current())) return;
         var target = runtime.SelectedItem as string;
-        runtime.IsEnabled = apply.IsEnabled = false;
+        review.Children.Clear();
+        runtime.IsEnabled = apply.IsEnabled = install.IsVisible = false;
         status.Text = "Runtime unavailable.";
         if (!save) runtime.SelectedIndex = -1;
         if (!Current() || captured.Viewing || captured.Session is not IGeneralConfigSession session) return;
