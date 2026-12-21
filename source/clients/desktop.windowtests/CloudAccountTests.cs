@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Xunit;
 
@@ -43,7 +44,8 @@ public class CloudAccountTests
             {
                 Click("Open in browser");
                 Assert.Equal(Fake.Manual, launches.Last().AbsoluteUri);
-                var field = controls.OfType<TextBox>().Single(x => x.PasswordChar == '•');
+                var field = controls.OfType<TextBox>().Single(x => x.PlaceholderText == "Paste Claude code or callback URL");
+                Assert.Equal('•', field.PasswordChar);
                 field.Text = "sample#test";
                 Click("Submit code");
                 Assert.Equal("login:sample#test", session.Submitted);
@@ -85,9 +87,105 @@ public class CloudAccountTests
         finally { window.Close(); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelingKeyEntryClearsWithoutSubmitting(bool cancelPage)
+    {
+        using var session = new Fake("", true);
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, session.Address, default);
+        var page = new CloudAccounts(vm);
+        using var stop = new CancellationTokenSource();
+        var window = new Window { Content = page };
+        window.Show();
+        try
+        {
+            await page.RefreshAsync(stop.Token);
+            var field = OpenKeyEntry(page);
+            Assert.NotEqual('\0', field.PasswordChar);
+            Assert.False(field.RevealPassword);
+            Assert.False(field.IsUndoEnabled);
+            field.Text = "fixture-key-to-discard";
+
+            if (cancelPage) stop.Cancel();
+            else Click(FindButton(page, "Cancel key entry"));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            Assert.True(string.IsNullOrEmpty(field.Text));
+            Assert.Empty(session.KeySubmissions);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavingKeyClearsAndSubmitsOnlyOnce(bool fails)
+    {
+        const string key = "fixture-key-to-submit";
+        const string rawError = "fixture backend diagnostic: " + key;
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var session = new Fake("", true) { KeySave = completion.Task };
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, session.Address, default);
+        var page = new CloudAccounts(vm);
+        using var stop = new CancellationTokenSource();
+        var window = new Window { Content = page };
+        window.Show();
+        try
+        {
+            await page.RefreshAsync(stop.Token);
+            var field = OpenKeyEntry(page);
+            field.Text = key;
+            var save = FindButton(page, "Save API key");
+            Click(save);
+            Click(save);
+
+            Assert.Equal(("work", key), Assert.Single(session.KeySubmissions));
+            Assert.True(string.IsNullOrEmpty(field.Text));
+
+            if (fails) completion.SetException(new InvalidOperationException(rawError));
+            else completion.SetResult(true);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            Assert.True(string.IsNullOrEmpty(field.Text));
+            Assert.Single(session.KeySubmissions);
+            var controls = page.GetVisualDescendants().ToArray();
+            var text = controls.OfType<TextBlock>().Select(x => x.Text)
+                .Concat(controls.OfType<SelectableTextBlock>().Select(x => x.Text))
+                .Concat(controls.OfType<TextBox>().Select(x => x.Text))
+                .Concat(controls.OfType<ContentControl>().Select(x => x.Content as string));
+            Assert.DoesNotContain(text, x => x?.Contains("fixture backend diagnostic") == true);
+            Assert.DoesNotContain(text, x => x?.Contains(key) == true);
+        }
+        finally
+        {
+            completion.TrySetResult(true);
+            stop.Cancel();
+            window.Close();
+        }
+    }
+
+    private static TextBox OpenKeyEntry(CloudAccounts page)
+    {
+        Click(FindButton(page, "Set API key…"));
+        var field = page.GetVisualDescendants().OfType<TextBox>().Single(x => x.PlaceholderText == "New API key");
+        Assert.True(field.IsVisible);
+        return field;
+    }
+
+    private static Button FindButton(CloudAccounts page, string label) =>
+        page.GetVisualDescendants().OfType<Button>().Single(x => Equals(x.Content, label));
+
+    private static void Click(Button button) =>
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
     private sealed class Fake(string url, bool active) : IAgentSession, ICloudLoginSession, ICloudInventory, ICloudRemoval
     {
         public List<string> Removed = new();
+        public List<(string Name, string Key)> KeySubmissions { get; } = new();
+        public Task KeySave { get; init; } = Task.CompletedTask;
         public Task<bool> RemoveAccountAsync(string name, CancellationToken token)
         {
             Removed.Add(name);
@@ -95,7 +193,7 @@ public class CloudAccountTests
         }
         public const string Manual = "https://claude.ai/oauth/authorize?manual=true";
         public Task<IReadOnlyList<CloudAccount>> AccountsAsync(CancellationToken token) =>
-            Task.FromResult<IReadOnlyList<CloudAccount>>([new("work", "provider", active)]);
+            Task.FromResult<IReadOnlyList<CloudAccount>>([new("work", "provider", active, AcceptsKey: true)]);
         public string Address => "fixture:123";
         public bool CanLogin => true;
         public bool? Activate;
@@ -118,7 +216,11 @@ public class CloudAccountTests
         }
         public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummary>>([]);
         public IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, CancellationToken token) => throw new NotSupportedException();
-        public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) => throw new NotSupportedException();
+        public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token)
+        {
+            KeySubmissions.Add((name, key));
+            return KeySave;
+        }
         public void Dispose() { }
     }
 }

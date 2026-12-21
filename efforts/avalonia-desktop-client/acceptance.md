@@ -200,3 +200,5 @@ Dense Find and Jump to latest: 48 Release headless window tests passed, one skip
 Desktop Help: Release window suite 51 passed, one skipped. Help, Find and Settings use shared shortcut definitions. No native F1 test.
 
 Project context: Release desktop 358 passed / 6 skipped; window 53 passed / 1 skipped. Injected stream tests verify offline /context, UTF-8 text, no transcript row, dismissal and picker cancellation. Native file selection not exercised.
+
+Masked key entry: Release desktop 361 passed / 6 skipped; window 57 passed / 1 skipped. Dummy keys only. Tested cancellation, single submission and sanitized failure. No live account changes.

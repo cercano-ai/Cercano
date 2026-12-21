@@ -247,3 +247,5 @@ Project groups fold per window; search reveals matches without changing stored f
 Find in chat: Cmd/Ctrl+F searches loaded user and assistant text in the displayed transcript. Enter/Shift+Enter wrap by occurrence and scroll to the matching row. No additional agent reads. In-row highlighting remains open.
 
 Jump to latest: main and task transcripts expose this action while not following. Closing Find preserves the reading position. Search retains one index entry per matching row.
+
+Cloud accounts: masked, undo-disabled key entry for existing API profiles via SetCloudProfileKey. No stored key read. Use the named account rather than entering /cloud or /config in chat. Agent transport unchanged.

@@ -8,7 +8,7 @@ public interface ICloudInventory
     Task<IReadOnlyList<CloudAccount>> AccountsAsync(CancellationToken token);
 }
 
-public sealed record CloudAccount(string Name, string Provider, bool Active);
+public sealed record CloudAccount(string Name, string Provider, bool Active, bool AcceptsKey = false);
 
 public sealed partial class AgentSession : ICloudInventory
 {
@@ -25,7 +25,8 @@ public sealed partial class AgentSession : ICloudInventory
             var response = await call.ResponseAsync.ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             return Array.AsReadOnly(response.Profiles.Select(profile => new CloudAccount(profile.Name, profile.Provider,
-                response.Active.Length != 0 && string.Equals(profile.Name, response.Active, StringComparison.Ordinal))).ToArray());
+                response.Active.Length != 0 && string.Equals(profile.Name, response.Active, StringComparison.Ordinal),
+                profile.Route is not ("subscription" or "chatgpt") && profile.Flavor is not ("" or "responses"))).ToArray());
         }
         catch (RpcException)
         {

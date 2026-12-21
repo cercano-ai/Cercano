@@ -15,18 +15,18 @@ public sealed partial class CloudAccounts
         remove.Click += (_, _) =>
         {
             if (!Current()) return;
-            review.Children.Clear();
+            ClearReview();
             review.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
                 Text = $"Remove {account.Name} from {session.Address}? This removes the saved connection and its credential for all clients of this agent." });
             var confirm = new Button { Content = "Confirm removal" };
             var keep = new Button { Content = "Keep account" };
             review.Children.Add(confirm);
             review.Children.Add(keep);
-            keep.Click += (_, _) => review.Children.Clear();
+            keep.Click += (_, _) => ClearReview();
             confirm.Click += async (_, _) =>
             {
                 if (!Current() || !review.Children.Contains(confirm)) return;
-                review.Children.Clear();
+                ClearReview();
                 inventory.IsEnabled = chat.IsEnabled = claude.IsEnabled = false;
                 status.Text = "Removing account…";
                 bool removed = false;

@@ -33,10 +33,10 @@ public sealed class CloudInventoryTests
             reply.Active = "work";
             reply.Profiles.Add(new Wire.CloudProfileInfo
             {
-                Name = "work", Provider = "anthropic", Flavor = "claude", HasKey = true,
+                Name = "work", Provider = "anthropic", Flavor = "messages", HasKey = true,
                 BaseUrl = "https://fixture.example.invalid", AccountEmail = "me@example.invalid", AwsProfile = "fixture-aws"
             });
-            reply.Profiles.Add(new Wire.CloudProfileInfo { Name = "Work", Provider = "openai" });
+            reply.Profiles.Add(new Wire.CloudProfileInfo { Name = "Work", Provider = "openai", Flavor = "responses" });
         }
         var calls = new ConcurrentQueue<string>();
         await using var fixture = await StartFixtureAsync(calls, async ctx =>
@@ -51,10 +51,10 @@ public sealed class CloudInventoryTests
         using var session = await AgentSession.AttachAsync(Address(fixture), timeout.Token);
         ICloudInventory inventory = session;
 
-        CloudAccount[] expected = empty ? [] : [new("work", "anthropic", true), new("Work", "openai", false)];
+        CloudAccount[] expected = empty ? [] : [new("work", "anthropic", true, true), new("Work", "openai", false)];
         Assert.Equal(expected, await inventory.AccountsAsync(timeout.Token));
         Assert.Equal(InventoryPath, Assert.Single(calls));
-        Assert.Equal(new[] { "Active", "Name", "Provider" },
+        Assert.Equal(new[] { "AcceptsKey", "Active", "Name", "Provider" },
             typeof(CloudAccount).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
 

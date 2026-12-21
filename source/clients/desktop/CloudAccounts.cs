@@ -73,7 +73,7 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
     private async Task LoadInventory(CancellationToken token)
     {
         inventory.Children.Clear();
-        review.Children.Clear();
+        ClearReview();
         names.Clear();
         activateNew = false;
         if (workspace.LoginSession is not ICloudInventory source) return;
@@ -89,6 +89,7 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
                 names.Add(account.Name);
                 inventory.Children.Add(new TextBlock { Text = $"{account.Name}  ·  {account.Provider}" +
                     (account.Active ? "  ·  Active" : ""), TextWrapping = TextWrapping.Wrap });
+                AddKeyEntry(account, token);
                 AddRemoval(account, token);
             }
             if (accounts.Count == 0) inventory.Children.Add(new TextBlock { Text = "No accounts configured." });
@@ -106,7 +107,7 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
         var old = attempt;
         attempt = null;
         old?.Cancel();
-        review.Children.Clear();
+        ClearReview();
         inventory.IsEnabled = true;
         loginId = "";
         manual = null;
@@ -146,7 +147,7 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
         Func<CancellationToken, IAsyncEnumerable<LoginStep>> begin, bool creating)
     {
         using var current = CancellationTokenSource.CreateLinkedTokenSource(page, workspace.LoginLifetime);
-        review.Children.Clear();
+        ClearReview();
         inventory.IsEnabled = false;
         attempt = current;
         chat.IsEnabled = claude.IsEnabled = profile.IsEnabled = false;
