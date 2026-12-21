@@ -1,0 +1,78 @@
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input.Platform;
+using Avalonia.VisualTree;
+using SkiaSharp;
+using Xunit;
+
+namespace Cercano.Desktop.WindowTests;
+
+public class ImagePasteWindowTests
+{
+    [AvaloniaFact]
+    public async Task PathPastePreviewsAndSendsOnlyReferencedImages()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var file = Path.Combine(AppContext.BaseDirectory, $"{Guid.NewGuid()}.png");
+        using var bitmap = new SKBitmap(10, 8);
+        bitmap.Erase(SKColors.Blue);
+        using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        var bytes = png.ToArray();
+        File.WriteAllBytes(file, bytes);
+        var vm = new WorkspaceViewModel();
+        using var agent = new Receiver();
+        await vm.LoadAsync(agent, "test", timeout.Token);
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            var box = (TextBox)window.FindControl<ChatEditor>("Composer")!.Child!;
+            box.Focus();
+            await window.Clipboard!.SetTextAsync(file + " not-an-image");
+            box.Paste();
+            while (vm.Draft == "") await Task.Delay(10, timeout.Token);
+            Assert.Equal(file + " not-an-image", vm.Draft);
+            box.Text = "beforeafter";
+            box.CaretIndex = 6;
+            await window.Clipboard!.SetTextAsync($"\"{file}\" \"{file}\"");
+            box.Paste();
+            while (!vm.HasThumbnails) await Task.Delay(10, timeout.Token);
+            File.Delete(file);
+            Assert.Equal("before[image 1][image 2]after", vm.Draft);
+            Assert.Null(agent.Image);
+            vm.Draft = "before[image 2]after";
+            window.UpdateLayout();
+            var thumb = Assert.Single(window.GetVisualDescendants().OfType<ImageSurface>(), s => s.Thumbnail);
+            while (!thumb.GetVisualDescendants().OfType<Image>().Any(i => i.Source != null)) await Task.Delay(10, timeout.Token);
+            var button = thumb.FindAncestorOfType<Button>()!;
+            button.Command!.Execute(button.CommandParameter);
+            Assert.Equal(bytes, vm.PreviewImage!.Data);
+            await vm.Send();
+            Assert.Equal(2, agent.Image!.Index);
+            Assert.Equal(bytes, agent.Image.Data.ToByteArray());
+            Assert.False(vm.HasThumbnails);
+            Assert.Collection(vm.Transcript[0].Blocks!, b => Assert.Equal("before", b.Text),
+                b => Assert.Equal(bytes, b.Data), b => Assert.Equal("after", b.Text));
+        }
+        finally { window.Close(); File.Delete(file); }
+    }
+
+    sealed class Receiver : IAgentSession, IImageTurnSession
+    {
+        public Agent.InlineImage? Image;
+        public string? PinnedConversation => null;
+        public void Dispose() { }
+        public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummary>>([]);
+        public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) => throw new NotSupportedException();
+        public IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, CancellationToken token) => throw new NotSupportedException();
+        public IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text, CancellationToken token) => throw new NotSupportedException();
+        public async IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text, IReadOnlyList<Agent.InlineImage> images,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+        {
+            Assert.Equal("before[image 2]after", text);
+            Image = Assert.Single(images);
+            await Task.Yield();
+            yield return new() { FinalResponse = new() };
+        }
+    }
+}

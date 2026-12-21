@@ -10,6 +10,7 @@ public sealed partial class WorkspaceViewModel
     private readonly HashSet<string> interrupted = new();
     public bool CanStop => MainVisible && selected != null && active.ContainsKey(selected.Id);
     public bool CanSend => MainVisible && agent is ITurnSession service && !lifetime.IsCancellationRequested &&
+        (!HasThumbnails || service is IImageTurnSession && !imagesTooLarge) &&
         !string.IsNullOrWhiteSpace(Draft) && !CanStop && reading == null &&
         (selected == null ? service.PinnedConversation == null :
             Owns(selected.Id) && !interrupted.Contains(selected.Id));
@@ -56,6 +57,7 @@ public sealed partial class WorkspaceViewModel
         var output = new TurnOutput(rows);
         try
         {
+            var (images, blocks) = TakeImages();
             Draft = "";
             if (selected == null)
             {
@@ -66,8 +68,10 @@ public sealed partial class WorkspaceViewModel
                 Selected = chat;
             }
             UpdateActions();
-            rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.User, input));
-            await foreach (var message in service.SendAsync(chat.Id, input, stop.Token))
+            rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.User, input, blocks, CreateImageOpener(this)));
+            var stream = images.Count == 0 ? service.SendAsync(chat.Id, input, stop.Token)
+                : ((IImageTurnSession)service).SendAsync(chat.Id, input, images, stop.Token);
+            await foreach (var message in stream)
             {
                 if (message.PermissionRequired is { } prompt)
                     RequestPermission(chat.Id, service, prompt, rows, stop.Token);

@@ -9,7 +9,13 @@ public interface ITurnSession
     IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text, CancellationToken token);
 }
 
-public sealed partial class AgentSession : ITurnSession
+public interface IImageTurnSession : ITurnSession
+{
+    IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
+        IReadOnlyList<Agent.InlineImage> images, CancellationToken token);
+}
+
+public sealed partial class AgentSession : IImageTurnSession
 {
     public string? PinnedConversation => pin?.Conversation;
 

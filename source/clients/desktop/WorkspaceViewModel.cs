@@ -65,6 +65,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         set
         {
             drafts[Selected?.Id ?? ""] = value ?? "";
+            RefreshImages();
             Changed();
             Changed(nameof(CanSend));
         }
@@ -94,6 +95,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             Changed(nameof(Transcript));
             Changed();
             Changed(nameof(Title));
+            RefreshImages();
             Changed(nameof(Draft));
             RecapChanged();
             if (agent != null && !lifetime.IsCancellationRequested)

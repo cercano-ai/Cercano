@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -77,6 +78,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
         if (!editors.TryGetValue(id, out var editor))
         {
             editor = new DraftBox(id) { FontSize = textSize };
+            editor.PastingFromClipboard += Paste;
             editor.Bind(TextBox.BackgroundProperty, new DynamicResourceExtension("Surface"));
             // Capture the owner and key, never give a retained TextBox a TwoWay binding
             // to a Draft path whose target changes with the workspace selection.
@@ -96,6 +98,28 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
             var restoreFocus = Child?.IsFocused == true;
             Child = editor;
             if (restoreFocus && IsCurrent(model, editor)) editor.Focus();
+        }
+    }
+
+    private async void Paste(object? sender, RoutedEventArgs args)
+    {
+        if (sender is not DraftBox box || args is not PastingFromClipboardEventArgs { Clipboard: { } clipboard } ||
+            workspace is not { } model || !IsCurrent(model, box) || box.IsReadOnly || model.Viewing) return;
+        args.Handled = true;
+        var before = (box.Text, box.SelectionStart, box.SelectionEnd);
+        try
+        {
+            var text = await clipboard.TryGetTextAsync();
+            if (string.IsNullOrEmpty(text)) return;
+            var images = await ImagePaste.ReadAsync(text, CancellationToken.None);
+            if (!IsCurrent(model, box) || !IsEffectivelyVisible || box.IsReadOnly ||
+                before != (box.Text, box.SelectionStart, box.SelectionEnd)) return;
+            var insertion = images.Count == 0 ? text : model.RegisterImages(images);
+            if (insertion != null) box.SelectedText = insertion;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            model.PasteFailed();
         }
     }
 
