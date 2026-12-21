@@ -1,0 +1,166 @@
+using System.Runtime.CompilerServices;
+using Grpc.Core;
+using Xunit;
+
+namespace Cercano.Desktop.Tests;
+
+public sealed class WorkspaceSessionModelTests
+{
+    [Theory]
+    [InlineData(true, true, 1)]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 0)]
+    public async Task RequiresConfirmationAndCapabilityWithoutChangingWorkspace(bool supported, bool confirm, int writes)
+    {
+        using var agent = new ModelSession { Supported = supported };
+        var vm = await LoadAsync(agent);
+        vm.Draft = "keep this draft";
+        var rows = vm.Transcript;
+        var selected = vm.Selected;
+        await vm.PickSessionModelAsync((offer, _) =>
+        {
+            Assert.Equal(supported, offer.SupportsOwnedChange);
+            Assert.False(vm.CanPickSessionModel);
+            return Task.FromResult(confirm ? offer.Choices[0] : null);
+        });
+        Assert.Equal(writes, agent.Writes);
+        Assert.Equal(("mine", "/owner/project"), Assert.Single(agent.Reads));
+        Assert.Same(rows, vm.Transcript);
+        Assert.Same(selected, vm.Selected);
+        Assert.Equal("keep this draft", vm.Draft);
+        Assert.True(vm.CanPickSessionModel);
+    }
+
+    [Fact]
+    public async Task OnlyHydratedIdlePinnedOwnerCanPick()
+    {
+        var hydrate = Gate();
+        using var agent = new ModelSession { Hydrate = hydrate };
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(agent, "test", default);
+        Assert.False(vm.CanPickSessionModel);
+        await vm.PickSessionModelAsync((_, _) => throw new InvalidOperationException());
+        Assert.Empty(agent.Reads);
+        hydrate.SetResult();
+        await vm.HistoryLoaded;
+        Assert.True(vm.CanPickSessionModel);
+        vm.Selected = vm.Chats.Single(c => c.Id == "other");
+        await vm.HistoryLoaded;
+        Assert.False(vm.CanPickSessionModel);
+        vm.NewChat();
+        await vm.HistoryLoaded;
+        vm.Draft = "hello";
+        var send = vm.Send();
+        Assert.False(vm.CanPickSessionModel);
+        vm.Stop();
+        await send;
+        Assert.False(vm.CanPickSessionModel); // An interrupted turn requires history recovery.
+        using var unpinned = new ModelSession { PinnedConversation = null };
+        vm = await LoadAsync(unpinned);
+        vm.Selected = vm.Chats.First();
+        await vm.HistoryLoaded;
+        Assert.False(vm.CanPickSessionModel);
+    }
+
+    [Theory]
+    [InlineData("status")]
+    [InlineData("confirmation")]
+    [InlineData("write")]
+    [InlineData("lifetime")]
+    public async Task CancelsStaleWorkWithoutPublishingResults(string stage)
+    {
+        var gate = Gate();
+        using var lifetime = new CancellationTokenSource();
+        using var agent = new ModelSession { ReadGate = stage == "status" ? gate : null, WriteGate = stage == "write" ? gate : null };
+        var vm = await LoadAsync(agent, lifetime.Token);
+        var confirmations = 0;
+        var picker = vm.PickSessionModelAsync(async (offer, _) =>
+        {
+            confirmations++;
+            if (stage is "confirmation" or "lifetime") await gate.Task; // Ignore cancellation to exercise stale-result checks.
+            return offer.Choices[0];
+        });
+        if (stage == "lifetime") lifetime.Cancel();
+        else
+        {
+            vm.Selected = vm.Chats.Single(c => c.Id == "other");
+            await vm.HistoryLoaded;
+            vm.NewChat();
+            await vm.HistoryLoaded; // Returning to the original chat must not revive the old request.
+        }
+        var status = vm.Status;
+        Assert.True(agent.ReadToken.IsCancellationRequested);
+        gate.SetResult();
+        await picker;
+        Assert.Equal(stage == "status" ? 0 : 1, confirmations);
+        Assert.Equal(stage == "write" ? 1 : 0, agent.Writes);
+        Assert.Equal(status, vm.Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SuppressesRawAgentErrors(bool duringWrite)
+    {
+        using var agent = new ModelSession { FailRead = !duringWrite, FailWrite = duringWrite };
+        var vm = await LoadAsync(agent);
+        await vm.PickSessionModelAsync((offer, _) => Task.FromResult<SessionModelChoice?>(offer.Choices[0]));
+        Assert.DoesNotContain("private-agent-detail", vm.Status);
+        Assert.Contains(duringWrite ? "not confirmed" : "Could not read", vm.Status);
+        Assert.Equal(duringWrite ? 1 : 0, agent.Writes);
+        Assert.True(vm.CanPickSessionModel);
+    }
+
+    private static TaskCompletionSource Gate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static async Task<WorkspaceViewModel> LoadAsync(ModelSession agent, CancellationToken token = default)
+    {
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(agent, "test", token);
+        await vm.HistoryLoaded;
+        return vm;
+    }
+
+    private sealed class ModelSession : IAgentSession, ITurnSession, ISessionModelSession
+    {
+        public string? PinnedConversation { get; init; } = "mine";
+        public bool Supported { get; init; } = true;
+        public TaskCompletionSource? Hydrate { get; init; }
+        public TaskCompletionSource? ReadGate { get; init; }
+        public TaskCompletionSource? WriteGate { get; init; }
+        public bool FailRead { get; init; }
+        public bool FailWrite { get; init; }
+        public int Writes { get; private set; }
+        public CancellationToken ReadToken { get; private set; }
+        public List<(string, string)> Reads { get; } = [];
+        public async Task<SessionModelOffer> ReadSessionModelAsync(string id, string workDir, CancellationToken token)
+        {
+            Reads.Add((id, workDir));
+            ReadToken = token;
+            if (ReadGate != null) await ReadGate.Task;
+            if (FailRead) throw new RpcException(new(StatusCode.PermissionDenied, "private-agent-detail"));
+            return new(new(new("profile", "old"), null, [new("economy", "new")]), Supported, async (_, _) =>
+            {
+                Writes++;
+                if (WriteGate != null) await WriteGate.Task;
+                if (FailWrite) throw new RpcException(new(StatusCode.Unavailable, "private-agent-detail"));
+                return new(new("profile", "new"), new("profile", "new"), null);
+            });
+        }
+        public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummary>>(
+            [new("mine", "Owner", "/owner/project", ""), new("other", "Other", "/other/project", "")]);
+        public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [EnumeratorCancellation] CancellationToken token)
+        {
+            if (Hydrate != null) await Hydrate.Task.WaitAsync(token);
+            yield break;
+        }
+        public async IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
+            [EnumeratorCancellation] CancellationToken token)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            yield break;
+        }
+        public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) => throw new NotSupportedException();
+        public void Dispose() { }
+    }
+}

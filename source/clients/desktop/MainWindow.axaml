@@ -97,6 +97,7 @@
             <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
               <StackPanel Orientation="Horizontal" Spacing="4">
                 <Button Content="Main" Command="{Binding ShowMain}" Foreground="{DynamicResource Gold}"/>
+                <Button Content="Chat model…" IsVisible="{Binding CanPickSessionModel}" Click="PickSessionModel"/>
                 <Button IsVisible="{Binding TaskFeedLost}" Content="Task status unknown · Retry" Command="{Binding RetryTasks}"/>
                 <Button IsVisible="{Binding HasClosedTabs}" Content="Reopen tabs" Command="{Binding ReopenTabs}"/>
                 <ItemsControl ItemsSource="{Binding TaskTabs}">

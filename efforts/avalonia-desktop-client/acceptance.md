@@ -172,3 +172,5 @@ Shared runtime footer: Release build clean. Desktop 283 passed / 5 skipped; head
 LiveToolTests.ReadFileAndResumeAnswer passed in Release (72 s), disposable credential-disabled open_only llama_server selection via CERCANO_TEST_DISPOSABLE_TOOL_TURN. Workspace Send showed a completed read tool row and a completed answer with a random file value absent from the prompt. Same-session history returned that value in the last assistant turn. No native interaction or restart in this check.
 
 Owned model changes: Go race tests for OwnedSessionModel, SessionModel, ObserveReply and TerminalPreparedBinding passed twice. Authenticated in-memory gRPC and prepared SQLite fixture: unauthenticated, unattached and stale bindings refused; takeover during resolution preserved the first route, old set/tier/clear denied, new terminal cleared it. No external provider contacted.
+
+Release after picker integration: desktop.tests 299 passed, 6 skipped; desktop.windowtests 32 passed, 1 skipped. Full Go internal/server, internal/chatroute and pkg/proto passed. No live account change or native picker interaction tested.
