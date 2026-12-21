@@ -271,3 +271,5 @@ Pinned New chat acquires and attaches a fresh owner on the same agent before swi
 Managed chat resume: explicit Resume chat on saved history targets the latest compatible publication. Contained recovery matches terminal confirmation (host-wide interruption, single-use, destination recheck, no automatic retry). Selecting history alone does not transfer control. Separate same-host terminal takeover is not implied.
 
 Managed attach and resume: same-host terminal takeover requires a separate confirmation for the exact conflicting terminal. Only one attachment receives the takeover header. No viewer or automatic recovery takeover.
+
+Owner attachment revocation: a denied standing stream marks the previous desktop chat as no longer controlled; transport interruption alone does not establish takeover.

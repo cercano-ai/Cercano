@@ -226,3 +226,5 @@ Pinned New chat: Release desktop 404 passed / 6 skipped, windows 80 passed / 1 s
 Resume chat: Release desktop 427 passed / 6 skipped, headless windows 84 passed / 1 skipped. Loopback only: ordinary reopen, contained recovery, declined/invalid offers, changed publication, ambiguous confirmation, isolation and result rejection. Window tests exercise warning and Y vs N/Escape/Enter; workspace tests cover duplicate actions, cancel, successful replacement and draft preservation. No live host termination or native interaction tested.
 
 Same-host takeover: Release desktop 432 passed / 6 skipped, headless windows 88 passed / 1 skipped. Five loopback cases check consent, decline, changed controller, unrelated conflicts and lost publication. Four dialog cases check Y versus N, Escape and Enter. No live client displaced.
+
+Previous desktop client: simulated attachment PermissionDenied after successful history load. The chat reports lost control, disables Send and retains the draft. Release desktop 433 passed / 6 skipped, windows 88 passed / 1 skipped. Go Takeover|ObserveReply|TerminalPrepared passed in internal/broker, internal/server and pkg/agentclient.

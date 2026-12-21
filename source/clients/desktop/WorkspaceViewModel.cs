@@ -17,7 +17,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     private string status = "Not connected";
     public string Status
     {
-        get => status;
+        get => LostControl && Selected?.Id == OwnerId ? "This client lost control of the chat. Reopen the session to continue." : status;
         private set { status = value; Changed(); }
     }
 
@@ -30,6 +30,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         agent = session;
         lifetime = token;
         inventoryVersion++;
+        _ = WatchControlAsync();
         _ = FollowRuntimeAsync();
         recapRequests.Clear();
         connectedStatus = $"{address}  ·  {chats.Count} chats";
@@ -192,7 +193,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         c.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
         c.Project.Contains(query, StringComparison.OrdinalIgnoreCase));
     private string? OwnerId => (agent as ITurnSession)?.PinnedConversation;
-    private bool Owns(string id) => OwnerId is { } pin ? pin == id : startedHere.Contains(id);
+    private bool Owns(string id) => OwnerId is { } pin ? !LostControl && pin == id : startedHere.Contains(id);
     internal Func<CancellationToken, Task<IAgentSession>>? AcquireChat { get; set; }
     internal Action<IAgentSession>? AdoptChat { get; set; }
     public bool ChangingChat { get; private set; }
@@ -243,6 +244,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             inventoryVersion++;
             previous?.Dispose(); // detach only, as in the terminal's reopen path
             recapRequests.Clear();
+            _ = WatchControlAsync();
             _ = FollowRuntimeAsync();
             var chat = resume ?? new ChatSummary(id, "New chat", "", "");
             if (resume == null) history = [chat, ..history];

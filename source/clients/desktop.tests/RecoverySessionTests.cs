@@ -342,4 +342,19 @@ public sealed class RecoverySessionTests : IAsyncLifetime
         }
         else Assert.Empty(targeted);
     }
+
+    [Fact]
+    public async Task ReplacedTerminalIsNotifiedWithoutLosingDraft()
+    {
+        var model = new WorkspaceViewModel();
+        await model.LoadAsync(session, source.Address, timeout.Token);
+        await model.HistoryLoaded;
+        model.Draft = "unfinished";
+        Assert.True(model.CanSend);
+        source.Revoke.SetResult();
+        for (var i = 0; i < 100 && !model.Status.Contains("control"); i++) await Task.Delay(10);
+        Assert.Contains("control", model.Status);
+        Assert.Equal("unfinished", model.Draft);
+        Assert.False(model.CanSend);
+    }
 }

@@ -59,6 +59,7 @@ public sealed partial class AgentSession : IAgentSession
         this.pin = pin;
         this.viewer = viewer;
         closingToken = closing.Token;
+        if (transport.Attachment != null) _ = MonitorAttachmentAsync(transport);
     }
 
     public static Task<AgentSession> AttachAsync(string address, CancellationToken token) =>
@@ -236,6 +237,7 @@ public sealed partial class AgentSession : IAgentSession
                         await AttachTerminalAsync(replacement, ownerPin, recoveryToken).ConfigureAwait(false);
                         recoveryToken.ThrowIfCancellationRequested();
                         transport = replacement;
+                        _ = MonitorAttachmentAsync(replacement);
                         replacement = null; // Ownership transferred to this session.
                         return;
                     }

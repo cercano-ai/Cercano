@@ -29,6 +29,7 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal const string RetainedPath = "/agent.Agent/CheckRetainedSession";
     internal const string AcquirePath = "/agent.Agent/LifecycleAcquire";
     internal const string ReleasePath = "/agent.Agent/LifecycleRelease";
+    internal TaskCompletionSource Revoke { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal const string OwnerAttach = "/agent.Agent/AttachConversation";
     internal const string OwnerSend = "/agent.Agent/StreamProcessRequest";
     internal ConcurrentQueue<Wire.ProcessRequestRequest> OwnerSendRequests { get; } = new();
@@ -203,13 +204,18 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                     ? Wire.RetainedSessionState.Stale : Wire.RetainedSessionState.Retained;
                 reply = new Wire.CheckRetainedSessionResponse { State = state };
                 break;
+            case "/agent.Agent/ResumeConversation" when viewer != null:
+                await ReadUnaryAsync(request, Wire.ResumeConversationRequest.Parser, context.RequestAborted);
+                reply = new Wire.ResumeConversationResponse();
+                break;
             case OwnerAttach when viewer != null:
                 await ReadUnaryAsync(request, Wire.AttachConversationRequest.Parser, context.RequestAborted);
                 Terminals.Enqueue(request.Headers["cercano-terminal-attachment"].ToString());
                 response.ContentType = "application/grpc";
                 response.Headers["cercano-terminal-attached"] = "true";
                 await response.Body.FlushAsync(context.RequestAborted);
-                await Task.Delay(Timeout.Infinite, context.RequestAborted);
+                await Revoke.Task.WaitAsync(context.RequestAborted);
+                response.AppendTrailer("grpc-status", "7");
                 return;
             case OwnerSend when viewer != null:
                 OwnerSendRequests.Enqueue(await ReadUnaryAsync(request, Wire.ProcessRequestRequest.Parser,

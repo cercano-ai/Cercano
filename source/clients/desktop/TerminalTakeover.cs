@@ -46,3 +46,45 @@ public sealed partial class AgentSession
         }
     }
 }
+
+public sealed partial class AgentSession
+{
+    private readonly TaskCompletionSource revoked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task ControlLost => revoked.Task;
+    internal CancellationToken Closing => closingToken;
+
+    private async Task MonitorAttachmentAsync(Transport source)
+    {
+        // The initiator receives its own output separately. Consume the standing
+        // attachment without duplicating replay or exposing its prompts as actions.
+        try
+        {
+            var reader = source.Attachment!.ResponseStream;
+            while (await reader.MoveNext(closingToken).ConfigureAwait(false)) { }
+        }
+        catch (RpcException error) when (error.StatusCode == StatusCode.PermissionDenied)
+        {
+            if (transport == source && !closingToken.IsCancellationRequested) revoked.TrySetResult();
+        }
+        catch (Exception error) when (error is RpcException or OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            // A transport interruption alone does not establish revocation.
+        }
+    }
+}
+
+public sealed partial class WorkspaceViewModel
+{
+    private bool LostControl => agent is AgentSession { ControlLost.IsCompletedSuccessfully: true };
+
+    private async Task WatchControlAsync()
+    {
+        if (agent is not AgentSession { IsPinned: true } session) return;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime, session.Closing);
+        try { await session.ControlLost.WaitAsync(stop.Token); }
+        catch (OperationCanceledException) { return; }
+        if (agent != session || stop.IsCancellationRequested) return;
+        Changed(nameof(Status));
+        UpdateActions();
+    }
+}
