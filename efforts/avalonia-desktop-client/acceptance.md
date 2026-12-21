@@ -162,3 +162,5 @@ Windows and Linux deferred by user, unverified. macOS 26.5.2 arm64, application 
 Native Mac keyboard: `dotnet run --project source/clients/desktop.nativecheck -- --keyboard` waits for Command-comma and then Escape (15 seconds total). Tested the built executable with Core Graphics events targeted only to that process. Settings opened, then closed with the same editor and multiline draft. No physical keyboard or composition tested.
 
 Deferred by user: further Mac keyboard checks, including physical input and whether Command-Enter leaves unfinished input-method composition unsent. Unverified, not a pass.
+
+Production offline comparison: `CERCANO_CAPTURE_VISUALS=1 dotnet test source/clients/desktop.windowtests --filter FullyQualifiedName~VisualCaptureTests` then `python3 source/clients/desktop.windowtests/compare_visuals.py` (Pillow). 20 captures at 1440×860. All differ: workspace 319068/319150 RGB pixels, settings 282489–464459. Offline content differs by design, but General also lacks the study navigation structure. Not a visual pass. Release TranscriptTests passed 2/2 including 10k rows.

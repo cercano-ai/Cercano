@@ -58,6 +58,6 @@ Objective: make all approved pages functional. Files: desktop Settings, Inferenc
 
 Objective: demonstrate parity and native behavior on each target. Files: desktop tests, CI and packaging definitions, screenshots and effort documents. Tests: deterministic headless, native, integration, server and CLI regression suites.
 
-- [ ] Compare workspace and nine settings pages in both palettes under pinned rendering conditions. Investigate differences before updating any reference. Recheck scrolling and streaming under long sessions.
+- [~] Compare workspace and nine settings pages in both palettes under pinned rendering conditions. Investigate differences before updating any reference. Recheck scrolling and streaming under long sessions.
 - [ ] Add desktop build and test automation. Verify packaged launch, local and remote connections, keyboard, clipboard, input methods, window behavior and notifications interactively on macOS first, then Windows and Linux. Record unavailable environments explicitly.
 - [ ] Run affected Go and desktop suites, protocol compatibility and simultaneous-client regression tests. Reconcile every matrix row with evidence, document remaining gaps and retain the feature worktree for review.
