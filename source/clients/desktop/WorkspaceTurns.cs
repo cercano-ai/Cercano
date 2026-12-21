@@ -62,6 +62,16 @@ public sealed partial class WorkspaceViewModel
     public async Task Send()
     {
         if (!CanSend) return;
+        if (Draft.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() == "/c")
+        {
+            if (!HasThumbnails && OpenContextSettings != null && Draft.Trim() == "/c")
+            {
+                Draft = "";
+                OpenContextSettings();
+            }
+            else Status = "Use /c without arguments to open Context settings.";
+            return;
+        }
         if (ContextCommand) { await OpenProjectContext(); return; }
         if (agent is not ITurnSession service) return;
         // These terminal commands can carry credentials. Never put their arguments

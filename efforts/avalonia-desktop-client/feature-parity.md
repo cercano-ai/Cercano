@@ -273,3 +273,5 @@ Managed chat resume: explicit Resume chat on saved history targets the latest co
 Managed attach and resume: same-host terminal takeover requires a separate confirmation for the exact conflicting terminal. Only one attachment receives the takeover header. No viewer or automatic recovery takeover.
 
 Owner attachment revocation: a denied standing stream marks the previous desktop chat as no longer controlled; transport interruption alone does not establish takeover.
+
+Selected messages: `/c` opens Context. The owner can request a proposal, review saved turns and explicitly remove only those IDs. No whole-chat deletion. Existing agent admission rules apply.

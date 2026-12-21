@@ -141,6 +141,7 @@ public sealed class UsageSettings : UserControl, ISettingsPage
     private static readonly string[] Presets = ["today", "7d", "30d", "all"];
     private readonly WorkspaceViewModel workspace;
     private readonly UsageRefresh refresh;
+    private readonly ContextEditor? edit;
     private readonly Border report = new();
     private readonly ComboBox? period;
     private CancellationToken? shellToken;
@@ -175,6 +176,7 @@ public sealed class UsageSettings : UserControl, ISettingsPage
             };
             page.Children.Add(GridRow("*,Auto", Stack(4, Text("Reporting period", 16, "Strong"), Text("Calendar days in UTC")), period));
         }
+        if (context) page.Children.Add(edit = new ContextEditor(workspace));
         page.Children.Add(report);
         Content = page;
         refresh.Reset();
@@ -203,6 +205,7 @@ public sealed class UsageSettings : UserControl, ISettingsPage
 
     private void StopReading()
     {
+        edit?.Reset(new CancellationToken(true));
         shellToken = null;
         refresh.Reset();
     }
@@ -216,6 +219,7 @@ public sealed class UsageSettings : UserControl, ISettingsPage
             await Dispatcher.UIThread.InvokeAsync(() => RefreshAsync(token));
             return;
         }
+        edit?.Reset(token);
         shellToken = token;
         var index = period?.SelectedIndex ?? 1;
         await refresh.RefreshAsync(Presets[Math.Clamp(index, 0, Presets.Length - 1)], token);

@@ -48,6 +48,8 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     private const string UpdateRoutingAssignmentsPath = "/agent.Agent/UpdateRoutingAssignments";
     internal const string GetOpenRuntimeStatusPath = "/agent.Agent/GetOpenRuntimeStatus";
     internal const string SubscribeEventsPath = "/agent.Agent/SubscribeEvents";
+    internal const string ProposePath = "/agent.Agent/ProposeContextEdit";
+    internal const string DeleteTurnsPath = "/agent.Agent/DeleteConversationTurns";
     internal ConcurrentQueue<Wire.GetOpenRuntimeStatusRequest> RuntimeStatusRequests { get; } = new();
 
     internal sealed record ObserveReply(string? Lifetime, StatusCode Status,
@@ -74,6 +76,14 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal ConcurrentQueue<Wire.CheckRetainedSessionRequest> RetainedRequests { get; } = new();
     internal ConcurrentQueue<(Wire.AttachConversationRequest Request, string? Lifetime)> ObserveRequests { get; } = new();
 
+    internal sealed record ContextEditScript(Wire.ProposeContextEditResponse? Propose = null,
+        Wire.DeleteConversationTurnsResponse? Delete = null,
+        StatusCode ProposeStatus = StatusCode.OK, StatusCode DeleteStatus = StatusCode.OK, bool Hang = false);
+    internal ConcurrentQueue<Wire.ProposeContextEditRequest> ProposeRequests { get; } = new();
+    internal ConcurrentQueue<Wire.DeleteConversationTurnsRequest> DeleteTurnsRequests { get; } = new();
+    internal ConcurrentQueue<string> ProposeTimeouts { get; } = new();
+    internal ConcurrentQueue<string> DeleteTurnsTimeouts { get; } = new();
+
     internal sealed record McpScript(StatusCode CreateStatus = StatusCode.OK,
         Wire.ListMcpServersResponse? ListReply = null, StatusCode ChangeStatus = StatusCode.OK);
     internal ConcurrentQueue<Wire.AddMcpServerRequest> CreateMcpRequests { get; } = new();
@@ -86,24 +96,25 @@ internal sealed class LoopbackAgent : IAsyncDisposable
 
     // null emulates an older agent that does not implement the policy RPC.
     private LoopbackAgent(bool? credentialsDisabled, Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer,
-        McpScript? mcp, RoutingScript? routing, bool runtimeFeed, StatusCode firstSubscribeStatus)
+        McpScript? mcp, RoutingScript? routing, bool runtimeFeed, StatusCode firstSubscribeStatus,
+        ContextEditScript? contextEdit)
     {
         host = new HostBuilder().ConfigureWebHost(web => web
             .UseKestrel(options => options.Listen(IPAddress.Loopback, 0,
                 listener => listener.Protocols = HttpProtocols.Http2))
             .Configure(app => app.Run(context => HandleAsync(context, credentialsDisabled, keyReply, viewer, mcp,
-                routing, runtimeFeed, firstSubscribeStatus))))
+                routing, runtimeFeed, firstSubscribeStatus, contextEdit))))
             .Build();
     }
 
     internal static async Task<LoopbackAgent> StartAsync(CancellationToken token,
         bool? credentialsDisabled = false, Wire.SetCloudProfileKeyResponse? keyReply = null, ViewerScript? viewer = null,
         McpScript? mcp = null, RoutingScript? routing = null, bool runtimeFeed = false,
-        StatusCode firstSubscribeStatus = StatusCode.OK)
+        StatusCode firstSubscribeStatus = StatusCode.OK, ContextEditScript? contextEdit = null)
     {
         var agent = new LoopbackAgent(credentialsDisabled,
             keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true }, viewer, mcp, routing, runtimeFeed,
-            firstSubscribeStatus);
+            firstSubscribeStatus, contextEdit);
         try
         {
             await agent.host.StartAsync(token);
@@ -121,7 +132,7 @@ internal sealed class LoopbackAgent : IAsyncDisposable
 
     private async Task HandleAsync(HttpContext context, bool? credentialsDisabled,
         Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer, McpScript? mcp, RoutingScript? routing,
-        bool runtimeFeed, StatusCode firstSubscribeStatus)
+        bool runtimeFeed, StatusCode firstSubscribeStatus, ContextEditScript? contextEdit)
     {
         var request = context.Request;
         var response = context.Response;
@@ -314,6 +325,36 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 // The legacy write would succeed, but must never be used as a fallback.
                 await ReadUnaryAsync(request, Wire.UpdateRoutingAssignmentsRequest.Parser, context.RequestAborted);
                 reply = new Wire.UpdateRoutingAssignmentsResponse { Ok = true };
+                break;
+            case ProposePath when contextEdit != null:
+                ProposeTimeouts.Enqueue(request.Headers["grpc-timeout"].ToString());
+                ProposeRequests.Enqueue(await ReadUnaryAsync(request, Wire.ProposeContextEditRequest.Parser,
+                    context.RequestAborted));
+                if (contextEdit.Hang)
+                {
+                    response.ContentType = "application/grpc";
+                    await Revoke.Task.WaitAsync(context.RequestAborted);
+                    return;
+                }
+                if (contextEdit.ProposeStatus != StatusCode.OK)
+                {
+                    response.ContentType = "application/grpc";
+                    response.Headers["grpc-status"] = ((int)contextEdit.ProposeStatus).ToString(CultureInfo.InvariantCulture);
+                    return;
+                }
+                reply = contextEdit.Propose ?? new Wire.ProposeContextEditResponse();
+                break;
+            case DeleteTurnsPath when contextEdit != null:
+                DeleteTurnsTimeouts.Enqueue(request.Headers["grpc-timeout"].ToString());
+                DeleteTurnsRequests.Enqueue(await ReadUnaryAsync(request, Wire.DeleteConversationTurnsRequest.Parser,
+                    context.RequestAborted));
+                if (contextEdit.DeleteStatus != StatusCode.OK)
+                {
+                    response.ContentType = "application/grpc";
+                    response.Headers["grpc-status"] = ((int)contextEdit.DeleteStatus).ToString(CultureInfo.InvariantCulture);
+                    return;
+                }
+                reply = contextEdit.Delete ?? new Wire.DeleteConversationTurnsResponse();
                 break;
             default:
                 response.ContentType = "application/grpc";
