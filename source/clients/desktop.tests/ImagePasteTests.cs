@@ -35,6 +35,44 @@ public sealed class ImagePasteTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadsDirectPathsWithSpacesAndApostrophesInOrder()
+    {
+        var png = Encode(SKEncodedImageFormat.Png);
+        var jpeg = Encode(SKEncodedImageFormat.Jpeg);
+        var first = Write("first picture.png", png);
+        var second = Write("second picture's copy.jpg", jpeg);
+
+        var blocks = await ImagePaste.ReadFilesAsync([first, second], default);
+
+        Assert.Collection(blocks,
+            b => AssertBlock(b, "image/png", png),
+            b => AssertBlock(b, "image/jpeg", jpeg));
+    }
+
+    [Fact]
+    public async Task DirectPathsReturnNoBlocksIfAnyPathFails()
+    {
+        var png = Encode(SKEncodedImageFormat.Png);
+        var picture = Write("picture.png", png);
+        var plainText = Write("not-a-picture.png", "plain text"u8.ToArray());
+        var corrupt = Write("header-only.png", png[..8]);
+        var missing = Path.Combine(directory, "missing.png");
+
+        foreach (var other in new[] { plainText, corrupt, missing, directory, "https://example.invalid/a.png" })
+            Assert.Empty(await ImagePaste.ReadFilesAsync([picture, other], default));
+    }
+
+    [Fact]
+    public async Task DirectPathsAcceptSixteenButRejectSeventeen()
+    {
+        var picture = Write("picture.png", Encode(SKEncodedImageFormat.Png));
+        var paths = Enumerable.Repeat(picture, 17).ToArray();
+
+        Assert.Equal(16, (await ImagePaste.ReadFilesAsync(paths[..16], default)).Count);
+        Assert.Empty(await ImagePaste.ReadFilesAsync(paths, default));
+    }
+
+    [Fact]
     public async Task ReadsGif()
     {
         var gif = Convert.FromBase64String("R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAIfkEAAoAAAAsAAAAAAEAAQAAAgJMAQA7");

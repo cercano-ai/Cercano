@@ -1,3 +1,4 @@
+using Avalonia.Platform.Storage;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input.Platform;
@@ -9,6 +10,37 @@ namespace Cercano.Desktop.WindowTests;
 
 public class ImagePasteWindowTests
 {
+    [AvaloniaFact]
+    public async Task FileSelectionIsBoundToTheOriginalEditorAndCaret()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, $"chosen image {Guid.NewGuid()}.png");
+        var vm = new WorkspaceViewModel { Draft = "ab" };
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            using var pixels = new SKBitmap(20, 12);
+            pixels.Erase(SKColors.Blue);
+            using var png = pixels.Encode(SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(path, png.ToArray());
+            using var file = await window.StorageProvider.TryGetFileFromPathAsync(new Uri(path));
+            Assert.NotNull(file);
+            var editor = window.FindControl<ChatEditor>("Composer")!;
+            var pending = new TaskCompletionSource<IReadOnlyList<IStorageItem>>();
+            var first = editor.AttachFilesAsync(() => pending.Task);
+            vm.Selected = new("other", "Other", "", "");
+            pending.SetResult([file]);
+            await first;
+            Assert.Empty(vm.Thumbnails);
+            vm.NewChat();
+            ((TextBox)editor.Child!).CaretIndex = 1;
+            await editor.AttachFilesAsync(() => Task.FromResult<IReadOnlyList<IStorageItem>>([file]));
+            Assert.Equal("a[image 1]b", vm.Draft);
+            Assert.Equal(png.ToArray(), Assert.Single(vm.Thumbnails).Block.Data);
+        }
+        finally { window.Close(); File.Delete(path); }
+    }
+
     [AvaloniaFact]
     public async Task ClipboardBitmapBecomesPngInCurrentDraft()
     {

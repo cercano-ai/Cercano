@@ -13,6 +13,7 @@ public sealed partial class WorkspaceViewModel
 {
     // Retain removed markers for native undo until send. Never recycle an index across drafts.
     private readonly Dictionary<string, Dictionary<int,DraftImage>> draftImages = new();
+    internal void AttachmentFailed() => Status = "No images attached. Choose up to 16 local images (20 MiB each, 32 MiB total).";
     internal void PasteFailed() => Status = "Could not read the clipboard.";
     private int nextImage;
     public IReadOnlyList<DraftImage> Thumbnails { get; private set; } = [];

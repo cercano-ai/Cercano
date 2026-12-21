@@ -10,6 +10,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Utilities;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 
 namespace Cercano.Desktop;
@@ -48,7 +49,55 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
     private WorkspaceViewModel? workspace;
     private TopLevel? root;
 
-    public ChatEditor() => ListenForKeys(this);
+    public ChatEditor()
+    {
+        ListenForKeys(this);
+        DragDrop.SetAllowDrop(this, true);
+        DragDrop.AddDragOverHandler(this, (_, e) =>
+        {
+            if (!e.DataTransfer.Contains(DataFormat.File)) return;
+            e.DragEffects &= DragDropEffects.Copy;
+            e.Handled = true;
+        });
+        DragDrop.AddDropHandler(this, async (_, e) =>
+        {
+            if (!e.DataTransfer.Contains(DataFormat.File)) return;
+            e.Handled = true;
+            e.DragEffects &= DragDropEffects.Copy;
+            if (e.DragEffects == DragDropEffects.Copy)
+                await AttachFilesAsync(() => Task.FromResult<IReadOnlyList<IStorageItem>>(
+                    e.DataTransfer.TryGetFiles()?.ToArray() ?? []));
+        });
+    }
+
+    public async Task AttachFilesAsync(Func<Task<IReadOnlyList<IStorageItem>>> choose)
+    {
+        if (Child is not DraftBox box || workspace is not { Viewing: false } model ||
+            !IsCurrent(model, box) || box.IsReadOnly || !IsEffectivelyVisible) return;
+        var before = (box.Text, box.SelectionStart, box.SelectionEnd);
+        bool Current() => IsCurrent(model, box) && !box.IsReadOnly && IsEffectivelyVisible &&
+            before == (box.Text, box.SelectionStart, box.SelectionEnd);
+        try
+        {
+            var files = await choose();
+            if (files.Count == 0 || !Current()) return;
+            var paths = files.Select(f => f is IStorageFile && f.Path.IsFile && string.IsNullOrEmpty(f.Path.Host)
+                ? f.TryGetLocalPath() ?? "" : "").ToArray();
+            var images = await ImagePaste.ReadFilesAsync(paths, CancellationToken.None);
+            if (!Current()) return;
+            if (images.Count != files.Count) model.AttachmentFailed();
+            else if (model.RegisterImages(images) is { } markers)
+            {
+                box.SelectedText = markers;
+                box.Focus();
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            if (Current()) model.AttachmentFailed();
+        }
+    }
 
     protected override void OnDataContextChanged(EventArgs e)
     {

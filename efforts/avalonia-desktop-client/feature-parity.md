@@ -205,3 +205,5 @@ Runtime: sparse selection for ollama, llama_server and mistralrs with read-back 
 Composer: pasted local image paths use CLI-style markers with ordered thumbnails. Non-image mixtures stay text. Up to 16 files per paste, 20 MiB each and 32 MiB per draft including undo history.
 
 Bitmap clipboard paste verified on macOS arm64 with native window and generated bitmap; physical shortcut pending.
+
+Attach images and editor file drops share local validation and insert ordered markers at the editor selection. Desktop does not request a move. Native picker/drop interaction pending.

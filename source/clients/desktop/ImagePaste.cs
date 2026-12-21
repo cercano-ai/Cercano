@@ -12,29 +12,37 @@ public static class ImagePaste
 
     /// <summary>Returns inline images only if the entire paste is a list of local image paths.</summary>
     public static Task<IReadOnlyList<SavedBlock>> ReadAsync(string text, CancellationToken token) =>
-        Task.Run(() => ReadCoreAsync(text, token), token);
+        Task.Run(() => ReadFilesCoreAsync(ParsePaths(text, token) ?? [], token), token);
 
-    private static async Task<IReadOnlyList<SavedBlock>> ReadCoreAsync(string text, CancellationToken token)
+    /// <summary>Reads up to 16 local image paths as supplied, returning no blocks if any path fails validation.</summary>
+    public static Task<IReadOnlyList<SavedBlock>> ReadFilesAsync(IReadOnlyList<string> paths, CancellationToken token) =>
+        Task.Run(() => ReadFilesCoreAsync(paths, token), token);
+
+    private static async Task<IReadOnlyList<SavedBlock>> ReadFilesCoreAsync(IReadOnlyList<string> paths, CancellationToken token)
     {
         try
         {
-            var paths = ParsePaths(text, token);
-            if (paths is null || paths.Count == 0)
+            token.ThrowIfCancellationRequested();
+            var count = paths.Count;
+            if (count is 0 or > MaxFiles)
                 return [];
 
-            // Reject non-local path syntax for the whole paste before touching the filesystem.
-            for (var i = 0; i < paths.Count; i++)
+            // Reject non-local path syntax for the whole list before touching the filesystem.
+            var fullPaths = new string[count];
+            for (var i = 0; i < count; i++)
             {
-                if (!IsLocalPath(paths[i]))
+                var path = paths[i];
+                if (string.IsNullOrEmpty(path) || !IsLocalPath(path))
                     return [];
-                paths[i] = Path.GetFullPath(paths[i]);
-                if (!IsLocalPath(paths[i]))
+                var fullPath = Path.GetFullPath(path);
+                if (!IsLocalPath(fullPath))
                     return [];
+                fullPaths[i] = fullPath;
             }
 
-            var blocks = new List<SavedBlock>(paths.Count);
+            var blocks = new List<SavedBlock>(count);
             var remaining = MaxTotalBytes;
-            foreach (var path in paths)
+            foreach (var path in fullPaths)
             {
                 token.ThrowIfCancellationRequested();
                 var data = ReadFile(path, Math.Min(MaxFileBytes, remaining), token);

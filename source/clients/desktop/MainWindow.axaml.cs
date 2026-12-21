@@ -14,6 +14,13 @@ public sealed class HistoryView : ScrollViewer
 
 public partial class MainWindow : Window
 {
+    private async void ChooseImages(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
+        await Composer.AttachFilesAsync(async () => await StorageProvider.OpenFilePickerAsync(new()
+        {
+            Title = "Attach images", AllowMultiple = true,
+            FileTypeFilter = [new("Images") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"] }]
+        }));
+
     public MainWindow()
     {
         InitializeComponent();

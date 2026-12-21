@@ -135,6 +135,7 @@
                 </ScrollViewer>
                 <vm:ChatEditor x:Name="Composer"/>
               </StackPanel>
+              <Button Grid.Row="1" IsVisible="{Binding !CanCheckHistory}" Click="ChooseImages">Attach images…</Button>
               <Button Grid.Row="1" IsVisible="{Binding CanCheckHistory}" Command="{Binding CheckHistory}">Check saved messages</Button>
               <Button Grid.Row="1" IsVisible="{Binding CanStop}" Command="{Binding Stop}" HorizontalAlignment="Right">Stop</Button>
               <Button Grid.Row="1" IsVisible="{Binding !CanStop}" IsEnabled="{Binding CanSend}" Command="{Binding Send}" HorizontalAlignment="Right" Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}">Send</Button>
