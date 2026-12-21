@@ -168,3 +168,5 @@ Production offline comparison: `CERCANO_CAPTURE_VISUALS=1 dotnet test source/cli
 Settings navigation: 17 focused Release window tests passed with captures enabled. General sidebar region x=0..265, y=50..709, default / Daylight RGB differences fell from 66812 / 66851 to 374 / 369. Full General still differs by 386121 / 386286 pixels. References unchanged.
 
 Shared runtime footer: Release build clean. Desktop 283 passed / 5 skipped; headless windows 32 passed / 1 skipped. RuntimeFeedTests used isolated loopback, checked empty runtime selector, streamed mistralrs ready and exact read-only call inventory. Not a live runtime switch.
+
+LiveToolTests.ReadFileAndResumeAnswer passed in Release (72 s), disposable credential-disabled open_only llama_server selection via CERCANO_TEST_DISPOSABLE_TOOL_TURN. Workspace Send showed a completed read tool row and a completed answer with a random file value absent from the prompt. Same-session history returned that value in the last assistant turn. No native interaction or restart in this check.
