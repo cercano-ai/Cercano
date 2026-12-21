@@ -20,13 +20,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestObserveReplyDispatch(t *testing.T) {
-	s, o := preparedTerminalOwner(t)
+func terminalTestClients(t *testing.T, s *Server, host string) (pb.AgentClient, pb.AgentClient) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "token")
 	if err := devhostauth.Create(path); err != nil {
 		t.Fatal(err)
 	}
-	auth, err := devhostauth.Load(o.Host, path)
+	auth, err := devhostauth.Load(host, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestObserveReplyDispatch(t *testing.T) {
 	gs := grpc.NewServer(append(auth.ServerOptions(), grpc.StatsHandler(s.TerminalLifetimeStats()))...)
 	pb.RegisterAgentServer(gs, s)
 	go gs.Serve(lis)
-	defer gs.Stop()
+	t.Cleanup(gs.Stop)
 	dial := func(opts ...grpc.DialOption) pb.AgentClient {
 		cc, err := grpc.NewClient("passthrough:///viewer", append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }))...)
 		if err != nil {
@@ -44,6 +44,46 @@ func TestObserveReplyDispatch(t *testing.T) {
 		return pb.NewAgentClient(cc)
 	}
 	client := dial(auth.DialOptions()...)
+	return client, dial()
+}
+
+func TestOwnedSessionModelDispatch(t *testing.T) {
+	s, o := preparedTerminalOwner(t)
+	client, unauthenticated := terminalTestClients(t, s, o.Host)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	binding := func(terminal, epoch string) context.Context {
+		return metadata.AppendToOutgoingContext(ctx, "cercano-host-instance", o.Host, "cercano-conversation-id", o.Conversation, "cercano-ownership-epoch", epoch, "cercano-terminal-attachment", terminal)
+	}
+	owner := binding("primary", o.Epoch)
+	req := &pb.SessionModelRequest{ConversationId: o.Conversation, Action: "clear"}
+	if _, err := unauthenticated.ChangeOwnedSessionModel(owner, req); status.Code(err) != codes.Unauthenticated {
+		t.Fatal(err)
+	}
+	a, err := client.AttachConversation(owner, &pb.AttachConversationRequest{ConversationId: o.Conversation})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, err := a.Header(); err != nil || len(h.Get("cercano-terminal-attached")) != 1 {
+		t.Fatal(h, err)
+	}
+	res, err := client.SessionModel(owner, &pb.SessionModelRequest{ConversationId: o.Conversation, Action: "status"})
+	if err != nil || !res.GetSupportsOwnedChange() {
+		t.Fatal(res, err)
+	}
+	if _, err := client.ChangeOwnedSessionModel(owner, req); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []context.Context{binding("viewer", o.Epoch), binding("primary", "stale")} {
+		if _, err := client.ChangeOwnedSessionModel(bad, req); status.Code(err) != codes.PermissionDenied {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestObserveReplyDispatch(t *testing.T) {
+	s, o := preparedTerminalOwner(t)
+	client, unauthenticated := terminalTestClients(t, s, o.Host)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	binding := func(terminal, epoch string) context.Context {
@@ -87,7 +127,6 @@ func TestObserveReplyDispatch(t *testing.T) {
 			t.Fatalf("rejected stream sent initial headers: %v", md)
 		}
 	}
-	unauthenticated := dial()
 	reject(open(unauthenticated, viewer), codes.Unauthenticated)
 	reject(open(client, viewer), codes.PermissionDenied)
 	admission := s.coexistence.admission

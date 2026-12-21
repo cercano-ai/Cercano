@@ -221,3 +221,5 @@ Restored grouped Settings menu, icon paths, selection highlight and top navigati
 Runtime footer: GetOpenRuntimeStatus and SubscribeEvents report shared agent readiness, not process activity. Lost updates are marked unavailable; automatic resubscription remains open. No independent startup policy or desktop process control. Prototype autostart remains unsupported.
 
 Live tool presentation: Read and answer verified through workspace and saved reply (LiveToolTests); not a full tool-format audit.
+
+Chat model: ChangeOwnedSessionModel requires an existing attached owner and rechecks before persistence under the takeover lock. SessionModel advertises support; legacy commands unchanged. This is not a retrofit of legacy authorization.

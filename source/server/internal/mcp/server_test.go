@@ -159,6 +159,10 @@ func (m *mockAgentClient) SessionModel(ctx context.Context, in *proto.SessionMod
 	return &proto.SessionModelResponse{}, nil
 }
 
+func (m *mockAgentClient) ChangeOwnedSessionModel(ctx context.Context, in *proto.SessionModelRequest, opts ...grpc.CallOption) (*proto.SessionModelResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ChangeOwnedSessionModel not implemented")
+}
+
 func (m *mockAgentClient) StreamResumeConversation(ctx context.Context, in *proto.ResumeConversationRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[proto.ResumeConversationChunk], error) {
 	return nil, status.Error(codes.Unimplemented, "method StreamResumeConversation not implemented")
 }

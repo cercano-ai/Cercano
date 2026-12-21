@@ -14,6 +14,12 @@ import (
 )
 
 func (s *Server) sessionModel(ctx context.Context, convID string, req chatroute.Request) (chatroute.Status, error) {
+	return s.sessionModelWithWriter(ctx, convID, req, writeSessionChatRoute)
+}
+
+type routeWriter func(context.Context, chatroute.Store, string, *chatroute.Route) error
+
+func (s *Server) sessionModelWithWriter(ctx context.Context, convID string, req chatroute.Request, write routeWriter) (chatroute.Status, error) {
 	store, ok := s.persistSvc.Store().(chatroute.Store)
 	if !ok {
 		return chatroute.Status{}, fmt.Errorf("session model persistence unavailable")
@@ -81,7 +87,7 @@ func (s *Server) sessionModel(ctx context.Context, convID string, req chatroute.
 		if _, err := resolver.ResolveChatRoute(ctx, route); err != nil {
 			return chatroute.Status{}, err
 		}
-		if err := writeSessionChatRoute(ctx, store, convID, &route); err != nil {
+		if err := write(ctx, store, convID, &route); err != nil {
 			return chatroute.Status{}, err
 		}
 	case "clear", "status":
@@ -89,7 +95,7 @@ func (s *Server) sessionModel(ctx context.Context, convID string, req chatroute.
 			return chatroute.Status{}, fmt.Errorf("profile/model are only valid for set")
 		}
 		if req.Action == "clear" {
-			if err := writeSessionChatRoute(ctx, store, convID, nil); err != nil {
+			if err := write(ctx, store, convID, nil); err != nil {
 				return chatroute.Status{}, err
 			}
 		}
@@ -187,7 +193,7 @@ func (s *Server) SessionModel(ctx context.Context, req *proto.SessionModelReques
 	if err != nil {
 		return nil, err
 	}
-	return &proto.SessionModelResponse{ResultJson: data}, nil
+	return &proto.SessionModelResponse{ResultJson: data, SupportsOwnedChange: s.coexistence != nil}, nil
 }
 
 func sessionTierRoute(cfg config.Config, override *chatroute.Route) chatroute.Route {

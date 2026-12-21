@@ -170,3 +170,5 @@ Settings navigation: 17 focused Release window tests passed with captures enable
 Shared runtime footer: Release build clean. Desktop 283 passed / 5 skipped; headless windows 32 passed / 1 skipped. RuntimeFeedTests used isolated loopback, checked empty runtime selector, streamed mistralrs ready and exact read-only call inventory. Not a live runtime switch.
 
 LiveToolTests.ReadFileAndResumeAnswer passed in Release (72 s), disposable credential-disabled open_only llama_server selection via CERCANO_TEST_DISPOSABLE_TOOL_TURN. Workspace Send showed a completed read tool row and a completed answer with a random file value absent from the prompt. Same-session history returned that value in the last assistant turn. No native interaction or restart in this check.
+
+Owned model changes: Go race tests for OwnedSessionModel, SessionModel, ObserveReply and TerminalPreparedBinding passed twice. Authenticated in-memory gRPC and prepared SQLite fixture: unauthenticated, unattached and stale bindings refused; takeover during resolution preserved the first route, old set/tier/clear denied, new terminal cleared it. No external provider contacted.

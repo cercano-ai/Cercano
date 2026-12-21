@@ -34,6 +34,8 @@ service Agent {
 
   // Direct, session-only main-chat routing control. No inference required.
   rpc SessionModel (SessionModelRequest) returns (SessionModelResponse) {}
+  // exact attached terminal only set/tier/clear; no legacy fallback.
+  rpc ChangeOwnedSessionModel(SessionModelRequest) returns (SessionModelResponse) {}
 
   // ProcessRequest handles AI requests (Unary).
   rpc ProcessRequest (ProcessRequestRequest) returns (ProcessRequestResponse) {}
@@ -2677,7 +2679,7 @@ message SessionModelRequest {
  string model = 5;
  string work_dir = 6;
 }
-message SessionModelResponse { string id = 1; bytes result_json = 2; string error = 3; }
+message SessionModelResponse { string id = 1; bytes result_json = 2; string error = 3; bool supports_owned_change = 4; }
 
 // Enterprise controls belong to the running host. They never expose credentials
 // to a client or worker. This service is available only over a local connection.
