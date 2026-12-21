@@ -38,8 +38,8 @@ public partial class MainWindow
     {
         KeyDown += (_, e) =>
         {
-            if (e.Handled) return;
-            if (e.Key == Key.OemComma && e.KeyModifiers == (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control))
+            if (e.Handled || HelpOverlay.IsVisible) return;
+            if (DesktopShortcuts.Settings.Matches(e))
                 OpenSettings();
             else if (e.Key == Key.Escape && SettingsRoot.IsVisible) ReturnToChat();
             else return;

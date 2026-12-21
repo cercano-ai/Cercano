@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         InitializePaneLayout();
+        InitializeHelp();
         InitializeSettings();
         InitializeFind();
     }

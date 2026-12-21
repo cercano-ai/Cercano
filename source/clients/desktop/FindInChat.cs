@@ -43,9 +43,8 @@ public partial class MainWindow
 
     private void FindKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || !WorkspaceGrid.IsVisible || SettingsRoot.IsVisible || DataContext is not WorkspaceViewModel) return;
-        var shortcut = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
-        if (e.Key == Key.F && e.KeyModifiers == shortcut)
+        if (e.Handled || HelpOverlay.IsVisible || !WorkspaceGrid.IsVisible || SettingsRoot.IsVisible || DataContext is not WorkspaceViewModel) return;
+        if (DesktopShortcuts.Find.Matches(e))
         {
             if (!FindBar.IsVisible)
             {
@@ -119,10 +118,6 @@ public partial class MainWindow
             RefreshFind();
         }, DispatcherPriority.Background);
     }
-
-    private TranscriptControl? VisibleTranscript =>
-        MainHistory.IsEffectivelyVisible ? MainHistory.Content as TranscriptControl :
-        TaskHistory.IsEffectivelyVisible ? TaskHistory.Content as TranscriptControl : null;
 
     private void RefreshFind()
     {

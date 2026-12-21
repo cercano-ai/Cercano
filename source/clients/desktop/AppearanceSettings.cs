@@ -66,7 +66,7 @@ public partial class MainWindow
         appearance = value;
         Palette.Apply(this, value.Theme, colors.GetValueOrDefault(value.Theme));
         Composer.SetTextSize(value.Size);
-        var modifier = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+        var modifier = DesktopShortcuts.Primary;
         Composer.SendGesture = value.Shortcut == 2 ? null : new KeyGesture(Key.Enter,
             value.Shortcut == 1 ? modifier | KeyModifiers.Shift : modifier);
     }

@@ -14,7 +14,7 @@ Cross-check: `UI/model.go` constructs the registry via `Register*` and switches 
 
 | CLI command(s) | CLI implementation and behavior | Desktop equivalent / baseline | Agent support |
 |---|---|---|---|
-| `/help` | `basic.go` lists registry names, aliases and help | Help / command reference — Missing | Client only |
+| `/help` | `basic.go` lists registry names, aliases and help | Header Help or F1 opens the desktop action reference: current Send shortcut, Find, Settings, task close vs. stop, and desktop assembly version. No slash parser. | Client only |
 | `/quit`, `/exit` | `basic.go`, `UI/model.go` intentional exit | Native window close — Local; disconnect/release semantics missing | Close client transport; lifecycle release for managed host, not `ShutdownAgent` by default |
 | `/clear` | `basic.go`, `UI/model.go` resets active scrollback and selects a fresh conversation; managed dev host acquires before replacement | New chat — Local (`Navigation.NewChat`); preserve old server history | Fresh ID on owning send or managed `LifecycleAcquire`; not `DeleteConversation` |
 | `/search [text]` | `basic.go`, `UI/conversation_search.go` searches readable text in active conversation | Find in chat — Missing; sidebar filter searches sample chat titles, not transcript | Client search over loaded/recovered turns; no dedicated transcript search RPC |

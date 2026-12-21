@@ -1,0 +1,73 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+
+namespace Cercano.Desktop;
+
+internal static class DesktopShortcuts
+{
+    internal static KeyModifiers Primary => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+    internal static readonly KeyGesture Help = new(Key.F1);
+    internal static readonly KeyGesture Find = new(Key.F, Primary);
+    internal static readonly KeyGesture Settings = new(Key.OemComma, Primary);
+
+    internal static string Label(KeyGesture gesture)
+    {
+        List<string> parts = [];
+        if (gesture.KeyModifiers.HasFlag(KeyModifiers.Control)) parts.Add("Ctrl");
+        if (gesture.KeyModifiers.HasFlag(KeyModifiers.Alt)) parts.Add("Alt");
+        if (gesture.KeyModifiers.HasFlag(KeyModifiers.Meta)) parts.Add(OperatingSystem.IsMacOS() ? "Cmd" : "Meta");
+        if (gesture.KeyModifiers.HasFlag(KeyModifiers.Shift)) parts.Add("Shift");
+        parts.Add(gesture.Key switch
+        {
+            Key.Enter => "Enter",
+            Key.OemComma => ",",
+            _ => gesture.Key.ToString(),
+        });
+        return string.Join('+', parts);
+    }
+}
+
+public partial class MainWindow
+{
+    private IInputElement? helpReturnFocus;
+
+    private void InitializeHelp()
+    {
+        HelpFind.Text = $"Find in chat: {DesktopShortcuts.Label(DesktopShortcuts.Find)} searches loaded messages in the visible chat or task transcript. In the search box, Enter goes to the next match and Shift+Enter goes to the previous match. Escape closes Find.";
+        HelpSettings.Text = $"Settings: use the Projects pane’s Settings button or {DesktopShortcuts.Label(DesktopShortcuts.Settings)}. Use Back to chat or Escape to return. Settings are not available in read-only reply windows.";
+        HelpVersion.Text = $"Desktop assembly version: {typeof(MainWindow).Assembly.GetName().Version}";
+        HelpButton.Click += (_, _) => OpenHelp();
+        HelpClose.Click += (_, _) => CloseHelp();
+        AddHandler(KeyDownEvent, HelpKeyDown, RoutingStrategies.Tunnel);
+    }
+
+    private void HelpKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (DesktopShortcuts.Help.Matches(e)) OpenHelp();
+        else if (HelpOverlay.IsVisible && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None) CloseHelp();
+        else return;
+        e.Handled = true;
+    }
+
+    private void OpenHelp()
+    {
+        if (HelpOverlay.IsVisible) return;
+        helpReturnFocus = FocusManager?.GetFocusedElement();
+        HelpSend.Text = Composer.SendGesture is { } send
+            ? $"Send a message: click Send or press {DesktopShortcuts.Label(send)} in the composer."
+            : "Send a message: click Send. The keyboard send shortcut is disabled.";
+        HelpOverlay.IsVisible = true;
+        HelpClose.Focus();
+        MainSurface.IsEnabled = false;
+    }
+
+    private void CloseHelp()
+    {
+        MainSurface.IsEnabled = true;
+        HelpOverlay.IsVisible = false;
+        if (helpReturnFocus is not Control { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } control || !control.Focus())
+            HelpButton.Focus();
+        helpReturnFocus = null;
+    }
+}

@@ -55,11 +55,12 @@
       <Setter Property="ResizeBehavior" Value="PreviousAndNext"/>
     </Style>
   </Window.Styles>
-  <Grid RowDefinitions="50,*">
+  <Panel>
+  <Grid x:Name="MainSurface" RowDefinitions="50,*">
     <!-- Keep the native macOS traffic lights in the same 50 DIP row as the app header. -->
     <Grid>
       <Border Background="Transparent" WindowDecorationProperties.ElementRole="TitleBar"/>
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14" Margin="{OnPlatform macOS='84,8,8,8', Default=8}">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="14" Margin="{OnPlatform macOS='84,8,8,8', Default=8}">
         <TextBlock Classes="label" Text="  ▒▒ CERCANO   " FontSize="17" Foreground="{DynamicResource Orange}" IsHitTestVisible="False"/>
         <TextBlock Grid.Column="1" Classes="label" Text="{Binding Title}" TextTrimming="CharacterEllipsis"
                    IsHitTestVisible="False" IsVisible="{Binding !#SettingsRoot.IsVisible}"/>
@@ -69,6 +70,8 @@
         <Button Grid.Column="2" x:Name="BackButton" Content="←  Back to chat   esc" FontFamily="Menlo, Consolas, monospace"
                 FontSize="13" Background="Transparent" Foreground="{DynamicResource Gold}" BorderThickness="0"
                 CornerRadius="5" Padding="10,7" VerticalAlignment="Center" IsVisible="{Binding #SettingsRoot.IsVisible}"/>
+        <Button Grid.Column="3" x:Name="HelpButton" Content="Help" VerticalAlignment="Center"
+                AutomationProperties.Name="Help" AutomationProperties.AcceleratorKey="F1" ToolTip.Tip="Help (F1)"/>
       </Grid>
     </Grid>
     <Grid x:Name="WorkspaceGrid" Grid.Row="1" RowDefinitions="*,34" ColumnDefinitions="0,0,*,0,0">
@@ -245,4 +248,27 @@
       <Grid Grid.Column="2" x:Name="PageHost"/>
     </Grid>
   </Grid>
+  <Panel x:Name="HelpOverlay" IsVisible="False" KeyboardNavigation.TabNavigation="Cycle">
+    <Border Background="{DynamicResource Deep}" Opacity="0.7"/>
+    <Border x:Name="HelpCard" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
+            BorderThickness="1" CornerRadius="8" Padding="20"
+            Margin="24" MaxWidth="600" MaxHeight="560" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+        <TextBlock Text="Desktop Help" FontSize="20" Foreground="{DynamicResource Gold}"/>
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="10">
+            <TextBlock TextWrapping="Wrap" Text="F1 or Help opens this reference. Escape closes it."/>
+            <TextBlock x:Name="HelpSend" TextWrapping="Wrap"/>
+            <TextBlock x:Name="HelpFind" TextWrapping="Wrap"/>
+            <TextBlock x:Name="HelpSettings" TextWrapping="Wrap"/>
+            <TextBlock TextWrapping="Wrap" Text="Close task tab (×) hides the tab in this window without stopping the task. Use Reopen tabs to bring it back."/>
+            <TextBlock TextWrapping="Wrap" Text="Stop… on a task asks for confirmation before requesting a stop. It appears only when stopping is available to you, and does not close the tab."/>
+            <TextBlock x:Name="HelpVersion" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+          </StackPanel>
+        </ScrollViewer>
+        <Button Grid.Row="2" x:Name="HelpClose" Content="Close help" HorizontalAlignment="Right"/>
+      </Grid>
+    </Border>
+  </Panel>
+  </Panel>
 </Window>

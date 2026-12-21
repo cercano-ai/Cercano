@@ -20,7 +20,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
 {
     public static readonly StyledProperty<KeyGesture?> SendGestureProperty =
         AvaloniaProperty.Register<ChatEditor, KeyGesture?>(nameof(SendGesture),
-            new KeyGesture(Key.Enter, OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control));
+            new KeyGesture(Key.Enter, DesktopShortcuts.Primary));
 
     /// <summary>The exact submit chord, or null to disable keyboard submission.</summary>
     public KeyGesture? SendGesture
