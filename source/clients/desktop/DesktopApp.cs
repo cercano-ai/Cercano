@@ -27,6 +27,7 @@ public sealed class DesktopApp : Application
                 ? ThemeVariant.Light : ThemeVariant.Dark;
             var model = new WorkspaceViewModel();
             var window = new MainWindow { DataContext = model };
+            model.Alerts = MacAlerts.For(window);
             window.LoadAppearance(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Cercano", "appearance.json"), desktop.Args?.Contains("--daylight") == true);
             var lifetime = new CancellationTokenSource();

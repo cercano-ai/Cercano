@@ -135,7 +135,10 @@ public sealed class WorkspaceTurnTests
             vm.NewChat();
             await shown.AllowOnce();
             Assert.Empty(session.Decisions);
-            vm.Selected = chat;
+            Assert.True(vm.HasHiddenApproval);
+            vm.ReviewApproval();
+            Assert.False(vm.HasHiddenApproval);
+            Assert.Equal(chat, vm.Selected);
             await (allow ? shown.AllowOnce() : shown.Deny());
             await shown.AllowOnce();
             Assert.Equal((chat.Id, "tool", "unique", allow, proof), Assert.Single(session.Decisions));

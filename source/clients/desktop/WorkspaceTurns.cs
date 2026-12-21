@@ -31,6 +31,7 @@ public sealed partial class WorkspaceViewModel
     private void UpdateActions()
     {
         Changed(nameof(CurrentPrompt));
+        Changed(nameof(HasHiddenApproval));
         Changed(nameof(CanCheckHistory));
         Changed(nameof(CanStop));
         Changed(nameof(CanSend));

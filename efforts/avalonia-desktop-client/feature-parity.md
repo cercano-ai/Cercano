@@ -231,3 +231,5 @@ Individual task stop: StopOwnedTask is available only to an attached pinned owne
 Local models: select or clear the active runtime’s six tier slots through sparse UpdateConfig. Viewer and pinned writes blocked. Recheck inventory and effective assignment before writing; no atomic compare-and-set. Clear reports the effective value, not proof of override absence.
 
 Native restart: production MainWindow restored the ordered image and both bitmap sizes after source removal and agent and client restart. See acceptance.md for the two-process procedure.
+
+Approval alerts: General → This Mac → Approval alerts defaults off in packaged macOS builds. Only explicit enable requests authorization. Generic inactive-window alert only; Review approval in the workspace switches to the pending chat on demand. No notification actions.

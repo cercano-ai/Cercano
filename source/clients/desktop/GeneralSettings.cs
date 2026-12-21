@@ -258,6 +258,7 @@ public sealed partial class GeneralSettings : UserControl, ISettingsPage
         heading.FontWeight = FontWeight.SemiBold;
         Content = Stack(24, Stack(6, heading, Text("Manage agent lifetime and execution checks.")),
             ApprovalGroup(workspace),
+            AlertGroup(workspace.Alerts),
             Group("Agent", Row("Stop agent on exit", "Shut down an auto-launched agent when its last client disconnects. Changes require an agent restart.", shutdown), agentSupport),
             Group("Watchdog", Row("Check agent activity", "Monitor work for repeated or unproductive actions.", enabled),
                 Row("Intervention mode", "Choose how the agent must respond to a check.", mode),

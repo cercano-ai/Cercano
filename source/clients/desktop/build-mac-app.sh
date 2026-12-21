@@ -11,6 +11,9 @@ case $(uname -m) in
   *) echo 'Unsupported Mac architecture' >&2; exit 1 ;;
 esac
 dotnet publish "$project/Cercano.Desktop.csproj" -r "$rid" --self-contained false -o "$app/Contents/MacOS" -v:q >&2
+xcrun --sdk macosx clang -fobjc-arc -dynamiclib \
+  -framework Foundation -framework UserNotifications \
+  "$project/MacAlerts.m" -o "$app/Contents/MacOS/libCercanoAlerts.dylib" >&2
 mkdir -p "$app/Contents/Resources"
 mv "$app/Contents/MacOS/Icons/Cercano.icns" "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<'PLIST'

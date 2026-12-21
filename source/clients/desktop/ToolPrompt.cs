@@ -60,14 +60,15 @@ public sealed partial class WorkspaceViewModel
         var risk = request.Destructive ? "Destructive action · " : "";
         var details = string.IsNullOrEmpty(request.Disclosure) ? request.ArgsJson : request.Disclosure + "\n" + request.ArgsJson;
         prompts[chat] = new($"{risk}Allow {request.ToolName} once?", details, Decide);
-        Changed(nameof(CurrentPrompt));
+        UpdateActions();
+        Alerts?.Pending();
 
         async Task Decide(ToolPrompt shown, bool allow)
         {
             if (Viewing || !ReferenceEquals(sender, agent) || !ReferenceEquals(CurrentPrompt, shown) ||
                 token.IsCancellationRequested || !Owns(chat)) return;
             prompts.Remove(chat);
-            Changed(nameof(CurrentPrompt));
+            UpdateActions();
             string outcome;
             try
             {
