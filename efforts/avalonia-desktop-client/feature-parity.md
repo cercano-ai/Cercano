@@ -203,3 +203,5 @@ Appearance edits and saves all 28 CLI color keys. Built-ins require Save As. Onl
 Runtime: sparse selection for ollama, llama_server and mistralrs with read-back and managed readiness checks. Pinned settings read only. Setup, restart and process controls still outstanding.
 
 Composer: pasted local image paths use CLI-style markers with ordered thumbnails. Non-image mixtures stay text. Up to 16 files per paste, 20 MiB each and 32 MiB per draft including undo history.
+
+Bitmap clipboard paste verified on macOS arm64 with native window and generated bitmap; physical shortcut pending.

@@ -142,3 +142,5 @@ Desktop workflow: YAML parsed. Release commands run locally on macOS arm64: gene
 Image path paste: Release desktop.tests 259 passed / 5 live skipped; desktop.windowtests 19 passed. Headless clipboard test exercised mixed literal text, two quoted paths, source deletion, marker removal, rendered thumbnail source, preview action and ordered Send to a fixture. Native clipboard not verified.
 
 Direct bitmap paste: headless clipboard test checks PNG color and isolation across chat switches. Not a test of the macOS system clipboard.
+
+Native macOS arm64 clipboard: `dotnet run -c Release --project source/clients/desktop.nativecheck -- --replace-system-clipboard` passed. Explicit opt-in replaces the system clipboard. Native editor Paste and preview command produced visible image controls with 192×80 and 384×160 sources, each blue at center. Not physical Cmd+V, screen capture, or agent submission.
