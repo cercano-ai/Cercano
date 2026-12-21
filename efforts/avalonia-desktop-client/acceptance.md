@@ -192,3 +192,5 @@ Turn sign-in: Release suites 350 desktop and 39 window passes, 6 and 1 skips res
 MainWindowTests: 3 Release cases passed, including a missing image alongside literal placeholder text. No native picker interaction in this check.
 
 Project controls and recap: Release desktop 358 passed, 6 skipped; window 41 passed, 1 skipped. Not a full visual pass.
+
+Find in chat: Release desktop 358 passed / 6 skipped; headless windows 45 passed / 1 skipped. Includes offscreen search beyond 10,000 rows, Unicode, wrapped navigation, streaming, scope and draft preservation. No native search check.

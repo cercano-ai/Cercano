@@ -190,7 +190,7 @@ public sealed class MainWindowTests
             var previewToggle = Named<ToggleButton>(window, "PreviewToggle");
             var columns = Named<Grid>(window, "WorkspaceGrid").ColumnDefinitions;
             var composer = Named<ChatEditor>(window, "Composer");
-            var transcript = Descendant<HistoryView>(window);
+            var transcript = VisibleHistory(window);
 
             AssertPanes(projects: true, preview: true);
             Resize(1050);
@@ -217,7 +217,7 @@ public sealed class MainWindowTests
             Resize(800);
             AssertPanes(projects: false, preview: false);
             Assert.Same(composer, Named<ChatEditor>(window, "Composer"));
-            Assert.Same(transcript, Descendant<HistoryView>(window));
+            Assert.Same(transcript, VisibleHistory(window));
 
             void Resize(double width)
             {
@@ -317,6 +317,9 @@ public sealed class MainWindowTests
 
     private static T Named<T>(MainWindow window, string name) where T : Control =>
         Assert.IsAssignableFrom<T>(window.FindControl<T>(name));
+
+    private static HistoryView VisibleHistory(MainWindow window) =>
+        Assert.Single(window.GetVisualDescendants().OfType<HistoryView>(), view => view.IsEffectivelyVisible);
 
     private static T Descendant<T>(Control control) where T : Control =>
         Assert.Single(control.GetVisualDescendants().OfType<T>());

@@ -26,6 +26,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         InitializePaneLayout();
         InitializeSettings();
+        InitializeFind();
     }
 
     private void FitImage(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>

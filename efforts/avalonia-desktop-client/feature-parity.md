@@ -243,3 +243,5 @@ In-turn authentication: desktop advertises recovery for credential-enabled sends
 Saved images: missing and malformed data offer replacement in the draft, separate from turn and history limits. No expiry inferred.
 
 Project groups fold per window; search reveals matches without changing stored folding. Recap uses study margins and selectable text.
+
+Find in chat: Cmd/Ctrl+F searches loaded user and assistant text in the displayed transcript. Enter/Shift+Enter wrap by occurrence and scroll to the matching row. No additional agent reads. In-row highlighting remains open.

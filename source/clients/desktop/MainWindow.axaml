@@ -97,7 +97,7 @@
         <Button x:Name="SettingsButton" Grid.Row="3" Margin="12" HorizontalAlignment="Stretch" IsVisible="{Binding !Viewing}" Content="Settings"/>
       </Grid>
       <GridSplitter x:Name="ProjectsSplitter" Grid.Column="1" Grid.RowSpan="2" HorizontalAlignment="Stretch"/>
-      <Grid Grid.Column="2" RowDefinitions="52,*,Auto,Auto">
+      <Grid Grid.Column="2" RowDefinitions="52,Auto,*,Auto,Auto">
         <Border Background="{DynamicResource Surface}" Padding="12,8">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
             <ToggleButton x:Name="ProjectsToggle" Content="Projects" VerticalAlignment="Center"
@@ -125,7 +125,16 @@
                           AutomationProperties.Name="Preview pane" ToolTip.Tip="Show or hide preview"/>
           </Grid>
         </Border>
-        <Grid Grid.Row="1" IsVisible="{Binding !MainVisible}" RowDefinitions="Auto,*">
+        <Border x:Name="FindBar" Grid.Row="1" IsVisible="False" Background="{DynamicResource Surface}" Padding="12,6">
+          <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
+            <TextBox x:Name="FindQuery" PlaceholderText="Find in chat" AutomationProperties.Name="Find in chat"/>
+            <TextBlock x:Name="FindCount" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+            <Button x:Name="FindPrevious" Grid.Column="2" Content="↑" AutomationProperties.Name="Previous match" ToolTip.Tip="Previous match (Shift+Enter)"/>
+            <Button x:Name="FindNext" Grid.Column="3" Content="↓" AutomationProperties.Name="Next match" ToolTip.Tip="Next match (Enter)"/>
+            <Button x:Name="FindClose" Grid.Column="4" Content="×" AutomationProperties.Name="Close find" ToolTip.Tip="Close find (Escape)"/>
+          </Grid>
+        </Border>
+        <Grid Grid.Row="2" IsVisible="{Binding !MainVisible}" RowDefinitions="Auto,*">
           <StackPanel Margin="12" Spacing="8">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="Progress" Command="{Binding ShowProgress}"/>
@@ -136,20 +145,12 @@
             <TextBlock Text="{Binding TaskStopStatus}" IsVisible="{Binding TaskStopStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                        TextWrapping="Wrap"/>
           </StackPanel>
-          <ContentControl Grid.Row="1" Content="{Binding TaskRows}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
-            <ContentControl.ContentTemplate>
-              <DataTemplate DataType="vm:TranscriptRows"><vm:HistoryView/></DataTemplate>
-            </ContentControl.ContentTemplate>
-          </ContentControl>
+          <vm:HistoryView x:Name="TaskHistory" Grid.Row="1" DataContext="{Binding TaskRows}"/>
         </Grid>
-        <ContentControl Grid.Row="1" IsVisible="{Binding MainVisible}" Content="{Binding Transcript}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
-          <ContentControl.ContentTemplate>
-            <DataTemplate DataType="vm:TranscriptRows">
-              <vm:HistoryView/>
-            </DataTemplate>
-          </ContentControl.ContentTemplate>
-        </ContentControl>
-        <ContentControl Grid.Row="2" Content="{Binding CurrentPrompt}" HorizontalContentAlignment="Stretch">
+        <Grid x:Name="MainTranscriptPane" Grid.Row="2" IsVisible="{Binding MainVisible}">
+          <vm:HistoryView x:Name="MainHistory" DataContext="{Binding Transcript}"/>
+        </Grid>
+        <ContentControl Grid.Row="3" Content="{Binding CurrentPrompt}" HorizontalContentAlignment="Stretch">
           <ContentControl.ContentTemplate>
             <DataTemplate DataType="vm:ToolPrompt">
               <StackPanel Margin="20,4" Spacing="6">
@@ -163,7 +164,7 @@
             </DataTemplate>
           </ContentControl.ContentTemplate>
         </ContentControl>
-        <StackPanel Grid.Row="3" IsVisible="{Binding ShowComposer}">
+        <StackPanel Grid.Row="4" IsVisible="{Binding ShowComposer}">
           <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <vm:AuthPanel DataContext="{Binding CurrentAuth}"/>
           </ScrollViewer>
