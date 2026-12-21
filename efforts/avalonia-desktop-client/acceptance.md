@@ -160,3 +160,5 @@ Windows and Linux deferred by user, unverified. macOS 26.5.2 arm64, application 
 `dotnet run --project source/clients/desktop.nativecheck -- --layout` passed on the native Mac backend without clipboard access or discovery. At widths 1050 / 820 / 1200, Projects and Preview visibility was off/on, off/off and on/on. The same editor retained multiline text and selection 2–7. Programmatic resize does not verify physical keyboard input, input method composition, native picker or Finder drop gestures.
 
 Native Mac keyboard: `dotnet run --project source/clients/desktop.nativecheck -- --keyboard` waits for Command-comma and then Escape (15 seconds total). Tested the built executable with Core Graphics events targeted only to that process. Settings opened, then closed with the same editor and multiline draft. No physical keyboard or composition tested.
+
+Deferred by user: further Mac keyboard checks, including physical input and whether Command-Enter leaves unfinished input-method composition unsent. Unverified, not a pass.
