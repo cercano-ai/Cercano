@@ -15,8 +15,13 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     private double inset;
     private double width;
 
+    public static readonly DirectProperty<TranscriptControl, bool> FollowingProperty =
+        AvaloniaProperty.RegisterDirect<TranscriptControl, bool>(nameof(Following), control => control.Following,
+            unsetValue: true);
+
+    private bool following = true;
     public TranscriptRows Rows { get; }
-    public bool Following { get; private set; } = true;
+    public bool Following => following;
     public (string Id, double Inset)? Anchor => Following ? null : (Rows[first].Id, inset);
     public int RealizedCount => realized.Count;
     public long ViewsCreated { get; private set; }
@@ -60,7 +65,7 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     public void JumpToLatest()
     {
         Rows.ScrollBookmark = null;
-        Following = true;
+        SetAndRaise(FollowingProperty, ref following, true);
         InvalidateMeasure();
     }
 
@@ -75,9 +80,9 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
 
     private void SetAnchor(int index, double rowInset)
     {
-        Following = false;
         first = index;
         inset = rowInset;
+        SetAndRaise(FollowingProperty, ref following, false);
     }
 
     public Size Extent { get; private set; }

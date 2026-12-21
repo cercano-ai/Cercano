@@ -40,6 +40,15 @@
       <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
       <Setter Property="Margin" Value="14,20,0,6"/>
     </Style>
+    <Style Selector="Button.jump-to-latest">
+      <Setter Property="HorizontalAlignment" Value="Right"/>
+      <Setter Property="VerticalAlignment" Value="Bottom"/>
+      <Setter Property="Margin" Value="0,0,24,12"/>
+      <Setter Property="Background" Value="{DynamicResource Surface}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+    </Style>
     <Style Selector="GridSplitter">
       <Setter Property="Background" Value="{DynamicResource Line}"/>
       <Setter Property="ResizeDirection" Value="Columns"/>
@@ -146,9 +155,15 @@
                        TextWrapping="Wrap"/>
           </StackPanel>
           <vm:HistoryView x:Name="TaskHistory" Grid.Row="1" DataContext="{Binding TaskRows}"/>
+          <Button x:Name="TaskJumpToLatest" Grid.Row="1" Classes="jump-to-latest" Content="Jump to latest"
+                  IsVisible="{Binding !#TaskHistory.((vm:TranscriptControl)Content).Following, FallbackValue=False}"
+                  Click="JumpTranscriptToLatest"/>
         </Grid>
         <Grid x:Name="MainTranscriptPane" Grid.Row="2" IsVisible="{Binding MainVisible}">
           <vm:HistoryView x:Name="MainHistory" DataContext="{Binding Transcript}"/>
+          <Button x:Name="MainJumpToLatest" Classes="jump-to-latest" Content="Jump to latest"
+                  IsVisible="{Binding !#MainHistory.((vm:TranscriptControl)Content).Following, FallbackValue=False}"
+                  Click="JumpTranscriptToLatest"/>
         </Grid>
         <ContentControl Grid.Row="3" Content="{Binding CurrentPrompt}" HorizontalContentAlignment="Stretch">
           <ContentControl.ContentTemplate>

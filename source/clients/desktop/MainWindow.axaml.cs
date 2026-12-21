@@ -29,6 +29,16 @@ public partial class MainWindow : Window
         InitializeFind();
     }
 
+    private TranscriptControl? VisibleTranscript =>
+        MainHistory.IsEffectivelyVisible ? MainHistory.Content as TranscriptControl :
+        TaskHistory.IsEffectivelyVisible ? TaskHistory.Content as TranscriptControl : null;
+
+    private void JumpTranscriptToLatest(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (sender is Button { IsEffectivelyVisible: true } && VisibleTranscript is { Following: false } transcript)
+            transcript.JumpToLatest();
+    }
+
     private void FitImage(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
         this.FindControl<ImageSurface>("PreviewSurface")!.Zoom(false);
 

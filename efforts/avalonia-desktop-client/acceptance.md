@@ -194,3 +194,5 @@ MainWindowTests: 3 Release cases passed, including a missing image alongside lit
 Project controls and recap: Release desktop 358 passed, 6 skipped; window 41 passed, 1 skipped. Not a full visual pass.
 
 Find in chat: Release desktop 358 passed / 6 skipped; headless windows 45 passed / 1 skipped. Includes offscreen search beyond 10,000 rows, Unicode, wrapped navigation, streaming, scope and draft preservation. No native search check.
+
+Dense Find and Jump to latest: 48 Release headless window tests passed, one skipped. Two rows with 100,001 matches support wrapping and crossing rows. Jump resumes following for the displayed transcript only.

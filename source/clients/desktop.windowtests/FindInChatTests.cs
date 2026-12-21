@@ -1,8 +1,10 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Xunit;
 
 namespace Cercano.Desktop.WindowTests;
@@ -186,6 +188,120 @@ public class FindInChatTests
             Assert.False(window.FindControl<Border>("FindBar")!.IsVisible);
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void ClosingFindKeepsTheAnchorUntilJumpResumesFollowingNewRows()
+    {
+        var vm = new WorkspaceViewModel();
+        var rows = vm.Transcript;
+        rows.Append(new("match", TranscriptKind.Assistant, "old needle"));
+        for (int i = 0; i < 100; i++)
+            rows.Append(new($"row-{i}", TranscriptKind.Assistant, $"Synthetic message {i}"));
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            var transcript = Transcript(window, "Main");
+            var jump = JumpButton(window, "Main");
+            Assert.False(jump.IsEffectivelyVisible);
+            Assert.False(JumpButton(window, "Task").IsVisible); // No task transcript.
+            Assert.Contains("Synthetic message 99", RealizedText(transcript));
+            Assert.DoesNotContain("old needle", RealizedText(transcript));
+
+            Key(window, PhysicalKey.F, Shortcut);
+            SetQuery(window.FindControl<TextBox>("FindQuery")!, "needle");
+            window.UpdateLayout();
+            Assert.Equal("1 of 1", Count(window));
+            Assert.True(jump.IsEffectivelyVisible);
+            Assert.Contains("old needle", RealizedText(transcript));
+
+            Key(window, PhysicalKey.Escape);
+            Assert.False(window.FindControl<Border>("FindBar")!.IsVisible);
+            rows.Append(new("detached", TranscriptKind.Assistant, "Arrived while detached"));
+            window.UpdateLayout();
+            Assert.Equal("match", transcript.Anchor?.Id);
+            Assert.Equal("match", rows.ScrollBookmark?.Id);
+            Assert.True(jump.IsEffectivelyVisible);
+            Assert.DoesNotContain("Arrived while detached", RealizedText(transcript));
+
+            ClickJump(window, jump);
+            Assert.True(transcript.Following);
+            Assert.Null(rows.ScrollBookmark);
+            Assert.False(jump.IsEffectivelyVisible);
+            Assert.Contains("Arrived while detached", RealizedText(transcript));
+
+            rows.Append(new("following", TranscriptKind.Assistant, "Arrived while following"));
+            window.UpdateLayout();
+            Assert.Contains("Arrived while following", RealizedText(transcript));
+            Assert.True(transcript.Following);
+            Assert.False(jump.IsEffectivelyVisible);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task JumpTargetsTheDisplayedTaskTranscriptWithoutMovingMain()
+    {
+        using var session = new TaskFixture();
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "fixture", default);
+        vm.Selected = Assert.Single(vm.Chats);
+        await vm.HistoryLoaded;
+        await vm.TaskReader;
+        vm.Transcript.Append(new("main", TranscriptKind.User, "needle needle"));
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            var main = Transcript(window, "Main");
+            var mainJump = JumpButton(window, "Main");
+            var taskJump = JumpButton(window, "Task");
+            Key(window, PhysicalKey.F, Shortcut);
+            SetQuery(window.FindControl<TextBox>("FindQuery")!, "needle");
+            Assert.True(mainJump.IsEffectivelyVisible);
+
+            Assert.Single(vm.TaskTabs).Open();
+            await vm.ShowTaskMessages();
+            Dispatcher.UIThread.RunJobs();
+            var task = Transcript(window, "Task");
+            Assert.Equal("1 of 1", Count(window));
+            Assert.True(taskJump.IsEffectivelyVisible);
+            Assert.False(mainJump.IsEffectivelyVisible);
+
+            ClickJump(window, taskJump);
+            Assert.True(task.Following);
+            Assert.Null(task.Rows.ScrollBookmark);
+            Assert.False(taskJump.IsEffectivelyVisible);
+            Assert.Equal("1 of 1", Count(window)); // Jump does not close Find.
+            Assert.False(main.Following);
+            Assert.Equal("main", main.Rows.ScrollBookmark?.Id);
+
+            vm.ShowMain();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(mainJump.IsEffectivelyVisible);
+            Assert.False(taskJump.IsEffectivelyVisible);
+        }
+        finally { window.Close(); }
+    }
+
+    private static TranscriptControl Transcript(MainWindow window, string pane) =>
+        Assert.IsType<TranscriptControl>(window.FindControl<HistoryView>($"{pane}History")!.Content);
+
+    private static Button JumpButton(MainWindow window, string pane) => window.FindControl<Button>($"{pane}JumpToLatest")!;
+
+    private static IEnumerable<string?> RealizedText(TranscriptControl transcript) =>
+        transcript.GetVisualDescendants().OfType<SelectableTextBlock>().Select(text => text.Text);
+
+    private static void ClickJump(MainWindow window, Button button)
+    {
+        window.UpdateLayout();
+        var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window);
+        Assert.NotNull(point);
+        window.MouseMove(point.Value);
+        window.MouseDown(point.Value, MouseButton.Left);
+        window.MouseUp(point.Value, MouseButton.Left);
+        window.UpdateLayout();
     }
 
     private static string? Count(MainWindow window) => window.FindControl<TextBlock>("FindCount")!.Text;
