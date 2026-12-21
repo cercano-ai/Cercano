@@ -8,6 +8,28 @@ namespace Cercano.Desktop.WindowTests;
 
 public class ContextEditorTests
 {
+    [AvaloniaFact]
+    public async Task SetupOpensSettingsWithoutSendingATurn()
+    {
+        using var session = new Fixture("setup");
+        var model = new WorkspaceViewModel();
+        await model.LoadAsync(session, "test", default);
+        await model.HistoryLoaded;
+        var window = new MainWindow { DataContext = model };
+        window.Show();
+        try
+        {
+            var count = model.Transcript.Count;
+            model.Draft = "/setup";
+            await model.Send();
+            window.UpdateLayout();
+            Assert.True(window.GetVisualDescendants().OfType<ProcessingModeSettings>().Single().IsEffectivelyVisible);
+            Assert.Empty(model.Draft);
+            Assert.Equal(count, model.Transcript.Count);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaTheory]
     [InlineData("confirm")]
     [InlineData("cancel")]

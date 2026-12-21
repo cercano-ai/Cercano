@@ -275,3 +275,5 @@ Managed attach and resume: same-host terminal takeover requires a separate confi
 Owner attachment revocation: a denied standing stream marks the previous desktop chat as no longer controlled; transport interruption alone does not establish takeover.
 
 Selected messages: `/c` opens Context. The owner can request a proposal, review saved turns and explicitly remove only those IDs. No whole-chat deletion. Existing agent admission rules apply.
+
+Processing setup: `/setup` or General → Processing setup opens the four terminal modes. Review identifies the shared agent. Pinned settings remain read-only. This is not the full guided setup wizard. Recheck and readback are not atomic with UpdateConfig.

@@ -72,6 +72,16 @@ public sealed partial class WorkspaceViewModel
             else Status = "Use /c without arguments to open Context settings.";
             return;
         }
+        if (string.Equals(Draft.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(), "/setup", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!HasThumbnails && OpenSetup != null && Draft.Trim().Equals("/setup", StringComparison.OrdinalIgnoreCase))
+            {
+                Draft = "";
+                OpenSetup();
+            }
+            else Status = "Use /setup without arguments to review processing settings.";
+            return;
+        }
         if (ContextCommand) { await OpenProjectContext(); return; }
         if (agent is not ITurnSession service) return;
         // These terminal commands can carry credentials. Never put their arguments

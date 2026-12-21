@@ -29,6 +29,7 @@ public partial class MainWindow : Window
             if (DataContext is WorkspaceViewModel model)
             {
                 model.PickProjectContext ??= ChooseProjectContext;
+                model.OpenSetup = () => { if (SettingsRoot.IsVisible) SelectPage("Setup"); else { currentPage = "Setup"; OpenSettings(); } };
                 model.OpenContextSettings = () => { currentPage = "Context"; OpenSettings(); };
             }
         };

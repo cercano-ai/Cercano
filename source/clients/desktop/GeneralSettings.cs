@@ -254,10 +254,12 @@ public sealed partial class GeneralSettings : UserControl, ISettingsPage
         mode.Bind(ComboBox.ForegroundProperty, new DynamicResourceExtension("Body"));
         mode.Bind(ComboBox.BorderBrushProperty, new DynamicResourceExtension("Line"));
         escalation.Bind(NumericUpDown.BackgroundProperty, new DynamicResourceExtension("Deep"));
+        var setup = new Button { Content = "Processing setup…" };
+        setup.Click += (_, _) => workspace.OpenSetup?.Invoke();
         var heading = Text("General", 29, "Strong");
         heading.FontWeight = FontWeight.SemiBold;
         Content = Stack(24, Stack(6, heading, Text("Manage agent lifetime and execution checks.")),
-            ApprovalGroup(workspace),
+            setup, ApprovalGroup(workspace),
             AlertGroup(workspace.Alerts),
             Group("Agent", Row("Stop agent on exit", "Shut down an auto-launched agent when its last client disconnects. Changes require an agent restart.", shutdown), agentSupport),
             Group("Watchdog", Row("Check agent activity", "Monitor work for repeated or unproductive actions.", enabled),
