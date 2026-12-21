@@ -36,6 +36,7 @@ public sealed class HistoryReaderTests
         var oldest = Page(Kind.Older, 0, 5, "a");
         var complete = Page(Kind.BackfillComplete, 0, 5);
         var tail = Page(Kind.Tail, 3, 5, "d", "e");
+        tail.DevWorkDir = Path.Combine(Environment.CurrentDirectory, "example", "..", "repo");
         tail.Turns[0].ContentJson = "[{\"type\":\"text\",\"text\":\"d\"}]";
         IMessage[] messages = hydrateEarly
             ? [tail, hydration, older, oldest, complete]
@@ -48,6 +49,9 @@ public sealed class HistoryReaderTests
 
         Assert.True(await pages.MoveNextAsync()); // The server is still waiting to send backfill.
         Assert.False(pages.Current.Prepend);
+        Assert.Equal((Path.Combine(Environment.CurrentDirectory, "repo"), true), AgentSession.ResolveFolder(pages.Current.DevWorkDir));
+        Assert.Equal((Environment.CurrentDirectory, false), AgentSession.ResolveFolder("relative"));
+        Assert.Equal((Environment.CurrentDirectory, false), AgentSession.ResolveFolder(""));
         Assert.Equal(tail.Turns.ToArray(), pages.Current.Turns.ToArray());
         var ids = pages.Current.Turns.Select(t => t.Id).ToList();
         release.SetResult();

@@ -68,6 +68,7 @@ public sealed class TranscriptRows
     public long TextUpdates { get; private set; }
 
     // The last explicit scroll target, including one not yet loaded. Null follows the tail.
+    internal string DevWorkDir { get; set; } = "";
     internal (string Id, double Inset)? ScrollBookmark { get; set; }
 
     internal TranscriptRow? Find(string id) => byId.GetValueOrDefault(id);

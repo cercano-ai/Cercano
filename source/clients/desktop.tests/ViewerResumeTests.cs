@@ -2,12 +2,13 @@ using System.Text;
 using System.Text.Json;
 using Grpc.Core;
 using Xunit;
+using Xunit.Abstractions;
 using Wire = global::Agent;
 
 namespace Cercano.Desktop.Tests;
 
 [Collection("Credential environment")]
-public sealed class ViewerResumeTests
+public sealed class ViewerResumeTests(ITestOutputHelper output)
 {
     private const string Lifetime = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string DevelopmentToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -172,6 +173,15 @@ public sealed class ViewerResumeTests
             Assert.NotEmpty(Assert.Single(agent.Terminals.Distinct()));
             Assert.Equal(interrupt ? 2 : 1, agent.ViewerCalls.Select(c => c.ConnectionId).Distinct().Count());
             Assert.All(agent.ViewerCalls, call => Assert.Equal(DevelopmentToken, call.Token));
+            if (interrupt)
+            {
+                var request = Assert.Single(agent.OwnerSendRequests);
+                var expectedWorkDir = Environment.CurrentDirectory;
+                output.WriteLine($"WorkDir = \"{request.WorkDir}\"; expected = \"{expectedWorkDir}\"; DebugMode = {request.DebugMode}");
+                Assert.Multiple(
+                    () => Assert.Equal(expectedWorkDir, request.WorkDir),
+                    () => Assert.False(request.DebugMode));
+            }
         }
         finally { root.Delete(recursive: true); }
     }

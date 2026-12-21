@@ -85,7 +85,9 @@ public sealed partial class WorkspaceViewModel
             }
             UpdateActions();
             rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.User, input, blocks, CreateImageOpener(this)));
-            var stream = images.Count == 0 ? service.SendAsync(chat.Id, input, stop.Token)
+            var stream = service is IWorkspaceTurnSession workspace
+                ? workspace.SendAsync(chat.Id, input, images, rows.DevWorkDir, stop.Token)
+                : images.Count == 0 ? service.SendAsync(chat.Id, input, stop.Token)
                 : ((IImageTurnSession)service).SendAsync(chat.Id, input, images, stop.Token);
             await foreach (var message in stream)
             {

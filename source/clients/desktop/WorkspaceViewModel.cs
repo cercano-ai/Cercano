@@ -139,6 +139,8 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
                 // Parse and cap the image data on a worker; publish rows on the captured UI context.
                 var projected = await Task.Run(() => ProjectHistoryPage(page, remaining, openImage, request.Token), request.Token);
                 if (!IsCurrent()) return;
+                // Only explicit development metadata selects a repository, never ProjectDir or chat text.
+                if (page.DevWorkDir.Length != 0) rows.DevWorkDir = page.DevWorkDir;
                 remaining = projected.Remaining;
                 if (page.Prepend) rows.Prepend(projected.Rows);
                 else foreach (var row in projected.Rows)

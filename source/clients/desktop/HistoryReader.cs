@@ -5,7 +5,7 @@ using Kind = global::Agent.ResumeConversationViewportFirstEvent.Types.Kind;
 
 namespace Cercano.Desktop;
 
-public sealed record HistoryPage(bool Prepend, IReadOnlyList<Wire.PersistedTurn> Turns);
+public sealed record HistoryPage(bool Prepend, IReadOnlyList<Wire.PersistedTurn> Turns, string DevWorkDir = "");
 
 public static class HistoryReader
 {
@@ -43,8 +43,8 @@ public static class HistoryReader
                                 throw InvalidViewport("invalid or duplicate tail");
                             total = e.TotalTurns;
                             before = tailStart = e.StartIndex;
-                            if (e.Turns.Count != 0)
-                                yield return new HistoryPage(false, e.Turns.ToArray());
+                            if (e.Turns.Count != 0 || e.DevWorkDir.Length != 0)
+                                yield return new HistoryPage(false, e.Turns.ToArray(), e.DevWorkDir);
                             break;
                         case Kind.Older:
                             if (total < 0 || backfilled || e.StartIndex < 0 || e.StartIndex >= before ||

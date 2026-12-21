@@ -21,6 +21,7 @@ public sealed class WorkspaceHistoryTests
         agent.Resume.SetResult();
         await old;
         Assert.Equal(0, oldRows.Count);
+        Assert.Empty(vm.Transcript.DevWorkDir);
         Assert.Equal(2, vm.Transcript.Count);
         Assert.Equal("b-user", vm.Transcript[0].Id);
         Assert.Equal("b-answer", vm.Transcript[1].Id);
@@ -28,7 +29,9 @@ public sealed class WorkspaceHistoryTests
         vm.Selected = vm.Chats.First();
         await vm.HistoryLoaded;
         Assert.Equal("keep", vm.Draft);
+        Assert.Equal(Environment.CurrentDirectory, vm.Transcript.DevWorkDir);
         vm.NewChat();
+        Assert.Empty(vm.Transcript.DevWorkDir);
         Assert.Equal(0, vm.Transcript.Count);
     }
 
@@ -45,7 +48,7 @@ public sealed class WorkspaceHistoryTests
                 FirstToken = token;
                 await Resume.Task;
             }
-            yield return new(false, [new() { Id = id + "-answer", Role = "assistant", Content = "reply" }]);
+            yield return new(false, [new() { Id = id + "-answer", Role = "assistant", Content = "reply" }], id == "a" ? Environment.CurrentDirectory : "");
             yield return new(true, [new() { Id = id + "-user", Role = "user", Content = "prompt" }]);
         }
         public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) => throw new NotSupportedException();

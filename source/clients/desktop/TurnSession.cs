@@ -15,22 +15,39 @@ public interface IImageTurnSession : ITurnSession
         IReadOnlyList<Agent.InlineImage> images, CancellationToken token);
 }
 
-public sealed partial class AgentSession : IImageTurnSession
+internal interface IWorkspaceTurnSession : IImageTurnSession
+{
+    IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
+        IReadOnlyList<Agent.InlineImage> images, string devWorkDir, CancellationToken token);
+}
+
+public sealed partial class AgentSession : IWorkspaceTurnSession
 {
     public string? PinnedConversation => pin?.Conversation;
 
     public IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text, CancellationToken token) =>
         SendAsync(id, text, [], token);
 
+    public IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
+        IReadOnlyList<Agent.InlineImage> images, CancellationToken token) => SendAsync(id, text, images, "", token);
+
+    internal static (string Folder, bool Debug) ResolveFolder(string repo)
+    {
+        if (!repo.Contains('\0') && Path.IsPathFullyQualified(repo))
+            return (Path.TrimEndingDirectorySeparator(Path.GetFullPath(repo)), true);
+        return (Environment.CurrentDirectory, false);
+    }
+
     public async IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
         IReadOnlyList<Agent.InlineImage> images,
-        [EnumeratorCancellation] CancellationToken token)
+        string devWorkDir, [EnumeratorCancellation] CancellationToken token)
     {
         if (viewer) throw new InvalidOperationException("Read-only viewer.");
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         if (pin != null && pin.Conversation != id) throw new InvalidOperationException("Wrong pinned conversation.");
         var request = new Agent.ProcessRequestRequest { ConversationId = id, Input = text, SupportsAuthRecovery = CanLogin };
+        (request.WorkDir, request.DebugMode) = ResolveFolder(devWorkDir);
         request.Images.AddRange(images);
         var sendingTransport = CurrentTransport;
         AsyncServerStreamingCall<Agent.StreamProcessResponse>? call = null;

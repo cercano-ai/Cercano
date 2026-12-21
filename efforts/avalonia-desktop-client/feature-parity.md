@@ -261,3 +261,5 @@ Installed startup: both clients use agentclient.DiscoverInstalledEntry and Selec
 Startup update: explicit `--session` reopens a pinned selection without discovery. The development launcher still requires `--dev-host`. Packaged macOS default discovery and release passed with staged installed layout; see acceptance for worker cleanup and Finder limitations.
 
 Runtime scope clarification (2026-12-21): approved extension to GetConfig and UpdateConfig for llama-server context window and GPU offload. Desktop requires supports_llama_settings, checks changed values before and after sparse save, and leaves pinned sessions read-only. Not an atomic conditional update. Agent restart required; no automatic startup policy change.
+
+Main chat sends use the process working directory like the terminal unless viewport resume provides an absolute DevWorkDir. Debug advertisement follows that override; sidebar ProjectDir is not execution authority. Finder may supply a different working directory than a shell.
