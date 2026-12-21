@@ -7,21 +7,21 @@ public sealed partial class AgentSession
     private int reopening;
 
     public async Task<AgentSession> ReopenAsync(string conversation, Func<RecoveryWarning, Task<bool>> confirm,
-        CancellationToken token)
+        CancellationToken token, Func<string, Task<bool>>? takeover = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(conversation);
         ArgumentNullException.ThrowIfNull(confirm);
         if (viewer || pin == null) throw new InvalidOperationException("Reopen requires a pinned owner session.");
         if (Interlocked.Exchange(ref reopening, 1) != 0) throw new InvalidOperationException("Reopen already in progress.");
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, closingToken);
+        Transport? origin = null;
+        Agent.LifecycleRecoverySelection? destination = null;
         try
         {
-            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, closingToken);
             using var initial = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             initial.CancelAfter(TimeSpan.FromSeconds(15));
-            Agent.LifecycleRecoverySelection destination;
             Agent.LifecycleOriginalRecovery offer;
             RecoveryWarning warning;
-            Transport origin;
             await transportGate.WaitAsync(initial.Token).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
             try
             {
@@ -30,7 +30,7 @@ public sealed partial class AgentSession
                 destination = pin.LatestDestination();
                 var reply = await ResumeAsync(destination, conversation, null, initial.Token).ConfigureAwait(false);
                 if (reply.OriginalRecovery == null)
-                    return await BindReopenedAsync(destination, conversation, reply, null, initial.Token).ConfigureAwait(false);
+                    return await BindReopenedAsync(destination, conversation, reply, null, initial.Token, takeover != null).ConfigureAwait(false);
                 offer = reply.OriginalRecovery;
                 if (!reply.ConfirmationRequired) throw new InvalidOperationException("Recovery requires fresh confirmation.");
                 warning = ValidateOffer(destination, conversation, offer);
@@ -50,7 +50,19 @@ public sealed partial class AgentSession
                 if (releaseStarted || !ReferenceEquals(origin, transport) || !destination.Equals(pin.LatestDestination()))
                     throw new InvalidOperationException("Session or destination changed; request a fresh recovery offer.");
                 var reply = await ResumeAsync(destination, conversation, offer.Challenge, recovery.Token).ConfigureAwait(false);
-                return await BindReopenedAsync(destination, conversation, reply, offer, recovery.Token).ConfigureAwait(false);
+                return await BindReopenedAsync(destination, conversation, reply, offer, recovery.Token, takeover != null).ConfigureAwait(false);
+            }
+            finally { transportGate.Release(); }
+        }
+        catch (AttachmentConflict conflict) when (takeover != null)
+        {
+            await conflict.ConfirmAsync(takeover, lifetime.Token).ConfigureAwait(false);
+            await transportGate.WaitAsync(lifetime.Token).ConfigureAwait(false);
+            try
+            {
+                if (releaseStarted || transport != origin || !pin.LatestDestination().Equals(destination))
+                    throw new InvalidOperationException("Session changed; reopen the conversation again.");
+                return await conflict.AttachAsync(lifetime.Token).ConfigureAwait(false);
             }
             finally { transportGate.Release(); }
         }
@@ -93,7 +105,7 @@ public sealed partial class AgentSession
     }
 
     private Task<AgentSession> BindReopenedAsync(Agent.LifecycleRecoverySelection destination, string conversation,
-        Agent.LifecycleControlResponse reply, Agent.LifecycleOriginalRecovery? offer, CancellationToken token)
+        Agent.LifecycleControlResponse reply, Agent.LifecycleOriginalRecovery? offer, CancellationToken token, bool offerTakeover)
     {
         var owner = reply.Owner;
         if (reply.ConfirmationRequired || !reply.Ready || reply.Pending || owner is not { Epoch.Length: > 0 } ||
@@ -104,6 +116,6 @@ public sealed partial class AgentSession
             !offer.Selection.Equals(reply.OriginalRecovery?.Selection)))
             throw new InvalidOperationException("Recovery returned unvalidated current ownership.");
         var reopened = pin!.Destination(destination, owner);
-        return ConnectAsync(reopened.Address, reopened, token, requireIsolation: isolated);
+        return ConnectAsync(reopened.Address, reopened, token, requireIsolation: isolated, offerTakeover: offerTakeover);
     }
 }

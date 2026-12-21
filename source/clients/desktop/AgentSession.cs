@@ -64,15 +64,20 @@ public sealed partial class AgentSession : IAgentSession
     public static Task<AgentSession> AttachAsync(string address, CancellationToken token) =>
         ConnectAsync(address, null, token);
 
-    public static async Task<AgentSession> AttachPinnedAsync(string path, CancellationToken token, bool observe = false, bool installed = false)
+    public static async Task<AgentSession> AttachPinnedAsync(string path, CancellationToken token, bool observe = false, bool installed = false, Func<string, Task<bool>>? takeover = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         var host = await Task.Run(() => PinnedHost.Load(path, installed), deadline.Token);
-        return await ConnectAsync(host.Address, host, deadline.Token, observe);
+        try { return await ConnectAsync(host.Address, host, deadline.Token, observe, offerTakeover: takeover != null); }
+        catch (AttachmentConflict conflict) when (takeover != null)
+        {
+            await conflict.ConfirmAsync(takeover, token);
+            return await conflict.AttachAsync(token);
+        }
     }
 
-    private static async Task<AgentSession> ConnectAsync(string address, PinnedHost? pin, CancellationToken token, bool observe = false, bool requireIsolation = false)
+    private static async Task<AgentSession> ConnectAsync(string address, PinnedHost? pin, CancellationToken token, bool observe = false, bool requireIsolation = false, bool offerTakeover = false, string? expectedTerminal = null)
     {
         if (pin == null && Environment.GetEnvironmentVariable("CERCANO_LAUNCHED_DEVELOPMENT") == "1")
             throw new InvalidOperationException("A pinned development host is required.");
@@ -91,7 +96,14 @@ public sealed partial class AgentSession : IAgentSession
                     await pin.DeliverAsync(control, token);
                 }
                 await pin.ValidateAsync(transport.Client, token);
-                if (!observe) await AttachTerminalAsync(transport, pin, token);
+                if (!observe)
+                {
+                    try { await AttachTerminalAsync(transport, pin, token, expectedTerminal); }
+                    catch (RpcException error) when (offerTakeover && TakeoverTarget(error) is string target)
+                    {
+                        throw new AttachmentConflict(pin, isolated, target);
+                    }
+                }
             }
             return new AgentSession(transport, isolated, address, pin, observe && pin != null);
         }
@@ -153,12 +165,13 @@ public sealed partial class AgentSession : IAgentSession
             throw new InvalidOperationException("Agent credentials are not disabled.");
     }
 
-    private static async Task AttachTerminalAsync(Transport transport, PinnedHost pin, CancellationToken token)
+    private static async Task AttachTerminalAsync(Transport transport, PinnedHost pin, CancellationToken token, string? expectedTerminal = null)
     {
         // Keep the observer open through intentional release. The handshake
         // timeout bounds startup only, not the lifetime of the stream.
         token.ThrowIfCancellationRequested();
-        var attachment = transport.Client.AttachConversation(new() { ConversationId = pin.Conversation });
+        var headersOnce = expectedTerminal == null ? null : new Metadata { { "cercano-takeover-terminal", expectedTerminal } };
+        var attachment = transport.Client.AttachConversation(new() { ConversationId = pin.Conversation }, headersOnce);
         transport.Attachment = attachment;
         var headers = await attachment.ResponseHeadersAsync.WaitAsync(token).ConfigureAwait(false);
         var enrolled = headers.Where(h => h.Key == "cercano-terminal-attached").ToArray();

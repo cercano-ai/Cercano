@@ -5,10 +5,10 @@ namespace Cercano.Desktop;
 
 internal static class LocalAgent
 {
-    public static async Task<AgentSession> ConnectAsync(CancellationToken token)
+    public static async Task<AgentSession> ConnectAsync(CancellationToken token, Func<string, Task<bool>>? takeover = null)
     {
         var output = await RunAsync(null, token);
-        return await ConnectOutputAsync(output.Trim(), token);
+        return await ConnectOutputAsync(output.Trim(), token, takeover);
     }
 
     internal static async Task<(string Repo, string Prompt)> DevelopmentAsync(string path, CancellationToken token)
@@ -53,7 +53,7 @@ internal static class LocalAgent
         }
     }
 
-    internal static async Task<AgentSession> ConnectOutputAsync(string output, CancellationToken token)
+    internal static async Task<AgentSession> ConnectOutputAsync(string output, CancellationToken token, Func<string, Task<bool>>? takeover = null)
     {
         if (ushort.TryParse(output, NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port != 0)
             return await AgentSession.AttachAsync($"localhost:{port}", token);
@@ -63,6 +63,6 @@ internal static class LocalAgent
             !result.RootElement.TryGetProperty("session", out var path) ||
             path.GetString() is not string file || !Path.IsPathFullyQualified(file))
             throw new InvalidDataException("Invalid installed session.");
-        return await AgentSession.AttachPinnedAsync(file, token, installed: true);
+        return await AgentSession.AttachPinnedAsync(file, token, installed: true, takeover: takeover);
     }
 }

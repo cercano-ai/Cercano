@@ -269,3 +269,5 @@ Development mode: /d and /dev use the shared Go repository resolver and kickoff 
 Pinned New chat acquires and attaches a fresh owner on the same agent before switching. Old transport detaches without deleting or releasing history. Return to my chat remains available from saved history. No implicit stop of active foreground work. Folder shown in footer; /debug simulation commands not forwarded.
 
 Managed chat resume: explicit Resume chat on saved history targets the latest compatible publication. Contained recovery matches terminal confirmation (host-wide interruption, single-use, destination recheck, no automatic retry). Selecting history alone does not transfer control. Separate same-host terminal takeover is not implied.
+
+Managed attach and resume: same-host terminal takeover requires a separate confirmation for the exact conflicting terminal. Only one attachment receives the takeover header. No viewer or automatic recovery takeover.

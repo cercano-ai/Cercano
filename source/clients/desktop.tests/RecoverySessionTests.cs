@@ -30,6 +30,8 @@ public sealed class RecoverySessionTests : IAsyncLifetime
     private WebApplication destination = null!;
     private AgentSession session = null!;
     private string Publication => Path.Combine(root, "current-target.json");
+    const string Takeover = "cercano-takeover-terminal";
+    private string? conflict;
     private bool policy = true, unavailable;
 
     public async Task InitializeAsync()
@@ -126,6 +128,15 @@ public sealed class RecoverySessionTests : IAsyncLifetime
                 reply = new Wire.CheckRetainedSessionResponse { State = Wire.RetainedSessionState.Retained };
                 break;
             case LoopbackAgent.OwnerAttach:
+                if (conflict != null && (conflict == "changed" || !request.Headers.ContainsKey(Takeover)))
+                {
+                    var info = new Google.Rpc.ErrorInfo { Reason = conflict == "other" ? "OTHER" : "CONVERSATION_CLIENT_ATTACHED" };
+                    info.Metadata["terminal"] = request.Headers.ContainsKey(Takeover) ? "replacement" : "original";
+                    var status = new Google.Rpc.Status { Code = 6, Details = { Google.Protobuf.WellKnownTypes.Any.Pack(info) } };
+                    response.Headers["grpc-status"] = "6";
+                    response.Headers["grpc-status-details-bin"] = Convert.ToBase64String(status.ToByteArray());
+                    return;
+                }
                 response.Headers["cercano-terminal-attached"] = "true";
                 await response.Body.FlushAsync(token);
                 await Task.Delay(Timeout.Infinite, token);
@@ -293,5 +304,42 @@ public sealed class RecoverySessionTests : IAsyncLifetime
         await Assert.ThrowsAsync<InvalidOperationException>(() => Open(_ => Task.FromResult(true)));
         Assert.Equal(2, resumes.Count);
         Assert.DoesNotContain(calls, c => c.Path == LoopbackAgent.OwnerAttach);
+    }
+
+    [Theory]
+    [InlineData("accept")]
+    [InlineData("decline")]
+    [InlineData("changed")]
+    [InlineData("other")]
+    [InlineData("republished")]
+    public async Task TerminalConsentTargetsOnlyOneAttachment(string scenario)
+    {
+        first.OriginalRecovery = null;
+        first.ConfirmationRequired = false;
+        first.Owner = second.Owner;
+        first.Ready = true;
+        conflict = scenario;
+        int prompts = 0;
+        Task<AgentSession> Attempt() => session.ReopenAsync("chat", _ => throw new InvalidOperationException(), timeout.Token, id =>
+        {
+            Assert.Equal("chat", id);
+            prompts++;
+            if (scenario == "republished") File.Delete(Publication);
+            return Task.FromResult(scenario != "decline");
+        });
+        if (scenario == "accept") { using var result = await Attempt(); Assert.Equal("chat", result.PinnedConversation); }
+        else if (scenario == "decline") await Assert.ThrowsAnyAsync<OperationCanceledException>(Attempt);
+        else if (scenario == "republished") await Assert.ThrowsAnyAsync<IOException>(Attempt);
+        else Assert.Equal(StatusCode.AlreadyExists, (await Assert.ThrowsAsync<RpcException>(Attempt)).StatusCode);
+        Assert.Equal(scenario == "other" ? 0 : 1, prompts);
+        Assert.Single(resumes);
+        var targeted = calls.Where(c => c.Headers.ContainsKey(Takeover)).ToArray();
+        if (scenario is "accept" or "changed")
+        {
+            var call = Assert.Single(targeted);
+            Assert.Equal(LoopbackAgent.OwnerAttach, call.Path);
+            Assert.Equal("original", call.Headers[Takeover].ToString());
+        }
+        else Assert.Empty(targeted);
     }
 }

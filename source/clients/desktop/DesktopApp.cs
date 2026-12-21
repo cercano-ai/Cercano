@@ -62,12 +62,14 @@ public sealed class DesktopApp : Application
             {
                 try
                 {
+                    async Task<bool> Takeover(string conversation) => !token.IsCancellationRequested && !releasing &&
+                        await new TakeoverDialog(conversation).ShowDialog<bool>(window) && !releasing && !token.IsCancellationRequested;
                     var target = ParseTarget(desktop.Args ?? []);
                     var connected = target.Host != null
-                        ? await AgentSession.AttachPinnedAsync(target.Host, token, target.Observe)
+                        ? await AgentSession.AttachPinnedAsync(target.Host, token, target.Observe, takeover: Takeover)
                         : target.Address != null
                             ? await AgentSession.AttachAsync(target.Address, token)
-                            : await LocalAgent.ConnectAsync(token);
+                            : await LocalAgent.ConnectAsync(token, Takeover);
                     if (token.IsCancellationRequested) { connected.Dispose(); return; }
                     session = connected;
                     if (target.Observe) await model.WatchAsync(connected, token);
@@ -86,7 +88,11 @@ public sealed class DesktopApp : Application
                                         !releasing && !cancellation.IsCancellationRequested && session == origin &&
                                         model.Selected?.Id == id && warning.Conversation == id &&
                                         await new RecoveryDialog(warning).ShowDialog<bool>(window) &&
-                                        model.Selected?.Id == id && session == origin && !releasing && !cancellation.IsCancellationRequested), cancellation);
+                                        model.Selected?.Id == id && session == origin && !releasing && !cancellation.IsCancellationRequested), cancellation, conversation =>
+                                    Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
+                                        session == origin && conversation == id && model.Selected?.Id == id &&
+                                        !cancellation.IsCancellationRequested && await Takeover(id) && session == origin &&
+                                        model.Selected?.Id == id && !cancellation.IsCancellationRequested));
                             };
                             model.AdoptChat = replacement => session = (AgentSession)replacement;
                         }
