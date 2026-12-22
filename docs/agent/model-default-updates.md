@@ -160,6 +160,43 @@ check also failed with its baseline tokenizer restored. The full agent suite
 was not rerun for this bounded provisional update; no unrelated tool-budget
 policy was changed.
 
+## Anthropic shipped output cap (2026-12-22)
+
+The [Anthropic models overview](https://platform.claude.com/docs/en/models/overview)
+was fetched on 2026-12-22. Its "All models" table documents a **128K-token
+maximum output** for every current Claude ID that
+`modelevidence.temperatureUnsupportedClaude` names, each with its own model
+page: `claude-fable-5-2`, `-5-1`, `-5`; `claude-mythos-5-2`, `-5-1`, `-5`;
+`claude-opus-5-5`, `-5`, `-4-8`, `-4-7`; `claude-sonnet-5-5`, `-5`;
+`claude-haiku-5-5`. **`claude-mythos-preview` is the gap**: deprecated
+June 9, 2026 per the model-deprecations page, no model overview page, output
+limit not confirmable from documentation.
+
+`modelevidence.ShippedMaxOutputTokens` ships a fixed, deliberately
+conservative **32,000** for Claude-named models on the native Anthropic API
+endpoint (anthropic.com host, or the provider-name fallback the subscription
+route uses). It is a vendor value, not a per-model capacity claim and not a
+live model-list lookup; `claude-mythos-preview` rides it unverified.
+Third-party gateways serving Claude-named models stay unknown, and every
+other vendor keeps the fail-closed behavior: 8192 on the first request, no
+length-stop retry. The host-to-worker model metadata snapshot does not carry
+the field (the Temperature precedent); the worker recomputes it from the
+compiled-in table at unmarshal.
+
+Consumers: `profilechain.routeProvider` reports the evidence as
+`llm.ServingRoute.MaxOutputTokens(Known)`; the tool loop budgets each request
+at the route's supported cap in place of the 8192 default (an explicit
+`MaxTokensPerTurn` still wins outright, the ContextWindow/4 clamp still
+bounds small windows, and a failover leg is budgeted against its own route's
+metadata); `lengthStopRetryCap`'s single empty-reply retry can now run.
+
+Budget effect (output reserve, step 6 above): at a 200,000 window with 0.9
+safety, prompt space before trimming drops from 171,808 to 148,000 tokens
+(−23,808); at the 1,000,000 windows of the exact Claude entries, 891,808 to
+868,000 (−2.7%). The loop compactor's summary budget derives from the
+context window alone and is unchanged. No live inference verified these
+entries.
+
 ## ChatGPT Premium: GPT-6.3 Astra (2026-12-18)
 
 `gpt-6.3-astra` is the shipped Premium default for ChatGPT subscription
