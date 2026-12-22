@@ -1109,6 +1109,15 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 					if retryCap <= maxTokens {
 						// No strictly larger supported cap: honest incomplete,
 						// not a doomed replay of the same request.
+						//
+						// Thinking counts against the output limit. When the
+						// provider reports it, say so: "no text" with the whole
+						// limit spent on thinking is a too-small limit for this
+						// model, not an empty answer.
+						thinking := ""
+						if r := resp.Usage.Reasoning; r.Known && r.Value > 0 {
+							thinking = fmt.Sprintf("; the provider reported %d of the %d-token limit as thinking", r.Value, maxTokens)
+						}
 						return ToolLoopResult{
 								FinalText: finalText, FinalBlocks: resp.Blocks,
 								Iterations: iter + 1, History: hist,
@@ -1117,8 +1126,8 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 							}, &llm.Error{
 								Class:    llm.ErrOutputTruncated,
 								Provider: in.Provider.Name(),
-								Err: fmt.Errorf("the final reply was cut off at the output-token limit before any text was produced (stop reason %q) and no larger supported output cap is available — the text is explicitly incomplete",
-									resp.StopReason),
+								Err: fmt.Errorf("the final reply was cut off at the output-token limit before any text was produced (stop reason %q) and no larger supported output cap is available%s — the text is explicitly incomplete",
+									resp.StopReason, thinking),
 							}
 					}
 					contCap = retryCap

@@ -58,3 +58,36 @@ func TestMaxOutputTokensNormalized(t *testing.T) {
 		t.Fatalf("Normalized MaxOutputTokens = %d, want 32000", got)
 	}
 }
+
+// DeepInfra GLM-5.3 and GLM-5.3-Flash think before they answer, and thinking
+// counts against the output limit. At the 8192 default, 55 of 363 recorded
+// December sub-agent tasks stopped at the limit with no tool call, 49 of them
+// with a reply that was thinking only. A live replay on 2026-12-22 reproduced
+// the cut-off at 8192 and completed at 32768 (see
+// docs/agent/model-default-updates.md). The shipped value covers those two
+// exact IDs on the DeepInfra endpoint only.
+func TestShippedMaxOutputTokensDeepInfraGLM(t *testing.T) {
+	const deepinfra = "https://api.deepinfra.com/v1/openai"
+	for _, tt := range []struct {
+		name, provider, base, model string
+		want                        int
+	}{
+		{"glm 5.3 flash", "", deepinfra, "zai-org/GLM-5.3-Flash", 32768},
+		{"glm 5.3", "", deepinfra, "zai-org/GLM-5.3", 32768},
+		{"case and space", "", deepinfra, " zai-org/glm-5.3-flash ", 32768},
+		{"unverified glm id on deepinfra", "", deepinfra, "zai-org/GLM-4.6", 0},
+		{"other model on deepinfra", "", deepinfra, "deepseek-ai/DeepSeek-V4-Flash-0731", 0},
+		{"same id on another gateway", "", "https://example.com/v1", "zai-org/GLM-5.3-Flash", 0},
+		{"same id with no endpoint", "openai", "", "zai-org/GLM-5.3-Flash", 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			id := modelmetadata.Identity{Provider: tt.provider, BaseURL: tt.base, Model: tt.model}
+			if got := ShippedMaxOutputTokens(id); got != tt.want {
+				t.Fatalf("ShippedMaxOutputTokens = %d, want %d", got, tt.want)
+			}
+			if got := New(nil).Resolve(context.Background(), id).MaxOutputTokens; got != tt.want {
+				t.Fatalf("resolved MaxOutputTokens = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}

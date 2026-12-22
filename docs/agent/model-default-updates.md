@@ -179,7 +179,9 @@ route uses). It is a vendor value, not a per-model capacity claim and not a
 live model-list lookup; `claude-mythos-preview` rides it unverified.
 Third-party gateways serving Claude-named models stay unknown, and every
 other vendor keeps the fail-closed behavior: 8192 on the first request, no
-length-stop retry. The host-to-worker model metadata snapshot does not carry
+length-stop retry. The one later exception is the pair of exact DeepInfra IDs
+in "DeepInfra GLM shipped output cap" below. The host-to-worker model metadata
+snapshot does not carry
 the field (the Temperature precedent); the worker recomputes it from the
 compiled-in table at unmarshal.
 
@@ -196,6 +198,71 @@ safety, prompt space before trimming drops from 171,808 to 148,000 tokens
 868,000 (−2.7%). The loop compactor's summary budget derives from the
 context window alone and is unchanged. No live inference verified these
 entries.
+
+## DeepInfra GLM shipped output cap (2026-12-22)
+
+`modelevidence.ShippedMaxOutputTokens` ships **32,768** for two exact model
+IDs on the DeepInfra endpoint (`deepinfra.com` host): `zai-org/GLM-5.3` and
+`zai-org/GLM-5.3-Flash`. The same IDs on any other endpoint stay unknown, and
+so does every other DeepInfra model.
+
+**Why.** These models think before they answer, and thinking counts against
+the output limit. Cercano also asks them for high thinking effort
+(`internal/llm/openai/reasoning_family.go`). At the 8,192 default, the local
+dispatch records for December 2026 show:
+
+| Model | Sub-agent tasks | Stopped at the limit |
+|---|---|---|
+| `zai-org/GLM-5.3-Flash` | 300 | 38 (12.7%) |
+| `zai-org/GLM-5.3` | 63 | 17 (27.0%) |
+
+"Stopped at the limit" counts tasks that had a reply with a length stop and
+no tool call. In 49 of those 55 tasks (32 and 17) the reply was thinking only:
+the model wrote no answer. Those 49 tasks hold 50 such replies, and in 48 of
+the 50 the provider reported the full limit as thinking.
+
+**Published limit.** `https://api.deepinfra.com/models/<id>` was fetched on
+2026-12-22. It reports `max_output_tokens` 131,072 for `zai-org/GLM-5.3` and
+1,048,576 for `zai-org/GLM-5.3-Flash`. The shipped 32,768 is deliberately far
+below both. It is not a capacity claim.
+
+**Live evidence.** Five recorded requests that had stopped at the limit were
+sent again on 2026-12-22 with `max_tokens` 32,768, and one of them also with
+8,192:
+
+| Recorded request | Model | Limit | Thinking tokens | Result |
+|---|---|---|---|---|
+| `aa7a6aa9`, step 14 | GLM-5.3-Flash | 8,192 | 8,192 | Cut off, no answer, no tool call |
+| `aa7a6aa9`, step 14 | GLM-5.3-Flash | 32,768 | 12,652 | 2 tool calls |
+| `2bc8a1f9`, step 7 | GLM-5.3-Flash | 32,768 | 8,882 | 3 tool calls |
+| `25a28077`, step 7 | GLM-5.3 | 32,768 | 3,605 | 2 tool calls |
+| `6125046b`, step 10 | GLM-5.3-Flash | 32,768 | 611 | 2 tool calls |
+| `b692951c`, step 11 | GLM-5.3 | 32,768 | 33 | 2 tool calls |
+
+Limits of this evidence: each request ran once. They are not exact replays,
+because the diagnostic tool accepts text-only history, so earlier tool calls
+were a text transcript and earlier thinking was removed. Three of the five
+used fewer than 8,192 thinking tokens this time, so only two of them show
+that the larger limit was necessary. No value between 8,192 and 32,768 and no
+value above 32,768 was tested. A lower thinking effort was not tested.
+
+**Budget effect** (output reserve, step 6 above): at the 1,048,576 window
+that DeepInfra publishes for both IDs, with 0.9 safety, prompt space before
+trimming drops from 935,526 to 910,950 tokens (−24,576, −2.6%). The
+`ContextWindow/4` clamp is 262,144 and does not apply. An explicit
+`MaxTokensPerTurn` still wins.
+
+**Thinking-only replies are no longer shown as answers.** For a GLM-family
+model on a cloud endpoint, a reply that stops at the output limit with only
+`reasoning_content` now has no visible text (`thinkingOnlyCutOff` in
+`internal/llm/openai/client.go`). Before, the thinking was shown as the reply.
+The tool loop then sent a second request that asked the model to continue its
+own thinking with tools disabled. That second request ran three times on GLM,
+all on 2026-12-22: one failed, one was flagged as a no-op, and one was
+reported as completed with thinking in its result. Now the tool loop reports
+`output_truncated` after one request, and the message names the thinking
+token count when the provider reports it. Other models and local llama-server
+GLM keep the recovery of an answer from `reasoning_content`.
 
 ## ChatGPT Premium: GPT-6.3 Astra (2026-12-18)
 
