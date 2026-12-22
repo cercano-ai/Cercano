@@ -5,7 +5,9 @@ import (
 
 	"cercano/source/server/internal/agenttools"
 	"cercano/source/server/internal/inference"
+	"cercano/source/server/internal/inference/profilechain"
 	"cercano/source/server/internal/llm"
+	"cercano/source/server/internal/modelmetadata"
 	"cercano/source/server/pkg/config"
 )
 
@@ -48,6 +50,95 @@ func TestToolLoop_MaxTokensPerTurnOverride(t *testing.T) {
 	}
 	if got := prov.reqs[0].MaxTokens; got != 1234 {
 		t.Errorf("MaxTokens = %d, want override 1234", got)
+	}
+}
+
+// evidenceMockProvider is a mockProvider whose model evidence names a known
+// maximum output, so profilechain.WithRoute (the REAL production wrapper)
+// reports it on the route the loop resolves — not a test double setting the
+// route fields directly.
+type evidenceMockProvider struct {
+	mockProvider
+	maxOutput int
+}
+
+func (p *evidenceMockProvider) ModelEvidence(string) modelmetadata.Evidence {
+	return modelmetadata.Evidence{MaxOutputTokens: p.maxOutput}
+}
+
+// capTargetProvider reports a known output cap directly through TargetFor,
+// for the model named by routeModel — set it to something other than the
+// requested model to exercise the stale-metadata guard. Unlike the wrapped
+// chain it resolves no runtime context, so the test's ContextWindow survives
+// into the clamp.
+type capTargetProvider struct {
+	mockProvider
+	routeModel string
+	maxOutput  int
+}
+
+func (p *capTargetProvider) TargetFor(model, tier string) llm.ServingRoute {
+	return llm.ServingRoute{Provider: "cap", Model: p.routeModel, MaxOutputTokens: p.maxOutput, MaxOutputTokensKnown: p.maxOutput > 0}
+}
+
+// When the serving route positively reports the model's supported output cap
+// (Anthropic models on the native API report 32,000), the FIRST request uses
+// it in place of the 8192 default — the observed failure was claude-fable-5-2
+// exhausting the full 8192 on thinking and producing no text. The existing
+// bounds still apply: an explicit MaxTokensPerTurn keeps absolute precedence,
+// and the ContextWindow/4 clamp still bounds small windows. A route whose cap
+// is unknown, or that names a different model, keeps the 8192 default.
+func TestToolLoop_FirstRequestUsesKnownRouteOutputCap(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		routeModel    string // capTargetProvider's route model; "" = real WithRoute chain
+		maxOutput     int
+		window        int
+		explicit      int
+		wantMaxTokens int
+	}{
+		// Through the REAL production wrapper (profilechain.WithRoute reading
+		// ModelEvidence): the runtime context resolves claude-fable-5-2's 1M
+		// window, so the clamp (250K) is a no-op and the route cap stands.
+		{"known cap replaces the default", "", 32000, 200000, 0, 32000},
+		// Direct TargetFor fixtures pin the bounds.
+		{"small window still clamps the known cap", "claude-fable-5-2", 32000, 16384, 0, 4096},
+		{"explicit override below the cap wins", "claude-fable-5-2", 32000, 200000, 1234, 1234},
+		{"explicit override above the cap wins", "claude-fable-5-2", 32000, 200000, 40000, 40000},
+		{"unknown cap keeps the default", "claude-fable-5-2", 0, 200000, 0, config.DefaultToolLoopMaxTokensPerTurn},
+		{"stale route model keeps the default", "other-model", 32000, 200000, 0, config.DefaultToolLoopMaxTokensPerTurn},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inner := mockProvider{
+				scripts: [][]llm.Block{{{Type: llm.BlockText, Text: "hi"}}},
+				caps:    inference.Capabilities{SupportsTools: true},
+			}
+			var prov inference.Provider
+			var reqs *[]llm.ChatRequest
+			if tc.routeModel == "" {
+				p := &evidenceMockProvider{mockProvider: inner, maxOutput: tc.maxOutput}
+				prov, reqs = profilechain.WithRoute(p, "profile", "cloud"), &p.reqs
+			} else {
+				p := &capTargetProvider{mockProvider: inner, routeModel: tc.routeModel, maxOutput: tc.maxOutput}
+				prov, reqs = p, &p.reqs
+			}
+			perms, _ := LoadPermissionStore(t.TempDir() + "/perms.yaml")
+
+			if _, err := RunToolLoop(t.Context(), ToolLoopInput{
+				Provider: prov, Registry: testDefaultRegistry(), Permissions: perms,
+				UserInput: "x", Model: "claude-fable-5-2",
+				ContextWindow: tc.window, ContextWindowKnown: tc.window > 0,
+				MaxTokensPerTurn: tc.explicit,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if len(*reqs) == 0 {
+				t.Fatal("no request recorded")
+			}
+			if got := (*reqs)[0].MaxTokens; got != tc.wantMaxTokens {
+				t.Errorf("MaxTokens = %d, want %d", got, tc.wantMaxTokens)
+			}
+		})
 	}
 }
 

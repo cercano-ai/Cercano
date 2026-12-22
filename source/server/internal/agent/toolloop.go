@@ -530,33 +530,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 		}
 	}()
 	defer func() { returned.CumulativeTokens = tokenBudget }()
-	maxTokens := config.DefaultToolLoopMaxTokensPerTurn
-	if in.MaxTokensPerTurn > 0 {
-		maxTokens = in.MaxTokensPerTurn
-	}
-	if in.ContextWindow > 0 {
-		// A cloud-sized output reserve can consume most of a small local
-		// context before the compact tool catalog and system prompt are sent.
-		// The reserve is subtracted from the same window the prompt must fit
-		// in, so on a 16K local model the 8K default leaves too little room and
-		// the request fails preflight before a single token is sent.
-		//
-		// This clamp is deliberately NOT gated on TightContextFallback. That
-		// flag also switches the catalog to the restricted compact tool set, so
-		// reusing it here would silently strip a sub-agent's granted tools to
-		// fix a budgeting problem. Any caller with a resolved window gets the
-		// reserve bounded; only the tight-context retry changes the catalog.
-		//
-		// Large windows are unaffected: a 200K cloud window yields a 50K limit,
-		// far above the 8K default, so this is a no-op off small local models.
-		localOutputLimit := in.ContextWindow / 4
-		if localOutputLimit < 1024 {
-			localOutputLimit = 1024
-		}
-		if maxTokens > localOutputLimit {
-			maxTokens = localOutputLimit
-		}
-	}
+	maxTokens := perRequestOutputCap(in, inference.TargetForContext(ctx, in.Provider, inference.Call{Model: in.Model, Tier: in.Tier, FallbackTier: in.FallbackTier}))
 
 	userMessage := llm.Message{Role: llm.RoleUser, Blocks: buildUserBlocks(in.UserInput, in.Images)}
 	hist := []llm.Message(nil)
@@ -819,6 +793,11 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 				in.ContextWindow = target.ContextWindow
 				in.ContextWindowKnown = target.ContextWindowKnown
 			}
+			// The output cap follows the route, request by request: a failover
+			// leg switch re-resolves the target above, and the backup's request
+			// must be budgeted against the BACKUP's supported output cap (or the
+			// default when it reports none) — never the primary's.
+			maxTokens = perRequestOutputCap(in, target)
 			// Authentication can select Local at a live inference boundary. Prepare
 			// that actual serving instance before budgeting the next iteration.
 			if in.Provider.Name() == "llama_server" {
@@ -1897,6 +1876,58 @@ func mergeLengthSeveredPrefix(prefix, cont string) string {
 		return trimmed
 	}
 	return prefix + cont
+}
+
+// perRequestOutputCap selects the output cap for one provider request.
+//
+// Default first: config.DefaultToolLoopMaxTokensPerTurn. When the serving
+// target positively reports the addressed model's supported output cap
+// (output-specific metadata only — see llm.ServingRoute.SupportedOutputCap;
+// Anthropic models on the native API report 32,000), that cap replaces the
+// default: a model whose default thinking alone can consume the whole 8192
+// reserve otherwise returns an empty, explicitly length-truncated reply. Only
+// metadata for the model this request addresses counts — a target naming a
+// different model (a failover backup's metadata against a request re-addressing
+// the primary, for example) is stale and ignored, exactly as in
+// lengthStopRetryCap. Providers without the metadata keep the default.
+//
+// Two bounds then apply, in order. An explicit in.MaxTokensPerTurn wins
+// outright — the caller's override replaces default and metadata cap alike,
+// exactly as it always replaced the default. Last, the small-window clamp:
+//
+// A cloud-sized output reserve can consume most of a small local context
+// before the compact tool catalog and system prompt are sent. The reserve is
+// subtracted from the same window the prompt must fit in, so on a 16K local
+// model the 8K default leaves too little room and the request fails preflight
+// before a single token is sent.
+//
+// This clamp is deliberately NOT gated on TightContextFallback. That flag also
+// switches the catalog to the restricted compact tool set, so reusing it here
+// would silently strip a sub-agent's granted tools to fix a budgeting problem.
+// Any caller with a resolved window gets the reserve bounded; only the
+// tight-context retry changes the catalog.
+//
+// Large windows are unaffected: a 200K cloud window yields a 50K limit, far
+// above the 8K default, so this is a no-op off small local models.
+func perRequestOutputCap(in ToolLoopInput, target llm.ServingRoute) int {
+	maxTokens := config.DefaultToolLoopMaxTokensPerTurn
+	if supportedCap, known := target.SupportedOutputCap(); known &&
+		(target.Model == "" || in.Model == "" || target.Model == in.Model) {
+		maxTokens = supportedCap
+	}
+	if in.MaxTokensPerTurn > 0 {
+		maxTokens = in.MaxTokensPerTurn
+	}
+	if in.ContextWindow > 0 {
+		localOutputLimit := in.ContextWindow / 4
+		if localOutputLimit < 1024 {
+			localOutputLimit = 1024
+		}
+		if maxTokens > localOutputLimit {
+			maxTokens = localOutputLimit
+		}
+	}
+	return maxTokens
 }
 
 // lengthStopRetryCap selects the output cap for the single retry of a length
