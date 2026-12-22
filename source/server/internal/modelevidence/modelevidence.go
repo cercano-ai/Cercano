@@ -173,6 +173,9 @@ func merge(base, extra modelmetadata.Evidence) modelmetadata.Evidence {
 	if base.Temperature == modelmetadata.TemperatureUnknown {
 		base.Temperature = extra.Temperature
 	}
+	if base.MaxOutputTokens <= 0 {
+		base.MaxOutputTokens = extra.MaxOutputTokens
+	}
 	return base
 }
 

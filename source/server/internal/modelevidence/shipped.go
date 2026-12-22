@@ -30,7 +30,36 @@ import (
 // back to contextmeter for anything this resolver does not know, so vendors
 // without an index behave exactly as before.
 func shippedEvidence(id modelmetadata.Identity) modelmetadata.Evidence {
-	return modelmetadata.Evidence{Vision: shippedVision(id), Temperature: ShippedTemperature(id)}
+	return modelmetadata.Evidence{Vision: shippedVision(id), Temperature: ShippedTemperature(id), MaxOutputTokens: ShippedMaxOutputTokens(id)}
+}
+
+// shippedClaudeMaxOutputTokens is a deliberately conservative fixed output cap
+// for Claude models served by the native Anthropic API. Anthropic's model
+// overview (https://platform.claude.com/docs/en/models/overview, checked
+// 2026-12-22) documents a 128K-token maximum output for every current Claude
+// model, including each ID in temperatureUnsupportedClaude except
+// claude-mythos-preview, which has no published page and is deprecated; the
+// fixed vendor value still covers it. This is NOT a per-model capacity claim
+// and never a live model-list lookup — see docs/agent/model-default-updates.md.
+const shippedClaudeMaxOutputTokens = 32000
+
+// ShippedMaxOutputTokens reports the model's known maximum supported OUTPUT
+// tokens, from shipped vendor evidence only. Zero means unknown. It is
+// exported for the worker, which recomputes shipped-only facts locally instead
+// of carrying them in the host snapshot (see modelmetadata.Evidence).
+//
+// Matching requires the recognized vendor endpoint AND a Claude model name: a
+// third-party gateway serving a model called "claude-..." carries none of the
+// vendor's guarantees and stays unknown, exactly like shippedVision.
+func ShippedMaxOutputTokens(id modelmetadata.Identity) int {
+	m := strings.ToLower(strings.TrimSpace(id.Model))
+	if m == "" {
+		return 0
+	}
+	if vendorOf(id) == vendorAnthropic && strings.Contains(m, "claude") {
+		return shippedClaudeMaxOutputTokens
+	}
+	return 0
 }
 
 // temperatureUnsupportedClaude lists the exact Claude API IDs that Anthropic

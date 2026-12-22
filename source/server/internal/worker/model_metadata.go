@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"cercano/source/server/internal/modelevidence"
 	"cercano/source/server/internal/modelmetadata"
 	proto "cercano/source/server/pkg/proto"
 )
@@ -40,9 +41,13 @@ func UnmarshalModelMetadata(entries []*proto.ModelMetadataEntry) modelmetadata.S
 		if entry.ContextWindow > 0 && uint64(entry.ContextWindow) <= uint64(^uint(0)>>1) {
 			capacity = int(entry.ContextWindow)
 		}
+		identity := modelmetadata.Identity{Profile: entry.Profile, Provider: entry.Provider, BaseURL: entry.BaseUrl, Route: entry.Route, Model: entry.Model}
 		snapshot = append(snapshot, modelmetadata.Entry{
-			Identity: modelmetadata.Identity{Profile: entry.Profile, Provider: entry.Provider, BaseURL: entry.BaseUrl, Route: entry.Route, Model: entry.Model},
-			Evidence: modelmetadata.Evidence{ContextWindow: capacity, Vision: vision},
+			Identity: identity,
+			// MaxOutputTokens is shipped-only evidence the wire does not carry
+			// (see modelmetadata.Evidence): recompute it from the compiled-in
+			// table, which is deterministic and identical in host and worker.
+			Evidence: modelmetadata.Evidence{ContextWindow: capacity, Vision: vision, MaxOutputTokens: modelevidence.ShippedMaxOutputTokens(identity)},
 		})
 	}
 	return snapshot

@@ -36,6 +36,12 @@ func (p *routeProvider) TargetFor(model, tier string) llm.ServingRoute {
 			route.ContextWindow = e.ContextWindow
 			route.ContextWindowKnown = true
 		}
+		if e.MaxOutputTokens > 0 {
+			// Output-specific evidence only (shipped vendor knowledge today);
+			// never derived from the context window. See llm.ServingRoute.
+			route.MaxOutputTokens = e.MaxOutputTokens
+			route.MaxOutputTokensKnown = true
+		}
 	}
 	return route
 }
