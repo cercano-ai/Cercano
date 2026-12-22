@@ -142,6 +142,40 @@ func TestToolLoop_FirstRequestUsesKnownRouteOutputCap(t *testing.T) {
 	}
 }
 
+// localTargetProvider mimics a managed local route (managedrouting boundRoute
+// over a local runtime): TargetFor reports Destination "local" with NO context
+// window and no output cap, because local runtime providers carry no scoped
+// metadata. The loop copies that unknown window over the caller's resolved one
+// each iteration; the per-request output cap must still clamp against the
+// window the loop started with, not silently revert to the unclamped default.
+type localTargetProvider struct{ mockProvider }
+
+func (p *localTargetProvider) TargetFor(model, tier string) llm.ServingRoute {
+	return llm.ServingRoute{Provider: "local-runtime", Destination: "local", Model: model}
+}
+
+func TestToolLoop_ManagedLocalRouteKeepsSmallWindowClamp(t *testing.T) {
+	prov := &localTargetProvider{mockProvider: mockProvider{
+		scripts: [][]llm.Block{{{Type: llm.BlockText, Text: "hi"}}},
+		caps:    inference.Capabilities{SupportsTools: true},
+	}}
+	perms, _ := LoadPermissionStore(t.TempDir() + "/perms.yaml")
+
+	if _, err := RunToolLoop(t.Context(), ToolLoopInput{
+		Provider: prov, Registry: testDefaultRegistry(), Permissions: perms,
+		UserInput: "x", Model: "glm-4.5-air",
+		ContextWindow: 16384, ContextWindowKnown: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(prov.reqs) == 0 {
+		t.Fatal("no request recorded")
+	}
+	if got, want := prov.reqs[0].MaxTokens, 4096; got != want {
+		t.Errorf("MaxTokens = %d, want the 16384/4 clamp %d even when the local route reports no window", got, want)
+	}
+}
+
 func TestToolLoop_TightFallbackBoundsOutputForSmallContext(t *testing.T) {
 	prov := &mockProvider{
 		scripts: [][]llm.Block{{{Type: llm.BlockText, Text: "hi"}}},

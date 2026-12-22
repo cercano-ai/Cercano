@@ -530,7 +530,17 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 		}
 	}()
 	defer func() { returned.CumulativeTokens = tokenBudget }()
-	maxTokens := perRequestOutputCap(in, inference.TargetForContext(ctx, in.Provider, inference.Call{Model: in.Model, Tier: in.Tier, FallbackTier: in.FallbackTier}))
+	// initialContextWindow backstops the per-request clamp: the loop's target
+	// resolution replaces in.ContextWindow each iteration, and a managed local
+	// route reports Destination "local" with NO window (local runtime providers
+	// carry no scoped metadata), which would otherwise silently lift the
+	// small-window clamp that the caller's resolved window imposed.
+	initialContextWindow := in.ContextWindow
+	// This pre-loop value feeds only paths that reach a request without the
+	// loop's own per-iteration recompute (the resumed-pending branch and the
+	// post-loop final-answer requests); every ordinary iteration recomputes
+	// from the freshly resolved target below.
+	maxTokens := perRequestOutputCap(in, inference.TargetForContext(ctx, in.Provider, inference.Call{Model: in.Model, Tier: in.Tier, FallbackTier: in.FallbackTier}), initialContextWindow)
 
 	userMessage := llm.Message{Role: llm.RoleUser, Blocks: buildUserBlocks(in.UserInput, in.Images)}
 	hist := []llm.Message(nil)
@@ -793,11 +803,6 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 				in.ContextWindow = target.ContextWindow
 				in.ContextWindowKnown = target.ContextWindowKnown
 			}
-			// The output cap follows the route, request by request: a failover
-			// leg switch re-resolves the target above, and the backup's request
-			// must be budgeted against the BACKUP's supported output cap (or the
-			// default when it reports none) — never the primary's.
-			maxTokens = perRequestOutputCap(in, target)
 			// Authentication can select Local at a live inference boundary. Prepare
 			// that actual serving instance before budgeting the next iteration.
 			if in.Provider.Name() == "llama_server" {
@@ -808,6 +813,14 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 				in.ContextWindow, in.ContextWindowKnown = capacity.Window, true
 				ctx = llm.WithRuntimeContext(ctx, capacity)
 			}
+			// The output cap follows the route, request by request: a failover
+			// leg switch re-resolves the target above, and the backup's request
+			// must be budgeted against the BACKUP's supported output cap (or the
+			// default when it reports none) — never the primary's. Runs after
+			// the runtime-context refresh so a local model's clamp uses its
+			// runtime-confirmed window, and falls back to the loop's initial
+			// window when the resolved target reports none.
+			maxTokens = perRequestOutputCap(in, target, initialContextWindow)
 
 			// Tool results can add image blocks after the initial user/history rewrite.
 			// Re-apply the vision-as-tool transform before every provider request so a
@@ -1909,7 +1922,12 @@ func mergeLengthSeveredPrefix(prefix, cont string) string {
 //
 // Large windows are unaffected: a 200K cloud window yields a 50K limit, far
 // above the 8K default, so this is a no-op off small local models.
-func perRequestOutputCap(in ToolLoopInput, target llm.ServingRoute) int {
+// fallbackWindow bounds the clamp when the current in.ContextWindow is
+// unresolved: the loop's per-iteration target resolution can replace a
+// caller-resolved window with an unknown one (a managed local route reports
+// no window), and losing the clamp would silently revert a small local model
+// to the unclamped default — the preflight starvation the clamp exists for.
+func perRequestOutputCap(in ToolLoopInput, target llm.ServingRoute, fallbackWindow int) int {
 	maxTokens := config.DefaultToolLoopMaxTokensPerTurn
 	if supportedCap, known := target.SupportedOutputCap(); known &&
 		(target.Model == "" || in.Model == "" || target.Model == in.Model) {
@@ -1918,8 +1936,12 @@ func perRequestOutputCap(in ToolLoopInput, target llm.ServingRoute) int {
 	if in.MaxTokensPerTurn > 0 {
 		maxTokens = in.MaxTokensPerTurn
 	}
-	if in.ContextWindow > 0 {
-		localOutputLimit := in.ContextWindow / 4
+	window := in.ContextWindow
+	if window <= 0 {
+		window = fallbackWindow
+	}
+	if window > 0 {
+		localOutputLimit := window / 4
 		if localOutputLimit < 1024 {
 			localOutputLimit = 1024
 		}

@@ -41,6 +41,7 @@ import (
 
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
+	"cercano/source/server/pkg/config"
 )
 
 // Action is what the engine decided to do about a primary failure.
@@ -355,16 +356,33 @@ func (p *Provider) primaryRequest(req inference.Call) inference.Call {
 
 // backupRequest rewrites the request into the backup provider's model
 // namespace, preserving the request's capability tier when it carries one.
+//
+// It also re-bounds MaxTokens: the request was budgeted against the leg that
+// originally served it, and an output cap proven for one provider's model
+// must not ride a live mid-request failover to a different provider. The
+// bound is the backup route's own supported output cap when it reports one,
+// and the default per-turn budget otherwise — so a backup that cannot prove
+// a larger limit is never asked for more output than every provider accepts.
+// MaxTokens is only ever lowered; zero (provider default) stays zero.
 func (p *Provider) backupRequest(req inference.Call) inference.Call {
 	if req.FallbackTier != "" {
 		req.Tier = req.FallbackTier
 		req.FallbackTier = ""
 	}
-	if p.backupModelFor == nil {
-		return req
+	if p.backupModelFor != nil {
+		if model := p.backupModelFor(req.Tier); model != "" {
+			req.Model = model
+		}
 	}
-	if model := p.backupModelFor(req.Tier); model != "" {
-		req.Model = model
+	if req.MaxTokens > 0 {
+		bound := config.DefaultToolLoopMaxTokensPerTurn
+		backupRoute := inference.TargetForCall(p.backup, req)
+		if supportedCap, known := backupRoute.SupportedOutputCap(); known {
+			bound = supportedCap
+		}
+		if req.MaxTokens > bound {
+			req.MaxTokens = bound
+		}
 	}
 	return req
 }
