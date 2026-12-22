@@ -998,8 +998,8 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			} else {
 				appendTurn(llm.Message{Role: llm.RoleAssistant, Blocks: resp.Blocks})
 			}
-			log.Printf("[tool-loop] model response: conv=%s provider=%s model=%s iter=%d tool_calls=%d text_len=%d tokens_in=%d tokens_out=%d text_prefix=%q",
-				in.ConversationID, in.Provider.Name(), in.Model, iter+1, len(toolCalls), len([]rune(finalText)), lastIn, lastOut, truncateRunes(strings.TrimSpace(finalText), 160))
+			log.Printf("[tool-loop] model response: conv=%s provider=%s model=%s iter=%d stop_reason=%q tool_calls=%d text_len=%d tokens_in=%d tokens_out=%d text_prefix=%q",
+				in.ConversationID, in.Provider.Name(), in.Model, iter+1, resp.StopReason, len(toolCalls), len([]rune(finalText)), lastIn, lastOut, truncateRunes(strings.TrimSpace(finalText), 160))
 			lastBudget = budget
 			if tokenBudget.Exhausted() && len(toolCalls) > 0 {
 				if in.Resumable {
@@ -1017,6 +1017,27 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			}
 		} // provider phase; a resumed batch must not request or record this response again
 		if len(toolCalls) == 0 {
+			// A safety refusal arrives as a SUCCESSFUL stream (200, stop reason
+			// "refusal", usually no content) — without this check it would end
+			// the turn as a silent empty reply. Surface it typed, keep whatever
+			// text arrived before the decline, and never retry: the trigger
+			// rides the conversation history, so the same request would be
+			// declined again.
+			if llm.IsRefusal(resp.StopReason) {
+				emit(LoopEvent{Kind: LoopNotice, Summary: "The provider's safety classifier declined this request — no reply was produced."})
+				return ToolLoopResult{
+						FinalText: finalText, FinalBlocks: resp.Blocks,
+						Iterations: iter + 1, History: hist,
+						InputTokens: lastIn, OutputTokens: lastOut,
+						LastRequestBudget: budget,
+						CalledTools:       calledTools, ToolCallCount: toolCallCount,
+					}, &llm.Error{
+						Class:    llm.ErrRefusal,
+						Provider: in.Provider.Name(),
+						Err: fmt.Errorf("the model declined this request (stop reason %q): the provider's safety classifier produced no reply — the trigger usually rides the conversation history, so this conversation will keep being declined; start a fresh conversation or trim the history",
+							resp.StopReason),
+					}
+			}
 			if in.ChildResults != nil {
 				note, err := in.ChildResults(ctx, true)
 				if err != nil {
@@ -1185,6 +1206,13 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 						Provider: in.Provider.Name(),
 						Err: fmt.Errorf("the reply was cut off at the output-token limit again on the tools-disabled continuation (stop reason %q) — the text is explicitly incomplete",
 							cresp.StopReason),
+					}
+				}
+				if llm.IsRefusal(cresp.StopReason) {
+					return contResult, &llm.Error{
+						Class:    llm.ErrRefusal,
+						Provider: in.Provider.Name(),
+						Err:      fmt.Errorf("the tools-disabled continuation was declined by the provider's safety classifier (stop reason %q) — the text is explicitly incomplete", cresp.StopReason),
 					}
 				}
 				// Completed: the merged prose spans both responses, and
@@ -1803,6 +1831,19 @@ completion:
 				Provider: in.Provider.Name(),
 				Err: fmt.Errorf("the iteration-cap final answer was cut off at the output-token limit (stop reason %q) — the text is explicitly incomplete",
 					resp.StopReason),
+			}
+	}
+	if llm.IsRefusal(resp.StopReason) {
+		return ToolLoopResult{
+				FinalText: finalText, FinalBlocks: resp.Blocks,
+				Iterations: maxIters, History: hist,
+				InputTokens: resp.InputTokens, OutputTokens: resp.OutputTokens,
+				LastRequestBudget: EstimateRequestBudget(RequestBudgetInput{System: in.System, Messages: hist, MaxTokens: maxTokens, ContextWindow: in.ContextWindow}),
+				CalledTools:       calledTools, ToolCallCount: toolCallCount,
+			}, &llm.Error{
+				Class:    llm.ErrRefusal,
+				Provider: in.Provider.Name(),
+				Err:      fmt.Errorf("the iteration-cap final answer was declined by the provider's safety classifier (stop reason %q) — no complete reply was produced", resp.StopReason),
 			}
 	}
 	return ToolLoopResult{
