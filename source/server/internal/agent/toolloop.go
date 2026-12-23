@@ -954,7 +954,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 				tr.ModelResponse(iter+1, in.Provider.Name(), in.Model, llm.ChatResponse{}, err)
 				return ToolLoopResult{Iterations: iter + 1, History: hist, InputTokens: lastIn, OutputTokens: lastOut, LastRequestBudget: budget, CalledTools: calledTools, ToolCallCount: toolCallCount}, err
 			}
-			resp, err = collectStream(ctx, rdr, in.OnTextDelta, noticeSink(in))
+			resp, err = collectStreamFrom(ctx, in.Provider.Name(), rdr, in.OnTextDelta, noticeSink(in))
 			rdr.Close()
 			if resp.Route != nil {
 				actualRoute = resp.Route
@@ -1159,7 +1159,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 						CalledTools: calledTools, ToolCallCount: toolCallCount,
 					}, cErr
 				}
-				cresp, cErr := collectStream(ctx, cRdr, in.OnTextDelta, noticeSink(in))
+				cresp, cErr := collectStreamFrom(ctx, in.Provider.Name(), cRdr, in.OnTextDelta, noticeSink(in))
 				cRdr.Close()
 				tr.ModelResponse(iter+1, in.Provider.Name(), cresp.Model, cresp, cErr)
 				// Aggregate usage across the severed answer and its
@@ -1799,7 +1799,7 @@ completion:
 		finalBudget := EstimateRequestBudget(RequestBudgetInput{System: in.System, Messages: hist, MaxTokens: maxTokens, ContextWindow: in.ContextWindow})
 		return ToolLoopResult{Iterations: maxIters, History: hist, InputTokens: lastIn, OutputTokens: lastOut, LastRequestBudget: finalBudget, CalledTools: calledTools, ToolCallCount: toolCallCount}, err
 	}
-	resp, err := collectStream(ctx, rdr, in.OnTextDelta, noticeSink(in))
+	resp, err := collectStreamFrom(ctx, in.Provider.Name(), rdr, in.OnTextDelta, noticeSink(in))
 	rdr.Close()
 	tr.ModelResponse(maxIters+1, in.Provider.Name(), resp.Model, resp, err)
 	addUsage(resp)
@@ -1900,10 +1900,17 @@ func truncateForError(s string) string {
 
 // collectStream delegates to llm.CollectStream, which owns the stream->
 // ChatResponse aggregation (moved to the llm package so provider adapters
-// can reuse it — the codex backend requires streaming). Thin wrapper so the
-// loop call sites stay unchanged.
+// can reuse it — the codex backend requires streaming). The wrapper adds the
+// repetition guard (see repetition.go): every model reply the loop reads goes
+// through it, so a runaway reply is stopped while it streams.
 func collectStream(ctx context.Context, rdr llm.StreamReader, onText func(string), onNotice func(string)) (llm.ChatResponse, error) {
-	return llm.CollectStream(ctx, rdr, onText, onNotice)
+	return collectStreamFrom(ctx, "", rdr, onText, onNotice)
+}
+
+// collectStreamFrom is collectStream for a known serving provider, whose name
+// goes into the typed error when the repetition guard stops the reply.
+func collectStreamFrom(ctx context.Context, provider string, rdr llm.StreamReader, onText func(string), onNotice func(string)) (llm.ChatResponse, error) {
+	return llm.CollectStream(ctx, &guardedStream{StreamReader: rdr, provider: provider}, onText, onNotice)
 }
 
 // noticeSink adapts the loop's event sink into the CollectStream notice
