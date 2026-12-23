@@ -96,6 +96,8 @@ func classifyFailure(err error) string {
 		return "timeout"
 	case errors.Is(err, context.Canceled):
 		return "canceled"
+	case errors.Is(err, errSummaryTruncated):
+		return "summary_truncated"
 	}
 	var deferral *compaction.DeferralError
 	if errors.As(err, &deferral) {

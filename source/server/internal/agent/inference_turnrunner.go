@@ -83,6 +83,7 @@ func (a *inferenceTurnRunner) Process(ctx context.Context, req *Request) (*Respo
 		InputTokens:     chatResp.InputTokens,
 		OutputTokens:    chatResp.OutputTokens,
 		Usage:           chatResp.Usage,
+		StopReason:      chatResp.StopReason,
 		RoutingMetadata: RoutingMetadata{ModelName: served},
 	}, nil
 }

@@ -47,14 +47,14 @@ func BuildSummaryPromptWithTask(messages []llm.Message, task string) string {
 	}
 
 	b.WriteString("\n")
-	b.WriteString("Respond ONLY in this exact format, omitting a section if empty:\n\n")
+	b.WriteString("Respond ONLY in this exact format and section order, omitting a section if empty. Keep the whole summary under 1024 tokens.\n\n")
 	b.WriteString("GOAL: <the worker's objective, never the summarization operation; empty if unknown>\n")
+	b.WriteString("STATE: <one line: current state>\n")
+	b.WriteString("OPEN:\n- <unresolved question, interruption, or [rejected]/[superseded] decision and its replacement; source references>\n")
 	b.WriteString("DECISIONS:\n- <[instruction] or [approved] active constraint/decision, with source references>\n")
 	b.WriteString("PROPOSALS:\n- <[proposed] pending proposal and concrete shape verbatim, with source references>\n")
 	b.WriteString("FINDINGS:\n- <file/function: concrete learned behavior or constraint, evidence/status and source references>\n")
-	b.WriteString("FILES:\n- <path>: <[verified], [attempted], [failed], or [unverified] latest actual modification/build state and source references; learned observations belong in FINDINGS>\n")
-	b.WriteString("OPEN:\n- <unresolved question, interruption, or [rejected]/[superseded] decision and its replacement; source references>\n")
-	b.WriteString("STATE: <one line: current state>\n\n")
+	b.WriteString("FILES:\n- <path>: <[verified], [attempted], [failed], or [unverified] latest actual modification/build state and source references; learned observations belong in FINDINGS>\n\n")
 	b.WriteString("--- conversation ---\n")
 	writeFidelityTranscript(&b, messages)
 
@@ -65,7 +65,7 @@ func BuildSummaryPromptWithTask(messages []llm.Message, task string) string {
 	// last thing the model reads must be the instruction.
 	b.WriteString("--- end conversation ---\n")
 	b.WriteString("\n")
-	b.WriteString("Now preserve useful working memory from the history above, selected for the referenced task. Do not report the act of summarizing or merely list reads. Respond ONLY in the exact sectioned format specified at the top (GOAL / DECISIONS / PROPOSALS / FINDINGS / FILES / OPEN / STATE). Preserve attribution, uncertainty, supersession, and original source references; a prior summary is not user approval. Do not continue the conversation, do not reply to it, and do not emit tool calls.\n")
+	b.WriteString("Now preserve useful working memory from the history above, selected for the referenced task. Do not report the act of summarizing or merely list reads. Respond ONLY in the exact sectioned format specified at the top, in this order (GOAL / STATE / OPEN / DECISIONS / PROPOSALS / FINDINGS / FILES), under 1024 tokens. Preserve attribution, uncertainty, supersession, and original source references; a prior summary is not user approval. Do not continue the conversation, do not reply to it, and do not emit tool calls.\n")
 	return b.String()
 }
 

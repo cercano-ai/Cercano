@@ -17,6 +17,7 @@ type fakeLLM struct {
 	gotConvID    string
 	gotReqID     string
 	servedModel  string // reported back as ChatResponse.Model when non-empty
+	stopReason   string // reported back as ChatResponse.StopReason
 }
 
 func (f *fakeLLM) Name() string                         { return f.name }
@@ -33,6 +34,7 @@ func (f *fakeLLM) Chat(ctx context.Context, req llm.ChatRequest) (llm.ChatRespon
 		InputTokens:  3,
 		OutputTokens: 4,
 		Model:        f.servedModel,
+		StopReason:   f.stopReason,
 	}, nil
 }
 func (f *fakeLLM) StreamChat(ctx context.Context, req llm.ChatRequest) (llm.StreamReader, error) {
