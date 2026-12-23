@@ -21,6 +21,7 @@ public sealed partial class WorkspaceViewModel
     private bool resolvingRepo;
     public bool CanSend => !ChangingChat && !resolvingRepo && (ContextCommand
         ? MainVisible && !Viewing && !openingContext && !CanStop && !lifetime.IsCancellationRequested && PickProjectContext != null
+        : LocalCommand ? MainVisible && !Viewing && !lifetime.IsCancellationRequested
         : MainVisible && agent is ITurnSession service && !lifetime.IsCancellationRequested &&
         (!HasThumbnails || service is IImageTurnSession && !imagesTooLarge) &&
         !string.IsNullOrWhiteSpace(Draft) && !CanStop && reading == null &&
@@ -62,6 +63,7 @@ public sealed partial class WorkspaceViewModel
     public async Task Send()
     {
         if (!CanSend) return;
+        if (LocalCommand) { await RunLocalCommand(); return; }
         if (Draft.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() == "/c")
         {
             if (!HasThumbnails && OpenContextSettings != null && Draft.Trim() == "/c")
@@ -97,6 +99,12 @@ public sealed partial class WorkspaceViewModel
         if (string.Equals(command, "/debug", StringComparison.OrdinalIgnoreCase))
         {
             Status = "Not sent. Task pane simulations are available only in the terminal.";
+            return;
+        }
+        // Variants the older branches miss ("/C", "/context extra", "/D") never reach the model.
+        if (command is { } c0 && c0.StartsWith('/') && c0 is not ("/d" or "/dev"))
+        {
+            Status = "Not sent. Check the command and try again.";
             return;
         }
         if (command is "/d" or "/dev")

@@ -232,3 +232,11 @@ Previous desktop client: simulated attachment PermissionDenied after successful 
 Context editor: Release desktop 446 passed / 6 skipped; windows 92 passed / 1 skipped. Loopback and in-memory tests only. Checked confirmation, cancellation, duplicate clicks, missing IDs and unchanged history after reported success. No real chat modified.
 
 Processing setup: Release desktop 446 passed / 6 skipped; headless windows 101 passed / 1 skipped. Fixtures checked all four sparse mode changes, cancel, stale review, duplicate confirmation, pinned restrictions and /setup without sending. No real settings changed.
+
+Slash commands and service calls (2026-12-22, macOS arm64, .NET 10, Release):
+- `desktop.tests`: 609 passed / 6 opt-in live skipped. `desktop.windowtests`: 116 passed / 1 skipped. Theme-role check passed.
+- `SlashCommandTests` (135 cases): every routed name and alias in three spellings, plus an unknown name and a path-like line, made zero `SendAsync` calls, added no transcript row and no chat, and never repeated the argument in the status line. Old-branch variants (`/C`, `/context extra`, `/D x`) are also not sent. A plain message is still sent once.
+- `SlashCommandWindowTests` (15 headless cases, fixture session): `/help`, `/search`, nine Settings routes, `/rename`, `/history` in a wide and an auto-collapsed window, an unknown command, and `/quit` (one `Closing` event). The General-page routes read the approval mode and made no approval write.
+- `ToolDetailSessionTests` and `ContextMaintenanceSessionTests` (28 loopback cases): wire fields, limits, single request without retry, refusal before any request for viewers and a wrong pinned chat, cancellation, and no forwarding of server error text.
+- Not checked: typed commands in the native window with a physical keyboard, any live agent, and any real chat. The new service calls have no controls, so no user path uses them.
+- Process note: one new test had no cancellation and stalled the test host twice. The test was corrected; production code did not change. Later runs use a hang limit.

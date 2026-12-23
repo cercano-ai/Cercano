@@ -80,7 +80,7 @@
                 Background="{DynamicResource Create}" Foreground="{DynamicResource Gold}"
                 FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" CornerRadius="5"
                 Command="{Binding StartChat}" Content="{Binding ChatAction}"/>
-        <TextBox IsVisible="{Binding !Viewing}" Grid.Row="1" Margin="12,0" Text="{Binding Query}"
+        <TextBox IsVisible="{Binding !Viewing}" Grid.Row="1" x:Name="ChatSearch" Margin="12,0" Text="{Binding Query}"
                  PlaceholderText="Search chats" FontSize="14" Background="{DynamicResource Deep}" BorderThickness="0"/>
         <ListBox Grid.Row="2" Background="Transparent" ItemsSource="{Binding Sidebar}">
           <ListBox.ItemTemplate><DataTemplate x:DataType="vm:SidebarEntry">
@@ -273,6 +273,7 @@
           <StackPanel Spacing="10">
             <TextBlock TextWrapping="Wrap" Text="F1 or Help opens this reference. Escape closes it."/>
             <TextBlock TextWrapping="Wrap" Text="/context — Select your local .cercano/context.md to view it without sending it. To create one, run cercano setup."/>
+            <TextBlock x:Name="HelpCommands" TextWrapping="Wrap"/>
             <TextBlock x:Name="HelpSend" TextWrapping="Wrap"/>
             <TextBlock x:Name="HelpFind" TextWrapping="Wrap"/>
             <TextBlock x:Name="HelpSettings" TextWrapping="Wrap"/>

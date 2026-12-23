@@ -8,9 +8,12 @@ namespace Cercano.Desktop;
 
 public partial class MainWindow
 {
-    private async void PickSessionModel(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    private async void PickSessionModel(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
+        OpenSessionModel(DataContext as WorkspaceViewModel);
+
+    private async void OpenSessionModel(WorkspaceViewModel? model)
     {
-        if (DataContext is WorkspaceViewModel model)
+        if (model != null)
             await model.PickSessionModelAsync(ConfirmSessionModelAsync);
     }
 

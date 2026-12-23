@@ -46,14 +46,7 @@ public partial class MainWindow
         if (e.Handled || HelpOverlay.IsVisible || !WorkspaceGrid.IsVisible || SettingsRoot.IsVisible || DataContext is not WorkspaceViewModel) return;
         if (DesktopShortcuts.Find.Matches(e))
         {
-            if (!FindBar.IsVisible)
-            {
-                findReturnFocus = FocusManager?.GetFocusedElement();
-                FindBar.IsVisible = true;
-                RefreshFind();
-            }
-            FindQuery.Focus();
-            FindQuery.SelectAll();
+            OpenFindBar("");
         }
         else if (FindBar.IsVisible && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
             CloseFind();
@@ -62,6 +55,21 @@ public partial class MainWindow
             MoveFind(e.KeyModifiers == KeyModifiers.Shift ? -1 : 1);
         else return;
         e.Handled = true;
+    }
+
+    // Shared by the keyboard shortcut and the "/search" command. Callers own the
+    // Help/Settings/WorkspaceGrid guards; query may be "" to keep the previous text.
+    private void OpenFindBar(string query)
+    {
+        if (!FindBar.IsVisible)
+        {
+            findReturnFocus = FocusManager?.GetFocusedElement();
+            FindBar.IsVisible = true;
+        }
+        if (query.Length != 0) FindQuery.Text = query;
+        RefreshFind();
+        FindQuery.Focus();
+        FindQuery.SelectAll();
     }
 
     private void CloseFind(bool restoreFocus = true)

@@ -31,6 +31,35 @@ public partial class MainWindow : Window
                 model.PickProjectContext ??= ChooseProjectContext;
                 model.OpenSetup = () => { if (SettingsRoot.IsVisible) SelectPage("Setup"); else { currentPage = "Setup"; OpenSettings(); } };
                 model.OpenContextSettings = () => { currentPage = "Context"; OpenSettings(); };
+                model.OpenHelp = OpenHelp;
+                model.OpenFind = query =>
+                {
+                    // Same guards as the keyboard shortcut in FindKeyDown.
+                    if (HelpOverlay.IsVisible || SettingsRoot.IsVisible || !WorkspaceGrid.IsVisible) return;
+                    OpenFindBar(query);
+                };
+                model.OpenSettingsPage = page =>
+                {
+                    if (page == null) { OpenSettings(); return; }
+                    if (SettingsRoot.IsVisible) SelectPage(page);
+                    else { currentPage = page; OpenSettings(); }
+                };
+                model.OpenChatSearch = () =>
+                {
+                    // Reuse the pane layout path behind a ProjectsToggle click.
+                    if (!ProjectsPane.IsVisible)
+                        this.FindControl<ToggleButton>("ProjectsToggle")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    ChatSearch.Focus();
+                };
+                model.OpenRename = () =>
+                {
+                    if (model.Selected is { } selected && !model.Viewing) _ = RenameChatAsync(selected, model);
+                };
+                model.OpenSessionModel = () =>
+                {
+                    if (DataContext is WorkspaceViewModel sessionModel) OpenSessionModel(sessionModel);
+                };
+                model.CloseWindow = Close;
             }
         };
         InitializePaneLayout();
@@ -127,6 +156,11 @@ public partial class MainWindow : Window
     {
         if (sender is not MenuItem { DataContext: SidebarEntry { Chat: { } chat, Model: var model } }
             || model.Viewing) return;
+        await RenameChatAsync(chat, model);
+    }
+
+    private async Task RenameChatAsync(ChatSummary chat, WorkspaceViewModel model)
+    {
         var title = new TextBox { Text = chat.Title, PlaceholderText = "Chat title" };
         var save = new Button { Content = "Rename", IsDefault = true, IsEnabled = false };
         var cancel = new Button { Content = "Cancel", IsCancel = true };
