@@ -1,5 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Cercano.Desktop;
 
@@ -31,6 +33,18 @@ public partial class MainWindow : Window
                 model.PickProjectContext ??= ChooseProjectContext;
                 model.OpenSetup = () => { if (SettingsRoot.IsVisible) SelectPage("Setup"); else { currentPage = "Setup"; OpenSettings(); } };
                 model.OpenContextSettings = () => { currentPage = "Context"; OpenSettings(); };
+                model.OpenContextAction = name =>
+                {
+                    if (!Enum.TryParse(name, ignoreCase: true, out ContextCommand command)) return;
+                    currentPage = "Context";
+                    if (SettingsRoot.IsVisible) SelectPage("Context"); else OpenSettings();
+                    // Pages are created lazily; run once the Context page exists and is shown.
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (settingsPages.TryGetValue("Context", out var page) && page.Content is UsageSettings usage)
+                            _ = usage.GetVisualDescendants().OfType<ContextMaintenance>().FirstOrDefault()?.RunAsync(command);
+                    }, DispatcherPriority.Background);
+                };
                 model.OpenHelp = OpenHelp;
                 model.OpenFind = query =>
                 {

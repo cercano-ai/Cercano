@@ -1,6 +1,6 @@
 namespace Cercano.Desktop;
 
-internal enum SlashAction { Existing, Help, Find, Settings, Model, Rename, NewChat, Chats, Quit, Unavailable, Unknown }
+internal enum SlashAction { Existing, Help, Find, Settings, Model, Rename, NewChat, Chats, Quit, ContextMaintenance, Unavailable, Unknown }
 
 internal readonly record struct SlashRoute(SlashAction Action, string? Page = null);
 
@@ -38,14 +38,18 @@ internal static class SlashCommands
         ["history"] = new(SlashAction.Chats),
         ["resume"] = new(SlashAction.Chats),
         ["quit"] = new(SlashAction.Quit),
-        ["exit"] = new(SlashAction.Quit)
+        ["exit"] = new(SlashAction.Quit),
+        ["context-regen"] = new(SlashAction.ContextMaintenance),
+        ["compact"] = new(SlashAction.ContextMaintenance),
+        ["clear-compacted-context"] = new(SlashAction.ContextMaintenance),
+        ["elide-context"] = new(SlashAction.ContextMaintenance)
     };
 
     // Terminal commands whose agent operations the desktop does not offer yet.
     private static readonly string[] Unavailable =
     [
         "auto", "plan", "tools", "tool", "export", "traj", "restart-agent", "bounce",
-        "context-regen", "compact", "clear-compacted-context", "elide-context", "escalate", "ultrathink"
+        "escalate", "ultrathink"
     ];
 
     internal static IReadOnlyCollection<string> Names { get; } =
@@ -84,6 +88,7 @@ public sealed partial class WorkspaceViewModel
     internal Action? OpenChatSearch { get; set; }
     internal Action? OpenRename { get; set; }
     internal Action? OpenSessionModel { get; set; }
+    internal Action<string>? OpenContextAction { get; set; } // argument = the command name
     internal Action? CloseWindow { get; set; }
 
     // True when the draft is a "/" command that the older branches in Send() do not own.
@@ -134,6 +139,11 @@ public sealed partial class WorkspaceViewModel
             case SlashAction.NewChat:
                 Draft = "";
                 await StartChat();
+                break;
+            case SlashAction.ContextMaintenance:
+                if (!CanEditContext) Status = "Not sent. Context maintenance needs your own idle chat.";
+                else if (OpenContextAction is { } open) { Draft = ""; open(name); }
+                else NotAvailableHere();
                 break;
             case SlashAction.Unavailable:
                 // The name comes from the fixed table, so it is safe to show.

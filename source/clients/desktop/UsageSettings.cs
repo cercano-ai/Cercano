@@ -142,6 +142,7 @@ public sealed class UsageSettings : UserControl, ISettingsPage
     private readonly WorkspaceViewModel workspace;
     private readonly UsageRefresh refresh;
     private readonly ContextEditor? edit;
+    private readonly ContextMaintenance? maintenance;
     private readonly Border report = new();
     private readonly ComboBox? period;
     private CancellationToken? shellToken;
@@ -178,6 +179,7 @@ public sealed class UsageSettings : UserControl, ISettingsPage
         }
         if (context) page.Children.Add(edit = new ContextEditor(workspace));
         page.Children.Add(report);
+        if (context) page.Children.Add(maintenance = new ContextMaintenance(workspace));
         Content = page;
         refresh.Reset();
         AttachedToVisualTree += (_, _) =>
@@ -206,6 +208,7 @@ public sealed class UsageSettings : UserControl, ISettingsPage
     private void StopReading()
     {
         edit?.Reset(new CancellationToken(true));
+        maintenance?.Reset(new CancellationToken(true));
         shellToken = null;
         refresh.Reset();
     }
@@ -220,6 +223,7 @@ public sealed class UsageSettings : UserControl, ISettingsPage
             return;
         }
         edit?.Reset(token);
+        maintenance?.Reset(token);
         shellToken = token;
         var index = period?.SelectedIndex ?? 1;
         await refresh.RefreshAsync(Presets[Math.Clamp(index, 0, Presets.Length - 1)], token);

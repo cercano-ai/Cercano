@@ -96,10 +96,10 @@ public sealed class SlashCommandTests
     [InlineData("traj", "Unavailable", null)]
     [InlineData("restart-agent", "Unavailable", null)]
     [InlineData("bounce", "Unavailable", null)]
-    [InlineData("context-regen", "Unavailable", null)]
-    [InlineData("compact", "Unavailable", null)]
-    [InlineData("clear-compacted-context", "Unavailable", null)]
-    [InlineData("elide-context", "Unavailable", null)]
+    [InlineData("context-regen", "ContextMaintenance", null)]
+    [InlineData("compact", "ContextMaintenance", null)]
+    [InlineData("clear-compacted-context", "ContextMaintenance", null)]
+    [InlineData("elide-context", "ContextMaintenance", null)]
     [InlineData("escalate", "Unavailable", null)]
     [InlineData("ultrathink", "Unavailable", null)]
     [InlineData("nosuchcommand", "Unknown", null)]
@@ -259,6 +259,60 @@ public sealed class SlashCommandTests
         await vm.Send();
         Assert.Equal("Not sent. /ultrathink is not available in the desktop yet.", vm.Status);
         Assert.Equal(0, vm.Transcript.Count);
+    }
+
+    [Fact]
+    public async Task ContextMaintenanceRequiresAnOwnIdleChat()
+    {
+        using var session = new Fake();
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "local", default);
+        var opened = 0;
+        string? name = null;
+        vm.OpenContextAction = value => { opened++; name = value; };
+        foreach (var draft in new[] { "/context-regen x", "/compact", "/clear-compacted-context", "/elide-context" })
+        {
+            vm.Draft = draft;
+            await vm.Send();
+            Assert.Equal("Not sent. Context maintenance needs your own idle chat.", vm.Status);
+            Assert.Equal(draft, vm.Draft);
+            Assert.Equal(0, session.Calls);
+            Assert.Equal(0, vm.Transcript.Count);
+        }
+        Assert.Equal(0, opened);
+        Assert.Null(name);
+    }
+
+    [Fact]
+    public async Task ContextMaintenanceInvokesTheDelegateOnceInAnOwnIdleChat()
+    {
+        using var session = new ModelFake { PinnedConversation = "mine", Listed = true };
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "local", default);
+        await vm.HistoryLoaded;
+        var opened = 0;
+        string? name = null;
+        vm.OpenContextAction = value => { opened++; name = value; };
+        vm.Draft = "/compact";
+        await vm.Send();
+        Assert.Equal(1, opened);
+        Assert.Equal("compact", name);
+        Assert.Equal("", vm.Draft);
+        Assert.Equal(0, session.Calls);
+        Assert.Equal(0, vm.Transcript.Count);
+    }
+
+    [Fact]
+    public async Task ContextMaintenanceKeepsTheDraftWithoutADelegate()
+    {
+        using var session = new ModelFake { PinnedConversation = "mine", Listed = true };
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "local", default);
+        await vm.HistoryLoaded;
+        vm.Draft = "/elide-context";
+        await vm.Send();
+        Assert.Equal("Not sent. That command is not available here.", vm.Status);
+        Assert.Equal("/elide-context", vm.Draft);
     }
 
     [Fact]
