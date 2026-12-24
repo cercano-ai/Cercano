@@ -203,6 +203,14 @@ type Server struct {
 	requestAccounting   map[string]requestAccountingSnapshot
 
 	buildVersion string // surfaced in exported trajectory metadata
+	// restartAgentNotice is the mode-appropriate follow-up text the
+	// restart_agent capability reports after scheduling its self-bounce:
+	// who relaunches the agent in this startup mode. Empty = ordinary
+	// install (CLI reconnect loop relaunches); a development generation
+	// host sets the pinned-session truth (restart the CLI; the launcher
+	// starts a fresh host). Set via SetRestartAgentNotice before
+	// InstallCapabilities; read once at capability wiring.
+	restartAgentNotice string
 
 	events *eventHub // server->client push fan-out (SubscribeEvents)
 
@@ -352,9 +360,12 @@ func (s *Server) InstallCapabilities() {
 		EnterProfile: func(convID, name string) error {
 			return s.setSessionProfile(convID, name)
 		},
-		// restart_agent bounces the singleton agent via a self-SIGTERM once the
+		// restart_agent bounces the agent process via a self-SIGTERM once the
 		// user approves at the confirm gate. Same drain+child-stop path as the
-		// ShutdownAgent RPC; the CLI reconnect loop auto-launches a fresh agent.
+		// ShutdownAgent RPC. Who relaunches a fresh agent afterwards is
+		// mode-specific (see s.restartAgentNotice): ordinary installs rely on
+		// the CLI reconnect loop; pinned development hosts require a CLI
+		// restart (the launcher starts the fresh host).
 		SessionModel:   s.sessionModel,
 		RestartRuntime: s.restartRuntimeTool,
 		ReasoningDiagnostic: func(ctx context.Context, spec reasoningexperiment.Spec) (reasoningexperiment.Report, error) {
@@ -369,6 +380,7 @@ func (s *Server) InstallCapabilities() {
 			s.scheduleSelfShutdown()
 			return nil
 		},
+		RestartAgentNotice: s.restartAgentNotice,
 		// inspect_image resolves per-conversation images from the SAME store the
 		// runner registers placeholders into (see runnerDeps.VisionStore) and asks
 		// the vision model a focused question. nil when vision is unconfigured, in
@@ -1355,6 +1367,13 @@ func (s *Server) SetRetentionSweeper(sw *retention.Sweeper) {
 // SetBuildVersion records the binary version for generated metadata such as
 // trajectory exports. Empty versions fall back to "dev" at point of use.
 func (s *Server) SetBuildVersion(v string) { s.buildVersion = strings.TrimSpace(v) }
+
+// SetRestartAgentNotice sets the mode-appropriate follow-up text the
+// restart_agent capability reports after scheduling its self-bounce (who
+// relaunches the agent in this startup mode). Empty keeps the ordinary-install
+// default. Must be called before InstallCapabilities; the notice is read once
+// at capability wiring.
+func (s *Server) SetRestartAgentNotice(notice string) { s.restartAgentNotice = notice }
 
 // SetLoopCompactorFactory attaches the per-dispatch synchronous compactor
 // factory used by sub-agent tool loops. Main turns compact asynchronously via

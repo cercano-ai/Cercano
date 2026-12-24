@@ -207,6 +207,13 @@ func startGRPCServerWithServices(cfg config.Config, bindAddr string, events *cra
 	return startGRPCServerWithLifecycle(cfg, bindAddr, events, credentials, admission, runtimes, catalogs, accounting, productionLifecycleDefaults())
 }
 
+// developmentHostRestartNotice is the pinned-development-host truth
+// restart_agent reports after scheduling its self-bounce: attached CLIs hold
+// pinned sessions (they never relaunch a host) and no supervisor daemon
+// exists, so the only recovery is restarting the CLI, which re-runs the
+// launcher (publish/choose generation, start a fresh host, reattach).
+const developmentHostRestartNotice = "the development host will exit and nothing relaunches it automatically — restart the CLI so the launcher starts a fresh host and reattaches the conversation"
+
 func startGRPCServerWithLifecycle(cfg config.Config, bindAddr string, events *crashlog.Writer, credentials productionCredentialDependencies, admission productionStartupAdmission, runtimes productionRuntimeDependencies, catalogs productionCatalogDependencies, accounting productionAccountingDependencies, lifecycle productionLifecycleDependencies) (address string, shutdown *productionShutdown, startupErr error) {
 	if err := admission.validateActivation(); err != nil {
 		return "", nil, err
@@ -564,6 +571,16 @@ func startGRPCServerWithLifecycle(cfg config.Config, bindAddr string, events *cr
 		}
 	}
 	srv.SetCloudProviderBuilder(lifecycle.cloudBuilder)
+	// restart_agent's result text must tell the truth about who relaunches the
+	// agent. A development generation host has pinned sessions (they never
+	// relaunch a host) and no supervisor daemon: nothing restarts it until the
+	// user runs the launcher again — in practice, by restarting the CLI.
+	// Ordinary installs keep the default (CLI reconnect loop auto-launches).
+	// Must run before srv.InstallCapabilities() (composeProductionServices
+	// below), which freezes the notice into the capability Services.
+	if admission.generation != nil {
+		srv.SetRestartAgentNotice(developmentHostRestartNotice)
+	}
 	srv.SetWatchdogDependencies(lifecycle.watchdog)
 	rollback = append(rollback, func() error {
 		s.Stop()

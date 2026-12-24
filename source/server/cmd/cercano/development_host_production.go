@@ -292,6 +292,12 @@ func newProductionDevelopmentHostWithDependencies(ctx context.Context, o develop
 	srv.SetUsageSink(accountingSinks.UsageSink)
 	srv.SetAccountingCollector(collector)
 	srv.SetBuildVersion(version)
+	// A prepared development host serves the same pinned sessions as the
+	// ordinary generation host: restart_agent must tell the truth about
+	// recovery (restart the CLI — the launcher starts the fresh host).
+	// Before composeProductionServices, which freezes the notice into the
+	// capability Services.
+	srv.SetRestartAgentNotice(developmentHostRestartNotice)
 	srv.SetRuntimeManager(manager)
 	bindProductionAgent(srv, orchestrator, loader, permissions, agent.NewPendingDecisions())
 	stopPermissionWatcher = func() {

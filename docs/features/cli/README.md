@@ -113,6 +113,13 @@ or model changes that require shutdown are therefore refused before saving those
 changes or requesting shutdown, so singleton restart cannot strand the terminal.
 Ordinary settings and non-shutdown changes remain available.
 
+The model-driven `restart_agent` tool (unlike the CLI slash command above) is
+accepted on a development host: it exits the host after confirming. Nothing
+relaunches the host automatically — pinned CLI sessions never relaunch a host
+and there is no supervisor daemon. Recovery is to restart the CLI, which re-runs
+the launcher (publish/choose a generation, start a fresh host, reattach the
+conversation). The tool's result text states this for dev-host sessions.
+
 The UI queues confirmations for known write/destructive direct tool calls;
 the unary invocation RPC can still reject operations requiring streaming approval.
 Use normal chat for interactive model-driven tool approvals. Do not infer tool

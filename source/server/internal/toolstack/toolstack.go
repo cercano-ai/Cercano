@@ -100,7 +100,12 @@ type CapDeps struct {
 	// RestartAgent bounces the singleton agent process (used by the restart_agent
 	// capability). Optional; nil means agent restart is unavailable and
 	// restart_agent errors clearly.
-	RestartAgent        func(reason string) error
+	RestartAgent func(reason string) error
+	// RestartAgentNotice is the mode-appropriate follow-up text restart_agent
+	// reports after scheduling the bounce (who relaunches the agent). Optional;
+	// empty means the ordinary-install default (CLI reconnect loop relaunches).
+	// Development generation hosts set the pinned-session truth instead.
+	RestartAgentNotice  string
 	SessionModel        chatroute.Control
 	RestartRuntime      func(context.Context, string) (json.RawMessage, error)
 	ReasoningDiagnostic func(context.Context, reasoningexperiment.Spec) (reasoningexperiment.Report, error)
@@ -169,9 +174,10 @@ func InstallCapabilities(svc tools.Catalog, d CapDeps) {
 			}
 			return target, nil
 		},
-		EnterProfile:        d.EnterProfile,
-		RestartAgent:        d.RestartAgent,
-		SessionModel:        d.SessionModel,
+		EnterProfile:         d.EnterProfile,
+		RestartAgent:         d.RestartAgent,
+		RestartAgentNotice:   d.RestartAgentNotice,
+		SessionModel:         d.SessionModel,
 		RestartRuntime:      d.RestartRuntime,
 		ReasoningDiagnostic: d.ReasoningDiagnostic,
 		Vision:              d.Vision,

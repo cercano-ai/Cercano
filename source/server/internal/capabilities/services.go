@@ -96,14 +96,23 @@ type Services struct {
 	EnterProfile func(convID, name string) error
 
 	// RestartAgent bounces the singleton agent process: it drains in-flight
-	// turns, stops runtime children, and exits, letting the CLI's reconnect loop
-	// auto-launch a fresh agent. It is how the restart_agent capability performs
-	// a clean self-bounce (e.g. after the agent binary is rebuilt). The hook
-	// returns after scheduling the bounce, not after the process exits — the
-	// caller's tool_result must flush before the socket drops. A func hook keeps
-	// this package free of a server import, matching Dispatch/EnterProfile. Nil
-	// until wired by the server; restart_agent errors clearly if it is nil.
-	RestartAgent        func(reason string) error
+	// turns, stops runtime children, and exits. It is how the restart_agent
+	// capability performs a clean self-bounce (e.g. after the agent binary is
+	// rebuilt). Who relaunches the process afterwards depends on the startup
+	// mode — see RestartAgentNotice. The hook returns after scheduling the
+	// bounce, not after the process exits — the caller's tool_result must flush
+	// before the socket drops. A func hook keeps this package free of a server
+	// import, matching Dispatch/EnterProfile. Nil until wired by the server;
+	// restart_agent errors clearly if it is nil.
+	RestartAgent func(reason string) error
+	// RestartAgentNotice is the mode-appropriate follow-up sentence
+	// restart_agent reports after scheduling the bounce: what the user must
+	// do (or not do) to get a fresh agent. Empty means the ordinary-install
+	// default — the CLI reconnect loop auto-launches a fresh agent, so no
+	// user action is needed. A development generation host sets a pinned-session
+	// truth instead: nothing relaunches it automatically, and the user must
+	// restart the CLI so the launcher starts a fresh host.
+	RestartAgentNotice  string
 	SessionModel        chatroute.Control
 	RestartRuntime      func(context.Context, string) (json.RawMessage, error)
 	ReasoningDiagnostic func(context.Context, reasoningexperiment.Spec) (reasoningexperiment.Report, error)
