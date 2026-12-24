@@ -573,8 +573,10 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 	// profile restricts, forbidden tools are filtered out of the catalog so the
 	// model never reaches for a tool it can't have. Enforcement is separate,
 	// below at the gate — filtering is ergonomics, not the fence.
+	// The catalog is conversation-scoped: per-conversation presence (a paused
+	// child with a budget request) is re-evaluated on every rebuild.
 	hydratedTools := map[string]bool{}
-	catalog := buildCompactToolCatalog(in.Registry, in.Profile, in.TightContextFallback, hydratedTools, in.DebugMode)
+	catalog := buildCompactToolCatalog(in.Registry, in.Profile, in.TightContextFallback, hydratedTools, in.ConversationID, in.DebugMode)
 	if in.TightContextFallback {
 		log.Printf("[tool-loop] compact fallback catalog: conv=%s provider=%s model=%s tools=%d names=%v", in.ConversationID, in.Provider.Name(), in.Model, len(catalog), toolNamesForLog(catalog))
 	}
@@ -827,7 +829,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			// screenshot returned by a tool cannot be replayed as raw base64 on the next
 			// iteration.
 			hist = RewriteImagesToPlaceholders(in.VisionStore, in.ConversationID, hist)
-			catalog = buildCompactToolCatalog(in.Registry, in.Profile, in.TightContextFallback, hydratedTools, in.DebugMode)
+			catalog = buildCompactToolCatalog(in.Registry, in.Profile, in.TightContextFallback, hydratedTools, in.ConversationID, in.DebugMode)
 			// Compact BEFORE estimating the request budget so a compaction pass can
 			// actually relieve pressure, rather than running after mechanical
 			// trimming has already dropped messages. Sub-agent dispatches keep
@@ -875,7 +877,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			in.System = baseSystem + autonomyContext(ctx, in.Autonomy, in.ConversationID)
 			effectiveSystem := in.System
 			if in.TightContextFallback {
-				effectiveSystem += compactToolDirectory(in.Registry, in.Profile, hydratedTools, in.DebugMode)
+				effectiveSystem += compactToolDirectory(in.Registry, in.Profile, hydratedTools, in.ConversationID, in.DebugMode)
 				log.Printf("[tool-loop] compact fallback catalog: conv=%s provider=%s model=%s iter=%d tools=%d hydrated=%d names=%v", in.ConversationID, in.Provider.Name(), in.Model, iter+1, len(catalog), len(hydratedTools), toolNamesForLog(catalog))
 			}
 			preserveTail := preservedLoopTail(hist, priorHistoryCount, protectedPrefix)

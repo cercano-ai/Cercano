@@ -11,6 +11,7 @@ import (
 
 	"cercano/source/server/internal/agenttools"
 	"cercano/source/server/internal/broker"
+	"cercano/source/server/internal/capabilities"
 	"cercano/source/server/internal/conversation"
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
 	runnersvc "cercano/source/server/internal/runner"
@@ -207,7 +208,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 			if tool != nil {
 				reviewBatch, _ = tool.(interface{ Finalize(context.Context) error })
 				decision = &currentBudgetDecision{Tool: tool, current: current}
-				review = &runnersvc.BudgetReview{Tool: decision, Instructions: taskrun.BudgetReviewInstructions}
+				review = &runnersvc.BudgetReview{Tool: decision, Instructions: capabilities.BudgetReviewInstructions}
 				input += "\n" + evidence
 			}
 		}
