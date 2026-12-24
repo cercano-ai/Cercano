@@ -384,13 +384,16 @@ func TestTaskSubscriptionBudgetReviewStatus(t *testing.T) {
 			want := declined
 			switch name {
 			case "undecided":
-				tool, _ := reviewer.ClaimBudgetReview()
+				scope, _ := reviewer.ClaimBudgetReview()
+				if len(scope) == 0 {
+					t.Fatal("no batch to miss")
+				}
 				for i := 0; i < taskrun.MaxReviewOffers; i++ {
-					if err := tool.(interface{ Finalize(context.Context) error }).Finalize(ctx); err != nil {
+					if err := reviewer.MissOffers(ctx, scope); err != nil {
 						t.Fatal(err)
 					}
 					if i < taskrun.MaxReviewOffers-1 {
-						if again, _ := reviewer.ClaimBudgetReview(); again == nil {
+						if again, _ := reviewer.ClaimBudgetReview(); len(again) == 0 {
 							t.Fatal("undecided review was declined before the offer limit")
 						}
 					}

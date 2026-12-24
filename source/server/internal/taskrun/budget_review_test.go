@@ -2,7 +2,6 @@ package taskrun
 
 import (
 	"cercano/source/server/internal/conversation"
-	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -95,37 +94,37 @@ func TestBudgetReviewScopeAndBound(t *testing.T) {
 	m.active["foreign"] = &execution{parent: "other", extension: &extensionWait{}}
 	m.active["parent"] = &execution{parent: "parent", extension: &extensionWait{}}
 	r, _ := m.BindBudgetReviewer("parent")
-	tool, evidence := r.ClaimBudgetReview()
-	if tool == nil || !strings.Contains(evidence, "Untrusted") {
+	scope, evidence := r.ClaimBudgetReview()
+	if len(scope) != 16 || !strings.Contains(evidence, "Untrusted") {
 		t.Fatal("missing bounded evidence")
 	}
-	scoped := tool.(*budgetDecisionTool)
-	if len(scoped.scope) != 16 || !m.PendingBudgetReviews("parent") {
+	if !m.PendingBudgetReviews("parent") {
 		t.Fatal("batch bound lost")
 	}
-	for _, raw := range []string{
-		`{"task_id":"foreign","request_id":"budget_1","approve":true,"reason":"progress"}`,
-		`{"task_id":"parent","request_id":"budget_1","approve":true,"reason":"progress"}`,
-		`{"task_id":"child-00","request_id":"budget_2","approve":true,"reason":"progress"}`,
-		`{"task_id":"child-00","request_id":"budget_1","approve":true,"reason":"progress","conversation_id":"parent"}`,
-		`{"task_id":"child-00","request_id":"budget_1","approve":true,"reason":"progress","iterations":999}`,
-		`{"task_id":"child-00","request_id":"budget_1","approve":true,"reason":" "}`,
-	} {
-		if _, err := tool.Execute(context.Background(), json.RawMessage(raw)); err == nil {
-			t.Fatalf("accepted unsafe arguments: %s", raw)
-		}
+	// The claimed scope maps each child to its exact pending request; unsafe
+	// decision arguments are rejected at the standing capability's seam
+	// (see builtins/budget_decide_test.go).
+	if scope["child-00"] != "budget_1" {
+		t.Fatalf("scope lost request id: %v", scope)
 	}
 	second, _ := r.ClaimBudgetReview()
-	if len(second.(*budgetDecisionTool).scope) != 4 {
+	if len(second) != 4 {
 		t.Fatal("remaining batch missing")
 	}
-	if again, _ := r.ClaimBudgetReview(); again != nil {
+	if again, _ := r.ClaimBudgetReview(); len(again) != 0 {
 		t.Fatal("duplicate wake reoffered requests")
+	}
+	// The claimed batch is exactly the reviewer's scope: every id still
+	// reports its request as pending until decided or missed.
+	for id, request := range scope {
+		if !r.BudgetRequestPending(id, request) {
+			t.Fatalf("claimed request not pending: %s", id)
+		}
 	}
 }
 
-// Finalization owns the captured batch, not whatever happens to be pending later.
-func TestBudgetReviewFinalizeExactBatch(t *testing.T) {
+// Miss accounting owns the captured batch, not whatever happens to be pending later.
+func TestBudgetReviewMissOffersExactBatch(t *testing.T) {
 	for _, mode := range []string{"partial", "approve_race", "stopped", "replaced", "closed"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
@@ -164,8 +163,7 @@ func TestBudgetReviewFinalizeExactBatch(t *testing.T) {
 				waits[id] = e.extension
 			}
 			r, _ := m.BindBudgetReviewer("parent")
-			tool, _ := r.ClaimBudgetReview()
-			batch := tool.(*budgetDecisionTool)
+			scope, _ := r.ClaimBudgetReview()
 			switch mode {
 			case "partial":
 				if err := r.Decide(ctx, "one", "budget_1", true); err != nil {
@@ -183,7 +181,7 @@ func TestBudgetReviewFinalizeExactBatch(t *testing.T) {
 				wg.Add(1)
 				go func() { defer wg.Done(); _ = r.Decide(ctx, "one", "budget_1", true) }()
 			}
-			finalErr := batch.Finalize(ctx)
+			finalErr := r.MissOffers(ctx, scope)
 			wg.Wait()
 			if mode == "closed" {
 				if finalErr == nil {

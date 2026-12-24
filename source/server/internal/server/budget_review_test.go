@@ -8,7 +8,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"cercano/source/server/internal/agenttools"
 	"cercano/source/server/internal/capabilities"
+	"cercano/source/server/internal/capabilities/agentadapter"
 	"cercano/source/server/internal/capabilities/builtins"
 	"cercano/source/server/internal/runner"
 	"cercano/source/server/pkg/proto"
@@ -28,6 +30,15 @@ func TestBudgetReviewIdleLifecycle(t *testing.T) {
 	for _, action := range []string{"approve", "decline", "stop"} {
 		t.Run(action, func(t *testing.T) {
 			s, store := newServerWithStore(t)
+			// The helper registry wires builtins with empty services, which
+			// fails the standing capability closed. Re-wire it exactly as
+			// production does: the adapter over the capability with the
+			// host's trusted per-chat task service.
+			reg := agenttools.NewRegistry()
+			if err := reg.Register(agentadapter.AsTool(builtins.BudgetDecide(), "budget_decide", capabilities.Services{Tasks: serverTasks{s}})); err != nil {
+				t.Fatal(err)
+			}
+			s.SetToolRegistry(reg)
 			if err := store.EnsureConversation(t.Context(), "owner", t.TempDir(), "fixture"); err != nil {
 				t.Fatal(err)
 			}
@@ -245,12 +256,18 @@ func TestBudgetReviewAfterLaunchingTurnEnds(t *testing.T) {
 						t.Errorf("budget handoff recorded human blocker: %v, want %v", blocked, human)
 					}
 				} else if req.BudgetReview != nil {
-					args, _ := json.Marshal(map[string]any{"task_id": childID, "request_id": "budget_1", "approve": true, "reason": "useful elimination"})
-					if _, err := req.BudgetReview.Tool.Execute(ctx, args); err != nil {
-						return runner.Result{}, err
-					}
-					close(reviewDone)
-				} else if strings.HasPrefix(req.Input, autonomyContinuationMarkerPrefix) {
+				// The fixture stands in for the model deciding through the
+				// standing capability: bind the reviewer for the trusted
+				// parent and record the decision.
+				reviewer, bindErr := m.BindBudgetReviewer("owner")
+				if bindErr != nil {
+					return runner.Result{}, bindErr
+				}
+				if err := reviewer.Decide(ctx, childID, "budget_1", true); err != nil {
+					return runner.Result{}, err
+				}
+				close(reviewDone)
+			} else if strings.HasPrefix(req.Input, autonomyContinuationMarkerPrefix) {
 					select {
 					case <-reviewDone:
 					default:

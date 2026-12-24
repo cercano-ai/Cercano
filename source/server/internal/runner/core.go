@@ -519,19 +519,13 @@ func (c *Core) RunTurn(
 		sink.Emit(Event{Kind: EventToken, Text: t})
 	}
 
-	// 4. Build watchdog gate/turn-end and the per-turn gated registry.
+	// 4. Build watchdog gate/turn-end and the gated registry.
 	// Watchdog is default-OFF (d.Watchdog == nil ⇒ unchanged behavior).
+	// A budget review turn needs no per-turn registry: the standing
+	// budget_decide capability is present through the shared registry
+	// whenever the conversation has pending requests, including this
+	// review wake turn.
 	gateRegistry := c.d.Tools.Registry()
-	if req.BudgetReview != nil {
-		reg := agenttools.NewRegistry()
-		for _, t := range gateRegistry.All() {
-			_ = reg.Register(t)
-		}
-		if err := reg.Register(req.BudgetReview.Tool); err != nil {
-			return Result{}, err
-		}
-		gateRegistry = reg
-	}
 	var wdGate agent.WatchdogGate
 	var wdTurnEnd agent.WatchdogTurnEnd
 	var wd *watchdog.Watchdog
@@ -569,18 +563,12 @@ func (c *Core) RunTurn(
 	// 5. Read the active capability profile (read-only planning fence / autonomous
 	// mode signal). Live accessor: read at turn time so a mid-session mode switch
 	// takes effect on the next turn. Nil accessor = unrestricted (zero Profile).
+	// A budget review turn needs no profile escape hatch: budget_decide is
+	// read-tier, and its per-conversation presence holds through the shared
+	// registry (see step 4).
 	var profile agent.Profile
 	if c.d.Profiles != nil {
 		profile = c.d.Profiles(req.ConversationID)
-	}
-
-	if req.BudgetReview != nil {
-		caps := make(map[string]bool, len(profile.ExtraCaps)+1)
-		for k, v := range profile.ExtraCaps {
-			caps[k] = v
-		}
-		caps[req.BudgetReview.Tool.Name()] = true
-		profile.ExtraCaps = caps
 	}
 
 	// 6. Internal adapter: agent.LoopEvent → runner.Event, forwarded to sink.
@@ -878,7 +866,7 @@ func (c *Core) runLoop(
 		Model:                model,
 		Tier:                 tier,
 		System:               BuildSystemPrompt(c.d, req.WorkDir, profile) + managedsettings.SkillPrompt(ctx) + budgetReviewInstructions(req) + req.InputRequestContext,
-		PreauthorizedTools:   budgetReviewPreauthorization(req),
+		PreauthorizedTools:   nil,
 		WorkDir:              req.WorkDir,
 		ConversationID:       req.ConversationID,
 		VisionStore:          c.d.VisionStore,
@@ -1312,10 +1300,4 @@ func budgetReviewInstructions(req Request) string {
 		return ""
 	}
 	return "\n\n" + req.BudgetReview.Instructions
-}
-func budgetReviewPreauthorization(req Request) []string {
-	if req.BudgetReview == nil {
-		return nil
-	}
-	return []string{req.BudgetReview.Tool.Name()}
 }

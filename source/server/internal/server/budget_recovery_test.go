@@ -103,8 +103,14 @@ func TestBudgetReviewServerRecoveryDiscovery(t *testing.T) {
 	second.inProcessRunner = completionProbeRunner{run: func(ctx context.Context, req runner.Request, _ runner.PermissionRequester) (runner.Result, error) {
 		if req.BudgetReview != nil {
 			reviews.Add(1)
-			args, _ := json.Marshal(map[string]any{"task_id": accepted.ID, "request_id": "budget_1", "approve": true, "reason": "retained evidence justifies continuation"})
-			if _, err := req.BudgetReview.Tool.Execute(ctx, args); err != nil {
+			// The fixture stands in for the model deciding through the
+			// standing capability: the host re-binds the reviewer for the
+			// trusted parent and records the decision.
+			reviewer, bindErr := second.taskManager.BindBudgetReviewer("owner")
+			if bindErr != nil {
+				return runner.Result{}, bindErr
+			}
+			if err := reviewer.Decide(ctx, accepted.ID, "budget_1", true); err != nil {
 				return runner.Result{}, err
 			}
 		}
