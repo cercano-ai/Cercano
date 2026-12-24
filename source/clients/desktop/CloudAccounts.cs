@@ -91,6 +91,7 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
                     (account.Active ? "  ·  Active" : ""), TextWrapping = TextWrapping.Wrap });
                 AddKeyEntry(account, token);
                 AddRemoval(account, token);
+                AddActivation(account, token);
             }
             if (accounts.Count == 0) inventory.Children.Add(new TextBlock { Text = "No accounts configured." });
         }

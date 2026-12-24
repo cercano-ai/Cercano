@@ -167,6 +167,75 @@ public class CloudAccountTests
         }
     }
 
+    // The terminal activates on explicit selection with no confirmation step
+    // (source/clients/cli/internal/ui/wizard_accounts.go confirmCloudAccount and
+    // source/clients/cli/internal/slash/config.go /cloud use), so the desktop
+    // must activate immediately on the single click and move the marker on reload.
+    [AvaloniaFact]
+    public async Task ActivatingAnInactiveAccountMovesTheActiveMarkerWithoutAPrompt()
+    {
+        using var session = new Fake("", false);
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, session.Address, default);
+        var page = new CloudAccounts(vm);
+        var window = new Window { Content = page };
+        window.Show();
+        try
+        {
+            await page.RefreshAsync(default);
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text?.Contains("  ·  Active") == true);
+            Click(FindButton(page, "Set active"));
+            Assert.Equal("work", Assert.Single(session.Activated));
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text == "work  ·  provider  ·  Active");
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text == "Account activated.");
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(), x => Equals(x.Content, "Set active"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task ActiveAccountsOfferNoActivationControl()
+    {
+        using var session = new Fake("", true);
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, session.Address, default);
+        var page = new CloudAccounts(vm);
+        var window = new Window { Content = page };
+        window.Show();
+        try
+        {
+            await page.RefreshAsync(default);
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text == "work  ·  provider  ·  Active");
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(), x => Equals(x.Content, "Set active"));
+            Assert.Empty(session.Activated);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task FailedActivationShowsAFixedStatusAndReloadsTheInventory()
+    {
+        const string rawError = "fixture agent diagnostic: activation rejected";
+        using var session = new Fake("", false) { ActivationSucceeds = false };
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, session.Address, default);
+        var page = new CloudAccounts(vm);
+        var window = new Window { Content = page };
+        window.Show();
+        try
+        {
+            await page.RefreshAsync(default);
+            Click(FindButton(page, "Set active"));
+            Assert.Empty(session.Activated);
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text == "Activation not confirmed. The profile may have changed.");
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text?.Contains("  ·  Active") == true);
+            var text = page.GetVisualDescendants().OfType<TextBlock>().Select(x => x.Text)
+                .Concat(page.GetVisualDescendants().OfType<ContentControl>().Select(x => x.Content as string));
+            Assert.DoesNotContain(text, x => x?.Contains(rawError) == true);
+        }
+        finally { window.Close(); }
+    }
+
     private static TextBox OpenKeyEntry(CloudAccounts page)
     {
         Click(FindButton(page, "Set API key…"));
@@ -181,9 +250,11 @@ public class CloudAccountTests
     private static void Click(Button button) =>
         button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
-    private sealed class Fake(string url, bool active) : IAgentSession, ICloudLoginSession, ICloudInventory, ICloudRemoval
+    private sealed class Fake(string url, bool active) : IAgentSession, ICloudLoginSession, ICloudInventory, ICloudRemoval, ICloudActivation
     {
         public List<string> Removed = new();
+        public List<string> Activated = new();
+        public bool ActivationSucceeds = true;
         public List<(string Name, string Key)> KeySubmissions { get; } = new();
         public Task KeySave { get; init; } = Task.CompletedTask;
         public Task<bool> RemoveAccountAsync(string name, CancellationToken token)
@@ -191,9 +262,16 @@ public class CloudAccountTests
             Removed.Add(name);
             return Task.FromResult(false);
         }
+        public Task<bool> ActivateAsync(string name, CancellationToken token)
+        {
+            if (ActivationSucceeds) Activated.Add(name);
+            return Task.FromResult(ActivationSucceeds);
+        }
         public const string Manual = "https://claude.ai/oauth/authorize?manual=true";
+        // Reflects activations on reload so the Active marker can move. No existing
+        // behavior changes: Activated is empty unless an activation test runs.
         public Task<IReadOnlyList<CloudAccount>> AccountsAsync(CancellationToken token) =>
-            Task.FromResult<IReadOnlyList<CloudAccount>>([new("work", "provider", active, AcceptsKey: true)]);
+            Task.FromResult<IReadOnlyList<CloudAccount>>([new("work", "provider", active || Activated.Contains("work"), AcceptsKey: true)]);
         public string Address => "fixture:123";
         public bool CanLogin => true;
         public bool? Activate;
