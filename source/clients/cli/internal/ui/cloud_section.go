@@ -126,6 +126,15 @@ func (sp *settingsPage) cloudProviderListSection() form.Section {
 	rows := buildCloudRowsFromProviders(sp.cloudView)
 	var fields []form.Field
 	seen := map[string]bool{}
+	// A provider with extra accounts renders indented sub-rows below its
+	// merged row; in that case the merged row must also identify which
+	// account it carries, or its primary account looks missing from the list.
+	familyHasSubs := map[string]bool{}
+	for _, r := range rows {
+		if r.IsProfile && r.SubProfile && r.Preset != nil {
+			familyHasSubs[cloudProviderFamily(r.Preset.ID)] = true
+		}
+	}
 	for _, r := range rows {
 		if !r.IsProfile {
 			continue
@@ -145,6 +154,9 @@ func (sp *settingsPage) cloudProviderListSection() form.Section {
 			}
 			seen[family] = true
 			label = cloudProviderLabel(r.Preset.ID, r.Preset.Label)
+			if familyHasSubs[family] && r.Profile != nil {
+				label += " — " + r.Profile.AccountDisplayNameLabel()
+			}
 		}
 		fields = append(fields, form.NewRow("cloud-row:"+r.ID, label, authHint(r), r.Active))
 	}

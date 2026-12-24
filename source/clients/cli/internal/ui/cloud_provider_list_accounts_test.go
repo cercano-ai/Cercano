@@ -32,9 +32,24 @@ func TestCloudProviderListShowsAllAccounts(t *testing.T) {
 	if len(rows) != 3 {
 		t.Fatalf("provider list rendered %d account rows, want 3: %v", len(rows), rows)
 	}
-	if label := rows["openai-responses"]; label != "OpenAI" {
-		t.Fatalf("primary row label = %q, want family label %q", label, "OpenAI")
+	if label := rows["openai-responses"]; label != "OpenAI — b@wowzer.net" {
+		t.Fatalf("primary row label = %q, want family label with account identity %q", label, "OpenAI — b@wowzer.net")
 	}
+	// A single-account provider keeps its bare family label.
+	single := cloudSamplePage()
+	single.profiles = profiles[:1]
+	single.cloudView = view
+	single.cloudView.Providers[0].Profiles = profiles[:1]
+	section = single.cloudProviderListSection()
+	for _, f := range section.Fields {
+		if f.Key() == "cloud-row:profile:openai-responses" {
+			if got := f.Label(); got != "OpenAI" {
+				t.Fatalf("single-account provider label = %q, want bare family label %q", got, "OpenAI")
+			}
+			return
+		}
+	}
+	t.Fatal("openai-responses row missing from single-account provider list")
 	for _, id := range []string{"openai-responses-2", "openai-responses-3"} {
 		label, ok := rows[id]
 		if !ok {
