@@ -3,7 +3,7 @@ using Grpc.Core;
 
 namespace Cercano.Desktop;
 
-internal enum SlashAction { Existing, Help, Find, Settings, Model, Rename, NewChat, Chats, Quit, ContextMaintenance, Plan, Export, ExportTrajectory, Unavailable, Unknown }
+internal enum SlashAction { Existing, Help, Find, Settings, Model, Rename, NewChat, Chats, Quit, ContextMaintenance, Plan, Export, ExportTrajectory, Tools, Tool, Unavailable, Unknown }
 
 internal readonly record struct SlashRoute(SlashAction Action, string? Page = null);
 
@@ -48,13 +48,15 @@ internal static class SlashCommands
         ["context-regen"] = new(SlashAction.ContextMaintenance),
         ["compact"] = new(SlashAction.ContextMaintenance),
         ["clear-compacted-context"] = new(SlashAction.ContextMaintenance),
-        ["elide-context"] = new(SlashAction.ContextMaintenance)
+        ["elide-context"] = new(SlashAction.ContextMaintenance),
+        ["tools"] = new(SlashAction.Tools),
+        ["tool"] = new(SlashAction.Tool)
     };
 
     // Terminal commands whose agent operations the desktop does not offer yet.
     private static readonly string[] Unavailable =
     [
-        "auto", "tools", "tool", "restart-agent", "bounce",
+        "auto", "restart-agent", "bounce",
         "escalate", "ultrathink"
     ];
 
@@ -271,6 +273,22 @@ public sealed partial class WorkspaceViewModel
                 {
                     Draft = "";
                     _ = ExportAsync(trajectory: true);
+                }
+                break;
+            case SlashAction.Tools:
+                // Same gating as the chat model command: the list is only read
+                // from the owned, idle, selected chat.
+                if (CanRunTool && agent is IToolListSession) { Draft = ""; _ = ListToolsAsync(); }
+                else Status = "Not sent. Tools can be listed only in your own idle chat.";
+                break;
+            case SlashAction.Tool:
+                if (!CanRunTool) Status = "Not sent. Tools can be invoked only in your own idle chat.";
+                else if (agent is not IToolListSession) NotAvailableHere();
+                else
+                {
+                    var toolTokens = args.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                    if (toolTokens.Length == 0) Status = $"Not sent. {ToolRendering.Usage}";
+                    else { Draft = ""; _ = InvokeToolAsync(toolTokens[0], toolTokens[1..]); }
                 }
                 break;
             case SlashAction.Unavailable:
