@@ -187,16 +187,17 @@ func newRuntimeDashboard(ag *agentclient.Client, p theme.Palette, s theme.Styles
 	search.CharLimit = 0
 	search.SetWidth(32)
 	blinkCmd := search.Focus()
-	// The Runtime tab never renders a catalog block (see fullContent's mode
-	// guard), so starting it focused on the catalog routes every keypress to
-	// an invisible model list — arrow keys silently move a cursor nothing
-	// shows, and Enter can fire the catalog's download action against
-	// whatever real model that cursor lands on. Start on actions instead;
-	// the Models tab keeps the existing catalog-first behavior.
-	focus := runtimeFocusFilter
-	if mode == dashboardModeRuntime {
-		focus = runtimeFocusActions
-	}
+	// Both tabs start on the action blocks, never the catalog search:
+	// - The Runtime tab never renders a catalog block (see fullContent's
+	//   mode guard), so catalog focus would route every keypress to an
+	//   invisible model list — and Enter there fires a real download.
+	// - The Models tab leads with the model tiers (the first action
+	//   section, rendered above the catalog), so the cursor starts on
+	//   the most-capable tier row; the catalog search is one tab away.
+	// operationCursor 0 is the first action row once the initial snapshot
+	// arrives; until then the page renders its loading placeholder, and
+	// applySnapshot falls back to the filter when no action rows exist.
+	focus := runtimeFocusActions
 	dashboard := &runtimeDashboard{
 		palette:         p,
 		styles:          s,
@@ -237,6 +238,13 @@ func (d *runtimeDashboard) applySnapshot(msg runtimeDashboardSnapshotMsg) tea.Cm
 	d.snapshot = msg.snapshot
 	d.loaded = true
 	d.clampOperationCursor()
+	if d.mode == dashboardModeModels && d.focus == runtimeFocusActions && len(d.operationActions()) == 0 {
+		// No actionable rows anywhere on the page (no tier slots,
+		// downloads, installed or process entries): the catalog search is
+		// the only focusable content, so park there instead of an empty
+		// action space.
+		d.focusFilter()
+	}
 	if tier := d.pendingTierPick; tier != "" {
 		d.pendingTierPick = ""
 		d.openPendingTierPicker(tier)
@@ -494,12 +502,11 @@ func (d *runtimeDashboard) sectionStarts() []int {
 }
 
 // advanceSection moves focus one STOP forward (dir=+1, tab) or backward
-// (dir=-1, shift+tab). On the Models tab the ordered stops are:
-// filter → list → each action section's first row → wraps back to
-// filter. On the Runtime tab (no catalog block) the stops are just the
-// action sections, wrapping among themselves. This is what makes the
-// model-tiers section directly tabbable instead of requiring a dozen
-// arrow presses through the sections above it.
+// (dir=-1, shift+tab). On the Models tab the stops follow the PAGE order
+// (see modelsStops): model tiers → catalog search → catalog rows →
+// downloads → installed → processes, wrapping back to the tiers. On the
+// Runtime tab (no catalog block) the stops are just the action sections,
+// wrapping among themselves.
 func (d *runtimeDashboard) advanceSection(dir int) {
 	starts := d.sectionStarts()
 
@@ -516,38 +523,84 @@ func (d *runtimeDashboard) advanceSection(dir int) {
 		return
 	}
 
-	// Models tab: build the ordered stop list as filter, list, then one
-	// entry per action section. We track position by a small index space:
-	//   0 = filter, 1 = list, 2+ = action section (index-2).
-	nStops := 2 + len(starts)
-	cur := d.currentStopIndex(starts)
-	nxt := ((cur+dir)%nStops + nStops) % nStops
-	// An empty catalog leaves the list stop with nothing to focus: skip it
-	// in the direction of travel (forward into the first action section,
-	// backward out to the filter) so focus never parks on — or bounces off —
-	// an invisible list. Without this, tab from the filter looped back to
-	// the filter and the tiers below were unreachable by keyboard.
-	if nxt == 1 && len(filteredCatalogModels(d.catalogModels(), d.catalogSearch.Value())) == 0 {
-		if dir > 0 && len(starts) > 0 {
-			nxt = 2
-		} else {
-			nxt = 0
-		}
+	stops := d.modelsStops()
+	if len(stops) == 0 {
+		return
 	}
-	d.gotoStop(nxt, starts)
+	cur := d.currentModelsStop(stops)
+	nxt := ((cur+dir)%len(stops) + len(stops)) % len(stops)
+	d.gotoModelsStop(stops[nxt])
 }
 
-// currentStopIndex maps the current focus/cursor to the flat stop index
-// used by advanceSection on the Models tab (0=filter, 1=list, 2+=action
-// section ordinal + 2).
-func (d *runtimeDashboard) currentStopIndex(starts []int) int {
-	switch d.focus {
-	case runtimeFocusFilter:
+// runtimeDashboardStop is one keyboard focus stop on the Models tab: the
+// catalog search (filter), the catalog model rows (list), or an action
+// section at its first row (actions + the section's flat-cursor start).
+type runtimeDashboardStop struct {
+	focus  runtimeDashboardFocus
+	cursor int // action-section start; meaningful only for actions
+}
+
+// modelsStops lists the Models-tab focus stops in PAGE ORDER: the model
+// tiers (the first action section, rendered above the catalog), the
+// catalog search, the catalog rows (only when the filtered catalog has
+// rows to focus), then the remaining action sections (downloads,
+// installed, processes) in render order. Tab, shift+tab, and the
+// cross-section arrow moves all walk this list, so keyboard focus
+// follows the page top to bottom.
+func (d *runtimeDashboard) modelsStops() []runtimeDashboardStop {
+	starts := d.sectionStarts()
+	var stops []runtimeDashboardStop
+	if len(starts) > 0 {
+		stops = append(stops, runtimeDashboardStop{focus: runtimeFocusActions, cursor: starts[0]})
+	}
+	stops = append(stops, runtimeDashboardStop{focus: runtimeFocusFilter})
+	if len(filteredCatalogModels(d.catalogModels(), d.catalogSearch.Value())) > 0 {
+		stops = append(stops, runtimeDashboardStop{focus: runtimeFocusList})
+	}
+	rest := starts
+	if len(rest) > 0 {
+		rest = rest[1:]
+	}
+	for _, s := range rest {
+		stops = append(stops, runtimeDashboardStop{focus: runtimeFocusActions, cursor: s})
+	}
+	return stops
+}
+
+// currentModelsStop returns the index into stops of wherever focus
+// currently sits. A focus that matches no stop (e.g. the list while the
+// filter just emptied it) resolves to the top of the page.
+func (d *runtimeDashboard) currentModelsStop(stops []runtimeDashboardStop) int {
+	if d.focus == runtimeFocusActions {
+		starts := d.sectionStarts()
+		if len(starts) > 0 {
+			want := starts[d.currentActionSection(starts)]
+			for i, st := range stops {
+				if st.focus == runtimeFocusActions && st.cursor == want {
+					return i
+				}
+			}
+		}
 		return 0
+	}
+	for i, st := range stops {
+		if st.focus == d.focus {
+			return i
+		}
+	}
+	return 0
+}
+
+// gotoModelsStop moves focus to a stop from modelsStops.
+func (d *runtimeDashboard) gotoModelsStop(st runtimeDashboardStop) {
+	switch st.focus {
+	case runtimeFocusFilter:
+		d.focusFilter()
+		d.catalogMessage = ""
 	case runtimeFocusList:
-		return 1
+		d.focusList()
 	default:
-		return 2 + d.currentActionSection(starts)
+		d.focusActionsAt(st.cursor)
 	}
 }
 
@@ -561,37 +614,6 @@ func (d *runtimeDashboard) currentActionSection(starts []int) int {
 		}
 	}
 	return current
-}
-
-// gotoStop moves focus to the flat stop index computed by advanceSection.
-func (d *runtimeDashboard) gotoStop(stop int, starts []int) {
-	switch {
-	case stop == 0:
-		d.focusFilter()
-		d.catalogMessage = ""
-	case stop == 1:
-		// Only land on the list if it has rows; otherwise fall back to
-		// the filter. advanceSection skips the list stop entirely when the
-		// catalog is empty (see its empty-list guard), so reaching here
-		// with an empty list means a direct gotoStop(1) call — keep focus
-		// somewhere visible rather than an invisible list.
-		if len(filteredCatalogModels(d.catalogModels(), d.catalogSearch.Value())) == 0 || len(starts) == 0 {
-			d.focusFilter()
-			d.catalogMessage = ""
-			return
-		}
-		d.focusList()
-	default:
-		if len(starts) == 0 {
-			d.focusFilter()
-			return
-		}
-		d.focus = runtimeFocusActions
-		d.catalogSearch.Blur()
-		d.catalogMessage = ""
-		d.operationCursor = starts[clampIndex(stop-2, len(starts))]
-		d.scrollFollowAction()
-	}
 }
 
 // scrollFollowAction scrolls the page so the selected action row is
@@ -617,6 +639,20 @@ func (d *runtimeDashboard) updateOperations(msg tea.KeyPressMsg) (tea.Cmd, bool)
 	case "esc":
 		return nil, true
 	case "up":
+		starts := d.sectionStarts()
+		if k := d.currentActionSection(starts); k > 0 && d.operationCursor == starts[k] {
+			// At the first row of a section below the catalog: hop up to
+			// the previous stop (the catalog rows, or the search box when
+			// there are none) so the arrow keys walk the page in both
+			// directions, matching tab/shift+tab.
+			stops := d.modelsStops()
+			prev := d.currentModelsStop(stops) - 1
+			if prev < 0 {
+				prev = len(stops) - 1
+			}
+			d.gotoModelsStop(stops[prev])
+			return nil, false
+		}
 		if d.operationCursor > 0 {
 			d.operationCursor--
 		}
@@ -691,8 +727,10 @@ func (d *runtimeDashboard) operationActions() []runtimeDashboardAction {
 func (d *runtimeDashboard) atSectionTop() bool {
 	switch d.focus {
 	case runtimeFocusFilter:
-		// The filter is the topmost stop — up from here climbs to the strip.
-		return true
+		// Up from the search box hops to the model tiers above it
+		// (updateFilter's up handler), so the filter is never the
+		// climb-back point.
+		return false
 	case runtimeFocusList:
 		// Up from the list returns to the filter (handled in updateList),
 		// so the list is never the climb-back point.
@@ -711,9 +749,11 @@ func (d *runtimeDashboard) clampOperationCursor() {
 }
 
 // updateFilter handles keys while the catalog search box is focused. It
-// types into the filter, and moves focus down into the model list on
-// down/tab. esc clears a non-empty filter (or closes the surface when
-// already empty); shift+tab hands focus back up to the tab strip.
+// types into the filter, moves focus down into the model list on down/tab
+// (continuing past it to the sections below when the list is empty), and
+// hops back up to the model tiers on up. esc clears a non-empty filter (or
+// closes the surface when already empty); shift+tab hands focus back up to
+// the tab strip.
 func (d *runtimeDashboard) updateFilter(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	switch msg.String() {
 	case "ctrl+r":
@@ -727,18 +767,28 @@ func (d *runtimeDashboard) updateFilter(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, false
 		}
 		return nil, true
-	case "down", "tab":
-		// Drop into the model list.
-		if len(filteredCatalogModels(d.catalogModels(), d.catalogSearch.Value())) > 0 {
-			d.focusList()
-			return d.maybeFetchEstimate(), false
+	case "up":
+		// Hop up the page to the previous stop — the model tiers above
+		// the catalog (wrapping to the bottom section when none).
+		stops := d.modelsStops()
+		prev := d.currentModelsStop(stops) - 1
+		if prev < 0 {
+			prev = len(stops) - 1
 		}
-		// Empty list (offline agent, failed catalog fetch, no matches):
-		// continue down into the first action section (model tiers) so
-		// the search box is not a dead end.
-		starts := d.sectionStarts()
-		if len(starts) > 0 {
-			d.focusActionsAt(starts[0])
+		d.gotoModelsStop(stops[prev])
+		return nil, false
+	case "down", "tab":
+		// Continue down the page: into the model rows when the filtered
+		// catalog has any, else straight past the empty list to the next
+		// section below the catalog — the search box is never a dead end.
+		stops := d.modelsStops()
+		nxt := d.currentModelsStop(stops) + 1
+		if nxt >= len(stops) {
+			nxt = 0
+		}
+		d.gotoModelsStop(stops[nxt])
+		if d.focus == runtimeFocusList {
+			return d.maybeFetchEstimate(), false
 		}
 		return nil, false
 	case "enter":
@@ -792,15 +842,17 @@ func (d *runtimeDashboard) updateList(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			d.keepCatalogCursorVisible(d.catalogRowBudget(), len(models))
 			return d.maybeFetchEstimate(), false
 		}
-		// At the bottom of the list: continue down into the first action
-		// section (model tiers) so the list never traps focus either.
-		starts := d.sectionStarts()
-		if len(starts) > 0 {
-			d.focusActionsAt(starts[0])
-			return nil, false
+		// At the bottom of the list: continue down the page into the next
+		// section below the catalog (downloads, installed, processes —
+		// wrapping back up to the model tiers when the list is the last
+		// stop), so the list never traps focus.
+		stops := d.modelsStops()
+		nxt := d.currentModelsStop(stops) + 1
+		if nxt >= len(stops) {
+			nxt = 0
 		}
-		d.keepCatalogCursorVisible(d.catalogRowBudget(), len(models))
-		return d.maybeFetchEstimate(), false
+		d.gotoModelsStop(stops[nxt])
+		return nil, false
 	case "home":
 		d.catalogCursor = 0
 		d.catalogTop = 0
@@ -881,10 +933,10 @@ func (d *runtimeDashboard) focusList() {
 }
 
 // focusActionsAt moves focus into the flat action space at the given
-// section start, blurring the search box. It is the shared "leave the
-// catalog for the action blocks" move so the search box and the model
-// list are never dead ends when the user wants the tiers or installed
-// sections below.
+// section start, blurring the search box. It is the shared "move between
+// the catalog and the action blocks" move so the search box and the model
+// list are never dead ends when the user wants the tiers or the sections
+// below the catalog.
 func (d *runtimeDashboard) focusActionsAt(start int) {
 	d.focus = runtimeFocusActions
 	d.catalogSearch.Blur()

@@ -27,37 +27,41 @@ func focusNavTestDashboard() *runtimeDashboard {
 	return d
 }
 
-// The Models-mode fixture yields two action sections: installed models
-// (start + delete for the downloaded model) and model tiers (every slot).
-// The open-model / runtime picker now lives on the Runtime tab, and
-// downloads and processes are empty here so both are skipped by tab.
+// The Models-mode fixture yields two action sections in PAGE order:
+// model tiers (every slot) first, then installed models (start + delete
+// for the downloaded model). Downloads and processes are empty here so
+// tab skips them. The page reads: tiers → catalog search → catalog
+// rows → installed models.
 func TestTabWalksSections(t *testing.T) {
 	d := focusNavTestDashboard()
 	starts := d.sectionStarts()
 	if len(starts) != 2 {
-		t.Fatalf("sectionStarts = %v, want [installed, tiers]", starts)
+		t.Fatalf("sectionStarts = %v, want [tiers, installed]", starts)
+	}
+	if rows := d.actionSections()[0].rows(); len(rows) == 0 || rows[0].Action.Kind != runtimeActionTierPick {
+		t.Fatal("first action section must be the model tiers")
 	}
 	tab := tea.KeyPressMsg{Code: tea.KeyTab}
 
-	// Stops on the Models tab: filter -> list -> installed -> tiers -> filter.
-	d.Update(tab) // filter -> list
-	if d.focus != runtimeFocusList {
-		t.Fatalf("after 1 tab: focus=%v, want list", d.focus)
-	}
-	d.Update(tab) // list -> installed models
-	if d.focus != runtimeFocusActions || d.operationCursor != starts[0] {
-		t.Fatalf("after 2 tabs: focus=%v cursor=%d, want actions@%d", d.focus, d.operationCursor, starts[0])
-	}
-	d.Update(tab) // -> model tiers
-	if d.operationCursor != starts[1] {
-		t.Fatalf("after 3 tabs: cursor=%d, want tiers start %d", d.operationCursor, starts[1])
-	}
-	if d.scrollOffset == 0 {
-		t.Fatal("tabbing into tiers should scroll the viewport down")
-	}
-	d.Update(tab) // wraps back to the filter
+	// Entry focus (set by newRuntimeDashboard): the first tier row.
+	d.focus = runtimeFocusActions
+	d.operationCursor = starts[0]
+
+	d.Update(tab) // tiers -> catalog search
 	if d.focus != runtimeFocusFilter {
-		t.Fatal("tab past the last section should return to the filter")
+		t.Fatalf("after 1 tab: focus=%v, want filter", d.focus)
+	}
+	d.Update(tab) // search -> catalog rows
+	if d.focus != runtimeFocusList {
+		t.Fatalf("after 2 tabs: focus=%v, want list", d.focus)
+	}
+	d.Update(tab) // rows -> installed models (below the catalog)
+	if d.focus != runtimeFocusActions || d.operationCursor != starts[1] {
+		t.Fatalf("after 3 tabs: focus=%v cursor=%d, want actions@%d", d.focus, d.operationCursor, starts[1])
+	}
+	d.Update(tab) // wraps back up to the tiers
+	if d.focus != runtimeFocusActions || d.operationCursor != starts[0] {
+		t.Fatalf("after 4 tabs: focus=%v cursor=%d, want actions@%d (wrap to tiers)", d.focus, d.operationCursor, starts[0])
 	}
 }
 
@@ -66,30 +70,33 @@ func TestShiftTabWalksSectionsInReverse(t *testing.T) {
 	starts := d.sectionStarts()
 	shiftTab := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
 
-	// Reverse stops: filter -> tiers -> installed -> list -> filter.
-	d.Update(shiftTab) // filter wraps to the LAST section — model tiers
+	// Entry focus: the first tier row.
+	d.focus = runtimeFocusActions
+	d.operationCursor = starts[0]
+
+	d.Update(shiftTab) // tiers wraps to the LAST stop — installed models
 	if d.focus != runtimeFocusActions || d.operationCursor != starts[len(starts)-1] {
-		t.Fatalf("shift+tab from filter: focus=%v cursor=%d, want tiers start %d", d.focus, d.operationCursor, starts[len(starts)-1])
+		t.Fatalf("shift+tab from tiers: focus=%v cursor=%d, want actions@%d", d.focus, d.operationCursor, starts[len(starts)-1])
 	}
-	d.Update(shiftTab) // -> installed models
-	if d.operationCursor != starts[0] {
-		t.Fatalf("second shift+tab: cursor=%d, want installed start %d", d.operationCursor, starts[0])
-	}
-	d.Update(shiftTab) // -> list
+	d.Update(shiftTab) // -> catalog rows
 	if d.focus != runtimeFocusList {
-		t.Fatalf("third shift+tab: focus=%v, want list", d.focus)
+		t.Fatalf("second shift+tab: focus=%v, want list", d.focus)
 	}
-	d.Update(shiftTab) // -> back out to filter
+	d.Update(shiftTab) // -> catalog search
 	if d.focus != runtimeFocusFilter {
-		t.Fatal("shift+tab past the list should return to the filter")
+		t.Fatalf("third shift+tab: focus=%v, want filter", d.focus)
+	}
+	d.Update(shiftTab) // -> back up to the tiers
+	if d.focus != runtimeFocusActions || d.operationCursor != starts[0] {
+		t.Fatalf("fourth shift+tab: focus=%v cursor=%d, want actions@%d (tiers)", d.focus, d.operationCursor, starts[0])
 	}
 }
 
 // With an EMPTY catalog (offline agent, failed catalog fetch, or no
-// matches), the list stop has no rows. Tab and ↓ from the filter must
-// skip the empty list and land in the first action section (model
-// tiers) — not bounce back to the filter, which left the search box as
-// a dead end: the tiers below it were visible but unreachable.
+// matches), the list has no rows, so the stop order collapses to
+// tiers → search. Tab and ↓ from the search box must reach the model
+// tiers — not bounce back — so the tiers stay reachable by keyboard
+// however empty the catalog is.
 func TestTabAndDownReachTiersWithEmptyCatalog(t *testing.T) {
 	keys := []tea.KeyPressMsg{
 		{Code: tea.KeyTab},
@@ -114,10 +121,10 @@ func TestTabAndDownReachTiersWithEmptyCatalog(t *testing.T) {
 	}
 }
 
-// ↓ at the bottom of the catalog list must continue into the first
-// action section, so the list is not a focus trap either: the vertical
-// flow filter → list → tiers works with arrow keys alone.
-func TestDownPastCatalogListReachesTiers(t *testing.T) {
+// ↓ at the bottom of the catalog list must continue into the next
+// section BELOW the catalog (installed models here), so the list is not
+// a focus trap and the vertical flow follows the page top to bottom.
+func TestDownPastCatalogListReachesNextSection(t *testing.T) {
 	d := focusNavTestDashboard()
 	d.focus = runtimeFocusList
 	// One catalog row (the merged status model) — cursor already at the
@@ -125,12 +132,38 @@ func TestDownPastCatalogListReachesTiers(t *testing.T) {
 	d.catalogCursor = 0
 
 	starts := d.sectionStarts()
-	if len(starts) == 0 {
-		t.Fatal("fixture must yield actionable sections")
+	if len(starts) < 2 {
+		t.Fatal("fixture must yield a section below the catalog")
 	}
 	d.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	if d.focus != runtimeFocusActions || d.operationCursor != starts[1] {
+		t.Fatalf("down past list bottom: focus=%v cursor=%d, want actions@%d", d.focus, d.operationCursor, starts[1])
+	}
+}
+
+// ↑ from the catalog search hops back up to the model tiers above it —
+// not to the tab strip — so the arrow keys walk the page in both
+// directions, mirroring tab/shift+tab.
+func TestUpFromFilterHopsToTiers(t *testing.T) {
+	d := focusNavTestDashboard()
+	starts := d.sectionStarts()
+	d.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	if d.focus != runtimeFocusActions || d.operationCursor != starts[0] {
-		t.Fatalf("down past list bottom: focus=%v cursor=%d, want actions@%d", d.focus, d.operationCursor, starts[0])
+		t.Fatalf("up from filter: focus=%v cursor=%d, want actions@%d (tiers)", d.focus, d.operationCursor, starts[0])
+	}
+}
+
+// ↑ at the first row of a section below the catalog returns to the
+// catalog rows (the search box when the list is empty), completing the
+// two-way arrow walk.
+func TestUpFromSectionBelowCatalogReturnsToCatalog(t *testing.T) {
+	d := focusNavTestDashboard()
+	starts := d.sectionStarts()
+	d.focus = runtimeFocusActions
+	d.operationCursor = starts[1] // first installed-model row
+	d.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	if d.focus != runtimeFocusList {
+		t.Fatalf("up from section start: focus=%v, want list", d.focus)
 	}
 }
 
@@ -146,10 +179,16 @@ func TestNewRuntimeDashboard_RuntimeModeStartsOnActions(t *testing.T) {
 	}
 }
 
-func TestNewRuntimeDashboard_ModelsModeStartsOnFilter(t *testing.T) {
+// The Models tab leads with the model tiers (the first action section,
+// above the catalog on the page), so the cursor must START there — on
+// the most-capable tier row — not in the catalog search.
+func TestNewRuntimeDashboard_ModelsModeStartsOnTiers(t *testing.T) {
 	d, _ := newRuntimeDashboard(nil, theme.Palette{}, theme.Styles{}, 80, 24, dashboardModeModels)
-	if d.focus != runtimeFocusFilter {
-		t.Fatalf("Models-mode dashboard focus = %v, want runtimeFocusFilter (search box focused)", d.focus)
+	if d.focus != runtimeFocusActions {
+		t.Fatalf("Models-mode dashboard focus = %v, want runtimeFocusActions (model tiers)", d.focus)
+	}
+	if d.operationCursor != 0 {
+		t.Fatalf("Models-mode entry cursor = %d, want 0 (first tier row)", d.operationCursor)
 	}
 }
 
