@@ -73,7 +73,7 @@
         },
         "package_version": {
           "type": "string",
-          "pattern": "^[0-9]+$"
+          "pattern": "^[0-9]+(\\.[0-9]+)*$"
         },
         "version_revision": {
           "type": "string",
@@ -106,7 +106,7 @@
               "name": {
                 "enum": [
                   "ggml",
-                  "openssl@3",
+                  "openssl@4",
                   "libomp",
                   "ca-certificates"
                 ]

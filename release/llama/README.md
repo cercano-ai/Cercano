@@ -1,7 +1,7 @@
 # llama.cpp baseline lock (schema 1)
 
 `baseline.lock.json` pins the configured local source baseline for the approved
-internal agent runtime: revision `74976e1aefd8d64845ae5510674b36079c855c0c`.
+internal agent runtime: revision `7b923e60af99239b876f33c192b736623ab573cf`.
 It is **not** a reproducible build recipe, artifact attestation, or a claim that
 current release archives contain llama.cpp. No runtime lookup or installer
 behavior consumes this lock yet.
@@ -9,14 +9,16 @@ behavior consumes this lock yet.
 ## Identity versus provenance
 
 - `source.revision` is the full identity recorded in the installed Homebrew
-  llama.cpp 9890 receipt's `source.scm_revision`. The parent inspection supplied
-  `--version` = `9890 (74976e1ae)`, AppleClang 21, Darwin arm64. This slice
-  independently read the receipt, not an upstream source checkout.
+  llama.cpp 1.2.0 receipt's `source.scm_revision`. The parent inspection supplied
+  `--version` = `1.2.0 (build 13368, commit 7b923e60a)`, AppleClang
+  21.0.0.21000401, Darwin arm64. This slice independently read the receipt, not
+  an upstream source checkout.
 - `observed_build` describes that Homebrew bottle, not Cercano's future build.
   Its runtime dependencies are **receipt declarations**, not current opt-link
-  resolution. In particular, OpenSSL was declared as 3.6.3 rebuild 1; the
-  inspected opt link now resolves to 3.6.5. See effort verification for closure.
-- `9890` is the observed package/build version, not an inferred upstream tag.
+  resolution. In particular, OpenSSL is declared as `openssl@4` 4.1.1 rebuild 0.
+  See effort verification for closure.
+- `1.2.0` is the observed package version (llama.cpp moved from build-number
+  package versions like `9890` to semver), not an inferred upstream tag.
   Upstream tag and source archive digest remain null. There is no invented
   bottle or runtime artifact digest. A source commit alone does not identify
   compiler flags, patches, SDK, dependency bytes, backend resources or signing.
