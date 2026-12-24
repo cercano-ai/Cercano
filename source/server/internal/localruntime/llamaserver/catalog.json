@@ -48,14 +48,17 @@
       "repo": "unsloth/Qwen4-35B-A3B-GGUF",
       "files": [
         "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
-        "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf"
+        "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf",
+        "mmproj-F16.gguf"
       ],
+      "mmproj_file": "mmproj-F16.gguf",
       "arch": "qwen4exp",
       "quant": "UD-Q4_K_M",
       "family": "qwen",
-      "size_bytes": 35184587040,
+      "size_bytes": 36083870240,
       "supports_tools": true,
       "supports_embed": false,
+      "supports_vision": true,
       "plain_chat_ok": true,
       "status": "tested",
       "extra_args": [
@@ -282,8 +285,8 @@
         "ctx_size": 262144
       },
       "vision": {
-        "model": "gemma-3-4b-it-q4_k_m",
-        "ctx_size": 32768
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 262144
       },
       "embedding": {
         "model": "nomic-embed-text-v1.5-f16",
@@ -308,8 +311,8 @@
         "ctx_size": 1048576
       },
       "vision": {
-        "model": "gemma-3-4b-it-q4_k_m",
-        "ctx_size": 32768
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 1048576
       },
       "embedding": {
         "model": "nomic-embed-text-v1.5-f16",
@@ -334,8 +337,8 @@
         "ctx_size": 1048576
       },
       "vision": {
-        "model": "gemma-3-4b-it-q4_k_m",
-        "ctx_size": 32768
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 1048576
       },
       "embedding": {
         "model": "nomic-embed-text-v1.5-f16",

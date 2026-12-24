@@ -309,8 +309,11 @@ func TestCatalogModelRecordsCarryProfileContext(t *testing.T) {
 	}
 	checks := map[string]int{
 		runtimeName + ":catalog:qwen4-35b-a3b-q4_k_m":      1048576,
-		runtimeName + ":catalog:gemma-3-4b-it-q4_k_m":      32768,
 		runtimeName + ":catalog:nomic-embed-text-v1.5-f16": 8192,
+		// Gemma serves only the 24 GB profile's vision slot; at 128 GB the
+		// vision tier is the consolidated Qwen4 model, so gemma carries no
+		// profile context here.
+		runtimeName + ":catalog:gemma-3-4b-it-q4_k_m": 0,
 	}
 	for id, want := range checks {
 		if got[id] != want {

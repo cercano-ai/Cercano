@@ -81,15 +81,17 @@ func TestUpdateConfig_ModelTier(t *testing.T) {
 
 func TestGetConfig_ModelTiersIncludesVision(t *testing.T) {
 	s, _ := newTestServer()
+	// The fixture's OpenRuntime is empty; the override must be stored under
+	// the runtime key the resolver reads ("llama_server") to be honored.
 	s.cfgSvc.Mutate(func(c *config.Config) {
-		c.Models.SetOverride(c.OpenRuntime, config.TierVision, "gemma-3-4b-it-q4_k_m")
+		c.Models.SetOverride("llama_server", config.TierVision, "gemma-3-4b-it-q4_k_m")
 	})
 
 	gc, err := s.GetConfig(t.Context(), &proto.GetConfigRequest{})
 	if err != nil {
 		t.Fatalf("GetConfig: %v", err)
 	}
-	if gc.ModelTiers["llama_server.vision"] != "llama_server:catalog:gemma-3-4b-it-q4_k_m" {
+	if gc.ModelTiers["llama_server.vision"] != "gemma-3-4b-it-q4_k_m" {
 		t.Fatalf("GetConfig.ModelTiers = %v", gc.ModelTiers)
 	}
 }
