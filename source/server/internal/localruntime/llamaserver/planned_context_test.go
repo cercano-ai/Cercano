@@ -73,8 +73,7 @@ func TestPlannedContextPrecedenceAndEvidence(t *testing.T) {
 	}
 }
 
-func TestPlannedAllocationUsedForGuardAndArgs(t *testing.T) {
-	p := NewProvider(config.LlamaServerConfig{})
+func TestPlannedAllocationUsedForGuardAndArgs(t *testing.T) {	p := NewProvider(config.LlamaServerConfig{})
 	p.totalRAM = func() int64 { return 16 << 30 }
 	p.nonEvictable = func() (int64, bool) { return 1 << 30, true }
 	plan := PlannedContext{Tokens: 65536, Source: "gguf", Automatic: true, KVBytesPerToken: 512}
@@ -96,6 +95,43 @@ func TestPlannedAllocationUsedForGuardAndArgs(t *testing.T) {
 	p.totalRAM = func() int64 { return 0 }
 	if _, err := p.checkPlannedMemory(model, plan); err == nil {
 		t.Fatal("unknown RAM accepted for automatic allocation")
+	}
+}
+
+func TestCheckedKVBytesCountsAttentionLayersOnlyForRecurrentHybrids(t *testing.T) {
+	// Qwen4-35B-A3B shape: head_count_kv is stored as a scalar, so
+	// KVHeadsTotal stays 0, and the recurrent-layer map marks 11 of 41
+	// blocks as attention layers. The uniform fallback would count all
+	// 41 blocks: 83968 bytes/token — the memory-guard over-count that
+	// refused a 1M-context start on a 128 GB host.
+	meta := &gguf.Meta{
+		Architecture:  "qwen4exp",
+		BlockCount:    41,
+		HeadCount:     16,
+		HeadCountKV:   2,
+		KVLayerCount:  11,
+		KeyLength:     256,
+		ValueLength:   256,
+		ContextLength: 1048576,
+	}
+	perToken, err := checkedKVBytes(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perToken != 22528 {
+		t.Fatalf("hybrid KV estimate = %d, want 22528 (11 attention layers x 2 heads x 512 dims x 2 bytes)", perToken)
+	}
+	// The guard path itself: automatic planning must carry the
+	// attention-layer estimate, not the uniform one.
+	plan, err := resolvePlannedContext(config.LlamaServerConfig{}, localruntime.ModelRecord{ID: "qwen4"}, meta, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.KVBytesPerToken != 22528 {
+		t.Fatalf("planned KV bytes/token = %d, want 22528", plan.KVBytesPerToken)
+	}
+	if plan.Tokens != 1048576 {
+		t.Fatalf("planned tokens = %d, want the GGUF context length 1048576", plan.Tokens)
 	}
 }
 
