@@ -393,6 +393,10 @@ type Config struct {
 	BackupCloudProfiles         []string                `yaml:"backup_cloud_profiles,omitempty"`
 	SecondaryCloudProfile       string                  `yaml:"secondary_cloud_profile,omitempty"`
 	SecondaryBackupCloudProfile string                  `yaml:"secondary_backup_cloud_profile,omitempty"`
+	// SecondaryBackupCloudProfiles is the ordered Secondary account list. The
+	// scalar above remains the first-entry compatibility field for older
+	// configurations.
+	SecondaryBackupCloudProfiles []string                `yaml:"secondary_backup_cloud_profiles,omitempty"`
 	TaskAssignments             map[Task]TaskAssignment `yaml:"task_assignments,omitempty"`
 	// Empty redirects use the destination's own configuration, not fallback.
 	SecondaryRedirect Destination `yaml:"secondary_redirect,omitempty"`
@@ -868,9 +872,24 @@ func collapseLegacySubscriptionAliases(cfg *Config) {
 	if removed[cfg.SecondaryBackupCloudProfile] {
 		cfg.SecondaryBackupCloudProfile = canonical
 	}
-	if cfg.SecondaryBackupCloudProfile == cfg.SecondaryCloudProfile {
-		cfg.SecondaryBackupCloudProfile = ""
+	// Canonicalize the ordered Secondary backup list the same way Primary's
+	// list is canonicalized: remap removed names, then dedupe (an entry equal
+	// to the preferred Secondary profile is dropped individually, never by
+	// clearing the whole list).
+	secondaryBackups := cfg.SecondaryBackups()
+	keptSecondary := make([]string, 0, len(secondaryBackups))
+	seenSecondary := map[string]bool{}
+	for _, name := range secondaryBackups {
+		if removed[name] {
+			name = canonical
+		}
+		if name == cfg.SecondaryCloudProfile || seenSecondary[name] {
+			continue
+		}
+		seenSecondary[name] = true
+		keptSecondary = append(keptSecondary, name)
 	}
+	cfg.SetSecondaryBackups(keptSecondary)
 }
 
 func isLegacySubscriptionAlias(p CloudProfile) bool {
@@ -1231,6 +1250,9 @@ func (c Config) Clone() Config {
 	out := c
 	if c.BackupCloudProfiles != nil {
 		out.BackupCloudProfiles = append([]string{}, c.BackupCloudProfiles...)
+	}
+	if c.SecondaryBackupCloudProfiles != nil {
+		out.SecondaryBackupCloudProfiles = append([]string{}, c.SecondaryBackupCloudProfiles...)
 	}
 	// A routing graph must not observe later edits to per-runtime model slots.
 	if c.Models.Open.Overrides != nil {

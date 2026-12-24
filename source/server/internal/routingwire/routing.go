@@ -48,7 +48,7 @@ func DecodeProfile(p *proto.CloudProfileInfo) (config.CloudProfile, error) {
 	return out, err
 }
 func Assignments(c config.Config) *proto.RoutingAssignments {
-	out := &proto.RoutingAssignments{Primary: c.ActiveCloudProfile, PrimaryBackup: c.BackupCloudProfile, PrimaryBackups: c.PrimaryBackups(), Secondary: c.SecondaryCloudProfile, SecondaryBackup: c.SecondaryBackupCloudProfile, SecondaryRedirect: string(c.SecondaryRedirect), LocalRedirect: string(c.LocalRedirect), Tasks: map[string]*proto.TaskModelAssignment{}}
+	out := &proto.RoutingAssignments{Primary: c.ActiveCloudProfile, PrimaryBackup: c.BackupCloudProfile, PrimaryBackups: c.PrimaryBackups(), Secondary: c.SecondaryCloudProfile, SecondaryBackup: c.SecondaryBackupCloudProfile, SecondaryBackups: c.SecondaryBackups(), SecondaryRedirect: string(c.SecondaryRedirect), LocalRedirect: string(c.LocalRedirect), Tasks: map[string]*proto.TaskModelAssignment{}}
 	for task, a := range c.TaskAssignments {
 		out.Tasks[string(task)] = &proto.TaskModelAssignment{Destination: string(a.Destination), Quality: string(a.Quality)}
 	}
@@ -64,6 +64,11 @@ func ApplyAssignments(c *config.Config, p *proto.RoutingAssignments) {
 		backups = []string{p.PrimaryBackup}
 	}
 	c.SetPrimaryBackups(backups)
+	secondaryBackups := p.SecondaryBackups
+	if len(secondaryBackups) == 0 && p.SecondaryBackup != "" {
+		secondaryBackups = []string{p.SecondaryBackup}
+	}
+	c.SetSecondaryBackups(secondaryBackups)
 	c.SecondaryCloudProfile, c.SecondaryBackupCloudProfile = p.Secondary, p.SecondaryBackup
 	c.SecondaryRedirect, c.LocalRedirect = config.Destination(p.SecondaryRedirect), config.Destination(p.LocalRedirect)
 	c.TaskAssignments = map[config.Task]config.TaskAssignment{}
@@ -88,6 +93,18 @@ func Snapshot(c config.Config) *proto.RoutingSnapshot {
 		}
 	}
 	c.SetPrimaryBackups(backups)
+	secondaryBackups := []string{}
+	for _, name := range c.SecondaryBackups() {
+		// The reserved local member is not a cloud profile; keep it.
+		if name == config.ProfileNameLocal {
+			secondaryBackups = append(secondaryBackups, name)
+			continue
+		}
+		if _, exists := c.Profile(name); exists {
+			secondaryBackups = append(secondaryBackups, name)
+		}
+	}
+	c.SetSecondaryBackups(secondaryBackups)
 	if c.SecondaryBackupCloudProfile != config.ProfileNameLocal {
 		if _, exists := c.Profile(c.SecondaryBackupCloudProfile); !exists {
 			c.SecondaryBackupCloudProfile = ""

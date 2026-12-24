@@ -24,7 +24,7 @@ func (c *CloudModelChoices) Clone() *CloudModelChoices {
 
 type TaskAssignment struct{ Destination, Quality string }
 type RoutingAssignments struct {
-	PrimaryBackups                                     []string
+	PrimaryBackups, SecondaryBackups                   []string
 	SecondaryRedirect, LocalRedirect                   string
 	Primary, PrimaryBackup, Secondary, SecondaryBackup string
 	Tasks                                              map[string]TaskAssignment
@@ -36,6 +36,7 @@ func (a *RoutingAssignments) Clone() *RoutingAssignments {
 	}
 	c := *a
 	c.SetPrimaryBackupAccounts(a.PrimaryBackupAccounts())
+	c.SetSecondaryBackupAccounts(a.SecondaryBackupAccounts())
 	c.Tasks = map[string]TaskAssignment{}
 	for k, v := range a.Tasks {
 		c.Tasks[k] = v
@@ -58,6 +59,24 @@ func (a *RoutingAssignments) SetPrimaryBackupAccounts(names []string) {
 	a.PrimaryBackup = ""
 	if len(names) > 0 {
 		a.PrimaryBackup = names[0]
+	}
+}
+
+// SecondaryBackupAccounts accepts snapshots from older single-backup servers.
+func (a *RoutingAssignments) SecondaryBackupAccounts() []string {
+	if a.SecondaryBackups != nil {
+		return append([]string{}, a.SecondaryBackups...)
+	}
+	if a.SecondaryBackup != "" {
+		return []string{a.SecondaryBackup}
+	}
+	return nil
+}
+func (a *RoutingAssignments) SetSecondaryBackupAccounts(names []string) {
+	a.SecondaryBackups = append([]string(nil), names...)
+	a.SecondaryBackup = ""
+	if len(names) > 0 {
+		a.SecondaryBackup = names[0]
 	}
 }
 
@@ -88,7 +107,7 @@ func assignmentsToProto(a *RoutingAssignments) *proto.RoutingAssignments {
 		return nil
 	}
 	a = a.Clone()
-	out := &proto.RoutingAssignments{Primary: a.Primary, PrimaryBackup: a.PrimaryBackup, PrimaryBackups: append([]string(nil), a.PrimaryBackups...), Secondary: a.Secondary, SecondaryBackup: a.SecondaryBackup, SecondaryRedirect: a.SecondaryRedirect, LocalRedirect: a.LocalRedirect, Tasks: map[string]*proto.TaskModelAssignment{}}
+	out := &proto.RoutingAssignments{Primary: a.Primary, PrimaryBackup: a.PrimaryBackup, PrimaryBackups: append([]string(nil), a.PrimaryBackups...), Secondary: a.Secondary, SecondaryBackup: a.SecondaryBackup, SecondaryBackups: append([]string(nil), a.SecondaryBackups...), SecondaryRedirect: a.SecondaryRedirect, LocalRedirect: a.LocalRedirect, Tasks: map[string]*proto.TaskModelAssignment{}}
 	for k, v := range a.Tasks {
 		out.Tasks[k] = &proto.TaskModelAssignment{Destination: v.Destination, Quality: v.Quality}
 	}
@@ -98,7 +117,7 @@ func assignmentsFromProto(a *proto.RoutingAssignments) *RoutingAssignments {
 	if a == nil {
 		return nil
 	}
-	out := &RoutingAssignments{Primary: a.Primary, PrimaryBackup: a.PrimaryBackup, PrimaryBackups: append([]string(nil), a.PrimaryBackups...), Secondary: a.Secondary, SecondaryBackup: a.SecondaryBackup, SecondaryRedirect: a.SecondaryRedirect, LocalRedirect: a.LocalRedirect, Tasks: map[string]TaskAssignment{}}
+	out := &RoutingAssignments{Primary: a.Primary, PrimaryBackup: a.PrimaryBackup, PrimaryBackups: append([]string(nil), a.PrimaryBackups...), Secondary: a.Secondary, SecondaryBackup: a.SecondaryBackup, SecondaryBackups: append([]string(nil), a.SecondaryBackups...), SecondaryRedirect: a.SecondaryRedirect, LocalRedirect: a.LocalRedirect, Tasks: map[string]TaskAssignment{}}
 	for k, v := range a.Tasks {
 		out.Tasks[k] = TaskAssignment{Destination: v.GetDestination(), Quality: v.GetQuality()}
 	}

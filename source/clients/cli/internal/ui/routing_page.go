@@ -77,7 +77,7 @@ func (sp *settingsPage) buildRoutingSections() []form.Section {
 				seen[p.Name] = true
 			}
 		}
-		for _, name := range append([]string{a.Primary, a.Secondary, a.SecondaryBackup}, a.PrimaryBackupAccounts()...) {
+		for _, name := range append(append([]string{a.Primary, a.Secondary}, a.SecondaryBackupAccounts()...), a.PrimaryBackupAccounts()...) {
 			// The reserved local runtime is always configured, so it is never
 			// an unavailable reference.
 			if !seen[name] && name != profileLocal {
@@ -122,13 +122,41 @@ func (sp *settingsPage) buildRoutingSections() []form.Section {
 			form.NewButton(key+"-remove", "  Remove account", true))
 	}
 	primaryFields = append(primaryFields, form.NewSelect("routing-primary-backup-add", "Add provider", primaryOptions("", false), ""))
+	secondaryOptions := func(current string, secondary bool) []form.Option {
+		selected := map[string]bool{}
+		for _, name := range a.SecondaryBackupAccounts() {
+			selected[name] = true
+		}
+		if !secondary {
+			selected[a.Secondary] = true
+		}
+		var out []form.Option
+		for _, option := range profileOptions("Choose account…") {
+			if option.Value == current || !selected[option.Value] {
+				out = append(out, option)
+			}
+		}
+		return out
+	}
+	secondaryBackups := a.SecondaryBackupAccounts()
+	secondaryFields := []form.Field{
+		form.NewSelect("routing-secondary", "Account", secondaryOptions(a.Secondary, true), a.Secondary),
+		form.NewButton("routing-secondary-down", "  Move down", len(secondaryBackups) > 0),
+		form.NewButton("routing-secondary-remove", "  Remove account", a.Secondary != ""),
+	}
+	for i, name := range secondaryBackups {
+		key := fmt.Sprintf("routing-secondary-backup-%d", i)
+		secondaryFields = append(secondaryFields,
+			form.NewSelect(key, fmt.Sprintf("Account %d", i+2), secondaryOptions(name, false), name),
+			form.NewButton(key+"-up", "  Move up", true),
+			form.NewButton(key+"-down", "  Move down", i+1 < len(secondaryBackups)),
+			form.NewButton(key+"-remove", "  Remove account", true))
+	}
+	secondaryFields = append(secondaryFields, form.NewSelect("routing-secondary-backup-add", "Add provider", secondaryOptions("", false), ""))
 	tiers := form.Section{Title: "Model tiers", Groups: []form.Group{
 		{Title: "Primary", Fields: primaryFields},
-		{Title: "Secondary", Fields: []form.Field{
-			form.NewSelect("routing-secondary", "Account", profileOptions("No profile selected"), a.Secondary),
-			form.NewSelect("routing-secondary-backup", "Backup", profileOptions("No backup"), a.SecondaryBackup),
-			form.NewSelect("routing-secondary-redirect", "Redirect all work to", []form.Option{{Label: "No redirect", Value: ""}, {Label: "Primary", Value: "primary"}, {Label: "Local", Value: "local"}}, a.SecondaryRedirect),
-		}},
+		{Title: "Secondary", Fields: append(secondaryFields,
+			form.NewSelect("routing-secondary-redirect", "Redirect all work to", []form.Option{{Label: "No redirect", Value: ""}, {Label: "Primary", Value: "primary"}, {Label: "Local", Value: "local"}}, a.SecondaryRedirect))},
 		{Title: "Local", Fields: []form.Field{
 			form.NewReadOnly("routing-local-setup", "Setup", "Runtime and Local Models tabs", ""),
 			form.NewSelect("routing-local-redirect", "Redirect all work to", []form.Option{{Label: "No redirect", Value: ""}, {Label: "Primary", Value: "primary"}, {Label: "Secondary", Value: "secondary"}}, a.LocalRedirect),
@@ -182,7 +210,7 @@ func (sp *settingsPage) commitRouting(field, value string) (message string, comm
 	}
 	sp.ensureRoutingDraft()
 	before, beforeDirty := sp.routingDraft.Clone(), sp.routingDirty
-	focus := reorderFocusTarget(field, len(sp.routingDraft.PrimaryBackupAccounts()))
+	focus := reorderFocusTarget(field, len(sp.routingDraft.PrimaryBackupAccounts()), len(sp.routingDraft.SecondaryBackupAccounts()))
 	sp.routingFocusKey = ""
 	// A failed immediate update must not leave an apparently applied selection.
 	defer func() {
@@ -244,9 +272,33 @@ func (sp *settingsPage) commitRouting(field, value string) (message string, comm
 			sp.routingDraft.SetPrimaryBackupAccounts([]string{value})
 		}
 	case "routing-secondary":
+		for _, name := range sp.routingDraft.SecondaryBackupAccounts() {
+			if value != "" && name == value {
+				return "", nil, fmt.Errorf("account is already a backup")
+			}
+		}
+		if value == "" {
+			backups := sp.routingDraft.SecondaryBackupAccounts()
+			if len(backups) > 0 {
+				value = backups[0]
+				sp.routingDraft.SetSecondaryBackupAccounts(backups[1:])
+			}
+		}
 		sp.routingDraft.Secondary = value
-	case "routing-secondary-backup":
-		sp.routingDraft.SecondaryBackup = value
+	case "routing-secondary-down":
+		if len(sp.routingDraft.SecondaryBackupAccounts()) > 0 {
+			if err := sp.editSecondaryBackup("0-up", ""); err != nil {
+				return "", nil, err
+			}
+		}
+	case "routing-secondary-remove":
+		backups := sp.routingDraft.SecondaryBackupAccounts()
+		sp.routingDraft.Secondary = ""
+		if len(backups) > 0 {
+			sp.routingDraft.Secondary = backups[0]
+			backups = backups[1:]
+		}
+		sp.routingDraft.SetSecondaryBackupAccounts(backups)
 	case "routing-secondary-redirect":
 		sp.routingDraft.SecondaryRedirect = value
 	case "routing-local-redirect":
@@ -254,6 +306,16 @@ func (sp *settingsPage) commitRouting(field, value string) (message string, comm
 	default:
 		if strings.HasPrefix(field, "routing-primary-backup-") {
 			if err := sp.editPrimaryBackup(strings.TrimPrefix(field, "routing-primary-backup-"), value); err != nil {
+				return "", nil, err
+			}
+			break
+		}
+		// The single "routing-secondary-backup" select was replaced by the
+		// ordered "routing-secondary-backup-N" list. The exact key is retired:
+		// field keys are only ever produced by buildRoutingSections, which no
+		// longer emits it, and drafts persist RoutingAssignments, not field keys.
+		if strings.HasPrefix(field, "routing-secondary-backup-") {
+			if err := sp.editSecondaryBackup(strings.TrimPrefix(field, "routing-secondary-backup-"), value); err != nil {
 				return "", nil, err
 			}
 			break
@@ -404,19 +466,34 @@ func (sp *settingsPage) routingAccountLabel(name string) string {
 
 // reorderFocusTarget returns the field that keeps focus on an account after the
 // reorder button in field moves it to another row. It returns "" when field is
-// not a reorder button or the account cannot move. backupCount is the number
-// of backup accounts before the move.
-func reorderFocusTarget(field string, backupCount int) string {
+// not a reorder button or the account cannot move. primaryCount and
+// secondaryCount are the numbers of backup accounts before the move.
+func reorderFocusTarget(field string, primaryCount, secondaryCount int) string {
 	if field == "routing-primary-down" {
-		if backupCount == 0 {
+		if primaryCount == 0 {
 			return ""
 		}
 		return "routing-primary-backup-0-down"
 	}
-	action, ok := strings.CutPrefix(field, "routing-primary-backup-")
-	if !ok {
-		return ""
+	if field == "routing-secondary-down" {
+		if secondaryCount == 0 {
+			return ""
+		}
+		return "routing-secondary-backup-0-down"
 	}
+	if action, ok := strings.CutPrefix(field, "routing-primary-backup-"); ok {
+		return backupReorderFocus(action, primaryCount, "routing-primary-backup-%d", "routing-primary")
+	}
+	if action, ok := strings.CutPrefix(field, "routing-secondary-backup-"); ok {
+		return backupReorderFocus(action, secondaryCount, "routing-secondary-backup-%d", "routing-secondary")
+	}
+	return ""
+}
+
+// backupReorderFocus mirrors the primary reorder focus rules for one backup
+// list: "up" from the first row promotes the account into the main slot, so
+// focus lands on main; other moves land on the row the account moved into.
+func backupReorderFocus(action string, backupCount int, format, main string) string {
 	position, direction, ok := strings.Cut(action, "-")
 	index, err := strconv.Atoi(position)
 	if !ok || err != nil || index < 0 || index >= backupCount {
@@ -425,14 +502,14 @@ func reorderFocusTarget(field string, backupCount int) string {
 	switch direction {
 	case "up":
 		if index == 0 {
-			// The account is now first. That row has no Move up button, so
-			// focus goes to the account itself.
-			return "routing-primary"
+			// The account is now the main slot. That select has no Move up
+			// button, so focus goes to the account itself.
+			return main
 		}
-		return fmt.Sprintf("routing-primary-backup-%d-up", index-1)
+		return fmt.Sprintf(format+"-up", index-1)
 	case "down":
 		if index+1 < backupCount {
-			return fmt.Sprintf("routing-primary-backup-%d-down", index+1)
+			return fmt.Sprintf(format+"-down", index+1)
 		}
 	}
 	return ""
@@ -520,5 +597,88 @@ func (sp *settingsPage) editPrimaryBackup(action, value string) error {
 		}
 	}
 	a.SetPrimaryBackupAccounts(backups)
+	return nil
+}
+
+// editSecondaryBackup mirrors editPrimaryBackup for the Secondary group. Up
+// from the first backup promotes it into the Secondary main slot, shifting the
+// previous Secondary into the list; down, remove, and value changes edit the
+// ordered backup list. Commits the new order through SetSecondaryBackupAccounts.
+func (sp *settingsPage) editSecondaryBackup(action, value string) error {
+	a := sp.routingDraft
+	backups := a.SecondaryBackupAccounts()
+	parts := strings.Split(action, "-")
+	index := len(backups)
+	if action != "add" {
+		var err error
+		index, err = strconv.Atoi(parts[0])
+		if err != nil || index < 0 || index >= len(backups) {
+			return fmt.Errorf("invalid backup position")
+		}
+	}
+	if len(parts) == 2 {
+		switch parts[1] {
+		case "up":
+			if index == 0 {
+				// Promote into the Secondary main slot, shifting the previous
+				// Secondary into the first backup row (or dropping the empty
+				// slot) — the same displaced-account handling as primary.
+				previous := a.Secondary
+				a.Secondary = backups[0]
+				if previous == "" {
+					backups = backups[1:]
+				} else {
+					backups[0] = previous
+				}
+			} else {
+				backups[index-1], backups[index] = backups[index], backups[index-1]
+			}
+		case "down":
+			if index+1 == len(backups) {
+				return nil
+			}
+			backups[index+1], backups[index] = backups[index], backups[index+1]
+		case "remove":
+			backups = append(backups[:index], backups[index+1:]...)
+		default:
+			return fmt.Errorf("unknown backup action")
+		}
+	} else {
+		if value == "" {
+			if action == "add" {
+				return nil
+			}
+			backups = append(backups[:index], backups[index+1:]...)
+		} else {
+			if value == a.Secondary {
+				return fmt.Errorf("Secondary cannot also be a backup")
+			}
+			for i, name := range backups {
+				if name == value && i != index {
+					return fmt.Errorf("account is already a backup")
+				}
+			}
+			exists := value == profileLocal
+			for _, p := range sp.profiles {
+				if p.Name == value {
+					exists = true
+				}
+			}
+			if !exists {
+				return fmt.Errorf("account %q is not configured", value)
+			}
+			if action == "add" {
+				// Adding with an empty Secondary account promotes into it.
+				if a.Secondary == "" {
+					a.Secondary = value
+				} else {
+					backups = append(backups, value)
+				}
+			} else {
+				backups[index] = value
+			}
+		}
+	}
+	a.SetSecondaryBackupAccounts(backups)
 	return nil
 }

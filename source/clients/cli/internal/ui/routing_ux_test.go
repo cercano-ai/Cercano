@@ -157,7 +157,7 @@ func TestRoutingUXRenderingWidthsAndSpecificEmptyLabels(t *testing.T) {
 			}
 		}
 		if width >= 80 {
-			for _, label := range []string{"No profile selected", "No backup", "No redirect"} {
+			for _, label := range []string{"Choose account…", "No redirect"} {
 				if !strings.Contains(view, label) {
 					t.Fatalf("missing empty label %s", label)
 				}

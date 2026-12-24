@@ -173,7 +173,11 @@ func (c Config) DestinationProfiles(d Destination) (preferred, backup string) {
 		}
 		return c.ActiveCloudProfile, ""
 	case DestinationSecondary:
-		return c.SecondaryCloudProfile, c.SecondaryBackupCloudProfile
+		backups := c.SecondaryBackups()
+		if len(backups) != 0 {
+			return c.SecondaryCloudProfile, backups[0]
+		}
+		return c.SecondaryCloudProfile, ""
 	}
 	return "", ""
 }
@@ -260,10 +264,34 @@ func (c *Config) SetPrimaryBackups(names []string) {
 	}
 }
 
+// SecondaryBackups returns an independent ordered list, accepting legacy configs.
+func (c Config) SecondaryBackups() []string {
+	if c.SecondaryBackupCloudProfiles != nil {
+		return append([]string{}, c.SecondaryBackupCloudProfiles...)
+	}
+	if c.SecondaryBackupCloudProfile != "" {
+		return []string{c.SecondaryBackupCloudProfile}
+	}
+	return nil
+}
+
+// SetSecondaryBackups synchronizes the legacy first-entry field, including clears.
+// Callers editing user routing must validate the candidate before publishing it.
+func (c *Config) SetSecondaryBackups(names []string) {
+	c.SecondaryBackupCloudProfiles = append([]string{}, names...)
+	c.SecondaryBackupCloudProfile = ""
+	if len(names) > 0 {
+		c.SecondaryBackupCloudProfile = names[0]
+	}
+}
+
 // DestinationProfileNames retains configuration order; it does not hide duplicates.
 func (c Config) DestinationProfileNames(d Destination) []string {
 	if d == DestinationPrimary {
 		return append([]string{c.ActiveCloudProfile}, c.PrimaryBackups()...)
+	}
+	if d == DestinationSecondary {
+		return append([]string{c.SecondaryCloudProfile}, c.SecondaryBackups()...)
 	}
 	preferred, backup := c.DestinationProfiles(d)
 	return []string{preferred, backup}
@@ -358,8 +386,8 @@ func (c Config) ValidateRouting() error {
 		seen := map[string]bool{}
 		for i, name := range c.DestinationProfileNames(d) {
 			if name == "" {
-				if d == DestinationPrimary && i > 0 {
-					return fmt.Errorf("primary backup must not be empty")
+				if i > 0 {
+					return fmt.Errorf("%s backup must not be empty", d)
 				}
 				continue
 			}
@@ -436,7 +464,12 @@ func (c *Config) SetDestinationProfiles(d Destination, preferred, backup string)
 			next.SetPrimaryBackups([]string{backup})
 		}
 	case DestinationSecondary:
-		next.SecondaryCloudProfile, next.SecondaryBackupCloudProfile = preferred, backup
+		next.SecondaryCloudProfile = preferred
+		if backup == "" {
+			next.SetSecondaryBackups(nil)
+		} else {
+			next.SetSecondaryBackups([]string{backup})
+		}
 	default:
 		return fmt.Errorf("destination %q has no profile bindings", d)
 	}

@@ -27,14 +27,18 @@ func (wp *wizardPage) resourceRouting() *agentclient.RoutingAssignments {
 		}
 	}
 	a.SetPrimaryBackupAccounts(backups)
-	if a.SecondaryBackup == a.Secondary || !eligibleBackup(a.SecondaryBackup) {
-		a.SecondaryBackup = ""
+	var secondaryBackups []string
+	for _, name := range a.SecondaryBackupAccounts() {
+		if name != a.Secondary && eligibleBackup(name) {
+			secondaryBackups = append(secondaryBackups, name)
+		}
 	}
+	a.SetSecondaryBackupAccounts(secondaryBackups)
 	if wp.state.Preference == "local" {
 		a.Primary = ""
 		a.Secondary = ""
-		a.SecondaryBackup = ""
 		a.SetPrimaryBackupAccounts(nil)
+		a.SetSecondaryBackupAccounts(nil)
 		a.SecondaryRedirect = "local"
 	} else {
 		if a.Secondary == "" {
@@ -151,7 +155,7 @@ func (wp *wizardPage) validateResourceSelection(ctx context.Context) error {
 	if err := validateWizardResourceRouting(proposed, profiles); err != nil {
 		return fmt.Errorf("invalid proposed routing: %w", err)
 	}
-	for _, name := range append(proposed.PrimaryBackupAccounts(), proposed.SecondaryBackup) {
+	for _, name := range append(proposed.PrimaryBackupAccounts(), proposed.SecondaryBackupAccounts()...) {
 		if name != "" && !sameConnection(name) {
 			return fmt.Errorf("backup account %q is unavailable; go back to cloud providers and continue again", name)
 		}
@@ -209,8 +213,8 @@ func (wp *wizardPage) resourceConfirmation() string {
 		if len(backups) > 0 {
 			fmt.Fprintf(&b, "Existing cloud backups: %s\n", strings.Join(backups, ", "))
 		}
-		if backup := wp.resourceRouting().SecondaryBackup; backup != "" {
-			fmt.Fprintf(&b, "Routine-work backup: %s\n", backup)
+		if backups := wp.resourceRouting().SecondaryBackupAccounts(); len(backups) > 0 {
+			fmt.Fprintf(&b, "Routine-work backup: %s\n", strings.Join(backups, ", "))
 		}
 	}
 	if wp.curRouting != nil && len(wp.curRouting.Tasks) > 0 {
@@ -251,8 +255,11 @@ func (wp *wizardPage) resourceConfirmation() string {
 }
 
 func validateWizardResourceRouting(a *agentclient.RoutingAssignments, profiles []agentclient.CloudProfileInfo) error {
-	c := config.Config{ActiveCloudProfile: a.Primary, SecondaryCloudProfile: a.Secondary, SecondaryBackupCloudProfile: a.SecondaryBackup, SecondaryRedirect: config.Destination(a.SecondaryRedirect), LocalRedirect: config.Destination(a.LocalRedirect), TaskAssignments: map[config.Task]config.TaskAssignment{}}
+	c := config.Config{ActiveCloudProfile: a.Primary, SecondaryCloudProfile: a.Secondary, SecondaryRedirect: config.Destination(a.SecondaryRedirect), LocalRedirect: config.Destination(a.LocalRedirect), TaskAssignments: map[config.Task]config.TaskAssignment{}}
 	c.SetPrimaryBackups(a.PrimaryBackupAccounts())
+	// SetSecondaryBackups stores the ordered list and mirrors the first entry
+	// into the legacy SecondaryBackupCloudProfile scalar.
+	c.SetSecondaryBackups(a.SecondaryBackupAccounts())
 	for _, p := range profiles {
 		c.CloudProfiles = append(c.CloudProfiles, config.CloudProfile{Name: p.Name})
 	}

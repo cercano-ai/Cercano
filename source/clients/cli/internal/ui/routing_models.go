@@ -61,7 +61,9 @@ func (sp *settingsPage) buildRoutingModelsSection(c config.Config) form.Section 
 	}
 	secondaryNote := redirected(config.DestinationSecondary)
 	use(a.Secondary, "Secondary"+secondaryNote)
-	use(a.SecondaryBackup, "Secondary backup"+secondaryNote)
+	for _, name := range a.SecondaryBackupAccounts() {
+		use(name, "Secondary backup"+secondaryNote)
+	}
 
 	known := map[string]agentclient.CloudProfileInfo{}
 	for _, p := range sp.profiles {

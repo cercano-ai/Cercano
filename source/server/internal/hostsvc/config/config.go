@@ -248,9 +248,14 @@ func (s *svc) RemoveProfile(name string) (existed, wasActive bool) {
 	if s.current.SecondaryCloudProfile == name {
 		s.current.SecondaryCloudProfile = ""
 	}
-	if s.current.SecondaryBackupCloudProfile == name {
-		s.current.SecondaryBackupCloudProfile = ""
+	secondaryBackups := s.current.SecondaryBackups()
+	keptSecondary := secondaryBackups[:0]
+	for _, backup := range secondaryBackups {
+		if backup != name {
+			keptSecondary = append(keptSecondary, backup)
+		}
 	}
+	s.current.SetSecondaryBackups(keptSecondary)
 	return true, wasActive
 }
 

@@ -473,8 +473,10 @@ func ConfigFromSnapshot(p *proto.ConfigSnapshot) config.Config {
 		cfg.CloudProfiles = nil
 		cfg.ActiveCloudProfile = ""
 		cfg.BackupCloudProfile = ""
+		cfg.BackupCloudProfiles = nil
 		cfg.SecondaryCloudProfile = ""
 		cfg.SecondaryBackupCloudProfile = ""
+		cfg.SecondaryBackupCloudProfiles = nil
 	} else if len(p.DeepinfraProfiles) != 0 {
 		// ApplySnapshot rebuilds CloudProfiles from the routing graph, which
 		// only carries REFERENCED (active/backup/secondary) profiles. Re-append

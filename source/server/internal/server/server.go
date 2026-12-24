@@ -1285,9 +1285,14 @@ func (s *Server) RemoveCloudProfile(ctx context.Context, req *proto.RemoveCloudP
 	if candidate.SecondaryCloudProfile == name {
 		candidate.SecondaryCloudProfile = ""
 	}
-	if candidate.SecondaryBackupCloudProfile == name {
-		candidate.SecondaryBackupCloudProfile = ""
+	secondaryBackups := candidate.SecondaryBackups()
+	keptSecondary := secondaryBackups[:0]
+	for _, backup := range secondaryBackups {
+		if backup != name {
+			keptSecondary = append(keptSecondary, backup)
+		}
 	}
+	candidate.SetSecondaryBackups(keptSecondary)
 	if err := candidate.ValidateRouting(); err != nil {
 		return &proto.RemoveCloudProfileResponse{Error: err.Error()}, nil
 	}
