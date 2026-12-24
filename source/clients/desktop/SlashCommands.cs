@@ -1,6 +1,9 @@
+using System.Globalization;
+using Grpc.Core;
+
 namespace Cercano.Desktop;
 
-internal enum SlashAction { Existing, Help, Find, Settings, Model, Rename, NewChat, Chats, Quit, ContextMaintenance, Plan, Unavailable, Unknown }
+internal enum SlashAction { Existing, Help, Find, Settings, Model, Rename, NewChat, Chats, Quit, ContextMaintenance, Plan, Export, ExportTrajectory, Unavailable, Unknown }
 
 internal readonly record struct SlashRoute(SlashAction Action, string? Page = null);
 
@@ -34,6 +37,8 @@ internal static class SlashCommands
         ["bypass"] = new(SlashAction.Settings, "General"),
         ["model"] = new(SlashAction.Model),
         ["plan"] = new(SlashAction.Plan),
+        ["export"] = new(SlashAction.Export),
+        ["traj"] = new(SlashAction.ExportTrajectory),
         ["rename"] = new(SlashAction.Rename),
         ["clear"] = new(SlashAction.NewChat),
         ["history"] = new(SlashAction.Chats),
@@ -49,7 +54,7 @@ internal static class SlashCommands
     // Terminal commands whose agent operations the desktop does not offer yet.
     private static readonly string[] Unavailable =
     [
-        "auto", "tools", "tool", "export", "traj", "restart-agent", "bounce",
+        "auto", "tools", "tool", "restart-agent", "bounce",
         "escalate", "ultrathink"
     ];
 
@@ -91,6 +96,95 @@ public sealed partial class WorkspaceViewModel
     internal Action? OpenSessionModel { get; set; }
     internal Action<string>? OpenContextAction { get; set; } // argument = the command name
     internal Action? CloseWindow { get; set; }
+    // The save picker returns the full target path or null when the user cancels.
+    internal Func<string, Task<string?>>? PickExportTarget { get; set; } // argument = the suggested default file name
+    private CancellationTokenSource? exportPicker;
+
+    // The suggested names mirror the terminal defaults (source/clients/cli/internal/ui/
+    // export_view.go:455 for /traj, model.go:5409 writeExport for /export); the picker's
+    // own overwrite prompt is the only overwrite protection.
+    private string ExportDefaultName(string chatId, bool trajectory) => trajectory
+        ? $"cercano-trajectory-{Slug(chatId)}-{DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}.zip"
+        : $"cercano-context-{chatId[..Math.Min(8, chatId.Length)]}.json";
+
+    private static string Slug(string chatId)
+    {
+        Span<char> parts = stackalloc char[Math.Min(chatId.Length, 48)];
+        var used = 0;
+        foreach (var c in chatId)
+        {
+            if (used == parts.Length) break;
+            if (char.IsAsciiLetterOrDigit(c)) parts[used++] = char.ToLowerInvariant(c);
+            else if (used > 0 && parts[used - 1] != '-') parts[used++] = '-';
+        }
+        return used == 0 ? "conversation" : parts[..used].Trim('-').ToString();
+    }
+
+    // Same gating as the session model picker: the export targets the owned,
+    // idle, selected chat and the agent must offer the service.
+    private bool CanExport =>
+        exportPicker == null && !Viewing && MainVisible && !ChangingChat &&
+        !lifetime.IsCancellationRequested && reading == null &&
+        agent is IExportSession && Selected is { } chat && Owns(chat.Id) &&
+        !active.ContainsKey(chat.Id) && !interrupted.Contains(chat.Id);
+
+    private async Task ExportAsync(bool trajectory)
+    {
+        var selected = Selected;
+        if (agent is not IExportSession service || PickExportTarget is not { } pick || selected == null) return;
+        var suggested = ExportDefaultName(selected.Id, trajectory);
+        var chatId = selected.Id;
+        var target = await pick(suggested).ConfigureAwait(true);
+        // The chat may have changed while the dialog was open: only the still
+        // owned, still idle selected chat may receive the export.
+        if (!IsExportChatCurrent(chatId, service)) return;
+        var display = target == null ? suggested : Path.GetFileName(target);
+        if (target == null)
+        {
+            Status = "Export not confirmed. Nothing was written.";
+            return;
+        }
+        exportPicker = new CancellationTokenSource();
+        var token = exportPicker.Token;
+        Changed(nameof(CanExport));
+        try
+        {
+            if (trajectory)
+            {
+                var frames = service.ExportTrajectoryAsync(selected.Id, target, overwrite: false, token);
+                await foreach (var frame in frames.ConfigureAwait(true))
+                    if (frame.PayloadCase == Agent.ExportTrajectoryEvent.PayloadOneofCase.Progress &&
+                        frame.Progress.Message.Length > 0)
+                        Status = $"Exporting trajectory: {frame.Progress.Message}";
+            }
+            else
+            {
+                await service.ExportContextAsync(selected.Id, token).ConfigureAwait(true);
+            }
+            Transcript.Append(new TranscriptRow(Guid.NewGuid().ToString(), TranscriptKind.Info,
+                $"Saved {display}."));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (e is RpcException or IOException or InvalidOperationException or ArgumentException
+            or UnauthorizedAccessException or NotSupportedException)
+        {
+            // The agent may have written part of the bundle before failing. Do not
+            // retry, do not delete what was written, and never echo its error text.
+            Status = "Export not confirmed. Nothing was retried.";
+        }
+        finally
+        {
+            exportPicker.Dispose();
+            exportPicker = null;
+            Changed(nameof(CanExport));
+        }
+    }
+
+    private bool IsExportChatCurrent(string chatId, IExportSession service) =>
+        exportPicker == null && !Viewing && MainVisible && !ChangingChat &&
+        !lifetime.IsCancellationRequested && reading == null &&
+        ReferenceEquals(agent, service) && Selected is { } chat && chat.Id == chatId && Owns(chatId) &&
+        !active.ContainsKey(chatId) && !interrupted.Contains(chatId);
 
     // True when the draft is a "/" command that the older branches in Send() do not own.
     private bool LocalCommand => SlashCommands.Parse(Draft) is { } command &&
@@ -160,6 +254,24 @@ public sealed partial class WorkspaceViewModel
                 }
                 Draft = "";
                 await SetProfileAsync(profile);
+                break;
+            case SlashAction.Export:
+                if (!CanExport) Status = "Not sent. Export needs your own idle chat.";
+                else if (PickExportTarget is not { }) NotAvailableHere();
+                else if (Selected is { } exportChat)
+                {
+                    Draft = "";
+                    _ = ExportAsync(trajectory: false);
+                }
+                break;
+            case SlashAction.ExportTrajectory:
+                if (!CanExport) Status = "Not sent. Export needs your own idle chat.";
+                else if (PickExportTarget is not { }) NotAvailableHere();
+                else if (Selected is { } trajChat)
+                {
+                    Draft = "";
+                    _ = ExportAsync(trajectory: true);
+                }
                 break;
             case SlashAction.Unavailable:
                 // The name comes from the fixed table, so it is safe to show.

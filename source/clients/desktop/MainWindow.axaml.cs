@@ -82,6 +82,7 @@ public partial class MainWindow : Window
                 {
                     if (DataContext is WorkspaceViewModel sessionModel) OpenSessionModel(sessionModel);
                 };
+                model.PickExportTarget ??= ChooseExportTarget;
                 model.CloseWindow = Close;
             }
         };

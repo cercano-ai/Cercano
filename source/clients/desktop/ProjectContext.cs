@@ -16,6 +16,23 @@ public partial class MainWindow
         using var file = files.Single();
         return await file.OpenReadAsync();
     }
+
+    // The suggested default name follows the terminal (source/clients/cli/internal/ui/
+    // export_view.go:455 and model.go:5409); the picker's overwrite prompt is the only
+    // overwrite protection.
+    private async Task<string?> ChooseExportTarget(string suggested)
+    {
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save export",
+            SuggestedFileName = suggested,
+            FileTypeChoices = [new("Export")
+            {
+                Patterns = suggested.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? ["*.zip"] : ["*.json"]
+            }]
+        });
+        return file?.TryGetLocalPath();
+    }
 }
 
 public sealed partial class WorkspaceViewModel
