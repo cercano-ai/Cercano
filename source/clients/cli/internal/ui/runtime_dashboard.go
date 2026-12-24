@@ -752,8 +752,8 @@ func (d *runtimeDashboard) clampOperationCursor() {
 // types into the filter, moves focus down into the model list on down/tab
 // (continuing past it to the sections below when the list is empty), and
 // hops back up to the model tiers on up. esc clears a non-empty filter (or
-// closes the surface when already empty); shift+tab hands focus back up to
-// the tab strip.
+// closes the surface when already empty). shift+tab never reaches here:
+// Update's top-level dispatch walks the page stops in reverse.
 func (d *runtimeDashboard) updateFilter(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	switch msg.String() {
 	case "ctrl+r":
@@ -971,6 +971,16 @@ func (d *runtimeDashboard) wantsFilterKey(msg tea.KeyPressMsg) bool {
 	if d.focus != runtimeFocusFilter {
 		d.focusFilter()
 	}
+	return true
+}
+
+// consumesShiftTab implements shiftTabConsumingPage: the dashboard walks
+// its focus stops in reverse with shift+tab (advanceSection(-1)),
+// mirroring tab, and wraps within the page. Without this the config
+// surface would intercept shift+tab and lift focus straight to the tab
+// strip, so reverse traversal inside the dashboard would be impossible.
+// Esc and ↑ still climb back to the strip.
+func (d *runtimeDashboard) consumesShiftTab() bool {
 	return true
 }
 
