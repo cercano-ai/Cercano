@@ -30,6 +30,10 @@ internal sealed class ContextMaintenance : StackPanel
     private CancellationToken page;
     private CancellationTokenSource? running;
 
+    // Raised after a maintenance action completes successfully so the page can
+    // re-read its context usage report; these actions change usage on the agent.
+    internal event Action? ActionCompleted;
+
     internal ContextMaintenance(WorkspaceViewModel workspace)
     {
         this.workspace = workspace;
@@ -114,7 +118,7 @@ internal sealed class ContextMaintenance : StackPanel
                     status.Text = progress.Done ? Finished(command, progress) : progress.Line;
                 }
             }
-            if (Current()) await ReadStateAsync(version);
+            if (Current()) { await ReadStateAsync(version); ActionCompleted?.Invoke(); }
         }
         catch (Exception error) when (error is RpcException or IOException or InvalidOperationException
             or OperationCanceledException)

@@ -180,6 +180,16 @@ public sealed class UsageSettings : UserControl, ISettingsPage
         if (context) page.Children.Add(edit = new ContextEditor(workspace));
         page.Children.Add(report);
         if (context) page.Children.Add(maintenance = new ContextMaintenance(workspace));
+        if (maintenance is not null)
+        {
+            // Context actions change usage on the agent; re-read the usage report after
+            // a successful action without resetting the maintenance control itself.
+            maintenance.ActionCompleted += () =>
+            {
+                if (shellToken is { } token && !token.IsCancellationRequested)
+                    _ = refresh.RefreshAsync(Presets[Math.Clamp(period?.SelectedIndex ?? 1, 0, Presets.Length - 1)], token);
+            };
+        }
         Content = page;
         refresh.Reset();
         AttachedToVisualTree += (_, _) =>

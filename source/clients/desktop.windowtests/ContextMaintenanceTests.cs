@@ -68,6 +68,37 @@ public class ContextMaintenanceTests
     }
 
     [AvaloniaFact]
+    public async Task SuccessfulActionRereadsTheUsageReportAndFailuresDoNot()
+    {
+        using var session = new Fixture();
+        var model = new WorkspaceViewModel();
+        await model.LoadAsync(session, "test", default);
+        await model.HistoryLoaded;
+        var window = new MainWindow { DataContext = model };
+        window.Show();
+        try
+        {
+            model.Draft = "/c";
+            await model.Send();
+            window.UpdateLayout();
+            var maintenance = window.GetVisualDescendants().OfType<ContextMaintenance>().Single();
+            await Wait(() => StateText(maintenance) is { Length: > 0 });
+            var initial = session.UsageReads;
+            Assert.True(initial >= 1, "The page must have read usage once when it opened.");
+            Click(window, maintenance, "Elide tool results");
+            await Wait(() => Equals(StatusText(maintenance), "Tool results elided: 5 stubbed, 1000 → 400 tokens."));
+            await Wait(() => session.UsageReads >= initial + 1);
+            session.RebuildFailure = new InvalidOperationException("agent-secret-detail");
+            var before = session.UsageReads;
+            Click(window, maintenance, "Rebuild context");
+            await Wait(() => Equals(StatusText(maintenance), "Context maintenance failed. Saved messages were not changed."));
+            for (var i = 0; i < 10; i++) { Dispatcher.UIThread.RunJobs(); await Task.Delay(20); }
+            Assert.Equal(before, session.UsageReads);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task CompactWithZeroCountsReportsThatCompactionStarted()
     {
         using var session = new Fixture { CompactDone = (0, 0) };
@@ -299,13 +330,14 @@ public class ContextMaintenanceTests
         Assert.Fail("The expected condition was not reached in time.");
     }
 
-    private sealed class Fixture : IAgentSession, ITurnSession, IContextMaintenanceSession
+    private sealed class Fixture : IAgentSession, ITurnSession, IContextMaintenanceSession, IUsageSession
     {
         private readonly object gate = new();
         public int StateReads;
         public int ElideCount;
         public int RebuildCount;
         public int Sends;
+        public int UsageReads;
         public bool SawCancellation;
         public (int Pre, int Post) CompactDone = (900, 350);
         public Exception? RebuildFailure;
@@ -359,6 +391,12 @@ public class ContextMaintenanceTests
         }
 
         public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) => throw new NotSupportedException();
+        public Task<Agent.GetTokenMetricsResponse> ReadTokenMetricsAsync(string preset, CancellationToken token) => throw new NotSupportedException();
+        public Task<Agent.GetContextUsageResponse> ReadContextUsageAsync(string conversationId, CancellationToken token)
+        {
+            Interlocked.Increment(ref UsageReads);
+            return Task.FromResult(new Agent.GetContextUsageResponse { TokensUsed = 500, ModelMax = 8000, Percent = 6.25 });
+        }
         public void Dispose() { }
     }
 
