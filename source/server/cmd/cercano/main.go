@@ -293,6 +293,14 @@ func startGRPCServerWithLifecycle(cfg config.Config, bindAddr string, events *cr
 		connectRuntime = func() (localruntime.Manager, func() error, error) {
 			return runtimes.generation(context.Background(), cfg, admission.bounded.state, admission.bounded.host)
 		}
+	} else if admission.generation != nil {
+		// A development generation host manages the ambient model host itself
+		// through the ordinary remote connector, so it may replace one built
+		// from older code. Installed agents keep the adopt-only connector,
+		// and restart-after-upgrade still owns replacements.
+		connectRuntime = func() (localruntime.Manager, func() error, error) {
+			return runtimes.replaceStaleBuild().connect(context.Background(), cfg, events)
+		}
 	}
 	runtimeManager, closeRuntime, err := connectRuntime()
 	if err != nil {
@@ -975,6 +983,14 @@ func connectRuntimeManager(ctx context.Context, cfg config.Config, events *crash
 // The whole connect is bounded by modelHostConnectBudget. A failed NewRemote has
 // already closed its client, so nothing keeps retrying in the background.
 func newModelHostRemote(ctx context.Context) (*modelhost.Remote, error) {
+	return newModelHostRemoteOpts(ctx, false)
+}
+
+// newModelHostRemoteOpts is newModelHostRemote with replaceOlderBuild: only a
+// development generation host sets it, so it replaces a live host that speaks
+// the current API but was built from older code. Installed agents keep the
+// adopt-only connector, and restart-after-upgrade still owns replacements.
+func newModelHostRemoteOpts(ctx context.Context, replaceOlderBuild bool) (*modelhost.Remote, error) {
 	runDir, err := modelhost.RunDir()
 	if err != nil {
 		return nil, err
@@ -982,13 +998,7 @@ func newModelHostRemote(ctx context.Context) (*modelhost.Remote, error) {
 	bctx, cancel := context.WithTimeout(ctx, modelHostConnectBudget)
 	defer cancel()
 	remote, err := modelhost.NewRemote(bctx, modelhost.RemoteOptions{
-		Ensure: modelhost.EnsureOptions{
-			RefuseOlderHost: true,
-			RunDir:          runDir,
-			ClientVersion:   version,
-			Launch:          launchModelHost(runDir),
-			Timeout:         modelHostEnsureTimeout,
-		},
+		Ensure: modelHostEnsureOptions(runDir, replaceOlderBuild),
 		// The active profile is reported once profiles reach the agent host.
 		Profile: "",
 	})
@@ -996,6 +1006,19 @@ func newModelHostRemote(ctx context.Context) (*modelhost.Remote, error) {
 		return nil, fmt.Errorf("model host not connected within %s: %w", modelHostConnectBudget, err)
 	}
 	return remote, err
+}
+
+// modelHostEnsureOptions builds the EnsureOptions both connectors share; the
+// ordinary one never replaces same-API hosts.
+func modelHostEnsureOptions(runDir string, replaceOlderBuild bool) modelhost.EnsureOptions {
+	return modelhost.EnsureOptions{
+		RefuseOlderHost:   true,
+		RunDir:            runDir,
+		ClientVersion:     version,
+		Launch:            launchModelHost(runDir),
+		Timeout:           modelHostEnsureTimeout,
+		ReplaceOlderBuild: replaceOlderBuild,
+	}
 }
 
 // startDefaultRuntimeAsync warms the llama-server default model in the

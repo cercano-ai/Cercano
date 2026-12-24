@@ -99,7 +99,7 @@ func Relaunch(ctx context.Context, opts RelaunchOptions) (bool, error) {
 		return false, fmt.Errorf("launching model host: %w", err)
 	}
 	for {
-		rec, st, conn, err := probe(readyCtx, dir, opts.ClientVersion)
+		rec, st, conn, err := probe(readyCtx, dir, opts.ClientVersion, false)
 		if conn != nil {
 			conn.Close()
 		}
