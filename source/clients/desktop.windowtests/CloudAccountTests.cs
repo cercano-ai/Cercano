@@ -236,6 +236,79 @@ public class CloudAccountTests
         finally { window.Close(); }
     }
 
+    // New for read-only catalog browsing: the fake answers ModelsAsync with a
+    // canned result and records the requested profile. Existing members are
+    // untouched and existing assertions are unchanged.
+    [AvaloniaFact]
+    public async Task CatalogListsTheSavedProfileModels()
+    {
+        using var session = new Fake("", true) { CatalogResult = new([new CloudModelSummary("fixture-model", "Fixture Model", 200000,
+            CloudModelCapability.Supported, CloudModelCapability.Supported, CloudModelCapability.Unknown,
+            CloudModelCapability.Unsupported, ["alias-1"], true, "2026-12-31T00:00:00Z", "fixture-model-2", 250000, 1000000)], false) };
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, session.Address, default);
+        var page = new CloudAccounts(vm);
+        var window = new Window { Content = page };
+        window.Show();
+        try
+        {
+            await page.RefreshAsync(default);
+            Click(FindButton(page, "Available models"));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            Assert.Equal(["work"], session.CatalogRequests);
+            var listing = page.GetVisualDescendants().OfType<TextBlock>().Select(x => x.Text).ToArray();
+            Assert.Contains(listing, x => x == "Available models (1)");
+            Assert.Contains(listing, x => x == "Fixture Model  ·  fixture-model");
+            Assert.Contains(listing, x => x?.Contains("200,000 tokens") == true);
+            Assert.Contains(listing, x => x?.Contains("Chat ✓") == true && x.Contains("Tools ✓") && x.Contains("Vision ?") && x.Contains("Reasoning —"));
+            Assert.Contains(listing, x => x?.Contains("In $0.25 / Out $1 per 1M tokens") == true);
+            Assert.Contains(listing, x => x?.Contains("Deprecated until 2026-12-31T00:00:00Z") == true);
+            Assert.Contains(listing, x => x?.Contains("→ use fixture-model-2") == true);
+            Assert.True(FindButton(page, "Available models").IsEnabled);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task CatalogFailureShowsAFixedStatusAndAllowsRetry()
+    {
+        const string rawError = "fixture agent diagnostic: catalog down";
+        using var session = new Fake("", true) { CatalogResult = new([], true), CatalogError = rawError };
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, session.Address, default);
+        var page = new CloudAccounts(vm);
+        var window = new Window { Content = page };
+        window.Show();
+        try
+        {
+            await page.RefreshAsync(default);
+            Click(FindButton(page, "Available models"));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            Assert.Equal(["work"], session.CatalogRequests);
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text == "Could not load available models. Try again.");
+            var text = page.GetVisualDescendants().OfType<TextBlock>().Select(x => x.Text)
+                .Concat(page.GetVisualDescendants().OfType<ContentControl>().Select(x => x.Content as string));
+            Assert.DoesNotContain(text, x => x?.Contains(rawError) == true);
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text?.StartsWith("Available models (") == true);
+
+            // A plain re-fetch on the same button, mirroring the terminal's retry affordance.
+            session.CatalogError = null;
+            session.CatalogResult = new([new CloudModelSummary("retry-model", "Retry Model", 128000,
+                CloudModelCapability.Supported, CloudModelCapability.Unknown, CloudModelCapability.Unknown,
+                CloudModelCapability.Unknown, [], false, "", "", null, null)], false);
+            Click(FindButton(page, "Available models"));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            Assert.Equal(["work", "work"], session.CatalogRequests);
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text == "Available models (1)");
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text == "Retry Model  ·  retry-model");
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text == "Could not load available models. Try again.");
+        }
+        finally { window.Close(); }
+    }
+
     private static TextBox OpenKeyEntry(CloudAccounts page)
     {
         Click(FindButton(page, "Set API key…"));
@@ -250,11 +323,20 @@ public class CloudAccountTests
     private static void Click(Button button) =>
         button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
-    private sealed class Fake(string url, bool active) : IAgentSession, ICloudLoginSession, ICloudInventory, ICloudRemoval, ICloudActivation
+    private sealed class Fake(string url, bool active) : IAgentSession, ICloudLoginSession, ICloudInventory, ICloudRemoval, ICloudActivation, ICloudModelCatalogSession
     {
         public List<string> Removed = new();
         public List<string> Activated = new();
         public bool ActivationSucceeds = true;
+        public CloudModelCatalogResult CatalogResult = new([], true);
+        public string? CatalogError;
+        public List<string> CatalogRequests { get; } = new();
+        public Task<CloudModelCatalogResult> ModelsAsync(string profile, CancellationToken token)
+        {
+            CatalogRequests.Add(profile);
+            if (CatalogError != null) throw new Grpc.Core.RpcException(new Grpc.Core.Status(Grpc.Core.StatusCode.Unavailable, CatalogError), "catalog");
+            return Task.FromResult(CatalogResult);
+        }
         public List<(string Name, string Key)> KeySubmissions { get; } = new();
         public Task KeySave { get; init; } = Task.CompletedTask;
         public Task<bool> RemoveAccountAsync(string name, CancellationToken token)
