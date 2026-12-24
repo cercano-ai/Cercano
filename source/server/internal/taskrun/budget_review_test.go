@@ -12,6 +12,80 @@ import (
 	"time"
 )
 
+// PendingBudgetRequests scopes to the parent's own undecided requests, stays
+// present through wake-batch claims, and never surfaces foreign, fenced,
+// stopped, or already-decided work.
+func TestPendingBudgetRequests(t *testing.T) {
+	m := &Manager{active: make(map[string]*execution)}
+	for _, id := range []string{"child-b", "child-a", "child-c"} {
+		m.active[id] = &execution{parent: "parent", extension: &extensionWait{ledger: BudgetLedger{Pending: &BudgetRequest{ID: "budget_1", Evidence: "partial evidence"}}}}
+	}
+	m.active["foreign"] = &execution{parent: "other", extension: &extensionWait{ledger: BudgetLedger{Pending: &BudgetRequest{ID: "budget_1"}}}}
+	m.active["parent"] = &execution{parent: "parent", extension: &extensionWait{}}
+	m.active["fenced"] = &execution{parent: "parent", budgetFenced: true, extension: &extensionWait{ledger: BudgetLedger{Pending: &BudgetRequest{ID: "budget_1"}}}}
+	m.active["stopping"] = &execution{parent: "parent", stop: true, extension: &extensionWait{ledger: BudgetLedger{Pending: &BudgetRequest{ID: "budget_1"}}}}
+	m.active["decided"] = &execution{parent: "parent"}
+	// A claimed extension with no pending request (unrealistic live state, but
+	// defensive for the listing): offered=true keeps the idle-wake predicate
+	// quiet while the listing must filter on the missing pending request.
+	m.active["pendingnil"] = &execution{parent: "parent", extension: &extensionWait{ledger: BudgetLedger{}, offered: true}}
+
+	items := m.PendingBudgetRequests("nobody")
+	if len(items) != 0 {
+		t.Fatal("foreign parent listed")
+	}
+	items = m.PendingBudgetRequests("parent")
+	if len(items) != 3 {
+		t.Fatalf("want 3 pending items, got %d", len(items))
+	}
+	if items[0].TaskID != "child-a" || items[1].TaskID != "child-b" || items[2].TaskID != "child-c" {
+		t.Fatal("listing not sorted")
+	}
+	if items[0].Request.ID != "budget_1" || items[0].Request.Evidence != "partial evidence" {
+		t.Fatal("listing lost request fields")
+	}
+	for _, excluded := range []string{"foreign", "parent", "fenced", "stopping", "decided", "pendingnil"} {
+		for _, it := range items {
+			if it.TaskID == excluded {
+				t.Fatalf("listed excluded id %s", excluded)
+			}
+		}
+	}
+	if !m.PendingBudgetReviews("parent") {
+		t.Fatal("idle-wake predicate disagrees with unclaimed listing")
+	}
+
+	// A claimed-but-undecided batch stays listed while the wake predicate
+	// turns false: the standing tool must remain present in a wake turn.
+	r, _ := m.BindBudgetReviewer("parent")
+	tool, _ := r.ClaimBudgetReview()
+	if tool == nil {
+		t.Fatal("no batch claimed")
+	}
+	if m.PendingBudgetReviews("parent") {
+		t.Fatal("predicate must be false after claim")
+	}
+	items = m.PendingBudgetRequests("parent")
+	if len(items) != 3 {
+		t.Fatalf("claimed-but-undecided batch must stay listed, got %d", len(items))
+	}
+}
+
+func TestPendingBudgetRequestsBound(t *testing.T) {
+	m := &Manager{active: make(map[string]*execution)}
+	for i := 0; i < 20; i++ {
+		id := fmt.Sprintf("child-%02d", i)
+		m.active[id] = &execution{parent: "parent", extension: &extensionWait{ledger: BudgetLedger{Pending: &BudgetRequest{ID: "budget_1"}}}}
+	}
+	items := m.PendingBudgetRequests("parent")
+	if len(items) != maxBudgetReviewItems {
+		t.Fatalf("cap not enforced: %d", len(items))
+	}
+	if items[0].TaskID != "child-00" || items[len(items)-1].TaskID != "child-15" {
+		t.Fatal("bound listing not sorted-first")
+	}
+}
+
 func TestBudgetReviewScopeAndBound(t *testing.T) {
 	m := &Manager{active: make(map[string]*execution)}
 	for i := 0; i < 20; i++ {

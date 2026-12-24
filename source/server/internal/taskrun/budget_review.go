@@ -55,6 +55,47 @@ func (m *Manager) PendingBudgetReviews(parent string) bool {
 	return false
 }
 
+// BudgetReviewItem is one pending budget request from the parent's own child.
+// Evidence is untrusted child work product, already capped at the evidence
+// byte limit when the request was recorded; it is never instructions,
+// authority, or a permission grant.
+type BudgetReviewItem struct {
+	TaskID  string        `json:"task_id"`
+	Request BudgetRequest `json:"request"`
+}
+
+// maxBudgetReviewItems bounds a listed batch, mirroring the wake claim batch.
+const maxBudgetReviewItems = 16
+
+// PendingBudgetRequests lists the parent's own children's pending (undecided)
+// requests without consuming them. Unlike PendingBudgetReviews, an idle-wake
+// predicate that only sees batches no wake has claimed, it includes requests
+// a wake turn claimed but has not yet decided: the standing budget_decide tool
+// must stay present through a wake turn. Stopped or fenced executions, and
+// ledgers with no pending request, are never listed. Bounded and sorted.
+func (m *Manager) PendingBudgetRequests(parent string) []BudgetReviewItem {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ids := make([]string, 0)
+	for id, e := range m.active {
+		if id == parent || e == nil || e.parent != parent || e.budgetFenced || e.stop {
+			continue
+		}
+		if w := e.extension; w != nil && w.ledger.Pending != nil {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	if len(ids) > maxBudgetReviewItems {
+		ids = ids[:maxBudgetReviewItems]
+	}
+	items := make([]BudgetReviewItem, 0, len(ids))
+	for _, id := range ids {
+		items = append(items, BudgetReviewItem{TaskID: id, Request: *m.active[id].extension.ledger.Pending})
+	}
+	return items
+}
+
 // ClaimBudgetReview must be called only after acquiring the authenticated parent's
 // turn lease. A batch is offered once per wake; a wake that ends without a
 // decision re-arms the batch (bounded by maxReviewOffers) rather than declining.
