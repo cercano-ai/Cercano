@@ -34,6 +34,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         _ = FollowRuntimeAsync();
         _ = FollowProfileAsync();
         recapRequests.Clear();
+        rollovers.Clear();
         ClearSuggestion(); // a freshly loaded session owns different chats
         connectedStatus = $"{address}  ·  {chats.Count} chats";
         history = chats;
@@ -92,6 +93,9 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         {
             if (Transcript.ScrollBookmark is { } bookmark) scrollBookmarks[previous.Id] = bookmark;
             else scrollBookmarks.Remove(previous.Id);
+            // A pending rollover belongs to the chat it was offered in; leaving the
+            // chat drops it, like the other per-chat state the selection swaps.
+            rollovers.Remove(previous.Id);
         }
         reading?.Cancel();
         reading = null;
@@ -249,6 +253,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             inventoryVersion++;
             previous?.Dispose(); // detach only, as in the terminal's reopen path
             recapRequests.Clear();
+            rollovers.Clear();
             ClearSuggestion(); // the adopted session is a different conversation
             _ = WatchControlAsync();
             _ = FollowRuntimeAsync();

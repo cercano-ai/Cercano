@@ -16,6 +16,15 @@ public sealed class HistoryView : ScrollViewer
 
 public partial class MainWindow : Window
 {
+    // Rollover buttons carry the decision in Tag ("true"/"false") because the
+    // template binds to the immutable RolloverPrompt, not to commands.
+    internal async void DecideRollover(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (DataContext is WorkspaceViewModel model && sender is Button { Tag: string tag, DataContext: RolloverPrompt prompt } &&
+            bool.TryParse(tag, out var accept))
+            await model.DecideRolloverAsync(prompt, accept);
+    }
+
     internal async void ChooseImages(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
         await Composer.AttachFilesAsync(async () => await StorageProvider.OpenFilePickerAsync(new()
         {

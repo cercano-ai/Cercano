@@ -52,6 +52,7 @@ public sealed partial class WorkspaceViewModel
         Changed(nameof(PlanMenuLabel));
         Changed(nameof(CurrentPrompt));
         Changed(nameof(CurrentAuth));
+        Changed(nameof(CurrentRollover));
         Changed(nameof(HasHiddenApproval));
         Changed(nameof(CanCheckHistory));
         Changed(nameof(CanStop));
@@ -170,6 +171,12 @@ public sealed partial class WorkspaceViewModel
             {
                 if (message.PermissionRequired is { } prompt)
                     RequestPermission(chat.Id, service, prompt, rows, stop.Token);
+                else if (message.RolloverOffered is { } offer)
+                {
+                    // Intercepted before the output: TurnOutput drops this payload today.
+                    OfferRollover(chat.Id, offer.OfferId, offer.Reason, offer.HandoffPreview);
+                    continue;
+                }
                 if (message.AuthenticationRequired is {} challenge && !message.BackgroundTurn &&
                     service is ITurnAuthSession { CanLogin: true } auth && challenge.ConversationId == chat.Id &&
                     !string.IsNullOrWhiteSpace(challenge.RequestId))

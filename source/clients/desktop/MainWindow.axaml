@@ -183,20 +183,42 @@
             <ScrollViewer Grid.Row="1" Padding="16"><SelectableTextBlock TextWrapping="Wrap" Text="{Binding ProjectContextText}"/></ScrollViewer>
           </Grid>
         </Grid>
-        <ContentControl Grid.Row="3" Content="{Binding CurrentPrompt}" HorizontalContentAlignment="Stretch">
-          <ContentControl.ContentTemplate>
-            <DataTemplate DataType="vm:ToolPrompt">
-              <StackPanel Margin="20,4" Spacing="6">
-                <TextBlock Foreground="{DynamicResource Gold}" Text="{Binding Heading}" TextWrapping="Wrap"/>
-                <ScrollViewer MaxHeight="140"><SelectableTextBlock Text="{Binding Details}" TextWrapping="Wrap"/></ScrollViewer>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <Button Command="{Binding Deny}">Deny</Button>
-                  <Button Command="{Binding AllowOnce}">Allow once</Button>
+        <StackPanel Grid.Row="3">
+          <ContentControl Content="{Binding CurrentRollover}" HorizontalContentAlignment="Stretch">
+            <ContentControl.ContentTemplate>
+              <DataTemplate DataType="vm:RolloverPrompt">
+                <StackPanel Margin="20,4" Spacing="6">
+                  <TextBlock Foreground="{DynamicResource Gold}" Text="{Binding Heading}" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding Reason}" TextWrapping="Wrap"/>
+                  <TextBlock IsVisible="{Binding HasPreview}" Foreground="{DynamicResource Muted}" Text="{Binding Preview}" TextWrapping="Wrap"/>
+                  <StackPanel IsVisible="{Binding !Pinned}" Orientation="Horizontal" Spacing="8">
+                    <Button Tag="true" Click="DecideRollover">Start fresh session</Button>
+                    <Button Tag="false" Click="DecideRollover">Stay here</Button>
+                  </StackPanel>
+                  <StackPanel IsVisible="{Binding Pinned}" Orientation="Horizontal" Spacing="8">
+                    <Button Tag="false" Click="DecideRollover">Dismiss</Button>
+                  </StackPanel>
+                  <TextBlock IsVisible="{Binding Pinned}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
+                             Text="The client holds this chat's pin, so the fresh session will appear in the sidebar; open it there with Resume chat."/>
                 </StackPanel>
-              </StackPanel>
-            </DataTemplate>
-          </ContentControl.ContentTemplate>
-        </ContentControl>
+              </DataTemplate>
+            </ContentControl.ContentTemplate>
+          </ContentControl>
+          <ContentControl Content="{Binding CurrentPrompt}" HorizontalContentAlignment="Stretch">
+            <ContentControl.ContentTemplate>
+              <DataTemplate DataType="vm:ToolPrompt">
+                <StackPanel Margin="20,4" Spacing="6">
+                  <TextBlock Foreground="{DynamicResource Gold}" Text="{Binding Heading}" TextWrapping="Wrap"/>
+                  <ScrollViewer MaxHeight="140"><SelectableTextBlock Text="{Binding Details}" TextWrapping="Wrap"/></ScrollViewer>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Command="{Binding Deny}">Deny</Button>
+                    <Button Command="{Binding AllowOnce}">Allow once</Button>
+                  </StackPanel>
+                </StackPanel>
+              </DataTemplate>
+            </ContentControl.ContentTemplate>
+          </ContentControl>
+        </StackPanel>
         <StackPanel Grid.Row="4" IsVisible="{Binding ShowComposer}">
           <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <vm:AuthPanel DataContext="{Binding CurrentAuth}"/>
