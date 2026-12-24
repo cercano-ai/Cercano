@@ -197,6 +197,8 @@ public sealed partial class WorkspaceViewModel
         }
 
         if (refreshRecap) await RefreshRecapAsync(service, chat.Id, recapRequest, version, token);
+        // A normally completed turn asks the agent for one short follow-up prompt.
+        if (refreshRecap && ReferenceEquals(agent, service) && Selected?.Id == chat.Id) StartSuggestionFetch();
 
         void Interrupted()
         {

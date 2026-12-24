@@ -34,6 +34,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         _ = FollowRuntimeAsync();
         _ = FollowProfileAsync();
         recapRequests.Clear();
+        ClearSuggestion(); // a freshly loaded session owns different chats
         connectedStatus = $"{address}  ·  {chats.Count} chats";
         history = chats;
         ChatSummary? owner = null;
@@ -96,6 +97,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         reading = null;
         CloseProjectContext();
         selected = value;
+        ClearSuggestion();
         ResetTasks();
         var reply = value == null ? null : active.GetValueOrDefault(value.Id);
         Transcript = reply?.Rows ?? new();
@@ -246,6 +248,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             inventoryVersion++;
             previous?.Dispose(); // detach only, as in the terminal's reopen path
             recapRequests.Clear();
+            ClearSuggestion(); // the adopted session is a different conversation
             _ = WatchControlAsync();
             _ = FollowRuntimeAsync();
             _ = FollowProfileAsync();

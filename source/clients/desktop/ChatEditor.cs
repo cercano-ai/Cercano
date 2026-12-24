@@ -116,7 +116,8 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
     void IWeakEventSubscriber<PropertyChangedEventArgs>.OnEvent(object? sender, WeakEvent ev, PropertyChangedEventArgs e)
     {
         if (sender is not WorkspaceViewModel model ||
-            e.PropertyName is not (null or "" or nameof(WorkspaceViewModel.Selected) or nameof(WorkspaceViewModel.Draft))) return;
+            e.PropertyName is not (null or "" or nameof(WorkspaceViewModel.Selected) or nameof(WorkspaceViewModel.Draft)
+                or nameof(WorkspaceViewModel.Suggestion))) return;
         if (CheckAccess()) RefreshDraft(model);
         else Dispatcher.Post(() => RefreshDraft(model));
     }
@@ -140,6 +141,12 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
             };
             editors.Add(id, editor);
         }
+
+        // The terminal renders the follow-up prompt as ghost text in the empty
+        // input: the suggestion takes over the placeholder until it is used.
+        var suggestion = model.Suggestion;
+        var placeholder = suggestion.Length == 0 ? "Message Cercano…" : suggestion;
+        if (editor.PlaceholderText != placeholder) editor.PlaceholderText = placeholder;
 
         // Avoid resetting native undo/selection by echoing unchanged text when switching chats.
         if (editor.Text != model.Draft) editor.Text = model.Draft;
@@ -244,7 +251,27 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
     {
         var firstDown = down.Add(KeyIdentity(e));
         if (e.Handled || workspace is not { } model || e.Source is not DraftBox editor ||
-            !IsCurrent(model, editor) || SendGesture?.Matches(e) != true || !editor.CanInterceptSend) return;
+            !IsCurrent(model, editor)) return;
+        // Tab accepts the follow-up prompt exactly as the terminal does: it only
+        // fills the draft, it never sends. With a non-empty draft Tab is unchanged.
+        if (e.Key == Key.Tab && editor.CanInterceptSend)
+        {
+            var suggestion = string.IsNullOrEmpty(editor.Text) ? model.Suggestion : "";
+            if (suggestion.Length == 0) return;
+            e.Handled = true;
+            if (!firstDown || editor.IsReadOnly || model.Viewing) return;
+            // CanSend is evaluated with the suggestion as the value to insert.
+            editor.Text = suggestion;
+            if (model.CanSend)
+            {
+                model.ClearSuggestion();
+                editor.SelectionStart = editor.SelectionEnd = editor.Text.Length;
+                editor.Focus();
+            }
+            else editor.Text = "";
+            return;
+        }
+        if (SendGesture?.Matches(e) != true || !editor.CanInterceptSend) return;
 
         // A recognized chord is not a newline, even when sending is blocked.
         e.Handled = true;
