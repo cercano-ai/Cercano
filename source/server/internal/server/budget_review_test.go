@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"cercano/source/server/internal/capabilities"
@@ -310,9 +311,13 @@ func TestBudgetReviewUndecidedTerminates(t *testing.T) {
 				t.Fatal(err)
 			}
 			s.taskManager = m
-			s.taskWakeCtx, s.taskWakeCancel = context.WithCancel(t.Context())
+			s.taskWakeCtx, s.taskWakeCancel = context.WithCancel(context.Background())
 			defer s.closeTaskManager()
+			offers := &atomic.Int32{}
 			s.inProcessRunner = completionProbeRunner{run: func(ctx context.Context, req runner.Request, _ runner.PermissionRequester) (runner.Result, error) {
+				if req.BudgetReview != nil {
+					offers.Add(1)
+				}
 				if outcome == "cancelled" {
 					s.taskWakeCancel()
 					return runner.Result{}, context.Canceled
@@ -329,10 +334,37 @@ func TestBudgetReviewUndecidedTerminates(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			if outcome == "cancelled" {
+				// The first wake turn cancels its own context, so it does not
+				// self-re-arm. Wait for that first (missed) review turn to
+				// complete, then drive the remaining bounded re-offers on a
+				// live context until the request reaches the offer limit.
+				deadline := time.Now().Add(5 * time.Second)
+				for {
+					if time.Now().After(deadline) {
+						t.Fatal("first wake never re-armed the request")
+					}
+					if offers.Load() >= 1 && m.PendingBudgetReviews("owner") {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				for m.PendingBudgetReviews("owner") {
+					if time.Now().After(deadline) {
+						t.Fatal("request never reached the offer limit")
+					}
+					if err := s.tryTaskCompletionWake(t.Context(), "owner"); err != nil {
+						t.Fatalf("re-offer wake: %v", err)
+					}
+				}
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			if _, err := m.Wait(ctx, "owner", child.ID); err != nil {
 				t.Fatalf("undecided review stranded child: %v", err)
+			}
+			if got := offers.Load(); got != int32(taskrun.MaxReviewOffers) {
+				t.Fatalf("review offered %d times, want %d", got, taskrun.MaxReviewOffers)
 			}
 			rec, err := s.persistSvc.Store().(conversation.TaskStore).GetTask(ctx, "owner", child.ID)
 			if err != nil {

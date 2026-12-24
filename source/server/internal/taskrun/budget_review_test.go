@@ -134,8 +134,17 @@ func TestBudgetReviewFinalizeExactBatch(t *testing.T) {
 					}
 					continue
 				}
-				if p.Ledger.Terminal != "review_undecided" || p.Ledger.Pending != nil || p.Ledger.TerminalRequest == nil {
-					t.Fatalf("not truthful undecided: %+v", p.Ledger)
+				// Bounded re-offer: a missed decision does not terminate the
+				// request. The ledger is untouched and the offer flag is reset
+				// so the request is re-offered in a later review turn.
+				if p.Ledger.Terminal != "" || p.Ledger.Pending == nil {
+					t.Fatalf("missed request mutated ledger: %+v", p.Ledger)
+				}
+				if waits[id].offered {
+					t.Fatalf("missed request not re-offerable: %s", id)
+				}
+				if m.offerAttempts[id] != 1 {
+					t.Fatalf("missed request attempt count = %d", m.offerAttempts[id])
 				}
 			}
 		})

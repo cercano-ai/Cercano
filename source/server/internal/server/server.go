@@ -788,7 +788,7 @@ func (s *Server) notifyTaskChange(parent string) {
 		defer s.taskWakeWG.Done()
 		for {
 			s.taskRunMu.Lock()
-			if s.workFenced.Load() || s.taskManagerClosed || !s.taskWakePending[parent] {
+			if s.workFenced.Load() || s.taskManagerClosed || !s.taskWakePending[parent] || ctx.Err() != nil {
 				delete(s.taskWakePending, parent)
 				s.taskRunMu.Unlock()
 				return

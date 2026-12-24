@@ -239,10 +239,14 @@ func TestStaleBudgetPickup(t *testing.T) {
 			if reads.Load() != 1 || provider.calls != 1 {
 				t.Fatalf("child replay: reads=%d calls=%d", reads.Load(), provider.calls)
 			}
-			if n := reviews.Load(); n != 1 {
-				t.Fatalf("%s: same-request review deliveries=%d, want 1", mode, n)
+			// The fixture runner never records a budget_decide decision, so every
+			// review turn is a miss: the batch is re-offered until the bounded
+			// re-offer limit, then the still-undecided request is declined as
+			// review_undecided exactly as the old single-offer path did at miss 1.
+			if n := reviews.Load(); n != taskrun.MaxReviewOffers {
+				t.Fatalf("%s: same-request review deliveries=%d, want %d", mode, n, taskrun.MaxReviewOffers)
 			}
-			t.Log("same-request deliveries=1; child not resumed")
+			t.Logf("same-request deliveries=%d; child declined at the re-offer bound, not resumed", reviews.Load())
 		})
 	}
 }

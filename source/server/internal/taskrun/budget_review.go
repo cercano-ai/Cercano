@@ -44,17 +44,21 @@ type budgetReviewEvidence struct {
 func (m *Manager) PendingBudgetReviews(parent string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for id, e := range m.active {
-		if id != parent && e.parent == parent && !e.budgetFenced && !e.stop && e.extension != nil && !e.extension.offered {
-			return true
+	for id := range m.active {
+		e := m.active[id]
+		if id != parent && e != nil && e.parent == parent && !e.budgetFenced && !e.stop {
+			if w := e.extension; w != nil && !w.offered {
+				return true
+			}
 		}
 	}
 	return false
 }
 
 // ClaimBudgetReview must be called only after acquiring the authenticated parent's
-// turn lease. A batch is offered once (including on failed model turns), avoiding
-// automatic retry loops. The captured batch must be finalized after the runner joins.
+// turn lease. A batch is offered once per wake; a wake that ends without a
+// decision re-arms the batch (bounded by maxReviewOffers) rather than declining.
+// The captured batch must be finalized after the runner joins.
 func (r *BudgetReviewer) ClaimBudgetReview() (agenttools.Tool, string) {
 	m := r.manager
 	m.mu.Lock()
@@ -133,12 +137,25 @@ func (t *budgetDecisionTool) Execute(ctx context.Context, raw json.RawMessage) (
 	return &agenttools.Result{Type: agenttools.ResultText, Text: "Budget decision recorded; original tools, grants, and permissions unchanged. Reason: " + a.Reason}, nil
 }
 
-// Finalize terminates only still-pending exact requests captured at claim time.
-// Ownership, stop, and durable compare-and-swap fences are shared with decisions.
+// maxReviewOffers is host policy: a still-pending request is offered to the
+// parent at most this many times (plus the original wake notification) before a
+// review turn that ends without a decision terminates it as review_undecided.
+const maxReviewOffers = 3
+
+// MaxReviewOffers mirrors maxReviewOffers for hosts and tests.
+const MaxReviewOffers = maxReviewOffers
+
+// Finalize resolves the captured batch at the end of a review turn. A decision
+// recorded via Execute (including an explicit decline) already terminated the
+// request, so Finalize only sees requests the model never decided. Those are
+// not declined immediately: the offer attempt is counted per request and, below
+// maxReviewOffers, the offer flag is reset so another wake turn can re-offer
+// the batch. Ownership, stop, and durable compare-and-swap fences are shared
+// with decisions; only a decision below the limit never touches the ledger.
 func (t *budgetDecisionTool) Finalize(ctx context.Context) error {
 	var errs []error
 	for id, request := range t.scope {
-		if err := t.reviewer.decide(ctx, id, request, false, true); err != nil && !errors.Is(err, ErrBudgetRequest) {
+		if err := t.reviewer.missOffer(ctx, id, request); err != nil && !errors.Is(err, ErrBudgetRequest) {
 			errs = append(errs, err)
 		}
 	}

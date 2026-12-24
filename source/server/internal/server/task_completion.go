@@ -235,19 +235,26 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	if err != nil {
 		log.Printf("task completion turn %s: %v", parent, err)
 	}
-	if !current() {
+	// A failed owned wake (w.failed) is not supersession. Its review turn can
+	// end with missed decisions below the re-offer bound, and this wake is the
+	// only scheduled follow-up, so the re-arm below must still run. Real
+	// supersession (a newer turn holds the lease) and cancellation must not
+	// re-arm: the superseding turn re-arms on release, and cutover machinery
+	// owns the canceled case.
+	failedWake := w != nil && w.failed.Load() && ctx.Err() == nil
+	if !current() && !failedWake {
 		return err
 	}
 	success := err == nil && stream.succeeded
-	if success {
+	if success && current() {
 		s.ackCompletionBatch(ctx, store, parent, notices)
 	}
-	if !current() {
+	if !current() && !failedWake {
 		return err
 	}
 	// The private review and its tool scope are over. Only a real decision on
 	// this still-current lease may hand an unblocked run to a public system turn.
-	if success && decision != nil && decision.recorded.Load() && !m.PendingBudgetReviews(parent) {
+	if success && current() && decision != nil && decision.recorded.Load() && !m.PendingBudgetReviews(parent) {
 		n := 0
 		gate := s.evaluateAutonomyContinuation(ctx, parent, gen, 1, conversation.AutonomyRun{}, false, newAutonomyWorkMonitor(), &n)
 		if gate.cont {
@@ -258,10 +265,16 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 		}
 	}
 	// A failed public reaction leaves its notices claimed, but must not
-	// strand an independently authorized private review.
-	if current() && ((success && len(notices) == 64) ||
-		(canReview && (success || len(notices) > 0) && m.PendingBudgetReviews(parent))) {
-		if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
+	// strand an independently authorized private review. A review turn that
+	// ended without decisions (model prose, or turn/model error) also re-arms
+	// here: below the bounded re-offer limit the pending requests' offer flags
+	// were reset, so PendingBudgetReviews is true again and the next wake
+	// re-offers the batch. Each cycle costs a full review turn, so this cannot
+	// spin hot; at the limit Finalize declines and the predicate turns false.
+	rearm := (current() || failedWake) && ((success && len(notices) == 64) ||
+		(canReview && m.PendingBudgetReviews(parent)))
+	if rearm {
+		if w != nil {
 			if err := conversation.ForegroundRequired(ctx, func() error {
 				return s.notifyOwnedTaskChange(ctx, w.owner, parent)
 			}); err != nil {
