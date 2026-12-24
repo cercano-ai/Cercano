@@ -104,7 +104,10 @@
               <Button Grid.Column="2" IsVisible="{Binding !Header}" Padding="5,2" Background="Transparent"
                       AutomationProperties.Name="Chat actions" ToolTip.Tip="Chat actions" Content="…">
                 <Button.Flyout>
-                  <MenuFlyout><MenuItem Header="Rename…" Click="RenameChat"/></MenuFlyout>
+                  <MenuFlyout>
+                    <MenuItem Header="{Binding Model.PlanMenuLabel}" Click="TogglePlanMenu"/>
+                    <MenuItem Header="Rename…" Click="RenameChat"/>
+                  </MenuFlyout>
                 </Button.Flyout>
               </Button>
             </Grid>
@@ -242,13 +245,16 @@
         </Grid>
       </Border>
       <Border Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="7">
-        <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-          <TextBlock Grid.Column="2" Classes="label" Text="{Binding WorkingFolder}" ToolTip.Tip="{Binding WorkingFolder}"
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+          <TextBlock Grid.Column="3" Classes="label" Text="{Binding WorkingFolder}" ToolTip.Tip="{Binding WorkingFolder}"
                      MaxWidth="180" TextTrimming="CharacterEllipsis" Margin="8,0,0,0" Foreground="{DynamicResource Muted}"/>
-          <Button Grid.Column="3" Padding="6,0" MinHeight="0" Content="Review approval" IsVisible="{Binding HasHiddenApproval}" Command="{Binding ReviewApproval}"/>
+          <Button Grid.Column="4" Padding="6,0" MinHeight="0" Content="Review approval" IsVisible="{Binding HasHiddenApproval}" Command="{Binding ReviewApproval}"/>
           <TextBlock Classes="label" Text="{Binding Status}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}"/>
           <TextBlock Grid.Column="1" Classes="label" Text="{Binding RuntimeLabel}" Foreground="{DynamicResource Muted}"
                      ToolTip.Tip="Agent runtime readiness, not model process activity"/>
+          <TextBlock x:Name="ProfileChip" Grid.Column="2" Classes="label" Text="{Binding ProfileLabel}"
+                     IsVisible="{Binding HasProfile}" Foreground="{DynamicResource Gold}"
+                     ToolTip.Tip="Session profile for this chat"/>
         </Grid>
       </Border>
     </Grid>

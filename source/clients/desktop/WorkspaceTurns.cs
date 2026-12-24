@@ -47,6 +47,9 @@ public sealed partial class WorkspaceViewModel
         Changed(nameof(CanResumeChat));
         Changed(nameof(ChatAction));
         Changed(nameof(WorkingFolder));
+        Changed(nameof(ProfileLabel));
+        Changed(nameof(HasProfile));
+        Changed(nameof(PlanMenuLabel));
         Changed(nameof(CurrentPrompt));
         Changed(nameof(CurrentAuth));
         Changed(nameof(HasHiddenApproval));

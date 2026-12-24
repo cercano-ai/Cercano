@@ -89,7 +89,7 @@ public sealed class SlashCommandTests
     [InlineData("quit", "Quit", null)]
     [InlineData("exit", "Quit", null)]
     [InlineData("auto", "Unavailable", null)]
-    [InlineData("plan", "Unavailable", null)]
+    [InlineData("plan", "Plan", null)]
     [InlineData("tools", "Unavailable", null)]
     [InlineData("tool", "Unavailable", null)]
     [InlineData("export", "Unavailable", null)]

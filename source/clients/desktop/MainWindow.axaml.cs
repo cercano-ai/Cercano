@@ -166,6 +166,15 @@ public partial class MainWindow : Window
         toggle.IsChecked = visible;
     }
 
+    private void TogglePlanMenu(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        // Same path as RenameChat: the menu's DataContext is the sidebar entry,
+        // so act only when that chat is the owned selected chat.
+        if (sender is not Avalonia.Controls.MenuItem { DataContext: SidebarEntry { Chat: { } chat, Model: var model } }
+            || model.Viewing || model.Selected?.Id != chat.Id) return;
+        _ = model.TogglePlan();
+    }
+
     private async void RenameChat(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
     {
         if (sender is not MenuItem { DataContext: SidebarEntry { Chat: { } chat, Model: var model } }

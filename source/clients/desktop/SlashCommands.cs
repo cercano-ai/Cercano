@@ -1,6 +1,6 @@
 namespace Cercano.Desktop;
 
-internal enum SlashAction { Existing, Help, Find, Settings, Model, Rename, NewChat, Chats, Quit, ContextMaintenance, Unavailable, Unknown }
+internal enum SlashAction { Existing, Help, Find, Settings, Model, Rename, NewChat, Chats, Quit, ContextMaintenance, Plan, Unavailable, Unknown }
 
 internal readonly record struct SlashRoute(SlashAction Action, string? Page = null);
 
@@ -33,6 +33,7 @@ internal static class SlashCommands
         ["permissive"] = new(SlashAction.Settings, "General"),
         ["bypass"] = new(SlashAction.Settings, "General"),
         ["model"] = new(SlashAction.Model),
+        ["plan"] = new(SlashAction.Plan),
         ["rename"] = new(SlashAction.Rename),
         ["clear"] = new(SlashAction.NewChat),
         ["history"] = new(SlashAction.Chats),
@@ -48,7 +49,7 @@ internal static class SlashCommands
     // Terminal commands whose agent operations the desktop does not offer yet.
     private static readonly string[] Unavailable =
     [
-        "auto", "plan", "tools", "tool", "export", "traj", "restart-agent", "bounce",
+        "auto", "tools", "tool", "export", "traj", "restart-agent", "bounce",
         "escalate", "ultrathink"
     ];
 
@@ -144,6 +145,21 @@ public sealed partial class WorkspaceViewModel
                 if (!CanEditContext) Status = "Not sent. Context maintenance needs your own idle chat.";
                 else if (OpenContextAction is { } open) { Draft = ""; open(name); }
                 else NotAvailableHere();
+                break;
+            case SlashAction.Plan:
+                // Mirrors plan.go: no argument enters "plan"; off/default/none/exit
+                // leave the profile; anything else names the profile to select.
+                var tokens = args.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                var profile = tokens.Length == 0 ? "plan"
+                    : tokens[0] is "off" or "default" or "none" or "exit" ? "default" : tokens[0];
+                if (profile != "default" && (profile.Length > 40 ||
+                    profile.Any(c => c is not (>= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '-' or '_'))))
+                {
+                    Status = "Not sent. Check the profile name.";
+                    break;
+                }
+                Draft = "";
+                await SetProfileAsync(profile);
                 break;
             case SlashAction.Unavailable:
                 // The name comes from the fixed table, so it is safe to show.

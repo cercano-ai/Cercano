@@ -37,7 +37,7 @@ public partial class MainWindow
         HelpFind.Text = $"Find in chat: {DesktopShortcuts.Label(DesktopShortcuts.Find)} searches loaded messages in the visible chat or task transcript. In the search box, Enter goes to the next match and Shift+Enter goes to the previous match. Escape closes Find.";
         HelpSettings.Text = $"Settings: use the Projects pane’s Settings button or {DesktopShortcuts.Label(DesktopShortcuts.Settings)}. Use Back to chat or Escape to return. Settings are not available in read-only reply windows.";
         HelpVersion.Text = $"Desktop assembly version: {typeof(MainWindow).Assembly.GetName().Version}";
-        HelpCommands.Text = "Commands in the message box: /help, /search text, /s, /theme, /mcp, /runtime, /m, /locus, /mode, /model, /rename title, /clear, /history, /c, /compact, /context, /setup, /d, /quit.";
+        HelpCommands.Text = "Commands in the message box: /help, /search text, /s, /theme, /mcp, /runtime, /m, /locus, /mode, /model, /plan, /rename title, /clear, /history, /c, /compact, /context, /setup, /d, /quit.";
         HelpButton.Click += (_, _) => OpenHelp();
         HelpClose.Click += (_, _) => CloseHelp();
         AddHandler(KeyDownEvent, HelpKeyDown, RoutingStrategies.Tunnel);

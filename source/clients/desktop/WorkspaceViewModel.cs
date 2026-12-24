@@ -32,6 +32,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         inventoryVersion++;
         _ = WatchControlAsync();
         _ = FollowRuntimeAsync();
+        _ = FollowProfileAsync();
         recapRequests.Clear();
         connectedStatus = $"{address}  ·  {chats.Count} chats";
         history = chats;
@@ -108,6 +109,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         RefreshImages();
         Changed(nameof(Draft));
         RecapChanged();
+        _ = FollowProfileAsync();
         if (agent != null && !lifetime.IsCancellationRequested)
             HistoryLoaded = value == null || reply != null ? ClearHistory() : ReadAsync(agent, value.Id, Transcript);
         UpdateActions();
@@ -246,6 +248,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             recapRequests.Clear();
             _ = WatchControlAsync();
             _ = FollowRuntimeAsync();
+            _ = FollowProfileAsync();
             var chat = resume ?? new ChatSummary(id, "New chat", "", "");
             if (resume == null) history = [chat, ..history];
             connectedStatus = $"{endpoint}  ·  {history.Count} chats";
