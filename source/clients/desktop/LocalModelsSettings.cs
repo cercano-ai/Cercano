@@ -5,6 +5,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Grpc.Core;
 using Wire = global::Agent;
 
@@ -60,6 +61,17 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
     };
     private readonly Button assign = new() { Content = "Set model", IsEnabled = false };
     private readonly Button clear = new() { Content = "Clear override", IsEnabled = false };
+    // Runtime process controls (start/stop/restart/estimate/online catalog refresh),
+    // mirroring the terminal /m dashboard. Offered only when the agent session
+    // exposes IRuntimeControlSession and the 3s status snapshot succeeded, so a
+    // stale view never offers to start a model that may already be running.
+    private readonly StackPanel runtimePanel = new() { Spacing = 6 };
+    private readonly TextBlock runtimeResult = Label("");
+    private readonly StackPanel catalogPanel = new() { Spacing = 6 };
+    private readonly Button catalogRefresh = new() { Content = "Refresh online catalog", IsEnabled = false };
+    private readonly Dictionary<string, Wire.RuntimeInstance> runningByKey = new(StringComparer.Ordinal);
+    private bool controlsReady;
+    private bool controlling;
     private GeneralScope scope;
     private CancellationToken page;
     private int revision;
@@ -91,8 +103,14 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
         tierSection.Children.Add(tierStatus);
         Content = new StackPanel { Spacing = 14, Children = {
             Label("Local models", 24, "Body"), Label("Inventory and open model tiers on the selected agent"),
-            summary, tools, status, inventory, transferPanel, transferResult, tierSection } };
-        inventory.SelectionChanged += (_, _) => ShowTransfers();
+            summary, tools, status, inventory, transferPanel, transferResult,
+            runtimePanel, runtimeResult, catalogPanel, tierSection } };
+        inventory.SelectionChanged += (_, _) => { ShowTransfers(); ShowRuntimeControls(); };
+        catalogRefresh.Click += async (_, _) =>
+        {
+            if (catalogRefresh.IsEnabled && Current() && scope.Session is IRuntimeControlSession service)
+                await RefreshCatalog(service);
+        };
         tier.SelectionChanged += (_, _) => ShowSlot();
         model.SelectionChanged += (_, _) => UpdateActions();
         assign.Click += async (_, _) => await ApplyTierAsync(false);
@@ -115,6 +133,10 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
         targets.Clear();
         transferPanel.Children.Clear();
         transferResult.Text = "";
+        runningByKey.Clear();
+        controlsReady = false;
+        runtimePanel.Children.Clear();
+        runtimeResult.Text = "";
         rows = null;
         inventory.ItemsSource = null;
         summary.Text = "";
@@ -162,6 +184,29 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
                 if (StillCurrent()) status.Text = "Could not read local models. Try refreshing.";
             }
 
+            // Snapshot the running instances (3s deadline in the session, mirroring the
+            // terminal dashboard) so start/stop/restart offers rest on fresh state.
+            if (StillCurrent() && captured.Session is IRuntimeControlSession controls)
+            {
+                try
+                {
+                    var snapshot = await controls.RuntimeStatusAsync(request.Token).WaitAsync(request.Token);
+                    if (StillCurrent())
+                    {
+                        runningByKey.Clear();
+                        foreach (var instance in snapshot.Instances)
+                            if (instance.Runtime.Length > 0 && instance.ModelId.Length > 0 && instance.State != "stopped")
+                                runningByKey[$"{instance.Runtime}\x1f{instance.ModelId}"] = instance;
+                        controlsReady = true;
+                    }
+                }
+                catch (Exception error) when (LocalModelTiers.IsReadError(error))
+                {
+                    // Without a fresh snapshot the process controls stay hidden.
+                    if (StillCurrent()) controlsReady = false;
+                }
+            }
+
             if (!StillCurrent() || captured.Session is not IGeneralConfigSession config) return;
             try
             {
@@ -190,7 +235,122 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
             {
                 reading = false;
                 UpdateActions();
+                ShowRuntimeControls();
+                ShowCatalogRefresh();
             }
+        }
+    }
+
+    private void ShowRuntimeControls()
+    {
+        runtimePanel.Children.Clear();
+        if (!(Current() && !reading && !saving && controlsReady && !scope.Viewing &&
+            inventory.SelectedItem is Row row && scope.Session is IRuntimeControlSession &&
+            rows is { } current && targets.TryGetValue(row, out var target) && target.Id.Length > 0 &&
+            target.Runtime.Length > 0 && target.DownloadState.Equals("downloaded", StringComparison.OrdinalIgnoreCase)))
+        {
+            UpdateActions();
+            return;
+        }
+        var running = runningByKey.TryGetValue($"{target.Runtime}\x1f{target.Id}", out var instance) ? instance : null;
+        var buttons = new List<Button>();
+        if (running is null)
+        {
+            var start = new Button { Content = "Start server" };
+            start.Click += async (_, _) => await RunControl(start,
+                (service, token) => service.StartModelAsync(target.Runtime, target.Id, token));
+            buttons.Add(start);
+        }
+        else
+        {
+            if (running.State != "stopped" && running.Id.Length > 0)
+            {
+                var stop = new Button { Content = "Stop server" };
+                stop.Click += async (_, _) => await RunControl(stop,
+                    (service, token) => service.StopModelAsync(running.Id, token));
+                buttons.Add(stop);
+            }
+            if (running.Runtime.Length > 0 && running.ModelId.Length > 0)
+            {
+                var restart = new Button { Content = "Restart server" };
+                restart.Click += async (_, _) => await RunControl(restart, (service, token) =>
+                    service.RestartModelAsync(running.Id, running.Runtime, target.Id, token));
+                buttons.Add(restart);
+            }
+        }
+        if (buttons.Count == 0)
+        {
+            UpdateActions();
+            return;
+        }
+        var prompt = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        foreach (var button in buttons) prompt.Children.Add(button);
+        runtimePanel.Children.Add(prompt);
+        UpdateActions();
+    }
+
+    private void ShowCatalogRefresh()
+    {
+        catalogPanel.Children.Clear();
+        catalogPanel.Children.Add(catalogRefresh);
+        UpdateActions();
+    }
+
+    private async Task RunControl(Button button, Func<IRuntimeControlSession, CancellationToken, Task> action)
+    {
+        if (button.Parent is not StackPanel prompt || !prompt.Children.Contains(button) ||
+            !(Current() && !reading && !saving && controlsReady) ||
+            scope.Session is not IRuntimeControlSession service) return;
+        var write = revision;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(page, scope.Lifetime);
+        controlling = true;
+        runtimePanel.Children.Clear();
+        runtimeResult.Text = "Waiting for the agent…";
+        UpdateActions();
+        try
+        {
+            await action(service, request.Token).WaitAsync(request.Token);
+            if (write != revision) return;
+            runtimeResult.Text = "The agent confirmed the change. Refresh to verify the inventory.";
+        }
+        catch (Exception error) when (LocalModelTiers.IsReadError(error))
+        {
+            if (write == revision)
+                runtimeResult.Text = "Could not complete the action. It may have been applied. Refresh before trying again.";
+        }
+        finally
+        {
+            controlling = false;
+            UpdateActions();
+        }
+        await RefreshAsync(page);
+    }
+
+    private async Task RefreshCatalog(IRuntimeControlSession service)
+    {
+        if (!(Current() && !reading && !saving)) return;
+        var write = revision;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(page, scope.Lifetime);
+        controlling = true;
+        catalogRefresh.IsEnabled = false;
+        UpdateActions();
+        status.Text = "Refreshing online catalog…";
+        try
+        {
+            var ok = await service.RefreshCatalogAsync(request.Token).WaitAsync(request.Token);
+            if (write != revision) return;
+            status.Text = ok ? "The agent refreshed the online catalog. Refresh the inventory to see it." :
+                "The agent could not refresh the online catalog. Try again later.";
+        }
+        catch (Exception error) when (LocalModelTiers.IsReadError(error))
+        {
+            if (write == revision)
+                status.Text = "Could not refresh the online catalog. Try again later.";
+        }
+        finally
+        {
+            controlling = false;
+            UpdateActions();
         }
     }
 
@@ -225,6 +385,9 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
         clear.IsEnabled = editable;
         model.IsEnabled = editable && model.ItemCount > 0;
         assign.IsEnabled = model.IsEnabled && model.SelectedItem is LocalModelTiers.Candidate;
+        var live = current && !reading && !saving && !controlling && controlsReady && scope.Session is IRuntimeControlSession;
+        foreach (Button button in runtimePanel.Children.OfType<Button>()) button.IsEnabled = live;
+        catalogRefresh.IsEnabled = current && !reading && !saving && !controlling && scope.Session is IRuntimeControlSession;
     }
 
     private async Task ApplyTierAsync(bool clearing)
@@ -347,7 +510,59 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
         if (row.Active) state.Children.Add(Label("Active", 13, "Cyan"));
         if (row.Recommended) state.Children.Add(Label("Recommended", 13, "Cyan"));
         state.Children.Add(Label(row.State));
+        // Enabled by default; RequestEstimate re-validates Current(), the session
+        // capability and the downloaded state at click time, so a stale or
+        // read-only page simply ignores the click.
+        var estimate = new Button
+        {
+            Content = "Estimate RAM",
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 6, 0, 0)
+        };
+        estimate.Click += async (_, _) =>
+        {
+            var page = estimate.GetVisualAncestors().OfType<LocalModelsSettings>().FirstOrDefault();
+            if (page != null) await page.RequestEstimate(estimate, row);
+        };
+        state.Children.Add(estimate);
         Grid.SetColumn(state, 1);
         return new Grid { ColumnDefinitions = new("*,Auto"), Children = { body, state } };
+    }
+
+    private async Task RequestEstimate(Button button, Row row)
+    {
+        if (!(button.Parent is StackPanel state && state.Children.Contains(button)) ||
+            !(Current() && scope.Session is IRuntimeControlSession service && rows is { } current &&
+            targets.TryGetValue(row, out var target) && target.Id.Length > 0 &&
+            target.Runtime.Length > 0 && target.DownloadState.Equals("downloaded", StringComparison.OrdinalIgnoreCase)))
+            return;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(page, scope.Lifetime);
+        button.IsEnabled = false;
+        status.Text = "Estimating RAM…";
+        try
+        {
+            var estimate = await service.EstimateRamAsync(target, request.Token)
+                .WaitAsync(request.Token);
+            if (estimate.Error.Length > 0)
+            {
+                if (Current()) status.Text = "No RAM estimate available for this model.";
+                return;
+            }
+            var context = Math.Min(4096L, estimate.MaxContextTokens > 0 ? estimate.MaxContextTokens : 4096L);
+            var total = estimate.WeightsBytes + estimate.WeightsBytes / 20 + 536870912 + context * estimate.KvBytesPerToken;
+            if (estimate.KvBytesPerToken > 0 && estimate.WeightsBytes > 0)
+                status.Text = $"Estimated RAM: ~{Size(total)} at {context} tokens" +
+                    (estimate.SystemRamBytes > 0 ? $" of {Size(estimate.SystemRamBytes)} system RAM" : "");
+            else
+                status.Text = "No RAM estimate available for this model.";
+        }
+        catch (Exception error) when (LocalModelTiers.IsReadError(error))
+        {
+            if (Current()) status.Text = "Could not read the RAM estimate. Try again.";
+        }
+        finally
+        {
+            button.IsEnabled = Current();
+        }
     }
 }
