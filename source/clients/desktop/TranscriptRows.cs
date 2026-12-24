@@ -9,6 +9,7 @@ public sealed class TranscriptRow : INotifyPropertyChanged
 {
     private StringBuilder? buffer;
     private string? snapshot;
+    private string? summary;
     private readonly Action<TranscriptRow, int>? openImage;
 
     public TranscriptRow(string id, TranscriptKind kind, string text, bool streaming = false)
@@ -33,7 +34,30 @@ public sealed class TranscriptRow : INotifyPropertyChanged
     public string Text => snapshot ??= buffer!.ToString();
     public IReadOnlyList<SavedBlock>? Blocks { get; }
 
+    // Tool detail. Null on rows without a tool_use id; toggled by the workspace view model.
+    public string? ToolUseId { get; internal set; }
+    public bool Expanded { get; internal set; }
+    public string? DetailArgs { get; internal set; }
+    public string? DetailResult { get; internal set; }
+    public bool DetailIsError { get; internal set; }
+    public bool HasDetail { get; internal set; }
+    public Action<TranscriptRow, bool>? ToggleDetail { get; internal set; }
+
     public void OpenImage(int blockIndex) => openImage?.Invoke(this, blockIndex);
+
+    internal void ShowDetail(string text)
+    {
+        summary ??= Text;
+        snapshot = text;
+        PropertyChanged?.Invoke(this, new(nameof(Text)));
+    }
+
+    internal void ShowSummary()
+    {
+        if (summary == null) return;
+        snapshot = summary;
+        PropertyChanged?.Invoke(this, new(nameof(Text)));
+    }
 
     public bool IsStreaming => buffer != null;
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -104,4 +128,7 @@ public sealed class TranscriptRows
     }
 
     public void Complete(string id) => AppendDelta(id, "", true);
+
+    // Re-raise the update for a row mutated outside streaming, so realized views refresh.
+    internal void Refresh(TranscriptRow row) => Updated?.Invoke(row);
 }

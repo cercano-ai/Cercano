@@ -139,6 +139,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         Status = "Loading chat…";
         var remaining = HistoryImageBudget;
         var openImage = CreateImageOpener(this);
+        var toggleDetail = CreateDetailToggle(this);
         bool IsCurrent() => !request.IsCancellationRequested && reading == request &&
             ReferenceEquals(Transcript, displayed) && ReferenceEquals(agent, session) && Selected?.Id == id;
         try
@@ -147,7 +148,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             {
                 if (!IsCurrent()) return;
                 // Parse and cap the image data on a worker; publish rows on the captured UI context.
-                var projected = await Task.Run(() => ProjectHistoryPage(page, remaining, openImage, request.Token), request.Token);
+                var projected = await Task.Run(() => ProjectHistoryPage(page, remaining, openImage, toggleDetail, request.Token), request.Token);
                 if (!IsCurrent()) return;
                 // Only explicit development metadata selects a repository, never ProjectDir or chat text.
                 if (page.DevWorkDir.Length != 0) rows.DevWorkDir = page.DevWorkDir;

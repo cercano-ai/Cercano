@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 
@@ -11,6 +12,7 @@ internal sealed class TranscriptTemplate : Border
     {
         FontSize = 16, LineHeight = 25, TextWrapping = TextWrapping.Wrap
     };
+    private ToggleButton? detailToggle;
 
     public long Measures { get; private set; }
 
@@ -23,6 +25,7 @@ internal sealed class TranscriptTemplate : Border
     public void Update(TranscriptRow row)
     {
         body.Text = row.Text;
+        if (detailToggle != null) detailToggle.Content = row.Expanded ? "▾" : "▸";
         // The virtualizer needs the new height in this measure pass, before
         // Avalonia's deferred child layout queue has propagated up the tree.
         Child?.InvalidateMeasure();
@@ -68,7 +71,9 @@ internal sealed class TranscriptTemplate : Border
             body.FontSize = 15;
             body.LineHeight = 21;
         }
-        if (row.Kind == TranscriptKind.Code) body.FontFamily = "Menlo, Consolas, monospace";
+        if (row.Kind == TranscriptKind.Code ||
+            (row.Kind == TranscriptKind.Tool && row.ToolUseId != null))
+            body.FontFamily = "Menlo, Consolas, monospace";
         if (row.Kind == TranscriptKind.Recap) body.FontStyle = FontStyle.Italic;
         if (heading == null) Child = body;
         else
@@ -81,6 +86,29 @@ internal sealed class TranscriptTemplate : Border
             label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(accent));
             var stack = new StackPanel { Spacing = row.Kind == TranscriptKind.User ? 8 : 4, Children = { label } };
             Child = stack;
+            if (row.Kind == TranscriptKind.Tool && row.ToolUseId != null)
+            {
+                detailToggle = new ToggleButton
+                {
+                    Content = row.Expanded ? "▾" : "▸",
+                    FontFamily = new FontFamily("Menlo, Consolas, monospace"),
+                    FontSize = 12,
+                    Padding = new(6, 0),
+                    MinWidth = 0,
+                    MinHeight = 0
+                };
+                detailToggle.Bind(ToggleButton.ForegroundProperty, new DynamicResourceExtension(accent));
+                Avalonia.Automation.AutomationProperties.SetName(detailToggle, "Toggle tool detail");
+                detailToggle.IsChecked = row.Expanded;
+                detailToggle.Click += (_, _) =>
+                {
+                    var expand = !row.Expanded;
+                    if (row.ToggleDetail is { } toggle) toggle(row, expand);
+                    else if (TopLevel.GetTopLevel(detailToggle) is MainWindow { DataContext: WorkspaceViewModel vm })
+                        vm.RequestToolDetail(row, expand);
+                };
+                stack.Children.Insert(0, detailToggle);
+            }
             if (row.Blocks is not { } blocks) { stack.Children.Add(body); return; }
             for (int i = 0; i < blocks.Count; i++)
             {

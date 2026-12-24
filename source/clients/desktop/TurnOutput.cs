@@ -94,6 +94,7 @@ public sealed class TurnOutput(TranscriptRows rows)
         {
             SealAssistant();
             tools.Add(id, Append(TranscriptKind.Tool, name.Length == 0 ? "Tool" : name, streaming: true));
+            tools[id].ToolUseId = id;
         }
     }
 

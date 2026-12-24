@@ -1,0 +1,163 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using Wire = global::Agent;
+using Xunit;
+
+namespace Cercano.Desktop.WindowTests;
+
+public sealed class ToolDetailWindowTests
+{
+    [AvaloniaFact]
+    public async Task ToolRowChevronExpandsToFullArgsAndResultThenCollapses()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var agent = new ToolDetailSession();
+        var model = new WorkspaceViewModel();
+        await model.LoadAsync(agent, "fixture", timeout.Token);
+        var window = new MainWindow { DataContext = model };
+        window.Show();
+        try
+        {
+            await OpenChatAsync(window, model, "Tool chat", timeout.Token);
+            var transcript = VisibleHistory(window);
+
+            // Collapsed: one chevron per tool row, summary text only.
+            var toggle = Assert.Single(window.GetVisualDescendants().OfType<ToggleButton>(),
+                b => AutomationProperties.GetName(b) == "Toggle tool detail");
+            Assert.Equal("▸", toggle.Content);
+            Assert.Contains("read: 3 lines", RowTexts(transcript));
+            Assert.DoesNotContain(RowTexts(transcript), t => t.Contains("\"path\""));
+
+            Click(window, toggle);
+            Assert.Equal("▾", toggle.Content);
+            Assert.True(model.Transcript[0].Expanded);
+            Assert.Contains(RowTexts(transcript), t => t.Contains("\"path\"") && t.Contains("line one"));
+
+            // Collapse: back to the summary without refetching.
+            Click(window, toggle);
+            Assert.Equal("▸", toggle.Content);
+            Assert.False(model.Transcript[0].Expanded);
+            Assert.Contains("read: 3 lines", RowTexts(transcript));
+            Assert.DoesNotContain(RowTexts(transcript), t => t.Contains("\"path\""));
+            Assert.Equal(1, agent.Calls);
+        }
+        finally
+        {
+            timeout.Cancel();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ToolRowWithoutToolUseIdRendersNoChevron()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var agent = new ToolDetailSession();
+        var model = new WorkspaceViewModel();
+        await model.LoadAsync(agent, "fixture", timeout.Token);
+        var window = new MainWindow { DataContext = model };
+        window.Show();
+        try
+        {
+            await OpenChatAsync(window, model, "Plain chat", timeout.Token);
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<ToggleButton>(),
+                b => AutomationProperties.GetName(b) == "Toggle tool detail");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Other history");
+        }
+        finally
+        {
+            timeout.Cancel();
+            window.Close();
+        }
+    }
+
+    private static IEnumerable<string> RowTexts(HistoryView view) =>
+        view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).Where(t => t != null).Cast<string>();
+
+    private static async Task OpenChatAsync(MainWindow window, WorkspaceViewModel model, string title, CancellationToken token)
+    {
+        window.UpdateLayout();
+        Click(window, Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+            b => b.Content is TextBlock text && text.Text == title));
+        Assert.Equal(title, model.Selected?.Title);
+        await model.HistoryLoaded.WaitAsync(token);
+        window.UpdateLayout();
+    }
+
+    private static void Click(MainWindow window, Control control)
+    {
+        var point = CenterInWindow(window, control);
+        window.MouseMove(point);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        window.UpdateLayout();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    }
+
+    private static Point CenterInWindow(MainWindow window, Control control)
+    {
+        Assert.True(control.Bounds.Width > 0 && control.Bounds.Height > 0, $"{control} must be arranged.");
+        var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window);
+        Assert.True(point.HasValue, $"{control} must be attached to the window.");
+        return point.Value;
+    }
+
+    private static HistoryView VisibleHistory(MainWindow window) =>
+        Assert.Single(window.GetVisualDescendants().OfType<HistoryView>(), view => view.IsEffectivelyVisible);
+
+    private sealed class ToolDetailSession : IAgentSession, ITurnSession, IToolDetailSession
+    {
+        public string? PinnedConversation => "tool";
+        public int Calls { get; private set; }
+        public string? LastChat { get; private set; }
+        public string? LastToolUseId { get; private set; }
+
+        public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<ChatSummary>>([
+                new("tool", "Tool chat", "", ""),
+                new("plain", "Plain chat", "", "")
+            ]);
+
+        public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [EnumeratorCancellation] CancellationToken token)
+        {
+            await Task.Yield();
+            yield return new(false, [id switch
+            {
+                "tool" => new Wire.PersistedTurn
+                {
+                    Id = "tool-turn", Role = "tool", Content = "read: 3 lines",
+                    ContentJson = """[{"type":"tool_use","id":"call-1","name":"read","input":{"path":"a.txt"}}]"""
+                },
+                "plain" => new() { Id = "plain-turn", Role = "assistant", Content = "Other history" },
+                _ => throw new ArgumentOutOfRangeException(nameof(id), id, null)
+            }]);
+        }
+
+        public Task<ToolCallDetail?> ReadToolCallAsync(string chat, string toolUseId, CancellationToken token)
+        {
+            Calls++;
+            LastChat = chat;
+            LastToolUseId = toolUseId;
+            return Task.FromResult<ToolCallDetail?>(new ToolCallDetail("read", """{"path":"a.txt"}""", "line one", false, 0));
+        }
+
+        public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) => throw new NotSupportedException();
+
+        public async IAsyncEnumerable<Wire.StreamProcessResponse> SendAsync(string id, string text,
+            [EnumeratorCancellation] CancellationToken token)
+        {
+            await Task.Yield();
+            yield break;
+        }
+
+        public void Dispose() { }
+    }
+}
