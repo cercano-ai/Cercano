@@ -15,7 +15,7 @@ func TestWizardReviewActionsHaveAlignedColumns(t *testing.T) {
 	wp.width = 80
 	wp.state.FlowVersion = 2
 	wp.state.Step = wizard.StepDone
-	wp.state.LocusMode = "cloud_only"
+	wp.state.UseLocal = true
 	wp.curRouting = &agentclient.RoutingAssignments{Tasks: map[string]agentclient.TaskAssignment{"chat": {Destination: "primary", Quality: "standard"}}}
 	view := ansi.Strip(wp.View())
 	count, col := 0, -1
@@ -53,7 +53,7 @@ func TestWizardTableFitsNarrowAndWideScreens(t *testing.T) {
 				wp.cursor = 0
 				wp.state.FlowVersion = 2
 				wp.state.Step = step
-				wp.state.LocusMode = "cloud_only"
+				wp.state.UseLocal = true
 				wp.curRouting = &agentclient.RoutingAssignments{Tasks: map[string]agentclient.TaskAssignment{"chat": {Destination: "primary", Quality: "standard"}}}
 				wp.curProfiles = []agentclient.CloudProfileInfo{{Name: strings.Repeat("界", 24), Provider: "anthropic", HasKey: true}}
 				text := ansi.Strip(wp.renderWizardRows())

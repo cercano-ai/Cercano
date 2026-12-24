@@ -3,43 +3,39 @@ package ui
 import (
 	"fmt"
 	"strings"
-
-	"cercano/source/clients/cli/internal/wizard"
 )
 
-func wizardTemplateName(mode string) string {
-	switch mode {
-	case "cloud_only":
-		return "Cloud"
-	case "cloud_primary":
+// wizardTemplateName names the setup template the wizard will apply, derived
+// from configuration: which side serves main work (cloud account vs local
+// picks) and whether the other side participates.
+func wizardTemplateName(cloudSide, localSide bool) string {
+	switch {
+	case cloudSide && localSide:
 		return "Cloud + local helpers"
-	case "open_primary":
-		return "Local + cloud fallback"
-	case "open_only":
+	case cloudSide:
+		return "Cloud"
+	case localSide:
 		return "Local only"
 	}
-	return mode
+	return ""
 }
 
 // compactSummary is the confirmation overview. Full assignment changes and
 // diagnostics remain available through View details, without additional writes.
 func (wp *wizardPage) compactSummary() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Template: %s\n", wizardTemplateName(wp.state.LocusMode))
-	if wp.curConfig != nil && wp.curConfig.LocusMode != "" && wp.curConfig.LocusMode != wp.state.LocusMode {
-		fmt.Fprintf(&b, "  Replaces: %s\n", wizardTemplateName(wp.curConfig.LocusMode))
-	}
-	switch wp.state.LocusMode {
-	case "cloud_only":
-		b.WriteString("Work runs in the cloud. No local downloads.\n")
-	case "cloud_primary":
+	cloudSide := wp.state.CloudProvider != "" || wp.state.CloudProfile != ""
+	localSide := len(wp.selectedOpenPicks()) > 0 || wp.state.UseLocal
+	fmt.Fprintf(&b, "Template: %s\n", wizardTemplateName(cloudSide, localSide))
+	switch {
+	case cloudSide && localSide:
 		b.WriteString("Main work goes to the cloud; helpers run locally.\n")
-	case "open_primary":
-		b.WriteString("Main work runs locally. Cloud fallback may send work off this machine.\n")
-	case "open_only":
+	case cloudSide:
+		b.WriteString("Work runs in the cloud. No local downloads.\n")
+	case localSide:
 		b.WriteString("No cloud use or fallback. Local models must be ready.\n")
 	}
-	if wizard.ModeUsesCloud(wp.state.LocusMode) {
+	if cloudSide {
 		b.WriteString("\nCloud account\n")
 		if p := wp.selectedCloudProfile(); p != nil {
 			fmt.Fprintf(&b, "  %s", p.Name)
@@ -75,8 +71,7 @@ func (wp *wizardPage) compactSummary() string {
 			fmt.Fprintf(&b, "  %s\n", firstNonEmpty(wp.state.CloudProvider, "Not selected"))
 		}
 	}
-	if wizard.ModeUsesOpen(wp.state.LocusMode) {
-		b.WriteString("\nLocal models\n")
+	if localSide {
 		order := []string{}
 		groups := map[string][]string{}
 		displayNames := map[string]string{}

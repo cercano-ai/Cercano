@@ -10,7 +10,7 @@ import (
 // Autofilled recommendations are not pins. Only picker commits, retained in the
 // resumable wizard state, become sparse overrides on the selected profile.
 func wizardCloudChoices(state wizard.State, before *agentclient.CloudModelChoices) (*agentclient.CloudModelChoices, error) {
-	if !wizard.ModeUsesCloud(state.LocusMode) {
+	if state.CloudProfile == "" {
 		return nil, nil
 	}
 	choices := before.Clone()

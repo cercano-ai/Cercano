@@ -17,7 +17,7 @@ func testStyles() (theme.Palette, theme.Styles) {
 
 func TestFormOpenSelectKeepsFocusedLineOnLabel(t *testing.T) {
 	p, s := testStyles()
-	sel := NewSelect("locus", "locus", []Option{
+	sel := NewSelect("routing", "routing", []Option{
 		{Label: "cloud_only", Value: "cloud_only"},
 		{Label: "cloud_primary", Value: "cloud_primary"},
 		{Label: "open_primary", Value: "open_primary"},

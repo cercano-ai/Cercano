@@ -50,7 +50,7 @@ func TestSettingsPageViewRenders(t *testing.T) {
 	if !strings.Contains(out, "Permissions") || !strings.Contains(out, "permission-mode") {
 		t.Fatalf("settings View missing content:\n%s", out)
 	}
-	if strings.Contains(out, "Routing") || strings.Contains(out, "locus-mode") {
+	if strings.Contains(out, "Routing") {
 		t.Fatalf("General settings still renders retired routing controls:\n%s", out)
 	}
 }

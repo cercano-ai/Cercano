@@ -74,7 +74,7 @@ func TestSelectFieldWrapsToWidth(t *testing.T) {
 		{Label: "open_primary", Value: "open_primary"},
 		{Label: "open_only", Value: "open_only"},
 	}
-	f := NewSelect("locus", "locus", opts, "cloud_only")
+	f := NewSelect("routing", "routing", opts, "cloud_only")
 	f.Update(enter()) // open
 	if wide := f.View(true, 200, s); strings.Contains(wide, "\n") {
 		t.Fatalf("wide picker should be a single line, got:\n%s", wide)

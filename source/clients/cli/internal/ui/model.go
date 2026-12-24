@@ -498,7 +498,6 @@ func New(ag *agentclient.Client, openHistoryOnStart bool) Model {
 	slash.RegisterHistory(reg, ag, func() string { return convRef.id })
 	slash.RegisterRuntime(reg)
 	slash.RegisterVersion(reg)
-	slash.RegisterLocus(reg, ag)
 	slash.RegisterContextView(reg)
 	slash.RegisterDev(reg)
 	slash.RegisterModel(reg)
@@ -740,22 +739,6 @@ type configLoadedMsg struct {
 	Failed                bool // failed RPCs must not clear the last successful snapshot
 	SlotsLoaded           bool // a successful config snapshot, including empty/removed slots
 	CloudConfigured       bool
-	LocusMode             string
-}
-
-// primaryModelName resolves the model that the current Locus Mode routes to
-// first, for display in the banner. cloud_only / cloud_primary favor the cloud
-// model (when a cloud provider is actually configured); the open (local) side
-// is the fallback and the default for open_primary / open_only / unset.
-func primaryModelName(openModel, cloudModel, locus string, cloudConfigured bool) string {
-	cloudSide := locus == "cloud_only" || locus == "cloud_primary"
-	if cloudSide && cloudConfigured && cloudModel != "" {
-		return cloudModel
-	}
-	if openModel != "" {
-		return openModel
-	}
-	return cloudModel
 }
 
 // fetchConfigCmd asks the agent for the current local + cloud model names so
@@ -799,7 +782,6 @@ func fetchConfigCmd(ag *agentclient.Client) tea.Cmd {
 			SecondarySlotModel:    secondaryModel,
 			SlotsLoaded:           true,
 			CloudConfigured:       configured,
-			LocusMode:             cfg.LocusMode,
 		}
 	}
 }

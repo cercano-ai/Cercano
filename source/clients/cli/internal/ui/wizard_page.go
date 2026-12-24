@@ -42,12 +42,11 @@ type wizardPage struct {
 	// (GetCloudProviders) once at construction. The agent owns the catalog;
 	// the cloud step renders and looks up providers against this cached copy.
 	// Empty when there's no agent (tests seed it directly).
-	providers        []agentclient.CloudProvider
-	state            wizard.State
-	cursor           int
-	authPick         bool // cloud step, phase 2: provider chosen, picking auth
-	customizingLocus bool // presentation only; saved wizard steps remain compatible
-	quickSetup       bool // skip optional model editing, never skip confirmation
+	providers   []agentclient.CloudProvider
+	state       wizard.State
+	cursor      int
+	authPick    bool // cloud step, phase 2: provider chosen, picking auth
+	quickSetup  bool // skip optional model editing, never skip confirmation
 	// picker, when non-nil, is the floating per-slot model picker on the
 	// tiers step; keys route to it until it closes.
 	picker *overlay.RowList
@@ -71,8 +70,8 @@ type wizardPage struct {
 	catalogOK bool
 	// hasCloudAccount reports whether an active cloud profile exists,
 	// discovered once at construction (read-only GetCloudProfiles). It
-	// drives the resource-based locus recommendation: a working account is
-	// the fastest start and needs no model download.
+	// feeds configuration-based decisions: whether the setup includes a
+	// cloud side and which preference the preference screen hints at.
 	hasCloudAccount bool
 	// curProfiles/curActiveProfile snapshot the cloud profiles as they
 	// stood when the run started, so the final preview can show proposed
@@ -191,7 +190,7 @@ func (wp *wizardPage) loadProviders() {
 
 // discoverResources reads what the user already has — an active cloud
 // account and the current configuration — once at construction,
-// read-only. The locus step's recommendation and the final preview's
+// read-only. The preference screen's default and the final preview's
 // change list are computed from these; discovery itself writes nothing,
 // downloads nothing, and restarts nothing.
 func (wp *wizardPage) discoverResources() {
@@ -210,23 +209,6 @@ func (wp *wizardPage) discoverResources() {
 	if cfg, err := wp.agent.GetConfig(ctx); err == nil {
 		wp.curConfig = cfg
 	}
-}
-
-// recommendedLocus is the resource-based recommendation the locus step
-// pre-selects and marks: it prefers the user's standing choice (rerunning
-// users keep their configured mode), then a working cloud account
-// (cloud_only — all three tiers served by the one account, no model
-// download needed, local setup still available later via /m or /setup),
-// and finally connects an account (cloud_primary — a new user's fastest
-// usable start).
-func (wp *wizardPage) recommendedLocus() string {
-	if wp.curConfig != nil && wp.curConfig.LocusMode != "" {
-		return wp.curConfig.LocusMode
-	}
-	if wp.hasCloudAccount {
-		return "cloud_only"
-	}
-	return "cloud_primary"
 }
 
 // wizardPreset finds a catalog provider by id in the agent-fetched catalog and
@@ -279,21 +261,23 @@ func (wp *wizardPage) startKeyEntry() tea.Cmd {
 	return cmd
 }
 
-// wizardFinishUpdate updates locus/runtime only. Cloud quality choices are
+// wizardFinishUpdate updates the open runtime only, and only when the
+// collected answers include open model picks. Cloud quality choices are
 // saved on the active profile, never through the retired CloudModel mutation.
 func wizardOpenTierKey(t config.Tier) string { return "llama_server." + string(t) }
 
 func wizardFinishUpdate(st wizard.State) agentclient.ConfigUpdate {
-	u := agentclient.ConfigUpdate{
-		LocusMode: st.LocusMode,
-	}
-	if wizard.ModeUsesOpen(st.LocusMode) {
-		// The wizard fills the open tiers from the llama-server catalog and
-		// enrolls llama-server downloads, so the open runtime must be
-		// llama-server. Without this it stays at the config default (ollama)
-		// and the curated GGUFs never load — open work degrades to a dead
-		// Ollama endpoint.
-		u.OpenRuntime = "llama_server"
+	u := agentclient.ConfigUpdate{}
+	for _, tier := range openTierOrder() {
+		if st.TierPicks[wizardOpenTierKey(tier)] != "" {
+			// The wizard fills the open tiers from the llama-server catalog and
+			// enrolls llama-server downloads, so the open runtime must be
+			// llama-server. Without this it stays at the config default (ollama)
+			// and the curated GGUFs never load — open work degrades to a dead
+			// Ollama endpoint.
+			u.OpenRuntime = "llama_server"
+			break
+		}
 	}
 	return u
 }
@@ -302,15 +286,12 @@ func wizardFinishUpdate(st wizard.State) agentclient.ConfigUpdate {
 // issues on apply, from the collected answers alone. Pure: it performs no
 // RPCs, writes nothing, and never expresses context, model, credential, or
 // other unrelated settings — the wizard can only touch the keys it owns
-// (locus mode, open runtime, one patch per tier pick), so an existing
+// (open runtime, one patch per tier pick), so an existing
 // user's explicit context overrides and unrelated settings are preserved by
 // construction. The cloud side is excluded: cloud slots are committed through
 // the profile mutation (applyCloudChoices), not these taxonomy patches.
 func wizardApplyPatches(st wizard.State) []agentclient.ConfigUpdate {
 	patches := []agentclient.ConfigUpdate{wizardFinishUpdate(st)}
-	if !wizard.ModeUsesOpen(st.LocusMode) {
-		return patches
-	}
 	keys := make([]string, 0, len(st.TierPicks))
 	// Only current wizard-owned local slots may be applied. Resumed state
 	// can contain retired or unrelated keys; they must not mutate config.
@@ -330,8 +311,8 @@ func wizardApplyPatches(st wizard.State) []agentclient.ConfigUpdate {
 	return patches
 }
 
-// applyConfig pushes the collected answers to the agent: locus mode and
-// default provider in one sparse patch, then one patch per tier pick (the
+// applyConfig pushes the collected answers to the agent: the open runtime
+// in one sparse patch, then one patch per tier pick (the
 // UpdateConfig taxonomy patch takes a single key per call). Synchronous by
 // design — a handful of local RPCs on a once-per-setup action.
 func (wp *wizardPage) applyConfig() error {
@@ -382,31 +363,12 @@ func (wp *wizardPage) ID() contentPageID { return contentPageWizard }
 
 func (wp *wizardPage) SetSize(w, h int) { wp.width, wp.height = w, h }
 
-// rows returns the current screen's choices. The locus step annotates
-// whatever recommendedLocus() picks for this user's resources, not a fixed
-// pair of modes.
+// rows returns the current screen's choices. The resource screens derive
+// their rows from discovery.
 func (wp *wizardPage) rows() []wizardRow {
 	switch wp.state.Step {
 	case wizard.StepResources, wizard.StepPreference:
 		return wp.resourceRows()
-	case wizard.StepLocus:
-		rows := []wizardRow{
-			{Key: "cloud_only", Label: "Cloud", Annotation: "all work in the cloud; no local model downloads"},
-			{Key: "cloud_primary", Label: "Cloud + local helpers", Annotation: "cloud for main work; local models for background tasks"},
-			{Key: "open_primary", Label: "Local + cloud fallback", Annotation: "main work runs locally; cloud fallback is permitted"},
-			{Key: "open_only", Label: "Local only", Annotation: "all work stays on this machine; no cloud fallback"},
-		}
-		rec := wp.recommendedLocus()
-		for i := range rows {
-			if rows[i].Key == rec {
-				if wp.curConfig != nil && wp.curConfig.LocusMode == rec {
-					rows[i].Annotation += "  (your current setup)"
-				} else {
-					rows[i].Annotation += "  (recommended)"
-				}
-			}
-		}
-		return rows
 	case wizard.StepCloud:
 		if wp.authPick {
 			return wizardAuthRows(wp.state.CloudProvider)
@@ -466,10 +428,10 @@ func (wp *wizardPage) rows() []wizardRow {
 			label = "Hide details"
 		}
 		rows = append(rows, wizardRow{Key: "details", Label: label, Annotation: "all assignments, changes, and readiness checks"})
-		if wizard.ModeUsesOpen(wp.state.LocusMode) {
+		if wp.state.UseLocal {
 			rows = append(rows, wizardRow{Key: "edit_models", Label: "Customize local models"})
 		}
-		if wp.state.FlowVersion >= 2 || (wizard.ModeUsesCloud(wp.state.LocusMode) && len(wp.curProfiles) > 1) {
+		if wp.state.FlowVersion >= 2 || len(wp.curProfiles) > 1 {
 			rows = append(rows, wizardRow{Key: "change_account", Label: "Review connected accounts", Annotation: "review resources before applying"})
 		}
 		return rows
@@ -519,9 +481,12 @@ func (wp *wizardPage) cloudRecommendationKey() string {
 // empty. Local state slots are seeded from wp.curConfig.ModelTiers when present.
 // Never mutates config directly.
 func (wp *wizardPage) autofillTiers() {
-	// Build inputs for recommendSetup
+	// Build inputs for recommendSetup. The sides come from the collected
+	// configuration alone: a cloud side when an account was chosen, an open
+	// side when the configuration includes local inference.
 	inputs := wizardRecommendInputs{
-		LocusMode:     wp.state.LocusMode,
+		CloudSide:     wp.state.CloudProvider != "" || wp.state.CloudProfile != "",
+		OpenSide:      wp.state.UseLocal,
 		CloudProvider: wp.cloudRecommendationKey(),
 		Recs:          wp.recs,
 		RecsOK:        wp.recsOK,
@@ -529,8 +494,7 @@ func (wp *wizardPage) autofillTiers() {
 		CatalogOK:     wp.catalogOK,
 	}
 
-	// Get recommendation - this respects actual locus mode and won't make
-	// cloud recommendations in open_only mode
+	// Get recommendation — cloud side only when an account is configured.
 	recommendation := recommendSetup(inputs)
 
 	// Convert recommendation to tier picks format
@@ -542,7 +506,7 @@ func (wp *wizardPage) autofillTiers() {
 	}
 
 	// Preserve configured local overrides in the existing open-slot taxonomy.
-	if wp.curConfig != nil && wizard.ModeUsesOpen(wp.state.LocusMode) {
+	if wp.curConfig != nil {
 		for _, tier := range openTierOrder() {
 			key := wizardOpenTierKey(tier)
 			if wp.state.TierPicks[key] == "" {
@@ -561,8 +525,8 @@ func (wp *wizardPage) autofillTiers() {
 	}
 }
 
-// defaultCursor pre-positions the cursor: the locus step starts on the
-// recommended mode, everything else on the first selectable row.
+// defaultCursor pre-positions the cursor: the preference step starts on the
+// recommended placement, everything else on the first selectable row.
 func (wp *wizardPage) defaultCursor() int {
 	rows := wp.rows()
 	if wp.state.Step == wizard.StepResources && wp.state.ResourcePage < 2 && len(wp.resourceAccounts(true))+len(wp.resourceAccounts(false)) > 0 {
@@ -575,14 +539,6 @@ func (wp *wizardPage) defaultCursor() int {
 	if wp.state.Step == wizard.StepPreference {
 		for i, r := range rows {
 			if r.Key == wp.recommendedPreference() {
-				return i
-			}
-		}
-	}
-	if wp.state.Step == wizard.StepLocus {
-		rec := wp.recommendedLocus()
-		for i, r := range rows {
-			if r.Key == rec {
 				return i
 			}
 		}
@@ -720,15 +676,6 @@ func (wp *wizardPage) back() (closed bool) {
 		return false
 	}
 	wp.quickSetup = false
-	if wp.state.Step == wizard.StepLocus && wp.customizingLocus {
-		wp.customizingLocus = false
-		wp.cursor = 0
-		return false
-	}
-	if wp.state.Step == wizard.StepLocus {
-		wp.persist()
-		return true
-	}
 	wp.state.Step = wp.state.Prev()
 	wp.cursor = wp.defaultCursor()
 	wp.persist()
@@ -792,8 +739,8 @@ func (wp *wizardPage) selectRow() (tea.Cmd, bool) {
 			// Claude subscription sign-in: hand off to the loopback modal, owned
 			// by the root model and composited over this wizard page. It creates
 			// + activates the "claude" profile on success; the wizard's finish
-			// (applyConfig) only writes locus + tier picks. Advance so the wizard
-			// continues behind the modal.
+			// (applyConfig) only writes the open runtime + tier picks. Advance
+			// so the wizard continues behind the modal.
 			wp.authPick = false
 			wp.advance()
 			return func() tea.Msg {
@@ -803,9 +750,10 @@ func (wp *wizardPage) selectRow() (tea.Cmd, bool) {
 			// ChatGPT subscription sign-in: hand off to the device-code modal,
 			// which is owned by the root model and composited over this wizard
 			// page. It creates + activates the "chatgpt" profile on success; the
-			// wizard's finish (applyConfig) only writes locus + tier picks, so it
-			// won't clobber the profile. Advance so the wizard continues behind
-			// the modal. Empty model lets the agent apply its default.
+			// wizard's finish (applyConfig) only writes the open runtime + tier
+			// picks, so it won't clobber the profile. Advance so the wizard
+			// continues behind the modal. Empty model lets the agent apply its
+			// default.
 			wp.authPick = false
 			wp.advance()
 			return func() tea.Msg {
@@ -815,35 +763,6 @@ func (wp *wizardPage) selectRow() (tea.Cmd, bool) {
 			wp.authPick = false
 			wp.advance()
 		}
-	case wizard.StepLocus:
-		if row.Key == "customize" {
-			wp.customizingLocus = true
-			wp.quickSetup = false
-			wp.cursor = wp.defaultCursor()
-			return nil, false
-		}
-		if row.Key == "recommended" || !wp.customizingLocus {
-			wp.quickSetup = true
-			wp.state.LocusMode = row.Key
-			if row.Key == "recommended" {
-				wp.state.LocusMode = wp.recommendedLocus()
-			}
-			wp.advance()
-			if wp.state.Step == wizard.StepCloud {
-				if p := wp.existingActiveProfile(); p != nil {
-					wp.selectExistingAccount(p)
-					wp.state.CloudProvider = p.Provider
-					if wp.state.CloudProvider == "" {
-						wp.state.CloudProvider = p.Name
-					}
-					wp.state.AuthMethod = "existing"
-					wp.advance()
-				}
-			}
-			return nil, false
-		}
-		wp.state.LocusMode = row.Key
-		wp.advance()
 	case wizard.StepOpen:
 		if row.Key == "continue" {
 			wp.advance()
@@ -896,13 +815,14 @@ func (wp *wizardPage) selectRow() (tea.Cmd, bool) {
 	return nil, false
 }
 
-// openRuntimeCheckCmd, after a finish on an open-using locus, verifies the open
-// runtime is installed and ready. If it isn't, it emits the shared install-modal
-// message so the user is walked through installing llama-server (and a model if
-// needed) instead of finishing setup with a runtime that can't run the open
-// tiers. No-op for cloud-only loci, an already-good runtime, or a nil agent.
+// openRuntimeCheckCmd, after a finish that uses the open side, verifies the
+// open runtime is installed and ready. If it isn't, it emits the shared
+// install-modal message so the user is walked through installing llama-server
+// (and a model if needed) instead of finishing setup with a runtime that can't
+// run the open tiers. No-op without a configured open runtime, an
+// already-good runtime, or a nil agent.
 func (wp *wizardPage) openRuntimeCheckCmd() tea.Cmd {
-	if wp.agent == nil || !wizard.ModeUsesOpen(wp.state.LocusMode) {
+	if wp.agent == nil || wp.curConfig == nil || wp.curConfig.OpenRuntime == "" {
 		return nil
 	}
 	agent := wp.agent
@@ -965,11 +885,11 @@ func (wp *wizardPage) stepIndex() (int, int) {
 		}
 	}
 
-	order := []wizard.Step{wizard.StepLocus}
-	if wizard.ModeUsesCloud(wp.state.LocusMode) {
+	order := []wizard.Step{}
+	if wp.state.CloudProvider != "" {
 		order = append(order, wizard.StepCloud)
 	}
-	if wizard.ModeUsesOpen(wp.state.LocusMode) {
+	if wp.state.UseLocal {
 		order = append(order, wizard.StepOpen)
 	}
 	for i, s := range order {
@@ -986,8 +906,6 @@ func (wp *wizardPage) stepTitle() string {
 		return "cloud providers"
 	case wizard.StepPreference:
 		return "configure Cercano"
-	case wizard.StepLocus:
-		return "choose a setup template"
 	case wizard.StepCloud:
 		if wp.authPick {
 			return "sign in to " + wp.state.CloudProvider
@@ -1005,8 +923,6 @@ func (wp *wizardPage) stepDesc() string {
 	switch wp.state.Step {
 	case wizard.StepResources, wizard.StepPreference:
 		return wp.resourceDescription()
-	case wizard.StepLocus:
-		return "Welcome to Cercano. Cercano delegates work across three task tiers:\n\n* **Deep reasoning** - Hard problems and complex decisions.\n* **Everyday development** - Main chat and day-to-day coding.\n* **Lightweight tasks** - Quick helpers and background work.\n\nOne account or one suitable local model can serve all three. Choose a template below. You can customize its accounts and models before applying it."
 	case wizard.StepCloud:
 		if wp.authPick {
 			return "How do you want to authenticate? Connected accounts remain if you cancel setup; manage or remove them in /config."
@@ -1051,18 +967,14 @@ func (wp *wizardPage) existingActiveProfile() *agentclient.CloudProfileInfo {
 func (wp *wizardPage) summary() string {
 	var b strings.Builder
 	b.WriteString("Review recommended setup (not yet applied):\n")
-	fmt.Fprintf(&b, "  locus:    %s\n", strings.ReplaceAll(wp.state.LocusMode, "_", " "))
-	if wp.curConfig != nil {
-		fmt.Fprintf(&b, "  previous mode: %s\n", wp.curConfig.LocusMode)
-	}
-	if wizard.ModeUsesCloud(wp.state.LocusMode) && wp.state.CloudProvider != "" {
+	if wp.state.CloudProvider != "" {
 		note := ""
 		if wp.state.AuthMethod == "chatgpt" {
 			note = " \u2014 approve the ChatGPT sign-in window that opens in your browser"
 		}
 		fmt.Fprintf(&b, "  cloud:    %s (%s)%s\n", wp.state.CloudProvider, wp.state.AuthMethod, note)
 	}
-	if wizard.ModeUsesCloud(wp.state.LocusMode) && wp.state.AuthMethod == "existing" {
+	if wp.state.AuthMethod == "existing" && wp.state.CloudProvider != "" {
 		if p := wp.selectedCloudProfile(); p != nil {
 			if p.Name == wp.curActiveProfile {
 				fmt.Fprintf(&b, "  account:  %s (unchanged)\n", p.Name)
@@ -1113,14 +1025,14 @@ func (wp *wizardPage) summary() string {
 	// Include every owned local slot, including embedding, so confirmation
 	// discloses all assignments that apply can replace.
 	for _, t := range openTierOrder() {
-		if wizard.ModeUsesCloud(wp.state.LocusMode) && wp.state.CloudProvider != "" && wp.state.AuthMethod != "existing" {
+		if wp.state.CloudProvider != "" && wp.state.AuthMethod != "existing" {
 			key := string(t) + "." + wizard.SideCloud
 			if pick := wp.state.TierPicks[key]; pick != "" {
 				fmt.Fprintf(&b, "  %-24s %s\n", key+":", pick)
 			}
 		}
 		key := wizardOpenTierKey(t)
-		if pick := wp.state.TierPicks[key]; wizard.ModeUsesOpen(wp.state.LocusMode) && pick != "" {
+		if pick := wp.state.TierPicks[key]; pick != "" {
 			fmt.Fprintf(&b, "  %-24s %s", key+":", pick)
 			if wp.curConfig != nil {
 				before := wp.curConfig.ModelTiers[key]
@@ -1137,18 +1049,18 @@ func (wp *wizardPage) summary() string {
 	}
 
 	// Add model download disclosure for open models
-	if wizard.ModeUsesOpen(wp.state.LocusMode) {
+	if wp.state.UseLocal {
 		wp.addModelDownloadDisclosure(&b)
 	}
 
-	if wp.state.LocusMode == "open_only" {
+	if wp.state.UseLocal && wp.state.CloudProvider == "" {
 		b.WriteString("\nLocal-only: no cloud routes or backups. Local models must be ready before use.")
-	} else if wp.state.LocusMode == "open_primary" {
+	} else if wp.state.UseLocal && wp.state.CloudProvider != "" {
 		b.WriteString("\nCloud fallback is permitted when a cloud account is configured: work may leave this machine.")
-	} else if wp.state.LocusMode == "cloud_primary" {
+	} else if wp.state.CloudProvider != "" {
 		b.WriteString("\nCloud serves main work; local models serve background work. Work may leave this machine.")
 	}
-	if wizard.ModeUsesOpen(wp.state.LocusMode) {
+	if wp.state.UseLocal {
 		b.WriteString("\nContext: existing overrides are unchanged; runtime allocation and serving-capacity checks still apply. Hardware fit is not validated by this preview.")
 	}
 	b.WriteString("\nAssignments remain editable in /config. Connected accounts remain if you cancel setup. Go back to customize or press q twice to discard unconfirmed selections.")
@@ -1221,18 +1133,6 @@ func (wp *wizardPage) selectedOpenPicks() map[config.Tier]string {
 		}
 	}
 	return picks
-}
-
-// locusMainSide maps a locus mode to the side (wizard.SideCloud/SideOpen)
-// that serves main work under it; empty for an unrecognized mode.
-func locusMainSide(mode string) string {
-	switch mode {
-	case "cloud_only", "cloud_primary":
-		return wizard.SideCloud
-	case "open_primary", "open_only":
-		return wizard.SideOpen
-	}
-	return ""
 }
 
 // openTierPicker installs the floating model picker for one slot. Unlike

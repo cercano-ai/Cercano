@@ -13,7 +13,7 @@ func TestBuildSettingsSectionsCoversKeys(t *testing.T) {
 		OpenRuntime: "ollama", OpenModel: "qwen3-coder", OllamaURL: "http://x",
 		EmbeddingModel: "nomic", CloudProvider: "anthropic", CloudModel: "claude",
 		CloudBaseURL: "http://m", CloudAPIKeySet: true, CloudState: "ok",
-		Port: "50052", LocusMode: "cloud_primary",
+		Port: "50052",
 	}
 	secs := buildSettingsSections(cfg, "permissive", "palette:accent")
 	titles := map[string]bool{}
@@ -30,8 +30,8 @@ func TestBuildSettingsSectionsCoversKeys(t *testing.T) {
 			t.Errorf("missing section %q", want)
 		}
 	}
-	if titles["Routing"] || keys["locus-mode"] {
-		t.Error("retired locus routing must not appear in General settings")
+	if titles["Routing"] {
+		t.Error("retired routing controls must not appear in General settings")
 	}
 	if titles["Cloud"] {
 		t.Errorf("legacy \"Cloud\" section should not exist in buildSettingsSections output")
@@ -51,9 +51,6 @@ func TestBuildSettingsSectionsCoversKeys(t *testing.T) {
 func TestClassifyCommit(t *testing.T) {
 	if a := classifyCommit("local-model", "qwen", nil); a.kind != commitConfig || a.update.OpenModel != "qwen" {
 		t.Fatalf("local-model -> %+v", a)
-	}
-	if a := classifyCommit("locus-mode", "open_only", nil); a.kind != commitNoop || a.update.LocusMode != "" {
-		t.Fatalf("locus-mode -> %+v", a)
 	}
 	if a := classifyCommit("agent-shutdown-on-last-client", "false", nil); a.kind != commitConfig || a.update.AgentShutdownOnLastClient != "false" {
 		t.Fatalf("agent-shutdown-on-last-client -> %+v", a)

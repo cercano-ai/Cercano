@@ -31,7 +31,7 @@ func cloudSamplePage() *settingsPage {
 	}
 	sp := &settingsPage{
 		palette: p, styles: theme.NewStyles(p), width: 96, height: 60,
-		cfg:       &agentclient.Config{Port: "50052", LocusMode: "cloud_only"},
+		cfg:       &agentclient.Config{Port: "50052"},
 		mode:      "permissive",
 		themes:    theme.NewRegistry(theme.BuiltinThemes()),
 		working:   theme.Theme{Name: "cr4k3r_j4x", Palette: p},

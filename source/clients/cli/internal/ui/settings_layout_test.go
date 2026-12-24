@@ -36,7 +36,7 @@ func sampleSettingsPage(w, h int) *settingsPage {
 	cfg := &agentclient.Config{
 		OpenRuntime: "ollama", OpenModel: "qwen3-coder-next:latest", OllamaURL: "http://localhost:11434",
 		EmbeddingModel: "nomic-embed-text", CloudProvider: "anthropic", CloudModel: "claude-opus-4-7",
-		CloudBaseURL: "http://127.0.0.1:3456", CloudState: "ok", Port: "50052", LocusMode: "cloud_only",
+		CloudBaseURL: "http://127.0.0.1:3456", CloudState: "ok", Port: "50052",
 	}
 	sp := &settingsPage{
 		palette: p, styles: s, width: w, height: h,
@@ -53,8 +53,8 @@ func sampleSettingsPage(w, h int) *settingsPage {
 	return sp
 }
 
-// openPermissions opens the first General select. Retired locus-mode routing
-// is absent; permission-mode is now first, so no navigation is needed.
+// openPermissions opens the first General select. Retired routing controls are
+// absent; permission-mode is now first, so no navigation is needed.
 func openPermissions(sp *settingsPage) {
 	sp.form.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 }

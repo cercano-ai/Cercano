@@ -26,13 +26,10 @@ func newTestWizardPage(t *testing.T) *wizardPage {
 	// the cloud step renders. Mirrors the agent catalog's order/tiers (anthropic,
 	// openai (responses), openai, …) so the step-navigation presses below land on
 	// the providers the assertions expect.
-	// Legacy navigation fixtures continue to exercise scoped apply/edit primitives.
-	// Resource-first entry and migration are tested through the production constructor.
-	wp.state.FlowVersion = 0
-	wp.state.Step = wizard.StepLocus
 	wp.providers = wizardTestProviders()
-	// Existing navigation tests exercise the optional customization path.
-	wp.customizingLocus = true
+	// loadProviders() is a no-op with a nil agent; tests that walk the
+	// preference screen mark discovery successful explicitly.
+	wp.routingOK = true
 	wp.cursor = wp.defaultCursor()
 	return wp
 }
@@ -61,48 +58,71 @@ func press(t *testing.T, wp *wizardPage, code rune) bool {
 	return closed
 }
 
+// openTierCatalog is a minimal unified-memory catalog whose curated
+// recommendations resolve to real models, so the local-preference,
+// autofill, picker, and download paths have concrete entries to work with.
+func openTierCatalog() agentclient.RuntimeModelCatalog {
+	return agentclient.RuntimeModelCatalog{
+		SystemRAMBytes: 128 << 30,
+		HardwareOK:     true,
+		Hardware: agentclient.HardwareTopology{
+			Kind:               agentclient.HardwareTopologyUnified,
+			UnifiedMemoryBytes: 128 << 30,
+		},
+		Models: []agentclient.RuntimeModel{
+			{ID: "llama_server:catalog:qwen3-14b-q4_k_m", DisplayName: "Qwen3-14B Q4_K_M", Runtime: "llama_server", Source: "catalog", SizeBytes: 8 << 30, SupportsChat: true},
+			{ID: "llama_server:catalog:phi-4-mini-instruct-q4_k_m", DisplayName: "Phi-4-mini Instruct Q4_K_M", Runtime: "llama_server", Source: "catalog", SizeBytes: 3 << 30, SupportsChat: true},
+			{ID: "llama_server:catalog:nomic-embed-text-v1.5-f16", DisplayName: "Nomic Embed Text v1.5 f16", Runtime: "llama_server", Source: "catalog", SizeBytes: 1 << 30, SupportsEmbed: true},
+		},
+		RecommendedOpenModels: map[string]string{
+			"most_capable":    "llama_server:catalog:qwen3-14b-q4_k_m",
+			"everyday":        "llama_server:catalog:qwen3-14b-q4_k_m",
+			"fast_light":      "llama_server:catalog:phi-4-mini-instruct-q4_k_m",
+			"fast_light_text": "llama_server:catalog:phi-4-mini-instruct-q4_k_m",
+			"embedding":       "llama_server:catalog:nomic-embed-text-v1.5-f16",
+		},
+	}
+}
+
+// enterStepDone walks a cloud-holding wizard page from the resources screen to
+// the review screen via the frontier (cloud-first) preference.
+func enterStepDone(t *testing.T, wp *wizardPage) {
+	t.Helper()
+	wp.curProfiles = []agentclient.CloudProfileInfo{{Name: "claude", Provider: "anthropic", HasKey: true}}
+	wp.curActiveProfile = "claude"
+	pressRows(t, wp, "resource_next") // providers → configuration choices
+	if wp.state.Step != wizard.StepPreference {
+		t.Fatalf("after resources: want %s, got %s", wizard.StepPreference, wp.state.Step)
+	}
+	pressRows(t, wp, "frontier") // cloud-first preference → review
+	if wp.state.Step != wizard.StepDone {
+		t.Fatalf("after preference: want %s, got %s", wizard.StepDone, wp.state.Step)
+	}
+}
+
 func TestWizardCloudPathEndToEnd(t *testing.T) {
 	wp := newTestWizardPage(t)
 
-	// Step 1 (locus, first): the cursor sits on the recommended cloud_primary.
-	rows := wp.rows()
-	if rows[wp.cursor].Key != "cloud_primary" {
-		t.Fatalf("locus cursor: want cloud_primary, got %s", rows[wp.cursor].Key)
-	}
-	press(t, wp, tea.KeyEnter)
-	if wp.state.Step != wizard.StepCloud {
-		t.Fatalf("after locus: want %s, got %s", wizard.StepCloud, wp.state.Step)
+	// Step 2 (preference): the resources row advances to the configuration
+	// choices regardless of the default cursor position.
+	enterStepDone(t, wp)
+	if wp.state.Preference != "frontier" || wp.state.AuthMethod != "existing" {
+		t.Fatalf("frontier preference did not record the account: %+v", wp.state)
 	}
 
-	// A connected account is discovered when the shared provider popover
-	// returns. The root-model tests cover opening and OAuth dispatch.
-	wp.curActiveProfile = "claude"
-	wp.curProfiles = []agentclient.CloudProfileInfo{{Name: "claude", Provider: "anthropic"}}
-	press(t, wp, tea.KeyEnter)
-	if wp.state.Step != wizard.StepOpen || wp.state.AuthMethod != "existing" {
-		t.Fatalf("connected account did not continue: %+v", wp.state)
+	// Cloud-side slots are autofilled from recommendations; open slots are not
+	// (no local preference).
+	if wp.state.TierPicks["most_capable.cloud"] == "" || wp.state.TierPicks["everyday.cloud"] == "" {
+		t.Fatalf("cloud slots must be autofilled, got %+v", wp.state.TierPicks)
 	}
-
-	// Step 3 (open): autofill should have filled both sides for every tier.
-	if wp.state.TierPicks["most_capable.cloud"] == "" {
-		t.Error("autofill: most_capable.cloud empty")
-	}
-	if wp.state.TierPicks["llama_server.fast_light_text"] == "" {
-		t.Error("autofill: llama_server.fast_light_text empty")
-	}
-	// Continue is the last row.
-	for range wp.rows() {
-		press(t, wp, tea.KeyDown)
-	}
-	press(t, wp, tea.KeyEnter)
-	if wp.state.Step != wizard.StepDone {
-		t.Fatalf("after tiers: want %s, got %s", wizard.StepDone, wp.state.Step)
+	if wp.state.TierPicks["llama_server.fast_light_text"] != "" {
+		t.Fatalf("open slots without a local preference must stay empty, got %+v", wp.state.TierPicks)
 	}
 
 	// Finish applies the config, clears the resume file, closes the page.
 	applied := false
 	wp.applyFn = func() error { applied = true; return nil }
-	if closed := press(t, wp, tea.KeyEnter); !closed {
+	if closed := pressRows(t, wp, "finish"); !closed {
 		t.Fatal("finish: want page closed")
 	}
 	if !applied {
@@ -115,15 +135,10 @@ func TestWizardCloudPathEndToEnd(t *testing.T) {
 
 func TestWizardApplyFailureKeepsState(t *testing.T) {
 	wp := newTestWizardPage(t)
-	press(t, wp, tea.KeyDown)
-	press(t, wp, tea.KeyEnter) // open (second row)
-	for range wp.rows() {
-		press(t, wp, tea.KeyDown)
-	}
-	press(t, wp, tea.KeyEnter) // continue → done
+	enterStepDone(t, wp)
 
 	wp.applyFn = func() error { return fmt.Errorf("agent unreachable") }
-	if closed := press(t, wp, tea.KeyEnter); closed {
+	if closed := pressRows(t, wp, "finish"); closed {
 		t.Fatal("apply failure: page must stay open")
 	}
 	if !strings.Contains(wp.status, "apply failed") {
@@ -135,22 +150,48 @@ func TestWizardApplyFailureKeepsState(t *testing.T) {
 
 	// Retry after the failure succeeds and closes.
 	wp.applyFn = func() error { return nil }
-	if closed := press(t, wp, tea.KeyEnter); !closed {
+	if closed := pressRows(t, wp, "finish"); !closed {
 		t.Fatal("retry: want page closed")
 	}
 }
 
-func TestWizardOpenPathSkipsCloud(t *testing.T) {
+func TestWizardLocalPreferenceRunsOpenTiers(t *testing.T) {
 	wp := newTestWizardPage(t)
-	press(t, wp, tea.KeyDown)
-	press(t, wp, tea.KeyEnter) // open (second row)
-	if wp.state.Step != wizard.StepOpen {
-		t.Fatalf("open primary: want %s, got %s", wizard.StepOpen, wp.state.Step)
+	wp.catalog = openTierCatalog()
+	wp.catalogOK = true
+	wp.curProfiles = []agentclient.CloudProfileInfo{{Name: "claude", Provider: "anthropic", HasKey: true}}
+	wp.curActiveProfile = "claude"
+
+	pressRows(t, wp, "resource_next") // providers → configuration choices
+	if wp.state.Step != wizard.StepPreference {
+		t.Fatalf("after resources: want %s, got %s", wizard.StepPreference, wp.state.Step)
 	}
-	// Only open-side tier rows should appear later.
+	pressRows(t, wp, "local") // local-only preference → review with open picks
+	if wp.state.Step != wizard.StepDone {
+		t.Fatalf("after local preference: want %s, got %s", wizard.StepDone, wp.state.Step)
+	}
+	if !wp.state.UseLocal {
+		t.Fatal("local preference must record UseLocal")
+	}
+	// Open-side slots are autofilled from the catalog; no cloud account is
+	// attached to a local-only preference.
+	if wp.state.TierPicks["llama_server.most_capable"] == "" {
+		t.Fatalf("open slots must be autofilled, got %+v", wp.state.TierPicks)
+	}
+	if wp.state.TierPicks["most_capable.cloud"] != "" {
+		t.Fatalf("local preference must not fill cloud slots, got %+v", wp.state.TierPicks)
+	}
+
+	// edit_models opens the open-tier screen; only open-side tier rows appear.
+	if closed := pressRows(t, wp, "edit_models"); closed {
+		t.Fatal("edit_models must stay on the wizard")
+	}
+	if wp.state.Step != wizard.StepOpen {
+		t.Fatalf("edit_models: want %s, got %s", wizard.StepOpen, wp.state.Step)
+	}
 	for _, r := range wp.rows() {
 		if strings.HasSuffix(r.Key, "."+wizard.SideCloud) {
-			t.Errorf("open path: unexpected cloud tier row %s", r.Key)
+			t.Errorf("local path: unexpected cloud tier row %s", r.Key)
 		}
 	}
 }
@@ -177,15 +218,18 @@ func TestWizardEscResumesMidRun(t *testing.T) {
 	if wp2.state.Step != wizard.StepResources {
 		t.Fatalf("resume: want %s, got %s", wizard.StepResources, wp2.state.Step)
 	}
-	if wp2.state.LocusMode != "" || wp2.state.ResourcePage != 0 {
+	if wp2.state.ResourcePage != 0 {
 		t.Fatalf("resource questions must not invent a routing preference: %+v", wp2.state)
 	}
 }
 
 func TestWizardTierPickerRecordsPick(t *testing.T) {
 	wp := newTestWizardPage(t)
-	press(t, wp, tea.KeyDown)  // cloud_primary → open_only
-	press(t, wp, tea.KeyEnter) // open_only → open step (skips cloud)
+	// Land on the open-tier screen through the configuration-driven path.
+	wp.state.UseLocal = true
+	wp.state.Step = wizard.StepOpen
+	wp.autofillTiers()
+	wp.cursor = wp.defaultCursor()
 
 	// Enter on the first tier row opens the picker.
 	press(t, wp, tea.KeyEnter)
@@ -233,8 +277,10 @@ func TestWizardTierPickerRecordsPick(t *testing.T) {
 
 func TestWizardPickerEscClosesWithoutChange(t *testing.T) {
 	wp := newTestWizardPage(t)
-	press(t, wp, tea.KeyDown)
-	press(t, wp, tea.KeyEnter) // open (second row)
+	wp.state.UseLocal = true
+	wp.state.Step = wizard.StepOpen
+	wp.autofillTiers()
+	wp.cursor = wp.defaultCursor()
 	before := wp.state.TierPicks["llama_server.most_capable"]
 	press(t, wp, tea.KeyEnter) // open picker
 	press(t, wp, tea.KeyEscape)
@@ -254,7 +300,6 @@ func TestWizardAPIKeyFlow(t *testing.T) {
 	// Exercise the retained legacy key-entry primitive directly; new setup
 	// uses the shared settings editor (covered by provider-popover tests).
 	wp.state.Step = wizard.StepCloud
-	wp.state.LocusMode = "cloud_primary"
 	wp.state.CloudProvider = "openai"
 	wp.authPick = true
 	wp.cursor = 0
@@ -286,8 +331,9 @@ func TestWizardAPIKeyFlow(t *testing.T) {
 	if got != "sk-test-123" {
 		t.Errorf("commit: want key passed through, got %q", got)
 	}
-	if wp.state.Step != wizard.StepOpen {
-		t.Fatalf("after key: want %s, got %s", wizard.StepOpen, wp.state.Step)
+	// The cloud step completes the run: advancing lands on the review screen.
+	if wp.state.Step != wizard.StepDone {
+		t.Fatalf("after key: want %s, got %s", wizard.StepDone, wp.state.Step)
 	}
 
 	// The key must never be persisted in wizard state.
@@ -303,7 +349,6 @@ func TestWizardAPIKeyFlow(t *testing.T) {
 func TestWizardKeyEntryEscReturnsToAuthPick(t *testing.T) {
 	wp := newTestWizardPage(t)
 	wp.state.Step = wizard.StepCloud
-	wp.state.LocusMode = "cloud_primary"
 	wp.state.CloudProvider = "anthropic"
 	wp.authPick = true
 	wp.cursor = 0
@@ -322,7 +367,9 @@ func TestWizardKeyEntryEscReturnsToAuthPick(t *testing.T) {
 }
 
 func TestWizardCloudChoicesKeepRecommendationsInherited(t *testing.T) {
-	state := wizard.State{LocusMode: "cloud_primary", TierPicks: map[string]string{"most_capable.cloud": "recommended", "everyday.cloud": "custom"}}
+	// Cloud choices only apply against a named profile; without one the
+	// function is a no-op.
+	state := wizard.State{CloudProfile: "profile", TierPicks: map[string]string{"most_capable.cloud": "recommended", "everyday.cloud": "custom"}}
 	before := &agentclient.CloudModelChoices{ImageModel: "image", TierOverrides: map[string]string{"economy": "existing"}}
 	if choices, err := wizardCloudChoices(state, before); err != nil || choices != nil {
 		t.Fatal("autofill became overrides")
@@ -341,23 +388,20 @@ func TestWizardCloudChoicesKeepRecommendationsInherited(t *testing.T) {
 }
 
 func TestWizardFinishUpdateKeepsCloudChoicesSeparate(t *testing.T) {
-	// Cloud quality choices use the profile mutation, not the general config patch.
+	// Cloud quality choices use the profile mutation, not the general config
+	// patch: the finish patch is empty unless the open side has picks.
 	u := wizardFinishUpdate(wizard.State{
 		CloudProvider: "anthropic",
-		LocusMode:     "cloud_primary",
 		TierPicks:     map[string]string{"everyday.cloud": "claude-opus-5"},
 	})
-	if u.LocusMode != "cloud_primary" {
-		t.Fatalf("locus patch wrong: %+v", u)
+	var empty agentclient.ConfigUpdate
+	if u != empty {
+		t.Fatalf("cloud-only picks must produce an empty finish patch, got %+v", u)
 	}
-	if u.CloudModel != "" {
-		t.Fatalf("finish must not write retired CloudModel, got %q", u.CloudModel)
-	}
-	// Open path: no cloud provider configured → no CloudModel patch (the
-	// wantCloudRebuild branch errors without an active profile).
-	u2 := wizardFinishUpdate(wizard.State{LocusMode: "open_primary"})
-	if u2.CloudModel != "" {
-		t.Fatalf("open path must not patch CloudModel, got %q", u2.CloudModel)
+	// Open picks set the open runtime; retired cloud-side keys never do.
+	u2 := wizardFinishUpdate(wizard.State{TierPicks: map[string]string{"llama_server.everyday": "picked"}})
+	if u2.OpenRuntime != "llama_server" {
+		t.Fatalf("open picks must set the open runtime, got %+v", u2)
 	}
 }
 
@@ -407,7 +451,10 @@ func TestWizardAbandonDisarmsOnOtherKey(t *testing.T) {
 
 func TestWizardAbandonClearFailureStaysOpen(t *testing.T) {
 	wp := newTestWizardPage(t)
-	press(t, wp, tea.KeyEnter) // cloud (first row)
+	press(t, wp, tea.KeyEnter) // walk off the resource screen
+	// Seed the resume state the abandon trapdoor clears: in a live run it is
+	// written by the flow navigation; here the fake agentless page skipped that.
+	wp.persist()
 
 	// Simulate a Clear failure by temporarily making the Clear function return an error
 	wp.clearFn = func() error { return fmt.Errorf("state write failed") }
@@ -434,7 +481,6 @@ func TestWizardAbandonClearFailureStaysOpen(t *testing.T) {
 func TestWizardKeyEntryQTypesIntoPrompt(t *testing.T) {
 	wp := newTestWizardPage(t)
 	wp.state.Step = wizard.StepCloud
-	wp.state.LocusMode = "cloud_primary"
 	wp.state.CloudProvider = "anthropic"
 	wp.authPick = true
 	wp.cursor = 0
@@ -456,11 +502,11 @@ func TestWizardKeyEntryQTypesIntoPrompt(t *testing.T) {
 
 func TestWizardViewRendersTierPurposes(t *testing.T) {
 	wp := newTestWizardPage(t)
-	wp.state.LocusMode = "open_only"
+	wp.state.UseLocal = true
 	wp.state.Step = wizard.StepOpen
 	wp.autofillTiers()
 	v := wp.View()
-	for _, want := range []string{"most-capable", "easy to change later", "step 2 of 2"} {
+	for _, want := range []string{"most-capable", "easy to change later", "step 3 of 3"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("tiers view: missing %q", want)
 		}
@@ -469,7 +515,7 @@ func TestWizardViewRendersTierPurposes(t *testing.T) {
 
 func TestWizardOpenAutofillUsesCatalog(t *testing.T) {
 	wp := newTestWizardPage(t)
-	wp.state.LocusMode = "open_only"
+	wp.state.UseLocal = true
 	wp.catalog = agentclient.RuntimeModelCatalog{
 		Models: []agentclient.RuntimeModel{
 			{ID: "llama_server:catalog:qwen3-14b-q4_k_m", DisplayName: "Qwen3-14B Q4_K_M", Runtime: "llama_server", Source: "catalog"},
@@ -585,7 +631,7 @@ func firstWordFits(line string, width int) bool {
 }
 
 func TestWizardFinishDoesNotWriteRetiredCloudModel(t *testing.T) {
-	update := wizardFinishUpdate(wizard.State{LocusMode: "cloud_only", CloudProvider: "openai", TierPicks: map[string]string{"everyday.cloud": "selected"}})
+	update := wizardFinishUpdate(wizard.State{CloudProvider: "openai", TierPicks: map[string]string{"everyday.cloud": "selected"}})
 	if update.CloudModel != "" {
 		t.Fatalf("wizard still writes retired cloud_model=%q", update.CloudModel)
 	}
@@ -644,13 +690,12 @@ func TestWizardAbandonDoesNotMakeCloudRPCs(t *testing.T) {
 	wp := &wizardPage{
 		agent: client,
 		state: wizard.State{
-			LocusMode: "cloud_primary",
-			Step:      wizard.StepCloud,
+			Step: wizard.StepCloud,
 		},
 	}
 
 	// Simulate a mid-wizard state and abandon
-	pressQ(t, wp) // First q arms
+	pressQ(t, wp) // First q arms (the state above persists mid-run)
 	if closed := pressQ(t, wp); !closed {
 		t.Fatal("second q: want page closed")
 	}
@@ -692,8 +737,7 @@ func TestWizardAbandonTwiceStillNoCloudRPCs(t *testing.T) {
 	wp := &wizardPage{
 		agent: client,
 		state: wizard.State{
-			LocusMode: "cloud_primary",
-			Step:      wizard.StepCloud,
+			Step: wizard.StepCloud,
 		},
 	}
 
@@ -707,8 +751,7 @@ func TestWizardAbandonTwiceStillNoCloudRPCs(t *testing.T) {
 	wp2 := &wizardPage{
 		agent: client,
 		state: wizard.State{
-			LocusMode: "cloud_primary",
-			Step:      wizard.StepCloud,
+			Step: wizard.StepCloud,
 		},
 	}
 	pressQ(t, wp2)
@@ -755,8 +798,7 @@ func TestWizardAbandonWithDifferentCurrentMetadata(t *testing.T) {
 	wp := &wizardPage{
 		agent: client,
 		state: wizard.State{
-			LocusMode: "cloud_primary",
-			Step:      wizard.StepCloud,
+			Step: wizard.StepCloud,
 		},
 	}
 
@@ -798,7 +840,6 @@ func TestWizardAutofillSeparatesChatGPTAndAPIRecommendations(t *testing.T) {
 				{Name: "api", Flavor: "openai", Provider: "openai"},
 			}
 			wp.curActiveProfile = "custom"
-			wp.state.LocusMode = "cloud_primary"
 			wp.state.AuthMethod, wp.state.CloudProvider, wp.state.CloudProfile = tc.auth, tc.provider, tc.profile
 			wp.state.TierPicks = map[string]string{"everyday.cloud": "explicit-model"}
 			wp.autofillTiers()
@@ -814,7 +855,7 @@ func TestWizardAutofillSeparatesChatGPTAndAPIRecommendations(t *testing.T) {
 
 func TestWizardAutofillPreservesExplicitChoice(t *testing.T) {
 	wp := newTestWizardPage(t)
-	wp.state.LocusMode = "open_only"
+	wp.state.UseLocal = true
 	wp.state.TierPicks = map[string]string{"llama_server.everyday": "custom-installed-model"}
 	wp.autofillTiers()
 	if got := wp.state.TierPicks["llama_server.everyday"]; got != "custom-installed-model" {
@@ -823,7 +864,7 @@ func TestWizardAutofillPreservesExplicitChoice(t *testing.T) {
 }
 func TestWizardAutofillCatalogWithoutShippedRecs(t *testing.T) {
 	wp := newTestWizardPage(t)
-	wp.state.LocusMode = "open_only"
+	wp.state.UseLocal = true
 	wp.recsOK = false
 	wp.catalogOK = true
 	wp.catalog.RecommendedOpenModels = map[string]string{"everyday": "catalog-choice"}
@@ -835,7 +876,7 @@ func TestWizardAutofillCatalogWithoutShippedRecs(t *testing.T) {
 
 func TestWizardAutofillPreservesConfiguredLocalChoice(t *testing.T) {
 	wp := newTestWizardPage(t)
-	wp.state.LocusMode = "open_only"
+	wp.state.UseLocal = true
 	wp.curConfig = &agentclient.Config{ModelTiers: map[string]string{"llama_server.everyday": "configured-model"}}
 	wp.autofillTiers()
 	if got := wp.state.TierPicks["llama_server.everyday"]; got != "configured-model" {

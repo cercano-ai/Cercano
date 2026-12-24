@@ -9,9 +9,11 @@ import (
 func TestWizardAccountSelectionStaysPendingUntilConfirmation(t *testing.T) {
 	stub, client := newScenario(t)
 	wp := scenarioWizard(t, client)
-	pressRows(t, wp, wp.recommendedLocus())
-	pressRows(t, wp, "change_account")
-	pressRows(t, wp, "account:team-external")
+	// Steps are configuration-driven: excluding the active personal account
+	// makes team-external the frontier preference's primary account.
+	pressRows(t, wp, "connected:personal")
+	pressRows(t, wp, "resource_next")
+	pressRows(t, wp, "frontier")
 	if wp.state.Step != wizard.StepDone {
 		t.Fatalf("expected preview, got %s", wp.state.Step)
 	}
@@ -45,7 +47,7 @@ func TestWizardAccountSelectionStaysPendingUntilConfirmation(t *testing.T) {
 func TestWizardPendingAccountCancelDoesNotActivate(t *testing.T) {
 	stub, client := newScenario(t)
 	wp := scenarioWizard(t, client)
-	for _, key := range []string{wp.recommendedLocus(), "change_account", "account:team-external"} {
+	for _, key := range []string{"connected:personal", "resource_next", "frontier"} {
 		pressRows(t, wp, key)
 	}
 	wp.abandon()
@@ -65,7 +67,7 @@ func TestWizardPendingAccountCancelDoesNotActivate(t *testing.T) {
 func TestWizardRemovedPendingAccountFailsBeforeWrites(t *testing.T) {
 	stub, client := newScenario(t)
 	wp := scenarioWizard(t, client)
-	for _, key := range []string{wp.recommendedLocus(), "change_account", "account:team-external"} {
+	for _, key := range []string{"connected:personal", "resource_next", "frontier"} {
 		pressRows(t, wp, key)
 	}
 	stub.mu.Lock()
@@ -74,7 +76,9 @@ func TestWizardRemovedPendingAccountFailsBeforeWrites(t *testing.T) {
 	if pressRows(t, wp, "finish") {
 		t.Fatal("missing account must not be accepted")
 	}
-	if !strings.Contains(wp.status, "no longer available") {
+	// Resource validation runs before the account confirmation RPC, so the
+	// missing frontier account is rejected by the pre-write guard.
+	if !strings.Contains(wp.status, "frontier account unavailable") {
 		t.Fatalf("wrong error: %s", wp.status)
 	}
 	if stub.writeCount() != 0 {
@@ -85,11 +89,16 @@ func TestWizardRemovedPendingAccountFailsBeforeWrites(t *testing.T) {
 func TestWizardAccountSwitchDropsOnlyPreviousCloudPicks(t *testing.T) {
 	_, client := newScenario(t)
 	wp := scenarioWizard(t, client)
-	pressRows(t, wp, wp.recommendedLocus())
+	// Select the active account, make cloud edits, then switch accounts
+	// through the resource flow.
+	pressRows(t, wp, "resource_next")
+	pressRows(t, wp, "frontier")
 	wp.state.TierPicks = map[string]string{"everyday.cloud": "old-account-model", "llama_server.everyday": "keep-local"}
 	wp.state.CloudPicksEdited = map[string]bool{"everyday.cloud": true}
 	pressRows(t, wp, "change_account")
-	pressRows(t, wp, "account:team-external")
+	pressRows(t, wp, "connected:personal")
+	pressRows(t, wp, "resource_next")
+	pressRows(t, wp, "frontier")
 	if wp.state.TierPicks["everyday.cloud"] == "old-account-model" || wp.state.CloudPicksEdited["everyday.cloud"] {
 		t.Fatal("old account model edits carried over")
 	}

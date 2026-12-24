@@ -11,7 +11,7 @@ import (
 
 // wizardRecommendation is a complete, inspectable recommended setup built
 // from the resources the user already has: their cloud account, the machine's
-// curated open-model recommendations, and an explicit locus preference. It is
+// curated open-model recommendations, and the selected setup preference. It is
 // pure data: building one never writes configuration, downloads a model, or
 // restarts a runtime. Downloads lists what applying this recommendation would
 // need; the actual downloads happen only in the existing enrollOpenDownloads
@@ -20,10 +20,9 @@ import (
 // Cloud use is disclosed structurally: CloudUsed reports whether any cloud
 // tier is assigned, and CloudBackup reports whether cloud serves as fallback
 // for a local-primary run (mixed) rather than as the primary side. A
-// local-only recommendation (open_only) has both false and empty CloudPicks —
+// local-only recommendation has both false and empty CloudPicks —
 // no cloud routes or backups, by construction.
 type wizardRecommendation struct {
-	LocusMode string
 	// CloudProvider is the account used for the cloud side; empty when
 	// the recommendation uses none.
 	CloudProvider string
@@ -38,7 +37,7 @@ type wizardRecommendation struct {
 	// OpenPicks maps each wizard capability tier (plus the embedding
 	// tier) to the recommended open model — a curated catalog id when the
 	// catalog is available, else a shipped-recommendation id. Empty when
-	// the locus mode uses no open side.
+	// no open side is configured.
 	OpenPicks map[config.Tier]string
 	// Downloads lists the catalog model ids that would need downloading
 	// before this recommendation can serve open work, deduplicated so a
@@ -52,15 +51,18 @@ type wizardRecommendation struct {
 }
 
 // wizardRecommendInputs carries everything recommendSetup needs. Each field
-// comes from an existing surface: locus mode from the wizard state, provider
-// from the user's selection or configured account, recs from
-// config.LoadTierRecommendations, and the catalog from the agent's
-// ListRuntimeModels (whose RecommendedOpenModels and SystemRAMBytes the
-// server already computed for this machine).
+// comes from an existing surface: the selected setup preference from the
+// wizard state (CloudSide/OpenSide), provider from the user's selection or
+// configured account, recs from config.LoadTierRecommendations, and the
+// catalog from the agent's ListRuntimeModels (whose RecommendedOpenModels and
+// SystemRAMBytes the server already computed for this machine).
 type wizardRecommendInputs struct {
-	// LocusMode is the user's preference: cloud_only, cloud_primary,
-	// open_primary, or open_only.
-	LocusMode string
+	// CloudSide reports whether the setup uses cloud work at all (a
+	// cloud account is selected and the preference is not local-only).
+	CloudSide bool
+	// OpenSide reports whether the setup runs local open models
+	// (local inference is part of the chosen configuration).
+	OpenSide bool
 	// CloudProvider is the available/selected cloud account. One is
 	// enough — no secondary provider is required for any preset.
 	CloudProvider string
@@ -84,11 +86,10 @@ type wizardRecommendInputs struct {
 // client never recomputes memory fit, it defers to the server's band.
 func recommendSetup(in wizardRecommendInputs) wizardRecommendation {
 	rec := wizardRecommendation{
-		LocusMode: in.LocusMode,
-		CloudUsed: wizard.ModeUsesCloud(in.LocusMode),
-		// Mixed runs (cloud_primary/open_primary) use cloud as fallback;
-		// open_only uses none; cloud_only uses cloud as the primary side.
-		CloudBackup: wizard.ModeUsesCloud(in.LocusMode) && wizard.ModeUsesOpen(in.LocusMode),
+		CloudUsed: in.CloudSide,
+		// Mixed runs use cloud as fallback; a local-only setup uses none;
+		// a cloud-only setup uses cloud as the primary side.
+		CloudBackup: in.CloudSide && in.OpenSide,
 	}
 	if !rec.CloudUsed {
 		// A local-only recommendation uses no account; carrying one here
@@ -118,7 +119,7 @@ func recommendSetup(in wizardRecommendInputs) wizardRecommendation {
 			}
 		}
 	}
-	if wizard.ModeUsesOpen(in.LocusMode) {
+	if in.OpenSide {
 		rec.OpenPicks = map[config.Tier]string{}
 		if in.CatalogOK {
 			for _, t := range openTierOrder() {

@@ -60,7 +60,7 @@ func TestWizardFormerResourceSummaryResumesAtConfiguration(t *testing.T) {
 	for _, oldStep := range []wizard.Step{wizard.StepResources, wizard.StepOpen} {
 		t.Run(string(oldStep), func(t *testing.T) {
 			stub, client := newScenario(t)
-			old := wizard.State{FlowVersion: 2, Step: oldStep, ResourcePage: 2, LocusMode: "open_only", CloudProfile: "personal", TierPicks: map[string]string{"llama_server.everyday": "keep-explicit"}}
+			old := wizard.State{FlowVersion: 2, Step: oldStep, ResourcePage: 2, UseLocal: true, CloudProfile: "personal", TierPicks: map[string]string{"llama_server.everyday": "keep-explicit"}}
 			if err := wizard.Save(old); err != nil {
 				t.Fatal(err)
 			}

@@ -60,7 +60,6 @@ func TestWizardSubscriptionLoginIsCreateOnly(t *testing.T) {
 		t.Run(auth, func(t *testing.T) {
 			wp := newTestWizardPage(t)
 			wp.state.Step = wizard.StepCloud
-			wp.state.LocusMode = "cloud_only"
 			wp.authPick = true
 			wp.state.CloudProvider = "anthropic"
 			if auth == "chatgpt" {

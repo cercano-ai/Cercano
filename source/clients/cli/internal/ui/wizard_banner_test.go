@@ -26,7 +26,7 @@ func TestSetupRerunDoesNotReplayWelcomeOverChatBanner(t *testing.T) {
 		key := tea.KeyEscape
 		if finish {
 			wp.state.Step = wizard.StepDone
-			wp.state.LocusMode = "cloud_only"
+			wp.state.UseLocal = true
 			wp.cursor = 0
 			wp.applyFn = func() error { return nil }
 			key = tea.KeyEnter

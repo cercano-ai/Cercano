@@ -11,11 +11,20 @@ import (
 )
 
 func TestWizardTierIntroductionIsBulleted(t *testing.T) {
+	// The retired template screen's "* **Tier** -" bullets are gone; the open
+	// step now introduces every tier with an indented purpose line.
 	wp := newTestWizardPage(t)
+	wp.state.UseLocal = true
+	wp.state.Step = wizard.StepOpen
 	text := wp.stepDesc()
-	for _, name := range []string{"Deep reasoning", "Everyday development", "Lightweight tasks"} {
-		if !strings.Contains(text, "* **"+name+"** - ") {
-			t.Fatalf("missing tier bullet %q: %s", name, text)
+	for _, name := range []string{"most-capable", "everyday", "fast-light", "embedding"} {
+		if !strings.Contains(text, name) {
+			t.Fatalf("missing tier introduction %q: %s", name, text)
+		}
+	}
+	for _, purpose := range []string{"frontier reasoning for the hardest tasks", "background helpers", "watchdog"} {
+		if !strings.Contains(text, purpose) {
+			t.Fatalf("missing tier purpose %q: %s", purpose, text)
 		}
 	}
 }

@@ -104,11 +104,11 @@ func (wp *wizardPage) validateResourceSelection(ctx context.Context) error {
 	primary, secondary := find(wp.state.CloudProfile), find(wp.state.SecondaryProfile)
 	switch wp.state.Preference {
 	case "frontier":
-		if primary == nil || !wizardFrontierProfile(*primary) || wp.state.UseLocal || wp.state.LocusMode != "cloud_only" {
+		if primary == nil || !wizardFrontierProfile(*primary) || wp.state.UseLocal {
 			return fmt.Errorf("frontier account unavailable; reconnect or choose another setup")
 		}
 	case "cloud_open":
-		if primary == nil || wizardFrontierProfile(*primary) || wp.state.UseLocal || wp.state.LocusMode != "cloud_only" {
+		if primary == nil || wizardFrontierProfile(*primary) || wp.state.UseLocal {
 			return fmt.Errorf("hosted-model account unavailable; reconnect or choose another setup")
 		}
 	case "balanced":
@@ -128,15 +128,8 @@ func (wp *wizardPage) validateResourceSelection(ctx context.Context) error {
 		if classes < 2 {
 			return fmt.Errorf("balanced setup needs at least two usable resource types")
 		}
-		mode := "cloud_only"
-		if wp.state.UseLocal {
-			mode = "cloud_primary"
-		}
-		if wp.state.LocusMode != mode {
-			return fmt.Errorf("setup placement changed; review your preference")
-		}
 	case "local":
-		if !wp.state.UseLocal || wp.state.LocusMode != "open_only" || wp.state.CloudProfile != "" || wp.state.SecondaryProfile != "" {
+		if !wp.state.UseLocal || wp.state.CloudProfile != "" || wp.state.SecondaryProfile != "" {
 			return fmt.Errorf("local-only setup cannot contain cloud assignments")
 		}
 	default:

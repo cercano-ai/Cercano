@@ -13,13 +13,16 @@ func useTempState(t *testing.T) string {
 	return path
 }
 
-// runToEnd drives the machine to completion, filling the cloud step's answers,
+// runToEnd drives the machine to completion, filling answers as the UI would,
 // and returns the visited step sequence.
 func runToEnd(t *testing.T, s State) []Step {
 	t.Helper()
 	steps := []Step{s.Step}
 	for !s.Complete() {
-		if s.Step == StepCloud {
+		switch s.Step {
+		case StepPreference:
+			s.Preference = "balanced"
+		case StepCloud:
 			s.CloudProvider, s.AuthMethod = "anthropic", "meridian"
 		}
 		if err := s.Advance(); err != nil {
@@ -42,69 +45,72 @@ func eqSteps(a, b []Step) bool {
 	return true
 }
 
-func TestCloudPrimaryVisitsBothMiddleSteps(t *testing.T) {
-	s := State{Step: StepLocus}
-	s.LocusMode = "cloud_primary" // uses cloud AND open
-	got := runToEnd(t, s)
-	want := []Step{StepLocus, StepCloud, StepOpen, StepDone}
+// The state machine chains Resources → Preference → Done. Whether a run also
+// visits the cloud/open middle steps is decided by the UI from the collected
+// configuration, not by the machine, so the base sequence never includes them.
+func TestFreshRunChainsThroughPreference(t *testing.T) {
+	got := runToEnd(t, New())
+	want := []Step{StepResources, StepPreference, StepDone}
 	if !eqSteps(got, want) {
-		t.Fatalf("cloud_primary: want %v, got %v", want, got)
+		t.Fatalf("fresh run: want %v, got %v", want, got)
 	}
 }
 
-func TestCloudOnlySkipsOpenStep(t *testing.T) {
-	s := State{Step: StepLocus}
-	s.LocusMode = "cloud_only"
-	got := runToEnd(t, s)
-	want := []Step{StepLocus, StepCloud, StepDone}
-	if !eqSteps(got, want) {
-		t.Fatalf("cloud_only: want %v (no open step), got %v", want, got)
+// Resuming at a middle step (the UI can leave the user on one) still advances
+// to Done directly.
+func TestMiddleStepAdvancesToDone(t *testing.T) {
+	cloud := State{Step: StepCloud, CloudProvider: "anthropic", AuthMethod: "meridian"}
+	if got, want := runToEnd(t, cloud), []Step{StepCloud, StepDone}; !eqSteps(got, want) {
+		t.Fatalf("cloud: want %v, got %v", want, got)
+	}
+	open := State{Step: StepOpen}
+	if got, want := runToEnd(t, open), []Step{StepOpen, StepDone}; !eqSteps(got, want) {
+		t.Fatalf("open: want %v, got %v", want, got)
 	}
 }
 
-func TestOpenPathsSkipCloudStep(t *testing.T) {
-	for _, mode := range []string{"open_only", "open_primary"} {
-		s := State{Step: StepLocus}
-		s.LocusMode = mode
-		got := runToEnd(t, s)
-		want := []Step{StepLocus, StepOpen, StepDone}
-		if !eqSteps(got, want) {
-			t.Fatalf("%s: want %v (no cloud step), got %v", mode, want, got)
+func TestPrevWalksBackToPreference(t *testing.T) {
+	for _, from := range []Step{StepCloud, StepOpen, StepDone} {
+		s := State{Step: from}
+		if got := s.Prev(); got != StepPreference {
+			t.Errorf("%s.Prev = %s, want %s", from, got, StepPreference)
 		}
 	}
-}
-
-func TestPrevBranchesOnLocus(t *testing.T) {
-	// From the open step, Prev goes back to cloud only when the locus used
-	// cloud; otherwise straight to locus.
-	openAfterCloud := State{Step: StepOpen, LocusMode: "cloud_primary"}
-	if openAfterCloud.Prev() != StepCloud {
-		t.Errorf("cloud_primary: open.Prev = %s, want %s", openAfterCloud.Prev(), StepCloud)
+	if got := (State{Step: StepPreference}).Prev(); got != StepResources {
+		t.Errorf("preference.Prev = %s, want %s", got, StepResources)
 	}
-	openOnly := State{Step: StepOpen, LocusMode: "open_only"}
-	if openOnly.Prev() != StepLocus {
-		t.Errorf("open_only: open.Prev = %s, want %s (skips cloud)", openOnly.Prev(), StepLocus)
+	if got := (State{Step: StepResources}).Prev(); got != StepResources {
+		t.Errorf("resources.Prev = %s, want %s", got, StepResources)
 	}
 }
 
 func TestAdvanceRejectsMissingAnswers(t *testing.T) {
-	s := State{Step: StepLocus}
+	s := State{Step: StepPreference}
 	if err := s.Advance(); err == nil {
-		t.Error("locus without mode: want error")
+		t.Error("preference without answer: want error")
 	}
-	s.LocusMode = "cloud_primary"
+	s.Preference = "balanced"
 	if err := s.Advance(); err != nil {
 		t.Fatalf("advance: %v", err)
 	}
-	if s.Step != StepCloud {
-		t.Fatalf("after locus=cloud_primary: want %s, got %s", StepCloud, s.Step)
+	if s.Step != StepDone {
+		t.Fatalf("after preference: want %s, got %s", StepDone, s.Step)
 	}
-	if err := s.Advance(); err == nil {
+	cloud := State{Step: StepCloud}
+	if err := cloud.Advance(); err == nil {
 		t.Error("cloud without provider/auth: want error")
 	}
-	s.CloudProvider = "openai"
-	if err := s.Advance(); err == nil {
+	cloud.CloudProvider = "openai"
+	if err := cloud.Advance(); err == nil {
 		t.Error("cloud without auth method: want error")
+	}
+	cloud.AuthMethod = "api_key"
+	if err := cloud.Advance(); err != nil {
+		t.Fatalf("cloud advance: %v", err)
+	}
+	done := State{Step: StepDone}
+	if err := done.Advance(); err == nil {
+		t.Error("advancing past done: want error")
 	}
 }
 
@@ -113,11 +119,7 @@ func TestResumeRoundTrip(t *testing.T) {
 	if _, ok := Load(); ok {
 		t.Fatal("empty dir: want nothing to resume")
 	}
-	s := State{Step: StepLocus}
-	s.LocusMode = "cloud_primary"
-	if err := s.Advance(); err != nil {
-		t.Fatalf("advance: %v", err)
-	}
+	s := State{Step: StepCloud, CloudProvider: "anthropic", AuthMethod: "meridian"}
 	s.TierPicks = map[string]string{"everyday.cloud": "custom"}
 	s.CloudPicksEdited = map[string]bool{"everyday.cloud": true}
 	if err := Save(s); err != nil {
@@ -130,8 +132,8 @@ func TestResumeRoundTrip(t *testing.T) {
 	if !got.CloudPicksEdited["everyday.cloud"] || got.TierPicks["everyday.cloud"] != "custom" {
 		t.Fatal("explicit cloud choice marker lost on resume")
 	}
-	if got.Step != StepCloud || got.LocusMode != "cloud_primary" {
-		t.Errorf("resume: want step=%s mode=cloud_primary, got step=%s mode=%s", StepCloud, got.Step, got.LocusMode)
+	if got.Step != StepCloud {
+		t.Errorf("resume: want step=%s, got step=%s", StepCloud, got.Step)
 	}
 }
 
@@ -139,7 +141,7 @@ func TestDoneStepStillResumes(t *testing.T) {
 	// Reaching the summary screen is not completion — only a successful
 	// apply clears the file. Quitting there must resume to the summary.
 	useTempState(t)
-	if err := Save(State{Step: StepDone, LocusMode: "open_only"}); err != nil {
+	if err := Save(State{Step: StepDone}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	got, ok := Load()
@@ -155,7 +157,7 @@ func TestBaselineRoundTrip(t *testing.T) {
 	// The baseline must survive persistence so a resumed (or crashed) run
 	// can still be abandoned back to the pre-wizard configuration.
 	useTempState(t)
-	s := State{Step: StepLocus}
+	s := State{Step: StepResources}
 	s.Baseline = &Baseline{
 		ActiveProfile: "default",
 		Profiles: []ProfileSnapshot{
@@ -209,7 +211,6 @@ func TestResourceFirstNavigationAndResume(t *testing.T) {
 		t.Fatal("missing preference accepted")
 	}
 	s.Preference = "local"
-	s.LocusMode = "open_only"
 	s.UseLocal = true
 	if err := s.Advance(); err != nil || s.Step != StepDone {
 		t.Fatalf("preference: %+v %v", s, err)

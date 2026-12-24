@@ -16,7 +16,6 @@ import (
 // through the wizard untouched. This test pins that: if a new ConfigUpdate
 // field starts being set here, it fails until the set is consciously widened.
 var allowedWizardPatchFields = map[string]bool{
-	"LocusMode":      true,
 	"OpenRuntime":    true,
 	"ModelTierKey":   true,
 	"ModelTierValue": true,
@@ -36,8 +35,8 @@ func assertPatchTouchesOnlyAllowedFields(t *testing.T, p agentclient.ConfigUpdat
 // TestWizardApplyPatchesPreservesExistingUserConfig is the Phase 1
 // characterization: the wizard's apply path must carry existing users'
 // configuration forward unchanged. Every sparse patch it emits sets only
-// locus mode, the open runtime switch, and tier taxonomy slots — never
-// user-chosen models, context sizes, retention, or watchdog settings.
+// the open runtime switch and tier taxonomy slots — never user-chosen
+// models, context sizes, retention, or watchdog settings.
 func TestWizardApplyPatchesPreservesExistingUserConfig(t *testing.T) {
 	cases := []struct {
 		name string
@@ -45,12 +44,12 @@ func TestWizardApplyPatchesPreservesExistingUserConfig(t *testing.T) {
 	}{
 		{
 			name: "cloud_only_anthropic",
-			st:   wizard.State{LocusMode: "cloud_only", CloudProvider: "anthropic"},
+			st:   wizard.State{CloudProvider: "anthropic"},
 		},
 		{
-			name: "mixed_cloud_primary_open_picks",
+			name: "cloud_side_with_open_picks",
 			st: wizard.State{
-				LocusMode: "cloud_primary",
+				CloudProvider: "anthropic",
 				TierPicks: map[string]string{
 					"most_capable.cloud":           "claude-opus-4",
 					"llama_server.fast_light_text": "Qwen3 4B Instruct Q4_K_M",
@@ -59,9 +58,9 @@ func TestWizardApplyPatchesPreservesExistingUserConfig(t *testing.T) {
 			},
 		},
 		{
-			name: "open_only",
+			name: "local_only",
 			st: wizard.State{
-				LocusMode: "open_only",
+				UseLocal: true,
 				TierPicks: map[string]string{
 					"llama_server.most_capable": "GLM 4.5 Air Q4_K_M",
 					"llama_server.embedding":    "Bge M3 Q8_0",
@@ -79,14 +78,15 @@ func TestWizardApplyPatchesPreservesExistingUserConfig(t *testing.T) {
 }
 
 // TestWizardApplyPatchesOrderAndShape pins the ordering the finish path
-// relies on: the finish patch first (locus mode + open runtime), then one
-// patch per non-cloud tier pick in sorted key order. Cloud keys are excluded
-// here by design — they are committed through the profile mutation
-// (applyCloudChoices), never through these taxonomy patches; the persisted
-// order in applyConfig is finish patch → cloud choices → tier patches.
+// relies on: the finish patch first (open runtime switch, set only when an
+// open-tier pick exists), then one patch per present open-tier pick in
+// sorted key order. Cloud keys are excluded here by design — they are
+// committed through the profile mutation (applyCloudChoices), never through
+// these taxonomy patches; the persisted order in applyConfig is finish
+// patch → cloud choices → tier patches.
 func TestWizardApplyPatchesOrderAndShape(t *testing.T) {
 	st := wizard.State{
-		LocusMode: "cloud_primary",
+		UseLocal: true,
 		TierPicks: map[string]string{
 			"fast_light.cloud":             "claude-haiku-4",
 			"most_capable.cloud":           "claude-opus-4",
@@ -99,8 +99,8 @@ func TestWizardApplyPatchesOrderAndShape(t *testing.T) {
 	if len(patches) != 4 { // finish + 3 open picks; cloud keys excluded
 		t.Fatalf("want 4 patches (finish + open picks), got %d", len(patches))
 	}
-	if got := patches[0]; got.LocusMode != "cloud_primary" || got.OpenRuntime != "llama_server" {
-		t.Errorf("first patch: want locus finish (cloud_primary + llama_server), got %+v", got)
+	if got := patches[0]; got.OpenRuntime != "llama_server" {
+		t.Errorf("first patch: want open-runtime finish (llama_server), got %+v", got)
 	}
 	assertPatchTouchesOnlyAllowedFields(t, patches[0])
 	// Remaining patches: sorted open-slot keys, taxonomy encoding, value
@@ -122,13 +122,16 @@ func TestWizardApplyPatchesOrderAndShape(t *testing.T) {
 	}
 }
 
-// TestWizardCloudOnlyNoOpenRuntime is a characterization of the existing
-// behavior the new presets must preserve: a cloud-only finish must not flip
-// the open runtime — a user running another runtime (or none) keeps it.
-func TestWizardCloudOnlyNoOpenRuntime(t *testing.T) {
-	patches := wizardApplyPatches(wizard.State{LocusMode: "cloud_only", CloudProvider: "anthropic"})
+// TestWizardApplyWithoutOpenPicksLeavesOpenRuntime pins that a finish with
+// no open-tier picks must not flip the open runtime — a user running
+// another runtime (or none) keeps it.
+func TestWizardApplyWithoutOpenPicksLeavesOpenRuntime(t *testing.T) {
+	patches := wizardApplyPatches(wizard.State{CloudProvider: "anthropic"})
+	if len(patches) != 1 {
+		t.Fatalf("want only the finish patch, got %+v", patches)
+	}
 	if patches[0].OpenRuntime != "" {
-		t.Errorf("cloud-only finish must not set OpenRuntime, got %q", patches[0].OpenRuntime)
+		t.Errorf("finish without open picks must not set OpenRuntime, got %q", patches[0].OpenRuntime)
 	}
 }
 
@@ -138,19 +141,14 @@ func TestWizardCloudOnlyNoOpenRuntime(t *testing.T) {
 // is no cloud rollback.)
 func TestWizardFinishLeavesResumeStateOnFail(t *testing.T) {
 	wp := newTestWizardPage(t)
-	// Walk to open_only via the UI so the persisted state matches a real
-	// user flow.
-	for i, row := range wp.rows() {
-		if row.Key == "open_only" {
-			wp.cursor = i
-		}
-	}
-	press(t, wp, tea.KeyEnter)
+	// Walk to the open step via the UI so the persisted state matches a
+	// real user flow: resources → preference (cloud-first) → review, with
+	// open-side picks configured.
+	enterStepDone(t, wp)
+	wp.state.UseLocal = true // open-side picks become editable on the review screen
+	pressRows(t, wp, "edit_models")
 	if wp.state.Step != wizard.StepOpen {
-		t.Fatalf("locus open_only should land on the open step, got %s", wp.state.Step)
-	}
-	if wp.state.LocusMode != "open_only" {
-		t.Fatalf("locus mode: want open_only, got %s", wp.state.LocusMode)
+		t.Fatalf("edit_models should land on the open step, got %s", wp.state.Step)
 	}
 	// Continue is the last row of the open step.
 	for range wp.rows() {
@@ -165,12 +163,12 @@ func TestWizardFinishLeavesResumeStateOnFail(t *testing.T) {
 	if _, closed := wp.Update(tea.KeyPressMsg{Code: tea.KeyEnter}); closed {
 		t.Fatal("finish with failing apply must not close the page")
 	}
-	if _, ok := wizard.Load(); !ok {
+	st, ok := wizard.Load()
+	if !ok {
 		t.Fatal("failed finish must keep the resume state for guided re-entry")
 	}
-	st, _ := wizard.Load()
-	if st.LocusMode != "open_only" || st.Step != wizard.StepDone {
-		t.Fatalf("resumed state: want open_only@done, got %s@%s", st.LocusMode, st.Step)
+	if st.Step != wizard.StepDone || !st.UseLocal {
+		t.Fatalf("resumed state: want open-side@done, got %+v", st)
 	}
 }
 
@@ -180,15 +178,11 @@ type testError struct{ msg string }
 
 func (e *testError) Error() string { return e.msg }
 
-func TestWizardCloudOnlyIgnoresStaleOpenPicks(t *testing.T) {
-	patches := wizardApplyPatches(wizard.State{LocusMode: "cloud_only", TierPicks: map[string]string{"llama_server.everyday": "hidden-old-pick"}})
-	if len(patches) != 1 {
-		t.Fatalf("cloud-only applies hidden local choices: %+v", patches)
-	}
-}
-
-func TestWizardApplyIgnoresUnownedResumeKeys(t *testing.T) {
-	patches := wizardApplyPatches(wizard.State{LocusMode: "open_only", TierPicks: map[string]string{
+// TestWizardApplyIgnoresKeysOutsideOpenTierSet pins that keys the open-tier
+// taxonomy does not own — legacy cloud slots, other runtimes, retired
+// keys — are never applied, no matter what the resume state carries.
+func TestWizardApplyIgnoresKeysOutsideOpenTierSet(t *testing.T) {
+	patches := wizardApplyPatches(wizard.State{TierPicks: map[string]string{
 		"llama_server.everyday": "wanted", "ollama.everyday": "unrelated", "retired.local": "stale", "everyday.cloud": "cloud",
 	}})
 	if len(patches) != 2 || patches[1].ModelTierKey != "llama_server.everyday" {

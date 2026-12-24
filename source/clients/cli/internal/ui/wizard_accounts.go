@@ -41,7 +41,7 @@ func (wp *wizardPage) selectExistingAccount(p *agentclient.CloudProfileInfo) {
 // Only called from explicit acceptance. Do not silently replace a deleted
 // account with another provider or let a stale resumed name create an account.
 func (wp *wizardPage) confirmCloudAccount(ctx context.Context) error {
-	if !wizard.ModeUsesCloud(wp.state.LocusMode) || wp.state.CloudProfile == "" {
+	if wp.state.CloudProfile == "" {
 		return nil
 	}
 	profiles, active, err := wp.agent.GetCloudProfiles(ctx)
