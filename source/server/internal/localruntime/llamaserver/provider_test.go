@@ -308,7 +308,7 @@ func TestCatalogModelRecordsCarryProfileContext(t *testing.T) {
 		got[m.ID] = m.ContextSize
 	}
 	checks := map[string]int{
-		runtimeName + ":catalog:qwen4-35b-a3b-q4_k_m":      262144,
+		runtimeName + ":catalog:qwen4-35b-a3b-q4_k_m":      1048576,
 		runtimeName + ":catalog:gemma-3-4b-it-q4_k_m":      32768,
 		runtimeName + ":catalog:nomic-embed-text-v1.5-f16": 8192,
 	}

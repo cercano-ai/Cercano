@@ -267,19 +267,19 @@
     "48": {
       "most_capable": {
         "model": "qwen4-35b-a3b-q4_k_m",
-        "ctx_size": 131072
+        "ctx_size": 262144
       },
       "everyday": {
         "model": "qwen4-35b-a3b-q4_k_m",
-        "ctx_size": 131072
+        "ctx_size": 262144
       },
       "fast_light": {
         "model": "qwen4-35b-a3b-q4_k_m",
-        "ctx_size": 131072
+        "ctx_size": 262144
       },
       "fast_light_text": {
         "model": "qwen4-35b-a3b-q4_k_m",
-        "ctx_size": 131072
+        "ctx_size": 262144
       },
       "vision": {
         "model": "gemma-3-4b-it-q4_k_m",
@@ -293,19 +293,19 @@
     "96": {
       "most_capable": {
         "model": "qwen4-35b-a3b-q4_k_m",
-        "ctx_size": 262144
+        "ctx_size": 1048576
       },
       "everyday": {
         "model": "qwen4-35b-a3b-q4_k_m",
-        "ctx_size": 262144
+        "ctx_size": 1048576
       },
       "fast_light": {
         "model": "qwen4-35b-a3b-q4_k_m",
-        "ctx_size": 262144
+        "ctx_size": 1048576
       },
       "fast_light_text": {
         "model": "qwen4-35b-a3b-q4_k_m",
-        "ctx_size": 262144
+        "ctx_size": 1048576
       },
       "vision": {
         "model": "gemma-3-4b-it-q4_k_m",
@@ -319,19 +319,19 @@
     "128": {
       "most_capable": {
         "model": "qwen4-35b-a3b-q4_k_m",
-        "ctx_size": 262144
+        "ctx_size": 1048576
       },
       "everyday": {
         "model": "qwen4-35b-a3b-q4_k_m",
-        "ctx_size": 262144
+        "ctx_size": 1048576
       },
       "fast_light": {
         "model": "qwen4-35b-a3b-q4_k_m",
-        "ctx_size": 262144
+        "ctx_size": 1048576
       },
       "fast_light_text": {
         "model": "qwen4-35b-a3b-q4_k_m",
-        "ctx_size": 262144
+        "ctx_size": 1048576
       },
       "vision": {
         "model": "gemma-3-4b-it-q4_k_m",

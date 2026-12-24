@@ -74,6 +74,26 @@ concern (KL-divergence churn compounding in long agent loops) did not
 surface at this battery's scale. Revisit with a longer-horizon battery
 (50+ step rollouts) only if field reports suggest degradation.
 
+## Long-context verification (added same day)
+
+Follow-up question: can a single conversation actually use the model's
+full 1,048,576-token window? llama-server's unified KV pool means
+`--ctx-size N` is a *shared* pool — the earlier 262144 profile capped one
+conversation at 256K (memory confirmed it: 28.9 GB vs 23.9 GB RSS between
+256K and 32K pools, i.e. ~23 KB/position, not 4×262K per-slot).
+
+Verified live on the Q4 quant (llama.cpp `d3b8b1d7`):
+
+- `--ctx-size 1048576` loads in ~6 s, `n_ctx_slot = 1048576`, no
+  training-context capping (1,048,576 is the model's native window).
+- RSS 50 GB with the 1M pool allocated; 48.5 GB after the probe below.
+- Needle test: a **544,165-token** prompt (~17K-line maintenance log,
+  secret at 75% depth ≈ 408K tokens in) answered correctly in 572 s
+  (~995 tok/s prompt eval). This is >2× the old 262K per-conversation cap.
+
+Catalog profiles updated accordingly: 48 GB → 262144 (measured 28.9 GB
+RSS fits), 96 GB and 128 GB → 1048576 (~50 GB RSS fits both tiers).
+
 ## Artifacts
 
 - `q4_q8_battery.py` — the battery script (frozen copy of

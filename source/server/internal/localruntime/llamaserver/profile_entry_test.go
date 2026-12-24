@@ -124,9 +124,9 @@ func TestEmbeddedProfiles_ContextSizes(t *testing.T) {
 		ctx     int
 	}{
 		{"24", "most_capable", "qwen3-14b-q4_k_m", 32768},
-		{"48", "most_capable", "qwen4-35b-a3b-q4_k_m", 131072},
-		{"96", "most_capable", "qwen4-35b-a3b-q4_k_m", 262144},
-		{"128", "most_capable", "qwen4-35b-a3b-q4_k_m", 262144},
+		{"48", "most_capable", "qwen4-35b-a3b-q4_k_m", 262144},
+		{"96", "most_capable", "qwen4-35b-a3b-q4_k_m", 1048576},
+		{"128", "most_capable", "qwen4-35b-a3b-q4_k_m", 1048576},
 		{"128", "embedding", "nomic-embed-text-v1.5-f16", 8192},
 	}
 	for _, check := range checks {
