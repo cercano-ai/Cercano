@@ -9,6 +9,9 @@ class CercanoAgent < Formula
 
   depends_on macos: :monterey
   depends_on arch: :arm64
+  # The agent's Grep capability resolves ripgrep beside the server binary and
+  # then from PATH; the archive vendors rg, but PATH coverage is required too.
+  depends_on "ripgrep"
 
   def install
     bin.install "bin/cercano"

@@ -7,7 +7,9 @@ Read the runbook STOP gate; tap-only recovery remains acceptance-gated.
 
 `scripts/build-macos-release.sh` produces the signed Apple Silicon release
 archive shared by the three Homebrew formula definitions. It builds both binaries from one
-tag-derived version, verifies them, signs them through
+tag-derived version, verifies them, vendors the pinned ripgrep the agent's
+search uses (fetched by `source/server/scripts/fetch-rg.sh`; a fetch failure
+fails the build), signs all three binaries through
 `scripts/sign-macos-release.sh`, and packages exactly the layout
 `release/homebrew/render_formula.py` accepts:
 
@@ -15,8 +17,11 @@ tag-derived version, verifies them, signs them through
 cercano-<version>-darwin-arm64/
   bin/cercano
   bin/cercano-cli
+  bin/rg
   LICENSE
   README.txt
+  rg-LICENSE-MIT
+  rg-UNLICENSE
   runtime-inventory.json
 ```
 

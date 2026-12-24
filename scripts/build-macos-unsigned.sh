@@ -82,6 +82,26 @@ for binary in "$STAGE_ROOT/bin/cercano" "$STAGE_ROOT/bin/cercano-cli"; do
     echo "Verified arm64, macOS 12.0 build target: $binary"
 done
 
+# Vendor the same pinned ripgrep as the signed release build so the rehearsal
+# layout stays identical (runtime_inventory payload_modes is shared). Any
+# non-zero fetch-rg.sh exit is fatal.
+RG_FETCH_DIR="$TEMP_DIR/rg-fetch"
+mkdir -p "$RG_FETCH_DIR"
+"$REPO_ROOT/source/server/scripts/fetch-rg.sh" "$RG_FETCH_DIR" \
+    || { echo "Error: Fetching pinned ripgrep failed; no archive was produced" >&2; exit 1; }
+if [[ ! -f "$RG_FETCH_DIR/rg" || ! -x "$RG_FETCH_DIR/rg" ]]; then
+    echo "Error: Fetched ripgrep is missing or not executable: $RG_FETCH_DIR/rg" >&2
+    exit 1
+fi
+mv "$RG_FETCH_DIR/rg" "$STAGE_ROOT/bin/rg"
+mv "$RG_FETCH_DIR/rg-LICENSE-MIT" "$STAGE_ROOT/rg-LICENSE-MIT"
+mv "$RG_FETCH_DIR/rg-UNLICENSE" "$STAGE_ROOT/rg-UNLICENSE"
+RG_VERSION_LINE="$("$STAGE_ROOT/bin/rg" --version 2>/dev/null | head -n 1)"
+if [[ "$RG_VERSION_LINE" != "ripgrep 16.0.0"* ]]; then
+    echo "Error: Vendored ripgrep reports '$RG_VERSION_LINE', expected ripgrep 16.0.0" >&2
+    exit 1
+fi
+
 # Copy LICENSE
 cp "$REPO_ROOT/LICENSE" "$STAGE_ROOT/"
 
@@ -98,6 +118,8 @@ runtime support on macOS 12.0; that still requires an actual OS test.
 Entrypoints:
 - cercano-cli: Command line interface
 - cercano agent (or bare cercano): Agent service
+- rg: Vendored ripgrep 16.0.0 used by the agent's search
+  (licenses: rg-LICENSE-MIT, rg-UNLICENSE)
 
 This build does not include:
 - Models or third-party runtimes
@@ -108,8 +130,8 @@ This build does not include:
 Use at your own risk. This build is not suitable for production deployment.
 EOF
 
-chmod 0644 "$STAGE_ROOT/LICENSE" "$STAGE_ROOT/README.txt"
-chmod 0755 "$STAGE_ROOT/bin/cercano" "$STAGE_ROOT/bin/cercano-cli"
+chmod 0644 "$STAGE_ROOT/LICENSE" "$STAGE_ROOT/README.txt" "$STAGE_ROOT/rg-LICENSE-MIT" "$STAGE_ROOT/rg-UNLICENSE"
+chmod 0755 "$STAGE_ROOT/bin/cercano" "$STAGE_ROOT/bin/cercano-cli" "$STAGE_ROOT/bin/rg"
 python3 "$SCRIPT_DIR/runtime_inventory.py" produce "$STAGE_ROOT" "$VERSION" darwin-arm64
 
 # Create temporary archive

@@ -35,6 +35,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "release" / "homebr
 import render_formula  # noqa: E402  (path set above so release tooling agrees on layout)
 
 EXECUTABLES = ("bin/cercano", "bin/cercano-cli")
+RG_EXECUTABLE = "bin/rg"
+RG_VERSION_LINE = "ripgrep 16.0.0"
 EXPECTED_MINOS = "12.0"
 
 
@@ -163,6 +165,15 @@ def verify_version(binary, version):
     check(version in reported, f"{binary.name} reports {reported!r}, which does not contain {version}")
 
 
+def verify_rg_version(binary):
+    """Check the vendored ripgrep reports the pinned upstream version."""
+    result = run([str(binary), "--version"], timeout=30)
+    check(result.returncode == 0, f"{binary.name} does not report a version")
+    first_line = (result.stdout + result.stderr).splitlines()[0].strip() if (result.stdout + result.stderr).strip() else ""
+    check(first_line.startswith(RG_VERSION_LINE),
+          f"{binary.name} reports {first_line!r}, which does not start with {RG_VERSION_LINE!r}")
+
+
 def load_evidence(path, version):
     """Read the submission id and Apple's accepted cdhashes from evidence."""
     directory = Path(path)
@@ -208,7 +219,17 @@ def verify(archive, version, expected_sha256=None, skip_gatekeeper=False, eviden
             else:
                 verify_notarization(binary, notarized_hashes)
             verify_version(binary, version)
-        for name in ("LICENSE", "README.txt"):
+        rg = root / RG_EXECUTABLE
+        check(rg.is_file() and not rg.is_symlink(), f"missing executable: {RG_EXECUTABLE}")
+        check(os.access(rg, os.X_OK), f"not executable: {RG_EXECUTABLE}")
+        verify_architecture(rg)
+        verify_signature(rg)
+        if skip_gatekeeper:
+            notes.append(f"{rg.name}: notarization UNVERIFIED (check skipped)")
+        else:
+            verify_notarization(rg, notarized_hashes)
+        verify_rg_version(rg)
+        for name in ("LICENSE", "README.txt", "rg-LICENSE-MIT", "rg-UNLICENSE"):
             check((root / name).is_file(), f"missing required file: {name}")
 
     return {"sha256": digest, "submission": submission, "notes": notes}
@@ -241,7 +262,8 @@ def main(argv=None):
     for note in result["notes"]:
         print(f"WARNING: {note}")
     print("Verified layout, architecture, deployment target, Developer ID signature,")
-    print("hardened runtime, secure timestamp, permissions and reported version.")
+    print("hardened runtime, secure timestamp, permissions and reported version,")
+    print("plus the vendored ripgrep version.")
     if result["notes"]:
         print("Notarization was NOT verified in this run; re-run online before publishing.")
     return 0

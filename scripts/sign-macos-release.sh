@@ -10,8 +10,8 @@ stage="$(cd "$1" && pwd -P)"
 identity="${CERCANO_CODESIGN_ID:-}"
 [[ -n "$identity" && "$identity" != none && "$identity" != - ]] || fail 'CERCANO_CODESIGN_ID must explicitly select a Developer ID Application identity'
 
-# Check both binaries before modifying either. Never sign live installed binaries.
-for name in cercano cercano-cli; do
+# Check all staged binaries before modifying any. Never sign live installed binaries.
+for name in cercano cercano-cli rg; do
     binary="$stage/$name"
     [[ -f "$binary" && -x "$binary" && ! -L "$binary" ]] || fail "Expected regular executable, not symlink: $binary"
     arch="$(lipo -archs "$binary")" || fail "Cannot inspect $binary"
@@ -47,7 +47,7 @@ while IFS= read -r line; do
 done <<< "$identities"
 [[ "$matches" -eq 1 ]] || fail "Expected exactly one valid Developer ID Application identity; found $matches. Use its full name or SHA-1 fingerprint."
 
-for name in cercano cercano-cli; do
+for name in cercano cercano-cli rg; do
     binary="$stage/$name"
     sign=(codesign --force --sign "$resolved" --options runtime --timestamp)
     if [[ -n "${CERCANO_CODESIGN_KEYCHAIN:-}" ]]; then

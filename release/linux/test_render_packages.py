@@ -106,7 +106,11 @@ class RenderPackagesTest(unittest.TestCase):
             self.assertIn("version_schema: none\n", config)
             self.assertIn(f'maintainer: "{MAINTAINER}"\n', config)
             self.assertIn(f'  - src: "{(self.output / package / exe).resolve()}"\n    dst: /usr/bin/{exe}\n', config)
-            self.assertNotIn("depends", config)
+            if package == "cercano-agent":
+                # The agent's Grep capability needs ripgrep; any distro version.
+                self.assertEqual(config.count('    depends: ["ripgrep"]\n'), len(render_packages.DEPENDS_SYNTAX))
+            else:
+                self.assertNotIn("depends", config)
         convenience = self.config("cercano")
         self.assertIn("arch: all\n", convenience)
         self.assertNotIn("/usr/bin/", convenience)

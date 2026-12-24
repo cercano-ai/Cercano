@@ -72,7 +72,7 @@ chmod +x "$out"
         self.stub("sign-macos-release.sh", f"""
 echo "sign $1" >> {self.log}
 [[ "${{FAKE_SIGN_EXIT:-0}}" == 0 ]] || exit "${{FAKE_SIGN_EXIT}}"
-for name in cercano cercano-cli; do
+for name in cercano cercano-cli rg; do
   [[ -x "$1/$name" ]] || {{ echo "missing $name" >&2; exit 1; }}
   echo "# fixture signature changes bytes" >> "$1/$name"
 done
@@ -87,6 +87,21 @@ done
         shutil.copy2(SCRIPT, sandbox / "scripts" / SCRIPT.name)
         shutil.copy2(REPO / "scripts/runtime_inventory.py", sandbox / "scripts/runtime_inventory.py")
         shutil.copy2(self.bin / "sign-macos-release.sh", sandbox / "scripts" / "sign-macos-release.sh")
+        # The release script vendors pinned ripgrep via the repo's fetch script;
+        # the sandbox gets a stub that fabricates rg plus its license files.
+        fetch = sandbox / "source/server/scripts/fetch-rg.sh"
+        fetch.parent.mkdir(parents=True, exist_ok=True)
+        fetch.write_text(
+            '#!/bin/sh\n'
+            'if [ "${FAKE_RG_FETCH_EXIT:-0}" != 0 ]; then exit "${FAKE_RG_FETCH_EXIT}"; fi\n'
+            'mkdir -p "$1"\n'
+            'printf \'#!/bin/sh\\ncase "$1" in --version) echo "ripgrep 16.0.0 (rev 000000000)"'
+            ';; *) exit 0;; esac\\n\' > "$1/rg"\n'
+            'chmod 0755 "$1/rg"\n'
+            'echo "fixture rg MIT license" > "$1/rg-LICENSE-MIT"\n'
+            'echo "fixture rg UNLICENSE" > "$1/rg-UNLICENSE"\n'
+            'exit 0\n')
+        fetch.chmod(0o755)
         (sandbox / "LICENSE").write_text("license text\n")
         environ = {
             "PATH": f"{self.bin}:{os.environ['PATH']}",
@@ -118,14 +133,19 @@ done
                 data = tar.extractfile(f"{NAME}/bin/{binary}").read()
                 self.assertIn(b"fixture signature changes bytes", data)
                 self.assertEqual(rows[f"bin/{binary}"]["sha256"], hashlib.sha256(data).hexdigest())
+            rg_data = tar.extractfile(f"{NAME}/bin/rg").read()
+            self.assertIn(b"ripgrep 16.0.0", rg_data)
+            self.assertEqual(rows["bin/rg"]["sha256"], hashlib.sha256(rg_data).hexdigest())
         self.assertEqual(sorted(members), [
             f"{NAME}/LICENSE", f"{NAME}/README.txt",
-            f"{NAME}/bin/cercano", f"{NAME}/bin/cercano-cli", f"{NAME}/runtime-inventory.json",
+            f"{NAME}/bin/cercano", f"{NAME}/bin/cercano-cli", f"{NAME}/bin/rg",
+            f"{NAME}/rg-LICENSE-MIT", f"{NAME}/rg-UNLICENSE", f"{NAME}/runtime-inventory.json",
         ])
-        for name in (f"{NAME}/bin/cercano", f"{NAME}/bin/cercano-cli"):
+        for name in (f"{NAME}/bin/cercano", f"{NAME}/bin/cercano-cli", f"{NAME}/bin/rg"):
             self.assertTrue(members[name].mode & 0o111, f"{name} must stay executable")
             self.assertTrue(members[name].isfile())
-        self.assertFalse(members[f"{NAME}/LICENSE"].mode & 0o111)
+        for name in (f"{NAME}/LICENSE", f"{NAME}/rg-LICENSE-MIT", f"{NAME}/rg-UNLICENSE"):
+            self.assertFalse(members[name].mode & 0o111)
         checksum = (self.out / f"{NAME}.tar.gz.sha256").read_text()
         self.assertIn(f"{NAME}.tar.gz", checksum)
         calls = self.log.read_text()
@@ -181,6 +201,12 @@ done
 
     def test_refuses_version_mismatch(self):
         self.assert_refused(self.run_build(env={"FAKE_VERSION": "9.9.9"}), "does not contain 1.2.3")
+
+    def test_ripgrep_fetch_failure_produces_no_archive(self):
+        # Release archives must deterministically contain the vendored ripgrep;
+        # a fetch failure must abort the build before any archive is produced.
+        self.assert_refused(self.run_build(env={"FAKE_RG_FETCH_EXIT": "1"}),
+                            "Fetching pinned ripgrep failed")
 
     def test_signing_failure_produces_no_archive(self):
         self.assert_refused(self.run_build(env={"FAKE_SIGN_EXIT": "1"}), "Signing failed")

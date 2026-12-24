@@ -54,7 +54,23 @@ def inspect_package(package, rendered, package_id, version):
                     v not in (version, f"[{version}, )", f"[{version},)") for v in got.values()):
                 raise ValidationError("convenience dependencies mismatch")
         elif dependencies:
-            raise ValidationError("component must have no dependencies")
+            # Components may depend on third-party packages (e.g. ripgrep for
+            # the agent's search), never on each other: a remote-only CLI
+            # install stays possible. Only the convenience ties them together.
+            expected_dependencies = expected.findall("{*}dependencies")
+            if len(dependencies) != len(expected_dependencies):
+                raise ValidationError("component dependencies mismatch")
+
+            def entries(node):
+                return [(d.tag.split("}")[-1], d.get("id"), d.get("version")) for d in node]
+
+            cercano_ids = set(render_packages.COMPONENTS) | {render_packages.CONVENIENCE}
+            for got, want in zip(dependencies, expected_dependencies):
+                for _, dep_id, _ in entries(got):
+                    if dep_id in cercano_ids:
+                        raise ValidationError("component must not depend on a Cercano package")
+                if entries(got) != entries(want):
+                    raise ValidationError("component dependencies mismatch")
         expected_tools = {p.relative_to(source).as_posix(): p.read_bytes()
                           for p in (source / "tools").rglob("*") if p.is_file()}
         actual_tools = {n for n in names if n.startswith("tools/") and not n.endswith("/")}

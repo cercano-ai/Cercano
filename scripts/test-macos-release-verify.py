@@ -61,15 +61,20 @@ fi
 exit 0
 """)
 
-    def build_archive(self, name=None, version=VERSION, members=None, binary_body=None):
+    def build_archive(self, name=None, version=VERSION, members=None, binary_body=None,
+                      rg_body=None):
         top = f"cercano-{version}-darwin-arm64"
         path = self.dir / (name or f"{top}.tar.gz")
         body = binary_body or f'#!/bin/bash\necho "cercano v{version}"\n'
+        rg = rg_body or '#!/bin/bash\necho "ripgrep 16.0.0 (rev 000000000)"\n'
         entries = members if members is not None else [
             (f"{top}/bin/cercano", 0o755, body.encode()),
             (f"{top}/bin/cercano-cli", 0o755, body.encode()),
+            (f"{top}/bin/rg", 0o755, rg.encode()),
             (f"{top}/LICENSE", 0o644, b"license"),
             (f"{top}/README.txt", 0o644, b"readme"),
+            (f"{top}/rg-LICENSE-MIT", 0o644, b"rg mit license"),
+            (f"{top}/rg-UNLICENSE", 0o644, b"rg unlicense"),
         ]
         files = {n[len(top)+1:]: (data, mode) for n, mode, data in entries}
         entries.append((f"{top}/runtime-inventory.json", 0o644,
@@ -233,13 +238,46 @@ exit 0
 
     def test_rejects_non_executable_binary(self):
         body = f'#!/bin/bash\necho "cercano v{VERSION}"\n'.encode()
+        rg = b'#!/bin/bash\necho "ripgrep 16.0.0 (rev 000000000)"\n'
         members = [
             (f"{TOP}/bin/cercano", 0o644, body),
             (f"{TOP}/bin/cercano-cli", 0o755, body),
+            (f"{TOP}/bin/rg", 0o755, rg),
             (f"{TOP}/LICENSE", 0o644, b"license"),
             (f"{TOP}/README.txt", 0o644, b"readme"),
+            (f"{TOP}/rg-LICENSE-MIT", 0o644, b"rg mit license"),
+            (f"{TOP}/rg-UNLICENSE", 0o644, b"rg unlicense"),
         ]
         self.assert_failed(self.run_verify(self.build_archive(members=members)), "not executable")
+
+    def test_rejects_non_executable_ripgrep(self):
+        body = f'#!/bin/bash\necho "cercano v{VERSION}"\n'.encode()
+        rg = b'#!/bin/bash\necho "ripgrep 16.0.0 (rev 000000000)"\n'
+        members = [
+            (f"{TOP}/bin/cercano", 0o755, body),
+            (f"{TOP}/bin/cercano-cli", 0o755, body),
+            (f"{TOP}/bin/rg", 0o644, rg),
+            (f"{TOP}/LICENSE", 0o644, b"license"),
+            (f"{TOP}/README.txt", 0o644, b"readme"),
+            (f"{TOP}/rg-LICENSE-MIT", 0o644, b"rg mit license"),
+            (f"{TOP}/rg-UNLICENSE", 0o644, b"rg unlicense"),
+        ]
+        self.assert_failed(self.run_verify(self.build_archive(members=members)), "not executable")
+
+    def test_rejects_wrong_ripgrep_version(self):
+        archive = self.build_archive(rg_body='#!/bin/bash\necho "ripgrep 15.0.0 (rev 000000000)"\n')
+        self.assert_failed(self.run_verify(archive), "ripgrep 16.0.0")
+
+    def test_rejects_missing_ripgrep_license(self):
+        members = [
+            (f"{TOP}/bin/cercano", 0o755, b"#!/bin/bash\necho cercano v1.2.3\n"),
+            (f"{TOP}/bin/cercano-cli", 0o755, b"#!/bin/bash\necho cercano v1.2.3\n"),
+            (f"{TOP}/bin/rg", 0o755, b"#!/bin/bash\necho 'ripgrep 16.0.0 (rev 000000000)'\n"),
+            (f"{TOP}/LICENSE", 0o644, b"license"),
+            (f"{TOP}/README.txt", 0o644, b"readme"),
+            (f"{TOP}/rg-LICENSE-MIT", 0o644, b"rg mit license"),
+        ]
+        self.assert_failed(self.run_verify(self.build_archive(members=members)), "missing")
 
     def test_rejects_missing_archive(self):
         self.assert_failed(self.run_verify(self.dir / "absent.tar.gz"), "not a regular file")

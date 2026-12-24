@@ -106,8 +106,15 @@ def validate_archive(archive, top, version, platform):
 
 def payload_modes(platform):
     suffix = ".exe" if platform == "windows-x64" else ""
-    return {"LICENSE": 0o644, "README.txt": 0o644,
-            "bin/cercano" + suffix: 0o755, "bin/cercano-cli" + suffix: 0o755}
+    modes = {"LICENSE": 0o644, "README.txt": 0o644,
+             "bin/cercano" + suffix: 0o755, "bin/cercano-cli" + suffix: 0o755}
+    if platform == "darwin-arm64":
+        # The macOS archive vendors pinned ripgrep (scripts/build-macos-release.sh).
+        # Other platforms rely on the distro/homebrew ripgrep dependency instead.
+        modes["bin/rg"] = 0o755
+        modes["rg-LICENSE-MIT"] = 0o644
+        modes["rg-UNLICENSE"] = 0o644
+    return modes
 
 
 if __name__ == "__main__":

@@ -190,7 +190,8 @@ jobs:
           mkdir -p "$STAGE"
           tar -xzf "dist/cercano-$VERSION-darwin-arm64.tar.gz" -C "$RUNNER_TEMP"
           cp "$RUNNER_TEMP/cercano-$VERSION-darwin-arm64/bin/cercano" \
-             "$RUNNER_TEMP/cercano-$VERSION-darwin-arm64/bin/cercano-cli" "$STAGE/"
+             "$RUNNER_TEMP/cercano-$VERSION-darwin-arm64/bin/cercano-cli" \
+             "$RUNNER_TEMP/cercano-$VERSION-darwin-arm64/bin/rg" "$STAGE/"
           python3 scripts/notarize-macos-local.py "$STAGE" "$RUNNER_TEMP/notarization" \
             --keychain-profile cercano-notary --keychain "$KEYCHAIN_PATH"
 

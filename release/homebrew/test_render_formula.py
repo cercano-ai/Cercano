@@ -35,8 +35,11 @@ def default_members():
         member(f"{TOP}/bin", mode=0o755, kind=tarfile.DIRTYPE),
         member(f"{TOP}/bin/cercano", mode=0o755),
         member(f"{TOP}/bin/cercano-cli", mode=0o755),
+        member(f"{TOP}/bin/rg", mode=0o755, data=b"#!/bin/sh\necho 'ripgrep 16.0.0 (rev 000000000)'\n"),
         member(f"{TOP}/LICENSE"),
         member(f"{TOP}/README.txt"),
+        member(f"{TOP}/rg-LICENSE-MIT"),
+        member(f"{TOP}/rg-UNLICENSE"),
     ]
 
     files = {info.name[len(TOP)+1:]: (payload.getvalue(), info.mode)

@@ -28,7 +28,8 @@ def main():
         raise SystemExit("checksum or checksum filename mismatch")
     print(f"SHA-256 verified: {digest}")
     runtime_inventory.validate_archive(archive, root_name, version, "darwin-arm64")
-    required = {"runtime-inventory.json", "bin/cercano", "bin/cercano-cli", "LICENSE", "README.txt"}
+    required = {"runtime-inventory.json", "bin/cercano", "bin/cercano-cli", "bin/rg",
+                "LICENSE", "README.txt", "rg-LICENSE-MIT", "rg-UNLICENSE"}
     with tempfile.TemporaryDirectory(prefix="cercano-archive-test-") as tmp:
         base = Path(tmp)
         # Extract only the exact expected regular files; reject links and extras.
@@ -74,6 +75,13 @@ def main():
                     raise SystemExit(f"unexpected version output: {output!r}")
                 print(f"PASS {name} {flag}: {output} (arm64)")
             print(run(["/usr/bin/otool", "-L", str(binary)]))
+        rg = base / root_name / "bin" / "rg"
+        if not os.access(rg, os.X_OK):
+            raise SystemExit("not executable: rg")
+        rg_version = run([str(rg), "--version"], cwd=outside, env=env)
+        if not rg_version.startswith("ripgrep 16.0.0"):
+            raise SystemExit(f"unexpected ripgrep version output: {rg_version!r}")
+        print(f"PASS rg --version: {rg_version}")
         if list(home.iterdir()):
             raise SystemExit("version commands unexpectedly wrote to isolated HOME")
     print("PASS archive contents, checksum, architectures, versions, and isolated HOME")
