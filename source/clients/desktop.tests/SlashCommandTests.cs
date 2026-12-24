@@ -94,8 +94,8 @@ public sealed class SlashCommandTests
     [InlineData("tool", "Tool", null)]
     [InlineData("export", "Export", null)]
     [InlineData("traj", "ExportTrajectory", null)]
-    [InlineData("restart-agent", "Unavailable", null)]
-    [InlineData("bounce", "Unavailable", null)]
+    [InlineData("restart-agent", "RestartAgent", null)]
+    [InlineData("bounce", "RestartAgent", null)]
     [InlineData("context-regen", "ContextMaintenance", null)]
     [InlineData("compact", "ContextMaintenance", null)]
     [InlineData("clear-compacted-context", "ContextMaintenance", null)]
@@ -471,6 +471,120 @@ public sealed class SlashCommandTests
         await send;
         Assert.Equal(1, session.Calls);
         Assert.Single(vm.Chats);
+    }
+
+    [Fact]
+    public async Task PinnedSessionsRefuseRestartBeforeAnyRpc()
+    {
+        using var session = new RestartFake { Pinned = true };
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "local", default);
+        foreach (var draft in new[] { "/restart-agent rebuild", "/bounce" })
+        {
+            vm.Draft = draft;
+            await vm.Send();
+            Assert.Equal("Restart unavailable: generation-aware restart is not implemented. The exact host must remain running; runtime changes requiring shutdown were not saved.", vm.Status);
+            Assert.Equal(0, session.Requests);
+        }
+        Assert.Equal(0, session.Calls);
+        Assert.Equal(0, vm.Transcript.Count);
+    }
+
+    [Fact]
+    public async Task ViewerSessionsRefuseRestartBeforeAnyRpc()
+    {
+        using var session = new RestartFake { ViewerRefusal = true };
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "local", default);
+        vm.Draft = "/restart-agent rebuild";
+        await vm.Send();
+        Assert.Equal("Read-only viewer.", vm.Status);
+        Assert.Equal(0, session.Requests);
+        Assert.Equal(0, session.Calls);
+        Assert.Equal(0, vm.Transcript.Count);
+    }
+
+    [Theory]
+    [InlineData("/restart-agent rebuild the agent", "rebuild the agent")]
+    [InlineData("/bounce  clear the state ", "clear the state")]
+    [InlineData("/restart-agent", "user-requested restart")]
+    [InlineData("/bounce", "user-requested restart")]
+    public async Task RestartSendsTheReasonOnce(string input, string expected)
+    {
+        using var session = new RestartFake();
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "local", default);
+        vm.Draft = input;
+        await vm.Send();
+        Assert.Equal("", vm.Draft);
+        Assert.Equal(expected, Assert.Single(session.Reasons));
+        Assert.Equal(1, session.Requests);
+        Assert.Equal(0, session.Calls);
+        Assert.Equal(0, vm.Transcript.Count);
+    }
+
+    [Fact]
+    public async Task RestartCompletionKeepsTheLocalCommandBehavior()
+    {
+        using var session = new RestartFake { Outcome = RestartAgentOutcome.Succeeded };
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "local", default);
+        vm.Draft = "/restart-agent";
+        await vm.Send();
+        Assert.Equal("shutdown complete; the agent restarts when you reopen the app.", vm.Status);
+        Assert.Equal(0, session.Calls);
+        Assert.Equal(0, vm.Transcript.Count);
+        Assert.Null(vm.Selected);
+        Assert.DoesNotContain(vm.Chats, chat => chat.Title.Contains("restart"));
+    }
+
+    [Fact]
+    public async Task RestartOutOfBudgetSurfacesTheFixedIncompleteStatus()
+    {
+        using var session = new RestartFake { Outcome = RestartAgentOutcome.Incomplete };
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "local", default);
+        vm.Draft = "/bounce";
+        await vm.Send();
+        Assert.Equal("shutdown accepted but incomplete; automatic replacement blocked.", vm.Status);
+        Assert.Equal(1, session.Requests);
+        Assert.Equal(0, vm.Transcript.Count);
+    }
+
+    [Fact]
+    public async Task UnroutedRestartNeedsAConnectedRestartSession()
+    {
+        // A session that does not offer the restart service keeps the draft.
+        using var session = new Fake();
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "local", default);
+        vm.Draft = "/restart-agent secret-value";
+        await vm.Send();
+        Assert.Equal("Not sent. Restart needs a connected agent session.", vm.Status);
+        Assert.Equal("/restart-agent secret-value", vm.Draft);
+        Assert.DoesNotContain("secret-value", vm.Status);
+        Assert.Equal(0, session.Calls);
+        Assert.Equal(0, vm.Transcript.Count);
+    }
+
+    private class RestartFake : Fake, IRestartAgentSession
+    {
+        public bool Pinned { get; init; }
+        public RestartAgentOutcome Outcome { get; init; } = RestartAgentOutcome.Rejected;
+        public bool ViewerRefusal { get; init; }
+        public List<string> Reasons { get; } = [];
+
+        public int Requests
+        {
+            get => Reasons.Count;
+        }
+
+        public Task<RestartAgentOutcome> RestartAgentAsync(string reason, CancellationToken token)
+        {
+            if (ViewerRefusal) throw new InvalidOperationException("Read-only viewer.");
+            Reasons.Add(reason);
+            return Task.FromResult(Outcome);
+        }
     }
 
     private class Fake : IAgentSession, IWorkspaceTurnSession, IChatRecapSession

@@ -3,7 +3,7 @@ using Grpc.Core;
 
 namespace Cercano.Desktop;
 
-internal enum SlashAction { Existing, Help, Find, Settings, Model, Rename, NewChat, Chats, Quit, ContextMaintenance, Plan, Export, ExportTrajectory, Tools, Tool, Unavailable, Unknown }
+internal enum SlashAction { Existing, Help, Find, Settings, Model, Rename, NewChat, Chats, Quit, ContextMaintenance, Plan, Export, ExportTrajectory, Tools, Tool, RestartAgent, Unavailable, Unknown }
 
 internal readonly record struct SlashRoute(SlashAction Action, string? Page = null);
 
@@ -50,14 +50,15 @@ internal static class SlashCommands
         ["clear-compacted-context"] = new(SlashAction.ContextMaintenance),
         ["elide-context"] = new(SlashAction.ContextMaintenance),
         ["tools"] = new(SlashAction.Tools),
-        ["tool"] = new(SlashAction.Tool)
+        ["tool"] = new(SlashAction.Tool),
+        ["restart-agent"] = new(SlashAction.RestartAgent),
+        ["bounce"] = new(SlashAction.RestartAgent)
     };
 
     // Terminal commands whose agent operations the desktop does not offer yet.
     private static readonly string[] Unavailable =
     [
-        "auto", "restart-agent", "bounce",
-        "escalate", "ultrathink"
+        "auto", "escalate", "ultrathink"
     ];
 
     internal static IReadOnlyCollection<string> Names { get; } =
@@ -192,6 +193,47 @@ public sealed partial class WorkspaceViewModel
     private bool LocalCommand => SlashCommands.Parse(Draft) is { } command &&
         SlashCommands.Route(command.Name).Action != SlashAction.Existing;
 
+    private bool restartingAgent;
+
+    // The restart targets the agent process, not a chat: connected and
+    // non-viewing is enough, like the terminal's dispatchShutdown.
+    internal bool CanRestartAgent =>
+        !restartingAgent && !Viewing && MainVisible && !ChangingChat &&
+        !lifetime.IsCancellationRequested && reading == null &&
+        agent is IRestartAgentSession;
+
+    private async Task RestartAgentAsync(IRestartAgentSession session, string reason)
+    {
+        restartingAgent = true;
+        Changed(nameof(CanRestartAgent));
+        try
+        {
+            var outcome = await session.RestartAgentAsync(reason, lifetime).ConfigureAwait(true);
+            // Only fixed statuses, mirroring shutdown_decision.go. The desktop
+            // never launches a replacement itself: the agent relaunches the next
+            // time the app connects, so the succeeded wording deviates from the
+            // terminal.
+            Status = outcome switch
+            {
+                RestartAgentOutcome.Succeeded => "shutdown complete; the agent restarts when you reopen the app.",
+                RestartAgentOutcome.Rejected => "shutdown incomplete: request rejected; automatic replacement blocked.",
+                RestartAgentOutcome.Incomplete => "shutdown accepted but incomplete; automatic replacement blocked.",
+                _ => "shutdown incomplete: request failed; automatic replacement blocked."
+            };
+        }
+        catch (OperationCanceledException) { }
+        catch (InvalidOperationException)
+        {
+            // Viewer sessions are refused before any RPC; a fixed status only.
+            Status = "Read-only viewer.";
+        }
+        finally
+        {
+            restartingAgent = false;
+            Changed(nameof(CanRestartAgent));
+        }
+    }
+
     private void NotAvailableHere() => Status = "Not sent. That command is not available here.";
 
     private async Task RunLocalCommand()
@@ -289,6 +331,27 @@ public sealed partial class WorkspaceViewModel
                     var toolTokens = args.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
                     if (toolTokens.Length == 0) Status = $"Not sent. {ToolRendering.Usage}";
                     else { Draft = ""; _ = InvokeToolAsync(toolTokens[0], toolTokens[1..]); }
+                }
+                break;
+            case SlashAction.RestartAgent:
+                // shutdown_decision.go parity: the request targets the agent
+                // process, so it needs a connected session, not an idle chat.
+                if (!CanRestartAgent) Status = "Not sent. Restart needs a connected agent session.";
+                else if (agent is IRestartAgentSession restart)
+                {
+                    if (restart.Pinned)
+                        // The exact fixed text of the terminal (source/clients/cli/internal/
+                        // ui/shutdown_decision.go): the dev host must keep running.
+                        Status = "Restart unavailable: generation-aware restart is not implemented. The exact host must remain running; runtime changes requiring shutdown were not saved.";
+                    else
+                    {
+                        // The terminal joins the trailing text as the reason and
+                        // defaults to "user-requested restart" (restart_agent.go).
+                        var reason = args.Trim();
+                        if (reason.Length == 0) reason = "user-requested restart";
+                        Draft = "";
+                        _ = RestartAgentAsync(restart, reason);
+                    }
                 }
                 break;
             case SlashAction.Unavailable:
