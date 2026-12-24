@@ -42,6 +42,33 @@
       "supports_tools": true,
       "supports_embed": false
     },
+    "qwen4-35b-a3b-q4_k_m": {
+      "id": "qwen4-35b-a3b-q4_k_m",
+      "display_name": "Qwen4-35B-A3B Q4_K_M",
+      "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+      "files": [
+        "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+        "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf"
+      ],
+      "arch": "qwen4exp",
+      "quant": "UD-Q4_K_M",
+      "family": "qwen",
+      "size_bytes": 35184587040,
+      "supports_tools": true,
+      "supports_embed": false,
+      "plain_chat_ok": true,
+      "status": "tested",
+      "extra_args": [
+        "--temp",
+        "1.0",
+        "--top-p",
+        "0.95",
+        "--top-k",
+        "20",
+        "--min-p",
+        "0.0"
+      ]
+    },
     "glm-4.5-air-q4_k_m": {
       "id": "glm-4.5-air-q4_k_m",
       "display_name": "GLM-4.5-Air Q4_K_M",
@@ -239,20 +266,20 @@
     },
     "48": {
       "most_capable": {
-        "model": "glm-4.7-flash-q5_k_m",
-        "ctx_size": 32768
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 131072
       },
       "everyday": {
-        "model": "glm-4.7-flash-q5_k_m",
-        "ctx_size": 32768
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 131072
       },
       "fast_light": {
-        "model": "glm-4.7-flash-q5_k_m",
-        "ctx_size": 32768
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 131072
       },
       "fast_light_text": {
-        "model": "glm-4.7-flash-q5_k_m",
-        "ctx_size": 32768
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 131072
       },
       "vision": {
         "model": "gemma-3-4b-it-q4_k_m",

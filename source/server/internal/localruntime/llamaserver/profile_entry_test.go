@@ -93,6 +93,7 @@ func TestEmbeddedProfiles_ContextSizesDoNotExceedKnownTrainingContext(t *testing
 		"glm-4.5-air-q4_k_m":        131072,
 		"gemma-3-4b-it-q4_k_m":      131072,
 		"qwen3-14b-q4_k_m":          40960,
+		"qwen4-35b-a3b-q4_k_m":      1048576,
 		"nomic-embed-text-v1.5-f16": 8192,
 	}
 	for profile, tiers := range cat.Profiles {
@@ -123,7 +124,7 @@ func TestEmbeddedProfiles_ContextSizes(t *testing.T) {
 		ctx     int
 	}{
 		{"24", "most_capable", "qwen3-14b-q4_k_m", 32768},
-		{"48", "most_capable", "glm-4.7-flash-q5_k_m", 32768},
+		{"48", "most_capable", "qwen4-35b-a3b-q4_k_m", 131072},
 		{"96", "most_capable", "glm-4.5-air-q4_k_m", 65536},
 		{"128", "most_capable", "glm-4.5-air-q4_k_m", 131072},
 		{"128", "embedding", "nomic-embed-text-v1.5-f16", 8192},
