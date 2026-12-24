@@ -21,7 +21,6 @@ func TestSnapshotLocalProviderReadiness(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg := config.Defaults()
 			cfg.OpenRuntime = "llama_server"
-			cfg.LocusMode = "open_only"
 			cfg.LlamaServer.Enabled = enabled
 			cfg.TaskAssignments = map[config.Task]config.TaskAssignment{config.TaskChat: {Destination: config.DestinationPrimary, Quality: config.CostPremium}}
 			tiers := map[string]string{string(config.TierMostCapable): "offline-fixture"}
@@ -49,7 +48,7 @@ func TestSnapshotLocalProviderReadiness(t *testing.T) {
 				t.Fatalf("enabled host provider lost at worker: provider=%v cloud=%v err=%v", provider, cloud, err)
 			}
 			if !enabled {
-				const want = `locus mode "open_only": no local provider available for main work`
+				const want = `no primary provider available for main work`
 				if err == nil || err.Error() != want {
 					t.Fatalf("disabled local runtime: got %v, want %s", err, want)
 				}

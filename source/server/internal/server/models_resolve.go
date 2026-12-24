@@ -13,7 +13,7 @@ func (s *Server) resolveTierModel(t config.Tier) string {
 }
 
 // DispatchModelFor resolves the model id for a dispatch: the provider side is
-// already chosen by locus, the tier names the capability class.
+// already chosen by the provider set, the tier names the capability class.
 //
 // Cloud: resolution runs through the active profile's vendor cost table
 // (model_profiles.cloud) — the capability tier maps to a cost tier, and the

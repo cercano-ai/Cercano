@@ -11,7 +11,6 @@ import (
 	providers "cercano/source/server/internal/hostsvc/providers"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/routinglog"
 	"cercano/source/server/internal/runner"
 	"cercano/source/server/internal/server"
@@ -38,8 +37,7 @@ func configureDevHostExecution(s *server.Server) {
 	engine := dispatch.NewEngine(func() inference.Tiers {
 		return inference.Tiers{Open: &devFixtureProvider{}, ModelFor: func(inference.Selection, config.Tier) string { return "synthetic" }, TaskFor: func(config.Task) config.TaskAssignment {
 			return config.TaskAssignment{Destination: config.DestinationPrimary}
-		}}
-	}, func() locus.Mode { return locus.Mode("local") }, nil)
+		}}}, nil)
 	engine.SetDelegationConfig(s.DelegationConfig)
 	s.SetDispatchEngine(engine)
 	engine.SetAgenticRunner(func(ctx context.Context, spec dispatch.Spec, _ inference.Selection, _ string) (dispatch.Result, error) {
@@ -181,7 +179,6 @@ func (r *devFixtureResolver) Main() (inference.Provider, bool, bool, error) {
 }
 func (*devFixtureResolver) MainModel(bool) string       { return "synthetic" }
 func (*devFixtureResolver) PrimaryModel() string        { return "synthetic" }
-func (*devFixtureResolver) LocusMode() string           { return "cloud_primary" }
 func (*devFixtureResolver) Cloud() inference.Provider   { return nil }
 func (*devFixtureResolver) Open() inference.Provider    { return nil }
 func (*devFixtureResolver) Candidates() inference.Tiers { return inference.Tiers{} }

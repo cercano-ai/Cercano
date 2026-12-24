@@ -137,7 +137,7 @@ func TestPreparedAncillaryCancellationEvidence(t *testing.T) {
 			cbar.providerError = rbar.providerError
 			defer rbar.unblock()
 			defer cbar.unblock()
-			s, ctx, owner, tasks := preparedWakeFixtureWithConfig(t, config.Config{OpenRuntime: "synthetic", LocusMode: "local"}, func(st conversation.Store) (*recap.Generator, *compactiongen.Generator) {
+			s, ctx, owner, tasks := preparedWakeFixtureWithConfig(t, config.Config{OpenRuntime: "synthetic", }, func(st conversation.Store) (*recap.Generator, *compactiongen.Generator) {
 				var r *recap.Generator
 				var c *compactiongen.Generator
 				if mode != "compaction" {
@@ -162,7 +162,7 @@ func TestPreparedAncillaryCancellationEvidence(t *testing.T) {
 				}
 			}
 			s.SetPermissions(agent.NewStaticPermissionStore(agent.ModeBypass), nil)
-			conf := config.Config{LocusMode: "open_only", OpenRuntime: "ollama"}
+			conf := config.Config{OpenRuntime: "ollama"}
 			conf.Models.SetOverride("ollama", conf.TaskAssignment(config.TaskChat).Quality.CapabilityTier(), "fixture-model")
 			s.cfgSvc.Set(conf)
 			s.SetOpenLLMProvider(&scriptedProvider{scripts: [][]llm.Block{{{Type: llm.BlockText, Text: "No further action needed."}}}})
@@ -267,7 +267,7 @@ func TestPreparedAncillaryCancellationEvidence(t *testing.T) {
 // to the three historical unresolved tickets. Main-turn coverage is above.
 func TestPreparedAncillaryThreeCombinedCancellations(t *testing.T) {
 	var rbar, cbar *ancillaryBarrier
-	s, ctx, owner, tasks := preparedWakeFixtureWithConfig(t, config.Config{OpenRuntime: "synthetic", LocusMode: "local"}, func(st conversation.Store) (*recap.Generator, *compactiongen.Generator) {
+	s, ctx, owner, tasks := preparedWakeFixtureWithConfig(t, config.Config{OpenRuntime: "synthetic", }, func(st conversation.Store) (*recap.Generator, *compactiongen.Generator) {
 		r := recap.New(st, func(ctx context.Context, _ string) (string, error) { return "", rbar.call(ctx) }, 0, 10)
 		c := compactiongen.New(st, func(ctx context.Context, _ []llm.Message) (compaction.StructuredSummary, error) {
 			return compaction.StructuredSummary{}, cbar.call(ctx)

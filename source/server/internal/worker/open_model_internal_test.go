@@ -22,7 +22,6 @@ func TestWorkerResolver_OpenModelFromEverydayTier(t *testing.T) {
 	// Mirror a worker snapshot: OpenModel blanked, effective host-resolved
 	// model stored as the active runtime's override.
 	cfg := pkgcfg.Config{
-		LocusMode:   "open_only",
 		OpenRuntime: "llama_server",
 		OpenModel:   "", // finalizeModelTiers blanks this on every load path
 		// The guard is "read the active runtime override, not the blanked legacy
@@ -38,13 +37,13 @@ func TestWorkerResolver_OpenModelFromEverydayTier(t *testing.T) {
 			"not the blanked legacy cfg.OpenModel", got, "qwen3-coder")
 	}
 	if got := r.PrimaryModel(); got != "qwen3-coder" {
-		t.Fatalf("PrimaryModel() = %q, want %q (open_primary/default locus resolves "+
-			"to the Premium-open tier)", got, "qwen3-coder")
+		t.Fatalf("PrimaryModel() = %q, want %q (no cloud profile configured; the "+
+			"open runtime serves the primary set)", got, "qwen3-coder")
 	}
 }
 
 func TestMainAvailabilityUsesSelectedTaskQuality(t *testing.T) {
-	c := pkgcfg.Config{OpenRuntime: "ollama", LocusMode: "open_only",
+	c := pkgcfg.Config{OpenRuntime: "ollama", 
 		// Named for the premium/everyday split: Chat is pinned premium so the
 		// "premium-only" model is the one selected task quality asks for.
 		TaskAssignments: map[pkgcfg.Task]pkgcfg.TaskAssignment{pkgcfg.TaskChat: {Quality: pkgcfg.CostPremium}},

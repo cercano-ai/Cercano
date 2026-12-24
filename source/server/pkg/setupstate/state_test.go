@@ -11,7 +11,7 @@ import (
 
 func TestFreshHasNoPreviousAnswers(t *testing.T) {
 	t.Setenv("CERCANO_WIZARD_STATE", filepath.Join(t.TempDir(), "wizard.yaml"))
-	old := State{Step: StepDone, LocusMode: "cloud_only", CloudProvider: "old", AuthMethod: "api_key", TierPicks: map[string]string{"everyday.open": "old-model"}, CloudPicksEdited: map[string]bool{"premium": true}, Baseline: &Baseline{ActiveProfile: "old"}}
+	old := State{Step: StepDone, CloudProvider: "old", AuthMethod: "api_key", TierPicks: map[string]string{"everyday.open": "old-model"}, CloudPicksEdited: map[string]bool{"premium": true}, Baseline: &Baseline{ActiveProfile: "old"}}
 	if err := Save(old); err != nil {
 		t.Fatal(err)
 	}
@@ -60,13 +60,21 @@ func TestPathAndExistingSchemaCompatibility(t *testing.T) {
 	if !ok || s.Step != StepDone || s.Baseline.Profiles[0].ImageModel != "vision" {
 		t.Fatal("existing persisted state lost")
 	}
+	// The retired locus_mode key is tolerated and dropped on load; Save must
+	// not write it back.
 	if err := Save(s); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(p)
+	if bytes.Contains(got, []byte("locus_mode")) {
+		t.Fatal("retired locus_mode key persisted back")
+	}
 	var before, after any
 	yaml.Unmarshal(data, &before)
 	yaml.Unmarshal(got, &after)
+	if m, ok := before.(map[string]any); ok {
+		delete(m, "locus_mode")
+	}
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("wire schema changed")
 	}

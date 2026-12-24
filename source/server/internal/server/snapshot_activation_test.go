@@ -78,7 +78,7 @@ func (p *pausedSnapshotService) SaveAndSet(c config.Config) error {
 }
 func TestUpdateConfigSnapshotActivationSerialized(t *testing.T) {
 	credentialtest.Enable(t)
-	s := routingUpdateServer(t, "open_only")
+	s := routingUpdateServer(t)
 	runtime := &recordingReconfigure{ComposableResolver: s.providerSvc}
 	s.providerSvc = runtime
 	paused := &pausedSnapshotService{Service: s.cfgSvc, saved: make(chan struct{}), resume: make(chan struct{})}

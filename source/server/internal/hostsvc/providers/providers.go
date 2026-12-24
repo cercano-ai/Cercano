@@ -33,7 +33,6 @@ import (
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/inference/profilechain"
 	"cercano/source/server/internal/inference/resilience"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/loop"
 	"cercano/source/server/internal/ollamacatalog"
 	"cercano/source/server/internal/openmodels"
@@ -54,8 +53,8 @@ type RouterCloudUpdater interface {
 // Resolver is the interface the front door (Server) depends on for
 // provider/model resolution.
 type Resolver interface {
-	// Main returns the provider + model for the active locus mode, plus fallback signal.
-	// Was resolveMainProvider on Server.
+	// Main returns the provider + model for the Primary/Secondary placement,
+	// plus fallback signal. Was resolveMainProvider on Server.
 	Main() (prov inference.Provider, isCloud bool, fellBack bool, err error)
 
 	// MainModel returns the configured model name for the given tier.
@@ -81,9 +80,6 @@ type Resolver interface {
 
 	// ActiveCloudModel returns the cloud model from the active profile.
 	ActiveCloudModel() string
-
-	// LocusMode returns the currently configured Locus Mode.
-	LocusMode() string
 
 	// Router returns the cloud-updater interface for GetConfig's cloud_state check.
 	Router() RouterCloudUpdater
@@ -264,11 +260,6 @@ func (p *service) SetOpenProviderFactory(fn func(cfg.Config) inference.Provider)
 	p.openProviderFactory = fn
 }
 
-// LocusMode returns the currently configured Locus Mode.
-func (p *service) LocusMode() string {
-	return p.cfgSvc.Get().LocusMode
-}
-
 // ActiveCloudModel returns the cloud model from the active profile — the
 // authoritative request-time value. Falls back to the legacy CloudModel
 // field only when no active profile exists (e.g. local-only configs). All
@@ -278,11 +269,11 @@ func (p *service) ActiveCloudModel() string {
 	return p.MainModel(true)
 }
 
-// Main returns the provider + model for the active locus mode.
+// Main returns the provider + model for the configured Primary/Secondary
+// placement (resolved by the provider set, not a mode knob).
 // Was resolveMainProvider on Server.
 func (p *service) Main() (inference.Provider, bool, bool, error) {
 	c := p.cfgSvc.Get()
-	mode, _ := locus.ParseMode(c.LocusMode)
 	// Register the open tier absent when its GGUF isn't on disk yet (e.g. still
 	// downloading after setup) so Select crosses to cloud — the "cloud covers
 	// the gap" routing contract. Otherwise the not-yet-present model gets
@@ -301,7 +292,7 @@ func (p *service) Main() (inference.Provider, bool, bool, error) {
 		open = nil
 	}
 	candidates.Open = open
-	sel, err := inference.SelectDestination(mode, assignment.Destination, candidates)
+	sel, err := inference.SelectDestination(assignment.Destination, candidates)
 	if err != nil {
 		return nil, false, false, err
 	}
@@ -346,8 +337,10 @@ func (p *service) PrimaryModel() string {
 	if err != nil {
 		return ""
 	}
-	cloud := destination != cfg.DestinationLocal && c.LocusMode != "open_only" && (destination == cfg.DestinationSecondary || c.LocusMode != "open_primary")
-	return p.MainModel(cloud)
+	// Cloud when a cloud profile is configured for the destination; a
+	// destination whose profile set is empty is served by the open runtime.
+	preferred, _ := c.DestinationProfiles(destination)
+	return p.MainModel(preferred != "")
 }
 
 // CloudUnavailableError means the new routing policy was published with an
@@ -498,7 +491,6 @@ func (p *service) Candidates() inference.Tiers {
 		primary = state.primary
 		secondary = state.secondary
 	}
-	mode, _ := locus.ParseMode(c.LocusMode)
 	models := map[cfg.Tier]string{}
 	if p.openModels != nil {
 		models = p.openModels.ModelsForConfig(c)
@@ -517,7 +509,7 @@ func (p *service) Candidates() inference.Tiers {
 		return usage.Wrap(provider, "main", isCloud, p.usageSink)
 	}, ManagedRoute: func(ctx context.Context, route v1.Route, destination cfg.Destination) (inference.Candidate, error) {
 		return managedrouting.BindRoute(ctx, c, route, destination, open, p.buildProfile)
-	}, Mode: mode, ModelFor: modelFor, OpenReady: func(model string) bool { return dispatch.OpenModelReadyFor(c, model) }, Cloud: primary, Open: p.Open(), TaskFor: c.TaskAssignment, ResolveDestination: c.ResolveDestination, Destinations: map[cfg.Destination]inference.Candidate{
+	}, ModelFor: modelFor, OpenReady: func(model string) bool { return dispatch.OpenModelReadyFor(c, model) }, Cloud: primary, Open: p.Open(), TaskFor: c.TaskAssignment, ResolveDestination: c.ResolveDestination, Destinations: map[cfg.Destination]inference.Candidate{
 		cfg.DestinationPrimary:   {Provider: primary, Profile: c.ActiveCloudProfile, IsCloud: true},
 		cfg.DestinationSecondary: {Provider: secondary, Profile: c.SecondaryCloudProfile, IsCloud: true},
 	}}

@@ -7,10 +7,11 @@ import (
 	"cercano/source/server/pkg/config"
 )
 
-// localCfg builds a llama_server-backed config on a local locus mode.
-func localCfg(mode string, ctxSize int) config.Config {
+// localCfg builds a llama_server-backed config with no cloud profile
+// configured: the provider set places the local runtime in the Primary
+// destination, so the meter must use the launched context size.
+func localCfg(ctxSize int) config.Config {
 	var c config.Config
-	c.LocusMode = mode
 	c.OpenRuntime = "llama_server"
 	c.LlamaServer.ContextSize = contextOverridePtr(ctxSize)
 	return c
@@ -22,7 +23,7 @@ func localCfg(mode string, ctxSize int) config.Config {
 func TestMeterWindowDoesNotTreatConfigAsServingCapacity(t *testing.T) {
 	const model = "llama_server:catalog:glm-4.5-air-q4_k_m"
 	for _, size := range []int{4096, 8192, 16384, 32768, 131072} {
-		got := MeterWindow(localCfg("open_primary", size), model)
+		got := MeterWindow(localCfg(size), model)
 		if got.Tokens != 0 {
 			t.Errorf("context_size=%d: window = %d, want 0", size, got.Tokens)
 		}
@@ -41,7 +42,7 @@ func TestMeterWindowLocalIgnoresPublishedDefault(t *testing.T) {
 	if pub := contextmeter.ModelWindowFor(model); pub.Tokens != 128_000 || pub.Known {
 		t.Fatalf("precondition: ModelWindowFor = %+v, want {128000 false}", pub)
 	}
-	got := MeterWindow(localCfg("open_only", 16384), model)
+	got := MeterWindow(localCfg(16384), model)
 	if got.Tokens != 0 {
 		t.Errorf("window = %d, want unknown (0) (configured), not the 128000 default", got.Tokens)
 	}
@@ -56,29 +57,28 @@ func TestMeterWindowLocalBeatsKnownFamilyWindow(t *testing.T) {
 	if pub, ok := contextmeter.KnownModelMax(model); !ok || pub != 262_144 {
 		t.Fatalf("precondition: KnownModelMax = (%d,%v), want (262144,true)", pub, ok)
 	}
-	got := MeterWindow(localCfg("open_primary", 16384), model)
+	got := MeterWindow(localCfg(16384), model)
 	if got.Tokens != 0 {
 		t.Errorf("window = %d, want unknown (0): the runtime serves the configured size", got.Tokens)
 	}
 }
 
 // Cloud routes must be untouched — the remote window is a property of the
-// remote model and has nothing to do with our local runtime config.
-func TestMeterWindowCloudUsesPublishedTable(t *testing.T) {
-	for _, mode := range []string{"cloud_primary", "cloud_only", ""} {
-		c := localCfg(mode, 16384)
-		got := MeterWindow(c, "claude-sonnet-4-5")
-		if got.Tokens != 200_000 || !got.Known {
-			t.Errorf("mode=%q: window = %+v, want {200000 true}", mode, got)
-		}
+// remote model and has nothing to do with our local runtime config. A cloud
+// profile in the primary provider set is what places the meter on the cloud.
+func TestMeterWindowCloudProfileUsesPublishedTable(t *testing.T) {
+	c := localCfg(16384)
+	c.ActiveCloudProfile = "primary"
+	got := MeterWindow(c, "claude-sonnet-4-5")
+	if got.Tokens != 200_000 || !got.Known {
+		t.Errorf("window = %+v, want {200000 true}", got)
 	}
 }
 
 // Never hand the UI a zero denominator: if config yields nothing usable, fall
 // back to the published table rather than rendering a divide-by-zero meter.
 func TestMeterWindowLocalFallsBackWhenConfigEmpty(t *testing.T) {
-	var c config.Config
-	c.LocusMode = "open_primary" // no runtime, no sizes set
+	var c config.Config // no cloud profile, no runtime, no sizes set
 
 	got := MeterWindow(c, "claude-sonnet-4-5")
 	if got.Tokens <= 0 {

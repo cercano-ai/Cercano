@@ -39,7 +39,6 @@ import (
 	"cercano/source/server/internal/localruntime/catalogdefaults"
 	runtimellama "cercano/source/server/internal/localruntime/llamaserver"
 	runtimemistralrs "cercano/source/server/internal/localruntime/mistralrs"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/loopcompact"
 	mcpserver "cercano/source/server/internal/mcp"
 	"cercano/source/server/internal/modelhost"
@@ -1350,18 +1349,11 @@ func main() {
 }
 
 // shouldWarnCloudRebuildFailure decides whether a startup cloud rebuild error
-// is actionable for the configured intent. Missing cloud is expected for
-// local/open-only configs, but it is a real startup problem when cloud is the
-// primary lane or when the user has explicitly configured an active profile.
+// is actionable for the configured intent. Placement follows the configured
+// provider set, so a rebuild failure only matters when a cloud profile is
+// actually part of the set (the user has configured an active profile).
 func shouldWarnCloudRebuildFailure(cfg config.Config) bool {
-	if strings.TrimSpace(cfg.ActiveCloudProfile) != "" {
-		return true
-	}
-	mode, err := locus.ParseMode(cfg.LocusMode)
-	if err != nil {
-		return true
-	}
-	return mode.Main().Preferred == locus.TierCloud
+	return strings.TrimSpace(cfg.ActiveCloudProfile) != ""
 }
 
 // runSetup checks prerequisites and pulls required Ollama models.

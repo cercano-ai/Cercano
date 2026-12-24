@@ -505,7 +505,8 @@ message UpdateConfigRequest {
   // because the proxy handles auth (Claude Max OAuth in Meridian's case).
   string cloud_base_url = 6;
   string open_runtime = 7;  // Open-weight runtime name: "ollama", "llama_server", or "mistralrs"
-  string locus_mode = 8;     // cloud_only|cloud_primary|open_primary|open_only
+  reserved 8; // retired: locus_mode (locus policy removed; placement follows the provider set)
+  reserved "locus_mode";
   string watchdog_enabled = 9;  // "" = unchanged, "true"/"false"
   string watchdog_echo = 10;    // "" = unchanged, "true"/"false"
   // Compaction — Development Tools. String-encoded bool ("" | "true" | "false")
@@ -611,7 +612,7 @@ message RoutingMetadata {
   bool escalated = 3;   // Whether the request was escalated to cloud
   string endpoint = 4;  // Active Ollama endpoint URL that served the request
   bool is_fallback = 5; // Whether the fallback (local) endpoint was used
-  bool is_cloud = 6; // Locus: the request was served by the cloud tier
+  bool is_cloud = 6; // the request was served by the cloud tier
 }
 
 // Request to list available models on the active Ollama instance.
@@ -1250,7 +1251,8 @@ message GetConfigResponse {
   string cloud_state = 8;
   string port = 9;
   string open_runtime = 10;
-  string locus_mode = 11;
+  reserved 11; // retired: locus_mode (locus policy removed; placement follows the provider set)
+  reserved "locus_mode";
   bool watchdog_enabled = 12;
   bool watchdog_echo = 13;
   // Compaction — Development Tools. Reported as plain bools since the reader
@@ -2099,8 +2101,8 @@ message Cancel {}
 // agenttools reads from config at turn time, plus the full Watchdog block
 // (the watchdog supervisor reads it live).
 message ConfigSnapshot {
-  // Locus mode (cloud_only|cloud_primary|open_primary|open_only).
-  string locus_mode = 1;
+  reserved 1; // retired: locus_mode (locus policy removed; placement follows the provider set)
+  reserved "locus_mode";
 
   // Active cloud profile — the worker uses these to construct the cloud provider.
   string active_cloud_profile = 2;

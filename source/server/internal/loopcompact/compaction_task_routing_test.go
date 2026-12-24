@@ -34,7 +34,7 @@ func (*policyProvider) StreamChat(context.Context, llm.ChatRequest) (llm.StreamR
 
 func TestCompactionTaskRoutingPolicy(t *testing.T) {
 	for _, tc := range []struct {
-		name, mode                      string
+		name                            string
 		destination                     config.Destination
 		quality                         config.CostTier
 		redirect                        config.Destination
@@ -44,17 +44,16 @@ func TestCompactionTaskRoutingPolicy(t *testing.T) {
 	}{
 		{name: "default", want: "secondary"},
 		{name: "primary premium", destination: config.DestinationPrimary, quality: config.CostPremium, want: "primary"},
-		{name: "local standard", destination: config.DestinationLocal, quality: config.CostStandard, want: "local"},
+		// Local placement is pinned by the task assignment alone: a configured
+		// Primary cloud entry does not override an explicit Local destination.
+		{name: "local standard despite cloud entries", destination: config.DestinationLocal, quality: config.CostStandard, want: "local"},
 		{name: "redirect secondary to local", redirect: config.DestinationLocal, want: "local"},
 		{name: "secondary absent must not fall back", missingSecondary: true, wantErr: true},
 		{name: "secondary error must not use primary", fail: true, want: "secondary", wantErr: true},
-		{name: "local only prohibits cloud", mode: "open_only", wantErr: true},
-		{name: "cloud only prohibits local", mode: "cloud_only", destination: config.DestinationLocal, wantErr: true},
 		{name: "local unavailable", destination: config.DestinationLocal, unready: true, wantErr: true},
-		{name: "invalid mode", mode: "invalid", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := config.Config{LocusMode: tc.mode, SecondaryRedirect: tc.redirect, TaskAssignments: map[config.Task]config.TaskAssignment{config.TaskCompaction: {Destination: tc.destination, Quality: tc.quality}}}
+			cfg := config.Config{SecondaryRedirect: tc.redirect, TaskAssignments: map[config.Task]config.TaskAssignment{config.TaskCompaction: {Destination: tc.destination, Quality: tc.quality}}}
 			cfg.Compaction.SummarizerModel = "legacy-local"
 			cfg.OpenRuntime = "mistralrs"
 			cfg.MistralRS.MaxSeqLen = 32768

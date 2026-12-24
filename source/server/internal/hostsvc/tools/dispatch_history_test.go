@@ -11,7 +11,6 @@ import (
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 )
 
@@ -159,7 +158,7 @@ func TestDispatchHistoryStartupFallbackUsesNativeCloudContinuation(t *testing.T)
 	svc := New(nil, nil, nil, nil)
 	installTestFailureLog(t, svc)
 	svc.SetRegistry(historyProbeRegistry())
-	eng := dispatch.NewEngine(func() inference.Tiers { return inference.Tiers{Open: local, Cloud: cloud} }, func() locus.Mode { return locus.OpenPrimary }, nil)
+	eng := dispatch.NewEngine(func() inference.Tiers { return inference.Tiers{Open: local, Cloud: cloud} }, nil)
 	eng.SetModelFor(func(isCloud bool, _ config.Tier) string {
 		if isCloud {
 			return "claude-sonnet-4-6"

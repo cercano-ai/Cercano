@@ -56,7 +56,6 @@ func TestUnmarshalModelMetadataRecomputesDeepInfraGLMMaxOutput(t *testing.T) {
 // (agent.perRequestOutputCap), so a GLM sub-agent request gets room to think.
 func TestWorkerDeepInfraGLMRouteCarriesOutputCap(t *testing.T) {
 	c := config.Defaults()
-	c.LocusMode = "cloud_only"
 	c.ActiveCloudProfile = "deepinfra"
 	c.SecondaryCloudProfile = "deepinfra"
 	c.CloudProfiles = []config.CloudProfile{{Name: "deepinfra", Flavor: "chat_completions", BaseURL: "https://api.deepinfra.com/v1/openai"}}

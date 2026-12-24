@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 )
 
@@ -26,7 +25,7 @@ func TestTaskTaxonomyUnknownRejectedBeforeAssignmentCallbacks(t *testing.T) {
 				if callback == "candidate" {
 					candidates.TaskFor = assignment
 				}
-				e := NewEngine(provs(candidates), func() locus.Mode { return locus.CloudPrimary }, nil)
+				e := NewEngine(provs(candidates), nil)
 				if callback == "engine" {
 					e.SetTaskAssignment(assignment)
 				}

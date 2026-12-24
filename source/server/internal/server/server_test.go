@@ -17,7 +17,6 @@ import (
 	"cercano/source/server/internal/engine"
 	"cercano/source/server/internal/engine/ollama"
 	"cercano/source/server/internal/localruntime"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/protocols"
 	"cercano/source/server/pkg/config"
 	"cercano/source/server/pkg/proto"
@@ -463,7 +462,6 @@ func TestUpdateConfig_OpenRuntime(t *testing.T) {
 func TestUpdateConfig_WatchdogEnable(t *testing.T) {
 	eng := dispatch.NewEngine(
 		func() dispatch.Providers { return dispatch.Providers{} },
-		func() locus.Mode { return locus.OpenOnly },
 		nil,
 	)
 	srv := NewServer(nil, nil, nil, nil, engine.NewEngineRegistry())

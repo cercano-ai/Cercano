@@ -32,7 +32,6 @@ import (
 	"cercano/source/server/internal/dispatch"
 	tools "cercano/source/server/internal/hostsvc/tools"
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/modelbudget"
 	"cercano/source/server/internal/modelwindow"
 	"cercano/source/server/internal/usage"
@@ -48,7 +47,6 @@ type EngineDeps struct {
 	DelegationConfig    func() config.DelegationConfig
 	AttemptSink         usage.AttemptSink
 	Providers           func() inference.Tiers
-	LocusMode           func() locus.Mode
 	CtxLoader           *projectctx.Loader
 	ModelFor            func(isCloud bool, tier config.Tier) string
 	TaskAssignment      func(config.Task) config.TaskAssignment
@@ -60,7 +58,7 @@ type EngineDeps struct {
 // usage sink installed. It is the single construction point for the engine, so
 // the host and worker resolve providers and models the same way.
 func NewEngine(d EngineDeps) *dispatch.Engine {
-	e := dispatch.NewEngine(d.Providers, d.LocusMode, d.CtxLoader)
+	e := dispatch.NewEngine(d.Providers, d.CtxLoader)
 	e.SetAttemptSink(d.AttemptSink)
 	e.SetTaskAssignment(d.TaskAssignment)
 	e.SetDelegationConfig(d.DelegationConfig)
@@ -110,7 +108,7 @@ type CapDeps struct {
 	// image attachment and asks the configured vision model a focused question.
 	// Optional; nil means vision-as-tool is not configured and inspect_image
 	// reports vision unavailable rather than erroring. The host and worker build
-	// this identically (a caching + locus-aware inspector over one shared
+	// this identically (a caching + fallback inspector over one shared
 	// attachment store) so the two turn-execution environments never diverge.
 	Vision capabilities.VisionService
 	// Attachments resolves per-conversation attachment bytes by stable ID (the

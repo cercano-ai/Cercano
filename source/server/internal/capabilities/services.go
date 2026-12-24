@@ -132,7 +132,7 @@ type Services struct {
 // vision-as-tool is not configured.
 type VisionService interface {
 	// Available reports whether a vision model is configured and reachable for
-	// the current locus/runtime. False means inspect_image should return an
+	// the active runtime. False means inspect_image should return an
 	// "unavailable" result rather than attempt a call.
 	Available() bool
 	// Lookup reports whether an image with imageID is currently held for convID.

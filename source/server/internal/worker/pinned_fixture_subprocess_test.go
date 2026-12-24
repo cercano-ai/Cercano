@@ -100,7 +100,7 @@ func TestPinnedFixtureSubprocessGenerations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg := config.Config{LocusMode: "open_primary", WorkerIdleTimeoutSeconds: -1}
+		cfg := config.Config{WorkerIdleTimeoutSeconds: -1}
 		r := worker.NewWorkerRunnerWithPolicy(policy, &recordingHistory{}, cfgsvc.New("", cfg, secrets.NewMemory()), newTestBroker(), nil, nil, nil, nil, nil)
 		defer r.(interface{ CleanupOwnedWorkers() }).CleanupOwnedWorkers()
 		r.(interface {

@@ -108,7 +108,7 @@ func TestSafe(t *testing.T){ if os.Getenv("GOFLAGS")!="" || os.Getenv("GOENV")!=
 					t.Fatal(err)
 				}
 			}
-			r := worker.NewWorkerRunnerWithDial(&recordingHistory{}, cfgsvc.New("", config.Config{LocusMode: "open_only"}, secrets.NewMemory()), broker, worker.BufconnDial(lis))
+			r := worker.NewWorkerRunnerWithDial(&recordingHistory{}, cfgsvc.New("", config.Config{}, secrets.NewMemory()), broker, worker.BufconnDial(lis))
 			if phase != "read-error" {
 				r.(worker.ProfileReaderSetter).SetProfileReader(func(string) agent.Profile { return profile.Load().(agent.Profile) })
 			}

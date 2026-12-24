@@ -440,7 +440,7 @@ func TestStreamToolLoop_UpdatesContextMeter(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	srv.cfgSvc.Mutate(func(c *config.Config) { c.LocusMode = "cloud_only" })
+	srv.cfgSvc.Mutate(func(c *config.Config) { c.CloudModel = "test-model" })
 	prov := &scriptedProvider{
 		scripts: [][]llm.Block{{{Type: llm.BlockText, Text: "hello"}}},
 		caps:    inference.Capabilities{SupportsTools: true},

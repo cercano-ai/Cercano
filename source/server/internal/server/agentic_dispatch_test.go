@@ -11,7 +11,6 @@ import (
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 )
 
@@ -206,7 +205,6 @@ func TestSetDispatchEngine_WiresAgenticRunner(t *testing.T) {
 
 	eng := dispatch.NewEngine(
 		func() dispatch.Providers { return dispatch.Providers{Open: prov} },
-		func() locus.Mode { return locus.OpenOnly },
 		nil,
 	)
 	eng.SetModelFor(func(isCloud bool, _ config.Tier) string { return "local-model" })

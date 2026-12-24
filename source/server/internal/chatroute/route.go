@@ -9,7 +9,6 @@ import (
 
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/inference/profilechain"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 )
 
@@ -61,14 +60,11 @@ type Resolver interface {
 }
 
 // ProfileFor validates the explicit target without changing the saved profile.
-// An explicit cloud choice must not bypass the local-only privacy boundary.
+// An explicit cloud choice requires a configured cloud profile in the provider
+// set; a host with no cloud profile at all has no session chat override.
 func ProfileFor(cfg config.Config, route Route) (config.CloudProfile, error) {
-	mode, err := locus.ParseMode(cfg.LocusMode)
-	if err != nil {
-		return config.CloudProfile{}, err
-	}
-	if mode == locus.OpenOnly {
-		return config.CloudProfile{}, fmt.Errorf("session chat override requires cloud access; current locus is %s", cfg.LocusMode)
+	if len(cfg.CloudProfiles) == 0 {
+		return config.CloudProfile{}, fmt.Errorf("session chat override requires a configured cloud profile")
 	}
 	if strings.TrimSpace(route.Profile) == "" || strings.TrimSpace(route.Model) == "" {
 		return config.CloudProfile{}, fmt.Errorf("session chat override requires a saved profile name and exact model ID")

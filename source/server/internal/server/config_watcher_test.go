@@ -10,8 +10,9 @@ import (
 	"cercano/source/server/pkg/config"
 )
 
-// Keep routing services wired: a locus reload must publish a fresh graph even
-// when no cloud profile is configured. Isolate diagnostic files from the host.
+// Keep routing services wired: a hot-reloadable config change must publish a
+// fresh event even when no cloud profile is configured. Isolate diagnostic
+// files from the host.
 func newConfigWatcherTestServer(t *testing.T) *Server {
 	t.Helper()
 	dir := t.TempDir()
@@ -21,8 +22,8 @@ func newConfigWatcherTestServer(t *testing.T) *Server {
 
 // reloadConfigFromDisk picks up an out-of-band edit, applies hot-reloadable
 // fields through UpdateConfig, and broadcasts a ConfigChanged event per
-// applied field. Locus changes also rebuild the provider graph, so the fixture
-// uses production service wiring with a fake router and no cloud credentials.
+// applied field. The fixture uses production service wiring with a fake
+// router and no cloud credentials.
 func TestReloadConfigFromDisk_AppliesAndBroadcasts(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
@@ -34,7 +35,7 @@ func TestReloadConfigFromDisk_AppliesAndBroadcasts(t *testing.T) {
 		t.Fatal(err)
 	}
 	initial := config.Defaults().WithSnapshot(base.Snapshot())
-	initial.LocusMode = "cloud_primary"
+	initial.OllamaURL = "http://127.0.0.1:11434"
 	if next, err := config.SaveSnapshot(initial, path, initial.Snapshot()); err != nil {
 		t.Fatalf("seed config: %v", err)
 	} else {
@@ -55,9 +56,9 @@ func TestReloadConfigFromDisk_AppliesAndBroadcasts(t *testing.T) {
 	ch, unsub := srv.events.subscribe()
 	defer unsub()
 
-	// Out-of-band edit: change locus_mode and rewrite the file.
+	// Out-of-band edit: change ollama_url and rewrite the file.
 	edited := initial
-	edited.LocusMode = "open_primary"
+	edited.OllamaURL = "http://127.0.0.1:12345"
 	if next, err := config.SaveSnapshot(edited, path, edited.Snapshot()); err != nil {
 		t.Fatalf("edit config: %v", err)
 	} else {
@@ -66,12 +67,8 @@ func TestReloadConfigFromDisk_AppliesAndBroadcasts(t *testing.T) {
 
 	srv.reloadConfigFromDisk(context.Background())
 
-	if got := string(srv.DispatchCandidates().Mode); got != "open_primary" {
-		t.Errorf("dispatch mode = %q, want open_primary", got)
-	}
-
-	if got := srv.cfgSvc.Get().LocusMode; got != "open_primary" {
-		t.Errorf("cfgSvc.Get().LocusMode = %q, want open_primary", got)
+	if got := srv.cfgSvc.Get().OllamaURL; got != "http://127.0.0.1:12345" {
+		t.Errorf("cfgSvc.Get().OllamaURL = %q, want http://127.0.0.1:12345", got)
 	}
 
 	select {
@@ -80,8 +77,8 @@ func TestReloadConfigFromDisk_AppliesAndBroadcasts(t *testing.T) {
 		if cc == nil {
 			t.Fatalf("expected ConfigChanged event, got %T", ev.Event)
 		}
-		if cc.Field != "locus_mode" || cc.Value != "open_primary" {
-			t.Errorf("event = {field:%q value:%q}, want {locus_mode open_primary}", cc.Field, cc.Value)
+		if cc.Field != "ollama_url" || cc.Value != "http://127.0.0.1:12345" {
+			t.Errorf("event = {field:%q value:%q}, want {ollama_url http://127.0.0.1:12345}", cc.Field, cc.Value)
 		}
 	case <-time.After(time.Second):
 		t.Fatalf("expected ConfigChanged event, none received")
@@ -99,7 +96,7 @@ func TestReloadConfigFromDisk_NoChangeNoBroadcast(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Defaults().WithSnapshot(base.Snapshot())
-	cfg.LocusMode = "cloud_primary"
+	cfg.OllamaURL = "http://127.0.0.1:11434"
 	if next, err := config.SaveSnapshot(cfg, path, cfg.Snapshot()); err != nil {
 		t.Fatalf("seed config: %v", err)
 	} else {
@@ -149,7 +146,7 @@ func TestStartConfigWatcher_EndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Defaults().WithSnapshot(base.Snapshot())
-	cfg.LocusMode = "cloud_primary"
+	cfg.OllamaURL = "http://127.0.0.1:11434"
 	if next, err := config.SaveSnapshot(cfg, path, cfg.Snapshot()); err != nil {
 		t.Fatalf("seed config: %v", err)
 	} else {
@@ -186,7 +183,7 @@ func TestStartConfigWatcher_EndToEnd(t *testing.T) {
 	// Give the watcher goroutine a moment to register; then write a change.
 	time.Sleep(50 * time.Millisecond)
 	edited := cfg
-	edited.LocusMode = "open_only"
+	edited.OllamaURL = "http://127.0.0.1:12345"
 	if next, err := config.SaveSnapshot(edited, path, edited.Snapshot()); err != nil {
 		t.Fatalf("edit config: %v", err)
 	} else {
@@ -198,11 +195,11 @@ func TestStartConfigWatcher_EndToEnd(t *testing.T) {
 		select {
 		case ev := <-ch:
 			cc := ev.GetConfigChanged()
-			if cc != nil && cc.Field == "locus_mode" && cc.Value == "open_only" {
+			if cc != nil && cc.Field == "ollama_url" && cc.Value == "http://127.0.0.1:12345" {
 				return // success
 			}
 		case <-deadline:
-			t.Fatalf("watcher did not deliver locus_mode change within 2s (LocusMode=%q)", srv.cfgSvc.Get().LocusMode)
+			t.Fatalf("watcher did not deliver ollama_url change within 2s (OllamaURL=%q)", srv.cfgSvc.Get().OllamaURL)
 		}
 	}
 }

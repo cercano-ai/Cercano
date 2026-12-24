@@ -12,7 +12,6 @@ import (
 	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/conversation"
 	"cercano/source/server/internal/dispatch"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 )
 
@@ -36,7 +35,7 @@ func TestBudgetReviewUnsupportedLaunchExhausts(t *testing.T) {
 			} else if scenario == "missing_parent" {
 				parent = "unbound"
 			}
-			eng := dispatch.NewEngine(func() dispatch.Providers { return dispatch.Providers{Open: p} }, func() locus.Mode { return locus.OpenOnly }, nil)
+			eng := dispatch.NewEngine(func() dispatch.Providers { return dispatch.Providers{Open: p} }, nil)
 			eng.SetModelFor(func(bool, config.Tier) string { return "fixture" })
 			s.SetDispatchEngine(eng)
 			t.Cleanup(s.closeTaskManager)

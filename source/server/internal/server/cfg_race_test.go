@@ -18,12 +18,12 @@ import (
 //     mutation (append / [i]= / [:0] filter) — the widened race this task fixes.
 //   - GetCloudProfiles / GetConfig: concurrent reads of currentConfig (the
 //     ActiveCloudProfile + profile metadata snapshot, and the field snapshot).
-//   - UpdateConfig{LocusMode}: the watcher's apply path. It takes the write lock
-//     across the whole body, so this directly exercises the watcher-vs-handler
-//     race (writer holding cfgMu while readers/profile-writers contend). Safe in
-//     the bare newTestServer: registry/coordinator are nil-guarded, no cloud
-//     fields means cloudFactory is never invoked, events is nil so no broadcast,
-//     and configPath is "" so config.Save is skipped.
+//   - UpdateConfig{WatchdogEnabled}: the watcher's apply path. It takes the write
+//     lock across the whole body, so this directly exercises the
+//     watcher-vs-handler race (writer holding cfgMu while readers/profile-writers
+//     contend). Safe in the bare newTestServer: registry/coordinator are
+//     nil-guarded, no cloud fields means cloudFactory is never invoked, events
+//     is nil so no broadcast, and configPath is "" so config.Save is skipped.
 func TestConfigConcurrentAccessRace(t *testing.T) {
 	s, _ := newTestServer() // has currentConfig + memory secrets
 	ctx := context.Background()
@@ -45,15 +45,16 @@ func TestConfigConcurrentAccessRace(t *testing.T) {
 	}
 
 	// Watcher apply-path workers: drive UpdateConfig (write lock) concurrently
-	// with the profile mutations above.
-	modes := []string{"open_only", "cloud_only", "open_primary", "cloud_primary"}
+	// with the profile mutations above. WatchdogEnabled uses the sparse-patch
+	// string convention ("" = unchanged) so each call applies a real mutation.
+	wdValues := []string{"true", "false"}
 	for g := 0; g < 2; g++ {
 		wg.Add(1)
 		go func(g int) {
 			defer wg.Done()
 			for i := 0; i < 50; i++ {
-				s.UpdateConfig(ctx, &proto.UpdateConfigRequest{LocusMode: modes[(g+i)%len(modes)]})
-				s.LocusMode()
+				s.UpdateConfig(ctx, &proto.UpdateConfigRequest{WatchdogEnabled: wdValues[(g+i)%len(wdValues)]})
+				s.GetConfig(ctx, &proto.GetConfigRequest{})
 			}
 		}(g)
 	}

@@ -16,7 +16,6 @@ import (
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
 	"cercano/source/server/internal/llm/openai"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/managedsettings"
 	"cercano/source/server/internal/managedsettings/settingstest"
 	"cercano/source/server/internal/modelpolicy"
@@ -133,7 +132,7 @@ func TestContextEditPolicyRouting(t *testing.T) {
 				return inference.Tiers{Cloud: makeProvider("personal"), ManagedRoute: func(_ context.Context, r v1.Route, _ config.Destination) (inference.Candidate, error) {
 					return inference.Candidate{Provider: makeProvider(r.Model), IsCloud: true}, nil
 				}}
-			}, func() locus.Mode { return locus.CloudPrimary }, nil)
+			}, nil)
 			store, err := conversation.Open(":memory:")
 			if err != nil {
 				t.Fatal(err)

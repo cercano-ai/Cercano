@@ -72,11 +72,13 @@ The legacy non-task `DispatchModelFor` everyday fallback is unchanged; task-boun
 Chat uses the strict resolver and `DestinationModelFor` instead.
 
 The existing absent-model handling now rejects the historical open-only Chat:
-`Main` reports `locus mode "open_only": no local provider available for main work`;
-actual `dispatch.Engine.Dispatch` reports `dispatch: selected task model unavailable`.
+at the time of the correction `Main` reported `locus mode "open_only": no local
+provider available for main work` (after the locus_mode retirement it reports
+`no primary provider available for main work`); actual
+`dispatch.Engine.Dispatch` reports `dispatch: selected task model unavailable`.
 Configure an Ollama most_capable override for premium Chat, or explicitly select
-standard quality to use the everyday override. Existing locus fallback policy
-is unchanged for modes that permit cloud fallback.
+standard quality to use the everyday override. Provider-set failover policy
+(a failed primary entry falls to the next entry) is unchanged.
 
 Before editing production code, `TestForRuntimeCompatibility/ollama` failed
 with the real 8-GiB catalog returning llama_server IDs for every tier, and the

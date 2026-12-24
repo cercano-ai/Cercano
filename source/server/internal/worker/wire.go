@@ -281,7 +281,6 @@ func SnapshotConfig(cfg config.Config, cred string, openTiers map[string]string)
 	return &proto.ConfigSnapshot{
 		Routing:            routingwire.Snapshot(cfg),
 		TierVisionOpen:     openTiers[string(config.TierVision)],
-		LocusMode:          cfg.LocusMode,
 		ActiveCloudProfile: cfg.ActiveCloudProfile,
 		CloudFlavor:        flavor,
 		CloudBackend:       backend,
@@ -427,7 +426,6 @@ func ConfigFromSnapshot(p *proto.ConfigSnapshot) config.Config {
 	}
 
 	cfg := config.Config{
-		LocusMode:          p.LocusMode,
 		CloudProfiles:      profiles,
 		ActiveCloudProfile: p.ActiveCloudProfile,
 		BackupCloudProfile: p.BackupCloudProfile,

@@ -77,7 +77,7 @@ func TestPreparedReloadAutonomyBrief(t *testing.T) {
 			return streamer(metadata.AppendToOutgoingContext(ctx, "cercano-worker-host-credentials-only", "true"), desc, cc, method, opts...)
 		}))
 	}
-	cfg := cfgsvc.New("", config.Config{LocusMode: "open_only"}, secrets.NewMemory())
+	cfg := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	r := worker.NewWorkerRunnerWithDial(&recordingHistory{}, cfg, newTestBroker(), dial)
 	r.(worker.AutonomyLedgerSetter).SetAutonomyLedger(worker.HostAutonomyLedger(store))
 	profile := agent.AutonomousProfile()

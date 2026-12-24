@@ -7,7 +7,6 @@ import (
 
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 )
 
@@ -29,7 +28,7 @@ func (p *startupProbeProvider) Chat(ctx context.Context, req llm.ChatRequest) (l
 func TestDispatchLocalStartupFallback(t *testing.T) {
 	local := &startupProbeProvider{err: &llm.LocalStartupError{Provider: "llama_server", Model: "glm-local", Err: errors.New("memory guard refused startup")}}
 	cloud := &startupProbeProvider{}
-	e := NewEngine(func() inference.Tiers { return inference.Tiers{Open: local, Cloud: cloud} }, func() locus.Mode { return locus.CloudPrimary }, nil)
+	e := NewEngine(func() inference.Tiers { return inference.Tiers{Open: local, Cloud: cloud} }, nil)
 	e.SetModelFor(func(cloud bool, _ config.Tier) string {
 		if cloud {
 			return "claude-sonnet-4-6"
@@ -52,19 +51,17 @@ func startupFailure() error {
 func TestStartupFallbackPolicy(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
-		mode      locus.Mode
 		role      Role
 		err       error
 		cloud     bool
 		wantCloud bool
 	}{
-		{"coproc cloud primary", locus.CloudPrimary, RoleCoproc, startupFailure(), true, true},
-		{"open primary", locus.OpenPrimary, RoleMain, startupFailure(), true, true},
-		{"open only", locus.OpenOnly, RoleCoproc, startupFailure(), true, false},
-		{"cloud absent", locus.CloudPrimary, RoleCoproc, startupFailure(), false, false},
-		{"generic error", locus.CloudPrimary, RoleCoproc, errors.New("HTTP 500"), true, false},
-		{"cancelled", locus.CloudPrimary, RoleCoproc, &llm.LocalStartupError{Err: context.Canceled}, true, false},
-		{"deadline", locus.CloudPrimary, RoleCoproc, &llm.LocalStartupError{Err: context.DeadlineExceeded}, true, false},
+		{"coproc local with cloud candidate", RoleCoproc, startupFailure(), true, true},
+		{"main local with cloud candidate", RoleMain, startupFailure(), true, true},
+		{"cloud absent in primary chain", RoleCoproc, startupFailure(), false, false},
+		{"generic error", RoleCoproc, errors.New("HTTP 500"), true, false},
+		{"cancelled", RoleCoproc, &llm.LocalStartupError{Err: context.Canceled}, true, false},
+		{"deadline", RoleCoproc, &llm.LocalStartupError{Err: context.DeadlineExceeded}, true, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			local, cloud := &startupProbeProvider{err: tt.err}, &startupProbeProvider{}
@@ -72,7 +69,7 @@ func TestStartupFallbackPolicy(t *testing.T) {
 			if tt.cloud {
 				tiers.Cloud = cloud
 			}
-			e := NewEngine(func() inference.Tiers { return tiers }, func() locus.Mode { return tt.mode }, nil)
+			e := NewEngine(func() inference.Tiers { return tiers }, nil)
 			e.SetModelFor(func(cloud bool, _ config.Tier) string {
 				if cloud {
 					return "claude-sonnet-4-6"
@@ -151,7 +148,7 @@ func TestStartupFallbackNeverRetriesOpenedStream(t *testing.T) {
 
 func TestStartupFallbackDoesNotRestartAgenticRunner(t *testing.T) {
 	local, cloud := &startupProbeProvider{}, &startupProbeProvider{}
-	e := NewEngine(func() inference.Tiers { return inference.Tiers{Open: local, Cloud: cloud} }, func() locus.Mode { return locus.CloudPrimary }, nil)
+	e := NewEngine(func() inference.Tiers { return inference.Tiers{Open: local, Cloud: cloud} }, nil)
 	e.SetModelFor(func(cloud bool, _ config.Tier) string {
 		if cloud {
 			return "claude-sonnet-4-6"
@@ -201,7 +198,7 @@ func TestClassifiedStartupFallbackFinalPrimary(t *testing.T) {
 			c := config.Config{SecondaryRedirect: final, TaskAssignments: map[config.Task]config.TaskAssignment{config.TaskDispatch: {Destination: config.DestinationSecondary, Quality: config.CostStandard}}}
 			e := NewEngine(func() inference.Tiers {
 				return inference.Tiers{Open: local, Cloud: cloud, TaskFor: c.TaskAssignment, ResolveDestination: c.ResolveDestination}
-			}, func() locus.Mode { return locus.OpenPrimary }, nil)
+			}, nil)
 			e.SetModelFor(func(cloud bool, _ config.Tier) string {
 				if cloud {
 					return "claude-sonnet-4-6"

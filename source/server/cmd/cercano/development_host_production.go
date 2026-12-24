@@ -20,7 +20,6 @@ import (
 	"cercano/source/server/internal/hostsvc/providers"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/localruntime"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/loopcompact"
 	"cercano/source/server/internal/modelhost"
 	"cercano/source/server/internal/secrets"
@@ -101,13 +100,10 @@ func newProductionDevelopmentHostWithDependencies(ctx context.Context, o develop
 	if err := validateDevelopmentCloudProfiles(cfg); err != nil {
 		return nil, nil, err
 	}
-	if _, err := locus.ParseMode(cfg.LocusMode); err != nil {
-		return nil, nil, fmt.Errorf("prepared locus_mode: %w", err)
-	}
-	if cfg.LocusMode != "open_only" && cfg.ActiveCloudProfile == "" {
-		return nil, nil, fmt.Errorf("cloud routing selected without an active prepared cloud profile")
-	}
-	local := cfg.LocusMode != "cloud_only"
+	// Placement follows the configured provider set, not a mode knob: a
+	// configured active cloud profile routes cloud-first with no local lane;
+	// a local-only set runs entirely on the protected runtime.
+	local := cfg.ActiveCloudProfile == ""
 	runtime := strings.ToLower(cfg.OpenRuntime)
 	if local && runtime != "llama_server" && runtime != "mistralrs" {
 		return nil, nil, fmt.Errorf("unsupported development open_runtime %q: protected llama_server or mistralrs required", cfg.OpenRuntime)
@@ -238,7 +234,7 @@ func newProductionDevelopmentHostWithDependencies(ctx context.Context, o develop
 		}
 	}
 	// An unavailable local lane is an explicit error, never a cloud fallback.
-	var openRunner agent.TurnRunner = agent.AbsentCloud("local lane disabled by cloud_only configuration")
+	var openRunner agent.TurnRunner = agent.AbsentCloud("local runtime not part of the configured provider set")
 	if open != nil {
 		openRunner = agent.InferenceTurnRunner(open, openTurnModel(cfg))
 	}
@@ -314,8 +310,6 @@ func newProductionDevelopmentHostWithDependencies(ctx context.Context, o develop
 		if err = srv.RebuildCloud(); err != nil {
 			return nil, nil, fmt.Errorf("prepared cloud routes: %w", err)
 		}
-	} else if cfg.LocusMode != "open_only" {
-		return nil, nil, fmt.Errorf("cloud routing selected without an active prepared cloud profile")
 	}
 	if err = composeProductionServices(srv, orchestrator, loader, accountingSinks, executionPolicy); err != nil {
 		return nil, nil, err

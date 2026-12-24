@@ -2,7 +2,6 @@ package server
 
 import (
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 	"testing"
 )
@@ -10,7 +9,6 @@ import (
 func TestDestinationRedirectProviderGraph(t *testing.T) {
 	s, _ := newTestServer()
 	c := config.Defaults()
-	c.LocusMode = "cloud_only"
 	c.ActiveCloudProfile = "p"
 	c.SecondaryCloudProfile = "s"
 	c.CloudProfiles = []config.CloudProfile{
@@ -30,7 +28,7 @@ func TestDestinationRedirectProviderGraph(t *testing.T) {
 		t.Helper()
 		candidates := s.providerSvc.Candidates()
 		a := candidates.TaskFor(config.TaskChat)
-		sel, err := inference.SelectDestination(locus.CloudOnly, a.Destination, candidates)
+		sel, err := inference.SelectDestination(a.Destination, candidates)
 		if err != nil {
 			t.Fatalf("redirect selection: %v", err)
 		}
@@ -56,10 +54,8 @@ func TestDestinationRedirectProviderGraph(t *testing.T) {
 	check("s", "secondary-standard")
 	// Unbuilt settings must not change either route or model in a published graph.
 	c.LocalRedirect = config.DestinationPrimary
-	c.LocusMode = "open_only"
 	s.cfgSvc.Set(c)
 	check("s", "secondary-standard")
-	c.LocusMode = "cloud_only"
 	s.cfgSvc.Set(c)
 	if err := s.rebuildCloud(); err != nil {
 		t.Fatal(err)

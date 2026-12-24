@@ -126,7 +126,7 @@ func TestAuthenticationFallbackRejectsChangedRouting(t *testing.T) {
 	s := &Server{cfgSvc: cfgsvc.New("", config.Defaults(), secrets.NewMemory())}
 	gate, done, _ := beginGate(t, s, "owner", "work")
 	changed := s.cfgSvc.Get()
-	changed.LocusMode = "open_only"
+	changed.ActiveCloudProfile = "other-profile"
 	if err := s.cfgSvc.Set(changed); err != nil {
 		t.Fatal(err)
 	}

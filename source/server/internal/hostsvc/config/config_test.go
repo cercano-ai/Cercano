@@ -13,7 +13,7 @@ import (
 // exercise the basic struct-copy path under the race detector.
 func TestServiceRaceGet(t *testing.T) {
 	credentialtest.Enable(t)
-	svc := cfgsvc.New("", cfg.Config{LocusMode: "cloud_primary"}, nil)
+	svc := cfgsvc.New("", cfg.Config{}, nil)
 	var wg sync.WaitGroup
 	for i := 0; i < 10; i++ {
 		wg.Add(1)
@@ -21,8 +21,8 @@ func TestServiceRaceGet(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < 100; j++ {
 				c := svc.Get()
-				_ = c.LocusMode
-				svc.Set(cfg.Config{LocusMode: "open_primary"})
+				_ = c.OpenRuntime
+				svc.Set(cfg.Config{})
 			}
 		}()
 	}
@@ -206,13 +206,13 @@ func TestServiceActiveProfile(t *testing.T) {
 
 func TestServiceMutate(t *testing.T) {
 	credentialtest.Enable(t)
-	svc := cfgsvc.New("", cfg.Config{LocusMode: "cloud_only"}, nil)
+	svc := cfgsvc.New("", cfg.Config{}, nil)
 	svc.Mutate(func(c *cfg.Config) {
-		c.LocusMode = "open_only"
+		c.OpenRuntime = "mistralrs"
 	})
 	c := svc.Get()
-	if c.LocusMode != "open_only" {
-		t.Errorf("Mutate did not update LocusMode: got %q", c.LocusMode)
+	if c.OpenRuntime != "mistralrs" {
+		t.Errorf("Mutate did not update OpenRuntime: got %q", c.OpenRuntime)
 	}
 }
 

@@ -236,7 +236,6 @@ func (f *fakeResolver) Cloud() inference.Provider {
 }
 func (f *fakeResolver) Open() inference.Provider                                        { return f.open }
 func (f *fakeResolver) ActiveCloudModel() string                                        { return "" }
-func (f *fakeResolver) LocusMode() string                                               { return "" }
 func (f *fakeResolver) Router() providers.RouterCloudUpdater                            { return nil }
 func (f *fakeResolver) Registry() *engine.EngineRegistry                                { return nil }
 func (f *fakeResolver) CatalogManager() *ollamacatalog.Manager                          { return nil }
@@ -417,7 +416,6 @@ func TestCore_ContextOverflowCanFallbackToLargerKnownWindow(t *testing.T) {
 	primary := &confirmedRuntimeProvider{Provider: &contextOverflowProvider{}, window: 8192}
 	deps := buildDeps(&contextOverflowProvider{})
 	deps.Config = &fakeConfig{cfg: config.Config{
-		LocusMode:   "open_primary",
 		OpenRuntime: "llama_server",
 		LlamaServer: config.LlamaServerConfig{ContextSize: contextOverridePtr(8_192)},
 	}}

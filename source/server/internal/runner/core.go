@@ -22,7 +22,6 @@ import (
 	"cercano/source/server/internal/failurelog"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/managedrouting"
 	"cercano/source/server/internal/managedsettings"
 	"cercano/source/server/internal/modelpolicy"
@@ -265,7 +264,7 @@ func addCloudProfileFields(fields routinglog.Event, prefix string, cfg config.Co
 }
 
 // RunTurn executes one conversation turn end-to-end:
-//  1. Resolve provider from locus config.
+//  1. Resolve provider from the configured provider set / task assignment.
 //  2. Assemble conversation history.
 //  3. Persist the user turn up front (crash resilience).
 //  4. Build watchdog gate/turn-end + gated tool registry.
@@ -292,7 +291,6 @@ func (c *Core) RunTurn(
 	}
 	if c.d.Config != nil {
 		cfgSnap := c.d.Config.Get()
-		startFields["locus_mode"] = cfgSnap.LocusMode
 		startFields["active_cloud_profile"] = cfgSnap.ActiveCloudProfile
 		startFields["backup_cloud_profile"] = cfgSnap.BackupCloudProfile
 		startFields["open_runtime"] = cfgSnap.OpenRuntime
@@ -308,7 +306,7 @@ func (c *Core) RunTurn(
 		assignment = c.d.Config.Get().TaskAssignment(config.TaskChat)
 	}
 
-	// 1. Resolve the provider per the active Locus Mode.
+	// 1. Resolve the provider per the configured provider set / task assignment.
 	var provider inference.Provider
 	var isCloud, fellBack bool
 	var err error
@@ -376,9 +374,9 @@ func (c *Core) RunTurn(
 		if managed {
 			return Result{}, err
 		}
-		// *_only mode with its required tier unavailable — return a synthetic
+		// No provider available for the configured placement — return a synthetic
 		// result so the host can send a terminal FinalResponse.
-		return Result{FinalText: "Locus: " + err.Error()}, nil
+		return Result{FinalText: "Routing: " + err.Error()}, nil
 	}
 	if chosen, ok := inference.TaskAssignmentFor(provider, config.TaskChat); ok {
 		assignment = chosen
@@ -398,7 +396,7 @@ func (c *Core) RunTurn(
 		"provider":        providerName(provider),
 		"model":           selectedModel,
 		"is_cloud":        isCloud,
-		"locus_fell_back": fellBack,
+		"fell_back":       fellBack,
 	})
 	if fellBack {
 		sink.Emit(Event{
@@ -431,15 +429,18 @@ func (c *Core) RunTurn(
 	fallbackHistory := []llm.Message(nil)
 	fallbackAccounting := requestassembly.Accounting{}
 	fallbackPrepared := false
-	mode := locus.Mode("cloud_primary")
-	if c.d.Config != nil {
-		mode, _ = locus.ParseMode(c.d.Config.Get().LocusMode)
-	}
-	res := mode.Main()
+	// Cross-tier fallback target: the next provider in the primary set — the
+	// tier other than the selection. A local runtime serving the primary
+	// placement falls back to the cloud chain; a cloud selection falls back to
+	// the open runtime when one is configured. A sentinel "NONE" provider is
+	// not a usable target.
 	fbProv := c.d.Providers.Cloud()
 	fbCloud := true
-	if res.Fallback == locus.TierLocal {
+	if isCloud {
 		fbProv, fbCloud = c.d.Providers.Open(), false
+	}
+	if fbProv != nil && fbProv.Name() == "NONE" {
+		fbProv = nil
 	}
 	destination := assignment.Destination
 	if effective, ok := inference.TaskDestination(provider); ok {
@@ -607,7 +608,7 @@ func (c *Core) RunTurn(
 		"model":           selectedModel,
 		"is_cloud":        isCloud,
 	})
-	if req.AuthRecovery != nil && isCloud && req.ChatRoute == nil && !fellBack && res.CrossAllowed && fbProv != nil {
+	if req.AuthRecovery != nil && isCloud && req.ChatRoute == nil && !fellBack && fbProv != nil {
 		window, known := c.knownContextWindowFor(fbCloud, fallbackModel)
 		provider = &authenticationFallback{primary: provider, fallback: fbProv, model: fallbackModel, window: window, windowKnown: known, onSelect: func() {
 			fellBack = true
@@ -699,11 +700,16 @@ func (c *Core) RunTurn(
 		logReplayBlocked("same_provider_retry")
 	}
 
-	// 7. Cross-tier fallback: on error, attempt the other tier if locus allows.
+	// 7. Cross-tier fallback: on error, retry on the next provider in the
+	// primary set (the tier other than the selection). This covers both a
+	// local runtime serving the primary placement failing mid-turn and a
+	// cloud selection failing to a configured open runtime.
 	var fallbackNotice string
 	if loopErr != nil && !replayUnsafe.Load() && ctx.Err() == nil && !errors.Is(loopErr, context.Canceled) {
 		failedProvider := failedProviderName(provider, loopErr)
-		if req.ChatRoute == nil && !fellBack && res.CrossAllowed && fbProv != nil && fbProv.Name() == "llama_server" {
+		// The llama_server runtime reports its serving context lazily; probe
+		// it once and only assemble fallback history if the runtime is up.
+		if req.ChatRoute == nil && !fellBack && fbProv != nil && fbProv.Name() == "llama_server" {
 			if _, err := llm.ResolveRuntimeContext(ctx, fbProv, fallbackModel, true); err == nil {
 				fallbackHistory, fallbackAccounting = c.assembleAttemptHistory(ctx, req, "cross_tier_fallback", fbProv, fallbackModel, assignment.Quality.CapabilityTier(), false, true)
 				fallbackPrepared = true
@@ -713,8 +719,6 @@ func (c *Core) RunTurn(
 		fallbackWindow, fallbackWindowKnown := c.knownContextWindowFor(fbCloud, fallbackModel)
 		c.logRoute("fallback.consider", routinglog.Event{
 			"conversation_id":         req.ConversationID,
-			"mode":                    string(mode),
-			"cross_allowed":           res.CrossAllowed,
 			"already_fell_back":       fellBack,
 			"from_provider":           providerName(provider),
 			"from_route_provider":     providerName(provider),
@@ -722,7 +726,6 @@ func (c *Core) RunTurn(
 			"from_effective_provider": failedProvider,
 			"from_model":              selectedModel,
 			"from_is_cloud":           isCloud,
-			"fallback_tier":           res.Fallback.String(),
 			"fallback_provider":       providerName(fbProv),
 			"fallback_model":          fallbackModel,
 			"fallback_is_cloud":       fbCloud,
@@ -732,7 +735,7 @@ func (c *Core) RunTurn(
 			"trigger_error_class":     errClassString(loopErr),
 			"trigger_error":           errorString(loopErr),
 		})
-		if req.ChatRoute == nil && !fellBack && res.CrossAllowed && fbProv != nil && fallbackPrepared && llm.FailoverableToWindow(llm.ClassOf(loopErr), loopErr, fromWindow, fallbackWindow, fallbackWindowKnown) {
+		if req.ChatRoute == nil && !fellBack && fbProv != nil && fallbackPrepared && llm.FailoverableToWindow(llm.ClassOf(loopErr), loopErr, fromWindow, fallbackWindow, fallbackWindowKnown) {
 			// The local fallback generally has a much smaller context window than
 			// the cloud provider. Keep its tool catalog compact for every
 			// cross-tier fallback, including transient cloud failures whose error

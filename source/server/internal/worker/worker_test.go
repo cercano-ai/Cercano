@@ -85,7 +85,6 @@ func (f *fakeResolver) InstallAbsentCloud(_ string)                             
 func (f *fakeResolver) Cloud() inference.Provider                                       { return nil }
 func (f *fakeResolver) Open() inference.Provider                                        { return nil }
 func (f *fakeResolver) ActiveCloudModel() string                                        { return "" }
-func (f *fakeResolver) LocusMode() string                                               { return "" }
 func (f *fakeResolver) Router() providers.RouterCloudUpdater                            { return nil }
 func (f *fakeResolver) Registry() *engine.EngineRegistry                                { return nil }
 func (f *fakeResolver) CatalogManager() *ollamacatalog.Manager                          { return nil }
@@ -170,7 +169,6 @@ func TestWorkerServer_RunTurn_FakeProvider(t *testing.T) {
 		Input:          "say hello",
 		WorkDir:        t.TempDir(),
 		Config: &proto.ConfigSnapshot{
-			LocusMode: "open_primary",
 		},
 	}}}); err != nil {
 		t.Fatalf("Send StartTurn: %v", err)
@@ -256,7 +254,7 @@ func TestWorkerServer_RunTurn_NoHalfCloseNoDeadlock(t *testing.T) {
 		ConversationId: "no-halfclose",
 		Input:          "hi",
 		WorkDir:        t.TempDir(),
-		Config:         &proto.ConfigSnapshot{LocusMode: "open_primary"},
+		Config:         &proto.ConfigSnapshot{},
 	}}}); err != nil {
 		t.Fatalf("Send StartTurn: %v", err)
 	}

@@ -31,7 +31,7 @@ func TestProductionProviderPairedRebuild(t *testing.T) {
 	t.Setenv("CERCANO_DISABLE_CREDENTIALS", "1")
 	t.Setenv("HOME", t.TempDir())
 	o, auth := developmentProductionFixture(t)
-	body := []byte("open_runtime: llama_server\nlocus_mode: open_only\nactive_cloud_profile: fixture\ncloud_profiles:\n  - name: fixture\n    provider: anthropic\n    flavor: messages\n    route: subscription\n    model: fixture\n")
+	body := []byte("open_runtime: llama_server\nactive_cloud_profile: fixture\ncloud_profiles:\n  - name: fixture\n    provider: anthropic\n    flavor: messages\n    route: subscription\n    model: fixture\n")
 	body = append(body, []byte("watchdog:\n  enabled: true\n  audit:\n    enabled: true\n")...)
 	path := filepath.Join(o.State, "config.yaml")
 	if err := os.WriteFile(path, body, 0600); err != nil {

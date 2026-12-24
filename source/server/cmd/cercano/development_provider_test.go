@@ -76,7 +76,7 @@ func TestDevelopmentProductionProviderConstructor(t *testing.T) {
 func TestDevelopmentProductionCloudOnlyWithoutRuntime(t *testing.T) {
 	o, auth := developmentProductionFixture(t)
 	// An intentionally unusable local runtime must be irrelevant to cloud-only.
-	snapshot := "worker_idle_timeout_seconds: -1\nopen_runtime: unavailable\nlocus_mode: cloud_only\nactive_cloud_profile: cloud\ncloud_profiles:\n  - name: cloud\n    provider: openai\n    flavor: chat_completions\n    model: synthetic-model\n    base_url: http://127.0.0.1:1/v1\n"
+	snapshot := "worker_idle_timeout_seconds: -1\nopen_runtime: unavailable\nactive_cloud_profile: cloud\ncloud_profiles:\n  - name: cloud\n    provider: openai\n    flavor: chat_completions\n    model: synthetic-model\n    base_url: http://127.0.0.1:1/v1\n"
 	if err := os.WriteFile(filepath.Join(o.State, "config.yaml"), []byte(snapshot), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestDevelopmentProductionLocalRequiresExplicitAttachment(t *testing.T) {
 
 func TestDevelopmentProductionCloudConstructionFailsClosed(t *testing.T) {
 	o, auth := developmentProductionFixture(t)
-	snapshot := "locus_mode: cloud_only\nactive_cloud_profile: cloud\ncloud_profiles:\n  - name: cloud\n    provider: invalid\n    flavor: invalid\n    model: test-model\n"
+	snapshot := "active_cloud_profile: cloud\ncloud_profiles:\n  - name: cloud\n    provider: invalid\n    flavor: invalid\n    model: test-model\n"
 	if err := os.WriteFile(filepath.Join(o.State, "config.yaml"), []byte(snapshot), 0600); err != nil {
 		t.Fatal(err)
 	}

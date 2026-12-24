@@ -56,7 +56,6 @@ import (
 	"cercano/source/server/internal/localruntime"
 	"cercano/source/server/internal/localruntime/catalogdefaults"
 	"cercano/source/server/internal/localruntime/llamaserver"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/loop"
 	mcphost "cercano/source/server/internal/mcp_host"
 	"cercano/source/server/internal/mistralcatalog"
@@ -156,7 +155,7 @@ type Server struct {
 	// restart, so a resumed conversation's image IDs resolve to a clear reattach
 	// message rather than crashing.
 	visionStore     *visionattach.Store
-	visionService   capabilities.VisionService // caching + locus-aware inspector over visionStore; backs inspect_image
+	visionService   capabilities.VisionService // caching + fallback inspector over visionStore; backs inspect_image
 	toolSvc         toolssvc.Catalog           // owns toolRegistry, capRegistry, dispatchEngine
 	persistSvc      persistsvc.Service         // owns retentionSweeper, compactionGen, contextLoader
 	permBroker      permissions.Broker
@@ -1304,9 +1303,10 @@ func (s *Server) RemoveCloudProfile(ctx context.Context, req *proto.RemoveCloudP
 }
 
 // resolveMainProvider picks the inference.Provider for the main tool-loop per the
-// active Locus Mode. Returns the provider, whether it's the cloud tier, whether
-// this is a fallback (preferred tier unavailable), or an error when the mode
-// forbids crossing and the required tier has no provider wired.
+// configured provider set. Returns the provider, whether it's the cloud tier, whether
+// this is a fallback (the configured primary chain was unavailable and the next
+// entry of the set served the request), or an error when the set offers no
+// usable provider.
 // Delegates to providerSvc.Main().
 func (s *Server) resolveMainProvider() (inference.Provider, bool, bool, error) {
 	return s.providerSvc.Main()
@@ -1430,10 +1430,10 @@ func newServerWithConfig(a *agent.Agent, router RouterCloudUpdater, coordinator 
 	// The live meter denominator must track the same capacity the turn used.
 	s.agent.SetContextWindowResolver(s.cloudContextWindow)
 	s.agent.SetManagedCandidates(s.DispatchCandidates)
-	// Build the shared vision-as-tool store and service. Cloud vision is preferred
-	// whenever the current locus permits cloud; open_only remains a hard no-cloud
-	// boundary. The local/open vision lane remains wired as fallback so images can
-	// still work in open-only deployments once a local model is validated. The
+	// Build the shared vision-as-tool store and service. Cloud vision is the
+	// preferred lane when a cloud provider is configured; the local/open vision
+	// lane remains wired as fallback so images can still work when the cloud
+	// lane is unavailable once a local model is validated. The
 	// store is threaded into the runner (rewrite) and the service into
 	// InstallCapabilities (lookup).
 	s.visionStore, s.visionService = toolstack.BuildVision(toolstack.VisionDeps{
@@ -1441,7 +1441,6 @@ func newServerWithConfig(a *agent.Agent, router RouterCloudUpdater, coordinator 
 		OpenVisionModel: openModelsResolver.VisionModel,
 		CloudProvider:   func() inference.Provider { return s.providerSvc.Cloud() },
 		CloudTarget:     func() (visioninspect.Resolved, bool) { return toolstack.ResolveCloudVision(s.providerSvc.Cloud()) },
-		Mode:            func() locus.Mode { m, _ := locus.ParseMode(s.providerSvc.LocusMode()); return m },
 	})
 	// Construct the persistence service. It wraps the agent for store access;
 	// the agent itself is NOT owned by this service. The func-value collaborators
@@ -1761,12 +1760,6 @@ func (s *Server) SetConfigPersistence(path string, cfg config.Config) error {
 	return nil
 }
 
-// LocusMode returns the currently configured Locus Mode (live; reflects
-// UpdateConfig). Used by the agent for co-processor tier resolution.
-func (s *Server) LocusMode() string {
-	return s.providerSvc.LocusMode()
-}
-
 // UpdateConfig implements proto.AgentServer — updates runtime config without restart.
 //
 // Split: the config service owns parse→validate→mutate→persist; the
@@ -1907,14 +1900,6 @@ func (s *Server) updateConfigLocked(ctx context.Context, req *proto.UpdateConfig
 		// runtime being switched to — ready / downloading / missing.
 		effects = append(effects, func() { s.ensureRuntimeModelsPresent(ctx, c, req.OpenRuntime) })
 		effects = append(effects, func() { s.broadcastOpenRuntimeStatus(s.openRuntimeStatus(ctx, c, req.OpenRuntime)) })
-	}
-
-	if req.LocusMode != "" {
-		if _, err := locus.ParseMode(req.LocusMode); err != nil {
-			return &proto.UpdateConfigResponse{Success: false, Message: err.Error()}, nil
-		}
-		changes = append(changes, fmt.Sprintf("locus_mode=%s", req.LocusMode))
-		fmt.Printf("UpdateConfig: Locus mode set to %s\n", req.LocusMode)
 	}
 
 	if req.ElideToolResults != "" {
@@ -2300,10 +2285,6 @@ func (s *Server) updateConfigLocked(ctx context.Context, req *proto.UpdateConfig
 		c.CloudBaseURL = req.CloudBaseUrl
 		effects = append(effects, func() { s.broadcastConfigChanged("cloud_base_url", req.CloudBaseUrl) })
 	}
-	if req.LocusMode != "" {
-		c.LocusMode = req.LocusMode
-		effects = append(effects, func() { s.broadcastConfigChanged("locus_mode", req.LocusMode) })
-	}
 
 	// Commit all config mutations to the service and persist.
 	if authoritative != nil {
@@ -2402,11 +2383,11 @@ func (s *Server) updateConfigLocked(ctx context.Context, req *proto.UpdateConfig
 	}
 
 	// Dispatch prefers the mode captured in the immutable provider graph over
-	// the live config. Publish a fresh graph after mode updates (including
-	// reapplying the same mode), rather than mixing new policy with old bindings.
+	// the live config. Publish a fresh graph after authoritative updates,
+	// rather than mixing new policy with old bindings.
 	// Rebuild also publishes the new policy when cloud is unavailable, so
 	// cloud-only fails closed instead of retaining a stale local-only route.
-	if req.LocusMode != "" || authoritative != nil {
+	if authoritative != nil {
 		if err := s.rebuildCloud(); err != nil {
 			var unavailable *providers.CloudUnavailableError
 			if !errors.As(err, &unavailable) {
@@ -2894,7 +2875,6 @@ func (s *Server) GetConfig(ctx context.Context, req *proto.GetConfigRequest) (*p
 		CloudState:                state,
 		Port:                      cfg.Port,
 		OpenRuntime:               cfg.OpenRuntime,
-		LocusMode:                 cfg.LocusMode,
 		WatchdogEnabled:           cfg.Watchdog.Enabled,
 		WatchdogEcho:              cfg.Watchdog.Echo,
 		WatchdogMode:              cfg.Watchdog.Mode,
@@ -4416,8 +4396,9 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			return tr.err
 		}
 
-		// If the runner returned a synthetic locus-error FinalText (no real loop
-		// ran), wrap it in a FinalResponse and exit.  The runner signals this by
+		// If the runner returned a synthetic provider-selection error FinalText
+		// (no real loop ran), wrap it in a FinalResponse and exit.  The runner
+		// signals this by
 		// returning a non-empty FinalText with no Model set. This is a request
 		// end: seal the lossless subscription and deliver its entire remaining
 		// queue BEFORE the terminal FinalResponse — an empty channel does not
@@ -4863,7 +4844,8 @@ func taskSnapshotToProto(t runnersvc.TaskSnapshot) *proto.TaskNode {
 }
 
 // primaryModel returns the model the context meter measures against: the
-// locus route's primary serving model. Delegates to providerSvc.PrimaryModel().
+// primary serving model of the configured provider set. Delegates to
+// providerSvc.PrimaryModel().
 func (s *Server) primaryModel() string {
 	return s.providerSvc.PrimaryModel()
 }

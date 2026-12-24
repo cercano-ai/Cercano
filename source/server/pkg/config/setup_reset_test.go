@@ -10,7 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var resetTestKeys = []string{"ollama_url", "open_runtime", "open_model", "embedding_model", "cloud_provider", "cloud_model", "cloud_api_key", "cloud_base_url", "cloud_profiles", "active_cloud_profile", "backup_cloud_profile", "secondary_cloud_profile", "secondary_backup_cloud_profile", "task_assignments", "secondary_redirect", "local_redirect", "locus_mode", "llama_server", "mistralrs", "models", "model_profiles"}
+var resetTestKeys = []string{"ollama_url", "open_runtime", "open_model", "embedding_model", "cloud_provider", "cloud_model", "cloud_api_key", "cloud_base_url", "cloud_profiles", "active_cloud_profile", "backup_cloud_profile", "secondary_cloud_profile", "secondary_backup_cloud_profile", "task_assignments", "secondary_redirect", "local_redirect", "llama_server", "mistralrs", "models", "model_profiles"}
 
 func resetTestMap(t *testing.T, b []byte) map[string]any {
 	t.Helper()
@@ -38,7 +38,6 @@ secondary_backup_cloud_profile: old
 task_assignments: {chat: {model: old}}
 secondary_redirect: local
 local_redirect: secondary
-locus_mode: open_only
 llama_server: {model_dirs: [/custom], default_model: old, threads: 9}
 mistralrs: {model_dirs: [/custom], default_model: old, max_seqs: 9}
 models: {open: {overrides: {llama_server: {everyday: old, embedding: old, vision: old}}}}
@@ -93,6 +92,33 @@ watchdog: {enabled: true, model: old, mode: custom, audit: {path: /keep}, future
 	if !bytes.Equal(input, before) {
 		t.Fatal("output aliases input")
 	}
+}
+
+// locus_mode is retired: --setup reset no longer resets or lists it; a legacy
+// key in the input survives reset as an unrelated unknown key (Load tolerates
+// and ignores it, and Save never writes it back).
+func TestResetSetupYAMLDoesNotTouchLegacyLocusMode(t *testing.T) {
+	input := []byte("locus_mode: open_only\nollama_url: http://old\n")
+	out, err := ResetSetupYAML(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := resetTestMap(t, out)
+	if got["locus_mode"] != "open_only" {
+		t.Fatalf("legacy locus_mode should pass through untouched, got %#v", got["locus_mode"])
+	}
+	if _, ok := got["locus_mode"]; !ok || resetContains(resetTestKeys, "locus_mode") {
+		t.Fatal("setupResetRoots must no longer list locus_mode")
+	}
+}
+
+func resetContains(keys []string, k string) bool {
+	for _, s := range keys {
+		if s == k {
+			return true
+		}
+	}
+	return false
 }
 
 func TestResetSetupYAMLSparse(t *testing.T) {

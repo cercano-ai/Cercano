@@ -11,7 +11,7 @@
 //
 // It is wired into capabilities.Services.Vision by the server, which supplies
 // the per-conversation attachment store and a resolver that yields the current
-// vision provider + model for the active locus/runtime. This package imports
+// vision provider + model for the active provider set/runtime. This package imports
 // visionattach + inference + llm but NOT capabilities, so capabilities stays
 // free of an inference/visionattach dependency (the interface lives there; the
 // implementation lives here).
@@ -57,7 +57,7 @@ type Resolved struct {
 	Model    string             // the concrete vision model id (may be "")
 }
 
-// Resolver yields the current vision target for the active locus/runtime, and
+// Resolver yields the current vision target for the active provider set/runtime, and
 // ok=false when no vision model is configured/reachable. The server supplies
 // this so this package stays out of config/provider-selection internals. It is
 // called on every Available()/Inspect() so a config change takes effect without

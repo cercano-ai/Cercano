@@ -123,7 +123,7 @@ func TestRejectBeforeBuild(t *testing.T) {
 			case "duplicate":
 				s.Results = append(s.Results, s.Results[0])
 			case "local":
-				c.LocusMode = "open_only"
+				c.CloudProfiles = nil
 			case "profile":
 				s.Profile = "missing"
 			case "flavor":

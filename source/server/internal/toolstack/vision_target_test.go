@@ -3,7 +3,6 @@ package toolstack
 import (
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/inference/profilechain"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/visioninspect"
 	"cercano/source/server/pkg/config"
 	"context"
@@ -29,7 +28,7 @@ func TestImageTargetUsesConfirmedOwnBackupBeforeLocal(t *testing.T) {
 			if !ok || target.Model != "backup-image" {
 				t.Fatalf("target=%+v available=%v", target, ok)
 			}
-			store, service := BuildVision(VisionDeps{CloudTarget: func() (visioninspect.Resolved, bool) { return ResolveCloudVision(chain) }, OpenProvider: func() inference.Provider { return local }, OpenVisionModel: func() (string, bool) { return "local-image", true }, Mode: func() locus.Mode { return locus.CloudPrimary }})
+			store, service := BuildVision(VisionDeps{CloudTarget: func() (visioninspect.Resolved, bool) { return ResolveCloudVision(chain) }, OpenProvider: func() inference.Provider { return local }, OpenVisionModel: func() (string, bool) { return "local-image", true }})
 			t.Cleanup(func() {
 				if err := store.Close(); err != nil {
 					t.Error(err)
@@ -62,7 +61,7 @@ func TestCloudImageInspectionWithoutSetupOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, service := BuildVision(VisionDeps{CloudTarget: func() (visioninspect.Resolved, bool) { return ResolveCloudVision(chain) }, Mode: func() locus.Mode { return locus.CloudOnly }})
+	store, service := BuildVision(VisionDeps{CloudTarget: func() (visioninspect.Resolved, bool) { return ResolveCloudVision(chain) }})
 	t.Cleanup(func() { _ = store.Close() })
 	image := store.Add("conv", "image/png", []byte{0x89, 0x50, 0x4e, 0x47, 1, 2, 3})
 	if image.Attachment == nil {

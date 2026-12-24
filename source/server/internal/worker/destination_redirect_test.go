@@ -52,7 +52,7 @@ func TestDestinationRedirectWorkerExecution(t *testing.T) {
 			profile := func(name, url string) config.CloudProfile {
 				return config.CloudProfile{Name: name, Flavor: "chat_completions", BaseURL: url, TierOverrides: map[config.CostTier]string{config.CostStandard: name + "-standard"}}
 			}
-			c := config.Config{LocusMode: "cloud_only", LocalRedirect: destination, ActiveCloudProfile: "source", SecondaryCloudProfile: "source", CloudProfiles: []config.CloudProfile{profile("source", unused.URL), profile("final", preferred.URL), profile("backup", backup.URL)}, TaskAssignments: map[config.Task]config.TaskAssignment{config.TaskChat: {Destination: config.DestinationLocal, Quality: config.CostStandard}}}
+			c := config.Config{LocalRedirect: destination, ActiveCloudProfile: "source", SecondaryCloudProfile: "source", CloudProfiles: []config.CloudProfile{profile("source", unused.URL), profile("final", preferred.URL), profile("backup", backup.URL)}, TaskAssignments: map[config.Task]config.TaskAssignment{config.TaskChat: {Destination: config.DestinationLocal, Quality: config.CostStandard}}}
 			if destination == config.DestinationPrimary {
 				c.ActiveCloudProfile = "final"
 				c.BackupCloudProfile = "backup"

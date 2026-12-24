@@ -33,7 +33,6 @@ import (
 	cfgsvc "cercano/source/server/internal/hostsvc/config"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/managedsettings"
 	"cercano/source/server/internal/modelpolicy"
 	"cercano/source/server/internal/modelwindow"
@@ -331,17 +330,17 @@ func (x *svc) SetCloudContextWindow(fn func(model string) (int, bool)) {
 // nothing does provider-published capacity apply, and only then the model-name
 // family table — which cannot know a hosted model's real window.
 //
-// MeterWindow's own fallback is reused for the final step so this stays in step
-// with its locus policy rather than duplicating it.
+// MeterWindow's own provider-set policy is reused for the final step so this
+// stays in step with it rather than duplicating it.
 func (x *svc) resolveWindow(model string) (int, bool) {
 	cfg := x.cfgSvc.Get()
-	if cfg.OpenRuntime == "llama_server" && isLocalLocus(cfg.LocusMode) {
+	if cfg.OpenRuntime == "llama_server" && modelwindow.LocalPrimaryRuntime(cfg) {
 		if x.localContextWindow == nil {
 			return 0, false
 		}
 		return x.localContextWindow(model)
 	}
-	if n := modelwindow.LocalRuntimeWindow(cfg, model); n > 0 && isLocalLocus(cfg.LocusMode) {
+	if n := modelwindow.LocalRuntimeWindow(cfg, model); n > 0 && modelwindow.LocalPrimaryRuntime(cfg) {
 		return n, true
 	}
 	if x.cloudContextWindow != nil {
@@ -351,12 +350,6 @@ func (x *svc) resolveWindow(model string) (int, bool) {
 	}
 	mw := modelwindow.MeterWindow(cfg, model)
 	return mw.Tokens, mw.Known
-}
-
-// isLocalLocus reports whether the configured locus serves turns from the local
-// runtime, where the launched context size is authoritative.
-func isLocalLocus(mode string) bool {
-	return mode == string(locus.OpenPrimary) || mode == string(locus.OpenOnly)
 }
 
 // SetCompactionGenerator attaches the background compaction scheduler and
@@ -1099,13 +1092,14 @@ func (x *svc) GetConversationTurns(ctx context.Context, req *proto.GetConversati
 // History-only measurements never substitute for request accounting.
 func (x *svc) GetContextUsage(ctx context.Context, req *proto.GetContextUsageRequest) (*proto.GetContextUsageResponse, error) {
 	convID := req.GetConversationId()
-	// The denominator is the locus route's PRIMARY model window — stable
-	// across agent restarts and unaffected by per-turn fallbacks or background
-	// summarizer traffic. The per-conversation meter counter's max follows
-	// whatever model served the last turn and defaults to the open model on a
-	// fresh registry, which made the bar jump (e.g. 200k → 128k) after every
-	// restart until the first cloud-served turn re-baselined it.
-	// On local locus routes the denominator is the size we actually launch the
+	// The denominator is the PRIMARY model window of the configured provider
+	// set — stable across agent restarts and unaffected by per-turn fallbacks
+	// or background summarizer traffic. The per-conversation meter counter's
+	// max follows whatever model served the last turn and defaults to the open
+	// model on a fresh registry, which made the bar jump (e.g. 200k → 128k)
+	// after every restart until the first cloud-served turn re-baselined it.
+	// When the primary destination is the local runtime the denominator is the
+	// size we actually launch the
 	// runtime with, not the model family's published window — see MeterWindow.
 	// Through resolveWindow so a hosted model's published capacity reaches the
 	// meter the UI reads; local routes keep their launched-size ceiling.
@@ -1163,7 +1157,7 @@ func (x *svc) GetContextUsage(ctx context.Context, req *proto.GetContextUsageReq
 	if sent <= 0 {
 		sent = snap.TokensUsed
 	}
-	localSnapshot := snap.Provider == "llama_server" || (snap.Provider == "" && (strings.HasPrefix(snap.Model, "llama_server:") || (x.cfgSvc.Get().OpenRuntime == "llama_server" && isLocalLocus(x.cfgSvc.Get().LocusMode))))
+	localSnapshot := snap.Provider == "llama_server" || (snap.Provider == "" && (strings.HasPrefix(snap.Model, "llama_server:") || (x.cfgSvc.Get().OpenRuntime == "llama_server" && modelwindow.LocalPrimaryRuntime(x.cfgSvc.Get()))))
 	runtimeChanged := false
 	if localSnapshot {
 		max = 0

@@ -3,7 +3,6 @@ package toolstack
 import (
 	"cercano/source/server/internal/capabilities"
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/visionattach"
 	"cercano/source/server/internal/visioninspect"
 	"cercano/source/server/pkg/config"
@@ -33,7 +32,7 @@ type VisionDeps struct {
 	// CloudVisionConfirmed reports whether the given cloud model has confirmed
 	// image-input capability. It gates every cloud image request: a model whose
 	// capability is unknown or known-absent is treated as no cloud vision lane
-	// at all, so the locus falls back to open/local or reports unavailable.
+	// at all, so the fallback inspector uses the open/local lane instead.
 	//
 	// This is deliberately separate from the provider's SupportsVision
 	// capability flag. That flag describes the TRANSPORT — whether the client
@@ -45,10 +44,6 @@ type VisionDeps struct {
 	// is the safe default for a partially-wired deployment: silence must not
 	// authorize sending user images to a model that may not support them.
 	CloudVisionConfirmed func(model string) bool
-	// Mode yields the current locus mode, read live per call so a runtime mode
-	// change takes effect. Governs whether cloud fallback is permitted at all
-	// (every mode except open_only).
-	Mode func() locus.Mode
 }
 
 // BuildVision assembles the shared per-conversation attachment store and the
@@ -58,9 +53,9 @@ type VisionDeps struct {
 // InstallCapabilities (CapDeps.Vision) so inspect_image can look them up. The
 // two share the one store, so a rewrite and a later lookup agree.
 //
-// The service is a caching inspector over a locus-aware inspector: cloud vision
-// is preferred whenever the locus permits cloud, with local/open as fallback and
-// open_only as a hard no-cloud boundary. Each side is a plain
+// The service is a caching inspector over a fallback inspector: cloud vision is
+// preferred when a cloud lane is wired, with local/open as fallback. Each side
+// is a plain
 // visioninspect.Inspector over the shared store and a resolver derived from the
 // supplied seams; a nil provider or a model-resolution miss makes that side
 // report unavailable, so a partially-wired deployment degrades to a clear
@@ -97,7 +92,7 @@ func BuildVision(d VisionDeps) (*visionattach.Store, capabilities.VisionService)
 				return visioninspect.Resolved{}, false
 			}
 			// Confirmed-capability gate. Resolving to "no cloud target" rather
-			// than erroring is what preserves the existing policy: the locus
+			// than erroring is what preserves the existing policy: the fallback
 			// wrapper then tries the open/local lane exactly as it does for an
 			// unconfigured cloud profile, and reports unavailable only if that
 			// lane is missing too.
@@ -113,11 +108,7 @@ func BuildVision(d VisionDeps) (*visionattach.Store, capabilities.VisionService)
 		cloud = visioninspect.New(store, cloudResolver)
 	}
 
-	mode := d.Mode
-	if mode == nil {
-		mode = func() locus.Mode { return locus.DefaultMode }
-	}
-	svc := visioninspect.NewCaching(visioninspect.NewLocus(local, cloud, mode))
+	svc := visioninspect.NewCaching(visioninspect.NewFallback(local, cloud))
 	return store, svc
 }
 

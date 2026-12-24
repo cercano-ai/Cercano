@@ -4,7 +4,6 @@ import (
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/watchdog"
 	"cercano/source/server/pkg/config"
 	"context"
@@ -40,7 +39,7 @@ func TestWatchdogTaskRouting(t *testing.T) {
 					}
 					return cfg.TaskAssignment(got)
 				}, Destinations: map[config.Destination]inference.Candidate{config.DestinationSecondary: {Provider: cloud, Profile: "secondary", IsCloud: true}}}
-			}, func() locus.Mode { return locus.CloudPrimary }, nil)
+			}, nil)
 			e.SetDestinationModelFor(func(sel inference.Selection, tier config.Tier) string {
 				return string(sel.Destination) + "-" + string(tier)
 			})

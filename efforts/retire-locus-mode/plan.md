@@ -18,7 +18,7 @@ Tests: rewrite locus-pinning tests to pin post-removal behavior — local
 placement via task assignment, primary-chain failover, `SelectDestination`
 without mode override.
 
-- [ ] Delete `internal/locus` package and its tests
+- [~] Delete `internal/locus` package and its tests
 - [ ] Remove `Engine.modeFn` / `NewEngine` mode parameter and `routingSnapshot()` mode override (engine.go); update `toolstack.EngineDeps.LocusMode` wiring
 - [ ] Remove the locus gating from `startupFallback` (startup_fallback.go); keep local-startup-failure → next-provider behavior
 - [ ] Remove `Tiers.Mode` and `Select(mode, role)` mode parameter; remove `SelectDestination`'s `*_only` cross-tier vetoes (router.go)
@@ -36,7 +36,7 @@ Tests: rewritten gating tests — modelwindow meters by local runtime presence,
 vision failover works in both directions, runner fallback targets the primary
 chain.
 
-- [ ] `managedrouting`: remove the `LocusMode` tier preference in `developerPreference` (selection.go); developer preference resolves from the provider set alone
+- [~] `managedrouting`: remove the `LocusMode` tier preference in `developerPreference` (selection.go); developer preference resolves from the provider set alone
 - [ ] `modelwindow`: replace `LocusMode` switch with runtime-window selection based on the actual provider/locus of the selection (modelwindow.go)
 - [ ] `visioninspect`: remove `cloudAllowed`/`localAllowed` mode gates; vision failover tries the configured providers in order (locus.go)
 - [ ] `agent.go`: delete dead `currentLocusMode()` and `SetLocusModeGetter`
@@ -57,7 +57,7 @@ Tests: legacy `locus_mode`/`local_*` keys load with warning and are not
 persisted; `--setup` reset no longer lists the key; dev-host validation works
 without the mode.
 
-- [ ] Remove `LocusMode` field, default, and validation from `pkg/config`
+- [~] Remove `LocusMode` field, default, and validation from `pkg/config`
 - [ ] Add tolerated-and-ignored legacy key path: `locus_mode` (and `local_*` spellings) dropped with a one-line deprecation warning, never persisted (extend `applyLegacyLocalKeys`)
 - [ ] Remove `locus_mode` from `setupResetRoots` (setup_reset.go)
 - [ ] Remove `LocusMode` from setupstate (state.go); handle old persisted values on read (ignore)
@@ -78,7 +78,7 @@ internal/server/*_test.go.
 Tests: config get/update round-trips without the field; watcher no longer
 reports locus changes; cfg_race and locus_resolve tests removed or rewritten.
 
-- [ ] Remove `locus_mode` fields from `UpdateConfigRequest` (field 8), `GetConfigResponse` (field 11), `ConfigSnapshot` (field 1); reserve numbers 8/11/1 respectively
+- [~] Remove `locus_mode` fields from `UpdateConfigRequest` (field 8), `GetConfigResponse` (field 11), `ConfigSnapshot` (field 1); reserve numbers 8/11/1 respectively
 - [ ] Regenerate proto with pinned toolchain (`--proto_path=proto`); verify generated diff is minimal
 - [ ] Remove `LocusMode` from agentclient `Config`/`ConfigUpdate` and its proto mapping (client.go)
 - [ ] Remove server-side config handling: validation, mutation, `locus_mode` change reporting, `LocusMode()` accessor, watcher locus delivery (server.go, config_watcher.go)

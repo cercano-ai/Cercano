@@ -2,7 +2,6 @@ package dispatch
 
 import (
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 	"context"
 	"testing"
@@ -16,7 +15,7 @@ func TestDestinationRedirectBudgetExecution(t *testing.T) {
 			e := NewEngine(func() inference.Tiers {
 				snapshot := c.Clone()
 				return inference.Tiers{Cloud: p, Open: l, TaskFor: snapshot.TaskAssignment, ResolveDestination: snapshot.ResolveDestination, Destinations: map[config.Destination]inference.Candidate{config.DestinationPrimary: {Provider: p, Profile: "p", IsCloud: true}, config.DestinationSecondary: {Provider: s, Profile: "s", IsCloud: true}}}
-			}, func() locus.Mode { return locus.CloudPrimary }, nil)
+			}, nil)
 			e.SetDestinationModelFor(func(sel inference.Selection, tier config.Tier) string {
 				return sel.Provider.Name() + "-" + string(tier)
 			})

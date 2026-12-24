@@ -13,7 +13,6 @@ import (
 	cfgsvc "cercano/source/server/internal/hostsvc/config"
 	"cercano/source/server/internal/hostsvc/permissions"
 	providerssvc "cercano/source/server/internal/hostsvc/providers"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/runner"
 	"cercano/source/server/internal/secrets"
 	"cercano/source/server/internal/toolstack"
@@ -30,7 +29,6 @@ func BuildWorkerWatchdogForTest(cfg pkgcfg.Config, r providerssvc.Resolver) *wat
 		Providers: func() dispatch.Providers {
 			return dispatch.Providers{Cloud: r.Cloud(), Open: r.Open()}
 		},
-		LocusMode: func() locus.Mode { m, _ := locus.ParseMode(cfg.LocusMode); return m },
 	})
 	engine.SetModelFor(workerDispatchModelFor(cfg))
 	engine.SetTaskAssignment(cfg.TaskAssignment)

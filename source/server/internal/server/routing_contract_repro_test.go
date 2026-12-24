@@ -171,7 +171,6 @@ func TestProviderCandidatesRetainBuiltProfileIdentity(t *testing.T) {
 func TestProviderGraphRetainsTaskAssignmentsUntilRebuild(t *testing.T) {
 	s, _ := newTestServer()
 	c := config.Defaults()
-	c.LocusMode = "cloud_only"
 	c.CloudProfiles = []config.CloudProfile{{Name: "p", Flavor: "messages"}, {Name: "b", Flavor: "messages"}}
 	c.ActiveCloudProfile = "p"
 	c.SecondaryCloudProfile = "p"

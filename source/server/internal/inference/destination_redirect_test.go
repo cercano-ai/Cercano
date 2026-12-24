@@ -1,7 +1,6 @@
 package inference
 
 import (
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 	"testing"
 )
@@ -22,24 +21,13 @@ func TestDestinationRedirectSelection(t *testing.T) {
 			tiers := Tiers{Cloud: stubLLM{"p"}, Open: stubLLM{"l"}, ResolveDestination: c.ResolveDestination, Destinations: map[config.Destination]Candidate{
 				p: {Provider: stubLLM{"p"}, Profile: "primary", IsCloud: true}, s: {Provider: stubLLM{"s"}, Profile: "secondary", IsCloud: true},
 			}}
-			sel, err := SelectDestination(locus.CloudPrimary, tt.from, tiers)
+			sel, err := SelectDestination(tt.from, tiers)
 			if err != nil || sel.Destination != tt.want {
 				t.Fatalf("got %+v, %v; want %s", sel, err, tt.want)
 			}
 			wantName := map[config.Destination]string{p: "p", s: "s", l: "l"}[tt.want]
 			if sel.Provider.Name() != wantName || sel.FellBack {
 				t.Fatalf("incorrect route: %+v", sel)
-			}
-			// Placement policy is evaluated against the final route, not the origin.
-			forbidden := locus.OpenOnly
-			if tt.want == l {
-				forbidden = locus.CloudOnly
-			}
-			// Primary retains its locus policy (open_only selects Local), unlike Secondary.
-			if tt.want != p {
-				if _, err := SelectDestination(forbidden, tt.from, tiers); err == nil {
-					t.Fatal("final placement prohibition bypassed")
-				}
 			}
 		})
 	}
@@ -64,7 +52,7 @@ func TestDestinationRedirectFailures(t *testing.T) {
 			} else {
 				tiers.Destinations = map[config.Destination]Candidate{config.DestinationSecondary: {Provider: stubLLM{"source-secondary"}, IsCloud: true}}
 			}
-			if sel, err := SelectDestination(locus.CloudPrimary, tt.from, tiers); err == nil {
+			if sel, err := SelectDestination(tt.from, tiers); err == nil {
 				t.Fatalf("unexpected selection %+v", sel)
 			}
 		})

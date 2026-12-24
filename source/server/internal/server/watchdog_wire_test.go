@@ -9,7 +9,6 @@ import (
 	"cercano/source/server/internal/dispatch"
 	cfgsvc "cercano/source/server/internal/hostsvc/config"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/watchdog"
 	"cercano/source/server/pkg/config"
 )
@@ -32,7 +31,6 @@ func TestBuildWatchdogDisabledByDefault(t *testing.T) {
 func TestBuildWatchdogEnabled(t *testing.T) {
 	eng := dispatch.NewEngine(
 		func() dispatch.Providers { return dispatch.Providers{} },
-		func() locus.Mode { return locus.OpenOnly },
 		nil,
 	)
 	s := NewServer(nil, nil, nil, nil, nil)
@@ -54,7 +52,6 @@ func TestBuildWatchdogEnabled(t *testing.T) {
 func TestBuildWatchdogSkipsUnknownChecks(t *testing.T) {
 	eng := dispatch.NewEngine(
 		func() dispatch.Providers { return dispatch.Providers{} },
-		func() locus.Mode { return locus.OpenOnly },
 		nil,
 	)
 	s := NewServer(nil, nil, nil, nil, nil)

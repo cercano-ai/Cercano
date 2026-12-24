@@ -32,7 +32,6 @@ import (
 	"cercano/source/server/internal/inference/resilience"
 	"cercano/source/server/internal/llm"
 	ollamallm "cercano/source/server/internal/llm/ollama"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/modelevidence"
 	"cercano/source/server/internal/modelmetadata"
 	"cercano/source/server/internal/modelpolicy"
@@ -562,7 +561,6 @@ func (w *WorkerServer) buildDeps(ctx context.Context, start *proto.StartTurn, cr
 		Providers: func() inference.Tiers {
 			return provSvc.Candidates()
 		},
-		LocusMode:        func() locus.Mode { m, _ := locus.ParseMode(cfg.LocusMode); return m },
 		CtxLoader:        ctxLoader,
 		ModelFor:         workerDispatchModelFor(cfg),
 		DelegationConfig: func() pkgcfg.DelegationConfig { return cfg.Delegation }, TaskAssignment: cfg.TaskAssignment,
@@ -578,8 +576,7 @@ func (w *WorkerServer) buildDeps(ctx context.Context, start *proto.StartTurn, cr
 	})
 
 	// Build the shared vision-as-tool store + service, mirroring the host. Local
-	// Vision is cloud-first whenever the locus permits cloud, with local/open as
-	// fallback and open_only as a hard no-cloud boundary. The store is
+	// Vision is cloud-first, with local/open as the fallback lane. The store is
 	// per-process, so images added during this worker turn live only for the turn
 	// — which is exactly the scope inspect_image needs, as it runs within the same
 	// turn's tool loop. The SAME store instance is handed to buildWorkerToolSvc
@@ -592,7 +589,6 @@ func (w *WorkerServer) buildDeps(ctx context.Context, start *proto.StartTurn, cr
 		},
 		CloudProvider: func() inference.Provider { return provSvc.Cloud() },
 		CloudTarget:   func() (visioninspect.Resolved, bool) { return toolstack.ResolveCloudVision(provSvc.Cloud()) },
-		Mode:          func() locus.Mode { m, _ := locus.ParseMode(cfg.LocusMode); return m },
 	})
 
 	openFailureLog := failurelog.NewWriter
@@ -821,13 +817,12 @@ func runtimeIsHostManaged(runtime string) bool {
 
 func (r *workerResolver) Main() (inference.Provider, bool, bool, error) {
 	candidates := r.Candidates()
-	mode := candidates.Mode
 	assignment := candidates.TaskFor(pkgcfg.TaskChat)
 	model := candidates.ModelFor(inference.Selection{IsCloud: false}, assignment.Quality.CapabilityTier())
 	if candidates.OpenReady != nil && !candidates.OpenReady(model) {
 		candidates.Open = nil
 	}
-	sel, err := inference.SelectDestination(mode, assignment.Destination, candidates)
+	sel, err := inference.SelectDestination(assignment.Destination, candidates)
 	if err != nil {
 		return nil, false, false, err
 	}
@@ -839,7 +834,6 @@ func (r *workerResolver) Main() (inference.Provider, bool, bool, error) {
 
 func (r *workerResolver) Candidates() inference.Tiers {
 	c := r.cfgSvc.Get()
-	mode, _ := locus.ParseMode(c.LocusMode)
 	modelFor := func(sel inference.Selection, t pkgcfg.Tier) string {
 		if !sel.IsCloud {
 			return openTierModel(c, t)
@@ -851,7 +845,7 @@ func (r *workerResolver) Candidates() inference.Tiers {
 	}
 	return inference.Tiers{DeveloperConfig: &c, ManagedRoute: func(ctx context.Context, route v1.Route, destination pkgcfg.Destination) (inference.Candidate, error) {
 		return managedrouting.BindRoute(ctx, c, route, destination, r.openProv, r.diagnosticBuild)
-	}, Mode: mode, ModelFor: modelFor, OpenReady: func(model string) bool { return dispatch.OpenModelReadyFor(c, model) }, Cloud: r.cloudProv, Open: r.openProv, TaskFor: c.TaskAssignment, ResolveDestination: c.ResolveDestination, Destinations: map[pkgcfg.Destination]inference.Candidate{
+	}, ModelFor: modelFor, OpenReady: func(model string) bool { return dispatch.OpenModelReadyFor(c, model) }, Cloud: r.cloudProv, Open: r.openProv, TaskFor: c.TaskAssignment, ResolveDestination: c.ResolveDestination, Destinations: map[pkgcfg.Destination]inference.Candidate{
 		pkgcfg.DestinationPrimary:   {Provider: r.cloudProv, Profile: c.ActiveCloudProfile, IsCloud: true},
 		pkgcfg.DestinationSecondary: {Provider: r.secondaryProv, Profile: c.SecondaryCloudProfile, IsCloud: true},
 	}}
@@ -879,7 +873,10 @@ func (r *workerResolver) PrimaryModel() string {
 	if err != nil {
 		return ""
 	}
-	cloud := destination != pkgcfg.DestinationLocal && c.LocusMode != "open_only" && (destination == pkgcfg.DestinationSecondary || c.LocusMode != "open_primary")
+	cloud := destination != pkgcfg.DestinationLocal
+	if preferred, _ := c.DestinationProfiles(destination); preferred == "" && destination == pkgcfg.DestinationPrimary {
+		cloud = false
+	}
 	return r.MainModel(cloud)
 }
 func (r *workerResolver) Rebuild() error              { return nil }
@@ -889,7 +886,6 @@ func (r *workerResolver) Open() inference.Provider    { return r.openProv }
 func (r *workerResolver) ActiveCloudModel() string {
 	return r.MainModel(true)
 }
-func (r *workerResolver) LocusMode() string                                               { return r.cfgSvc.Get().LocusMode }
 func (r *workerResolver) Router() providerssvc.RouterCloudUpdater                         { return nil }
 func (r *workerResolver) Registry() *engine.EngineRegistry                                { return nil }
 func (r *workerResolver) CatalogManager() *ollamacatalog.Manager                          { return nil }

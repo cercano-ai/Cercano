@@ -11,7 +11,6 @@ import (
 	cfgsvc "cercano/source/server/internal/hostsvc/config"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/localruntime/catalogdefaults"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/openmodels"
 	"cercano/source/server/pkg/config"
 )
@@ -24,7 +23,7 @@ func TestNativeFixtureSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const legacy = "ollama_url: http://127.0.0.1:11434\nopen_runtime: ollama\nopen_model: qwen2.5:0.5b\nlocus_mode: open_only\nport: \"50083\"\ncloud_profiles: []\n"
+	const legacy = "ollama_url: http://127.0.0.1:11434\nopen_runtime: ollama\nopen_model: qwen2.5:0.5b\nport: \"50083\"\ncloud_profiles: []\n"
 	const catalog = "llama_server:catalog:qwen3-14b-q4_k_m"
 	for _, tt := range []struct {
 		name, yaml, want string
@@ -33,7 +32,7 @@ func TestNativeFixtureSelection(t *testing.T) {
 		{"historical_missing_chat_quality", legacy, "", false},
 		{"corrected_standard_chat", string(corrected), "qwen2.5:0.5b", true},
 		{"explicit_premium_override", legacy + "models:\n  open:\n    overrides:\n      ollama:\n        most_capable: qwen3:8b\n", "qwen3:8b", true},
-		{"native_catalog_default", "open_runtime: llama_server\nlocus_mode: open_only\n", catalog, false},
+		{"native_catalog_default", "open_runtime: llama_server\n", catalog, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.yaml")
@@ -64,7 +63,7 @@ func TestNativeFixtureSelection(t *testing.T) {
 				} else {
 					t.Logf("Main rejected missing model: %v", err)
 				}
-				engine := dispatch.NewEngine(s.Candidates, func() locus.Mode { return locus.OpenOnly }, nil)
+				engine := dispatch.NewEngine(s.Candidates, nil)
 				_, err := engine.Dispatch(context.Background(), dispatch.Spec{RoutingTask: config.TaskChat})
 				if err == nil || !strings.Contains(err.Error(), "selected task model unavailable") {
 					t.Fatalf("Dispatch must propagate missing model error, got %v", err)

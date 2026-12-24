@@ -14,7 +14,6 @@ import (
 	"cercano/source/server/internal/engine"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/managedrouting"
 	"cercano/source/server/internal/managedsettings"
 	"cercano/source/server/internal/modelwindow"
@@ -285,14 +284,6 @@ func selectSummarizer(ctx context.Context, deps WiringDeps, tiers inference.Tier
 		assignment = tiers.TaskFor(config.TaskCompaction)
 	}
 	tier := assignment.Quality.CapabilityTier()
-	mode, err := locus.ParseMode(deps.Cfg.LocusMode)
-	if tiers.Mode != "" {
-		mode = tiers.Mode
-		err = nil
-	}
-	if err != nil {
-		return inference.Selection{}, assignment, "", err
-	}
 	localModel := ""
 	if tiers.ModelFor != nil {
 		localModel = tiers.ModelFor(inference.Selection{}, tier)
@@ -305,7 +296,7 @@ func selectSummarizer(ctx context.Context, deps WiringDeps, tiers inference.Tier
 	if tiers.OpenReady != nil && !tiers.OpenReady(localModel) {
 		tiers.Open = nil
 	}
-	selected, err = inference.SelectDestination(mode, assignment.Destination, tiers)
+	selected, err = inference.SelectDestination(assignment.Destination, tiers)
 	if err != nil {
 		return inference.Selection{}, assignment, "", err
 	}

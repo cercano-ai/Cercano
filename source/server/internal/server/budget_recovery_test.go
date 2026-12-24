@@ -14,7 +14,6 @@ import (
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/runner"
 	"cercano/source/server/internal/taskrun"
 	"cercano/source/server/pkg/config"
@@ -50,7 +49,7 @@ func TestBudgetReviewServerRecoveryDiscovery(t *testing.T) {
 		reg := agenttools.NewRegistry()
 		reg.MustRegister(recoveryRead{&reads})
 		s.SetToolRegistry(reg)
-		eng := dispatch.NewEngine(func() inference.Tiers { return inference.Tiers{Cloud: provider, Open: provider} }, func() locus.Mode { return locus.CloudPrimary }, nil)
+		eng := dispatch.NewEngine(func() inference.Tiers { return inference.Tiers{Cloud: provider, Open: provider} }, nil)
 		eng.SetModelFor(func(bool, config.Tier) string { return "test-model" })
 		eng.SetTaskAssignment(func(config.Task) config.TaskAssignment {
 			return config.TaskAssignment{Quality: config.CostEconomy, Destination: config.DestinationPrimary}
@@ -158,7 +157,7 @@ func TestBudgetReviewRecoveryPreservesFrozenPolicy(t *testing.T) {
 		reg := agenttools.NewRegistry()
 		reg.MustRegister(recoveryRead{&reads})
 		s.SetToolRegistry(reg)
-		eng := dispatch.NewEngine(func() inference.Tiers { return inference.Tiers{Cloud: provider, Open: provider} }, func() locus.Mode { return locus.CloudPrimary }, nil)
+		eng := dispatch.NewEngine(func() inference.Tiers { return inference.Tiers{Cloud: provider, Open: provider} }, nil)
 		eng.SetModelFor(func(bool, config.Tier) string { return "test-model" })
 		eng.SetTaskAssignment(func(config.Task) config.TaskAssignment {
 			return config.TaskAssignment{Quality: config.CostEconomy, Destination: config.DestinationPrimary}

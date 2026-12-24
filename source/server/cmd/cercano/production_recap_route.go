@@ -7,7 +7,6 @@ import (
 
 	"cercano/source/server/internal/agent"
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/loopcompact"
 	"cercano/source/server/internal/managedrouting"
 	"cercano/source/server/pkg/config"
@@ -39,14 +38,7 @@ func resolveRecapRoute(ctx context.Context, d loopcompact.WiringDeps) (context.C
 				}
 			}
 		}
-		mode, modeErr := locus.ParseMode(d.Cfg.LocusMode)
-		if tiers.Mode != "" {
-			mode, modeErr = tiers.Mode, nil
-		}
-		err = modeErr
-		if err == nil {
-			selected, err = inference.SelectDestination(mode, assignment.Destination, tiers)
-		}
+		selected, err = inference.SelectDestination(assignment.Destination, tiers)
 		if err == nil && tiers.ModelFor != nil {
 			model = tiers.ModelFor(selected, assignment.Quality.CapabilityTier())
 		}

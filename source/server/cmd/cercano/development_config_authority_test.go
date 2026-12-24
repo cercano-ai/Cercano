@@ -18,7 +18,7 @@ func TestDevelopmentConfigAuthorityIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	selected := filepath.Join(shared, "config.yaml")
-	if err := os.WriteFile(selected, []byte("locus_mode: cloud_only\n"), 0600); err != nil {
+	if err := os.WriteFile(selected, []byte(""), 0600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := developmentConfigAuthority(state, selected)

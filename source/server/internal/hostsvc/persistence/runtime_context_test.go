@@ -18,7 +18,7 @@ func TestMeterUsesServingModelAndRejectsStaleGeneration(t *testing.T) {
 	if err := store.EnsureConversation(t.Context(), "conv", "/fixture", "local"); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Config{OpenRuntime: "llama_server", LocusMode: "cloud_primary"}
+	cfg := config.Config{OpenRuntime: "llama_server", }
 	cfgSvc := cfgsvc.New("", cfg, nil)
 	s := &svc{convAgent: viewportResumeFakeAgent{store: store}, cfgSvc: cfgSvc, primaryModel: func() string { return "claude-sonnet-4-6" }}
 	current := llm.RuntimeContext{Window: 65536, InstanceID: "process-1"}

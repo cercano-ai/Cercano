@@ -6,11 +6,21 @@ import (
 	"cercano/source/server/pkg/config"
 )
 
+// LocalPrimaryRuntime reports whether the configured provider set places the
+// local runtime in the Primary destination (no cloud profile configured), so
+// the launched context size is authoritative for metering.
+func LocalPrimaryRuntime(cfg config.Config) bool {
+	preferred, backup := cfg.DestinationProfiles(config.DestinationPrimary)
+	return preferred == "" && backup == ""
+}
+
 // MeterWindow preserves cloud/other-runtime policy. llama-server requires a live
 // runtime resolver; config alone returns unknown, never a family-name guess.
+// The local runtime window applies when the primary provider set has no cloud
+// profile (the open runtime serves the primary destination); otherwise the
+// published table governs cloud and other providers.
 func MeterWindow(cfg config.Config, model string) contextmeter.ModelWindow {
-	switch cfg.LocusMode {
-	case "open_primary", "open_only":
+	if LocalPrimaryRuntime(cfg) {
 		if cfg.OpenRuntime == "llama_server" {
 			return contextmeter.ModelWindow{}
 		}
@@ -20,10 +30,8 @@ func MeterWindow(cfg config.Config, model string) contextmeter.ModelWindow {
 		// Config yielded nothing usable (e.g. no runtime configured); fall
 		// through to the published table rather than reporting a zero window,
 		// which would render as a divide-by-zero meter.
-		return contextmeter.ModelWindowFor(model)
-	default:
-		return contextmeter.ModelWindowFor(model)
 	}
+	return contextmeter.ModelWindowFor(model)
 }
 
 // LocalRuntimeWindow retains static policy for other runtimes. Managed

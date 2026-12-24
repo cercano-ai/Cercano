@@ -11,7 +11,6 @@ import (
 	"cercano/source/server/internal/conversation"
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/taskrun"
 	"google.golang.org/grpc/metadata"
 )
@@ -24,7 +23,7 @@ func TestPinnedFailedTaskTabUsesExistingDismissal(t *testing.T) {
 	tasks := store.(conversation.TaskStore)
 	// Exercise the real failure path, rather than inventing a task record.
 	s.closeTaskManager()
-	engine := dispatch.NewEngine(func() inference.Tiers { return inference.Tiers{} }, func() locus.Mode { return locus.OpenOnly }, nil)
+	engine := dispatch.NewEngine(func() inference.Tiers { return inference.Tiers{} }, nil)
 	manager, err := taskrun.NewPreparedOwnedCompletion(tasks, engine.Dispatch, nil, s.coexistence.admission, s.resolvePreparedTaskOwner)
 	if err != nil {
 		t.Fatal(err)

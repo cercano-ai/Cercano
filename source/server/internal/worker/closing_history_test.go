@@ -71,7 +71,7 @@ func TestClosingTurnJoinsReadOnlyHistoryWithoutCleanupFailure(t *testing.T) {
 				connections <- conn
 				return conn, err
 			}
-			cfg := cfgsvc.New("", config.Config{LocusMode: "open_primary"}, secrets.NewMemory())
+			cfg := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 			wr := worker.NewWorkerRunnerForTest(&fakeHistory{}, cfg, newTestBroker(), newHostSecrets(nil), dial)
 			wr.(worker.HistorySetter).SetHistory(conversation.HistoryReaderFunc(func(ctx context.Context, _ string, _ conversation.HistoryQuery) ([]conversation.HistoryEntry, error) {
 				close(entered)

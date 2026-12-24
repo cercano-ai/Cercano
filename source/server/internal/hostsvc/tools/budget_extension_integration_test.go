@@ -21,7 +21,6 @@ import (
 	"cercano/source/server/internal/conversation"
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/managedsettings"
 	"cercano/source/server/internal/managedsettings/settingstest"
 	"cercano/source/server/internal/taskrun"
@@ -70,7 +69,7 @@ func TestBudgetExtensionDispatchIntegration(t *testing.T) {
 					tiers := inference.Tiers{Cloud: p, Open: p, ManagedRoute: func(context.Context, v1.Route, config.Destination) (inference.Candidate, error) {
 						return inference.Candidate{Provider: p, IsCloud: true}, nil
 					}}
-					eng := dispatch.NewEngine(func() inference.Tiers { return tiers }, func() locus.Mode { return locus.CloudPrimary }, nil)
+					eng := dispatch.NewEngine(func() inference.Tiers { return tiers }, nil)
 					eng.SetModelFor(func(bool, config.Tier) string { return "model" })
 					eng.SetTaskAssignment(func(config.Task) config.TaskAssignment {
 						return config.TaskAssignment{Quality: config.CostEconomy, Destination: config.DestinationPrimary}

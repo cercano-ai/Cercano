@@ -144,7 +144,6 @@ func TestWorker_RealProcess_CrashIsolated(t *testing.T) {
 	var models config.ModelsConfig
 	models.SetOverride("ollama", config.TierMostCapable, "crash-test-model")
 	cfg := cfgsvc.New("", config.Config{
-		LocusMode:   "open_only",
 		OpenRuntime: "ollama",
 		OllamaURL:   ollamaURL,
 		Models:      models,

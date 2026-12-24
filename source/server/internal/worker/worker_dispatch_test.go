@@ -7,7 +7,6 @@ import (
 	projectctx "cercano/source/server/internal/context"
 	"cercano/source/server/internal/dispatch"
 	toolssvc "cercano/source/server/internal/hostsvc/tools"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/toolstack"
 	pkgcfg "cercano/source/server/pkg/config"
 )
@@ -22,7 +21,6 @@ func TestBuildWorkerToolSvc_WiresDispatch(t *testing.T) {
 	ctxLoader := projectctx.NewLoader()
 	eng := toolstack.NewEngine(toolstack.EngineDeps{
 		Providers: func() dispatch.Providers { return dispatch.Providers{} },
-		LocusMode: func() locus.Mode { var m locus.Mode; return m },
 		CtxLoader: ctxLoader,
 		ModelFor:  func(bool, pkgcfg.Tier) string { return "model" },
 	})
@@ -46,7 +44,6 @@ func TestBuildWorkerToolSvc_WiresEnterProfile(t *testing.T) {
 	ctxLoader := projectctx.NewLoader()
 	eng := toolstack.NewEngine(toolstack.EngineDeps{
 		Providers: func() dispatch.Providers { return dispatch.Providers{} },
-		LocusMode: func() locus.Mode { var m locus.Mode; return m },
 		CtxLoader: ctxLoader,
 		ModelFor:  func(bool, pkgcfg.Tier) string { return "model" },
 	})

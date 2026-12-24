@@ -1739,7 +1739,6 @@ type UpdateConfigRequest struct {
 	// because the proxy handles auth (Claude Max OAuth in Meridian's case).
 	CloudBaseUrl    string `protobuf:"bytes,6,opt,name=cloud_base_url,json=cloudBaseUrl,proto3" json:"cloud_base_url,omitempty"`
 	OpenRuntime     string `protobuf:"bytes,7,opt,name=open_runtime,json=openRuntime,proto3" json:"open_runtime,omitempty"`             // Open-weight runtime name: "ollama", "llama_server", or "mistralrs"
-	LocusMode       string `protobuf:"bytes,8,opt,name=locus_mode,json=locusMode,proto3" json:"locus_mode,omitempty"`                   // cloud_only|cloud_primary|open_primary|open_only
 	WatchdogEnabled string `protobuf:"bytes,9,opt,name=watchdog_enabled,json=watchdogEnabled,proto3" json:"watchdog_enabled,omitempty"` // "" = unchanged, "true"/"false"
 	WatchdogEcho    string `protobuf:"bytes,10,opt,name=watchdog_echo,json=watchdogEcho,proto3" json:"watchdog_echo,omitempty"`         // "" = unchanged, "true"/"false"
 	// Compaction — Development Tools. String-encoded bool ("" | "true" | "false")
@@ -1868,13 +1867,6 @@ func (x *UpdateConfigRequest) GetCloudBaseUrl() string {
 func (x *UpdateConfigRequest) GetOpenRuntime() string {
 	if x != nil {
 		return x.OpenRuntime
-	}
-	return ""
-}
-
-func (x *UpdateConfigRequest) GetLocusMode() string {
-	if x != nil {
-		return x.LocusMode
 	}
 	return ""
 }
@@ -2373,7 +2365,7 @@ type RoutingMetadata struct {
 	Escalated     bool                   `protobuf:"varint,3,opt,name=escalated,proto3" json:"escalated,omitempty"`                     // Whether the request was escalated to cloud
 	Endpoint      string                 `protobuf:"bytes,4,opt,name=endpoint,proto3" json:"endpoint,omitempty"`                        // Active Ollama endpoint URL that served the request
 	IsFallback    bool                   `protobuf:"varint,5,opt,name=is_fallback,json=isFallback,proto3" json:"is_fallback,omitempty"` // Whether the fallback (local) endpoint was used
-	IsCloud       bool                   `protobuf:"varint,6,opt,name=is_cloud,json=isCloud,proto3" json:"is_cloud,omitempty"`          // Locus: the request was served by the cloud tier
+	IsCloud       bool                   `protobuf:"varint,6,opt,name=is_cloud,json=isCloud,proto3" json:"is_cloud,omitempty"`          // the request was served by the cloud tier
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7994,7 +7986,6 @@ type GetConfigResponse struct {
 	CloudState      string `protobuf:"bytes,8,opt,name=cloud_state,json=cloudState,proto3" json:"cloud_state,omitempty"`
 	Port            string `protobuf:"bytes,9,opt,name=port,proto3" json:"port,omitempty"`
 	OpenRuntime     string `protobuf:"bytes,10,opt,name=open_runtime,json=openRuntime,proto3" json:"open_runtime,omitempty"`
-	LocusMode       string `protobuf:"bytes,11,opt,name=locus_mode,json=locusMode,proto3" json:"locus_mode,omitempty"`
 	WatchdogEnabled bool   `protobuf:"varint,12,opt,name=watchdog_enabled,json=watchdogEnabled,proto3" json:"watchdog_enabled,omitempty"`
 	WatchdogEcho    bool   `protobuf:"varint,13,opt,name=watchdog_echo,json=watchdogEcho,proto3" json:"watchdog_echo,omitempty"`
 	// Compaction — Development Tools. Reported as plain bools since the reader
@@ -8124,13 +8115,6 @@ func (x *GetConfigResponse) GetPort() string {
 func (x *GetConfigResponse) GetOpenRuntime() string {
 	if x != nil {
 		return x.OpenRuntime
-	}
-	return ""
-}
-
-func (x *GetConfigResponse) GetLocusMode() string {
-	if x != nil {
-		return x.LocusMode
 	}
 	return ""
 }
@@ -15573,8 +15557,6 @@ func (*Cancel) Descriptor() ([]byte, []int) {
 // (the watchdog supervisor reads it live).
 type ConfigSnapshot struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Locus mode (cloud_only|cloud_primary|open_primary|open_only).
-	LocusMode string `protobuf:"bytes,1,opt,name=locus_mode,json=locusMode,proto3" json:"locus_mode,omitempty"`
 	// Active cloud profile — the worker uses these to construct the cloud provider.
 	ActiveCloudProfile string `protobuf:"bytes,2,opt,name=active_cloud_profile,json=activeCloudProfile,proto3" json:"active_cloud_profile,omitempty"`
 	CloudFlavor        string `protobuf:"bytes,3,opt,name=cloud_flavor,json=cloudFlavor,proto3" json:"cloud_flavor,omitempty"`    // messages|chat_completions|responses|bedrock
@@ -15675,13 +15657,6 @@ func (x *ConfigSnapshot) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ConfigSnapshot.ProtoReflect.Descriptor instead.
 func (*ConfigSnapshot) Descriptor() ([]byte, []int) {
 	return file_agent_proto_rawDescGZIP(), []int{206}
-}
-
-func (x *ConfigSnapshot) GetLocusMode() string {
-	if x != nil {
-		return x.LocusMode
-	}
-	return ""
 }
 
 func (x *ConfigSnapshot) GetActiveCloudProfile() string {
@@ -22511,8 +22486,7 @@ const file_agent_proto_rawDesc = "" +
 	"\x05index\x18\x01 \x01(\x05R\x05index\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\x12\x1d\n" +
 	"\n" +
-	"media_type\x18\x03 \x01(\tR\tmediaType\"\x89\n" +
-	"\n" +
+	"media_type\x18\x03 \x01(\tR\tmediaType\"\xfc\t\n" +
 	"\x13UpdateConfigRequest\x12\x1d\n" +
 	"\n" +
 	"open_model\x18\x01 \x01(\tR\topenModel\x12%\n" +
@@ -22523,9 +22497,7 @@ const file_agent_proto_rawDesc = "" +
 	"\n" +
 	"ollama_url\x18\x05 \x01(\tR\tollamaUrl\x12$\n" +
 	"\x0ecloud_base_url\x18\x06 \x01(\tR\fcloudBaseUrl\x12!\n" +
-	"\fopen_runtime\x18\a \x01(\tR\vopenRuntime\x12\x1d\n" +
-	"\n" +
-	"locus_mode\x18\b \x01(\tR\tlocusMode\x12)\n" +
+	"\fopen_runtime\x18\a \x01(\tR\vopenRuntime\x12)\n" +
 	"\x10watchdog_enabled\x18\t \x01(\tR\x0fwatchdogEnabled\x12#\n" +
 	"\rwatchdog_echo\x18\n" +
 	" \x01(\tR\fwatchdogEcho\x12,\n" +
@@ -22547,7 +22519,8 @@ const file_agent_proto_rawDesc = "" +
 	"\x14mistralrs_paged_attn\x18\x19 \x01(\tR\x12mistralrsPagedAttn\x12?\n" +
 	"\x1cmistralrs_pa_memory_fraction\x18\x1a \x01(\tR\x19mistralrsPaMemoryFraction\x123\n" +
 	"\x16mistralrs_pa_memory_mb\x18\x1d \x01(\tR\x13mistralrsPaMemoryMb\x12@\n" +
-	"\x1dagent_shutdown_on_last_client\x18\x1c \x01(\tR\x19agentShutdownOnLastClient\"J\n" +
+	"\x1dagent_shutdown_on_last_client\x18\x1c \x01(\tR\x19agentShutdownOnLastClientJ\x04\b\b\x10\tR\n" +
+	"locus_mode\"J\n" +
 	"\x14UpdateConfigResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"O\n" +
@@ -23031,7 +23004,7 @@ const file_agent_proto_rawDesc = "" +
 	"resultJson\x12\x19\n" +
 	"\bis_error\x18\x02 \x01(\bR\aisError\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\"\x12\n" +
-	"\x10GetConfigRequest\"\x93\v\n" +
+	"\x10GetConfigRequest\"\x86\v\n" +
 	"\x11GetConfigResponse\x12\x1d\n" +
 	"\n" +
 	"ollama_url\x18\x01 \x01(\tR\tollamaUrl\x12\x1d\n" +
@@ -23047,9 +23020,7 @@ const file_agent_proto_rawDesc = "" +
 	"cloudState\x12\x12\n" +
 	"\x04port\x18\t \x01(\tR\x04port\x12!\n" +
 	"\fopen_runtime\x18\n" +
-	" \x01(\tR\vopenRuntime\x12\x1d\n" +
-	"\n" +
-	"locus_mode\x18\v \x01(\tR\tlocusMode\x12)\n" +
+	" \x01(\tR\vopenRuntime\x12)\n" +
 	"\x10watchdog_enabled\x18\f \x01(\bR\x0fwatchdogEnabled\x12#\n" +
 	"\rwatchdog_echo\x18\r \x01(\bR\fwatchdogEcho\x12,\n" +
 	"\x12elide_tool_results\x18\x0e \x01(\bR\x10elideToolResults\x12,\n" +
@@ -23072,7 +23043,8 @@ const file_agent_proto_rawDesc = "" +
 	"\x1dagent_shutdown_on_last_client\x18\x1e \x01(\bR\x19agentShutdownOnLastClient\x1a=\n" +
 	"\x0fModelTiersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x18\x10\x19R\x17models_default_provider\"\x13\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\v\x10\fJ\x04\b\x18\x10\x19R\n" +
+	"locus_modeR\x17models_default_provider\"\x13\n" +
 	"\x11ListSkillsRequest\"\x96\x01\n" +
 	"\tSkillInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
@@ -23630,10 +23602,8 @@ const file_agent_proto_rawDesc = "" +
 	"\tTurnError\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x128\n" +
 	"\x18enterprise_policy_denied\x18\x02 \x01(\bR\x16enterprisePolicyDenied\"\b\n" +
-	"\x06Cancel\"\x8d\x13\n" +
-	"\x0eConfigSnapshot\x12\x1d\n" +
-	"\n" +
-	"locus_mode\x18\x01 \x01(\tR\tlocusMode\x120\n" +
+	"\x06Cancel\"\x80\x13\n" +
+	"\x0eConfigSnapshot\x120\n" +
 	"\x14active_cloud_profile\x18\x02 \x01(\tR\x12activeCloudProfile\x12!\n" +
 	"\fcloud_flavor\x18\x03 \x01(\tR\vcloudFlavor\x12#\n" +
 	"\rcloud_backend\x18\x04 \x01(\tR\fcloudBackend\x12\x1f\n" +
@@ -23684,7 +23654,8 @@ const file_agent_proto_rawDesc = "" +
 	"\arouting\x180 \x01(\v2\x16.agent.RoutingSnapshotR\arouting\x12(\n" +
 	"\x10tier_vision_open\x181 \x01(\tR\x0etierVisionOpen\x12-\n" +
 	"\x12deepinfra_profiles\x185 \x03(\tR\x11deepinfraProfiles\x120\n" +
-	"\x14llama_server_enabled\x186 \x01(\bR\x12llamaServerEnabledJ\x04\b\x0f\x10\x10J\x04\b\x11\x10\x12J\x04\b\x13\x10\x14J\x04\b\x15\x10\x16J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19R\x17tier_most_capable_cloudR\x13tier_everyday_cloudR\x15tier_fast_light_cloudR\x1atier_fast_light_text_cloudR\x14tier_embedding_cloudR\x10default_provider\"\xa9\x02\n" +
+	"\x14llama_server_enabled\x186 \x01(\bR\x12llamaServerEnabledJ\x04\b\x01\x10\x02J\x04\b\x0f\x10\x10J\x04\b\x11\x10\x12J\x04\b\x13\x10\x14J\x04\b\x15\x10\x16J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19R\n" +
+	"locus_modeR\x17tier_most_capable_cloudR\x13tier_everyday_cloudR\x15tier_fast_light_cloudR\x1atier_fast_light_text_cloudR\x14tier_embedding_cloudR\x10default_provider\"\xa9\x02\n" +
 	"\x12ModelMetadataEntry\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x19\n" +
 	"\bbase_url\x18\x02 \x01(\tR\abaseUrl\x12\x14\n" +

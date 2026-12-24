@@ -86,7 +86,7 @@ func TestDispatchEventRealHostStream(t *testing.T) {
 	dial := func(ctx context.Context) (*grpc.ClientConn, error) {
 		return grpc.NewClient("passthrough:///dispatch-test", grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	}
-	cfg := cfgsvc.New("", pkgcfg.Config{LocusMode: "open_only"}, secrets.NewMemory())
+	cfg := cfgsvc.New("", pkgcfg.Config{}, secrets.NewMemory())
 	r := NewWorkerRunnerWithDial(nil, cfg, nil, dial).(*workerRunner)
 	r.ensureSubagent = store.EnsureSubagentConversation
 	events := store.(conversation.DispatchEventStore)

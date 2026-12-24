@@ -5,7 +5,6 @@ import (
 	tools "cercano/source/server/internal/hostsvc/tools"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/toolstack"
 	"cercano/source/server/pkg/config"
 	"context"
@@ -36,7 +35,7 @@ func (p *runtimeTargetProvider) RuntimeContext(_ context.Context, model string, 
 func TestCapabilityBudgetUsesPreparedRuntimeTarget(t *testing.T) {
 	provider := &runtimeTargetProvider{}
 	selections := 0
-	e := toolstack.NewEngine(toolstack.EngineDeps{Providers: func() inference.Tiers { selections++; return inference.Tiers{Open: provider} }, LocusMode: func() locus.Mode { return locus.OpenOnly }, ModelFor: func(bool, config.Tier) string { return "large" }})
+	e := toolstack.NewEngine(toolstack.EngineDeps{Providers: func() inference.Tiers { selections++; return inference.Tiers{Open: provider} }, ModelFor: func(bool, config.Tier) string { return "large" }})
 	svc := tools.New(nil, nil, nil, nil)
 	svc.SetEngine(e)
 	n := 8192

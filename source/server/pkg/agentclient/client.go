@@ -336,7 +336,6 @@ type Config struct {
 	CloudAPIKeySet        bool
 	CloudState            string // "ok" | "absent" | "error"
 	Port                  string
-	LocusMode             string
 	WatchdogEnabled       bool
 	WatchdogEcho          bool
 	WatchdogMode          string
@@ -389,7 +388,6 @@ func (c *Client) GetConfig(ctx context.Context) (*Config, error) {
 		CloudAPIKeySet:            resp.GetCloudApiKeySet(),
 		CloudState:                resp.GetCloudState(),
 		Port:                      resp.GetPort(),
-		LocusMode:                 resp.GetLocusMode(),
 		WatchdogEnabled:           resp.GetWatchdogEnabled(),
 		WatchdogEcho:              resp.GetWatchdogEcho(),
 		WatchdogMode:              resp.GetWatchdogMode(),
@@ -427,7 +425,6 @@ type ConfigUpdate struct {
 	CloudModel            string
 	CloudAPIKey           string
 	CloudBaseURL          string
-	LocusMode             string
 	WatchdogEnabled       string // "" = unchanged, "true"/"false"
 	WatchdogEcho          string // "" = unchanged, "true"/"false"
 	WatchdogMode          string // "" = unchanged, "challenge-and-justify"/"strict"
@@ -1980,7 +1977,6 @@ func (c *Client) UpdateConfig(ctx context.Context, u ConfigUpdate) (string, erro
 		CloudModel:                u.CloudModel,
 		CloudApiKey:               u.CloudAPIKey,
 		CloudBaseUrl:              u.CloudBaseURL,
-		LocusMode:                 u.LocusMode,
 		WatchdogEnabled:           u.WatchdogEnabled,
 		WatchdogEcho:              u.WatchdogEcho,
 		WatchdogMode:              u.WatchdogMode,

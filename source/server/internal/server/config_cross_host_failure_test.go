@@ -11,17 +11,17 @@ import (
 func TestCrossHostConfigWatcherFailedApply(t *testing.T) {
 	a, b := crossHostServers(t)
 	// Establish an old usable graph using the ordinary apply path first.
-	r, err := b.UpdateConfig(context.Background(), &proto.UpdateConfigRequest{LocusMode: "open_only"})
+	r, err := b.UpdateConfig(context.Background(), &proto.UpdateConfigRequest{})
 	if err != nil || !r.Success {
 		t.Fatalf("initial apply: %+v %v", r, err)
 	}
 	a.reloadConfigFromDisk(context.Background())
-	oldMode := b.DispatchCandidates().Mode
+	oldGraph := b.DispatchCandidates()
 	b.providerSvc = removalRebuildFailure{b.providerSvc}
 	events, unsub := b.events.subscribe()
 	defer unsub()
 	draft := a.cfgSvc.Get()
-	draft.LocusMode = "cloud_only"
+	draft.Port = "19999"
 	if err := a.cfgSvc.SaveAndSet(draft); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestCrossHostConfigWatcherFailedApply(t *testing.T) {
 	// Explicit qualification boundary: baseline adoption is not policy freshness.
 	// Existing admission still exposes the old graph, and an identical revision
 	// reload is skipped. This test records the gap, not cross-host certification.
-	if b.DispatchCandidates().Mode != oldMode {
+	if got := b.DispatchCandidates(); got.Cloud != oldGraph.Cloud || got.Open != oldGraph.Open {
 		t.Fatal("fixture did not retain old graph")
 	}
 	diagnostic = captureConfigDiagnostic(t, func() { b.reloadConfigFromDisk(context.Background()) })

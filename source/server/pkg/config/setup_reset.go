@@ -18,7 +18,7 @@ var setupResetRoots = []string{
 	"cloud_provider", "cloud_model", "cloud_api_key", "cloud_base_url",
 	"cloud_profiles", "active_cloud_profile", "backup_cloud_profile",
 	"secondary_cloud_profile", "secondary_backup_cloud_profile",
-	"task_assignments", "secondary_redirect", "local_redirect", "locus_mode",
+	"task_assignments", "secondary_redirect", "local_redirect",
 	"llama_server", "mistralrs", "models", "model_profiles",
 }
 

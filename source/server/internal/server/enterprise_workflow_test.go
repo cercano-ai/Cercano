@@ -267,7 +267,7 @@ func TestEnterpriseServiceWorkflow(t *testing.T) {
 		restore = modelpolicy.Install(host)
 		svc = newServerWithLogs(agent.NewAgent(nil, nil), nil, nil, nil, nil, filepath.Join(dir, "routing.jsonl"), filepath.Join(dir, "failures.jsonl"))
 		profile := config.CloudProfile{Name: "fixture", Flavor: "chat_completions", BaseURL: env.Origin + "/__demo/model/v1", TierOverrides: map[config.CostTier]string{config.CostStandard: "personal-unapproved"}}
-		svc.SetConfigPersistence("", config.Config{LocusMode: "cloud_only", ExecutionMode: "in_process", ActiveCloudProfile: "fixture", CloudProfiles: []config.CloudProfile{profile}})
+		svc.SetConfigPersistence("", config.Config{ExecutionMode: "in_process", ActiveCloudProfile: "fixture", CloudProfiles: []config.CloudProfile{profile}})
 		// The deterministic fixture models have a declared 128K capacity. Real
 		// providers obtain this evidence from their catalog rather than this test.
 		svc.providerSvc.SetProfileModelEvidence(func(p config.CloudProfile, model string) modelmetadata.Evidence {

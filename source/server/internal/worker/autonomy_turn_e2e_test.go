@@ -123,7 +123,7 @@ func TestWorkerAutonomousEntryPersistsLedgerAndContinues(t *testing.T) {
 			grpc.WithTransportCredentials(insecure.NewCredentials()))
 	}
 
-	cfg := cfgsvc.New("", config.Config{LocusMode: "open_only"}, secrets.NewMemory())
+	cfg := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	r := worker.NewWorkerRunnerWithDial(&recordingHistory{}, cfg, newTestBroker(), dial)
 
 	// Wire the host-owned ledger: the same adapter the server wires in

@@ -63,7 +63,7 @@ type dispatchArgs struct {
 
 // tierForDispatch maps the model-facing "how much brain" knob onto a taxonomy
 // tier. It expresses reasoning demand only — never location. Where the tier
-// resolves (open vs cloud) is decided downstream by the user's locus mode via
+// resolves (open vs cloud) is decided downstream by the configured provider set via
 // the saved dispatch assignment, not here. Omission leaves quality unset for
 // the engine; unknown explicit values retain the historical Economy mapping.
 func tierForDispatch(s string) config.Tier {

@@ -105,7 +105,7 @@ func prepareConfigFixture(t *testing.T) ([]byte, string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	data := []byte("# synthetic settings\nlocus_mode: cloud_only\nactive_cloud_profile: fixture\ncloud_api_key: synthetic-inline-secret\ncloud_profiles:\n  - name: fixture\n    credential_ref: synthetic-reference\n")
+	data := []byte("# synthetic settings\nactive_cloud_profile: fixture\ncloud_api_key: synthetic-inline-secret\ncloud_profiles:\n  - name: fixture\n    credential_ref: synthetic-reference\n")
 	if err := os.WriteFile(path, data, 0644); err != nil {
 		t.Fatal(err)
 	}

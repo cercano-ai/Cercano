@@ -13,7 +13,6 @@ import (
 
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/modelmetadata"
 	"cercano/source/server/internal/routingwire"
 	cfg "cercano/source/server/pkg/config"
@@ -37,7 +36,6 @@ func TestRoutingSettingsSnapshotWorkerHTTP(t *testing.T) {
 				}
 				c.CloudProfiles = nil
 				c.OpenRuntime = "llama_server"
-				c.LocusMode = "cloud_only"
 				credentials := map[string]string{}
 				windows := map[string]int{"p": 16384, "pb": 65536, "s": 131072, "sb": 32768}
 				for _, name := range []string{"p", "pb", "s", "sb"} {
@@ -123,7 +121,7 @@ func TestRoutingSettingsSnapshotWorkerHTTP(t *testing.T) {
 				if primaryBackup && (response.Route == nil || response.Route.Profile != "pb" || response.Route.ContextWindow != 65536 || response.Model != "same-id") {
 					t.Fatalf("Primary attribution: %+v", response)
 				}
-				e := dispatch.NewEngine(resolver.Candidates, func() locus.Mode { return locus.CloudOnly }, nil)
+				e := dispatch.NewEngine(resolver.Candidates, nil)
 				e.SetTaskAssignment(restored.TaskAssignment)
 				e.SetDestinationModelFor(func(sel inference.Selection, tier cfg.Tier) string {
 					p, _ := restored.Profile(sel.Profile)

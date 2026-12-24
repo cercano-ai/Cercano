@@ -131,7 +131,7 @@ func TestProductionSingleHostStartupShutdown(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cfg := config.Config{OpenRuntime: "ollama", OllamaURL: "http://unreachable.invalid", ExecutionMode: "in_process", LocusMode: "open_only"}.WithSnapshot(base.Snapshot())
+			cfg := config.Config{OpenRuntime: "ollama", OllamaURL: "http://unreachable.invalid", ExecutionMode: "in_process", }.WithSnapshot(base.Snapshot())
 			cfg.Agent.ShutdownOnLastClient = true
 			cfg.Watchdog.Enabled = true
 			cfg.Watchdog.Audit.Enabled = true
