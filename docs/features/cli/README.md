@@ -81,7 +81,6 @@ involve inference.
 | `/cloud [list]`, `/cloud use <name>`, `/cloud key <name> <api-key>` | List saved profiles, select the active profile, or store its key. Prefer the masked Cloud editor for credentials. |
 | `/model [status\|models <profile>\|set <profile> <exact-model-id>\|clear]` | Inspect, pin or clear the session's main-chat model. |
 | `/escalate`, `/ultrathink` | Pin this session to the configured Premium model; send the message after success. No arguments. |
-| `/locus [cloud_only\|cloud_primary\|local_primary\|local_only]` | Inspect or change locus policy. |
 | `/m`, `/runtime` | Open Local Models management or Runtime configuration. |
 | `/mcp [list]` | Open the MCP configuration tab. |
 | `/mcp add <name> <command> [args…]`, `/mcp remove <name>`, `/mcp restart <name>` | Manage hosted MCP servers. |

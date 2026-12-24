@@ -1,5 +1,11 @@
 # Developer Settings Section Implementation Plan
 
+> **Historical record / design context.** Original dates, status labels, proposed
+> APIs and unchecked steps below describe this document's implementation stage,
+> not a current feature matrix or authorization to execute a plan. Config examples
+> that mention `locus_mode` predate its retirement; placement now follows the
+> configured provider set. Consult the [Agent Capabilities index](../README.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add a "Developer" settings section with **Watchdog enabled** + **Echo watchdog conversation** toggles that persist to the server config and take effect live.

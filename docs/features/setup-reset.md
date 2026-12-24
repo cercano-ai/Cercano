@@ -11,7 +11,7 @@ This is a **developer reset**, not a factory reset or a coordinated maintenance 
 ## What resets
 
 - Model choices and overrides, local runtime settings/endpoints/tuning, custom model paths and cloud profile model/image choices.
-- Cloud profiles, Primary/Secondary bindings and backups, task routing overrides, redirects and locus choice.
+- Cloud profiles, Primary/Secondary bindings and backups, task routing overrides, and redirects.
 - Cercano-owned stored API keys and OAuth token sets, including entries left over from deleted profiles, plus legacy inline credential fields.
 - Previous setup answers and rollback baseline. The next normal interactive client launch begins a fresh setup run.
 

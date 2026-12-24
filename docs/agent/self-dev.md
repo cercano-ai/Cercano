@@ -63,7 +63,7 @@ Choose `class` at the semantic entry point:
 
 Chat is Primary/Standard; omitted dispatch class uses Default dispatch (Secondary/Standard). Unknown explicit classes are rejected. Prefer omitting `tier` so the chosen class's saved quality applies. Explicit `light`, `standard`, or `deep` changes quality only; it never chooses a destination, class or permission grant. Light uses the persisted `economy` value.
 
-Secondary/Local redirects resolve before placement and model selection. Only the final destination's models, credentials and backup chain apply. Saved source assignments remain unchanged. Locus policy still prohibits forbidden placement; final Secondary cannot fall through to Primary/Local. Tool permissions remain the explicit grant and approval system, independent of model quality. See [the routing guide](../cloud-routing.md).
+Secondary/Local redirects resolve before placement and model selection. Only the final destination's models, credentials and backup chain apply. Saved source assignments remain unchanged. Placement follows the configured provider set; final Secondary cannot fall through to Primary/Local. Tool permissions remain the explicit grant and approval system, independent of model quality. See [the routing guide](../cloud-routing.md).
 
 The old RoleCoproc/default-light delegation policy is retired. Text analysis uses Reconnaissance; the explicit `local` tool retains its existing local-offload intent. New first-party callers must pass a task class; do not infer one from role, prompt text or tool/source names.
 

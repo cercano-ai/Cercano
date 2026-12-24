@@ -57,8 +57,6 @@ is disabled. Resuming a conversation displays its saved override as well.
   forbidden pins rather than silently substituting another route. An explicit
   per-request model override can take precedence over the saved model; the
   combined identity is still checked.
-- Local-only locus restrictions still apply. A cloud pin cannot bypass that
-  privacy boundary.
 - Removing or renaming the saved account makes the pin fail visibly. Use
   `/model clear` or select another account, even when chat cannot respond.
 - Works with both in-process and crash-isolated worker execution. Workers get a

@@ -40,6 +40,6 @@ the reported route to confirm the resulting placement.
 - Model quality and savings are workload-dependent, not guaranteed by a tier name.
 
 See the [routing reference](../../cloud-routing.md) for defaults, model bindings,
-redirects, and failure behavior, and [placement policy](../locus-mode.md).
+redirects, and failure behavior.
 
 Back to the [feature index](README.md).

@@ -223,7 +223,7 @@ gate). This doc records the decision; that track carries the implementation.
 ## Historical decisions
 
 The entries below describe previous iterations. The resource-first flow above
-supersedes their locus/template-first navigation and eligibility rules.
+supersedes their mode/template-first navigation and eligibility rules.
 
 
 ### 2026-07-11 — RAM-tiered open recommendations + enroll-on-finish (implemented)
@@ -247,12 +247,13 @@ Wires the previously planned open-model path end to end:
 - **Readiness = on-disk** (`dispatch.OpenModelReady`) is in place, so routing
   treats a still-downloading open model as absent and crosses to cloud.
 
-### 2026-07-10 — locus-first rewrite
+### 2026-07-10 — routing-mode-first rewrite (superseded)
 
-- **Locus is the organizing first question.** The old "open or cloud?"
-  `StepPrimary` is removed; the four locus modes carry the whole "how do you
-  want to use Cercano" decision, with `cloud_primary` and `open_only`
-  recommended, `open_primary` as cost-saver, `cloud_only` discouraged.
+- **A routing mode was the organizing first question.** The old "open or cloud?"
+  `StepPrimary` was removed; four routing modes carried the whole "how do you
+  want to use Cercano" decision, with cloud-primary and open-only
+  recommended, open-primary as cost-saver, cloud-only discouraged. These modes
+  have since been retired; routing now follows the configured provider set.
 - **Catalog: curated set + HuggingFace browse + architecture gate (Option C).**
   Open models come from a curated compatibility catalog we author and test —
   the only source setup touches. `/m` browse switches from the Ollama library
@@ -265,7 +266,7 @@ Wires the previously planned open-model path end to end:
 - **Cloud covers the download gap via readiness = on-disk.** An open tier
   registers as present only when its GGUF is downloaded; while downloading it
   reads absent, so routing crosses to cloud automatically with no new fallback
-  logic. `open_only` has no cover and the completion gate says so.
+  logic. Open-only configurations had no cover and the completion gate said so.
 - **No download screen.** Open-model downloads start in the background at
   finish; `/m` shows progress; the closing message tells the user cloud covers
   the gap until they land.
@@ -275,8 +276,8 @@ Wires the previously planned open-model path end to end:
   warning at its source.
 - **Cloud step supports multiple profiles** — one required, additional ones as
   backup/switchable.
-- **Hard completion gate.** Success is reported only when the locus's required
-  path resolves; otherwise an explicit incomplete screen and non-zero exit.
+- **Hard completion gate.** Success is reported only when the selected mode's
+  required path resolved; otherwise an explicit incomplete screen and non-zero exit.
 - **Legacy `runSetup` retired**; `cercano setup` enters this wizard.
 - **Catalog expansion is in scope.** Per-tier GGUF entries must be added to the
   curated compatibility catalog (superseding the two-entry `defaultCatalog`
