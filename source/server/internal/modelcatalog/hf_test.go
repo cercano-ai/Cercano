@@ -173,9 +173,14 @@ func TestCompatible_GatesArchitecture(t *testing.T) {
 	if !(HFModelDetail{Architecture: "qwen3"}).Compatible() {
 		t.Error("qwen3 should be compatible")
 	}
-	// The whole point: qwen3-next is filtered before a user can pull it.
-	if (HFModelDetail{Architecture: "qwen3next"}).Compatible() {
-		t.Error("qwen3next should be gated as incompatible")
+	// The pinned llama.cpp 1.2.0 build ships qwen3next, so it is no longer
+	// the gated example; nemochonk (support landed upstream after the 1.2.0
+	// tag) is filtered before a user can pull it.
+	if !(HFModelDetail{Architecture: "qwen3next"}).Compatible() {
+		t.Error("qwen3next should be compatible (in the pinned 1.2.0 table)")
+	}
+	if (HFModelDetail{Architecture: "nemochonk"}).Compatible() {
+		t.Error("nemochonk should be gated as incompatible")
 	}
 }
 

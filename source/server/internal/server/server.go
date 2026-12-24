@@ -3423,9 +3423,11 @@ func (s *Server) activeCatalogFormat() string {
 
 // runtimeArchSupported reports whether the target runtime's build can load a
 // model of this architecture. The compatibility gate is runtime-specific:
-// llama-server and mistral.rs compile in different loader sets (mistral.rs can
-// load qwen3next; llama.cpp can't), so the gate is chosen by the download's
-// target runtime rather than hardcoded to llama-server.
+// llama-server and mistral.rs compile in different loader sets and use
+// different architecture-name spaces (llama.cpp gates on the 1.2.0
+// llama-arch.cpp table; mistral.rs on its own model_type registry), so the
+// gate is chosen by the download's target runtime rather than hardcoded to
+// llama-server.
 func runtimeArchSupported(runtime, arch string) bool {
 	if strings.EqualFold(runtime, "mistralrs") {
 		return mistralrscompat.Supported(arch)

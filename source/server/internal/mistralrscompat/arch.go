@@ -32,9 +32,12 @@
 //     a mismatch conservatively gates out (safe: no bad download), pending the
 //     config.json arch mapping that the online-safetensors discovery adds.
 //
-// The headline difference from llamacompat: this set INCLUDES qwen3next (and
-// the other new hybrid-MoE families) — the architectures llama.cpp can't yet
-// load. That divergence is the whole reason mistral.rs is a second runtime.
+// The headline difference from llamacompat: this set uses mistral.rs's
+// model_type identifiers, and mistral.rs keeps loaders for names the pinned
+// llama.cpp table has retired or never had (e.g. "mistral", "mixtral",
+// "deepseekv3"). That divergence is the whole reason mistral.rs is a second
+// runtime. (Note: qwen3next used to be the canonical example — llama.cpp
+// 1.2.0's table now ships it too, so it is no longer a divergence.)
 // (Whether a given qwen3next build is *stable on Metal* is a separate concern —
 // the curated Metal catalog holds it back until the upstream fixes release;
 // this gate only answers "does a loader exist.")
@@ -68,7 +71,7 @@ var supportedArches = map[string]struct{}{
 	"gpt_oss":          {},
 	"hunyuanv1dense":   {},
 	"hunyuanv1moe":     {},
-	"qwen3next":        {}, // the point: llama.cpp can't load this; mistral.rs can.
+	"qwen3next":        {}, // mistral.rs loader; llama.cpp 1.2.0 also ships it now.
 	"lfm2":             {},
 	"lfm2_moe":         {},
 }

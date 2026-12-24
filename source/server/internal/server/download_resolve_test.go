@@ -34,12 +34,13 @@ func (f *fakeCatalogBackend) ResolveDownload(_ context.Context, _, file string) 
 
 // TestBuildCatalogDownloadRecord_GatesUnsupportedArch is the safety net: an
 // architecture llama.cpp can't load is refused before any download, even from
-// a backend that happily offers it.
+// a backend that happily offers it. nemochonk is the live example: support
+// landed upstream after the pinned 1.2.0 tag.
 func TestBuildCatalogDownloadRecord_GatesUnsupportedArch(t *testing.T) {
-	b := &fakeCatalogBackend{arch: "qwen3next", files: []catalog.Variant{{Name: "x-Q4_K_M.gguf"}}}
+	b := &fakeCatalogBackend{arch: "nemochonk", files: []catalog.Variant{{Name: "x-Q4_K_M.gguf"}}}
 	_, err := buildCatalogDownloadRecord(context.Background(), b, "some/repo", "", "mid", "llama_server", "/models")
 	if err == nil {
-		t.Fatal("expected refusal for unsupported architecture qwen3next")
+		t.Fatal("expected refusal for unsupported architecture nemochonk")
 	}
 	if !strings.Contains(err.Error(), "architecture") {
 		t.Errorf("error = %v, want an architecture-refusal message", err)
@@ -93,12 +94,14 @@ func TestPickDefaultQuant(t *testing.T) {
 }
 
 // TestBuildCatalogDownloadRecord_RuntimeAwareGate pins the runtime-specific
-// gate: qwen3next is refused for llama-server (llamacompat) but admitted for
-// mistral.rs (mistralrscompat). Same model, opposite verdicts by target runtime.
+// gate: mistral is refused for llama-server (llamacompat — the arch name is
+// absent from the pinned 1.2.0 table) but admitted for mistral.rs
+// (mistralrscompat has a "mistral" loader). Same model, opposite verdicts
+// by target runtime.
 func TestBuildCatalogDownloadRecord_RuntimeAwareGate(t *testing.T) {
 	newBackend := func() *fakeCatalogBackend {
 		return &fakeCatalogBackend{
-			arch:    "qwen3next",
+			arch:    "mistral",
 			files:   []catalog.Variant{{Name: "model-Q4_K_M.gguf"}},
 			urls:    []string{"https://hf/model-Q4_K_M.gguf"},
 			primary: "model-Q4_K_M.gguf",
@@ -106,10 +109,10 @@ func TestBuildCatalogDownloadRecord_RuntimeAwareGate(t *testing.T) {
 		}
 	}
 	if _, err := buildCatalogDownloadRecord(context.Background(), newBackend(), "some/repo", "", "mid", "llama_server", "/models"); err == nil {
-		t.Error("qwen3next must be refused for llama_server")
+		t.Error("mistral must be refused for llama_server")
 	}
 	if _, err := buildCatalogDownloadRecord(context.Background(), newBackend(), "some/repo", "", "mid", "mistralrs", "/models"); err != nil {
-		t.Errorf("qwen3next must be admitted for mistralrs, got: %v", err)
+		t.Errorf("mistral must be admitted for mistralrs, got: %v", err)
 	}
 }
 
