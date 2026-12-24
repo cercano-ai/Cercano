@@ -444,22 +444,16 @@ func (s *Server) runtimeMgr() localruntime.Manager {
 }
 
 // runtimeWantedModels returns the set of model refs that SHOULD be present on
-// disk for a runtime — its "default tier set" — sourced from config. Today
-// that is just the configured default model; when tier models (most_capable /
-// everyday / fast_light / …) become part of the ensured set, they are added
-// here, and the engine-agnostic EnsureModelsPresent fetches them uniformly for
-// every backend. Ollama manages its own model presence, so it wants nothing
-// from this path.
+// disk for a runtime: its effective default (warm) model — the explicit pin,
+// else the most-capable tier's model — resolved through the same
+// runtimeDefaultModel seam the readiness and observer paths use. When tier
+// models beyond the most-capable default become part of the ensured set, they
+// are added here, and the engine-agnostic EnsureModelsPresent fetches them
+// uniformly for every backend. Ollama manages its own model presence, so it
+// wants nothing from this path.
 func runtimeWantedModels(cfg config.Config, runtime string) []string {
-	switch runtime {
-	case "mistralrs":
-		if m := strings.TrimSpace(cfg.MistralRS.DefaultModel); m != "" {
-			return []string{m}
-		}
-	case "llama_server":
-		if m := strings.TrimSpace(cfg.LlamaServer.DefaultModel); m != "" {
-			return []string{m}
-		}
+	if m := runtimeDefaultModel(cfg, runtime); m != "" {
+		return []string{m}
 	}
 	return nil
 }
@@ -479,10 +473,20 @@ func runtimeWantedModels(cfg config.Config, runtime string) []string {
 // (which reads committed config) would see stale state — e.g. mid-UpdateConfig,
 // after mutating c.OpenRuntime but before the mutation lands.
 func effectiveOpenModelFor(cfg config.Config, t config.Tier) string {
-	if id, ok := cfg.Models.OverrideFor(cfg.OpenRuntime, t); ok {
+	return effectiveTierModelFor(cfg, cfg.OpenRuntime, t)
+}
+
+// effectiveTierModelFor is effectiveOpenModelFor for an explicit runtime, not
+// just the active one: the runtime's tier override, else that runtime's
+// catalog default for this machine's RAM. This is the resolution the
+// default-model seam (runtimeDefaultModel) falls back to when no explicit
+// pin is configured, so an unpinned runtime warms and reports readiness for
+// the same model its most-capable tier resolves to.
+func effectiveTierModelFor(cfg config.Config, runtime string, t config.Tier) string {
+	if id, ok := cfg.Models.OverrideFor(runtime, t); ok {
 		return id
 	}
-	return catalogdefaults.ForRuntime(cfg.OpenRuntime, uint64(sysram.Total()))[string(t)]
+	return catalogdefaults.ForRuntime(runtime, uint64(sysram.Total()))[string(t)]
 }
 
 func (s *Server) ensureRuntimeModelsPresent(ctx context.Context, cfg config.Config, runtime string) {
@@ -1865,22 +1869,28 @@ func (s *Server) updateConfigLocked(ctx context.Context, req *proto.UpdateConfig
 		}
 		// Runtime-swap auto-configure: for llama_server, run headless detection
 		// so an edit like `local_runtime: llama_server` in config.yaml
-		// populates Binary + DefaultModel from the environment (PATH lookup +
-		// GGUF scan) instead of silently landing a swap that fails on the next
-		// inference call. The swap itself proceeds either way — a failed
-		// detection lands as a OpenRuntimeStatusChanged{ok=false} event so
-		// the CLI can offer the install/model-picker flow.
+		// populates Binary from the environment (PATH lookup) instead of
+		// silently landing a swap that fails on the next inference call.
+		// DefaultModel is deliberately NOT persisted from detection: the pin
+		// is an explicit user override of the warm model, and an unset pin now
+		// falls back to the most-capable tier, so a transient auto-pick must
+		// not freeze into config.yaml. The swap itself proceeds either way —
+		// a failed detection lands as a OpenRuntimeStatusChanged{ok=false}
+		// event so the CLI can offer the install/model-picker flow.
 		if req.OpenRuntime == "llama_server" {
-			// Detect populates c.LlamaServer.Binary/DefaultModel in place from
-			// the environment (PATH + GGUF scan). We no longer capture the
-			// error here — the fresh chip is emitted by the runtime-agnostic
-			// openRuntimeStatus broadcast below, which re-derives readiness.
+			// Detect populates c.LlamaServer.Binary (and, when it can
+			// auto-pick, DefaultModel) in place from the environment (PATH +
+			// GGUF scan). We no longer capture the error here — the fresh chip
+			// is emitted by the runtime-agnostic openRuntimeStatus broadcast
+			// below, which re-derives readiness.
+			pin := c.LlamaServer.DefaultModel
 			if err := llamaserver.Detect(ctx, &c.LlamaServer); err != nil {
 				fmt.Printf("UpdateConfig: llama-server detection: %v\n", err)
 			} else {
 				fmt.Printf("UpdateConfig: llama-server auto-configured — binary=%s default_model=%s\n",
 					c.LlamaServer.Binary, c.LlamaServer.DefaultModel)
 			}
+			c.LlamaServer.DefaultModel = pin
 		}
 		// Provider block handled by providerSvc.Reconfigure (called below after
 		// all mutations are assembled). The resolved model is computed here and
@@ -2343,10 +2353,10 @@ func (s *Server) updateConfigLocked(ctx context.Context, req *proto.UpdateConfig
 			effects = append(effects, func() { s.broadcastConfigChanged("local_model", resolvedModel) })
 		}
 		if resolvedModel == "" && req.OpenRuntime == "llama_server" {
-			resolvedModel = c.LlamaServer.DefaultModel
+			resolvedModel = runtimeDefaultModel(c, "llama_server")
 		}
 		if resolvedModel == "" && req.OpenRuntime == "mistralrs" {
-			resolvedModel = c.MistralRS.DefaultModel
+			resolvedModel = runtimeDefaultModel(c, "mistralrs")
 		}
 		if resolvedModel == "" && req.OpenRuntime != "" {
 			resolvedModel = effectiveOpenModelFor(c, config.TierEveryday)

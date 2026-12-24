@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"cercano/source/server/internal/localruntime"
@@ -47,19 +48,29 @@ type openRuntimeReadiness struct {
 	SuggestedCommand string
 }
 
-// runtimeDefaultModel returns the configured default model string for a given
-// runtime — the one field that differs per runtime. This is the ONLY
-// runtime-name switch in the readiness path, and it exists solely to read the
-// right config field; everything downstream is uniform.
+// runtimeDefaultModel returns the effective default (warm) model for a given
+// runtime: the explicit per-runtime pin when configured — a deliberate user
+// override of which model the runtime keeps warm — else the most-capable
+// local tier's model (tier override → catalog recommendation by RAM). This
+// is the ONLY runtime-name switch in the readiness path, and it exists solely
+// to read the right config field; everything downstream is uniform. The
+// fallback makes the pin optional: an unpinned runtime no longer refuses to
+// disambiguate between on-disk GGUFs — it warms and reports readiness for
+// whatever its most-capable tier already resolves to.
 func runtimeDefaultModel(cfg config.Config, runtime string) string {
 	switch runtime {
 	case "mistralrs":
-		return strings.TrimSpace(cfg.MistralRS.DefaultModel)
+		if m := strings.TrimSpace(cfg.MistralRS.DefaultModel); m != "" {
+			return m
+		}
 	case "llama_server":
-		return strings.TrimSpace(cfg.LlamaServer.DefaultModel)
+		if m := strings.TrimSpace(cfg.LlamaServer.DefaultModel); m != "" {
+			return m
+		}
 	default:
 		return ""
 	}
+	return effectiveTierModelFor(cfg, runtime, config.TierMostCapable)
 }
 
 // resolveRuntimeDefault resolves a runtime's configured default model against
@@ -154,35 +165,68 @@ func (s *Server) modelDownloadReadiness(ctx context.Context, cfg config.Config, 
 // Missing="binary"; a model still downloading is readyDownloading; otherwise it
 // defers to Detect's model/GGUF resolution.
 func (s *Server) llamaServerReadiness(ctx context.Context, cfg config.Config) openRuntimeReadiness {
-	// If the default model resolves to a runtime record that is actively
-	// downloading, surface downloading rather than a binary/GGUF diagnostic —
-	// the file is on its way.
-	if rec, found := s.resolveRuntimeDefault(ctx, cfg, "llama_server"); found {
-		if rec.DownloadState == localruntime.Downloading {
-			return openRuntimeReadiness{
-				State:        readyDownloading,
-				Model:        rec,
-				Binary:       cfg.LlamaServer.Binary,
-				DefaultModel: cfg.LlamaServer.DefaultModel,
-				Message:      "llama-server default model downloading…",
-			}
+	pinned := strings.TrimSpace(cfg.LlamaServer.DefaultModel)
+
+	// The effective default — the pin, else the most-capable tier's model —
+	// resolving to a record that is actively downloading surfaces downloading
+	// rather than a binary/GGUF diagnostic: the file is on its way.
+	rec, found := s.resolveRuntimeDefault(ctx, cfg, "llama_server")
+	if found && rec.DownloadState == localruntime.Downloading {
+		return openRuntimeReadiness{
+			State:        readyDownloading,
+			Model:        rec,
+			Binary:       cfg.LlamaServer.Binary,
+			DefaultModel: pinned,
+			Message:      "llama-server default model downloading…",
 		}
 	}
 
-	llamaCfg := cfg.LlamaServer
+	// Unpinned: the warm model IS the most-capable tier's model, so readiness
+	// tracks that record's download state. Detect never validates a set
+	// default's presence, so an unpinned runtime must not report ready from
+	// Detect alone while the tier model is still off-disk.
+	if pinned == "" && found {
+		if rec.DownloadState != localruntime.Downloaded {
+			return openRuntimeReadiness{
+				State:    readyMissing,
+				Missing:  "model",
+				Binary:   cfg.LlamaServer.Binary,
+				Model:    rec,
+				Message:  fmt.Sprintf("llama-server most-capable model (%s) not downloaded", rec.DisplayName),
+			}
+		}
+		// On disk: only the binary check remains — Detect with the resolved
+		// path returns right after it.
+		detectCfg := cfg.LlamaServer
+		detectCfg.DefaultModel = rec.Path
+		return s.detectReadiness(detectCfg, pinned, rec)
+	}
+
+	// Pinned (Detect trusts the pin), or the effective model unresolvable in
+	// inventory (Detect's GGUF scan: autoselect, else the missing /
+	// disambiguation diagnostics).
+	return s.detectReadiness(cfg.LlamaServer, pinned, rec)
+}
+
+// detectReadiness maps one headless Detect run to the three-state readiness
+// vocabulary. It echoes the explicit pin — never Detect's transient auto-pick,
+// which is not persisted anywhere.
+func (s *Server) detectReadiness(llamaCfg config.LlamaServerConfig, pinned string, rec localruntime.ModelRecord) openRuntimeReadiness {
 	detectErr := llamaserver.Detect(context.Background(), &llamaCfg)
 	if detectErr == nil {
 		return openRuntimeReadiness{
 			State:        readyToServe,
 			Binary:       llamaCfg.Binary,
-			DefaultModel: llamaCfg.DefaultModel,
+			DefaultModel: pinned,
+			Model:        rec,
 			Message:      "llama-server runtime configured",
 		}
 	}
 	r := openRuntimeReadiness{
 		State:        readyMissing,
 		Binary:       llamaCfg.Binary,
-		DefaultModel: llamaCfg.DefaultModel,
+		DefaultModel: pinned,
+		Model:        rec,
 	}
 	if de, ok := detectErr.(*llamaserver.DetectError); ok {
 		r.Missing = de.Missing
