@@ -34,7 +34,7 @@ func (s *Server) sessionModel(ctx context.Context, convID string, req chatroute.
 		if err != nil {
 			return chatroute.Status{}, err
 		}
-		route := sessionTierRoute(s.cfgSvc.Get(), current)
+		route := sessionTierRoute(s.cfgSvc.Get(), s.openModels.Model, current)
 		if req.Profile != "" {
 			route.Profile = req.Profile
 		}
@@ -105,8 +105,10 @@ func (s *Server) sessionModel(ctx context.Context, convID string, req chatroute.
 		result.Note = "Session main-chat override; applies to the next message and persists on resume. No fallback. Delegation and background routing are unchanged. Model availability is checked by the provider on the next request."
 	}
 	cfg := s.cfgSvc.Get()
-	effective := sessionTierRoute(cfg, route)
-	if p, ok := cfg.Profile(effective.Profile); ok {
+	effective := sessionTierRoute(cfg, s.openModels.Model, route)
+	if effective.Profile == config.ProfileNameLocal {
+		result.Effective = &effective
+	} else if p, ok := cfg.Profile(effective.Profile); ok {
 		result.Effective = &effective
 		for _, q := range []config.CostTier{config.CostPremium, config.CostStandard, config.CostEconomy} {
 			result.Tiers = append(result.Tiers, chatroute.TierChoice{Tier: string(q), Model: cfg.ModelProfiles.ResolveCloudModelForTier(p, q.CapabilityTier())})
@@ -190,7 +192,7 @@ func (s *Server) SessionModel(ctx context.Context, req *proto.SessionModelReques
 	return &proto.SessionModelResponse{ResultJson: data}, nil
 }
 
-func sessionTierRoute(cfg config.Config, override *chatroute.Route) chatroute.Route {
+func sessionTierRoute(cfg config.Config, openModelFor func(config.Tier) string, override *chatroute.Route) chatroute.Route {
 	if override != nil {
 		return *override
 	}
@@ -198,6 +200,10 @@ func sessionTierRoute(cfg config.Config, override *chatroute.Route) chatroute.Ro
 	name, _ := cfg.DestinationProfiles(assignment.Destination)
 	if name == "" {
 		name = cfg.ActiveCloudProfile
+	}
+	if name == config.ProfileNameLocal {
+		// The reserved local profile rides the open runtime's per-tier models.
+		return chatroute.Route{Profile: name, Model: openModelFor(assignment.Quality.CapabilityTier())}
 	}
 	p, ok := cfg.Profile(name)
 	if !ok {

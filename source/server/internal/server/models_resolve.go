@@ -46,7 +46,9 @@ func (s *Server) TaskAssignment(task config.Task) config.TaskAssignment {
 	return s.cfgSvc.Get().TaskAssignment(task)
 }
 func (s *Server) DestinationModelFor(sel inference.Selection, tier config.Tier) string {
-	if !sel.IsCloud {
+	if !sel.IsCloud || sel.Profile == config.ProfileNameLocal {
+		// The reserved local profile rides the open runtime, so it resolves
+		// through the same per-tier open-model path as the local destination.
 		return s.resolveTierModel(tier)
 	}
 	c := s.cfgSvc.Get()

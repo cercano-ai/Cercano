@@ -78,13 +78,20 @@ func Snapshot(c config.Config) *proto.RoutingSnapshot {
 	c = c.Clone()
 	backups := []string{}
 	for _, name := range c.PrimaryBackups() {
+		// The reserved local member is not a cloud profile; keep it.
+		if name == config.ProfileNameLocal {
+			backups = append(backups, name)
+			continue
+		}
 		if _, exists := c.Profile(name); exists {
 			backups = append(backups, name)
 		}
 	}
 	c.SetPrimaryBackups(backups)
-	if _, exists := c.Profile(c.SecondaryBackupCloudProfile); !exists {
-		c.SecondaryBackupCloudProfile = ""
+	if c.SecondaryBackupCloudProfile != config.ProfileNameLocal {
+		if _, exists := c.Profile(c.SecondaryBackupCloudProfile); !exists {
+			c.SecondaryBackupCloudProfile = ""
+		}
 	}
 	out := &proto.RoutingSnapshot{Assignments: Assignments(c)}
 	for _, p := range c.ReferencedProfiles() {

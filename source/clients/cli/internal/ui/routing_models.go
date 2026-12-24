@@ -83,6 +83,11 @@ func (sp *settingsPage) buildRoutingModelsSection(c config.Config) form.Section 
 		key := fmt.Sprintf("routing-models-%d", i)
 		p, ok := known[name]
 		if !ok {
+			if name == profileLocal {
+				// The reserved local runtime is always valid and already has
+				// its own group below; no cloud profile exists under its name.
+				continue
+			}
 			// Routing names an account that is no longer configured.
 			groups = append(groups, form.Group{Title: name + " (unavailable)  ·  " + usage, Fields: []form.Field{
 				form.NewReadOnly(key+"-missing", "Models", "Account not found. Choose another account in Model tiers.", ""),

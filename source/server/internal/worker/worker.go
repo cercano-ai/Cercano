@@ -770,8 +770,21 @@ func buildWorkerProviders(ctx context.Context, cfg pkgcfg.Config, credSource cre
 		return profilechain.GuardVision(provider, confirmed, metadataFor), nil
 	}
 	r.diagnosticBuild = build
-	r.cloudProv, _ = profilechain.Build(cfg, pkgcfg.DestinationPrimary, build, workerChainEvents(pkgcfg.DestinationPrimary))
-	r.secondaryProv, _ = profilechain.Build(cfg, pkgcfg.DestinationSecondary, build, workerChainEvents(pkgcfg.DestinationSecondary))
+	// The reserved local member ("local") is served by the worker's open
+	// provider (host proxy for host-managed runtimes, direct Ollama client
+	// otherwise); its per-tier model comes from the same openTierModel source
+	// the worker's non-cloud dispatch uses.
+	chatTier := cfg.TaskAssignment(pkgcfg.TaskChat).Quality.CapabilityTier()
+	openAccount := profilechain.OpenAccount(func() (inference.Provider, func(string) string, error) {
+		return r.openProv, func(t string) string {
+			if t == "" {
+				t = string(chatTier)
+			}
+			return openTierModel(cfg, pkgcfg.Tier(t))
+		}, nil
+	})
+	r.cloudProv, _ = profilechain.BuildWithOpen(cfg, pkgcfg.DestinationPrimary, build, openAccount, workerChainEvents(pkgcfg.DestinationPrimary))
+	r.secondaryProv, _ = profilechain.BuildWithOpen(cfg, pkgcfg.DestinationSecondary, build, openAccount, workerChainEvents(pkgcfg.DestinationSecondary))
 
 	// Build the open provider, mirroring the host's openProviderFor: when the
 	// open runtime is llama-server the worker has no local access to it (the
@@ -838,6 +851,9 @@ func (r *workerResolver) Candidates() inference.Tiers {
 		if !sel.IsCloud {
 			return openTierModel(c, t)
 		}
+		if sel.Profile == pkgcfg.ProfileNameLocal {
+			return openTierModel(c, t)
+		}
 		if profile, ok := c.Profile(sel.Profile); ok {
 			return c.ModelProfiles.ResolveCloudModelForTier(profile, t)
 		}
@@ -859,6 +875,9 @@ func (r *workerResolver) MainModel(isCloud bool) string {
 			return ""
 		}
 		name, _ := c.DestinationProfiles(destination)
+		if name == pkgcfg.ProfileNameLocal {
+			return openTierModel(c, a.Quality.CapabilityTier())
+		}
 		if p, ok := c.Profile(name); ok {
 			return c.ModelProfiles.ResolveCloudModelForTier(p, a.Quality.CapabilityTier())
 		}

@@ -1162,6 +1162,9 @@ func (s *Server) UpsertCloudProfile(ctx context.Context, req *proto.UpsertCloudP
 	if name == "" {
 		return &proto.UpsertCloudProfileResponse{Ok: false, Error: "profile name is required"}, nil
 	}
+	if name == config.ProfileNameLocal {
+		return &proto.UpsertCloudProfileResponse{Ok: false, Error: config.ValidCloudProfileName(name).Error()}, nil
+	}
 	c := s.cfgSvc.Get()
 	np, _ := c.Profile(name)
 	np.Name = name

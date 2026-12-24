@@ -17,6 +17,11 @@ const (
 	DestinationLocal     Destination = "local"
 )
 
+// ProfileNameLocal is the reserved profile name that binds a Primary/Secondary
+// tier slot to the local open runtime (llama_server/ollama/mistralrs). It never
+// names a cloud profile — see ValidateRouting and UpsertCloudProfile.
+const ProfileNameLocal = "local"
+
 type Task string
 
 const (
@@ -333,6 +338,15 @@ func (c Config) ResolveDestination(d Destination) (Destination, error) {
 	}
 }
 
+// ValidCloudProfileName rejects names reserved by the runtime tiering, so
+// cloud profiles cannot shadow the reserved local member.
+func ValidCloudProfileName(name string) error {
+	if name == ProfileNameLocal {
+		return fmt.Errorf("%q is reserved for the local runtime", ProfileNameLocal)
+	}
+	return nil
+}
+
 func (c Config) ValidateRouting() error {
 	if err := c.Delegation.Validate(); err != nil {
 		return err
@@ -353,8 +367,12 @@ func (c Config) ValidateRouting() error {
 				return fmt.Errorf("%s preferred and backups must differ: duplicate profile %q", d, name)
 			}
 			seen[name] = true
-			if _, ok := c.Profile(name); !ok {
-				return fmt.Errorf("%s references missing profile %q", d, name)
+			// The reserved name binds the slot to the local open runtime; it
+			// intentionally has no CloudProfiles entry.
+			if name != ProfileNameLocal {
+				if _, ok := c.Profile(name); !ok {
+					return fmt.Errorf("%s references missing profile %q", d, name)
+				}
 			}
 		}
 	}

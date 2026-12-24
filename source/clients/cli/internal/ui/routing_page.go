@@ -15,6 +15,10 @@ import (
 	"cercano/source/server/pkg/config"
 )
 
+// profileLocal is the reserved profile name for the local open runtime. It is
+// never a cloud profile; the server rejects creating one under this name.
+const profileLocal = "local"
+
 func (sp *settingsPage) ensureRoutingDraft() {
 	if sp.routingDraft != nil {
 		return
@@ -74,10 +78,16 @@ func (sp *settingsPage) buildRoutingSections() []form.Section {
 			}
 		}
 		for _, name := range append([]string{a.Primary, a.Secondary, a.SecondaryBackup}, a.PrimaryBackupAccounts()...) {
-			if !seen[name] {
+			// The reserved local runtime is always configured, so it is never
+			// an unavailable reference.
+			if !seen[name] && name != profileLocal {
 				options = append(options, form.Option{Label: name + " (unavailable)", Value: name})
 				seen[name] = true
 			}
+		}
+		if !seen[profileLocal] {
+			options = append(options, form.Option{Label: "Local (open runtime)", Value: profileLocal})
+			seen[profileLocal] = true
 		}
 		return options
 	}
@@ -111,7 +121,7 @@ func (sp *settingsPage) buildRoutingSections() []form.Section {
 			form.NewButton(key+"-down", "  Move down", i+1 < len(backups)),
 			form.NewButton(key+"-remove", "  Remove account", true))
 	}
-	primaryFields = append(primaryFields, form.NewSelect("routing-primary-backup-add", "Add account", primaryOptions("", false), ""))
+	primaryFields = append(primaryFields, form.NewSelect("routing-primary-backup-add", "Add provider", primaryOptions("", false), ""))
 	tiers := form.Section{Title: "Model tiers", Groups: []form.Group{
 		{Title: "Primary", Fields: primaryFields},
 		{Title: "Secondary", Fields: []form.Field{
@@ -363,6 +373,9 @@ func (sp *settingsPage) discardSettingsDrafts() {
 }
 
 func (sp *settingsPage) routingAccountLabel(name string) string {
+	if name == profileLocal {
+		return "Local"
+	}
 	for _, provider := range sp.cloudView.Providers {
 		for _, p := range provider.Profiles {
 			if p.Name == name {
@@ -486,7 +499,7 @@ func (sp *settingsPage) editPrimaryBackup(action, value string) error {
 					return fmt.Errorf("account is already a backup")
 				}
 			}
-			exists := false
+			exists := value == profileLocal
 			for _, p := range sp.profiles {
 				if p.Name == value {
 					exists = true

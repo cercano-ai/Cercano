@@ -392,12 +392,27 @@ func (p *service) rebuildCloud() error {
 	}
 	defer p.rebuildAdmission.Leave()
 	c := p.cfgSvc.Get()
-	secondary, _ := profilechain.Build(c, cfg.DestinationSecondary, p.buildProfile, p.chainEvents(c, cfg.DestinationSecondary))
+	// Source for the reserved local member (config.ProfileNameLocal) in either
+	// tier: the raw open runtime provider and its per-tier model overrides.
+	openAccount := func() (inference.Provider, func(string) string, error) {
+		models := map[cfg.Tier]string{}
+		if p.openModels != nil {
+			models = p.openModels.ModelsForConfig(c)
+		}
+		chatTier := c.TaskAssignment(cfg.TaskChat).Quality.CapabilityTier()
+		return p.Open(), func(t string) string {
+			if t == "" {
+				t = string(chatTier)
+			}
+			return models[cfg.Tier(t)]
+		}, nil
+	}
+	secondary, _ := profilechain.BuildWithOpen(c, cfg.DestinationSecondary, p.buildProfile, openAccount, p.chainEvents(c, cfg.DestinationSecondary))
 	var cycleState *profilechain.CycleState
 	if old := p.cloudState.Load(); old != nil {
 		cycleState = profilechain.StateOf(old.primary)
 	}
-	provider, err := profilechain.BuildPrimary(c, p.buildProfile, cycleState, p.chainEvents(c, cfg.DestinationPrimary))
+	provider, err := profilechain.BuildPrimaryWithOpen(c, p.buildProfile, openAccount, cycleState, p.chainEvents(c, cfg.DestinationPrimary))
 	p.cloudState.Store(&cloudRoutingState{primary: provider, secondary: secondary, config: c})
 	if err != nil {
 		p.installAbsentCloud(err.Error())
@@ -497,6 +512,10 @@ func (p *service) Candidates() inference.Tiers {
 	}
 	modelFor := func(sel inference.Selection, t cfg.Tier) string {
 		if !sel.IsCloud {
+			return models[t]
+		}
+		if sel.Profile == cfg.ProfileNameLocal {
+			// Reserved name bound to the local runtime: per-tier open model.
 			return models[t]
 		}
 		if profile, ok := c.Profile(sel.Profile); ok {
