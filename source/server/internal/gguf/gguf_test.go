@@ -218,6 +218,54 @@ func TestParseMeta_HybridAttentionZeroFirstLayer(t *testing.T) {
 	}
 }
 
+// qwen4exp-style hybrid: scalar head_count_kv (uniform heads per
+// attention layer) plus a recurrent_layers map marking the
+// linear-attention layers. Without the map the estimate treats every
+// block as an attention layer and over-counts KV ~4x, which the memory
+// guard then turns into a false startup refusal.
+func TestParseMeta_RecurrentLayersCountAttentionLayers(t *testing.T) {
+	// 41 blocks: 10 groups of (3 recurrent, 1 attention) plus a
+	// final attention (MTP draft) layer — matches the real Qwen4-35B
+	// GGUF header layout. recurrent_layers appears after the
+	// attention block, so the parser must not stop early on core
+	// completeness.
+	recurrent := make([]uint32, 41)
+	for i := range recurrent {
+		switch {
+		case i == 40:
+			recurrent[i] = 0 // final attention (MTP draft) layer
+		case i%4 == 3:
+			recurrent[i] = 0 // full-attention layer
+		default:
+			recurrent[i] = 1 // recurrent (linear attention) layer
+		}
+	}
+	b := &ggufBuilder{}
+	b.addString("general.architecture", "qwen4exp").
+		addString("general.name", "Qwen4-35B-A3B").
+		addUint32("qwen4exp.block_count", 41).
+		addUint32("qwen4exp.context_length", 1048576).
+		addUint32("qwen4exp.embedding_length", 2048).
+		addUint32("qwen4exp.attention.head_count", 16).
+		addUint32("qwen4exp.attention.head_count_kv", 2).
+		addUint32("qwen4exp.attention.key_length", 256).
+		addUint32("qwen4exp.attention.value_length", 256).
+		addUint32Array("qwen4exp.attention.recurrent_layers", recurrent)
+	meta, err := ParseMeta(bytes.NewReader(b.bytes()))
+	if err != nil {
+		t.Fatalf("ParseMeta on qwen4exp-style hybrid: %v", err)
+	}
+	if meta.KVLayerCount != 11 {
+		t.Errorf("KVLayerCount = %d, want 11 (10 attention + 1 MTP draft)", meta.KVLayerCount)
+	}
+	// 11 attention layers x 2 KV heads x (256+256) dims x 2 bytes.
+	if got := meta.KVBytesPerToken(); got != 22528 {
+		t.Errorf("KVBytesPerToken = %d, want 22528", got)
+	}
+	// Uniform estimate would be 41 x 2 x 512 x 2 = 83968 — the 4x
+	// over-count that made the memory guard refuse a 1M context.
+}
+
 func TestParseMeta_UintTypeFlexibility(t *testing.T) {
 	// Same keys emitted as uint64 — some converters do this.
 	b := &ggufBuilder{}

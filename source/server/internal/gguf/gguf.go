@@ -68,6 +68,12 @@ type Meta struct {
 	// full-attention layers, so no uniform per-layer value exists.
 	// Zero means "uniform: derive as BlockCount * HeadCountKV".
 	KVHeadsTotal uint64
+	// KVLayerCount is the number of layers that carry a KV cache, set
+	// when attention.recurrent_layers is present — hybrid architectures
+	// like qwen4exp publish a scalar head_count_kv but mark which layers
+	// are recurrent (no KV cache; linear attention) per layer. Zero
+	// means "all layers are attention layers".
+	KVLayerCount uint64
 }
 
 // fileTypeLabels maps the llama.cpp LLAMA_FTYPE enum (general.file_type)
@@ -103,6 +109,11 @@ func (m *Meta) IsEncoder() bool {
 func (m *Meta) kvHeadsTotal() uint64 {
 	if m.KVHeadsTotal > 0 {
 		return m.KVHeadsTotal
+	}
+	if m.KVLayerCount > 0 {
+		// Hybrid architecture with a recurrent-layer map: the scalar
+		// head_count_kv applies only to the attention layers.
+		return m.KVLayerCount * m.HeadCountKV
 	}
 	return m.BlockCount * m.HeadCountKV
 }
@@ -213,7 +224,11 @@ func ParseMeta(r io.Reader) (*Meta, error) {
 		// bounded window has likely truncated anyway). Reaching the
 		// tokenizer section also means a missing head_count_kv is
 		// genuinely absent (not merely unread) — finalize applies the
-		// spec default in that case.
+		// spec default in that case. Keys between the attention block
+		// and the tokenizer section are small (architecture options
+		// like attention.recurrent_layers); reading them keeps hybrid
+		// KV evidence available, so the parser does not stop early on
+		// core completeness alone.
 		if isTokenizerKey(key) && meta.finalize() {
 			return meta, nil
 		}
@@ -229,9 +244,6 @@ func ParseMeta(r io.Reader) (*Meta, error) {
 				return meta, nil
 			}
 			return nil, incomplete(err)
-		}
-		if meta.complete() && meta.KeyLength != 0 && meta.ValueLength != 0 {
-			return meta, nil
 		}
 	}
 	if meta.finalize() {
@@ -282,6 +294,8 @@ func (m *Meta) consume(r io.Reader, key string, valType uint32) error {
 		return m.readUint(r, valType, &m.HeadCount, key)
 	case m.Architecture != "" && key == m.Architecture+".attention.head_count_kv":
 		return m.readKVHeads(r, valType, key)
+	case m.Architecture != "" && key == m.Architecture+".attention.recurrent_layers":
+		return m.readRecurrentLayers(r, valType, key)
 	case m.Architecture != "" && key == m.Architecture+".attention.key_length":
 		return m.readUint(r, valType, &m.KeyLength, key)
 	case m.Architecture != "" && key == m.Architecture+".attention.value_length":
@@ -395,6 +409,104 @@ func (m *Meta) readKVHeads(r io.Reader, valType uint32, key string) error {
 	}
 	m.KVHeadsTotal = total
 	return nil
+}
+
+// readRecurrentLayers handles attention.recurrent_layers — a per-layer
+// array where 1 marks a recurrent (linear-attention, no KV cache) layer
+// and 0 marks a full-attention layer. Hybrid architectures like qwen4exp
+// publish it alongside a scalar head_count_kv, which applies only to the
+// full-attention layers. Non-array values are skipped; the uniform
+// BlockCount*HeadCountKV estimate stays in effect for them.
+func (m *Meta) readRecurrentLayers(r io.Reader, valType uint32, key string) error {
+	if valType != typeArray {
+		return skipValue(r, valType)
+	}
+	var elemType uint32
+	var count uint64
+	if err := binary.Read(r, binary.LittleEndian, &elemType); err != nil {
+		return err
+	}
+	if err := binary.Read(r, binary.LittleEndian, &count); err != nil {
+		return err
+	}
+	if count == 0 {
+		return fmt.Errorf("gguf: %s is an empty array", key)
+	}
+	var attention uint64
+	for i := uint64(0); i < count; i++ {
+		v, err := readLayerFlag(r, elemType, key)
+		if err != nil {
+			return err
+		}
+		if v == 0 {
+			attention++
+		}
+	}
+	m.KVLayerCount = attention
+	return nil
+}
+
+// readLayerFlag reads one recurrent_layers element. Converters emit
+// small integers or booleans; anything else is a format error.
+func readLayerFlag(r io.Reader, valType uint32, key string) (uint64, error) {
+	neg := func(v int64) (uint64, error) {
+		if v < 0 {
+			return 0, fmt.Errorf("gguf: %s is negative (%d)", key, v)
+		}
+		return uint64(v), nil
+	}
+	switch valType {
+	case typeUint8, typeBool:
+		var v uint8
+		if err := binary.Read(r, binary.LittleEndian, &v); err != nil {
+			return 0, err
+		}
+		return uint64(v), nil
+	case typeInt8:
+		var v int8
+		if err := binary.Read(r, binary.LittleEndian, &v); err != nil {
+			return 0, err
+		}
+		return neg(int64(v))
+	case typeUint16:
+		var v uint16
+		if err := binary.Read(r, binary.LittleEndian, &v); err != nil {
+			return 0, err
+		}
+		return uint64(v), nil
+	case typeInt16:
+		var v int16
+		if err := binary.Read(r, binary.LittleEndian, &v); err != nil {
+			return 0, err
+		}
+		return neg(int64(v))
+	case typeUint32:
+		var v uint32
+		if err := binary.Read(r, binary.LittleEndian, &v); err != nil {
+			return 0, err
+		}
+		return uint64(v), nil
+	case typeInt32:
+		var v int32
+		if err := binary.Read(r, binary.LittleEndian, &v); err != nil {
+			return 0, err
+		}
+		return neg(int64(v))
+	case typeUint64:
+		var v uint64
+		if err := binary.Read(r, binary.LittleEndian, &v); err != nil {
+			return 0, err
+		}
+		return v, nil
+	case typeInt64:
+		var v int64
+		if err := binary.Read(r, binary.LittleEndian, &v); err != nil {
+			return 0, err
+		}
+		return neg(v)
+	default:
+		return 0, fmt.Errorf("gguf: %s has unexpected element type %d", key, valType)
+	}
 }
 
 // skipValue discards one value of the given type.
