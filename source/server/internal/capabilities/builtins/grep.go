@@ -5,7 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -80,6 +83,34 @@ const grepMaxRawBytes = 1 << 20
 // unbounded quote re-introduces exactly the flood those caps exist to prevent.
 const grepMaxErrBytes = 2048
 
+// rgBinaryName is the ripgrep executable name on the host platform.
+func rgBinaryName() string {
+	if runtime.GOOS == "windows" {
+		return "rg.exe"
+	}
+	return "rg"
+}
+
+// rgExecutable resolves the ripgrep binary the Grep capability will run:
+// a vendored copy placed beside the Cercano server binary first (fetch via
+// `make rg` / scripts/fetch-rg.sh — the pinned release the build was tested
+// against), then any ripgrep on PATH. Empty string means absent: the caller
+// falls back to POSIX grep. A non-executable or missing candidate is skipped,
+// never an error — the grep fallback keeps Grep functional either way.
+func rgExecutable() string {
+	name := rgBinaryName()
+	if exe, err := os.Executable(); err == nil {
+		candidate := filepath.Join(filepath.Dir(exe), name)
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return candidate
+		}
+	}
+	if path, err := exec.LookPath(name); err == nil {
+		return path
+	}
+	return ""
+}
+
 func (grepCap) Execute(ctx context.Context, call *capabilities.Call) (*capabilities.Result, error) {
 	var a grepArgs
 	if err := decodeDeclaredArguments(call.Args, grepCap{}, &a); err != nil {
@@ -93,8 +124,8 @@ func (grepCap) Execute(ctx context.Context, call *capabilities.Call) (*capabilit
 	}
 	a.Path = resolvePath(call.WorkDir, a.Path)
 
-	if _, err := exec.LookPath("rg"); err == nil {
-		return grepRunRipgrep(ctx, a)
+	if rg := rgExecutable(); rg != "" {
+		return grepRunRipgrep(ctx, a, rg)
 	}
 	return grepRunGrep(ctx, a)
 }
@@ -153,7 +184,7 @@ func grepRowsResult(backend string, rows []map[string]any, overflow bool) *capab
 	return r
 }
 
-func grepRunRipgrep(ctx context.Context, a grepArgs) (*capabilities.Result, error) {
+func grepRunRipgrep(ctx context.Context, a grepArgs, rg string) (*capabilities.Result, error) {
 	args := []string{"--vimgrep", "--no-heading", "--color", "never"}
 	if a.CaseInsensitive {
 		args = append(args, "-i")
@@ -163,7 +194,7 @@ func grepRunRipgrep(ctx context.Context, a grepArgs) (*capabilities.Result, erro
 	}
 	args = append(args, "--", a.Pattern, a.Path)
 
-	out, runErr := exec.CommandContext(ctx, "rg", args...).Output()
+	out, runErr := exec.CommandContext(ctx, rg, args...).Output()
 	raw, overflow := grepBoundedStdout(out)
 	rows := grepParseVimgrep(raw)
 	if runErr != nil {
