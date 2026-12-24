@@ -522,6 +522,18 @@ func (d *runtimeDashboard) advanceSection(dir int) {
 	nStops := 2 + len(starts)
 	cur := d.currentStopIndex(starts)
 	nxt := ((cur+dir)%nStops + nStops) % nStops
+	// An empty catalog leaves the list stop with nothing to focus: skip it
+	// in the direction of travel (forward into the first action section,
+	// backward out to the filter) so focus never parks on — or bounces off —
+	// an invisible list. Without this, tab from the filter looped back to
+	// the filter and the tiers below were unreachable by keyboard.
+	if nxt == 1 && len(filteredCatalogModels(d.catalogModels(), d.catalogSearch.Value())) == 0 {
+		if dir > 0 && len(starts) > 0 {
+			nxt = 2
+		} else {
+			nxt = 0
+		}
+	}
 	d.gotoStop(nxt, starts)
 }
 
@@ -558,8 +570,11 @@ func (d *runtimeDashboard) gotoStop(stop int, starts []int) {
 		d.focusFilter()
 		d.catalogMessage = ""
 	case stop == 1:
-		// Only land on the list if it has rows; otherwise skip to actions
-		// (or wrap) so focus never sits on an empty list.
+		// Only land on the list if it has rows; otherwise fall back to
+		// the filter. advanceSection skips the list stop entirely when the
+		// catalog is empty (see its empty-list guard), so reaching here
+		// with an empty list means a direct gotoStop(1) call — keep focus
+		// somewhere visible rather than an invisible list.
 		if len(filteredCatalogModels(d.catalogModels(), d.catalogSearch.Value())) == 0 || len(starts) == 0 {
 			d.focusFilter()
 			d.catalogMessage = ""
@@ -718,6 +733,13 @@ func (d *runtimeDashboard) updateFilter(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			d.focusList()
 			return d.maybeFetchEstimate(), false
 		}
+		// Empty list (offline agent, failed catalog fetch, no matches):
+		// continue down into the first action section (model tiers) so
+		// the search box is not a dead end.
+		starts := d.sectionStarts()
+		if len(starts) > 0 {
+			d.focusActionsAt(starts[0])
+		}
 		return nil, false
 	case "enter":
 		// Enter from the filter jumps to the list and selects the first
@@ -767,6 +789,15 @@ func (d *runtimeDashboard) updateList(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		models := filteredCatalogModels(d.catalogModels(), d.catalogSearch.Value())
 		if d.catalogCursor < len(models)-1 {
 			d.catalogCursor++
+			d.keepCatalogCursorVisible(d.catalogRowBudget(), len(models))
+			return d.maybeFetchEstimate(), false
+		}
+		// At the bottom of the list: continue down into the first action
+		// section (model tiers) so the list never traps focus either.
+		starts := d.sectionStarts()
+		if len(starts) > 0 {
+			d.focusActionsAt(starts[0])
+			return nil, false
 		}
 		d.keepCatalogCursorVisible(d.catalogRowBudget(), len(models))
 		return d.maybeFetchEstimate(), false
@@ -847,6 +878,19 @@ func (d *runtimeDashboard) focusFilter() {
 func (d *runtimeDashboard) focusList() {
 	d.focus = runtimeFocusList
 	d.catalogSearch.Blur()
+}
+
+// focusActionsAt moves focus into the flat action space at the given
+// section start, blurring the search box. It is the shared "leave the
+// catalog for the action blocks" move so the search box and the model
+// list are never dead ends when the user wants the tiers or installed
+// sections below.
+func (d *runtimeDashboard) focusActionsAt(start int) {
+	d.focus = runtimeFocusActions
+	d.catalogSearch.Blur()
+	d.catalogMessage = ""
+	d.operationCursor = start
+	d.scrollFollowAction()
 }
 
 // isPrintableKey reports whether a key event is a single printable rune

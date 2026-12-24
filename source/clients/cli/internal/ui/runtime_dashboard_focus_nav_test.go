@@ -85,6 +85,55 @@ func TestShiftTabWalksSectionsInReverse(t *testing.T) {
 	}
 }
 
+// With an EMPTY catalog (offline agent, failed catalog fetch, or no
+// matches), the list stop has no rows. Tab and ↓ from the filter must
+// skip the empty list and land in the first action section (model
+// tiers) — not bounce back to the filter, which left the search box as
+// a dead end: the tiers below it were visible but unreachable.
+func TestTabAndDownReachTiersWithEmptyCatalog(t *testing.T) {
+	keys := []tea.KeyPressMsg{
+		{Code: tea.KeyTab},
+		{Code: tea.KeyDown},
+	}
+	for _, key := range keys {
+		d := newCatalogTestDashboard(runtimeDashboardSnapshot{
+			Config: &agentclient.Config{},
+			Status: &agentclient.RuntimeStatus{},
+		})
+		d.catalogSearch = textinput.New()
+		starts := d.sectionStarts()
+		if len(starts) == 0 {
+			t.Fatal("fixture must yield actionable tiers rows")
+		}
+
+		d.Update(key)
+		if d.focus != runtimeFocusActions || d.operationCursor != starts[0] {
+			t.Fatalf("%s from filter with empty catalog: focus=%v cursor=%d, want actions@%d",
+				key.String(), d.focus, d.operationCursor, starts[0])
+		}
+	}
+}
+
+// ↓ at the bottom of the catalog list must continue into the first
+// action section, so the list is not a focus trap either: the vertical
+// flow filter → list → tiers works with arrow keys alone.
+func TestDownPastCatalogListReachesTiers(t *testing.T) {
+	d := focusNavTestDashboard()
+	d.focus = runtimeFocusList
+	// One catalog row (the merged status model) — cursor already at the
+	// last row, so ↓ falls off the bottom.
+	d.catalogCursor = 0
+
+	starts := d.sectionStarts()
+	if len(starts) == 0 {
+		t.Fatal("fixture must yield actionable sections")
+	}
+	d.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	if d.focus != runtimeFocusActions || d.operationCursor != starts[0] {
+		t.Fatalf("down past list bottom: focus=%v cursor=%d, want actions@%d", d.focus, d.operationCursor, starts[0])
+	}
+}
+
 // The Runtime tab never renders a catalog block (fullContent's mode guard),
 // so it must never start — or land back on — catalog focus: doing so would
 // route arrow keys/Enter to an invisible model list instead of the visible
