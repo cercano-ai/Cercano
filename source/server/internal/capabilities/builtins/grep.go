@@ -2,7 +2,6 @@ package builtins
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"cercano/source/server/internal/agenttools"
 	"cercano/source/server/internal/capabilities"
 )
 
@@ -66,6 +66,20 @@ type grepArgs struct {
 	Glob            string `json:"glob"`
 }
 
+// grepMaxRawBytes bounds how much backend stdout is parsed into rows. A
+// recursive grep over a tree containing large data fixtures can emit hundreds
+// of MB of matches in a single call (observed production failure: ~127 MB
+// from a pattern that matched inside big conversation-dump fixtures). The
+// shared row policy keeps at most 200 rows x 2 KiB anyway, so 1 MiB of raw
+// matches is far more than a result can carry; overflow is announced in Note
+// so the model can narrow the search (path, glob) instead of paging.
+const grepMaxRawBytes = 1 << 20
+
+// grepMaxErrBytes bounds how much raw backend text may be quoted inside an
+// error string. Error strings bypass the rows/text result constructors, so an
+// unbounded quote re-introduces exactly the flood those caps exist to prevent.
+const grepMaxErrBytes = 2048
+
 func (grepCap) Execute(ctx context.Context, call *capabilities.Call) (*capabilities.Result, error) {
 	var a grepArgs
 	if err := decodeDeclaredArguments(call.Args, grepCap{}, &a); err != nil {
@@ -85,6 +99,60 @@ func (grepCap) Execute(ctx context.Context, call *capabilities.Call) (*capabilit
 	return grepRunGrep(ctx, a)
 }
 
+// grepBoundedStdout returns at most grepMaxRawBytes of raw backend output for
+// parsing, plus whether more existed. The full output is captured first (a
+// discarding writer as cmd.Stdout silently SIGPIPEs the backend on some
+// platforms — the pipe drains, the write end reports EPIPE nondeterministically
+// — so the backend is always drained to completion and only the parsed
+// prefix is bounded).
+func grepBoundedStdout(out []byte) (string, bool) {
+	if len(out) <= grepMaxRawBytes {
+		return string(out), false
+	}
+	return string(out[:grepMaxRawBytes]), true
+}
+
+// grepStderrOf extracts the backend's own complaint from the exec error.
+// cmd.Output() captures stderr into ExitError.Stderr when Stderr is nil, so
+// the reason for a bad exit (grep writes pattern errors to stderr, not
+// stdout) survives. The old code quoted stdout and produced errors like
+// "grep: exit status 2: " with the reason missing entirely.
+func grepStderrOf(err error) string {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return string(ee.Stderr)
+	}
+	return ""
+}
+
+// grepQuoteBounded quotes raw backend text inside an error message, capped at
+// grepMaxErrBytes so the error string stays a diagnostic, not a flood.
+func grepQuoteBounded(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= grepMaxErrBytes {
+		return s
+	}
+	return agenttools.TruncateUTF8(s, grepMaxErrBytes) + "… (truncated)"
+}
+
+// grepRowsResult builds the shared rows result for both backends, with the
+// backend provenance note and an explicit overflow announcement when the raw
+// output exceeded the parse cap.
+func grepRowsResult(backend string, rows []map[string]any, overflow bool) *capabilities.Result {
+	r := capabilities.NewRowsResult(rows)
+	r.Detail = countLabel(len(rows), "match", "matches")
+	if r.Note == "" {
+		r.Note = backend
+	} else {
+		r.Note += "; " + backend
+	}
+	if overflow {
+		r.Truncated = true
+		r.Note += "; raw output over 1 MiB — only the first 1 MiB was parsed; narrow the search (path, glob) to see more matches"
+	}
+	return r
+}
+
 func grepRunRipgrep(ctx context.Context, a grepArgs) (*capabilities.Result, error) {
 	args := []string{"--vimgrep", "--no-heading", "--color", "never"}
 	if a.CaseInsensitive {
@@ -95,28 +163,29 @@ func grepRunRipgrep(ctx context.Context, a grepArgs) (*capabilities.Result, erro
 	}
 	args = append(args, "--", a.Pattern, a.Path)
 
-	cmd := exec.CommandContext(ctx, "rg", args...)
-	out, err := cmd.Output()
-	if err != nil {
+	out, runErr := exec.CommandContext(ctx, "rg", args...).Output()
+	raw, overflow := grepBoundedStdout(out)
+	rows := grepParseVimgrep(raw)
+	if runErr != nil {
 		// rg returns exit code 1 when there are zero matches. That's not an
 		// error condition for our purposes — treat as empty result.
 		var ee *exec.ExitError
-		if errors.As(err, &ee) && ee.ExitCode() == 1 {
+		if errors.As(runErr, &ee) && ee.ExitCode() == 1 {
 			res := capabilities.NewRowsResult(nil)
 			res.Detail = "0 matches"
 			return res, nil
 		}
-		return nil, fmt.Errorf("grep (rg): %w: %s", err, string(bytes.TrimSpace(out)))
+		// Other non-zero exits can still have produced matches (an unreadable
+		// file mid-tree). Rows beat discarding them; the bounded quote keeps
+		// the backend complaint visible.
+		if len(rows) > 0 {
+			r := grepRowsResult("via rg", rows, overflow)
+			r.Note += "; partial: " + grepQuoteBounded(grepStderrOf(runErr))
+			return r, nil
+		}
+		return nil, fmt.Errorf("grep (rg): %w: %s", runErr, grepQuoteBounded(grepStderrOf(runErr)))
 	}
-	rows := grepParseVimgrep(string(out))
-	r := capabilities.NewRowsResult(rows)
-	r.Detail = countLabel(len(rows), "match", "matches")
-	if r.Note == "" {
-		r.Note = "via rg"
-	} else {
-		r.Note += "; via rg"
-	}
-	return r, nil
+	return grepRowsResult("via rg", rows, overflow), nil
 }
 
 func grepRunGrep(ctx context.Context, a grepArgs) (*capabilities.Result, error) {
@@ -133,26 +202,27 @@ func grepRunGrep(ctx context.Context, a grepArgs) (*capabilities.Result, error) 
 	}
 	args = append(args, "-e", a.Pattern, a.Path)
 
-	cmd := exec.CommandContext(ctx, "grep", args...)
-	out, err := cmd.Output()
-	if err != nil {
+	out, runErr := exec.CommandContext(ctx, "grep", args...).Output()
+	raw, overflow := grepBoundedStdout(out)
+	rows := grepParseGrepNH(raw)
+	if runErr != nil {
 		var ee *exec.ExitError
-		if errors.As(err, &ee) && ee.ExitCode() == 1 {
+		if errors.As(runErr, &ee) && ee.ExitCode() == 1 {
 			res := capabilities.NewRowsResult(nil)
 			res.Detail = "0 matches"
 			return res, nil
 		}
-		return nil, fmt.Errorf("grep: %w: %s", err, string(bytes.TrimSpace(out)))
+		// Exit 2+ means "an error occurred" (unreadable file, bad pattern) but
+		// matches may still have been printed. Salvage them as rows rather
+		// than burying them in an error, and quote only a bounded excerpt.
+		if len(rows) > 0 {
+			r := grepRowsResult("via grep (rg not found)", rows, overflow)
+			r.Note += "; partial: " + grepQuoteBounded(grepStderrOf(runErr))
+			return r, nil
+		}
+		return nil, fmt.Errorf("grep: %w: %s", runErr, grepQuoteBounded(grepStderrOf(runErr)))
 	}
-	rows := grepParseGrepNH(string(out))
-	r := capabilities.NewRowsResult(rows)
-	r.Detail = countLabel(len(rows), "match", "matches")
-	if r.Note == "" {
-		r.Note = "via grep (rg not found)"
-	} else {
-		r.Note += "; via grep (rg not found)"
-	}
-	return r, nil
+	return grepRowsResult("via grep (rg not found)", rows, overflow), nil
 }
 
 // grepParseVimgrep parses rg --vimgrep output: path:line:col:content.

@@ -1383,11 +1383,13 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 				out := llm.Block{Type: llm.BlockToolResult, ToolUseRef: pc.block.ToolUseID}
 				var blocks []llm.Block
 				if err != nil {
-					out.Content = err.Error()
+					// Errors bypass the result constructors, so their content
+					// gets the same ceilings here as successful results below.
+					out.Content = boundToolError(err, in.ContextWindow)
 					out.IsError = true
 					tr.ToolResult(iter+1, pc.block.ToolUseID, pc.block.ToolName, out.Content, true, 0, false)
 					blocks = []llm.Block{out}
-					emit(LoopEvent{Kind: LoopToolExecComplete, ToolUseID: pc.block.ToolUseID, ToolName: pc.block.ToolName, Summary: err.Error(), IsError: true})
+					emit(LoopEvent{Kind: LoopToolExecComplete, ToolUseID: pc.block.ToolUseID, ToolName: pc.block.ToolName, Summary: truncateRunes(out.Content, 200), IsError: true})
 				} else {
 					// Same window ceiling as the sequential path below. R-tier
 					// reads run here, and this is the path the production
@@ -1619,10 +1621,12 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			res, err := pc.tool.Execute(agenttools.WithInputCallID(execCtx, pc.block.ToolUseID), pc.block.ToolInput)
 			out := llm.Block{Type: llm.BlockToolResult, ToolUseRef: pc.block.ToolUseID}
 			if err != nil {
-				out.Content = err.Error()
+				// Errors bypass the result constructors, so their content gets
+				// the same ceilings here as the success path below.
+				out.Content = boundToolError(err, in.ContextWindow)
 				out.IsError = true
 				tr.ToolResult(iter+1, pc.block.ToolUseID, pc.block.ToolName, out.Content, true, 0, false)
-				emit(LoopEvent{Kind: LoopToolExecComplete, ToolUseID: pc.block.ToolUseID, ToolName: pc.block.ToolName, Summary: err.Error(), IsError: true})
+				emit(LoopEvent{Kind: LoopToolExecComplete, ToolUseID: pc.block.ToolUseID, ToolName: pc.block.ToolName, Summary: truncateRunes(out.Content, 200), IsError: true})
 				results = append(results, out)
 				if IsSessionControlTool(pc.block.ToolName) {
 					appendTurn(llm.Message{Role: llm.RoleUser, Blocks: results})
