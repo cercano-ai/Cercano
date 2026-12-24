@@ -20,12 +20,12 @@ iff true, for the same parent), excludes foreign parents and fenced/stopped
 executions, respects the 16-id cap with deterministic sort, evidence is the
 already-truncated stored text (no re-marshalling surprises), empty when none.
 
-- [ ] Add an exported pending-request item type (`TaskID`, `RequestID`,
+- [x] Add an exported pending-request item type (`TaskID`, `RequestID`,
       dimensions, evidence) mirroring the wake path's internal
       `{TaskID, Request}` shape
-- [ ] Add `Manager.PendingBudgetRequests(parent)` returning the bounded,
+- [x] Add `Manager.PendingBudgetRequests(parent)` returning the bounded,
       sorted listing under `m.mu`
-- [ ] Unit tests for parity with `PendingBudgetReviews`, scoping, fencing,
+- [x] Unit tests for parity with `PendingBudgetReviews`, scoping, fencing,
       stop, cap, and empty case
 
 ## Phase 2 — Standing capability with conditional presence
@@ -50,20 +50,20 @@ validation with a helpful error on partial args; decision path calls
 task/request IDs; no-pending clean result) and an assembly test (tool absent
 when no pending requests, present when pending, absent in worker mode).
 
-- [ ] Implement the standing capability: name `budget_decide`, schema = either
+- [x] Implement the standing capability: name `budget_decide`, schema = either
       no arguments or all of `task_id`, `request_id`, `approve`, `reason`
       (reason non-empty, ≤1024 bytes)
-- [ ] Empty-call branch returns the pending listing from
+- [x] Empty-call branch returns the pending listing from
       `PendingBudgetRequests` with the "Untrusted child budget evidence"
       framing
-- [ ] Decision branch re-resolves the prepared owner at execution time from
+- [x] Decision branch re-resolves the prepared owner at execution time from
       the server's ownership registry (mirror `resolvePreparedTaskOwner`), then
       calls `BudgetReviewer.decide`; do not trust the model's claimed parent
-- [ ] Move `BudgetReviewInstructions` policy text into the tool description
-- [ ] Conditional-presence hook: per-turn toolset assembly includes the tool
+- [x] Move `BudgetReviewInstructions` policy text into the tool description
+- [x] Conditional-presence hook: per-turn toolset assembly includes the tool
       only when budget reviews are enabled, execution mode is in-process, and
       the calling conversation has pending requests
-- [ ] Capability and assembly tests as listed in the phase notes
+- [x] Capability and assembly tests as listed in the phase notes
 
 ## Phase 3 — Unify the wake path onto the standing tool
 
@@ -88,20 +88,20 @@ Tests: rework the wake-path tests to the new seam without weakening them —
 `budget_recovery_test.go`, `budget_review_eligibility_test.go`,
 `stale_budget_pickup_test.go` `foreground_release_control` re-arm behavior.
 
-- [ ] Remove the per-turn registry registration of `budgetDecisionTool`;
+- [x] Remove the per-turn registry registration of `budgetDecisionTool`;
       wake turns rely on the standing tool (its conditional presence is
       satisfied because requests are pending)
-- [ ] Keep evidence injection as wake-turn input; keep the instructions
+- [x] Keep evidence injection as wake-turn input; keep the instructions
       pointing at the (now standing) `budget_decide` tool
-- [ ] Move end-of-turn miss accounting for claimed-but-undecided requests
+- [x] Move end-of-turn miss accounting for claimed-but-undecided requests
       into the wake-turn completion path: call `missOffer` per still-pending
       request of the claimed batch at turn end (below `maxReviewOffers` reset
       the offer flag; at the limit decline as `review_undecided`)
-- [ ] Adapt the `currentBudgetDecision` recorded-decision tracking to the
+- [x] Adapt the `currentBudgetDecision` recorded-decision tracking to the
       standing tool's executions (autonomy continuation and re-arm logic
       unchanged in behavior)
-- [ ] Retire `budgetDecisionTool` and its `Finalize` once accounting moved
-- [ ] Rework the listed wake-path tests to the new seam; keep the bounded
+- [x] Retire `budgetDecisionTool` and its `Finalize` once accounting moved
+- [x] Rework the listed wake-path tests to the new seam; keep the bounded
       re-offer, failed-wake-as-miss, and no-re-arm-on-supersession assertions
       intact
 
@@ -120,14 +120,14 @@ mid-turn + wake decisions cannot double-grant (ledger idempotence);
 `task_wait`-blocked parent scenario — the tool appears during the wait, and a
 decision resumes the child before the wait times out; full focused suites.
 
-- [ ] Integration test: mid-turn decision resumes a `safe_paused` child
-- [ ] Integration test: ledger applies exactly one decision across a mid-turn
+- [x] Integration test: mid-turn decision resumes a `safe_paused` child
+- [x] Integration test: ledger applies exactly one decision across a mid-turn
       decision and a later wake turn touching the same request
-- [ ] Integration test: conditional presence mid-conversation (tool appears
+- [x] Integration test: conditional presence mid-conversation (tool appears
       when a child pauses while the parent turn is live)
-- [ ] Run the focused suites: `go test ./internal/taskrun/ -count=1`,
+- [x] Run the focused suites: `go test ./internal/taskrun/ -count=1`,
       `go test ./internal/server/ -run 'Budget|TaskWake|TaskCompletion|StaleBudgetPickup' -count=1`,
       then the full `internal/server` suite and `-race` on touched packages
-- [ ] Verify no regression in re-arm behavior:
+- [x] Verify no regression in re-arm behavior:
       `TestStaleBudgetPickup/foreground_release_control` and the bounded
       re-offer count (`taskrun.MaxReviewOffers` deliveries)
