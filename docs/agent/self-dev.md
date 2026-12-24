@@ -92,7 +92,12 @@ make -C source/clients/cli build
 **Prefer `make build`** (in each module) over bare `go build`: the make targets
 inject the Git-derived build version (`git describe --tags --always --dirty`,
 with the leading `v` stripped; `VERSION` overrides it) and invoke
-`source/server/scripts/codesign-if-available.sh`. Signing is conditional on an
+`source/server/scripts/codesign-if-available.sh`. The server target also runs
+`scripts/fetch-rg.sh`, which vendors a pinned ripgrep (16.0.0, upstream
+official sha256 digests) into `source/server/bin/` — the Grep tool looks for
+`rg` beside the server binary first, then on PATH, then falls back to POSIX
+`grep`. The fetch is cached by version and failure is a warning, never a build
+error; on an unsupported platform it is skipped. Signing is conditional on an
 available Developer ID identity; `CERCANO_CODESIGN_ID` selects one (`none`
 disables signing). A stable identity is intended to preserve macOS Keychain
 access across rebuilds, but prompts depend on OS and Keychain configuration.

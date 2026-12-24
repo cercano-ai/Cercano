@@ -478,6 +478,151 @@ output.chmod(0o755)
         (self.repo / "source/server/new.go").write_text("changed")
         self.assertNotEqual(self.publish(extra=extra).returncode, 0)
 
+    # Network-free stubs replacing the real fetch-rg.sh inside fixture
+    # snapshots; the fake rg body mirrors the fake cercano fixture output so
+    # it passes the publisher's validate() checks.
+    RG_WORKING_STUB = """#!/bin/bash
+set -euo pipefail
+printf '\\x7fELF' > "$1/rg"
+for _ in 1 2 3 4 5 6 7 8; do printf 'FIXTURE NEVER EXECUTE' >> "$1/rg"; done
+chmod 0755 "$1/rg"
+echo stub-ripgrep-mit-license > "$1/rg-LICENSE-MIT"
+echo stub-ripgrep-unlicense > "$1/rg-UNLICENSE"
+"""
+    RG_FAILURE_STUB = """#!/bin/bash
+echo "fixture fetch failure" >&2
+exit 1
+"""
+    RG_UNSUPPORTED_STUB = """#!/bin/bash
+echo "fixture unsupported platform" >&2
+exit 3
+"""
+    RG_PARTIAL_STUB = """#!/bin/bash
+set -u
+printf '\\x7fELF' > "$1/rg"
+echo "fixture fetch failure after partial write" >&2
+exit 1
+"""
+    RG_SUCCESS_PARTIAL_STUB = """#!/bin/bash
+set -euo pipefail
+printf '\\x7fELF' > "$1/rg"
+for _ in 1 2 3 4 5 6 7 8; do printf 'FIXTURE NEVER EXECUTE' >> "$1/rg"; done
+chmod 0755 "$1/rg"
+echo stub-ripgrep-mit-license > "$1/rg-LICENSE-MIT"
+"""
+
+    def stub_fetch(self, body):
+        script = self.repo / "source/server/scripts/fetch-rg.sh"
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text(body)
+        script.chmod(0o755)
+
+    def publisher_module(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("rg_publisher", PUBLISHER)
+        publisher = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(publisher)
+        return publisher
+
+    def test_vendored_ripgrep_trio_published_validated_and_reusable(self):
+        self.stub_fetch(self.RG_WORKING_STUB)
+        fingerprint = self.fingerprint().stdout.strip()
+        extra = ["--fingerprint", fingerprint, "--reuse"]
+        result = self.publish(extra=extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # stdout stays exactly the destination path; no fetch/build tool output.
+        self.assertEqual(result.stdout, str(self.root / "test-gen") + "\n")
+        generation = self.root / "test-gen"
+        self.assertEqual({p.name for p in generation.iterdir()},
+                         {"manifest.json", "cercano", "cercano-cli",
+                          "rg", "rg-LICENSE-MIT", "rg-UNLICENSE"})
+        manifest = json.loads((generation / "manifest.json").read_text())
+        self.assertEqual(manifest["binaries"]["rg"]["provenance"],
+                         "ripgrep-16.0.0 pinned upstream release via scripts/fetch-rg.sh")
+        self.assertEqual(manifest["binaries"]["rg"]["sha256"],
+                         hashlib.sha256((generation / "rg").read_bytes()).hexdigest())
+        self.assertGreaterEqual(manifest["binaries"]["rg"]["size"], 64)
+        self.assertEqual((generation / "rg").stat().st_mode & 0o777, 0o555)
+        self.assertEqual((generation / "rg-LICENSE-MIT").stat().st_mode & 0o777, 0o444)
+        self.assertEqual((generation / "rg-UNLICENSE").stat().st_mode & 0o777, 0o444)
+        # Reuse re-validates the complete vendored trio against the manifest.
+        result = self.publish(extra=extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, str(generation) + "\n")
+
+    def test_failed_or_absent_fetch_publishes_without_ripgrep(self):
+        cases = [("unsupported-exit-3", self.RG_UNSUPPORTED_STUB),
+                 ("failure-exit-1", self.RG_FAILURE_STUB),
+                 ("partial-purge-exit-1", self.RG_PARTIAL_STUB),
+                 ("script-absent", None)]
+        for label, body in cases:
+            with self.subTest(label):
+                script = self.repo / "source/server/scripts/fetch-rg.sh"
+                if body is None:
+                    script.unlink()
+                else:
+                    self.stub_fetch(body)
+                fingerprint = self.fingerprint().stdout.strip()
+                extra = ["--generation", label, "--fingerprint", fingerprint, "--reuse"]
+                result = self.publish(extra=extra)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                generation = self.root / label
+                self.assertEqual(result.stdout, str(generation) + "\n")
+                self.assertEqual({p.name for p in generation.iterdir()},
+                                 {"manifest.json", "cercano", "cercano-cli"})
+                manifest = json.loads((generation / "manifest.json").read_text())
+                self.assertEqual(sorted(manifest["binaries"]), ["cercano", "cercano-cli"])
+                # Failed fetches stay reusable like legacy generations.
+                self.assertEqual(self.publish(extra=extra).returncode, 0)
+
+    def test_partial_trio_from_successful_fetch_refused(self):
+        self.stub_fetch(self.RG_SUCCESS_PARTIAL_STUB)
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("unexpected build output in generation", result.stderr)
+        self.assertFalse((self.root / "test-gen").exists())
+
+    def test_reusable_accepts_legacy_generation_without_rg(self):
+        # No fetch script in the fixture repo: the pre-change publisher's
+        # exact output shape must remain reusable.
+        result = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        generation = self.root / "test-gen"
+        self.assertEqual({p.name for p in generation.iterdir()},
+                         {"manifest.json", "cercano", "cercano-cli"})
+        manifest = json.loads((generation / "manifest.json").read_text())
+        self.assertNotIn("rg", manifest["binaries"])
+        self.publisher_module().reusable(generation, manifest["fingerprint"])
+
+    def test_reusable_rejects_rg_manifest_mismatch_and_hash_drift(self):
+        self.stub_fetch(self.RG_WORKING_STUB)
+        fingerprint = self.fingerprint().stdout.strip()
+        self.assertEqual(self.publish(extra=["--fingerprint", fingerprint,
+                                             "--reuse"]).returncode, 0)
+        publisher = self.publisher_module()
+        generation = self.root / "test-gen"
+        manifest_path = generation / "manifest.json"
+        for directory in (self.base, generation):
+            directory.chmod(0o700)
+        manifest_path.chmod(0o644)
+        manifest = json.loads(manifest_path.read_text())
+        self.assertEqual(manifest["fingerprint"], fingerprint)
+        # rg present but manifest lacking the entry: refused.
+        missing = dict(manifest, binaries={name: value for name, value
+                                           in manifest["binaries"].items()
+                                           if name != "rg"})
+        manifest_path.write_text(json.dumps(missing, indent=2) + "\n")
+        with self.assertRaises(ValueError):
+            publisher.reusable(generation, fingerprint)
+        # Entry restored but the vendored rg bytes drifted: refused.
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+        rg = generation / "rg"
+        rg.chmod(0o644)
+        rg.write_bytes(b"\x7fELF" + b"drifted fixture never execute" * 4)
+        rg.chmod(0o755)
+        with self.assertRaises(ValueError):
+            publisher.reusable(generation, fingerprint)
+
     def test_source_changes_during_build_rejected(self):
         self.env["MUTATE_SOURCE"] = str(self.repo / "source/server/new.go")
         result = self.publish()
