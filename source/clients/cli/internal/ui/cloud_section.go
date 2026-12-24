@@ -127,7 +127,14 @@ func (sp *settingsPage) cloudProviderListSection() form.Section {
 	var fields []form.Field
 	seen := map[string]bool{}
 	for _, r := range rows {
-		if !r.IsProfile || r.SubProfile {
+		if !r.IsProfile {
+			continue
+		}
+		if r.SubProfile {
+			// Additional accounts configured under the same provider render as
+			// indented sub-rows so every account stays visible in the list —
+			// the in-editor Account dropdown is not the only way to reach them.
+			fields = append(fields, form.NewRow("cloud-row:"+r.ID, r.Label, authHint(r), r.Active))
 			continue
 		}
 		label := r.Label
