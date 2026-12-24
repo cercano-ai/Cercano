@@ -292,20 +292,20 @@
     },
     "96": {
       "most_capable": {
-        "model": "glm-4.5-air-q4_k_m",
-        "ctx_size": 65536
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 262144
       },
       "everyday": {
-        "model": "glm-4.5-air-q4_k_m",
-        "ctx_size": 65536
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 262144
       },
       "fast_light": {
-        "model": "glm-4.5-air-q4_k_m",
-        "ctx_size": 65536
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 262144
       },
       "fast_light_text": {
-        "model": "glm-4.5-air-q4_k_m",
-        "ctx_size": 65536
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 262144
       },
       "vision": {
         "model": "gemma-3-4b-it-q4_k_m",
@@ -318,20 +318,20 @@
     },
     "128": {
       "most_capable": {
-        "model": "glm-4.5-air-q4_k_m",
-        "ctx_size": 131072
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 262144
       },
       "everyday": {
-        "model": "glm-4.5-air-q4_k_m",
-        "ctx_size": 131072
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 262144
       },
       "fast_light": {
-        "model": "glm-4.5-air-q4_k_m",
-        "ctx_size": 131072
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 262144
       },
       "fast_light_text": {
-        "model": "glm-4.5-air-q4_k_m",
-        "ctx_size": 131072
+        "model": "qwen4-35b-a3b-q4_k_m",
+        "ctx_size": 262144
       },
       "vision": {
         "model": "gemma-3-4b-it-q4_k_m",

@@ -64,11 +64,14 @@ func TestEffectiveContextSize_IgnoresMalformed(t *testing.T) {
 
 func TestModelContextOverride_ProfileEntry(t *testing.T) {
 	const gib = uint64(1024 * 1024 * 1024)
-	if got := ModelContextOverride("glm-4.5-air-q4_k_m", 128*gib); got != 131072 {
-		t.Fatalf("128GB GLM context = %d, want 131072", got)
+	if got := ModelContextOverride("qwen4-35b-a3b-q4_k_m", 128*gib); got != 262144 {
+		t.Fatalf("128GB Qwen4 context = %d, want 262144", got)
 	}
-	if got := ModelContextOverride("glm-4.5-air-q4_k_m", 96*gib); got != 65536 {
-		t.Fatalf("96GB GLM context = %d, want 65536", got)
+	if got := ModelContextOverride("qwen4-35b-a3b-q4_k_m", 96*gib); got != 262144 {
+		t.Fatalf("96GB Qwen4 context = %d, want 262144", got)
+	}
+	if got := ModelContextOverride("qwen4-35b-a3b-q4_k_m", 48*gib); got != 131072 {
+		t.Fatalf("48GB Qwen4 context = %d, want 131072", got)
 	}
 	if got := ModelContextOverride("definitely-not-a-model", 128*gib); got != 0 {
 		t.Fatalf("ModelContextOverride(unknown) = %d, want 0", got)
