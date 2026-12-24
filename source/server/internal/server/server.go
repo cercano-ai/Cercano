@@ -3340,7 +3340,7 @@ func (s *Server) DownloadRuntimeModel(ctx context.Context, req *proto.DownloadRu
 		if err != nil {
 			return &proto.DownloadRuntimeModelResponse{Ok: false, Error: err.Error()}, nil
 		}
-		rec, err := buildCatalogDownloadRecord(ctx, dl, got.ID, req.GetModelId(), req.GetRuntime(), defaultModelDir(s.cfgSvc.Get()))
+		rec, err := buildCatalogDownloadRecord(ctx, dl, got.ID, req.GetFile(), req.GetModelId(), req.GetRuntime(), defaultModelDir(s.cfgSvc.Get()))
 		if err != nil {
 			return &proto.DownloadRuntimeModelResponse{Ok: false, Error: err.Error()}, nil
 		}
@@ -3364,7 +3364,8 @@ func (s *Server) DownloadRuntimeModel(ctx context.Context, req *proto.DownloadRu
 
 // buildCatalogDownloadRecord turns an online-catalog id into an enrollable
 // download record via the active backend: fetch Detail (for the arch gate),
-// refuse an architecture llama.cpp can't load, pick the default quant, resolve
+// refuse an architecture llama.cpp can't load, pick the requested quant file
+// (or the default quant when the request names none), resolve
 // its URL(s), and place the file(s) under modelDir. Multi-shard aware —
 // DownloadURLs may hold several shard URLs (the manager fetches them all).
 // activeCatalogFormat returns the model format the active open runtime browses
@@ -3436,7 +3437,10 @@ func runtimeArchSupported(runtime, arch string) bool {
 // a source that yields local files can produce a download record, and taking
 // the narrower interface makes handing it a servable-only source a
 // compile-time error.
-func buildCatalogDownloadRecord(ctx context.Context, backend catalog.Downloadable, id, modelID, runtime, modelDir string) (localruntime.ModelRecord, error) {
+//
+// wantFile names a specific quant variant file; empty falls back to the
+// default-quant pick.
+func buildCatalogDownloadRecord(ctx context.Context, backend catalog.Downloadable, id, wantFile, modelID, runtime, modelDir string) (localruntime.ModelRecord, error) {
 	detail, err := backend.Detail(ctx, id)
 	if err != nil {
 		return localruntime.ModelRecord{}, fmt.Errorf("catalog detail for %q: %w", id, err)
@@ -3444,9 +3448,25 @@ func buildCatalogDownloadRecord(ctx context.Context, backend catalog.Downloadabl
 	if !runtimeArchSupported(runtime, detail.Architecture) {
 		return localruntime.ModelRecord{}, fmt.Errorf("%s can't run %q: unsupported architecture %q (switch the runtime or pick a compatible model)", runtime, id, detail.Architecture)
 	}
-	file, ok := pickDefaultQuant(detail.Variants)
-	if !ok {
-		return localruntime.ModelRecord{}, fmt.Errorf("no downloadable quant files for %q", id)
+	// An explicit file overrides the default-quant pick; it must name a
+	// variant the catalog actually offers. Any shard of a sharded quant
+	// names the group — ResolveDownload expands it to the whole set.
+	file, ok := catalog.Variant{}, false
+	if wantFile != "" {
+		for _, v := range detail.Variants {
+			if v.Name == wantFile {
+				file, ok = v, true
+				break
+			}
+		}
+		if !ok {
+			return localruntime.ModelRecord{}, fmt.Errorf("model %q offers no file %q (pick a variant from its catalog listing)", id, wantFile)
+		}
+	} else {
+		file, ok = pickDefaultQuant(detail.Variants)
+		if !ok {
+			return localruntime.ModelRecord{}, fmt.Errorf("no downloadable quant files for %q", id)
+		}
 	}
 	plan, err := backend.ResolveDownload(ctx, id, file.Name)
 	if err != nil {

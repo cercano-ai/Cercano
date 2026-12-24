@@ -917,6 +917,13 @@ message DownloadRuntimeModelRequest {
   // the RuntimeModel entry the user picked). Empty from an older client, in
   // which case the server probes the registered sources for the id.
   string catalog_source = 4;
+  // file optionally names one specific quant variant file (e.g.
+  // "Model-UD-Q8_K_XL-00001-of-00002.gguf") as listed by the catalog's
+  // browse entries, overriding the server's default-quant pick. For a
+  // sharded quant, any shard of the group names the group; the backend
+  // resolves the whole set. Empty keeps the default pick (Q4_K_M
+  // preference), so older clients and TUI flows are unchanged.
+  string file = 5;
 }
 message DownloadRuntimeModelResponse {
   bool ok = 1;

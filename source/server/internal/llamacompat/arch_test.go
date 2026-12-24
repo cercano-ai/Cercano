@@ -5,9 +5,10 @@ import "testing"
 func TestSupported_KnownArches(t *testing.T) {
 	// A representative spread of architectures the pinned build must load:
 	// the workhorse coder/chat families and the embedding encoders every
-	// open tier depends on.
+	// open tier depends on. qwen4exp pins the Qwen4 admission (Qwen4-35B-A3B
+	// and kin serve under it in the pinned 1.2.0 build).
 	for _, arch := range []string{
-		"llama", "qwen2", "qwen3", "gemma3", "phi3",
+		"llama", "qwen2", "qwen3", "qwen4exp", "gemma3", "phi3",
 		"deepseek2", "command-r", "granite", "bert", "nomic-bert",
 	} {
 		if !Supported(arch) {
@@ -20,8 +21,10 @@ func TestSupported_GatedArches(t *testing.T) {
 	// The whole point of the gate: brand-new architectures llama.cpp can't
 	// yet load must be reported unsupported so they're never downloaded into
 	// llama-server. qwen3-next is the concrete failure that motivated this.
+	// nemochonk stays gated until the pinned build passes 1.2.0 (support
+	// landed upstream after the 1.2.0 tag).
 	for _, arch := range []string{
-		"qwen3next", "qwen3-next", "deepseek-v4", "ds4", "bogus-arch",
+		"qwen3next", "qwen3-next", "nemochonk", "deepseek-v4", "ds4", "bogus-arch",
 	} {
 		if Supported(arch) {
 			t.Errorf("Supported(%q) = true, want false (should be gated)", arch)

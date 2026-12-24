@@ -37,7 +37,7 @@ func (f *fakeCatalogBackend) ResolveDownload(_ context.Context, _, file string) 
 // a backend that happily offers it.
 func TestBuildCatalogDownloadRecord_GatesUnsupportedArch(t *testing.T) {
 	b := &fakeCatalogBackend{arch: "qwen3next", files: []catalog.Variant{{Name: "x-Q4_K_M.gguf"}}}
-	_, err := buildCatalogDownloadRecord(context.Background(), b, "some/repo", "mid", "llama_server", "/models")
+	_, err := buildCatalogDownloadRecord(context.Background(), b, "some/repo", "", "mid", "llama_server", "/models")
 	if err == nil {
 		t.Fatal("expected refusal for unsupported architecture qwen3next")
 	}
@@ -57,7 +57,7 @@ func TestBuildCatalogDownloadRecord_Compatible(t *testing.T) {
 		primary: "x-Q4_K_M.gguf",
 		total:   123,
 	}
-	rec, err := buildCatalogDownloadRecord(context.Background(), b, "unsloth/x-GGUF", "mid", "llama_server", "/models")
+	rec, err := buildCatalogDownloadRecord(context.Background(), b, "unsloth/x-GGUF", "", "mid", "llama_server", "/models")
 	if err != nil {
 		t.Fatalf("buildCatalogDownloadRecord: %v", err)
 	}
@@ -105,10 +105,60 @@ func TestBuildCatalogDownloadRecord_RuntimeAwareGate(t *testing.T) {
 			total:   1,
 		}
 	}
-	if _, err := buildCatalogDownloadRecord(context.Background(), newBackend(), "some/repo", "mid", "llama_server", "/models"); err == nil {
+	if _, err := buildCatalogDownloadRecord(context.Background(), newBackend(), "some/repo", "", "mid", "llama_server", "/models"); err == nil {
 		t.Error("qwen3next must be refused for llama_server")
 	}
-	if _, err := buildCatalogDownloadRecord(context.Background(), newBackend(), "some/repo", "mid", "mistralrs", "/models"); err != nil {
+	if _, err := buildCatalogDownloadRecord(context.Background(), newBackend(), "some/repo", "", "mid", "mistralrs", "/models"); err != nil {
 		t.Errorf("qwen3next must be admitted for mistralrs, got: %v", err)
+	}
+}
+
+// TestBuildCatalogDownloadRecord_ExplicitQuant pins the requested-file path:
+// a named quant variant overrides the default-quant pick, and its URL set
+// (here a multi-shard group) is what gets enrolled.
+func TestBuildCatalogDownloadRecord_ExplicitQuant(t *testing.T) {
+	b := &fakeCatalogBackend{
+		arch: "qwen4exp",
+		files: []catalog.Variant{
+			{Name: "m-Q2_K.gguf"},
+			{Name: "m-UD-Q4_K_M-00001-of-00002.gguf"},
+			{Name: "m-UD-Q8_K_XL-00001-of-00002.gguf"},
+		},
+		urls:    []string{"https://hf/m-UD-Q8_K_XL-00001-of-00002.gguf", "https://hf/m-UD-Q8_K_XL-00002-of-00002.gguf"},
+		primary: "m-UD-Q8_K_XL-00001-of-00002.gguf",
+		total:   2,
+	}
+	rec, err := buildCatalogDownloadRecord(context.Background(), b, "unsloth/m-GGUF", "m-UD-Q8_K_XL-00001-of-00002.gguf", "mid", "llama_server", "/models")
+	if err != nil {
+		t.Fatalf("buildCatalogDownloadRecord: %v", err)
+	}
+	if b.resolvedFile != "m-UD-Q8_K_XL-00001-of-00002.gguf" {
+		t.Errorf("resolved file = %q, want the requested m-UD-Q8_K_XL-00001-of-00002.gguf (not the default quant)", b.resolvedFile)
+	}
+	if len(rec.DownloadURLs) != 2 {
+		t.Errorf("DownloadURLs = %v, want both shards of the requested group", rec.DownloadURLs)
+	}
+	if rec.Path != "/models/unsloth-m-GGUF/m-UD-Q8_K_XL-00001-of-00002.gguf" {
+		t.Errorf("Path = %q, want the requested quant's primary file", rec.Path)
+	}
+}
+
+// TestBuildCatalogDownloadRecord_UnknownQuantFile is the refusal net: a file
+// the catalog doesn't offer is rejected before any download starts.
+func TestBuildCatalogDownloadRecord_UnknownQuantFile(t *testing.T) {
+	b := &fakeCatalogBackend{
+		arch:  "qwen2",
+		files: []catalog.Variant{{Name: "x-Q4_K_M.gguf"}},
+		urls:  []string{"https://hf/x-Q4_K_M.gguf"},
+	}
+	_, err := buildCatalogDownloadRecord(context.Background(), b, "unsloth/x-GGUF", "x-UD-Q8_K_XL.gguf", "mid", "llama_server", "/models")
+	if err == nil {
+		t.Fatal("expected refusal for a file the catalog doesn't offer")
+	}
+	if !strings.Contains(err.Error(), "offers no file") {
+		t.Errorf("error = %v, want an unknown-file refusal message", err)
+	}
+	if b.resolvedFile != "" {
+		t.Errorf("ResolveDownload must not run on refusal, got %q", b.resolvedFile)
 	}
 }

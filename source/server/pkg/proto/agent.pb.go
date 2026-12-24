@@ -4382,6 +4382,13 @@ type DownloadRuntimeModelRequest struct {
 	// the RuntimeModel entry the user picked). Empty from an older client, in
 	// which case the server probes the registered sources for the id.
 	CatalogSource string `protobuf:"bytes,4,opt,name=catalog_source,json=catalogSource,proto3" json:"catalog_source,omitempty"`
+	// file optionally names one specific quant variant file (e.g.
+	// "Model-UD-Q8_K_XL-00001-of-00002.gguf") as listed by the catalog's
+	// browse entries, overriding the server's default-quant pick. For a
+	// sharded quant, any shard of the group names the group; the backend
+	// resolves the whole set. Empty keeps the default pick (Q4_K_M
+	// preference), so older clients and TUI flows are unchanged.
+	File          string `protobuf:"bytes,5,opt,name=file,proto3" json:"file,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4440,6 +4447,13 @@ func (x *DownloadRuntimeModelRequest) GetCatalogId() string {
 func (x *DownloadRuntimeModelRequest) GetCatalogSource() string {
 	if x != nil {
 		return x.CatalogSource
+	}
+	return ""
+}
+
+func (x *DownloadRuntimeModelRequest) GetFile() string {
+	if x != nil {
+		return x.File
 	}
 	return ""
 }
@@ -22737,13 +22751,14 @@ const file_agent_proto_rawDesc = "" +
 	"\x16RestartRuntimeResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x122\n" +
-	"\binstance\x18\x03 \x01(\v2\x16.agent.RuntimeInstanceR\binstance\"\x98\x01\n" +
+	"\binstance\x18\x03 \x01(\v2\x16.agent.RuntimeInstanceR\binstance\"\xac\x01\n" +
 	"\x1bDownloadRuntimeModelRequest\x12\x18\n" +
 	"\aruntime\x18\x01 \x01(\tR\aruntime\x12\x19\n" +
 	"\bmodel_id\x18\x02 \x01(\tR\amodelId\x12\x1d\n" +
 	"\n" +
 	"catalog_id\x18\x03 \x01(\tR\tcatalogId\x12%\n" +
-	"\x0ecatalog_source\x18\x04 \x01(\tR\rcatalogSource\"o\n" +
+	"\x0ecatalog_source\x18\x04 \x01(\tR\rcatalogSource\x12\x12\n" +
+	"\x04file\x18\x05 \x01(\tR\x04file\"o\n" +
 	"\x1cDownloadRuntimeModelResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x12)\n" +

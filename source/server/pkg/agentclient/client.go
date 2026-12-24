@@ -1460,9 +1460,15 @@ func (c *Client) RestartRuntime(ctx context.Context, instanceID, runtimeName, mo
 // id, plus the id. Both halves travel together because an id only means
 // something within its source ("qwen2.5-coder:7b" is an Ollama name). Build
 // one with CatalogRefOf from the browse entry the user picked.
+//
+// File optionally names one specific quant variant file within the entry
+// (e.g. "Model-UD-Q8_K_XL-00001-of-00002.gguf"), overriding the server's
+// default-quant pick. For a sharded quant, any shard of the group names the
+// group. Zero File keeps the default pick.
 type CatalogRef struct {
 	Source string
 	ID     string
+	File   string
 }
 
 // CatalogRefOf returns the catalog ref for a browse entry, or the zero ref
@@ -1496,6 +1502,7 @@ func (c *Client) DownloadRuntimeModel(ctx context.Context, runtimeName, modelID 
 		ModelId:       modelID,
 		CatalogId:     ref.ID,
 		CatalogSource: ref.Source,
+		File:          ref.File,
 	})
 	if err != nil {
 		return nil, err

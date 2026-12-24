@@ -45,6 +45,11 @@ var supportedArches = map[string]struct{}{
 	"qwen2vl":  {},
 	"qwen3":    {},
 	"qwen3moe": {},
+	// Qwen4 (e.g. Qwen4-35B-A3B) serves under qwen4exp; the pinned
+	// llama.cpp 1.2.0 build ships it in src/llama-arch.cpp.
+	// NemoChonk ("nemochonk") is deliberately still gated: support landed
+	// upstream after the 1.2.0 tag, so the pinned build cannot load it.
+	"qwen4exp": {},
 	// Gemma.
 	"gemma":   {},
 	"gemma2":  {},
