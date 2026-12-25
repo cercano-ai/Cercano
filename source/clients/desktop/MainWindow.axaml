@@ -64,6 +64,17 @@
     <Style Selector="ToggleButton.pane-shown Path.pane-icon">
       <Setter Property="Stroke" Value="{DynamicResource Gold}"/>
     </Style>
+    <Style Selector="Button.tab">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0,0,0,2"/>
+      <Setter Property="Padding" Value="10,7"/>
+      <Setter Property="CornerRadius" Value="5"/>
+    </Style>
+    <Style Selector="Button.tab.active">
+      <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Orange}"/>
+    </Style>
   </Window.Styles>
   <Panel>
   <Grid x:Name="MainSurface" RowDefinitions="50,*">
@@ -178,10 +189,10 @@
       </Grid>
       <GridSplitter x:Name="ProjectsSplitter" Grid.Column="1" Grid.RowSpan="2" HorizontalAlignment="Stretch"/>
       <Grid Grid.Column="2" RowDefinitions="52,Auto,*,Auto,Auto">
-        <Border Background="{DynamicResource Surface}" Padding="12,8">
+        <Border Background="{DynamicResource Surface}" Padding="8">
           <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
             <StackPanel Orientation="Horizontal" Spacing="4">
-              <Button Content="Main" Command="{Binding ShowMain}" Foreground="{DynamicResource Gold}"/>
+              <Button Classes="tab" Classes.active="{Binding MainVisible}" Content="Main" Command="{Binding ShowMain}"/>
               <Button Content="Resume chat" IsVisible="{Binding CanResumeChat}" Command="{Binding ResumeChat}"/>
               <Button Content="Chat model…" IsVisible="{Binding CanPickSessionModel}" Click="PickSessionModel"/>
               <Button IsVisible="{Binding TaskFeedLost}" Content="Task status unknown · Retry" Command="{Binding RetryTasks}"/>
@@ -191,7 +202,7 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:TaskTab">
                     <StackPanel Orientation="Horizontal">
-                      <Button Content="{Binding Label}" Command="{Binding Open}"/>
+                      <Button Classes="tab" Classes.active="{Binding IsActive}" Content="{Binding Label}" Command="{Binding Open}"/>
                       <Button Content="×" Command="{Binding Close}" AutomationProperties.Name="Close task tab" ToolTip.Tip="Hide in this window. The task will continue."/>
                     </StackPanel>
                   </DataTemplate>
@@ -319,7 +330,7 @@
       <Border x:Name="PreviewPane" Grid.Column="4" Background="{DynamicResource Canvas}" Padding="12">
         <Grid RowDefinitions="Auto,*" RowSpacing="12">
           <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
-            <TextBlock Text="Preview" Classes="label" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+            <TextBlock Text="PREVIEW" Classes="label" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource Cyan}"/>
             <Button Grid.Column="1" Click="FitImage">Fit</Button>
             <Button Grid.Column="2" Click="ActualSize">100%</Button>
             <Button Grid.Column="3" Command="{Binding ClosePreview}" AutomationProperties.Name="Clear preview">×</Button>

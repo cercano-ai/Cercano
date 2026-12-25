@@ -26,7 +26,9 @@ public sealed class MarkdownWindowTests
     {
         var control = Assert.Single(window.GetVisualDescendants().OfType<TranscriptControl>());
         var template = Assert.Single(control.Children.OfType<Border>());
-        return Assert.IsType<StackPanel>(template.Child);
+        // Assistant rows stack the wordmark label over the Markdown panel.
+        var host = Assert.IsType<StackPanel>(template.Child);
+        return Assert.IsType<StackPanel>(Assert.Single(host.Children.OfType<StackPanel>()));
     }
 
     [AvaloniaFact]

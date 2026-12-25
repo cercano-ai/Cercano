@@ -42,6 +42,7 @@ internal sealed class TranscriptTemplate : Border
         var (heading, accent) = row.Kind switch
         {
             TranscriptKind.User => ("▶ YOU", "Lime"),
+            TranscriptKind.Assistant => ("▒▒  CERCANO", "Orange"),
             TranscriptKind.Tool => ("TOOL", "Lime"),
             TranscriptKind.Warning => ("⚠  Warning", "Warning"),
             TranscriptKind.Error => ("⚠  Error", "Error"),
@@ -67,9 +68,9 @@ internal sealed class TranscriptTemplate : Border
         Update(row);
         if (row.Kind is TranscriptKind.User or TranscriptKind.Code)
         {
+            // The study's message boxes are square (Box() has no corner radius).
             Bind(BackgroundProperty, new DynamicResourceExtension(row.Kind == TranscriptKind.User ? "Navy" : "Surface"));
             Padding = new(14);
-            CornerRadius = new(6);
         }
         if (row.Kind is TranscriptKind.Warning or TranscriptKind.Error or TranscriptKind.Info)
         {
@@ -93,10 +94,27 @@ internal sealed class TranscriptTemplate : Border
                 var label = new TextBlock
                 {
                     Text = heading, FontFamily = "Menlo, Consolas, monospace",
-                    FontSize = row.Kind == TranscriptKind.User ? 12 : 14
+                    FontSize = row.Kind switch
+                    {
+                        TranscriptKind.User => 12,
+                        TranscriptKind.Assistant => 15,
+                        _ => 14
+                    },
+                    FontWeight = row.Kind is TranscriptKind.Warning or TranscriptKind.Error or TranscriptKind.Info
+                        ? FontWeight.SemiBold
+                        : FontWeight.Normal
                 };
                 label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(accent));
-                stack = new StackPanel { Spacing = row.Kind == TranscriptKind.User ? 8 : 4, Children = { label } };
+                stack = new StackPanel
+                {
+                    Spacing = row.Kind switch
+                    {
+                        TranscriptKind.User => 8,
+                        TranscriptKind.Assistant => 6,
+                        _ => 4
+                    },
+                    Children = { label }
+                };
                 Child = stack;
                 if (row.Kind == TranscriptKind.Tool && row.ToolUseId != null)
                 {

@@ -1,8 +1,10 @@
+using System.ComponentModel;
 using Grpc.Core;
 
 namespace Cercano.Desktop;
 
 public sealed class TaskTab(int number, string id, string child, TranscriptRows rows, Action open, Action close)
+    : INotifyPropertyChanged
 {
     public int Number => number;
     public string Id => id;
@@ -11,6 +13,15 @@ public sealed class TaskTab(int number, string id, string child, TranscriptRows 
     public string Label { get; internal set; } = "";
     internal string? StopParent { get; set; }
     public long Sequence { get; internal set; }
+    // True while this tab is the visible one; the study marks the active tab
+    // with a gold label and an orange underline.
+    private bool isActive;
+    public bool IsActive
+    {
+        get => isActive;
+        internal set { if (isActive == value) return; isActive = value; PropertyChanged?.Invoke(this, new(nameof(IsActive))); }
+    }
+    public event PropertyChangedEventHandler? PropertyChanged;
     public void Open() => open();
     public void Close() => close();
 }
@@ -49,7 +60,9 @@ public sealed partial class WorkspaceViewModel
     public void ShowMain() => SwitchTab(null);
     private void SwitchTab(TaskTab? tab)
     {
+        if (ActiveTask is { } previous) previous.IsActive = false;
         ActiveTask = tab;
+        if (tab != null) tab.IsActive = true;
         RefreshTaskStop();
         ShowProgress();
         Changed(nameof(ActiveTask)); Changed(nameof(MainVisible)); Changed(nameof(ShowComposer));
