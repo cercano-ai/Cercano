@@ -20,7 +20,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
 {
     public static readonly StyledProperty<KeyGesture?> SendGestureProperty =
         AvaloniaProperty.Register<ChatEditor, KeyGesture?>(nameof(SendGesture),
-            new KeyGesture(Key.Enter, DesktopShortcuts.Primary));
+            new KeyGesture(Key.Enter));
 
     /// <summary>The exact submit chord, or null to disable keyboard submission.</summary>
     public KeyGesture? SendGesture
@@ -269,6 +269,15 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
                 editor.Focus();
             }
             else editor.Text = "";
+            return;
+        }
+        // Shift+Enter always adds a line, whatever the send gesture is. The
+        // insert is explicit so newline behavior never depends on the TextBox
+        // theme's modifier handling.
+        if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Shift && editor.CanInterceptSend)
+        {
+            e.Handled = true;
+            if (!editor.IsReadOnly && !model.Viewing) editor.SelectedText = "\n";
             return;
         }
         if (SendGesture?.Matches(e) != true || !editor.CanInterceptSend) return;

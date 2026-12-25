@@ -56,8 +56,8 @@ public partial class MainWindow
         if (HelpOverlay.IsVisible) return;
         helpReturnFocus = FocusManager?.GetFocusedElement();
         HelpSend.Text = Composer.SendGesture is { } send
-            ? $"Send a message: click Send or press {DesktopShortcuts.Label(send)} in the composer."
-            : "Send a message: click Send. The keyboard send shortcut is disabled.";
+            ? $"Send a message: click Send or press {DesktopShortcuts.Label(send)} in the composer. Shift+Enter adds a line."
+            : "Send a message: click Send. The keyboard send shortcut is disabled. Shift+Enter adds a line.";
         HelpOverlay.IsVisible = true;
         HelpClose.Focus();
         MainSurface.IsEnabled = false;

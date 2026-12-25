@@ -66,9 +66,10 @@ public partial class MainWindow
         appearance = value;
         Palette.Apply(this, value.Theme, colors.GetValueOrDefault(value.Theme));
         Composer.SetTextSize(value.Size);
-        var modifier = DesktopShortcuts.Primary;
+        // Shortcut 0 sends on Enter (Shift+Enter adds a line); 1 keeps the
+        // platform-modifier chord as the alternative; 2 disables the gesture.
         Composer.SendGesture = value.Shortcut == 2 ? null : new KeyGesture(Key.Enter,
-            value.Shortcut == 1 ? modifier | KeyModifiers.Shift : modifier);
+            value.Shortcut == 1 ? DesktopShortcuts.Primary : KeyModifiers.None);
     }
 
     private sealed class AppearanceSettings : UserControl, ISettingsPage
@@ -85,7 +86,7 @@ public partial class MainWindow
             var size = new Slider { Minimum = 12, Maximum = 24, Value = initial.Size, TickFrequency = 1,
                 IsSnapToTickEnabled = true, Width = 180 };
             var modifier = OperatingSystem.IsMacOS() ? "Command" : "Control";
-            var shortcut = new ComboBox { ItemsSource = new[] { modifier + "+Enter", modifier + "+Shift+Enter", "Button only" }, SelectedIndex = initial.Shortcut };
+            var shortcut = new ComboBox { ItemsSource = new[] { "Enter", modifier + "+Enter", "Button only" }, SelectedIndex = initial.Shortcut };
             var sample = new TextBlock { FontSize = initial.Size, Text = "Message Cercano…" };
             var label = new TextBlock { Text = $"Composer font size · {initial.Size}" };
             var save = new Button { Content = "Save preferences" };
@@ -116,7 +117,7 @@ public partial class MainWindow
                 new TextBlock { Text = "Imports replace custom themes with the same name in both clients." },
                 new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { role, hex, apply, saveTheme } },
                 new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { clone, saveAs } },
-                label, size, sample, new TextBlock { Text = "Send shortcut · Enter adds a line" }, shortcut, save, status } };
+                label, size, sample, new TextBlock { Text = "Send shortcut · Shift+Enter adds a line" }, shortcut, save, status } };
             void Preview()
             {
                 if (theme.SelectedItem is not string name || shortcut.SelectedIndex < 0) return;

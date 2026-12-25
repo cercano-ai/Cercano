@@ -18,7 +18,7 @@ public class ComposerTests
         {
             var editor = window.FindControl<ChatEditor>("Composer")!;
             Assert.Equal(Key.Enter, editor.SendGesture!.Key);
-            Assert.Equal(OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control, editor.SendGesture.KeyModifiers);
+            Assert.Equal(KeyModifiers.None, editor.SendGesture.KeyModifiers);
             var first = Assert.IsAssignableFrom<TextBox>(editor.Child);
             first.Focus();
             first.Text = "two\nlines";
@@ -38,7 +38,7 @@ public class ComposerTests
     }
 
     [AvaloniaFact]
-    public void EnterInsertsNewlineAndSendGestureDoesNotEditWhenOffline()
+    public void ShiftEnterInsertsNewlineAndEnterDoesNotEditWhenOffline()
     {
         var vm = new WorkspaceViewModel();
         var window = new MainWindow { DataContext = vm };
@@ -49,12 +49,12 @@ public class ComposerTests
             var field = Assert.IsAssignableFrom<TextBox>(editor.Child);
             Assert.True(field.Focus());
             window.KeyTextInput("first");
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+            Assert.Equal("first" + Environment.NewLine, vm.Draft);
+            // Enter is the send gesture: offline it is handled and never edits the draft.
             window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
             window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-            Assert.Equal("first" + Environment.NewLine, vm.Draft);
-            var modifier = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
-            window.KeyPressQwerty(PhysicalKey.Enter, modifier);
-            window.KeyReleaseQwerty(PhysicalKey.Enter, modifier);
             Assert.Equal("first" + Environment.NewLine, vm.Draft);
             Assert.True(field.CanUndo);
             field.Undo();

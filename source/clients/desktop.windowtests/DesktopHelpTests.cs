@@ -34,7 +34,7 @@ public class DesktopHelpTests
             Assert.True(help.IsVisible);
             Assert.True(close.IsFocused);
             Assert.False(editor.IsEffectivelyEnabled);
-            Assert.Contains($"{PrimaryLabel}+Enter", Text(window, "HelpSend"));
+            Assert.Contains("press Enter in the composer", Text(window, "HelpSend"));
             Assert.Contains($"{PrimaryLabel}+F", Text(window, "HelpFind"));
             Assert.Contains($"{PrimaryLabel}+,", Text(window, "HelpSettings"));
             Assert.Equal($"Desktop assembly version: {typeof(MainWindow).Assembly.GetName().Version}", Text(window, "HelpVersion"));
@@ -72,7 +72,7 @@ public class DesktopHelpTests
             Assert.True(help.Focus());
             Key(window, PhysicalKey.Space);
             Assert.True(Control<Panel>(window, "HelpOverlay").IsVisible);
-            Assert.Contains($"{PrimaryLabel}+Shift+Enter", Text(window, "HelpSend"));
+            Assert.Contains($"{PrimaryLabel}+Enter", Text(window, "HelpSend"));
             Assert.Equal(ThemeVariant.Light, window.ActualThemeVariant);
             Assert.Equal(window.Resources["Surface"], Control<Border>(window, "HelpCard").Background);
             Key(window, PhysicalKey.Space); // Activates Close help.
@@ -89,7 +89,8 @@ public class DesktopHelpTests
             window.MouseUp(point.Value, MouseButton.Left);
             Assert.True(Control<Panel>(window, "HelpOverlay").IsVisible);
             Assert.Contains("keyboard send shortcut is disabled", Text(window, "HelpSend"));
-            Assert.DoesNotContain("Enter", Text(window, "HelpSend"));
+            // No key is advertised for sending; only the Shift+Enter newline hint remains.
+            Assert.DoesNotContain("press", Text(window, "HelpSend"));
         }
         finally { window.Close(); File.Delete(path); }
     }
