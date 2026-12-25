@@ -5,6 +5,40 @@ destination**. Normal CLI resume uses that destination's existing authenticated
 control connection. It does not select/start another destination, duplicate launcher
 build logic, or attach to the historical source. `defaultSelection` is unchanged.
 
+## Destination rule and the same-host case
+
+UI reopen (the conversation history picker) targets the **newest
+launcher-published host**: the CLI reads `current-target.json` from the selected
+store (`dev_host_latest.go`) and sends `LifecycleResume` to that endpoint. The
+intent is that a reopened conversation lands on the latest build, so sessions
+migrate forward across rebuilds while old hosts keep serving live sessions
+uninterrupted. Terminal reconnect (`--dev-host` with the exact selection) is the
+different flow that keeps a live session on its current owner.
+
+Two destination==owner cases exist:
+
+- **Destination owns the conversation and is ready** (no retained session with open
+  work): reacquire locally, same epoch, no offer.
+- **Destination owns the conversation but still holds a retained, closed or
+  draining admission session with open work tickets** (leaked from interrupted
+  tasks): the acquire returns bare `retained sessions or work prevent transition`
+  (`broker.ErrAdmissionBusy`), not an ownership conflict. As implemented today
+  this refusal is terminal: no discovery, no `OriginalRecovery` offer, no retry.
+  The cross-host consent machinery requires destination != owner (`live_recovery.go`
+  declines same-host ownership), so a host cannot offer to terminate itself mid-RPC.
+
+  Intended behavior (pending fix): the CLI must offer forced resumption for this
+  case — relaunch a fresh destination host and rerun resume, at which point the
+  stuck old host is a foreign source and the standard retained-work trigger
+  applies. A same-host busy refusal must never be a user-visible dead end.
+
+`current-target.json` is destination authority, published only after
+authenticated readiness and acquisition. There is no retained-host fallback
+by design; a publication whose store/contract/schema differs is an error, not a
+fallback. Pending: a stale publication (a newer launch that failed or aborted
+after the host started) must surface as an error rather than silently
+re-targeting an older host.
+
 ## Caller and retry contract
 
 Supply the exact selected `target`, `owner.conversation`, registered loopback
