@@ -28,7 +28,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -236,7 +235,7 @@ func (s *Session) ensure(ctx context.Context) error {
 	daemon := exec.Command(s.driver, "serve", "--embedded", "--parent-liveness-stdio",
 		"--socket", sock, "--pid-file", filepath.Join(dir, "cua.pid"))
 	daemon.Env = append(os.Environ(), driverEnv...)
-	daemon.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	newProcessGroup(daemon)
 	lifetime, err := daemon.StdinPipe() // closing it (or our exit) stops the daemon
 	if err != nil {
 		return err
@@ -298,7 +297,7 @@ func (s *Session) shutdownLocked() {
 	}
 	if s.daemon != nil && s.daemon.Process != nil {
 		p := s.daemon.Process.Pid
-		go func() { time.Sleep(2 * time.Second); syscall.Kill(-p, syscall.SIGKILL) }()
+		go func() { time.Sleep(2 * time.Second); killProcessGroup(p) }()
 		s.daemon = nil
 	}
 	if s.privDir != "" {

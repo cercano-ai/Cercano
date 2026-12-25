@@ -25,7 +25,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -57,21 +56,11 @@ func withFileLock(path string, fn func() error) error {
 		return err
 	}
 	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := lockFile(f); err != nil {
 		return err
 	}
-	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	defer unlockFile(f)
 	return fn()
-}
-
-// processAlive reports whether pid exists. EPERM means it exists but belongs
-// to someone else, which still counts as alive.
-func processAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
 func readInt(path string) int {
@@ -113,12 +102,12 @@ func daemonPIDIfOurs(dir string) int {
 
 func stopDaemon(dir string) {
 	if pid := daemonPIDIfOurs(dir); pid > 0 {
-		syscall.Kill(pid, syscall.SIGTERM)
+		stopProcess(pid, false)
 		for i := 0; i < 30 && processAlive(pid); i++ {
 			time.Sleep(100 * time.Millisecond)
 		}
 		if processAlive(pid) {
-			syscall.Kill(pid, syscall.SIGKILL)
+			stopProcess(pid, true)
 		}
 	}
 	for _, f := range []string{"cua.sock", "daemon.pid", "daemon.version"} {
@@ -211,7 +200,7 @@ func startKeeper(dir, driver, sock string) (*exec.Cmd, error) {
 		"CU_DIR="+dir, "CU_KEEPER_SECONDS="+keeperInterval())
 	cmd.ExtraFiles = []*os.File{r, w} // fd 3: daemon stdin, fd 4: its write end
 	cmd.Stdout, cmd.Stderr = logf, logf
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // outlives the host that started it
+	detach(cmd) // outlives the host that started it
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("computer use: start shared driver: %w", err)
 	}
