@@ -34,6 +34,17 @@ func configuredHeaderModels(cfg *agentclient.Config, view *agentclient.CloudProv
 			return cfg.OpenModel
 		}
 		name, _ := c.DestinationProfiles(resolved)
+		if name == config.ProfileNameLocal {
+			// The reserved "local" member binds this destination to the open
+			// runtime; no cloud profile ever carries that name (it is
+			// reserved, so it cannot be looked up in the profiles list), so
+			// resolve the effective tier model exactly like the
+			// DestinationLocal branch above.
+			if model := cfg.ModelTiers[activeTierKey(cfg, string(quality.CapabilityTier()))]; model != "" {
+				return model
+			}
+			return cfg.OpenModel
+		}
 		for _, p := range profiles {
 			if p.Name == name {
 				return p.EffectiveQualityModels[string(quality)]

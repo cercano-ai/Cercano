@@ -8,6 +8,7 @@ import (
 func TestConfiguredHeaderModels(t *testing.T) {
 	for _, tt := range []struct {
 		name, secondary, redirect, localRedirect, quality, want string
+		dropTier bool
 	}{
 		{name: "unconfigured"},
 		{name: "missing profile", secondary: "deleted"},
@@ -15,6 +16,8 @@ func TestConfiguredHeaderModels(t *testing.T) {
 		{name: "explicit primary redirect", redirect: "primary", want: "primary-standard"},
 		{name: "quality is independent of destination", redirect: "primary", quality: "economy", want: "primary-economy"},
 		{name: "local redirect", redirect: "local", want: "local-standard"},
+		{name: "local member without redirect", secondary: "local", want: "local-standard"},
+		{name: "local member without tier override falls back to open model", secondary: "local", dropTier: true, want: "local-default"},
 		{name: "transitive redirect", redirect: "local", localRedirect: "primary", want: "primary-standard"},
 		{name: "redirect cycle", redirect: "local", localRedirect: "secondary"},
 	} {
@@ -24,6 +27,9 @@ func TestConfiguredHeaderModels(t *testing.T) {
 				{Name: "second", EffectiveQualityModels: map[string]string{"standard": "second-standard"}},
 			}}
 			cfg := &agentclient.Config{OpenModel: "local-default", OpenRuntime: "llama_server", ModelTiers: map[string]string{"llama_server.everyday": "local-standard"}}
+			if tt.dropTier {
+				cfg.ModelTiers = nil
+			}
 			primary, secondary := configuredHeaderModels(cfg, &view)
 			if tt.name != "redirect cycle" && primary != "primary-premium" {
 				t.Fatalf("primary=%q", primary)
