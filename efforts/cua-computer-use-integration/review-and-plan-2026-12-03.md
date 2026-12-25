@@ -269,3 +269,19 @@ Needs live validation: run_steps' real per-step report shape (`stepFailed` reads
 ### Feature-test follow-up (2026-12-04)
 
 Read from the conversation DB (full tool results). Role/label failures surface correctly (`run_steps: step 1 of 1 failed … ERROR (find|action)`); short role names (button, popupbutton, radiobutton, textfield) work. The -25205 was a Save pressed under the Replace alert (no effect); now reported as "uncertain" with a change report. Role/label actions on a window with no earlier read now ask run_steps to `observe`, adopt its snapshot, and skip our own readback. Upstream driver bug: hotkey cmd+s resolves to menu "Save" and misses "Save…". Needs live check: the observe reply shape (snapshot id found by regex, last match).
+
+## Driver 0.86.0 (2026-12-25)
+
+Pin moved from 0.73.0 to 0.86.0 (same signer, team YCK386LBJ7; sha256 in the lock file). Static check: every argument Cercano sends exists in 0.86's schemas (`describe`), no desktop access.
+
+- Removed driver tools mapped onto replacements: double_click → `click count:2`, right_click → `click button:right`, hotkey → `press_key` + `modifiers`, move_cursor → `click button:none scope:desktop`, get_screen_size / get_cursor_position → `get_desktop_state metadata_only:display|pointer`.
+- `zoom` is now host-side: a full-resolution `get_window_state` (`display_only`, no tree) cropped around the region plus 20% padding, JPEG. Needs a screenshot first (corners are screenshot pixels).
+- `read_page` dropped: `page` is gone; browser reading needs the browser_* design.
+- `set_value` no longer takes `delivery_mode`.
+
+Agent feedback on window layout (Chrome/Preview session):
+- `set_window_frame` now reads the window's real frame back from `list_windows` and reports it next to the request. A frame that arrived after the driver stopped waiting is a success; one that landed elsewhere is a refusal that explains display edges, menu bar and Dock.
+- `bring_to_front` "not verified as frontmost" is no longer a refusal: the app is activated; the note says why the exact window could not be proven first.
+- `list_windows` is rendered compactly: exact titles (tells the model to match them exactly) and frames; capture indicators and passive popups dropped; untitled helper windows summarised per app.
+
+Needs live validation: everything above against the real 0.86 driver (live test, blindfold challenge), the `list_windows` record shape (`windowRecords` searches for the first array of objects with `window_id`), and TCC attribution after the daemon restart.

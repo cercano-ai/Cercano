@@ -338,7 +338,7 @@ func (p *pilot) doctor(ctx context.Context) error {
 		return err
 	}
 	fmt.Println("\n-- get_screen_size (dev path)")
-	return p.call(ctx, "get_screen_size", "{}")
+	return p.call(ctx, "get_desktop_state", `{"metadata_only":"display"}`)
 }
 
 func (p *pilot) tools(ctx context.Context) error {

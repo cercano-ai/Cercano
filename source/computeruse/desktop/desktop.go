@@ -35,7 +35,7 @@ import (
 )
 
 // PinnedDriverVersion must match release/cua/cua-driver.lock.json.
-const PinnedDriverVersion = "0.73.0"
+const PinnedDriverVersion = "0.86.0"
 
 // driverEnv disables the driver's own telemetry and update checks.
 var driverEnv = []string{

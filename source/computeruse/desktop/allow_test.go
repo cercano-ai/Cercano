@@ -91,8 +91,8 @@ func TestExecuteTranslation(t *testing.T) {
 			map[string]any{"pid": int64(7), "window_id": int64(9), "element_token": "s0000002a:2", "text": "hi"}},
 		{Request{Action: "key", PID: 7, Keys: []string{"return"}, Modifiers: []string{"shift"}}, "press_key",
 			map[string]any{"pid": int64(7), "key": "return", "modifiers": []string{"shift"}}},
-		{Request{Action: "key", PID: 7, WindowID: 9, Keys: []string{"cmd", "s"}}, "hotkey",
-			map[string]any{"pid": int64(7), "window_id": int64(9), "keys": []string{"cmd", "s"}}},
+		{Request{Action: "key", PID: 7, WindowID: 9, Keys: []string{"cmd", "s"}}, "press_key",
+			map[string]any{"pid": int64(7), "window_id": int64(9), "key": "s", "modifiers": []string{"cmd"}}},
 		{Request{Action: "set_value", PID: 7, WindowID: 9, Element: n(4), Value: str("Plain")}, "set_value",
 			map[string]any{"pid": int64(7), "window_id": int64(9), "element_token": "s0000002a:4", "value": "Plain"}},
 		{Request{Action: "drag", PID: 7, WindowID: 9, X: f(1), Y: f(2), ToX: f(3), ToY: f(4)}, "drag",
@@ -103,10 +103,14 @@ func TestExecuteTranslation(t *testing.T) {
 			map[string]any{"pid": int64(7), "window_id": int64(9)}},
 		{Request{Action: "set_window_frame", PID: 7, WindowID: 9, X: f(0), Y: f(25), Width: f(800), Height: f(600)}, "set_window_frame",
 			map[string]any{"pid": int64(7), "window_id": int64(9), "x": 0.0, "y": 25.0, "width": 800.0, "height": 600.0}},
-		{Request{Action: "zoom", PID: 7, WindowID: 9, X: f(1), Y: f(2), ToX: f(3), ToY: f(4)}, "zoom",
-			map[string]any{"pid": int64(7), "window_id": int64(9), "x1": 1.0, "y1": 2.0, "x2": 3.0, "y2": 4.0}},
-		{Request{Action: "read_page", PID: 7, WindowID: 9, Mode: "dom", Selector: "a"}, "page",
-			map[string]any{"pid": int64(7), "window_id": int64(9), "action": "query_dom", "css_selector": "a"}},
+		{Request{Action: "double_click", PID: 7, WindowID: 9, Element: n(3)}, "click",
+			map[string]any{"pid": int64(7), "window_id": int64(9), "element_token": "s0000002a:3", "count": 2}},
+		{Request{Action: "right_click", PID: 7, WindowID: 9, Element: n(3)}, "click",
+			map[string]any{"pid": int64(7), "window_id": int64(9), "element_token": "s0000002a:3", "button": "right"}},
+		{Request{Action: "set_value", PID: 7, WindowID: 9, Element: n(4), Value: str("x"), Foreground: true}, "set_value",
+			map[string]any{"pid": int64(7), "window_id": int64(9), "element_token": "s0000002a:4", "value": "x"}},
+		{Request{Action: "screen_size"}, "get_desktop_state", map[string]any{"metadata_only": "display"}},
+		{Request{Action: "cursor_position"}, "get_desktop_state", map[string]any{"metadata_only": "pointer"}},
 		{Request{Action: "verify", PID: 7, WindowID: 9, Expect: json.RawMessage(`[{"window":{"exists":true}}]`), TimeoutMS: 500}, "verify_state",
 			map[string]any{"pid": int64(7), "window_id": int64(9), "expect": json.RawMessage(`[{"window":{"exists":true}}]`), "timeout_ms": 500}},
 		{Request{Action: "launch_app", BundleID: "com.apple.TextEdit", URLs: []string{"/tmp/x.txt"}}, "launch_app",
@@ -115,7 +119,7 @@ func TestExecuteTranslation(t *testing.T) {
 		{Request{Action: "create_display", Width: f(1280), Height: f(800)}, "agent_display",
 			map[string]any{"action": "create", "width": 1280, "height": 800}},
 		{Request{Action: "kill_app", PID: 7}, "kill_app", map[string]any{"pid": int64(7)}},
-		{Request{Action: "move_cursor", X: f(5), Y: f(6)}, "move_cursor", map[string]any{"scope": "desktop", "x": 5.0, "y": 6.0}},
+		{Request{Action: "move_cursor", X: f(5), Y: f(6)}, "click", map[string]any{"scope": "desktop", "button": "none", "x": 5.0, "y": 6.0}},
 		{Request{Action: "click", PID: 7, WindowID: 9, Element: n(5), AXAction: "show_alternate_ui"}, "click",
 			map[string]any{"pid": int64(7), "window_id": int64(9), "element_token": "s0000002a:5", "action": "show_alternate_ui"}},
 		{Request{Action: "scroll", PID: 7, WindowID: 9, Element: n(1), Direction: "down", By: "page"}, "scroll",
@@ -221,7 +225,7 @@ func TestKeySequenceAndStaleRowsAndBounds(t *testing.T) {
 				StructuredContent: map[string]any{"snapshot_id": fmt.Sprintf("s%08x", reads)},
 			}, nil
 		}
-		name := fmt.Sprint(args["key"], args["keys"])
+		name := fmt.Sprint(args["key"], args["modifiers"])
 		calls = append(calls, tool+":"+name)
 		if name == refuseAt {
 			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "nope"}}}, nil
@@ -230,7 +234,7 @@ func TestKeySequenceAndStaleRowsAndBounds(t *testing.T) {
 	}
 	ctx := context.Background()
 	r, err := s.Execute(ctx, Request{Action: "key", PID: 1, WindowID: 2, Keys: []string{"1", "+", "cmd+a"}})
-	want := []string{"press_key:1<nil>", "press_key:+<nil>", "hotkey:<nil> [cmd a]"}
+	want := []string{"press_key:1<nil>", "press_key:+<nil>", "press_key:a[cmd]"}
 	if err != nil || r.Refused || !reflect.DeepEqual(calls, want) {
 		t.Fatalf("sequence: %v %+v calls=%q", err, r, calls)
 	}

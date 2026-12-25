@@ -29,23 +29,24 @@ type Action struct {
 	Summary string
 }
 
-// Actions is the reviewed catalogue, in the order shown to models. Driver
-// tools deliberately NOT exposed: browser_* (attach to the user's real
-// browser profile; needs its own target-binding design), run_script and
+// Actions is the reviewed catalogue, in the order shown to models, for
+// cua-driver 0.86. Driver tools deliberately NOT exposed: browser_prepare,
+// get_browser_state and browser_cdp (attach to the user's real browser
+// profile; need their own target-binding design), run_script and
 // model-written run_steps batches (would execute actions inside the driver,
 // out of reach of per-action approval and the app allowlist; run_steps is
 // used internally only for one host-built step aimed by role/label at an
-// already-checked pid and window), parse_visual_regions (needs the
-// optional perception extension, whose licensing is unverified), and
-// admin/cosmetic tools (config, updates, extensions, recording, cursor
-// theming, sessions).
+// already-checked pid and window), parse_visual_regions (needs the optional
+// perception extension, whose licensing is unverified), and admin/cosmetic
+// tools (config, updates, extensions, recording, cursor, sessions).
+// double_click, right_click, move_cursor, screen_size, cursor_position and
+// zoom map onto 0.86's click, get_desktop_state and get_window_state.
 var Actions = []Action{
 	// Finding and seeing.
 	{"list_apps", TierRead, "running and installed apps"},
-	{"list_windows", TierRead, "windows with pid and window_id; {app?, pid?, on_screen_only?}"},
+	{"list_windows", TierRead, "windows with pid, window_id, title and frame; {app?, pid?, on_screen_only?}; match windows by the exact title shown here (titles often carry extra text, e.g. ' – Page 16 of 238')"},
 	{"screenshot", TierRead, "window image + numbered accessibility rows; {pid, window_id}; query? (filter rows, 'a|b'), max_elements? (default 800, max 3000), tree_only?"},
-	{"zoom", TierRead, "close-up JPEG of a window region; {pid, window_id, x, y, to_x, to_y} corners in screenshot pixels"},
-	{"read_page", TierRead, "browser page text, or DOM matches with {mode:'dom', selector}; {pid, window_id}"},
+	{"zoom", TierRead, "close-up JPEG of a window region at full resolution; {pid, window_id, x, y, to_x, to_y} corners in screenshot pixels (needs a screenshot of the window first)"},
 	{"verify", TierRead, "check predicates on a window, optionally waiting; {pid, window_id, expect:[{element:{selector:{role?,label_contains?}, exists?, value_equals?, enabled?, selected?}} | {window:{exists?, bounds?}}], timeout_ms?, include_screenshot?}"},
 	{"desktop_screenshot", TierRead, "whole-screen image, for orientation only (not available with an app allowlist)"},
 	{"screen_size", TierRead, "main display size and scale"},
@@ -124,8 +125,6 @@ type Request struct {
 	TimeoutMS         int             `json:"timeout_ms,omitempty"`
 	IncludeScreenshot bool            `json:"include_screenshot,omitempty"`
 	OnScreenOnly      bool            `json:"on_screen_only,omitempty"`
-	Mode              string          `json:"mode,omitempty"`
-	Selector          string          `json:"selector,omitempty"`
 	DisplayID         int64           `json:"display_id,omitempty"`
 	Name              string          `json:"name,omitempty"`
 	Query             string          `json:"query,omitempty"`
@@ -282,20 +281,7 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 				return res, nil
 			}
 		}
-		tool, timeout = "zoom", captureTimeout
-		args = map[string]any{"pid": r.PID, "window_id": r.WindowID, "x1": *r.X, "y1": *r.Y, "x2": *r.ToX, "y2": *r.ToY}
-	case "read_page":
-		if err := needWindow(); err != nil {
-			return Result{}, err
-		}
-		tool = "page"
-		args = map[string]any{"pid": r.PID, "window_id": r.WindowID, "action": "get_text"}
-		if r.Mode == "dom" {
-			if r.Selector == "" {
-				return Result{}, errors.New("read_page mode 'dom' needs a selector")
-			}
-			args["action"], args["css_selector"] = "query_dom", r.Selector
-		}
+		return s.zoom(ctx, r)
 	case "verify":
 		if err := needWindow(); err != nil {
 			return Result{}, err
@@ -319,9 +305,11 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 		tool, timeout = "get_desktop_state", captureTimeout
 		args = map[string]any{"max_image_dimension": DefaultImageMaxDimension}
 	case "screen_size":
-		tool = "get_screen_size"
+		tool = "get_desktop_state"
+		args = map[string]any{"metadata_only": "display"}
 	case "cursor_position":
-		tool = "get_cursor_position"
+		tool = "get_desktop_state"
+		args = map[string]any{"metadata_only": "pointer"}
 	case "status":
 		tool = "check_permissions"
 		args = map[string]any{"prompt": false}
@@ -351,6 +339,10 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 		delivery(args)
 		tool = r.Action
 		switch r.Action {
+		case "double_click":
+			// 0.86 folds double and right clicks into click.
+			tool = "click"
+			args["count"] = 2
 		case "click":
 			if r.Button != "" {
 				args["button"] = r.Button
@@ -368,6 +360,8 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 				args["action"] = r.AXAction
 			}
 		case "right_click":
+			tool = "click"
+			args["button"] = "right"
 			if len(r.Modifiers) > 0 {
 				args["modifier"] = r.Modifiers
 			}
@@ -393,6 +387,7 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 			if (r.Element == nil && !byName(r)) || r.Value == nil {
 				return Result{}, errors.New("set_value needs value and element (or role/label)")
 			}
+			delete(args, "delivery_mode") // set_value is an AX write: no delivery mode in 0.86
 			args["value"] = *r.Value
 		}
 	case "key":
@@ -467,8 +462,9 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 		if r.X == nil || r.Y == nil {
 			return Result{}, errors.New("move_cursor needs x, y (desktop_screenshot pixels)")
 		}
-		tool = "move_cursor"
-		args = map[string]any{"scope": "desktop", "x": *r.X, "y": *r.Y}
+		// A desktop-scoped hover moves the real pointer without pressing.
+		tool = "click"
+		args = map[string]any{"scope": "desktop", "button": "none", "x": *r.X, "y": *r.Y}
 		delivery(args)
 	case "launch_app":
 		if r.App == "" && r.BundleID == "" {
@@ -558,16 +554,30 @@ func (s *Session) execute(ctx context.Context, r Request) (Result, error) {
 		out.Refused = false
 		out.Text = "(uncertain: the app did not confirm the action (-25205); it may or may not have taken effect. Read the change report below, or look, before retrying. If an alert or sheet is on top, answer it first.)\n" + out.Text
 	}
-	if tool == "set_window_frame" && out.Refused && strings.Contains(out.Text, "settle") {
-		// Background windows often refuse to settle at a new frame; fronting
-		// the window first is the known-good recovery. Geometry is idempotent,
-		// so one retry is safe.
-		if _, err := s.call(ctx, "bring_to_front", map[string]any{"pid": r.PID, "window_id": r.WindowID, "session": labelFor(r.Owner)}, defaultTimeout); err == nil {
-			if res, err = s.call(ctx, tool, args, timeout); err == nil {
-				out = outcome(res)
-				out.Text = "(window brought to front, then resized)\n" + out.Text
+	switch {
+	case tool == "list_windows" && !out.Refused:
+		if text, ok := formatWindows(res); ok {
+			out.Text = text
+		}
+	case tool == "set_window_frame":
+		if out.Refused && strings.Contains(out.Text, "settle") {
+			// Background windows often refuse to settle at a new frame;
+			// fronting the window first is the known-good recovery. Geometry
+			// is idempotent, so one retry is safe.
+			if _, err := s.call(ctx, "bring_to_front", map[string]any{"pid": r.PID, "window_id": r.WindowID, "session": labelFor(r.Owner)}, defaultTimeout); err == nil {
+				if res, err = s.call(ctx, tool, args, timeout); err == nil {
+					out = outcome(res)
+					out.Text = "(window brought to front, then resized)\n" + out.Text
+				}
 			}
 		}
+		s.frameReadback(ctx, r, &out)
+	case tool == "bring_to_front" && out.Refused && strings.Contains(out.Text, "verified"):
+		// The app is activated but the driver could not prove the exact
+		// window is first (another app's utility window, another display).
+		// Not a failure to retry: say what is known.
+		out.Refused = false
+		out.Text = "(activated; the driver could not verify this exact window is frontmost, often because of another app's floating window or another display. Usually fine: check with a screenshot if it matters.)\n" + out.Text
 	}
 	return out, nil
 }
@@ -639,8 +649,9 @@ func (s *Session) pressKeys(ctx context.Context, owner string, target map[string
 				args["modifiers"] = modifiers
 			}
 		} else {
-			tool = "hotkey"
-			args["keys"] = p
+			// A chord is its last key with the rest held as modifiers.
+			args["key"] = p[len(p)-1]
+			args["modifiers"] = p[:len(p)-1]
 		}
 		res, err := s.call(ctx, tool, args, defaultTimeout)
 		if errors.Is(err, errTimedOut) {
