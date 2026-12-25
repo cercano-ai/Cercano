@@ -92,12 +92,16 @@ public sealed class RuntimeFeedTests
         Assert.Equal(attempts, agent.RuntimeStatusRequests.Count);
         Assert.All(agent.RuntimeStatusRequests, request => Assert.Empty(request.Runtime));
         // Check the full journal, so even an unsupported write would fail the test.
+        // The footer's model chips add read-only GetCloudProviders calls (their
+        // count varies with load/selection), so they are filtered before the
+        // exact multiplicity check on every other call kind.
         string[] expected =
         [
             LoopbackAgent.PolicyPath, LoopbackAgent.ListPath,
             .. Enumerable.Repeat(LoopbackAgent.GetOpenRuntimeStatusPath, attempts),
             .. Enumerable.Repeat(LoopbackAgent.SubscribeEventsPath, attempts)
         ];
-        Assert.Equal(expected.Order(StringComparer.Ordinal), agent.Calls.ToArray().Order(StringComparer.Ordinal));
+        var journal = agent.Calls.Where(call => call != LoopbackAgent.GetCloudProvidersPath);
+        Assert.Equal(expected.Order(StringComparer.Ordinal), journal.Order(StringComparer.Ordinal));
     }
 }

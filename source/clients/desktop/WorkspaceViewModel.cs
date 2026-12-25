@@ -54,6 +54,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         if (owner != null && owner != selected) Selected = owner;
         else ResetTasks();
         UpdateActions();
+        _ = RefreshFooterAsync();
     }
 
     internal void ConnectionFailed(Exception error) => Status = error switch
@@ -116,6 +117,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         Changed(nameof(Draft));
         Changed(nameof(Sidebar));
         RecapChanged();
+        _ = RefreshFooterAsync();
         _ = FollowProfileAsync();
         if (agent != null && !lifetime.IsCancellationRequested)
             HistoryLoaded = value == null || reply != null ? ClearHistory() : ReadAsync(agent, value.Id, Transcript);

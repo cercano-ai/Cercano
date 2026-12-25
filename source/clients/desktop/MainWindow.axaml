@@ -339,16 +339,36 @@
         </Grid>
       </Border>
       <Border Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="7">
-        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
-          <TextBlock Grid.Column="3" Classes="label" Text="{Binding WorkingFolder}" ToolTip.Tip="{Binding WorkingFolder}"
-                     MaxWidth="180" TextTrimming="CharacterEllipsis" Margin="8,0,0,0" Foreground="{DynamicResource Muted}"/>
-          <Button Grid.Column="4" Padding="6,0" MinHeight="0" Content="Review approval" IsVisible="{Binding HasHiddenApproval}" Command="{Binding ReviewApproval}"/>
-          <TextBlock Classes="label" Text="{Binding Status}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}"/>
-          <TextBlock Grid.Column="1" Classes="label" Text="{Binding RuntimeLabel}" Foreground="{DynamicResource Muted}"
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasContextMeter}">
+            <TextBlock Classes="label" Text="ctx" VerticalAlignment="Center"/>
+            <TextBlock Classes="label" Text="{Binding ContextMeter}" Foreground="{DynamicResource Gold}" VerticalAlignment="Center"/>
+            <TextBlock Classes="label" Text="{Binding ContextUsed}" Foreground="{DynamicResource Lime}" VerticalAlignment="Center"/>
+            <TextBlock Classes="label" Text="{Binding ContextMax}" VerticalAlignment="Center"/>
+          </StackPanel>
+          <TextBlock Grid.Column="1" Classes="label" Text="{Binding Status}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}"/>
+          <TextBlock Grid.Column="2" Classes="label" Text="{Binding RuntimeLabel}" Foreground="{DynamicResource Muted}"
                      ToolTip.Tip="Agent runtime readiness, not model process activity"/>
-          <TextBlock x:Name="ProfileChip" Grid.Column="2" Classes="label" Text="{Binding ProfileLabel}"
+          <TextBlock x:Name="ProfileChip" Grid.Column="3" Classes="label" Text="{Binding ProfileLabel}"
                      IsVisible="{Binding HasProfile}" Foreground="{DynamicResource Gold}"
                      ToolTip.Tip="Session profile for this chat"/>
+          <TextBlock Grid.Column="4" Classes="label" Text="{Binding WorkingFolder}" ToolTip.Tip="{Binding WorkingFolder}"
+                     MaxWidth="180" TextTrimming="CharacterEllipsis" Margin="8,0,0,0" Foreground="{DynamicResource Muted}"/>
+          <Button Grid.Column="5" Padding="6,0" MinHeight="0" Content="Review approval" IsVisible="{Binding HasHiddenApproval}" Command="{Binding ReviewApproval}"/>
+          <ItemsControl Grid.Column="6" ItemsSource="{Binding ModelSlots}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="10"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ModelSlot">
+                <StackPanel Orientation="Horizontal" Spacing="6" ToolTip.Tip="{Binding ToolTip}"
+                            AutomationProperties.Name="{Binding ToolTip}">
+                  <TextBlock Classes="label" Text="│" Foreground="{DynamicResource Line}"
+                             IsVisible="{Binding !First}" VerticalAlignment="Center"/>
+                  <TextBlock Classes="label" Text="{Binding NumberText}" Foreground="{DynamicResource Cyan}" VerticalAlignment="Center"/>
+                  <TextBlock Classes="label" Text="{Binding Model}" Foreground="{DynamicResource Lime}" VerticalAlignment="Center"/>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
         </Grid>
       </Border>
     </Grid>

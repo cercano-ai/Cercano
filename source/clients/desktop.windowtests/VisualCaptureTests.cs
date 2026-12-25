@@ -6,6 +6,8 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using SkiaSharp;
+using System.Text.Json;
 using Xunit;
 using NavIcon = Avalonia.Controls.Shapes.Path;
 
@@ -136,14 +138,33 @@ public class VisualCaptureTests
                 model.Selected = chats[0];
                 await model.HistoryLoaded;
                 Save(window, Path.Combine(output, daylight ? "fixture-daylight.png" : "fixture-workspace.png"));
+
+                // Open the attached image in the preview pane and let the fixture
+                // task feed render its tab, then capture the interactive state.
+                var rows = model.Transcript;
+                var imageRow = Enumerable.Range(0, rows.Count).Select(i => rows[i])
+                    .Single(r => r.Blocks is { Count: > 1 } && r.Blocks.Any(b => b.Data != null));
+                imageRow.OpenImage(1);
+                for (var i = 0; i < 200 && model.TaskTabs.Length == 0; i++)
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(20);
+                }
+                Assert.Single(model.TaskTabs);
+                window.UpdateLayout();
+                Save(window, Path.Combine(output, daylight ? "fixture-preview-daylight.png" : "fixture-preview.png"));
             }
             finally { window.Close(); }
         }
         isolation.Delete(recursive: true);
     }
 
-    private sealed class StudySession(ChatSummary[] chats) : IAgentSession
+    private sealed class StudySession(ChatSummary[] chats) : IAgentSession, ITurnSession, ITaskFeed,
+        IUsageSession, IRoutingSession, IGeneralConfigSession
     {
+        public string? PinnedConversation => "c1";
+        public bool IsPinned => false;
+
         public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) =>
             Task.FromResult<IReadOnlyList<ChatSummary>>(chats);
 
@@ -158,16 +179,81 @@ public class VisualCaptureTests
                 new Agent.PersistedTurn { Id = "t2", Role = "assistant",
                     Content = "# Layout check\n\nThe colors match. I'll check the keyboard shortcuts and export the preview.\n\n" +
                               "- Colors verified\n- Shortcuts wired\n\nRun `cercano --render` to compare." },
-                new Agent.PersistedTurn { Id = "t3", Role = "user", Content = "Export the preview now." },
+                new Agent.PersistedTurn { Id = "t3", Role = "user",
+                    Content = "Attach the hero image.", ContentJson = ImageContent() },
                 new Agent.PersistedTurn { Id = "t4", Role = "assistant",
                     Content = "**Done.** The preview exported to `exports/desktop.png`." },
             ]);
         }
 
+        public async IAsyncEnumerable<Agent.TaskSubscriptionEvent> FollowTasksAsync(string parent,
+            IReadOnlyDictionary<string, long> cursors,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+        {
+            await Task.Yield();
+            yield return new Agent.TaskSubscriptionEvent
+            {
+                Task = new Agent.TaskLifecycleSnapshot
+                {
+                    TaskId = "task-1", ChildId = "child-1", ParentId = "c1",
+                    Status = "running", Task = "Review the layout"
+                }
+            };
+            yield return new Agent.TaskSubscriptionEvent { SnapshotComplete = true };
+        }
+
+        public IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text, CancellationToken token) =>
+            throw new NotSupportedException();
+
+        // Footer fixture data: usage 27.8k / 131k, one cloud profile on the
+        // primary chip, an everyday open model on the local chip.
+        public Task<Agent.GetContextUsageResponse> ReadContextUsageAsync(string id, CancellationToken token) =>
+            Task.FromResult(new Agent.GetContextUsageResponse
+            {
+                TokensUsed = 27800, ModelMax = 131072, Percent = 21.2,
+                RawTokens = 41200, MessageTokens = 27800
+            });
+
+        public Task<Agent.GetTokenMetricsResponse> ReadTokenMetricsAsync(string preset, CancellationToken token) =>
+            Task.FromResult(new Agent.GetTokenMetricsResponse());
+
+        public Task<Agent.RoutingSnapshot> ReadRoutesAsync(CancellationToken token) =>
+            Task.FromResult(new Agent.RoutingSnapshot
+            {
+                Assignments = new Agent.RoutingAssignments { Primary = "work" },
+                Profiles = { new Agent.CloudProfileInfo
+                {
+                    Name = "work",
+                    EffectiveQualityModels = { { "premium", "gpt-6-astra" }, { "standard", "gpt-6-astra" } }
+                } }
+            });
+
+        public Task<string> SaveRoutesAsync(Agent.RoutingAssignments expected, Agent.RoutingAssignments draft,
+            CancellationToken token) => throw new NotSupportedException();
+
+        public Task<Agent.GetConfigResponse> ReadGeneralConfigAsync(CancellationToken token) =>
+            Task.FromResult(new Agent.GetConfigResponse { OpenModel = "qwen3:8b", OpenRuntime = "llama_server" });
+
+        public Task<Agent.UpdateConfigResponse> UpdateGeneralConfigAsync(Agent.UpdateConfigRequest patch,
+            CancellationToken token) => throw new NotSupportedException();
+
         public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) =>
             throw new NotSupportedException();
 
         public void Dispose() { }
+
+        // Text / inline PNG / text with base64 image data, as SavedBlocks reads it.
+        private static string ImageContent()
+        {
+            using var bitmap = new SKBitmap(640, 320);
+            bitmap.Erase(new SKColor(228, 130, 18));
+            using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            return JsonSerializer.Serialize<object[]>([
+                new { type = "text", text = "Attach the hero image." },
+                new { type = "image", media_type = "image/png", image_data = Convert.ToBase64String(png.ToArray()) },
+                new { type = "text", text = "hero-tui.png" }
+            ]);
+        }
     }
 
 
