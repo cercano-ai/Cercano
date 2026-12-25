@@ -139,12 +139,13 @@ public class VisualCaptureTests
                 await model.HistoryLoaded;
                 Save(window, Path.Combine(output, daylight ? "fixture-daylight.png" : "fixture-workspace.png"));
 
-                // Open the attached image in the preview pane and let the fixture
+                // Open both attached images in the preview pane and let the fixture
                 // task feed render its tab, then capture the interactive state.
                 var rows = model.Transcript;
-                var imageRow = Enumerable.Range(0, rows.Count).Select(i => rows[i])
-                    .Single(r => r.Blocks is { Count: > 1 } && r.Blocks.Any(b => b.Data != null));
-                imageRow.OpenImage(1);
+                var imageRows = Enumerable.Range(0, rows.Count).Select(i => rows[i])
+                    .Where(r => r.Blocks is { Count: > 1 } && r.Blocks.Any(b => b.Data != null)).ToList();
+                imageRows[0].OpenImage(1);
+                imageRows[^1].OpenImage(1);
                 for (var i = 0; i < 200 && model.TaskTabs.Length == 0; i++)
                 {
                     Avalonia.Threading.Dispatcher.UIThread.RunJobs();
@@ -180,9 +181,13 @@ public class VisualCaptureTests
                     Content = "# Layout check\n\nThe colors match. I'll check the keyboard shortcuts and export the preview.\n\n" +
                               "- Colors verified\n- Shortcuts wired\n\nRun `cercano --render` to compare." },
                 new Agent.PersistedTurn { Id = "t3", Role = "user",
-                    Content = "Attach the hero image.", ContentJson = ImageContent() },
+                    Content = "Attach the hero image.", ContentJson = ImageContent(0xE4, 0x82, 0x12, "Image 1") },
                 new Agent.PersistedTurn { Id = "t4", Role = "assistant",
                     Content = "**Done.** The preview exported to `exports/desktop.png`." },
+                new Agent.PersistedTurn { Id = "t5", Role = "user",
+                    Content = "Attach the accent image.", ContentJson = ImageContent(0x2E, 0xA8, 0xBC, "Image 2") },
+                new Agent.PersistedTurn { Id = "t6", Role = "assistant",
+                    Content = "Both images are attached." },
             ]);
         }
 
@@ -243,15 +248,14 @@ public class VisualCaptureTests
         public void Dispose() { }
 
         // Text / inline PNG / text with base64 image data, as SavedBlocks reads it.
-        private static string ImageContent()
+        private static string ImageContent(byte r, byte g, byte b, string label)
         {
             using var bitmap = new SKBitmap(640, 320);
-            bitmap.Erase(new SKColor(228, 130, 18));
+            bitmap.Erase(new SKColor(r, g, b));
             using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
             return JsonSerializer.Serialize<object[]>([
-                new { type = "text", text = "Attach the hero image." },
-                new { type = "image", media_type = "image/png", image_data = Convert.ToBase64String(png.ToArray()) },
-                new { type = "text", text = "hero-tui.png" }
+                new { type = "text", text = label },
+                new { type = "image", media_type = "image/png", image_data = Convert.ToBase64String(png.ToArray()) }
             ]);
         }
     }

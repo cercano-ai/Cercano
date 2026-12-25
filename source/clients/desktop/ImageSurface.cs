@@ -13,12 +13,16 @@ public sealed class ImageSurface : Grid
         AvaloniaProperty.Register<ImageSurface, SavedBlock?>(nameof(Block));
     public SavedBlock? Block { get => GetValue(BlockProperty); set => SetValue(BlockProperty, value); }
     public bool Thumbnail { get; init; }
+    /// Reports the decoded pixel size ("640 × 320") for the preview toolbar.
+    public Action<string>? Decoded { get; set; }
     private readonly Image image = new();
     private readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap };
     private readonly ScrollViewer scroll = new();
     private CancellationTokenSource? pending;
     private Bitmap? bitmap;
     private bool attached;
+    private double scale = 1;
+    private (double Width, double Height) pixels;
 
     public ImageSurface()
     {
@@ -35,7 +39,24 @@ public sealed class ImageSurface : Grid
         scroll.HorizontalScrollBarVisibility = scroll.VerticalScrollBarVisibility =
             actual ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         scroll.Offset = default;
+        image.Width = image.Height = double.NaN;
+        scale = 1;
+        ApplyScale();
     }
+
+    /// Multiplies the zoom by factor (the study's −/+ stepper); Fit resets it.
+    /// Sizing the Image explicitly keeps the scroll viewport in sync.
+    public void Scale(double factor)
+    {
+        if (image.Stretch != Stretch.None) return;
+        scale = Math.Clamp(scale * factor, .2, 8);
+        ApplyScale();
+    }
+
+    private void ApplyScale() =>
+        (image.Width, image.Height) = scale == 1
+            ? (double.NaN, double.NaN)
+            : (pixels.Width * scale, pixels.Height * scale);
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -54,6 +75,7 @@ public sealed class ImageSurface : Grid
         Zoom(false);
         if (Block is not { Data: { } bytes } block)
         {
+            Decoded?.Invoke("");
             message.Text = "Select an image to preview it.";
             return;
         }
@@ -64,7 +86,9 @@ public sealed class ImageSurface : Grid
             var result = await ImageDecoder.DecodeAsync(bytes, block.MediaType, Thumbnail, request.Token);
             if (pending != request) { result.Dispose(); return; }
             image.Source = bitmap = result;
+            pixels = (result.PixelSize.Width, result.PixelSize.Height);
             message.Text = null;
+            Decoded?.Invoke($"{result.PixelSize.Width} × {result.PixelSize.Height}");
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (InvalidDataException)

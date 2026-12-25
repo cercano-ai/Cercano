@@ -90,7 +90,7 @@ public sealed class MainWindowTests
             AssertFit(previewImage, scroll);
 
             Click(window, Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-                b => AutomationProperties.GetName(b) == "Clear preview"));
+                b => AutomationProperties.GetName(b) == "Close image tab"));
             AssertEmptyPreview(model, preview, previewImage);
             await OpenChatAsync(window, model, "Other chat", timeout.Token);
             await OpenChatAsync(window, model, "Image chat", timeout.Token);

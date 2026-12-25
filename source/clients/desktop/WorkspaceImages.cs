@@ -1,40 +1,126 @@
 namespace Cercano.Desktop;
 
+/// One open preview item (study Preview tab): which saved block it shows.
+public sealed record PreviewTab(string Name, string TurnId, int BlockIndex, bool Active);
+
 public sealed partial class WorkspaceViewModel
 {
     private const int HistoryImageBudget = 64 * 1024 * 1024;
     private static readonly SavedBlock HistoryImageLimit = new("[Image exceeds saved history limit]", "text/plain", null);
-    private readonly Dictionary<string, (string TurnId, int BlockIndex)> imageBookmarks = new();
+    // Preview tabs per chat (study PreviewState): every opened image stays in
+    // a tab; the active tab feeds the preview surface.
+    private readonly Dictionary<string, List<PreviewTab>> previewItems = new();
+    private readonly Dictionary<string, int> previewCounters = new();
     private SavedBlock? previewImage;
+    private PreviewTab? activePreview;
+    private string dimensionsText = "";
 
     public SavedBlock? PreviewImage => previewImage;
 
+    public IReadOnlyList<PreviewTab> PreviewTabs =>
+        Selected is { } chat && previewItems.TryGetValue(chat.Id, out var items)
+            ? items.Select(t => t with { Active = ReferenceEquals(t, activePreview) }).ToArray()
+            : Array.Empty<PreviewTab>();
+    public string DimensionsText => dimensionsText;
+
+    /// The bytes of the previewed image, for open-externally.
+    internal SavedBlock? PreviewTabBlock(PreviewTab tab) =>
+        Transcript.Find(tab.TurnId) is { } row ? ImageAt(row, tab.BlockIndex) : null;
+
+    internal void SetPreviewDimensions(string text)
+    {
+        if (dimensionsText == text) return;
+        dimensionsText = text;
+        Changed(nameof(DimensionsText));
+    }
+
     public void ClosePreview()
     {
-        if (Selected is { } chat) imageBookmarks.Remove(chat.Id);
-        SetPreviewImage(null);
+        if (activePreview is { } tab) ClosePreviewTab(tab);
+    }
+
+    public void ClosePreviewTab(PreviewTab tab)
+    {
+        if (Selected is not { } chat || !previewItems.TryGetValue(chat.Id, out var items)) return;
+        // The bound tab may be a projection copy; identity is (turn, block).
+        var index = items.FindIndex(t => t.TurnId == tab.TurnId && t.BlockIndex == tab.BlockIndex);
+        if (index < 0) return;
+        var stored = items[index];
+        items.RemoveAt(index);
+        // The study hands focus to the previous tab when the active one closes.
+        if (ReferenceEquals(activePreview, stored))
+        {
+            activePreview = items.Count == 0 ? null : items[Math.Clamp(index - 1, 0, items.Count - 1)];
+            PublishActiveBlock();
+        }
+        Changed(nameof(PreviewTabs));
+    }
+
+    public void ActivatePreviewTab(PreviewTab tab)
+    {
+        if (Selected is not { } chat || !previewItems.TryGetValue(chat.Id, out var items)) return;
+        var stored = items.FirstOrDefault(t => t.TurnId == tab.TurnId && t.BlockIndex == tab.BlockIndex);
+        if (stored == null || ReferenceEquals(activePreview, stored)) return;
+        activePreview = stored;
+        PublishActiveBlock();
+        Changed(nameof(PreviewTabs));
     }
 
     private void SetPreviewImage(SavedBlock? image)
     {
         if (ReferenceEquals(previewImage, image)) return;
         previewImage = image;
+        SetPreviewDimensions("");
         Changed(nameof(PreviewImage));
+    }
+
+    private void PublishActiveBlock()
+    {
+        if (activePreview != null && PreviewTabBlock(activePreview) is { } image)
+            SetPreviewImage(image);
+        else
+            SetPreviewImage(null);
     }
 
     private void OpenImage(TranscriptRow row, int blockIndex)
     {
         if (Selected is not { } chat || !ReferenceEquals(Transcript.Find(row.Id), row) ||
             ImageAt(row, blockIndex) is not { } image) return;
-        imageBookmarks[chat.Id] = (row.Id, blockIndex);
+        var items = previewItems.TryGetValue(chat.Id, out var list) ? list : previewItems[chat.Id] = [];
+        foreach (var existing in items)
+            if (existing.TurnId == row.Id && existing.BlockIndex == blockIndex)
+            {
+                ActivatePreviewTab(existing);
+                return;
+            }
+        previewCounters.TryGetValue(chat.Id, out var count);
+        previewCounters[chat.Id] = count + 1;
+        var tab = new PreviewTab($"Image {count + 1}", row.Id, blockIndex, Active: false);
+        items.Add(tab);
+        activePreview = tab;
         SetPreviewImage(image);
+        Changed(nameof(PreviewTabs));
     }
 
     private void RestorePreview()
     {
-        if (previewImage == null && Selected is { } chat && imageBookmarks.TryGetValue(chat.Id, out var bookmark) &&
-            Transcript.Find(bookmark.TurnId) is { } row && ImageAt(row, bookmark.BlockIndex) is { } image)
-            SetPreviewImage(image);
+        // Only a tab of the selected chat can stay active across switches.
+        var belongsToChat = Selected is { } chat && previewItems.TryGetValue(chat.Id, out var owned) &&
+                            owned.Any(t => ReferenceEquals(t, activePreview));
+        if (!belongsToChat) activePreview = null;
+        if (activePreview != null)
+        {
+            PublishActiveBlock();
+            return;
+        }
+        if (Selected is { } selected && previewItems.TryGetValue(selected.Id, out var items))
+            foreach (var tab in items)
+                if (PreviewTabBlock(tab) is { Data: not null })
+                {
+                    activePreview = tab;
+                    PublishActiveBlock();
+                    return;
+                }
     }
 
     private static SavedBlock? ImageAt(TranscriptRow row, int index) =>

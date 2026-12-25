@@ -21,6 +21,9 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         private set { status = value; Changed(); }
     }
 
+    /// Fixed, non-agent feedback from window chrome (e.g. preview actions).
+    internal void ReportStatus(string text) => Status = text;
+
     public async Task LoadAsync(IAgentSession session, string address, CancellationToken token)
     {
         Status = $"Connecting to {address}…";

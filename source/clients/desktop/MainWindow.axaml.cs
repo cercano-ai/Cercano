@@ -55,6 +55,8 @@ public partial class MainWindow : Window
                     }, DispatcherPriority.Background);
                 };
                 model.OpenHelp = OpenHelp;
+                // The preview surface reports decoded pixel size for the toolbar.
+                this.FindControl<ImageSurface>("PreviewSurface")!.Decoded = model.SetPreviewDimensions;
                 model.OpenFind = query =>
                 {
                     // Same guards as the keyboard shortcut in FindKeyDown.
@@ -105,15 +107,61 @@ public partial class MainWindow : Window
     private void FitImage(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
         this.FindControl<ImageSurface>("PreviewSurface")!.Zoom(false);
 
+    private void ActivatePreviewTab(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (sender is Button { DataContext: PreviewTab tab } && DataContext is WorkspaceViewModel vm)
+            vm.ActivatePreviewTab(tab);
+    }
+
+    private void ClosePreviewTabButton(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (sender is Button { DataContext: PreviewTab tab } && DataContext is WorkspaceViewModel vm)
+            vm.ClosePreviewTab(tab);
+    }
+
     private void ActualSize(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
         this.FindControl<ImageSurface>("PreviewSurface")!.Zoom(true);
+
+    private void ZoomOutImage(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
+        this.FindControl<ImageSurface>("PreviewSurface")!.Scale(.8);
+
+    private void ZoomInImage(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
+        this.FindControl<ImageSurface>("PreviewSurface")!.Scale(1.25);
+
+    // Study OpenExternal: export the raw image bytes to a private temporary
+    // folder and hand them to the OS viewer.
+    private async void OpenPreviewExternally(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (DataContext is not WorkspaceViewModel vm || sender is not Button { DataContext: PreviewTab tab }) return;
+        if (vm.PreviewTabBlock(tab) is not { Data: { } bytes, MediaType: { } media }) return;
+        try
+        {
+            var exports = Directory.CreateTempSubdirectory("Cercano-");
+            var extension = media.ToLowerInvariant() switch
+            {
+                "image/png" => ".png",
+                "image/jpeg" => ".jpg",
+                "image/gif" => ".gif",
+                _ => ".webp"
+            };
+            var path = Path.Combine(exports.FullName, $"{tab.TurnId}-{tab.BlockIndex}{extension}");
+            await File.WriteAllBytesAsync(path, bytes);
+            if (await StorageProvider.TryGetFileFromPathAsync(new Uri(path)) is { } file &&
+                await Launcher.LaunchFileAsync(file)) return;
+            vm.ReportStatus("No external viewer found.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            vm.ReportStatus("Could not open the image externally.");
+        }
+    }
 
     private void InitializePaneLayout()
     {
         var layout = new PaneLayout();
         var columns = this.FindControl<Grid>("WorkspaceGrid")!.ColumnDefinitions;
         var projects = this.FindControl<Grid>("ProjectsPane")!;
-        var preview = this.FindControl<Border>("PreviewPane")!;
+        var preview = this.FindControl<Grid>("PreviewPane")!;
         var projectsSplitter = this.FindControl<GridSplitter>("ProjectsSplitter")!;
         var previewSplitter = this.FindControl<GridSplitter>("PreviewSplitter")!;
         var projectsToggle = this.FindControl<ToggleButton>("ProjectsToggle")!;
