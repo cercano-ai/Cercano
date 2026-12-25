@@ -55,7 +55,7 @@
       <Setter Property="ResizeBehavior" Value="PreviousAndNext"/>
     </Style>
     <Style Selector="Path.pane-icon">
-      <Setter Property="Stroke" Value="{DynamicResource Muted}"/>
+      <Setter Property="Stroke" Value="{DynamicResource Pin}"/>
       <Setter Property="StrokeThickness" Value="1.3"/>
       <Setter Property="Stretch" Value="Uniform"/>
       <Setter Property="Width" Value="14"/>
@@ -63,6 +63,13 @@
     </Style>
     <Style Selector="ToggleButton.pane-shown Path.pane-icon">
       <Setter Property="Stroke" Value="{DynamicResource Gold}"/>
+    </Style>
+    <!-- The study's header icons are bare glyphs on flat buttons — no toggle chrome. -->
+    <Style Selector="ToggleButton.pane-toggle">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="8"/>
+      <Setter Property="CornerRadius" Value="5"/>
     </Style>
     <Style Selector="Button.tab">
       <Setter Property="Background" Value="Transparent"/>
@@ -82,7 +89,7 @@
     <Grid>
       <Border Background="Transparent" WindowDecorationProperties.ElementRole="TitleBar"/>
       <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="14" Margin="{OnPlatform macOS='84,8,8,8', Default=8}">
-        <ToggleButton x:Name="ProjectsToggle" VerticalAlignment="Center" Classes.pane-shown="{Binding #ProjectsPane.IsVisible}"
+        <ToggleButton x:Name="ProjectsToggle" Classes="pane-toggle" VerticalAlignment="Center" Classes.pane-shown="{Binding #ProjectsPane.IsVisible}"
                       AutomationProperties.Name="Projects pane" ToolTip.Tip="Show or hide projects">
           <Path Classes="pane-icon" Data="M2 3H22V21H2Z M9 3V21"/>
         </ToggleButton>
@@ -98,7 +105,7 @@
         <Button Grid.Column="4" x:Name="HelpButton" Content="Help" VerticalAlignment="Center"
                 Background="Transparent" Foreground="{DynamicResource Muted}" BorderThickness="0"
                 AutomationProperties.Name="Help" AutomationProperties.AcceleratorKey="F1" ToolTip.Tip="Help (F1)"/>
-        <ToggleButton x:Name="PreviewToggle" Grid.Column="5" VerticalAlignment="Center" Classes.pane-shown="{Binding #PreviewPane.IsVisible}"
+        <ToggleButton x:Name="PreviewToggle" Grid.Column="5" Classes="pane-toggle" VerticalAlignment="Center" Classes.pane-shown="{Binding #PreviewPane.IsVisible}"
                       AutomationProperties.Name="Preview pane" ToolTip.Tip="Show or hide preview">
           <Path Classes="pane-icon" Data="M2 3H22V21H2Z M15 3V21"/>
         </ToggleButton>
