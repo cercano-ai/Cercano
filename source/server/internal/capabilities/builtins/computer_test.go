@@ -2,6 +2,7 @@ package builtins
 
 import (
 	"encoding/json"
+	"runtime"
 	"testing"
 
 	"cercano/source/server/internal/capabilities"
@@ -43,6 +44,12 @@ func TestComputer_RegisteredOnlyWhenEnabled(t *testing.T) {
 		t.Fatal("computer registered without opt-in")
 	}
 	t.Setenv("CERCANO_COMPUTER_USE", "1")
+	if runtime.GOOS != "darwin" {
+		if has() {
+			t.Fatal("computer registered on a non-macOS host")
+		}
+		return
+	}
 	if !has() {
 		t.Fatal("computer not registered with CERCANO_COMPUTER_USE=1 on macOS")
 	}
