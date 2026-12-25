@@ -45,7 +45,7 @@ func (restartAgentCap) Name() string                   { return "restart_agent" 
 func (restartAgentCap) Tier() capabilities.Tier        { return capabilities.TierX }
 func (restartAgentCap) Surfaces() capabilities.Surface { return capabilities.SurfaceAgent }
 func (restartAgentCap) Description() string {
-	return "Restart the singleton agent process: drains in-flight turns, stops runtime (llama-server) children, and exits. Ordinary installs: the CLI reconnect loop relaunches a fresh agent automatically. Development-host (pinned dev sessions): nothing relaunches it — restart the CLI so the launcher starts a fresh host. Disruptive — severs every in-flight turn and every attached CLI connection; always confirms. Use after rebuilding the agent binary or to clear accumulated runtime state. Args: {reason?: string}."
+	return "Restart the agent process: drains in-flight turns, stops llama-server children, and exits. The CLI relaunches it, except on development hosts, where the user must restart the CLI. Disruptive: severs every in-flight turn and CLI connection; always confirms. Use after rebuilding the agent binary or to clear runtime state. Args: {reason?: string}."
 }
 
 func (restartAgentCap) Schema() capabilities.Schema {
