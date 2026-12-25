@@ -116,7 +116,7 @@ func TestRowAnnotation(t *testing.T) {
 		{
 			name:     "primary subscription → primary (subscription)",
 			row:      cloudRow{ID: "profile:x", IsProfile: true, Active: true, Profile: &agentclient.CloudProfileInfo{Model: "claude-opus-5", Route: "subscription"}},
-			expected: "claude-opus-5  subscription",
+			expected: "claude-opus-5  Claude OAuth",
 		},
 		{
 			name:     "primary responses → primary (ChatGPT OAuth)",
@@ -126,7 +126,7 @@ func TestRowAnnotation(t *testing.T) {
 		{
 			name:     "inactive subscription shows route as auth hint",
 			row:      cloudRow{ID: "profile:x", IsProfile: true, Active: false, Profile: &agentclient.CloudProfileInfo{Route: "subscription"}},
-			expected: "— no model  subscription",
+			expected: "— no model  Claude OAuth",
 		},
 		{
 			name:     "other row",

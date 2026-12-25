@@ -154,13 +154,15 @@ func rowAnnotation(r cloudRow) string {
 	return ""
 }
 
-// authHint describes authentication, independently of routing assignments. Meridian routes authenticate via
-// Claude Max OAuth (no stored key), so "no key" would mislead — show the route
-// instead. Otherwise reflect keychain presence.
+// authHint describes authentication, independently of routing assignments.
+// Subscription accounts sign in via their provider's OAuth (Claude Max for
+// messages, ChatGPT Plus/Pro for responses) and own refresh credentials — no
+// stored key exists, so "no key" would mislead; name the mechanism instead.
+// Otherwise reflect keychain presence.
 func authHint(r cloudRow) string {
 	switch {
 	case r.Profile != nil && r.Profile.Route == "subscription":
-		return "subscription"
+		return "Claude OAuth"
 	case r.Profile != nil && r.Profile.Flavor == "responses":
 		return "ChatGPT OAuth"
 	case r.HasKey:
