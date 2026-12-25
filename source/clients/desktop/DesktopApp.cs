@@ -54,9 +54,13 @@ public sealed class DesktopApp : Application
             };
             window.Closed += (_, _) =>
             {
-                lifetime.Cancel();
-                session?.Dispose();
+                try { lifetime.Cancel(); }
+                finally { session?.Dispose(); }
                 lifetime.Dispose();
+                // Exit with the main window. Without an explicit shutdown the
+                // process can linger and keep the development terminal
+                // attached, forcing takeover prompts on the next launch.
+                desktop.Shutdown();
             };
             window.Opened += async (_, _) =>
             {
