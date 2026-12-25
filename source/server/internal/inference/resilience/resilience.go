@@ -258,6 +258,21 @@ func (p *Provider) Capabilities() inference.Capabilities {
 	return p.primary.Capabilities()
 }
 
+// RuntimeContext forwards to the active member — the backup when the
+// primary is construction-unavailable, else the primary — mirroring
+// Name()/Capabilities(). The wrapper itself never invents capacity: a
+// planned size is never a RuntimeContext, so the probe must reach the
+// provider that owns the serving process. Without this method a local
+// member active inside a failover chain hides behind the wrapper: the
+// engine sees Name()=="llama_server" but the llm.RuntimeContextProvider
+// type assertion fails and every dispatch is refused.
+func (p *Provider) RuntimeContext(ctx context.Context, model string, prepare bool) (llm.RuntimeContext, error) {
+	if p.primaryUnavailable && p.backup != nil {
+		return llm.ResolveRuntimeContext(ctx, p.backup, model, prepare)
+	}
+	return llm.ResolveRuntimeContext(ctx, p.primary, model, prepare)
+}
+
 func (p *Provider) emit(ev Event) {
 	if p.onEvent != nil {
 		p.onEvent(ev)
