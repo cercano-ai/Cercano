@@ -27,11 +27,14 @@ Two destination==owner cases exist:
   The cross-host consent machinery requires destination != owner (`live_recovery.go`
   declines same-host ownership), so a host cannot offer to terminate itself mid-RPC.
 
-  Intended behavior (pending fix): the CLI must offer forced resumption for
-  residual same-host busy refusals — relaunch a fresh destination host and
-  rerun resume, at which point the stuck old host is a foreign source and the
-  standard retained-work trigger applies. A same-host busy refusal must never
-  be a user-visible dead end.
+  Intended behavior (landed): the CLI detects this raw refusal
+  (`stuckHostBusy`: code Unknown, exact retained-work message — near matches
+  stay refusals) and offers the relaunch-and-recover consent: a fresh host of
+  the same build starts beside the stuck one (`development-launch
+  --new-instance`; the old host and its conversations stay untouched) and the
+  reopen reruns on the fresh destination, which then offers the standard
+  cross-host termination and recovery. A same-host busy refusal is never a
+  user-visible dead end.
 
   Convergence (landed): a terminal-release drain settles persistence latches
   (`SettleForRelease`, `watchTerminalDrain`) and asynchronously releases
@@ -46,9 +49,11 @@ Two destination==owner cases exist:
 `current-target.json` is destination authority, published only after
 authenticated readiness and acquisition. There is no retained-host fallback
 by design; a publication whose store/contract/schema differs is an error, not a
-fallback. Pending: a stale publication (a newer launch that failed or aborted
-after the host started) must surface as an error rather than silently
-re-targeting an older host.
+fallback. A publication failure aborts the launch itself (abort receipt plus
+artifact cleanup), so a failed launch never silently promotes its host to
+destination authority: the file keeps naming a coherent running host. A
+publication whose host has since died errors visibly at the resume dial — it is
+never silently re-targeted.
 
 ## Caller and retry contract
 

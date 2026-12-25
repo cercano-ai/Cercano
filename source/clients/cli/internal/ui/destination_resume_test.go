@@ -27,6 +27,7 @@ type destinationResumeFixture struct {
 	legacy             bool
 	noAdapter          bool
 	originalRecovery   bool
+	stuckBusy          bool
 	recoveryToken      string
 	credentialsEnabled bool
 }
@@ -36,6 +37,11 @@ func (s *destinationResumeFixture) LifecycleResume(_ context.Context, r *pb.Life
 	defer s.mu.Unlock()
 	s.calls++
 	s.request = r
+	if s.stuckBusy {
+		// The same-host retained-work refusal: broker.ErrAdmissionBusy,
+		// returned raw because a host cannot offer recovery for itself.
+		return nil, status.Error(codes.Unknown, "retained sessions or work prevent transition")
+	}
 	if s.originalRecovery {
 		source := &pb.LifecycleIdentity{Host: "old", Build: "old", Store: s.identity.Store, Contract: s.identity.Contract, Schema: s.identity.Schema}
 		return &pb.LifecycleControlResponse{Identity: s.identity, ConfirmationRequired: true, OriginalRecovery: &pb.LifecycleOriginalRecovery{Challenge: "fresh", Selection: &pb.LifecycleRecoverySelection{Identity: s.identity, Endpoint: r.DestinationEndpoint, TokenFile: s.recoveryToken}, Operation: &pb.LifecycleControlRequest{Target: source, Source: source, Destination: s.identity, Owner: &pb.LifecycleOwner{Conversation: r.Owner.Conversation, Host: "old", Epoch: "old-epoch"}, HandoverId: "stable", LegacyProcessIdentity: "snapshot"}}}, nil

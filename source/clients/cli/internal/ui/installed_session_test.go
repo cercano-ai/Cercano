@@ -1,4 +1,4 @@
-package main
+package ui
 
 import (
 	"context"
@@ -17,10 +17,10 @@ func TestInstalledSessionSelection(t *testing.T) {
 	t.Setenv("PATH", root)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if _, err := selectInstalledSession(ctx, "relative", root); err == nil {
+	if _, err := SelectInstalledSession(ctx, "relative", root, false); err == nil {
 		t.Fatal("relative state accepted")
 	}
-	if _, err := selectInstalledSession(ctx, root, root); err == nil {
+	if _, err := SelectInstalledSession(ctx, root, root, false); err == nil {
 		t.Fatal("missing agent accepted")
 	}
 	selection := filepath.Join(root, "session.json")
@@ -40,10 +40,30 @@ func TestInstalledSessionSelection(t *testing.T) {
 		if err := os.WriteFile(selection, []byte(tc.body), 0600); err != nil {
 			t.Fatal(err)
 		}
-		path, err := selectInstalledSession(ctx, root, root)
+		path, err := SelectInstalledSession(ctx, root, root, false)
 		if (err == nil) != tc.ok || (tc.ok && path != selection) {
 			t.Fatalf("selection %s: %q %v", tc.body, path, err)
 		}
+	}
+}
+
+func TestInstalledSessionNewInstance(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("PATH", root)
+	selection := filepath.Join(root, "session.json")
+	// The launcher must pass --new-instance right after --installed and must
+	// never be invoked without it in this mode.
+	script := "#!/bin/sh\n[ \"$1\" = development-launch ] && [ \"$2\" = --installed ] && [ \"$3\" = --new-instance ] || exit 42\nprintf '%s\\n' '" + selection + "'\n"
+	if err := os.WriteFile(filepath.Join(root, "cercano"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(selection, []byte(`{"Identity":{"Host":"B","Build":"build-B","Contract":"c","Schema":1,"Store":"store"},"Conversation":"conversation","Epoch":"epoch"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if path, err := SelectInstalledSession(ctx, root, root, true); err != nil || path != selection {
+		t.Fatalf("new-instance selection: %q %v", path, err)
 	}
 }
 
@@ -74,7 +94,7 @@ func TestInstalledSessionDefaultDiscovery(t *testing.T) {
 	t.Setenv("PATH", root)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if path, err := selectInstalledSession(ctx, "", ""); err != nil || path != selection {
+	if path, err := SelectInstalledSession(ctx, "", "", false); err != nil || path != selection {
 		t.Fatalf("default existing-state selection: %q %v", path, err)
 	}
 }

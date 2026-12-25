@@ -262,6 +262,9 @@ func (m Model) applyDevHost(r devHostResult) (tea.Model, tea.Cmd) {
 	if offer, ok := r.err.(*forcedResumeOffer); ok {
 		return m.offerForcedResume(offer)
 	}
+	if offer, ok := r.err.(*stuckResumeOffer); ok {
+		return m.offerStuckResume(offer)
+	}
 	if r.client != nil {
 		// Reopen/reconnect acknowledged the original launch before changing owners.
 		// Retire the template copy too, so later history selections never replay it.

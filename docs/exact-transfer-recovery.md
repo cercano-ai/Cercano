@@ -19,9 +19,10 @@ newer publication exists, so the reopen was same-host), the terminal-release
 drain now converges the dominant wedge server-side: pause-parked executors are
 released asynchronously and persistence latches settle, so the deferred release
 commits and the conversation becomes normally acquirable. Residual same-host
-busy refusals must be surfaced as relaunch-and-recover by the CLI, never as a
-terminal dead end (pending fix; see the destination contract for the same-host
-case).
+busy refusals surface as the CLI's relaunch-and-recover consent: a fresh host
+starts beside the stuck one (`development-launch --new-instance`), the reopen
+reruns on it, and the standard triggers apply against the old host as a
+foreign source.
 
 Generic/legacy unresolved-commit preconditions and near matches remain refusals.
 Unresolved persistence is uncertainty, not evidence of running work or successful

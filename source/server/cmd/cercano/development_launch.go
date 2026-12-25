@@ -142,6 +142,7 @@ func runDevelopmentLaunchWithHooks(ctx context.Context, args []string, out io.Wr
 	state := fs.String("state", "", "prepared private state")
 	generation := fs.String("generation", "", "exact published generation")
 	runtime := fs.String("runtime-root", "", "short private runtime root")
+	newInstance := fs.Bool("new-instance", false, "start a separate host instance of the selected build, never reusing a running one (recovery flows; the old host and its conversations stay untouched)")
 	if e := fs.Parse(args); e != nil {
 		return e
 	}
@@ -260,12 +261,24 @@ func runDevelopmentLaunchWithHooks(ctx context.Context, args []string, out io.Wr
 	}
 	defer devFlock(lock, devLockUnlock)
 	generationBase := base
-	base, e = developmentInstanceBase(generationBase)
-	if e != nil {
-		return e
-	}
 	freshHost := ""
 	replaced := false
+	if *newInstance {
+		// Forced separate instance for recovery flows: reuse is skipped so a
+		// fresh host of the same build starts beside any running one. The old
+		// host, its records and its conversations are untouched; this new
+		// instance becomes the discovery pointer and latest published target.
+		base, freshHost, e = developmentNewInstance(generationBase, *generation, configAuthority)
+		if e != nil {
+			return e
+		}
+		replaced = true
+	} else {
+		base, e = developmentInstanceBase(generationBase)
+		if e != nil {
+			return e
+		}
+	}
 	for {
 		var instanceLock *os.File
 		if base != generationBase {

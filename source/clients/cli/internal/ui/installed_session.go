@@ -1,4 +1,4 @@
-package main
+package ui
 
 import (
 	"bytes"
@@ -10,13 +10,17 @@ import (
 	"path/filepath"
 	"strings"
 
-	cliui "cercano/source/clients/cli/internal/ui"
 	"cercano/source/server/pkg/config"
 )
 
 // The agent owns admission, acquisition and persistence. The independently
 // installed CLI only selects an executable and consumes its existing binding.
-func selectInstalledSession(ctx context.Context, state, runtime string) (string, error) {
+//
+// newInstance starts a separate host instance of the same build instead of
+// reusing the running one: recovery flows use it when the current host is
+// stuck holding a conversation, so a fresh destination can take it over while
+// the old host and its conversations stay untouched.
+func SelectInstalledSession(ctx context.Context, state, runtime string, newInstance bool) (string, error) {
 	// Reuse source-launcher discovery, without provisioning or legacy adoption.
 	// The agent remains the authority for private paths and store admission.
 	if state == "" {
@@ -59,7 +63,12 @@ func selectInstalledSession(ctx context.Context, state, runtime string) (string,
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, binary, "development-launch", "--installed", "--state", state, "--runtime-root", runtime)
+	args := []string{"development-launch", "--installed"}
+	if newInstance {
+		args = append(args, "--new-instance")
+	}
+	args = append(args, "--state", state, "--runtime-root", runtime)
+	cmd := exec.CommandContext(ctx, binary, args...)
 	if authority := os.Getenv("CERCANO_DEVELOPMENT_CONFIG_AUTHORITY"); authority != "" {
 		cmd.Args = append(cmd.Args, "--config-authority", authority)
 	}
@@ -73,7 +82,7 @@ func selectInstalledSession(ctx context.Context, state, runtime string) (string,
 	if !filepath.IsAbs(path) {
 		return "", fmt.Errorf("selected agent returned invalid session path")
 	}
-	selection, err := cliui.ReadDevHostSelection(path)
+	selection, err := ReadDevHostSelection(path)
 	if err != nil {
 		return "", err
 	}
