@@ -185,7 +185,7 @@ func (sp *settingsPage) routingLocalModelsGroup(note string) form.Group {
 	}
 	var fields []form.Field
 	for _, q := range routingModelQualities {
-		model := stripModelNamespace(sp.cfg.ModelTiers[activeTierKey(sp.cfg, string(q.CapabilityTier()))])
+		model := stripModelNamespace(tierModel(sp.cfg, string(q.CapabilityTier())))
 		if model == "" {
 			model = routingNoModel
 		}
