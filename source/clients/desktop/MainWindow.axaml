@@ -108,27 +108,33 @@
     <!-- Keep the native macOS traffic lights in the same 50 DIP row as the app header. -->
     <Grid>
       <Border Background="Transparent" WindowDecorationProperties.ElementRole="TitleBar"/>
-      <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="14" Margin="{OnPlatform macOS='84,8,8,8', Default=8}">
-        <ToggleButton x:Name="ProjectsToggle" Classes="pane-toggle" VerticalAlignment="Center" Classes.pane-shown="{Binding #ProjectsPane.IsVisible}"
-                      AutomationProperties.Name="Projects pane" ToolTip.Tip="Show or hide projects">
-          <Path Classes="pane-icon" Data="M2 3H22V21H2Z M9 3V21"/>
-        </ToggleButton>
-        <TextBlock Grid.Column="1" Classes="label" Text="  ▒▒ CERCANO   " FontSize="17" Foreground="{DynamicResource Orange}" IsHitTestVisible="False"/>
-        <TextBlock Grid.Column="2" Classes="label" Text="{Binding Title}" TextTrimming="CharacterEllipsis"
+      <!-- Study BuildHeader: [icons + wordmark, spacing 5] [heading *] [right side, spacing 14];
+           the wordmark's baked trailing spaces form the heading gap. -->
+      <Grid ColumnDefinitions="Auto,*,Auto" Margin="{OnPlatform macOS='84,8,8,8', Default=8}">
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <ToggleButton x:Name="ProjectsToggle" Classes="pane-toggle" VerticalAlignment="Center" Classes.pane-shown="{Binding #ProjectsPane.IsVisible}"
+                        AutomationProperties.Name="Projects pane" ToolTip.Tip="Show or hide projects">
+            <Path Classes="pane-icon" Data="M2 3H22V21H2Z M9 3V21"/>
+          </ToggleButton>
+          <TextBlock Classes="label" Text="  ▒▒ CERCANO   " FontSize="17" Foreground="{DynamicResource Orange}" IsHitTestVisible="False"/>
+        </StackPanel>
+        <TextBlock Grid.Column="1" Classes="label" Text="{Binding Title}" TextTrimming="CharacterEllipsis"
                    IsHitTestVisible="False" IsVisible="{Binding !#SettingsRoot.IsVisible}"/>
-        <TextBlock Grid.Column="2" x:Name="SettingsTitle" Classes="label" Foreground="{DynamicResource Muted}"
+        <TextBlock Grid.Column="1" x:Name="SettingsTitle" Classes="label" Foreground="{DynamicResource Muted}"
                    TextTrimming="CharacterEllipsis" IsHitTestVisible="False" IsVisible="{Binding #SettingsRoot.IsVisible}"/>
-        <!-- The interactive Back button is a sibling of the drag surface. -->
-        <Button Grid.Column="3" x:Name="BackButton" Content="←  Back to chat   esc" FontFamily="Menlo, Consolas, monospace"
-                FontSize="13" Background="Transparent" Foreground="{DynamicResource Gold}" BorderThickness="0"
-                CornerRadius="5" Padding="10,7" VerticalAlignment="Center" IsVisible="{Binding #SettingsRoot.IsVisible}"/>
-        <Button Grid.Column="4" x:Name="HelpButton" Content="Help" VerticalAlignment="Center"
-                Background="Transparent" Foreground="{DynamicResource Muted}" BorderThickness="0"
-                AutomationProperties.Name="Help" AutomationProperties.AcceleratorKey="F1" ToolTip.Tip="Help (F1)"/>
-        <ToggleButton x:Name="PreviewToggle" Grid.Column="5" Classes="pane-toggle" VerticalAlignment="Center" Classes.pane-shown="{Binding #PreviewPane.IsVisible}"
-                      AutomationProperties.Name="Preview pane" ToolTip.Tip="Show or hide preview">
-          <Path Classes="pane-icon" Data="M2 3H22V21H2Z M15 3V21"/>
-        </ToggleButton>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="14">
+          <!-- The interactive Back button is a sibling of the drag surface. -->
+          <Button x:Name="BackButton" Content="←  Back to chat   esc" FontFamily="Menlo, Consolas, monospace"
+                  FontSize="13" Background="Transparent" Foreground="{DynamicResource Gold}" BorderThickness="0"
+                  CornerRadius="5" Padding="10,7" VerticalAlignment="Center" IsVisible="{Binding #SettingsRoot.IsVisible}"/>
+          <Button x:Name="HelpButton" Content="Help" VerticalAlignment="Center"
+                  Background="Transparent" Foreground="{DynamicResource Muted}" BorderThickness="0"
+                  AutomationProperties.Name="Help" AutomationProperties.AcceleratorKey="F1" ToolTip.Tip="Help (F1)"/>
+          <ToggleButton x:Name="PreviewToggle" Classes="pane-toggle" VerticalAlignment="Center" Classes.pane-shown="{Binding #PreviewPane.IsVisible}"
+                        AutomationProperties.Name="Preview pane" ToolTip.Tip="Show or hide preview">
+            <Path Classes="pane-icon" Data="M2 3H22V21H2Z M15 3V21"/>
+          </ToggleButton>
+        </StackPanel>
       </Grid>
     </Grid>
     <Grid x:Name="WorkspaceGrid" IsEnabled="{Binding !ChangingChat}" Grid.Row="1" RowDefinitions="*,34" ColumnDefinitions="0,0,*,0,0">
