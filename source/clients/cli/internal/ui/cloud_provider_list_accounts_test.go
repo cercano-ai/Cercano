@@ -7,10 +7,11 @@ import (
 	"cercano/source/server/pkg/agentclient"
 )
 
-// Regression: the Cloud provider list must render every configured account
-// under a provider, not only the family's primary. Extra accounts render as
-// indented sub-rows (buildCloudRowsFromProviders marks them SubProfile);
-// the render loop used to skip them, hiding all but one account per provider.
+// Regression: a provider with several accounts must render as a provider
+// label ("OpenAI") followed by one indented row per account — every account
+// visible, no mixed provider/account naming. Earlier shapes hid all but the
+// primary account entirely, or labeled rows with a mix of "OpenAI" and
+// "ChatGPT" prefixes.
 func TestCloudProviderListShowsAllAccounts(t *testing.T) {
 	profiles := []agentclient.CloudProfileInfo{
 		{Name: "openai-responses", Flavor: "responses", Route: "chatgpt", AccountEmail: "b@wowzer.net"},
@@ -23,43 +24,69 @@ func TestCloudProviderListShowsAllAccounts(t *testing.T) {
 	sp.cloudView = view
 
 	section := sp.cloudProviderListSection()
-	rows := map[string]string{}
+	type row struct{ key, label string }
+	var got []row
 	for _, f := range section.Fields {
-		if id, ok := strings.CutPrefix(f.Key(), "cloud-row:profile:"); ok {
-			rows[id] = f.Label()
+		if id, ok := strings.CutPrefix(f.Key(), "cloud-row:"); ok {
+			got = append(got, row{id, f.Label()})
 		}
 	}
-	if len(rows) != 3 {
-		t.Fatalf("provider list rendered %d account rows, want 3: %v", len(rows), rows)
+	want := []row{
+		{"family:openai-responses", "OpenAI"},
+		{"profile:openai-responses", profileSubIndent + "b@wowzer.net"},
+		{"profile:openai-responses-2", profileSubIndent + "bryan@qeetbarecords.com (openai-responses-2)"},
+		{"profile:openai-responses-3", profileSubIndent + "bryan@qeetbarecords.com (openai-responses-3)"},
 	}
-	if label := rows["openai-responses"]; label != "OpenAI — b@wowzer.net" {
-		t.Fatalf("primary row label = %q, want family label with account identity %q", label, "OpenAI — b@wowzer.net")
+	if len(got) != len(want) {
+		t.Fatalf("provider list rendered %d rows, want %d: %+v", len(got), len(want), got)
 	}
-	// A single-account provider keeps its bare family label.
-	single := cloudSamplePage()
-	single.profiles = profiles[:1]
-	single.cloudView = view
-	single.cloudView.Providers[0].Profiles = profiles[:1]
-	section = single.cloudProviderListSection()
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("row %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+// A single-account provider keeps its plain provider row: no family heading,
+// no sub-rows.
+func TestCloudProviderListSingleAccountKeepsProviderRow(t *testing.T) {
+	profiles := []agentclient.CloudProfileInfo{
+		{Name: "openai-responses", Flavor: "responses", Route: "chatgpt", AccountEmail: "b@wowzer.net"},
+	}
+	view := agentclient.CloudProvidersView{Providers: []agentclient.CloudProvider{{ID: "openai-responses", Label: "ChatGPT", Profiles: profiles}}}
+	sp := cloudSamplePage()
+	sp.profiles = profiles
+	sp.cloudView = view
+
+	section := sp.cloudProviderListSection()
 	for _, f := range section.Fields {
-		if f.Key() == "cloud-row:profile:openai-responses" {
+		switch f.Key() {
+		case "cloud-row:family:openai-responses":
+			t.Fatal("single-account provider must not render a family heading")
+		case "cloud-row:profile:openai-responses":
 			if got := f.Label(); got != "OpenAI" {
-				t.Fatalf("single-account provider label = %q, want bare family label %q", got, "OpenAI")
+				t.Fatalf("single-account provider label = %q, want %q", got, "OpenAI")
 			}
 			return
 		}
 	}
-	t.Fatal("openai-responses row missing from single-account provider list")
-	for _, id := range []string{"openai-responses-2", "openai-responses-3"} {
-		label, ok := rows[id]
-		if !ok {
-			t.Fatalf("sub-account %s missing from provider list", id)
-		}
-		if !strings.HasPrefix(label, profileSubIndent) {
-			t.Fatalf("sub-account %s not rendered indented: %q", id, label)
-		}
-		if !strings.Contains(label, "bryan@qeetbarecords.com") || !strings.Contains(label, id) {
-			t.Fatalf("sub-account %s label does not identify the account: %q", id, label)
-		}
+	t.Fatal("openai-responses row missing from provider list")
+}
+
+// Selecting a family heading does nothing: no editor opens, nothing closes.
+func TestCloudFamilyHeadingNotSelectable(t *testing.T) {
+	profiles := []agentclient.CloudProfileInfo{
+		{Name: "work-anthropic", Flavor: "messages", Route: "subscription"},
+		{Name: "personal-anthropic", Flavor: "messages", HasKey: true},
+	}
+	view := agentclient.CloudProvidersView{Providers: []agentclient.CloudProvider{{ID: "anthropic", Label: "anthropic", Profiles: profiles}}}
+	sp := cloudSamplePage()
+	sp.profiles = profiles
+	sp.cloudView = view
+	sp.selectCloudRow("profile:personal-anthropic")
+	before := sp.cloudSelected
+	sp.selectCloudRow("family:anthropic")
+	if sp.cloudSelected != before {
+		t.Fatalf("selecting a family heading changed selection: %q -> %q", before, sp.cloudSelected)
 	}
 }

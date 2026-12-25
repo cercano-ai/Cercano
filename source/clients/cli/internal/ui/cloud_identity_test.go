@@ -11,16 +11,20 @@ func TestCloudAndRoutingAccountIdentityLabels(t *testing.T) {
 	profiles := []agentclient.CloudProfileInfo{{Name: "chatgpt", AccountEmail: "same@example.com"}, {Name: "chatgpt-2", AccountEmail: "same@example.com"}}
 	view := agentclient.CloudProvidersView{Providers: []agentclient.CloudProvider{{ID: "openai-responses", Label: "ChatGPT", Profiles: profiles}}, CustomProfiles: []agentclient.CloudProfileInfo{{Name: "custom", AccountDisplayName: "Person"}}}
 	rows := buildCloudRowsFromProviders(view)
-	if len(rows) != 4 {
+	if len(rows) != 5 {
 		t.Fatalf("rows: %d", len(rows))
 	}
+	if rows[0].ID != "family:openai-responses" || !rows[0].FamilyHeader || rows[0].Label != "OpenAI" {
+		t.Fatalf("family heading wrong: %+v", rows[0])
+	}
 	for i, p := range profiles {
-		if rows[i].ID != "profile:"+p.Name || !strings.Contains(rows[i].Label, p.AccountEmail) || !strings.Contains(rows[i].Label, p.Name) {
-			t.Fatalf("row %d: %+v", i, rows[i])
+		row := rows[i+1]
+		if row.ID != "profile:"+p.Name || !strings.Contains(row.Label, p.AccountEmail) || !strings.Contains(row.Label, p.Name) {
+			t.Fatalf("row %d: %+v", i+1, row)
 		}
 	}
-	if !strings.Contains(rows[2].Label, "Person") {
-		t.Fatal(rows[2].Label)
+	if !strings.Contains(rows[3].Label, "Person") {
+		t.Fatal(rows[3].Label)
 	}
 	sp := cloudSamplePage()
 	sp.cloudView = view

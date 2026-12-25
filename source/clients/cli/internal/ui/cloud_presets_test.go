@@ -41,19 +41,24 @@ func TestBuildCloudRowsFromProvidersMergesAndDedupes(t *testing.T) {
 		labels = append(labels, r.Label)
 	}
 
-	// Merged anthropic provider row: provider plus account name, primary = the
-	// active meridian profile, and NO duplicate template row.
-	m, ok := byID["profile:work-anthropic"]
-	if !ok || m.Label != "Claude — unidentified account (work-anthropic)" || !m.IsProfile || !m.Active {
-		t.Fatalf("merged anthropic row wrong: %+v (present=%v)", m, ok)
-	}
+	// Multi-account anthropic: a family heading row, then one indented
+	// account row per profile — no merged provider/account row, and no
+	// duplicate template row.
 	if _, dup := byID["template:anthropic"]; dup {
 		t.Error("anthropic must not render both a profile row and a template row")
+	}
+	f, ok := byID["family:anthropic"]
+	if !ok || !f.FamilyHeader || f.Label != "Anthropic" {
+		t.Errorf("anthropic family heading wrong: %+v (present=%v)", f, ok)
+	}
+	m, ok := byID["profile:work-anthropic"]
+	if !ok || !m.SubProfile || !m.IsProfile || !m.Active || m.Label != profileSubIndent+"unidentified account (work-anthropic)" {
+		t.Errorf("active anthropic account row wrong: %+v (present=%v)", m, ok)
 	}
 
 	// Extra anthropic account: an indented sub-row, not active.
 	sub, ok := byID["profile:personal-anthropic"]
-	if !ok || !sub.SubProfile || sub.Active || sub.Label != profileSubIndent+"anthropic — personal-anthropic" {
+	if !ok || !sub.SubProfile || sub.Active || sub.Label != profileSubIndent+"personal-anthropic" {
 		t.Errorf("extra profile sub-row wrong: %+v (present=%v)", sub, ok)
 	}
 
@@ -75,15 +80,15 @@ func TestBuildCloudRowsFromProvidersMergesAndDedupes(t *testing.T) {
 		t.Errorf("last row should be other, got %q", rows[len(rows)-1].ID)
 	}
 
-	// Exactly one merged provider/account row — the dedup guarantee.
+	// Exactly one anthropic family heading — the dedup guarantee.
 	n := 0
 	for _, l := range labels {
-		if l == "Claude — unidentified account (work-anthropic)" {
+		if l == "Anthropic" {
 			n++
 		}
 	}
 	if n != 1 {
-		t.Errorf("expected exactly one 'anthropic' row, got %d (labels=%v)", n, labels)
+		t.Errorf("expected exactly one 'Anthropic' heading, got %d (labels=%v)", n, labels)
 	}
 }
 
