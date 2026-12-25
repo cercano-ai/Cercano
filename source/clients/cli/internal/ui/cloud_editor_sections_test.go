@@ -33,6 +33,12 @@ func TestProviderEditorLabelsUseRendererIndentation(t *testing.T) {
 	sp.cloudModelsExpanded = true
 	for _, s := range sp.buildCloudSections() {
 		for _, field := range s.Fields {
+			// Provider-list account rows intentionally indent with
+			// profileSubIndent to sit under their family heading; everything
+			// else must let the renderer handle spacing.
+			if strings.HasPrefix(field.Key(), "cloud-row:") {
+				continue
+			}
 			if field.Label() != strings.TrimSpace(field.Label()) {
 				t.Errorf("%s manually indents its label %q", field.Key(), field.Label())
 			}

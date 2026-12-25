@@ -47,9 +47,9 @@ func TestCloudProviderListShowsAllAccounts(t *testing.T) {
 	}
 }
 
-// A single-account provider keeps its plain provider row: no family heading,
-// no sub-rows.
-func TestCloudProviderListSingleAccountKeepsProviderRow(t *testing.T) {
+// A single-account provider gets the same treatment: provider heading, then
+// one account row under it.
+func TestCloudProviderListSingleAccountAlsoHeaded(t *testing.T) {
 	profiles := []agentclient.CloudProfileInfo{
 		{Name: "openai-responses", Flavor: "responses", Route: "chatgpt", AccountEmail: "b@wowzer.net"},
 	}
@@ -59,18 +59,25 @@ func TestCloudProviderListSingleAccountKeepsProviderRow(t *testing.T) {
 	sp.cloudView = view
 
 	section := sp.cloudProviderListSection()
+	type row struct{ key, label string }
+	var got []row
 	for _, f := range section.Fields {
-		switch f.Key() {
-		case "cloud-row:family:openai-responses":
-			t.Fatal("single-account provider must not render a family heading")
-		case "cloud-row:profile:openai-responses":
-			if got := f.Label(); got != "OpenAI" {
-				t.Fatalf("single-account provider label = %q, want %q", got, "OpenAI")
-			}
-			return
+		if id, ok := strings.CutPrefix(f.Key(), "cloud-row:"); ok {
+			got = append(got, row{id, f.Label()})
 		}
 	}
-	t.Fatal("openai-responses row missing from provider list")
+	want := []row{
+		{"family:openai-responses", "OpenAI"},
+		{"profile:openai-responses", profileSubIndent + "b@wowzer.net"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("provider list rendered %d rows, want %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("row %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
 }
 
 // Selecting a family heading does nothing: no editor opens, nothing closes.

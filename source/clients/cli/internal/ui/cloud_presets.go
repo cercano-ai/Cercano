@@ -94,33 +94,21 @@ func buildCloudRowsFromProviders(view agentclient.CloudProvidersView) []cloudRow
 		// profs shares the view's backing array, so &profs[j] stays valid for
 		// the row's lifetime.
 		profs := view.Providers[i].Profiles
-		if len(profs) > 1 {
-			// Several accounts under one provider: a non-selectable family
-			// label row, then one indented account row per profile — the
-			// provider reads as a heading and every account under it stays
-			// visible and selectable.
-			rows = append(rows, cloudRow{
-				ID: "family:" + prov.ID, Label: cloudProviderLabel(preset.ID, preset.Label), Tier: tier,
-				Preset: preset, FamilyHeader: true,
-			})
-			for j := range profs {
-				rows = append(rows, cloudRow{
-					ID: "profile:" + profs[j].Name, Label: profileSubIndent + profs[j].DistinctAccountLabel("", profs), Tier: tierCustom,
-					IsProfile: true, HasKey: profs[j].HasKey, Active: profs[j].Name == view.Active,
-					Backup:     profs[j].Name == view.Backup,
-					SubProfile: true, Preset: preset, Profile: &profs[j],
-				})
-			}
-			continue
-		}
-		// Merged provider row: the friendly provider label carries the primary
-		// profile's status. Selecting it edits the primary.
+		// Every provider with configured accounts renders the same way: a
+		// non-selectable family label row, then one indented account row per
+		// profile — one or many accounts makes no difference.
 		rows = append(rows, cloudRow{
-			ID: "profile:" + profs[0].Name, Label: profs[0].DistinctAccountLabel(prov.Label, profs), Tier: tier,
-			IsProfile: true, HasKey: profs[0].HasKey, Active: profs[0].Name == view.Active,
-			Backup: profs[0].Name == view.Backup,
-			Preset: preset, Profile: &profs[0],
+			ID: "family:" + prov.ID, Label: cloudProviderLabel(preset.ID, preset.Label), Tier: tier,
+			Preset: preset, FamilyHeader: true,
 		})
+		for j := range profs {
+			rows = append(rows, cloudRow{
+				ID: "profile:" + profs[j].Name, Label: profileSubIndent + profs[j].DistinctAccountLabel("", profs), Tier: tierCustom,
+				IsProfile: true, HasKey: profs[j].HasKey, Active: profs[j].Name == view.Active,
+				Backup:     profs[j].Name == view.Backup,
+				SubProfile: true, Preset: preset, Profile: &profs[j],
+			})
+		}
 	}
 	// Custom profiles (matched no known provider) render as their own rows.
 	for i := range view.CustomProfiles {

@@ -130,15 +130,9 @@ func (sp *settingsPage) buildCloudSection() form.Section {
 
 func (sp *settingsPage) cloudProviderListSection() form.Section {
 	rows := buildCloudRowsFromProviders(sp.cloudView)
-	// Providers with several accounts render as a non-selectable family label
-	// followed by one indented row per account; single-account providers keep
-	// their merged provider row.
-	familyHasHeader := map[string]bool{}
-	for _, r := range rows {
-		if r.FamilyHeader && r.Preset != nil {
-			familyHasHeader[cloudProviderFamily(r.Preset.ID)] = true
-		}
-	}
+	// Every provider renders the same way: a non-selectable family label
+	// followed by one indented row per account. Custom endpoints (no known
+	// provider) keep their own rows.
 	var fields []form.Field
 	seen := map[string]bool{}
 	for _, r := range rows {
@@ -154,27 +148,7 @@ func (sp *settingsPage) cloudProviderListSection() form.Section {
 			fields = append(fields, form.NewRow("cloud-row:"+r.ID, r.Label, "", false))
 			continue
 		}
-		if r.Preset != nil && familyHasHeader[cloudProviderFamily(r.Preset.ID)] {
-			// An account row under a family label: keep the account identity,
-			// indented. A second provider of the same family lands here too,
-			// so none of its accounts hide behind the family dedupe.
-			label := r.Label
-			if !r.SubProfile && r.Profile != nil {
-				label = profileSubIndent + r.Profile.AccountLabel("")
-			}
-			fields = append(fields, form.NewRow("cloud-row:"+r.ID, label, authHint(r), r.Active))
-			continue
-		}
-		label := r.Label
-		if r.Preset != nil {
-			family := cloudProviderFamily(r.Preset.ID)
-			if seen[family] {
-				continue
-			}
-			seen[family] = true
-			label = cloudProviderLabel(r.Preset.ID, r.Preset.Label)
-		}
-		fields = append(fields, form.NewRow("cloud-row:"+r.ID, label, authHint(r), r.Active))
+		fields = append(fields, form.NewRow("cloud-row:"+r.ID, r.Label, authHint(r), r.Active))
 	}
 	if len(fields) == 0 {
 		fields = append(fields, form.NewReadOnly("cloud-empty", "Providers", "No providers configured", ""))
