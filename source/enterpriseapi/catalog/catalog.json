@@ -396,6 +396,10 @@
         {
           "id": "qwen3-30b-a3b-thinking-2507-q4_k_m",
           "label": "Qwen3-30B-A3B Thinking 2507 Q4_K_M"
+        },
+        {
+          "id": "qwen4-35b-a3b-q4_k_m",
+          "label": "Qwen4-35B-A3B Q4_K_M"
         }
       ]
     },
