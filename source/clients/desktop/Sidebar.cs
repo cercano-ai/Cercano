@@ -11,10 +11,13 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
     public bool ProjectHeader => ProjectKey != null;
     public bool SectionHeader => Header && !ProjectHeader;
     public string ProjectChevron => Collapsed ? "›" : "⌄";
+    public string ProjectLabel => $"{(Collapsed ? "›  " : "⌄  ")}{Label}";
     public string ProjectAction => $"{(Collapsed ? "Expand" : "Collapse")} {Label}";
     public string? Recap => WorkspaceViewModel.DisplayRecap(Chat);
     public bool HasRecap => Recap != null;
     public string PinLabel => Pinned ? "Unpin" : "Pin";
+    public string PinName => Pinned ? "Unpin chat" : "Pin chat";
+    public bool Selected => Chat != null && Model.Selected is { } chat && chat.Id == Chat.Id;
     public void Open() { if (Chat != null) Model.OpenChat(Chat); }
     public void TogglePin() { if (Chat != null) Model.TogglePin(Chat); }
     public void ToggleProject() { if (ProjectKey is { } project) Model.ToggleProject(project); }

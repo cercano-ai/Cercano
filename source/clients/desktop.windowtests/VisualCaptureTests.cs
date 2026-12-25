@@ -91,6 +91,86 @@ public class VisualCaptureTests
     private static T Named<T>(MainWindow window, string name) where T : Control =>
         Assert.IsType<T>(window.FindControl<T>(name));
 
+    // Apples-to-apples capture for the design pass: the study references render
+    // fixture chats, pins, recents and a transcript, so the comparison VM loads
+    // the same shape of data instead of an empty workspace.
+    [AvaloniaFact(Skip = "Set CERCANO_CAPTURE_VISUALS=1.", SkipUnless = nameof(CaptureEnabled))]
+    public async Task CaptureWorkspaceWithStudyShapedChats()
+    {
+        var output = Path.Combine(AppContext.BaseDirectory, "bin", "visual");
+        Directory.CreateDirectory(output);
+        var isolation = new DirectoryInfo(Path.Combine(Path.GetTempPath(), $"cercano-capture-{Guid.NewGuid():N}"));
+        isolation.Create();
+        var preferences = Path.Combine(isolation.FullName, "appearance.json");
+        var themes = new CustomThemes(isolation.CreateSubdirectory("themes").FullName);
+        var navigationPath = Path.Combine(isolation.FullName, "navigation.json");
+        var navigation = new ChatNavigation(navigationPath);
+        var chats = new[]
+        {
+            new ChatSummary("c1", "Desktop workspace", "Cercano",
+                "Checked the layout against the TUI. Colors, spacing and export match; shortcuts are wired for native keys."),
+            new ChatSummary("c2", "Attachment lifecycle", "Cercano",
+                "Restore screenshots by attachment ID when resuming."),
+            new ChatSummary("c3", "Keyboard shortcuts", "Cercano", ""),
+            new ChatSummary("c4", "Model routing", "Cercano",
+                "Review the primary, secondary, and local model routes."),
+            new ChatSummary("c5", "Image input guide", "Developer docs",
+                "Document supported image formats and paste behavior."),
+            new ChatSummary("c6", "CLI reference", "Developer docs", "Update the command reference."),
+        };
+        navigation.SetPinned("capture", "c1", true);
+        navigation.SetPinned("capture", "c6", true);
+        foreach (var id in new[] { "c2", "c5", "c4" }) navigation.RecordExplicitOpen("capture", id);
+        var session = new StudySession(chats);
+        foreach (var daylight in new[] { false, true })
+        {
+            var model = new WorkspaceViewModel();
+            await model.ConfigureNavigationAsync("capture", navigation);
+            var window = new MainWindow { Width = 1440, Height = 860, DataContext = model };
+            try
+            {
+                window.LoadAppearance(preferences, daylight: daylight, customThemes: themes);
+                window.Show();
+                await model.LoadAsync(session, "capture", CancellationToken.None);
+                await model.HistoryLoaded;
+                model.Selected = chats[0];
+                await model.HistoryLoaded;
+                Save(window, Path.Combine(output, daylight ? "fixture-daylight.png" : "fixture-workspace.png"));
+            }
+            finally { window.Close(); }
+        }
+        isolation.Delete(recursive: true);
+    }
+
+    private sealed class StudySession(ChatSummary[] chats) : IAgentSession
+    {
+        public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<ChatSummary>>(chats);
+
+        public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+        {
+            if (id != "c1") yield break;
+            yield return new HistoryPage(false,
+            [
+                new Agent.PersistedTurn { Id = "t1", Role = "user",
+                    Content = "Check the desktop layout against this TUI and export a screenshot." },
+                new Agent.PersistedTurn { Id = "t2", Role = "assistant",
+                    Content = "# Layout check\n\nThe colors match. I'll check the keyboard shortcuts and export the preview.\n\n" +
+                              "- Colors verified\n- Shortcuts wired\n\nRun `cercano --render` to compare." },
+                new Agent.PersistedTurn { Id = "t3", Role = "user", Content = "Export the preview now." },
+                new Agent.PersistedTurn { Id = "t4", Role = "assistant",
+                    Content = "**Done.** The preview exported to `exports/desktop.png`." },
+            ]);
+        }
+
+        public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) =>
+            throw new NotSupportedException();
+
+        public void Dispose() { }
+    }
+
+
     private static void Click(MainWindow window, Button button)
     {
         window.UpdateLayout();

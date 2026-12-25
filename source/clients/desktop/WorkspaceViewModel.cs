@@ -114,6 +114,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         Changed(nameof(Title));
         RefreshImages();
         Changed(nameof(Draft));
+        Changed(nameof(Sidebar));
         RecapChanged();
         _ = FollowProfileAsync();
         if (agent != null && !lifetime.IsCancellationRequested)
