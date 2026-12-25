@@ -1,8 +1,10 @@
 package server
 
 import (
-	pb "cercano/source/server/pkg/proto"
+	"cercano/source/server/internal/broker"
 	"context"
+	"log"
+	pb "cercano/source/server/pkg/proto"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -38,4 +40,22 @@ func (s *Server) CancelClosingTasks(ctx context.Context, r *pb.LifecycleControlR
 		manager.CancelConversation(o.Conversation, o.Epoch)
 	}
 	return reply, nil
+}
+
+// releaseParkedWork cancels executors parked on committed safe pauses across
+// the closing owner's conversation tree. This host's own terminal release must
+// converge: parked executors cannot progress without a session client, and
+// their live admission tickets otherwise hold the drain open forever — the
+// deferred release never commits and every reopen is refused. The durable
+// pauses survive; a later review turn re-offers their pending requests.
+func (s *Server) releaseParkedWork(o broker.Owner) {
+	s.taskRunMu.Lock()
+	manager := s.taskManager
+	s.taskRunMu.Unlock()
+	if manager == nil {
+		return
+	}
+	if n := manager.ReleaseParked(o.Conversation, o.Epoch); n > 0 {
+		log.Printf("[release] cancelled %d pause-parked executor(s) for conversation=%s host=%s", n, o.Conversation, o.Host)
+	}
 }

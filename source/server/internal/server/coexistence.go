@@ -554,6 +554,16 @@ func (s *Server) watchTerminalDrain(o broker.Owner, closure *broker.Closure) {
 		if counts.Tickets > 0 {
 			log.Printf("[release] settled %d late closure-transition latch(es) during drain for conversation=%s host=%s", counts.Tickets, o.Conversation, o.Host)
 		}
+		// A task accepted before the close may park on a committed safe pause
+		// before or while the drain is pending. Such an executor cannot
+		// progress without a session client, and its live admission ticket
+		// otherwise holds the drain open forever — the deferred release never
+		// commits, the conversation stays owned until the host dies, and every
+		// reopen is refused. Release parked executors asynchronously (never
+		// under l.mu: the manager lock can be held by a producer in an
+		// in-flight write). The durable pause survives; a later review turn
+		// re-offers its pending request.
+		s.releaseParkedWork(o)
 		time.Sleep(100 * time.Millisecond)
 	}
 }

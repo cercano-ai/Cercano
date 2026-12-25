@@ -27,10 +27,21 @@ Two destination==owner cases exist:
   The cross-host consent machinery requires destination != owner (`live_recovery.go`
   declines same-host ownership), so a host cannot offer to terminate itself mid-RPC.
 
-  Intended behavior (pending fix): the CLI must offer forced resumption for this
-  case — relaunch a fresh destination host and rerun resume, at which point the
-  stuck old host is a foreign source and the standard retained-work trigger
-  applies. A same-host busy refusal must never be a user-visible dead end.
+  Intended behavior (pending fix): the CLI must offer forced resumption for
+  residual same-host busy refusals — relaunch a fresh destination host and
+  rerun resume, at which point the stuck old host is a foreign source and the
+  standard retained-work trigger applies. A same-host busy refusal must never
+  be a user-visible dead end.
+
+  Convergence (landed): a terminal-release drain settles persistence latches
+  (`SettleForRelease`, `watchTerminalDrain`) and asynchronously releases
+  executors parked on committed safe pauses (`taskrun.ReleaseParked` via
+  `watchTerminalDrain`; never synchronously under the lifecycle lock — a
+  producer's in-flight write holds the manager lock). A parked executor cannot
+  progress without a session client; its durable pause survives cancellation,
+  so the ticket completes, the drain finishes, the deferred release commits,
+  and the conversation becomes normally acquirable again — the incident class
+  that produced a permanent same-host wedge.
 
 `current-target.json` is destination authority, published only after
 authenticated readiness and acquisition. There is no retained-host fallback

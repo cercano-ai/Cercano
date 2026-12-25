@@ -38,6 +38,41 @@ func (m *Manager) CancelConversation(parent, epoch string) {
 	}
 }
 
+// ReleaseParked cancels only the executors parked on committed safe pauses in
+// the conversation's descendant tree, for an epoch-bound terminal release. A
+// pause is durable before its executor parks, so cancellation preserves the
+// continuation: the pause wait unwinds with the executor context and a later
+// parent review turn re-offers the pending request. Executors that are still
+// running, stopping, or fenced are untouched — the terminal drain waits for
+// their results and safe writes by design. Returns how many parked executors
+// were cancelled.
+func (m *Manager) ReleaseParked(parent, epoch string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	selected := map[string]bool{parent: true}
+	for changed := true; changed; {
+		changed = false
+		for child, p := range m.childParents {
+			if selected[p] && !selected[child] {
+				selected[child] = true
+				changed = true
+			}
+		}
+	}
+	released := 0
+	for _, e := range m.active {
+		if !selected[e.parent] || e.extension == nil || e.stop || e.budgetFenced {
+			continue
+		}
+		if epoch != "" && e.owner.Epoch != epoch {
+			continue
+		}
+		e.cancel()
+		released++
+	}
+	return released
+}
+
 func (m *Manager) cutoverLocked(parent string, owner broker.Owner) bool {
 	return m.cutoverParents[parent] && (m.cutoverEpoch[parent] == "" || m.cutoverEpoch[parent] == owner.Epoch)
 }
