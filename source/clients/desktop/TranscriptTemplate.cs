@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Documents;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 
@@ -12,6 +13,7 @@ internal sealed class TranscriptTemplate : Border
     {
         FontSize = 16, LineHeight = 25, TextWrapping = TextWrapping.Wrap
     };
+    private readonly StackPanel? markdown; // assistant rows render styled Markdown blocks
     private ToggleButton? detailToggle;
 
     public long Measures { get; private set; }
@@ -24,7 +26,8 @@ internal sealed class TranscriptTemplate : Border
 
     public void Update(TranscriptRow row)
     {
-        body.Text = row.Text;
+        if (markdown is { } panel) BuildMarkdown(panel, MarkdownText.Parse(row.Text));
+        else body.Text = row.Text;
         if (detailToggle != null) detailToggle.Content = row.Expanded ? "▾" : "▸";
         // The virtualizer needs the new height in this measure pass, before
         // Avalonia's deferred child layout queue has propagated up the tree.
@@ -56,6 +59,11 @@ internal sealed class TranscriptTemplate : Border
             _ => "Body"
         };
         body.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
+        if (row.Kind == TranscriptKind.Assistant)
+        {
+            markdown = new StackPanel { Spacing = 8 };
+            BuildMarkdown(markdown, MarkdownText.Parse(row.Text));
+        }
         Update(row);
         if (row.Kind is TranscriptKind.User or TranscriptKind.Code)
         {
@@ -75,67 +83,206 @@ internal sealed class TranscriptTemplate : Border
             (row.Kind == TranscriptKind.Tool && row.ToolUseId != null))
             body.FontFamily = "Menlo, Consolas, monospace";
         if (row.Kind == TranscriptKind.Recap) body.FontStyle = FontStyle.Italic;
-        if (heading == null) Child = body;
-        else
+        if (heading != null || markdown != null)
+        {
+            Control content = markdown is { } md ? md : body;
+            StackPanel stack;
+            if (heading == null) Child = content;
+            else
+            {
+                var label = new TextBlock
+                {
+                    Text = heading, FontFamily = "Menlo, Consolas, monospace",
+                    FontSize = row.Kind == TranscriptKind.User ? 12 : 14
+                };
+                label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(accent));
+                stack = new StackPanel { Spacing = row.Kind == TranscriptKind.User ? 8 : 4, Children = { label } };
+                Child = stack;
+                if (row.Kind == TranscriptKind.Tool && row.ToolUseId != null)
+                {
+                    detailToggle = new ToggleButton
+                    {
+                        Content = row.Expanded ? "▾" : "▸",
+                        FontFamily = new FontFamily("Menlo, Consolas, monospace"),
+                        FontSize = 12,
+                        Padding = new(6, 0),
+                        MinWidth = 0,
+                        MinHeight = 0
+                    };
+                    detailToggle.Bind(ToggleButton.ForegroundProperty, new DynamicResourceExtension(accent));
+                    Avalonia.Automation.AutomationProperties.SetName(detailToggle, "Toggle tool detail");
+                    detailToggle.IsChecked = row.Expanded;
+                    detailToggle.Click += (_, _) =>
+                    {
+                        var expand = !row.Expanded;
+                        if (row.ToggleDetail is { } toggle) toggle(row, expand);
+                        else if (TopLevel.GetTopLevel(detailToggle) is MainWindow { DataContext: WorkspaceViewModel vm })
+                            vm.RequestToolDetail(row, expand);
+                    };
+                    stack.Children.Insert(0, detailToggle);
+                }
+                // Rows with saved blocks render the blocks instead of the flat body.
+                if (markdown != null || row.Blocks == null) stack.Children.Add(content);
+            }
+            if (markdown != null) return; // assistant rows never carry blocks or labels
+        }
+        else Child = body;
+        if (row.Blocks is not { } blocks) return;
+        if (markdown != null) return;
+        // Non-assistant rows with saved blocks render them directly under the body.
+        var host = Child as StackPanel;
+        if (host == null)
+        {
+            host = new StackPanel();
+            if (Child is Control existing) host.Children.Add(existing);
+            Child = host;
+        }
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            var block = blocks[i];
+            if (block.Data == null)
+            {
+                var text = new SelectableTextBlock { Text = block.Text, FontSize = 16, LineHeight = 25, TextWrapping = TextWrapping.Wrap };
+                text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
+                host.Children.Add(text);
+                if (SavedBlocks.NeedsReplacement(block))
+                {
+                    var replace = new Button { Content = "Attach replacement to draft…" };
+                    replace.Click += (_, args) =>
+                    {
+                        if (TopLevel.GetTopLevel(replace) is MainWindow { DataContext: WorkspaceViewModel { ShowComposer: true } } window)
+                            window.ChooseImages(replace, args);
+                    };
+                    host.Children.Add(replace);
+                }
+                continue;
+            }
+            var index = i;
+            var button = new Button { Content = new ImageSurface { Thumbnail = true, Block = block, Width = 156, Height = 104, IsHitTestVisible = false } };
+            Avalonia.Automation.AutomationProperties.SetName(button, "Preview attached image");
+            button.Click += (_, _) => row.OpenImage(index);
+            host.Children.Add(button);
+        }
+    }
+
+    // Assistant Markdown rendering, matching the terminal's Glamour style in
+    // source/clients/cli/internal/theme/markdown.go: headings Bright/bold
+    // without markers, strong Bright/bold, emphasis italic, inline code in the
+    // buffer code color, fenced code on the code-block canvas, links in the
+    // buffer link color underlined, quotes on a lifted canvas, rules muted.
+    private static void BuildMarkdown(StackPanel panel, IReadOnlyList<MarkdownBlock> blocks)
+    {
+        panel.Children.Clear();
+        foreach (var block in blocks)
+        {
+            var control = block switch
+            {
+                MarkdownParagraph p => (Control?)Prose(p.Runs),
+                MarkdownHeading h => (Control?)Heading(h),
+                MarkdownCodeBlock c => (Control?)CodeBlock(c),
+                MarkdownQuote q => (Control?)Quote(q.Runs),
+                MarkdownItem it => (Control?)Item(it),
+                MarkdownRule => (Control?)Rule(),
+                _ => null,
+            };
+            if (control != null) panel.Children.Add(control);
+        }
+    }
+
+    private static SelectableTextBlock Prose(IReadOnlyList<MarkdownRun> runs,
+        string ink = "Body", double size = 16, double lineHeight = 25, bool bold = false)
+    {
+        var text = new SelectableTextBlock { FontSize = size, LineHeight = lineHeight, TextWrapping = TextWrapping.Wrap };
+        text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
+        AddRuns(text, runs, ink, bold);
+        return text;
+    }
+
+    private static void AddRuns(SelectableTextBlock text, IReadOnlyList<MarkdownRun> runs, string ink, bool bold)
+    {
+        foreach (var run in runs)
+        {
+            var inline = new Run { Text = run.Text };
+            if (run.Code)
+            {
+                inline.FontFamily = new FontFamily("Menlo, Consolas, monospace");
+                inline.Bind(TextElement.ForegroundProperty, new DynamicResourceExtension("InlineCode"));
+            }
+            else if (run.Link)
+            {
+                inline.Bind(TextElement.ForegroundProperty, new DynamicResourceExtension("Link"));
+                inline.TextDecorations = TextDecorations.Underline;
+            }
+            else
+            {
+                inline.Bind(TextElement.ForegroundProperty,
+                    new DynamicResourceExtension(run.Style.HasFlag(MarkdownStyle.Strong) ? "Strong" : ink));
+            }
+            if (bold || run.Style.HasFlag(MarkdownStyle.Strong)) inline.FontWeight = FontWeight.Bold;
+            if (run.Style.HasFlag(MarkdownStyle.Emphasis)) inline.FontStyle = FontStyle.Italic;
+            text.Inlines!.Add(inline);
+        }
+    }
+
+    private static SelectableTextBlock Heading(MarkdownHeading h)
+    {
+        var (size, lineHeight) = h.Level switch { 1 => (20d, 27d), 2 => (18d, 25d), _ => (17d, 24d) };
+        return Prose(h.Runs, ink: "Gold", size: size, lineHeight: lineHeight, bold: true);
+    }
+
+    private static Border CodeBlock(MarkdownCodeBlock code)
+    {
+        var inner = new StackPanel();
+        if (code.Language.Length != 0)
         {
             var label = new TextBlock
             {
-                Text = heading, FontFamily = "Menlo, Consolas, monospace",
-                FontSize = row.Kind == TranscriptKind.User ? 12 : 14
+                Text = code.Language, FontFamily = new FontFamily("Menlo, Consolas, monospace"), FontSize = 12
             };
-            label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(accent));
-            var stack = new StackPanel { Spacing = row.Kind == TranscriptKind.User ? 8 : 4, Children = { label } };
-            Child = stack;
-            if (row.Kind == TranscriptKind.Tool && row.ToolUseId != null)
-            {
-                detailToggle = new ToggleButton
-                {
-                    Content = row.Expanded ? "▾" : "▸",
-                    FontFamily = new FontFamily("Menlo, Consolas, monospace"),
-                    FontSize = 12,
-                    Padding = new(6, 0),
-                    MinWidth = 0,
-                    MinHeight = 0
-                };
-                detailToggle.Bind(ToggleButton.ForegroundProperty, new DynamicResourceExtension(accent));
-                Avalonia.Automation.AutomationProperties.SetName(detailToggle, "Toggle tool detail");
-                detailToggle.IsChecked = row.Expanded;
-                detailToggle.Click += (_, _) =>
-                {
-                    var expand = !row.Expanded;
-                    if (row.ToggleDetail is { } toggle) toggle(row, expand);
-                    else if (TopLevel.GetTopLevel(detailToggle) is MainWindow { DataContext: WorkspaceViewModel vm })
-                        vm.RequestToolDetail(row, expand);
-                };
-                stack.Children.Insert(0, detailToggle);
-            }
-            if (row.Blocks is not { } blocks) { stack.Children.Add(body); return; }
-            for (int i = 0; i < blocks.Count; i++)
-            {
-                var block = blocks[i];
-                if (block.Data == null)
-                {
-                    var text = new SelectableTextBlock { Text = block.Text, FontSize = 16, LineHeight = 25, TextWrapping = TextWrapping.Wrap };
-                    text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
-                    stack.Children.Add(text);
-                    if (SavedBlocks.NeedsReplacement(block))
-                    {
-                        var replace = new Button { Content = "Attach replacement to draft…" };
-                        replace.Click += (_, args) =>
-                        {
-                            if (TopLevel.GetTopLevel(replace) is MainWindow { DataContext: WorkspaceViewModel { ShowComposer: true } } window)
-                                window.ChooseImages(replace, args);
-                        };
-                        stack.Children.Add(replace);
-                    }
-                    continue;
-                }
-                var index = i;
-                var button = new Button { Content = new ImageSurface { Thumbnail = true, Block = block, Width = 156, Height = 104, IsHitTestVisible = false } };
-                Avalonia.Automation.AutomationProperties.SetName(button, "Preview attached image");
-                button.Click += (_, _) => row.OpenImage(index);
-                stack.Children.Add(button);
-            }
+            label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("InlineCode"));
+            inner.Children.Add(label);
         }
+        var text = new SelectableTextBlock
+        {
+            Text = code.Text, FontFamily = "Menlo, Consolas, monospace", FontSize = 13, LineHeight = 19,
+            TextWrapping = TextWrapping.Wrap
+        };
+        text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("Chat"));
+        inner.Children.Add(text);
+        var border = new Border { Padding = new(12, 8), CornerRadius = new(6), Child = inner };
+        border.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Canvas"));
+        border.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Line"));
+        border.BorderThickness = new(1);
+        return border;
+    }
+
+    private static Border Quote(IReadOnlyList<MarkdownRun> runs)
+    {
+        var border = new Border
+        {
+            Padding = new(12, 6, 12, 6), CornerRadius = new(0, 4, 4, 0),
+            Child = Prose(runs)
+        };
+        border.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Surface"));
+        border.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Orange"));
+        border.BorderThickness = new(3, 0, 0, 0);
+        return border;
+    }
+
+    private static SelectableTextBlock Item(MarkdownItem item)
+    {
+        var marker = item.Ordered ? $"{item.Marker}.  " : "•  ";
+        var runs = new List<MarkdownRun> { new(marker) };
+        runs.AddRange(item.Runs);
+        var text = Prose(runs);
+        text.Margin = new(item.Indent * 16, 0, 0, 0);
+        return text;
+    }
+
+    private static Border Rule()
+    {
+        var border = new Border { Height = 1, Margin = new(0, 4) };
+        border.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Line"));
+        return border;
     }
 }

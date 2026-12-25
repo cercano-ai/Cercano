@@ -4,6 +4,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -77,7 +78,8 @@ public sealed class MainWindowTests
             Assert.Same(full, previewImage.Source);
 
             await OpenChatAsync(window, model, "Other chat", timeout.Token);
-            Assert.Contains(window.GetVisualDescendants().OfType<SelectableTextBlock>(), t => t.Text == "Other history");
+            Assert.Contains(window.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                t => RenderedText(t) == "Other history");
             AssertEmptyPreview(model, preview, previewImage);
 
             await OpenChatAsync(window, model, "Image chat", timeout.Token);
@@ -323,6 +325,12 @@ public sealed class MainWindowTests
 
     private static T Descendant<T>(Control control) where T : Control =>
         Assert.Single(control.GetVisualDescendants().OfType<T>());
+
+    // Markdown prose renders as inline runs; plain rows keep the Text property.
+    private static string? RenderedText(SelectableTextBlock text) =>
+        text.Inlines is { Count: > 0 } inlines
+            ? string.Concat(inlines.OfType<Run>().Select(run => run.Text))
+            : text.Text;
 
     private static Button ButtonWithText(MainWindow window, string text) =>
         Assert.Single(window.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, text));

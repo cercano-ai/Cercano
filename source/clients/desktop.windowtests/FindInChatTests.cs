@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -290,8 +291,15 @@ public class FindInChatTests
 
     private static Button JumpButton(MainWindow window, string pane) => window.FindControl<Button>($"{pane}JumpToLatest")!;
 
+    // Markdown prose renders as inline runs, so effective text concatenates
+    // them; plain rows keep the Text property.
     private static IEnumerable<string?> RealizedText(TranscriptControl transcript) =>
-        transcript.GetVisualDescendants().OfType<SelectableTextBlock>().Select(text => text.Text);
+        transcript.GetVisualDescendants().OfType<SelectableTextBlock>().Select(RenderedText);
+
+    private static string? RenderedText(SelectableTextBlock text) =>
+        text.Inlines is { Count: > 0 } inlines
+            ? string.Concat(inlines.OfType<Run>().Select(run => run.Text))
+            : text.Text;
 
     private static void ClickJump(MainWindow window, Button button)
     {

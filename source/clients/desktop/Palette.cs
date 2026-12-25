@@ -21,23 +21,23 @@ internal static class Palette
                 bgDeep: "#0A0F0A", surface: "#11180F", borderDim: "#1F3A1F",
                 primary: "#33FF33", bright: "#9CFF9C", dim: "#0E3A0E", accent: "#7CFF4D",
                 info: "#33CFAF", muted: "#5C8C5C", success: "#6FCF6F", warn: "#CFCF4D", error: "#E86F6F",
-                bufferCode: "#9CE0A0", bufferUserBg: "#11331A"),
+                bufferCode: "#9CE0A0", bufferUserBg: "#11331A", bufferLink: "#33CFAF"),
             "synthwave" => FromCli(light,
                 bgDeep: "#1A1033", surface: "#241640", borderDim: "#3A2A66",
                 primary: "#FF6AD5", bright: "#FFC2F0", dim: "#4D2A66", accent: "#36E0E0",
                 info: "#8A6AFF", muted: "#9B86C9", success: "#6FE0B0", warn: "#FFD24D", error: "#FF5C8A",
-                bufferCode: "#C2A6FF", bufferUserBg: "#2E2057"),
+                bufferCode: "#C2A6FF", bufferUserBg: "#2E2057", bufferLink: "#36E0E0"),
             "daylight" => Daylight,
             "meadow" => FromCli(light,
                 bgDeep: "#EDF6E9", surface: "#E0EED9", borderDim: "#C4DCB8",
                 primary: "#14571A", bright: "#1F7A28", dim: "#B6D3AA", accent: "#3C7A1E",
                 info: "#1A7A6E", muted: "#5F704F", success: "#2E7D32", warn: "#805E00", error: "#B23A3A",
-                bufferCode: "#5A6A24", bufferUserBg: "#DAEAD1"),
+                bufferCode: "#5A6A24", bufferUserBg: "#DAEAD1", bufferLink: "#1A7A6E"),
             "dawnwave" => FromCli(light,
                 bgDeep: "#F7EEFA", surface: "#EEDFF5", borderDim: "#D9BFE7",
                 primary: "#7A2A6A", bright: "#A62E80", dim: "#D2B6DE", accent: "#0B6D85",
                 info: "#6A3FC0", muted: "#7A6685", success: "#2A6E50", warn: "#8A5600", error: "#C13060",
-                bufferCode: "#7A46BE", bufferUserBg: "#ECD8F0"),
+                bufferCode: "#7A46BE", bufferUserBg: "#ECD8F0", bufferLink: "#0B6D85"),
             _ => Dark,
         };
 
@@ -50,7 +50,8 @@ internal static class Palette
             palette = FromCli(light, deep, Get("surface", "#252525"), Get("border_dim", "#434343"),
                 Get("primary", "#EA8212"), Get("bright", "#FFB84D"), Get("dim", "#8A5810"), Get("accent", "#BDF000"),
                 Get("info", "#00C8E8"), Get("muted", "#767676"), Get("success", "#6FCF6F"), Get("warn", "#FFD24D"),
-                Get("error", "#E84D4D"), Get("buffer_code", "#D9F4FF"), Get("buffer_user_bg", "#1F4163"));
+                Get("error", "#E84D4D"), Get("buffer_code", "#D9F4FF"), Get("buffer_user_bg", "#1F4163"),
+                Get("buffer_link", "#2EA8BC"));
             palette["Selected"] = Brush(Get("selection_bg", "#58829E"));
         }
 
@@ -67,7 +68,7 @@ internal static class Palette
         string bgDeep, string surface, string borderDim,
         string primary, string bright, string dim, string accent,
         string info, string muted, string success, string warn, string error,
-        string bufferCode, string bufferUserBg) => new()
+        string bufferCode, string bufferUserBg, string bufferLink) => new()
     {
         ["TextControlPlaceholderForeground"] = light ? Brushes.Black : Brushes.White,
         ["Deep"] = Brush(bgDeep),
@@ -85,6 +86,8 @@ internal static class Palette
         ["Warning"] = Brush(warn),
         ["Success"] = Brush(success),
         ["Attachment"] = Brush(bufferCode),
+        ["InlineCode"] = Brush(bufferCode),
+        ["Link"] = Brush(bufferLink),
         ["Sidebar"] = Brush(surface),
         ["Create"] = Brush(dim),
         ["Chat"] = Brush(light ? primary : bufferCode),
@@ -113,6 +116,10 @@ internal static class Palette
             ["Warning"] = Brush(daylight ? "#9A2D00" : "#FFD24D"),
             ["Success"] = Brush(daylight ? "#1E7A3C" : "#A9CE21"),
             ["Attachment"] = Brush(daylight ? "#174E7A" : "#D9F4FF"),
+            // Markdown prose colors from the approved study palette.go:
+            // buffer_link (muted cyan) and buffer_code (muted lavender).
+            ["InlineCode"] = Brush(daylight ? "#174E7A" : "#B7A6E0"),
+            ["Link"] = Brush(daylight ? "#1763A0" : "#2EA8BC"),
             ["Sidebar"] = Brush(daylight ? "#F6EDD7" : "#202020"),
             ["Create"] = Brush(daylight ? "#EDE0BD" : "#392E22"),
             ["Chat"] = Brush(daylight ? "#544932" : "#C8C8C8"),

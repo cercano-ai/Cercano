@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -70,7 +71,8 @@ public sealed class ToolDetailWindowTests
             await OpenChatAsync(window, model, "Plain chat", timeout.Token);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<ToggleButton>(),
                 b => AutomationProperties.GetName(b) == "Toggle tool detail");
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Other history");
+            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
+                t => RenderedText(t) == "Other history");
         }
         finally
         {
@@ -80,7 +82,13 @@ public sealed class ToolDetailWindowTests
     }
 
     private static IEnumerable<string> RowTexts(HistoryView view) =>
-        view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).Where(t => t != null).Cast<string>();
+        view.GetVisualDescendants().OfType<TextBlock>().Select(RenderedText).Where(t => t != null).Cast<string>();
+
+    // Markdown prose renders as inline runs; plain rows keep the Text property.
+    private static string? RenderedText(TextBlock text) =>
+        text.Inlines is { Count: > 0 } inlines
+            ? string.Concat(inlines.OfType<Run>().Select(run => run.Text))
+            : text.Text;
 
     private static async Task OpenChatAsync(MainWindow window, WorkspaceViewModel model, string title, CancellationToken token)
     {
