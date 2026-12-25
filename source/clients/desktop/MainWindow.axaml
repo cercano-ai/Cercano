@@ -64,12 +64,20 @@
     <Style Selector="ToggleButton.pane-shown Path.pane-icon">
       <Setter Property="Stroke" Value="{DynamicResource Gold}"/>
     </Style>
-    <!-- The study's header icons are bare glyphs on flat buttons — no toggle chrome. -->
+    <!-- The study's header icons are bare glyphs on flat buttons — the Fluent
+         checked-state accent paints inside its control template, so re-template
+         to a bare presenter; a transparent background keeps the whole button
+         area clickable (a presenter alone hit-tests only the stroke). -->
     <Style Selector="ToggleButton.pane-toggle">
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="Padding" Value="8"/>
-      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent">
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              Margin="{TemplateBinding Padding}"/>
+          </Border>
+        </ControlTemplate>
+      </Setter>
     </Style>
     <Style Selector="Button.tab">
       <Setter Property="Background" Value="Transparent"/>
