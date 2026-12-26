@@ -14,4 +14,5 @@ if [[ $# -eq 0 ]] || [[ $# -eq 1 && "$1" == '--daylight' ]]; then
     set -- "$@" --dev-host
   fi
 fi
-exec open -n "$APP" --args "$@"
+# LaunchServices starts the app in /, so bare /d needs this checkout as its fallback.
+exec open -n "$APP" --env "CERCANO_REPO=$REPO" --args "$@"
