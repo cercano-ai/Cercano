@@ -168,8 +168,8 @@ func NewAgent(r Router, c Coordinator, opts ...AgentOption) *Agent {
 	return a
 }
 
-// loadHistory loads conversation history and returns (augmentedInput, originalInput).
-// If no store is configured or no history exists, augmentedInput == originalInput.
+// loadHistory loads conversation history and returns (augmented, original).
+// If no store is configured or no history exists, augmented == original.
 func (a *Agent) loadHistory(ctx context.Context, req *Request) (augmented, original string) {
 	original = req.Input
 	augmented = original
@@ -196,36 +196,88 @@ func (a *Agent) loadHistory(ctx context.Context, req *Request) (augmented, origi
 
 type turnWriteFenceKey struct{}
 
-// WithTurnWriteFence gates saving a completed turn. begin admits the whole save
-// (input and reply together) until done is called, or refuses a superseded turn.
+// WithTurnWriteFence gates a turn's history saves. The input is saved before the
+// provider runs and the reply after it returns; begin admits each save until
+// done is called, or refuses it once the turn is superseded.
 func WithTurnWriteFence(ctx context.Context, begin func() (done func(), ok bool)) context.Context {
 	return context.WithValue(ctx, turnWriteFenceKey{}, begin)
 }
 
-// storeConversationTurn compacts the response and stores the turn in BOTH
-// the in-memory session store (fast intra-session history) AND the persistent
-// SQLite store (cross-restart /history & /resume), if configured.
-//
-// augmentedInput is the FULL prompt sent to the model — including project
-// context (.cercano/context.md prepended) and conversation history. It's
-// used as the input side of the context-window meter so the meter reflects
-// "size of what was sent" rather than just the user's last typed line.
-// originalInput is the user's bare text and is what gets persisted to the
-// conversation store.
-func (a *Agent) storeConversationTurn(ctx context.Context, conversationID, originalInput, augmentedInput string, resp *Response) {
+// conversationTurn is one request's place in its conversation history.
+type conversationTurn struct {
+	conversationID string
+	original       string // the user's bare text, which is what gets stored
+	augmented      string // the full prompt: project context, history, and input
+	remembered     bool   // the input reached the in-memory store
+	persistReply   bool   // input handling left the persistent store usable
+}
+
+// beginWrite admits one history save, or refuses it for a superseded turn.
+func beginWrite(ctx context.Context) (done func(), ok bool) {
+	if fence, _ := ctx.Value(turnWriteFenceKey{}).(func() (func(), bool)); fence != nil {
+		return fence()
+	}
+	return func() {}, true
+}
+
+// beginConversationTurn loads history, then stores the user's input. It must
+// run before any provider call, so canceling or replacing the turn, or a
+// provider failure, cannot lose the question. History is read first so the
+// prompt does not repeat the input.
+func (a *Agent) beginConversationTurn(ctx context.Context, req *Request) *conversationTurn {
+	turn := &conversationTurn{conversationID: req.ConversationID}
+	turn.augmented, turn.original = a.loadHistory(ctx, req)
+	if turn.conversationID == "" {
+		return turn
+	}
+	done, ok := beginWrite(ctx)
+	if !ok {
+		return turn // A newer turn owns the conversation.
+	}
+	defer done()
+	if a.conversation != nil {
+		turn.remembered = a.conversation.appendMessage(ctx, turn.conversationID, "user", turn.original) == nil
+	}
+	if a.persistent == nil {
+		return turn
+	}
+	// EnsureConversation uses an empty project here, as this path always has.
+	if err := conversation.ForegroundEnsure(ctx, a.persistent, turn.conversationID, "", ""); err != nil {
+		fmt.Fprintf(os.Stderr, "[persistent-store] EnsureConversation(%s) failed: %v\n", turn.conversationID, err)
+		if conversation.ForegroundAccount(ctx) != nil || a.reportOwnedFailure(ctx, err) {
+			return turn
+		}
+	}
+	if err := conversation.ForegroundAppend(ctx, a.persistent, conversation.Turn{
+		ConversationID: turn.conversationID,
+		Role:           "user",
+		Content:        turn.original,
+	}, false); err != nil {
+		fmt.Fprintf(os.Stderr, "[persistent-store] Append(user, %s) failed: %v\n", turn.conversationID, err)
+		if conversation.ForegroundAccount(ctx) != nil || a.reportOwnedFailure(ctx, err) {
+			return turn
+		}
+	}
+	turn.persistReply = true
+	return turn
+}
+
+// finishConversationTurn stores the compacted reply in both the in-memory and
+// persistent stores, updates the context meter, and schedules recap and
+// compaction. A superseded turn stores nothing more.
+func (a *Agent) finishConversationTurn(ctx context.Context, turn *conversationTurn, resp *Response) {
+	conversationID := turn.conversationID
 	if conversationID == "" {
 		return
 	}
-	if fence, _ := ctx.Value(turnWriteFenceKey{}).(func() (func(), bool)); fence != nil {
-		done, ok := fence()
-		if !ok {
-			return // A newer turn owns the conversation.
-		}
-		defer done()
+	done, ok := beginWrite(ctx)
+	if !ok {
+		return // A newer turn owns the conversation.
 	}
+	defer done()
 	compacted := CompactResponse(resp)
-	if a.conversation != nil {
-		_ = a.conversation.AppendTurn(ctx, conversationID, originalInput, compacted)
+	if turn.remembered {
+		_ = a.conversation.appendMessage(ctx, conversationID, "assistant", compacted)
 	}
 	// Context meter — SNAPSHOT semantics, not cumulative. After each turn,
 	// the meter reflects the size of the most recently sent prompt + the
@@ -235,15 +287,15 @@ func (a *Agent) storeConversationTurn(ctx context.Context, conversationID, origi
 	if a.meter != nil {
 		c := a.meter.Get(conversationID, a.meterModel)
 		c.Reset()
-		if augmentedInput != "" {
-			c.Add(augmentedInput)
+		if turn.augmented != "" {
+			c.Add(turn.augmented)
 		} else {
-			// Coordinator path may not pass augmentedInput; fall back to the
+			// Coordinator path may not pass an augmented prompt; fall back to the
 			// user's text + Ollama-reported input tokens if available.
 			if resp.InputTokens > 0 {
 				c.AddCount(resp.InputTokens)
 			} else {
-				c.Add(originalInput)
+				c.Add(turn.original)
 			}
 		}
 		if resp.OutputTokens > 0 {
@@ -253,48 +305,32 @@ func (a *Agent) storeConversationTurn(ctx context.Context, conversationID, origi
 		}
 	}
 
-	if a.persistent != nil {
-		// projectDir comes from the request the agent processed; we don't
-		// carry it onto this helper, so EnsureConversation here uses empty
-		// project. The next refactor can thread workDir through.
-		if err := conversation.ForegroundEnsure(ctx, a.persistent, conversationID, "", ""); err != nil {
-			fmt.Fprintf(os.Stderr, "[persistent-store] EnsureConversation(%s) failed: %v\n", conversationID, err)
-			if conversation.ForegroundAccount(ctx) != nil || a.reportOwnedFailure(ctx, err) {
-				return
-			}
-		}
-		if err := conversation.ForegroundAppend(ctx, a.persistent, conversation.Turn{
-			ConversationID: conversationID,
-			Role:           "user",
-			Content:        originalInput,
-			TokensIn:       resp.InputTokens,
-		}, false); err != nil {
-			fmt.Fprintf(os.Stderr, "[persistent-store] Append(user, %s) failed: %v\n", conversationID, err)
-			if conversation.ForegroundAccount(ctx) != nil || a.reportOwnedFailure(ctx, err) {
-				return
-			}
-		}
-		if err := conversation.ForegroundAppend(ctx, a.persistent, conversation.Turn{
-			ConversationID: conversationID,
-			Role:           "assistant",
-			Content:        compacted,
-			TokensOut:      resp.OutputTokens,
-		}, false); err != nil {
-			fmt.Fprintf(os.Stderr, "[persistent-store] Append(assistant, %s) failed: %v\n", conversationID, err)
-			if conversation.ForegroundAccount(ctx) != nil || a.reportOwnedFailure(ctx, err) {
-				return
-			}
-		}
-		if err := a.ScheduleRecapContext(ctx, conversationID); err != nil {
-			if conversation.ForegroundAccount(ctx) == nil {
-				a.reportOwnedFailure(ctx, err)
-			}
+	if !turn.persistReply {
+		return
+	}
+	// The provider reports input tokens only now, after the user row was saved,
+	// so the reply row carries both counts.
+	if err := conversation.ForegroundAppend(ctx, a.persistent, conversation.Turn{
+		ConversationID: conversationID,
+		Role:           "assistant",
+		Content:        compacted,
+		TokensIn:       resp.InputTokens,
+		TokensOut:      resp.OutputTokens,
+	}, false); err != nil {
+		fmt.Fprintf(os.Stderr, "[persistent-store] Append(assistant, %s) failed: %v\n", conversationID, err)
+		if conversation.ForegroundAccount(ctx) != nil || a.reportOwnedFailure(ctx, err) {
 			return
 		}
-		if err := a.ScheduleCompactionContext(ctx, conversationID); err != nil {
-			if conversation.ForegroundAccount(ctx) == nil {
-				a.reportOwnedFailure(ctx, err)
-			}
+	}
+	if err := a.ScheduleRecapContext(ctx, conversationID); err != nil {
+		if conversation.ForegroundAccount(ctx) == nil {
+			a.reportOwnedFailure(ctx, err)
+		}
+		return
+	}
+	if err := a.ScheduleCompactionContext(ctx, conversationID); err != nil {
+		if conversation.ForegroundAccount(ctx) == nil {
+			a.reportOwnedFailure(ctx, err)
 		}
 	}
 }
@@ -320,10 +356,15 @@ func (a *Agent) ResumeConversation(ctx context.Context, conversationID string) (
 	if a.meter != nil {
 		a.meter.Drop(conversationID)
 		c := a.meter.Get(conversationID, a.meterModel)
-		for _, t := range turns {
-			switch {
-			case t.Role == "user" && t.TokensIn > 0:
+		for i, t := range turns {
+			if t.Role == "assistant" {
 				c.AddCount(t.TokensIn)
+			}
+			switch {
+			case t.Role == "user" && t.TokensIn > 0: // rows saved with their reply
+				c.AddCount(t.TokensIn)
+			case t.Role == "user" && i+1 < len(turns) && turns[i+1].Role == "assistant" && turns[i+1].TokensIn > 0:
+				// The reply's input count already includes this message.
 			case t.Role == "assistant" && t.TokensOut > 0:
 				c.AddCount(t.TokensOut)
 			default:
@@ -334,16 +375,20 @@ func (a *Agent) ResumeConversation(ctx context.Context, conversationID string) (
 	if a.conversation == nil {
 		return turns, nil
 	}
-	// Rehydrate the in-memory store by replaying user/assistant pairs.
-	var pendingUser string
+	// Rehydrate the in-memory store: every question, answered or not, and the
+	// first reply to each.
+	awaitingReply := false
 	for _, t := range turns {
 		switch t.Role {
 		case "user":
-			pendingUser = t.Content
+			awaitingReply = t.Content != ""
+			if awaitingReply {
+				_ = a.conversation.appendMessage(ctx, conversationID, "user", t.Content)
+			}
 		case "assistant":
-			if pendingUser != "" {
-				_ = a.conversation.AppendTurn(ctx, conversationID, pendingUser, t.Content)
-				pendingUser = ""
+			if awaitingReply {
+				_ = a.conversation.appendMessage(ctx, conversationID, "assistant", t.Content)
+				awaitingReply = false
 			}
 		}
 	}
@@ -352,7 +397,7 @@ func (a *Agent) ResumeConversation(ctx context.Context, conversationID string) (
 
 // PersistentStore returns the configured persistent conversation store, or
 // nil if none was attached. The new tool-loop path in the server reaches
-// through here to dual-write turns the same way storeConversationTurn does.
+// through here to dual-write turns the same way the agent does.
 func (a *Agent) PersistentStore() conversation.Store {
 	if a == nil {
 		return nil
@@ -460,8 +505,8 @@ func (a *Agent) ProcessRequest(ctx context.Context, req *Request) (*Response, er
 	if err != nil {
 		return nil, err
 	}
-	// Load conversation history
-	augmentedInput, originalInput := a.loadHistory(ctx, req)
+	// Load history and store the input before anything can call a provider.
+	turn := a.beginConversationTurn(ctx, req)
 
 	// Direct local bypass — skip SmartRouter for co-processor tools
 	if req.DirectOpen {
@@ -470,7 +515,7 @@ func (a *Agent) ProcessRequest(ctx context.Context, req *Request) (*Response, er
 		if !managed {
 			local = a.router.Tiers().Open
 		}
-		augReq := &Request{Input: augmentedInput, DirectOpen: true, ModelOverride: req.ModelOverride}
+		augReq := &Request{Input: turn.augmented, DirectOpen: true, ModelOverride: req.ModelOverride}
 		res, err := local.Process(ctx, augReq)
 		if err != nil {
 			return nil, err
@@ -480,7 +525,7 @@ func (a *Agent) ProcessRequest(ctx context.Context, req *Request) (*Response, er
 			modelName = req.ModelOverride
 		}
 		res.RoutingMetadata = RoutingMetadata{ModelName: modelName, Confidence: 1.0}
-		a.storeConversationTurn(ctx, req.ConversationID, originalInput, augmentedInput, res)
+		a.finishConversationTurn(ctx, turn, res)
 		return res, nil
 	}
 
@@ -519,7 +564,7 @@ func (a *Agent) ProcessRequest(ctx context.Context, req *Request) (*Response, er
 		}
 
 		fmt.Printf("Agent: Detected Coding intent. Executing Coordinator Loop in %s for %s...\n", req.WorkDir, targetFile)
-		res, err := a.coordinator.Coordinate(ctx, augmentedInput, "", req.WorkDir, targetFile, nil)
+		res, err := a.coordinator.Coordinate(ctx, turn.augmented, "", req.WorkDir, targetFile, nil)
 		if err != nil {
 			return nil, fmt.Errorf("agentic loop failed: %w", err)
 		}
@@ -527,14 +572,14 @@ func (a *Agent) ProcessRequest(ctx context.Context, req *Request) (*Response, er
 			ModelName:  provider.Name(),
 			Confidence: 1.0,
 		}
-		a.storeConversationTurn(ctx, req.ConversationID, originalInput, augmentedInput, res)
+		a.finishConversationTurn(ctx, turn, res)
 		return res, nil
 	}
 
 	fmt.Printf("Agent: Executing direct call with provider: %s\n", provider.Name())
 	// Use augmented input for the provider call
 	augReq := &Request{
-		Input:          augmentedInput,
+		Input:          turn.augmented,
 		WorkDir:        req.WorkDir,
 		FileName:       req.FileName,
 		ConversationID: req.ConversationID,
@@ -562,14 +607,14 @@ func (a *Agent) ProcessRequest(ctx context.Context, req *Request) (*Response, er
 		ModelName:  provider.Name(),
 		Confidence: 1.0,
 	}
-	a.storeConversationTurn(ctx, req.ConversationID, originalInput, augmentedInput, res)
+	a.finishConversationTurn(ctx, turn, res)
 	return res, nil
 }
 
 // processOneShot serves classified one-shot requests and translates the legacy
 // Coproc wire flag to ordinary Default dispatch without a separate routing policy.
 func (a *Agent) processOneShot(ctx context.Context, req *Request) (*Response, error) {
-	augmentedInput, originalInput := a.loadHistory(ctx, req)
+	turn := a.beginConversationTurn(ctx, req)
 	if a.engine == nil {
 		return nil, fmt.Errorf("co-processor dispatch engine not configured")
 	}
@@ -581,7 +626,7 @@ func (a *Agent) processOneShot(ctx context.Context, req *Request) (*Response, er
 		DisableThinking: req.DisableThinking,
 		Mode:            dispatch.OneShot,
 		Role:            dispatch.RoleCoproc,
-		Prompt:          augmentedInput,
+		Prompt:          turn.augmented,
 		ModelOverride:   req.ModelOverride,
 		Source:          "oneshot",
 		RoutingTask:     task,
@@ -598,7 +643,7 @@ func (a *Agent) processOneShot(ctx context.Context, req *Request) (*Response, er
 		RoutingMetadata: RoutingMetadata{ModelName: res.Model, Confidence: 1.0, IsCloud: res.IsCloud},
 		Notice:          res.Notice,
 	}
-	a.storeConversationTurn(ctx, req.ConversationID, originalInput, augmentedInput, out)
+	a.finishConversationTurn(ctx, turn, out)
 	return out, nil
 }
 
@@ -613,8 +658,8 @@ func (a *Agent) ProcessRequestStream(ctx context.Context, req *Request, progress
 	if err != nil {
 		return nil, err
 	}
-	// Load conversation history
-	augmentedInput, originalInput := a.loadHistory(ctx, req)
+	// Load history and store the input before anything can call a provider.
+	turn := a.beginConversationTurn(ctx, req)
 
 	// 1. Classify Intent (uses original input — no history pollution)
 	if !managed {
@@ -658,7 +703,7 @@ func (a *Agent) ProcessRequestStream(ctx context.Context, req *Request, progress
 			fmt.Printf("Agent: Detected Coding intent (streaming). Executing CoordinateStream in %s for %s...\n", req.WorkDir, targetFile)
 			progress(fmt.Sprintf("Generating and Validating Code (%s)...", provider.Name()))
 
-			events, finalize, err := sc.CoordinateStream(ctx, augmentedInput, "", req.WorkDir, targetFile)
+			events, finalize, err := sc.CoordinateStream(ctx, turn.augmented, "", req.WorkDir, targetFile)
 			if err != nil {
 				return nil, fmt.Errorf("agentic loop setup failed: %w", err)
 			}
@@ -681,14 +726,14 @@ func (a *Agent) ProcessRequestStream(ctx context.Context, req *Request, progress
 				Confidence: 1.0,
 				Escalated:  res.RoutingMetadata.Escalated,
 			}
-			a.storeConversationTurn(ctx, req.ConversationID, originalInput, augmentedInput, res)
+			a.finishConversationTurn(ctx, turn, res)
 			return res, nil
 		}
 
 		// Fallback: non-streamable coordinator.
 		fmt.Printf("Agent: Detected Coding intent. Executing Coordinator Loop in %s for %s...\n", req.WorkDir, req.FileName)
 		progress(fmt.Sprintf("Generating and Validating Code (%s)...", provider.Name()))
-		res, err := a.coordinator.Coordinate(ctx, augmentedInput, "", req.WorkDir, req.FileName, progress)
+		res, err := a.coordinator.Coordinate(ctx, turn.augmented, "", req.WorkDir, req.FileName, progress)
 		if err != nil {
 			return nil, fmt.Errorf("agentic loop failed: %w", err)
 		}
@@ -697,7 +742,7 @@ func (a *Agent) ProcessRequestStream(ctx context.Context, req *Request, progress
 			Confidence: 1.0,
 			Escalated:  res.RoutingMetadata.Escalated,
 		}
-		a.storeConversationTurn(ctx, req.ConversationID, originalInput, augmentedInput, res)
+		a.finishConversationTurn(ctx, turn, res)
 		return res, nil
 	}
 
@@ -705,7 +750,7 @@ func (a *Agent) ProcessRequestStream(ctx context.Context, req *Request, progress
 	fmt.Printf("Agent: Executing direct call with provider: %s\n", provider.Name())
 	// Use augmented input for the provider call
 	augReq := &Request{
-		Input:          augmentedInput,
+		Input:          turn.augmented,
 		WorkDir:        req.WorkDir,
 		FileName:       req.FileName,
 		ConversationID: req.ConversationID,
@@ -738,7 +783,7 @@ func (a *Agent) ProcessRequestStream(ctx context.Context, req *Request, progress
 		Confidence: 1.0,
 	}
 	progress(fmt.Sprintf("Generating Response (%s)... Done.", provider.Name()))
-	a.storeConversationTurn(ctx, req.ConversationID, originalInput, augmentedInput, res)
+	a.finishConversationTurn(ctx, turn, res)
 	return res, nil
 }
 

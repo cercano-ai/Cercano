@@ -108,7 +108,7 @@ func TestOwnedForegroundSchedulingContext(t *testing.T) {
 				}
 				WithOwnedScheduling(&OwnedScheduling{Recap: schedule, Compaction: schedule})(a)
 			}
-			a.storeConversationTurn(ctx, "foreground", "user", "user", &Response{Output: "assistant"})
+			storeTurn(ctx, a, "foreground", "user", &Response{Output: "assistant"})
 			if owned {
 				if calls != 2 || len(r.ids)+len(c.ids) != 0 {
 					t.Fatal("owned scheduling fell through to legacy")

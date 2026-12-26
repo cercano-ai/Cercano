@@ -253,6 +253,16 @@ func (s *Server) beginTurn(parent context.Context, conv string) (context.Context
 	return s.turnBroker.BeginTurn(parent, conv)
 }
 
+// refusedTurn returns the client error for a turn the broker refused because an
+// earlier save is outstanding. Check it before any side effect: required writes
+// ignore cancellation and would overtake that save.
+func refusedTurn(ctx context.Context) error {
+	if err := context.Cause(ctx); errors.Is(err, broker.ErrSaveOutstanding) {
+		return grpcstatus.Error(codes.Aborted, err.Error()+"; retry shortly")
+	}
+	return nil
+}
+
 // turnIsCurrent reports whether gen is still the live generation for conv.
 // Delegator shim — logic lives in broker.Broker.IsCurrent.
 func (s *Server) turnIsCurrent(conv string, gen uint64) bool {
@@ -3750,6 +3760,9 @@ func (s *Server) ProcessRequest(ctx context.Context, req *proto.ProcessRequestRe
 	defer func() { work.finishResult(retErr) }()
 	ctx, release := s.foregroundAgentTurn(ctx, req.GetConversationId(), work)
 	defer release()
+	if err := refusedTurn(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.persistDevMode(ctx, req); err != nil {
 		persistsvc.ReportAccountedFailure(ctx, err)
 		return nil, err
@@ -3786,6 +3799,9 @@ func (s *Server) StreamProcessRequest(req *proto.ProcessRequestRequest, stream p
 	}
 	ctx, release := s.foregroundAgentTurn(ctx, req.GetConversationId(), work)
 	defer release()
+	if err := refusedTurn(ctx); err != nil {
+		return err
+	}
 	stream = &foregroundStream{Agent_StreamProcessRequestServer: stream, ctx: ctx, work: work}
 	if err := s.persistDevMode(stream.Context(), req); err != nil {
 		persistsvc.ReportAccountedFailure(stream.Context(), err)
@@ -4105,6 +4121,9 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 		}()
 	}
 	if reserved == nil {
+		if err := refusedTurn(ctx); err != nil {
+			return err
+		}
 		if err := s.persistDevMode(ctx, req); err != nil {
 			persistsvc.ReportAccountedFailure(ctx, err)
 			return err

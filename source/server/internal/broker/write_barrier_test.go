@@ -2,6 +2,7 @@ package broker
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -53,8 +54,8 @@ func mustBlock(t *testing.T, ch <-chan begunTurn) {
 }
 
 // Several replacements arrive while a save is pending, one already canceled.
-// All wait for that save, the old turn is canceled at once, and only the newest
-// may save afterwards.
+// The canceled one is refused without waiting, the live one waits for the save,
+// the old turn is canceled at once, and only the newest may save afterwards.
 func TestBeginWriteOrdersConcurrentReplacements(t *testing.T) {
 	b := New()
 	ctx1, gen1, release1 := b.BeginTurn(context.Background(), "c")
@@ -66,7 +67,11 @@ func TestBeginWriteOrdersConcurrentReplacements(t *testing.T) {
 
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	second := beginAsync(b, canceled, "c")
+	turn2 := mustBegin(t, beginAsync(b, canceled, "c"))
+	defer turn2.release()
+	if !errors.Is(context.Cause(turn2.ctx), ErrSaveOutstanding) {
+		t.Errorf("canceled replacement cause = %v", context.Cause(turn2.ctx))
+	}
 	waitStale(t, b, "c", gen1)
 	if ctx1.Err() == nil {
 		t.Error("replaced turn was not canceled while its save was pending")
@@ -74,7 +79,6 @@ func TestBeginWriteOrdersConcurrentReplacements(t *testing.T) {
 	third := beginAsync(b, context.Background(), "c")
 	waitStale(t, b, "c", gen1+1)
 
-	mustBlock(t, second)
 	mustBlock(t, third)
 	if _, ok := b.BeginWrite("c", gen1); ok {
 		t.Error("replaced turn admitted another save")
@@ -83,11 +87,10 @@ func TestBeginWriteOrdersConcurrentReplacements(t *testing.T) {
 	mustBegin(t, beginAsync(b, context.Background(), "other")).release()
 
 	done()
-	turn2, turn3 := mustBegin(t, second), mustBegin(t, third)
-	defer turn2.release()
+	turn3 := mustBegin(t, third)
 	defer turn3.release()
 	if _, ok := b.BeginWrite("c", turn2.gen); ok {
-		t.Error("superseded waiter admitted a save")
+		t.Error("refused replacement admitted a save")
 	}
 	if turn2.ctx.Err() == nil || turn3.ctx.Err() != nil {
 		t.Errorf("waiter contexts: second %v, third %v", turn2.ctx.Err(), turn3.ctx.Err())

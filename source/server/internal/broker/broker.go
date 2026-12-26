@@ -25,12 +25,22 @@ package broker
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"sync"
+	"time"
 
 	"cercano/source/server/internal/runner"
 )
 
 const subChanCap = 64 // buffered subscriber channel capacity; drop-on-full if full
+
+// earlierSaveWait bounds how long a new turn waits for saves admitted before it.
+// It matches conversation's requiredWriteTimeout, the budget of one required save.
+const earlierSaveWait = 10 * time.Second
+
+// ErrSaveOutstanding is the context cause of a turn refused because an earlier
+// turn's save had not returned. Retrying is safe once that save finishes.
+var ErrSaveOutstanding = errors.New("an earlier save for this conversation has not finished")
 
 // losslessSub is the mutable state for one AttachLossless subscriber.
 // All fields are guarded by Broker.mu except the channels, which are written
@@ -109,8 +119,12 @@ func (b *Broker) convLocked(conv string) *convState {
 // across the turn boundary; they will see the old turn's events stop and the
 // new turn's start.
 //
-// BeginTurn returns only after saves already admitted by BeginWrite finish, so
-// the new turn reads and extends a history that includes them.
+// BeginTurn waits for saves already admitted by BeginWrite, so the new turn
+// reads and extends a history that includes them. If one is still outstanding
+// when this turn is canceled or earlierSaveWait expires, the turn is refused:
+// its ctx is already canceled with cause ErrSaveOutstanding and its generation
+// is not live. The caller must check for that cause before any side effect,
+// because required saves deliberately ignore cancellation.
 func (b *Broker) BeginTurn(parent context.Context, conv string) (context.Context, uint64, func()) {
 	ctx, gen, release, _ := b.beginTurn(parent, conv, false)
 	return ctx, gen, release
@@ -121,6 +135,10 @@ func (b *Broker) BeginTurn(parent context.Context, conv string) (context.Context
 // leaves the generation and replay buffer untouched; callers must not publish
 // or persist anything until this returns ok. User input may still supersede a
 // successfully acquired background turn through the ordinary BeginTurn path.
+//
+// An idle conversation can still have an earlier save outstanding. The claim
+// then waits as BeginTurn does and is denied if that wait fails; only in that
+// case has a denied claim advanced the generation and reset the buffer.
 func (b *Broker) TryBeginTurn(parent context.Context, conv string) (ctx context.Context, gen uint64, release func(), ok bool) {
 	return b.beginTurn(parent, conv, true)
 }
@@ -149,10 +167,21 @@ func (b *Broker) beginTurn(parent context.Context, conv string, idleOnly bool) (
 		earlier = append(earlier, done)
 	}
 	b.mu.Unlock()
-	// Wait even if this turn is canceled: a canceled turn can still make
-	// required saves, and those must not overtake earlier ones.
-	for _, done := range earlier {
-		<-done
+	if !b.awaitSaves(ctx, cs, earlier) {
+		b.mu.Lock()
+		if cs.handle == h {
+			cs.handle = nil
+			cs.gen++ // fence this turn; the save stays registered for the next one
+		}
+		b.mu.Unlock()
+		cancel()
+		if idleOnly {
+			return nil, 0, nil, false
+		}
+		// ctx may already carry another cause, so report the refusal on a new one.
+		refused, refuse := context.WithCancelCause(context.WithoutCancel(parent))
+		refuse(ErrSaveOutstanding)
+		return refused, h.gen, func() {}, false
 	}
 
 	release := func() {
@@ -167,6 +196,34 @@ func (b *Broker) beginTurn(parent context.Context, conv string, idleOnly bool) (
 		b.mu.Unlock()
 	}
 	return ctx, h.gen, release, true
+}
+
+// awaitSaves waits for earlier saves until ctx ends or earlierSaveWait expires.
+// It reports whether all of them finished. It never holds b.mu while waiting.
+func (b *Broker) awaitSaves(ctx context.Context, cs *convState, earlier []chan struct{}) bool {
+	if len(earlier) == 0 {
+		return true
+	}
+	timer := time.NewTimer(earlierSaveWait)
+	defer timer.Stop()
+	for _, done := range earlier {
+		select {
+		case <-done:
+			continue
+		case <-ctx.Done():
+		case <-timer.C:
+		}
+		// The saves may have finished at the same moment; the registry decides.
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		for _, done := range earlier {
+			if _, pending := cs.writes[done]; pending {
+				return false
+			}
+		}
+		return true
+	}
+	return true
 }
 
 // IsCurrent reports whether gen is still the live generation for conv — the
@@ -184,8 +241,9 @@ func (b *Broker) IsCurrent(conv string, gen uint64) bool {
 
 // BeginWrite admits one save for gen, or refuses it if gen is no longer live.
 // The check and registration are atomic: a later turn either causes a refusal
-// or waits in BeginTurn until done is called. The caller must always call done,
-// and must not begin a turn on conv before doing so.
+// or waits in BeginTurn for done, and is refused if done does not come in time.
+// The caller must always call done, and must not begin a turn on conv before
+// doing so.
 func (b *Broker) BeginWrite(conv string, gen uint64) (done func(), ok bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

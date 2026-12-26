@@ -71,31 +71,31 @@ func (cs *ConversationStore) getOrCreateSession(ctx context.Context, conversatio
 
 // AppendTurn stores a user message + assistant response as two events in the conversation session.
 func (cs *ConversationStore) AppendTurn(ctx context.Context, conversationID, userMsg, assistantResp string) error {
+	if err := cs.appendMessage(ctx, conversationID, "user", userMsg); err != nil {
+		return err
+	}
+	return cs.appendMessage(ctx, conversationID, "assistant", assistantResp)
+}
+
+// appendMessage stores one message. author is "user" or "assistant".
+func (cs *ConversationStore) appendMessage(ctx context.Context, conversationID, author, text string) error {
 	if conversationID == "" {
 		return nil
 	}
-
 	sess, err := cs.getOrCreateSession(ctx, conversationID)
 	if err != nil {
 		return err
 	}
-
-	// Append user event
-	userEvent := session.NewEvent("conv")
-	userEvent.Author = "user"
-	userEvent.LLMResponse.Content = genai.NewContentFromText(userMsg, genai.RoleUser)
-	if err := cs.svc.AppendEvent(ctx, sess, userEvent); err != nil {
-		return fmt.Errorf("failed to append user event: %w", err)
+	role := genai.Role(genai.RoleUser)
+	if author == "assistant" {
+		role = genai.RoleModel
 	}
-
-	// Append assistant event
-	assistantEvent := session.NewEvent("conv")
-	assistantEvent.Author = "assistant"
-	assistantEvent.LLMResponse.Content = genai.NewContentFromText(assistantResp, genai.RoleModel)
-	if err := cs.svc.AppendEvent(ctx, sess, assistantEvent); err != nil {
-		return fmt.Errorf("failed to append assistant event: %w", err)
+	event := session.NewEvent("conv")
+	event.Author = author
+	event.LLMResponse.Content = genai.NewContentFromText(text, role)
+	if err := cs.svc.AppendEvent(ctx, sess, event); err != nil {
+		return fmt.Errorf("failed to append %s event: %w", author, err)
 	}
-
 	return nil
 }
 

@@ -212,9 +212,9 @@ func (r overlapRouter) Process(ctx context.Context, req *agent.Request) (*agent.
 	return r.process(ctx, req)
 }
 
-// Without a tool loop the agent saves a turn's input and reply together after
-// the provider returns. That pair needs the same fence: once admitted it lands
-// whole before the replacement turn, and once stale it is not written at all.
+// Without a tool loop the agent saves the input before the provider runs and the
+// reply after it returns. Each save needs the same fence: once admitted it lands
+// before the replacement turn, and a stale reply is not written at all.
 func TestForegroundAgentDelayedTurnPrecedesSuccessor(t *testing.T) {
 	const input1, reply1, input2, reply2 = "question one", "reply one", "question two", "reply two"
 	for _, tc := range []struct {
@@ -317,13 +317,18 @@ func TestForegroundAgentDelayedTurnPrecedesSuccessor(t *testing.T) {
 				defer cancel1()
 				done1 := send(ctx1, input1)
 				phase1Wait(t, h.ctx, held, "first turn held")
-				first := <-firstCtx
+				var first context.Context
+				if tc.holdAt != input1 { // A held input has not reached the provider.
+					first = <-firstCtx
+				}
 				if tc.clientCanceled {
 					cancel1()
 					phase1Wait(t, h.ctx, first.Done(), "client cancellation")
 				}
 				done2 := send(h.ctx, input2)
-				phase1Wait(t, h.ctx, first.Done(), "first turn canceled")
+				if first != nil {
+					phase1Wait(t, h.ctx, first.Done(), "first turn canceled")
+				}
 				var err2 error
 				if tc.holdAt == "" {
 					err2 = join(done2, "successor") // Nothing is admitted, so nothing blocks it.
@@ -338,14 +343,17 @@ func TestForegroundAgentDelayedTurnPrecedesSuccessor(t *testing.T) {
 					release()
 					err2 = join(done2, "successor")
 				}
+				if first == nil {
+					first = <-firstCtx
+				}
 				if err2 != nil {
 					t.Errorf("successor failed: %v", err2)
 				}
 				_ = join(done1, "first turn")
 				joinHandlers()
 
-				want := []string{input2, reply2}
-				if tc.holdAt != "" {
+				want := []string{input1, input2, reply2}
+				if tc.holdAt == reply1 {
 					want = []string{input1, reply1, input2, reply2}
 				}
 				contents := func(turns []conversation.Turn) []string {
@@ -355,8 +363,8 @@ func TestForegroundAgentDelayedTurnPrecedesSuccessor(t *testing.T) {
 					}
 					return out
 				}
-				if got := contents(<-historyAtSuccessor); !slices.Equal(got, want[:len(want)-2]) {
-					t.Errorf("history at successor = %q, want %q", got, want[:len(want)-2])
+				if got := contents(<-historyAtSuccessor); !slices.Equal(got, want[:len(want)-1]) {
+					t.Errorf("history at successor = %q, want %q", got, want[:len(want)-1])
 				}
 				// Read through the destination's independent SQLite connection.
 				turns, err := h.b.coexistence.store.GetTurns(h.ctx, h.old.Conversation)

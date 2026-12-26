@@ -9,7 +9,11 @@ import (
 
 // Smallest viable Agent harness — we exercise the persistence path through
 // the exported wrappers (ListConversations / ResumeConversation / Delete /
-// Rename) plus the package-private storeConversationTurn.
+// Rename) plus the package-private begin/finish turn helpers.
+
+func storeTurn(ctx context.Context, a *Agent, id, input string, resp *Response) {
+	a.finishConversationTurn(ctx, a.beginConversationTurn(ctx, &Request{ConversationID: id, Input: input}), resp)
+}
 
 func newTestAgentWithPersistent(t *testing.T) (*Agent, conversation.Store) {
 	t.Helper()
@@ -22,11 +26,11 @@ func newTestAgentWithPersistent(t *testing.T) (*Agent, conversation.Store) {
 	return a, store
 }
 
-func TestAgent_storeConversationTurn_WritesUserAndAssistant(t *testing.T) {
+func TestAgent_ConversationTurn_WritesUserAndAssistant(t *testing.T) {
 	a, store := newTestAgentWithPersistent(t)
 	ctx := context.Background()
 
-	a.storeConversationTurn(ctx, "conv-1", "what's the capital of France?", "what's the capital of France?", &Response{
+	storeTurn(ctx, a, "conv-1", "what's the capital of France?", &Response{
 		Output:       "Paris.",
 		InputTokens:  12,
 		OutputTokens: 4,
@@ -42,8 +46,9 @@ func TestAgent_storeConversationTurn_WritesUserAndAssistant(t *testing.T) {
 	if turns[0].Role != "user" || turns[0].Content != "what's the capital of France?" {
 		t.Errorf("user turn wrong: %+v", turns[0])
 	}
-	if turns[0].TokensIn != 12 {
-		t.Errorf("user tokens_in: want 12 got %d", turns[0].TokensIn)
+	// Usage arrives with the reply, after the user row is already durable.
+	if turns[0].TokensIn != 0 || turns[1].TokensIn != 12 {
+		t.Errorf("tokens_in: want 0 then 12, got %d then %d", turns[0].TokensIn, turns[1].TokensIn)
 	}
 	if turns[1].Role != "assistant" || turns[1].Content != "Paris." {
 		t.Errorf("assistant turn wrong: %+v", turns[1])
@@ -53,10 +58,10 @@ func TestAgent_storeConversationTurn_WritesUserAndAssistant(t *testing.T) {
 	}
 }
 
-func TestAgent_storeConversationTurn_NoConvID_NoOp(t *testing.T) {
+func TestAgent_ConversationTurn_NoConvID_NoOp(t *testing.T) {
 	a, store := newTestAgentWithPersistent(t)
 	ctx := context.Background()
-	a.storeConversationTurn(ctx, "", "hello", "hello", &Response{Output: "world"})
+	storeTurn(ctx, a, "", "hello", &Response{Output: "world"})
 
 	infos, _ := store.List(ctx, "", 0)
 	if len(infos) != 0 {
@@ -64,10 +69,10 @@ func TestAgent_storeConversationTurn_NoConvID_NoOp(t *testing.T) {
 	}
 }
 
-func TestAgent_storeConversationTurn_NoPersistentStore_NoPanic(t *testing.T) {
+func TestAgent_ConversationTurn_NoPersistentStore_NoPanic(t *testing.T) {
 	// No persistent store + no in-memory store. Should not panic; just no-op.
 	a := &Agent{}
-	a.storeConversationTurn(context.Background(), "conv-1", "hello", "hello", &Response{Output: "world"})
+	storeTurn(context.Background(), a, "conv-1", "hello", &Response{Output: "world"})
 }
 
 func TestAgent_RenameConversation_DelegatesToStore(t *testing.T) {
