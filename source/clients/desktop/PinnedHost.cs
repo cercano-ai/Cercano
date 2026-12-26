@@ -111,44 +111,10 @@ internal sealed class PinnedHost
         }
         var latest = ReadSelection(Path.Combine(directory, "current-target.json"), installed: false);
         if (latest.Identity is not { } target ||
-            string.IsNullOrEmpty(latest.LaunchOperation) ||
-            string.IsNullOrEmpty(latest.OperationFile) || latest.OperationFile.Contains('\0') ||
             string.IsNullOrEmpty(latest.TokenFile) || latest.TokenFile.Contains('\0'))
             throw new InvalidDataException("No published development host found; launch the agent first.");
         return new(LoopbackAddress(latest.Endpoint ?? ""), ReadToken(latest.TokenFile), target.Clone(),
-            new() { Host = target.Host, Conversation = Guid.NewGuid().ToString(), Epoch = "" },
-            latest.LaunchOperation, latest.OperationFile);
-    }
-
-    // Acquire the fresh conversation while accepting launch delivery — the
-    // terminal's new-selection flow. Unlike redelivery, the reply supplies the
-    // ownership epoch our transient owner does not carry yet.
-    public async Task<PinnedHost> AcquireLatestAsync(Agent.Agent.AgentClient control, CancellationToken token)
-    {
-        await deliveryGate.WaitAsync(token);
-        try
-        {
-            if (string.IsNullOrEmpty(launchOperation) || string.IsNullOrEmpty(operationFile))
-                throw new InvalidOperationException("Latest target has no launch operation.");
-            using var call = control.LifecycleAcquireAsync(new()
-            {
-                Target = identity.Clone(), Owner = owner.Clone(),
-                LaunchOperation = launchOperation, LaunchAction = "deliver"
-            }, deadline: DateTime.UtcNow.AddSeconds(10), cancellationToken: token);
-            var reply = await call.ResponseAsync;
-            if (reply is null || !identity.Equals(reply.Identity) || reply.Receipt != launchOperation ||
-                reply.Pending || reply.Owner is not { Epoch.Length: > 0 } acquired ||
-                acquired.Conversation != owner.Conversation || acquired.Host != identity.Host)
-                throw new InvalidOperationException(
-                    $"Ambiguous launch delivery; preserve {operationFile}; do not abort.");
-            return new(Address, secret, identity.Clone(), acquired.Clone(), installed: installed);
-        }
-        catch (RpcException error)
-        {
-            error.Data["LaunchDelivery"] = $"Unresolved; preserve {operationFile}; do not abort.";
-            throw;
-        }
-        finally { deliveryGate.Release(); }
+            new() { Host = target.Host });
     }
 
     // Publication selects a coordinator, never a conversation or launch receipt.

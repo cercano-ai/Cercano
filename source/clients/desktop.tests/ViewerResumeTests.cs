@@ -348,4 +348,51 @@ public sealed class ViewerResumeTests(ITestOutputHelper output)
         await using var file = new FileStream(path, options);
         await file.WriteAsync(Encoding.UTF8.GetBytes(content), token);
     }
+
+    [Fact]
+    public async Task LatestUsesFreshOwnership()
+    {
+        using var environment = new AgentSessionTests.CredentialEnvironment("1");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = timeout.Token;
+        var root = Directory.CreateTempSubdirectory("owner-fresh-");
+        const string state = "CERCANO_DEVELOPMENT_STATE";
+        var prior = Environment.GetEnvironmentVariable(state);
+        try
+        {
+            const string freshEpoch = "fresh-epoch";
+            var identity = new Wire.LifecycleIdentity
+            {
+                Host = "fixture-host", Build = "fixture-build", Contract = "fixture-contract", Schema = 1, Store = "fixture-store"
+            };
+            var script = new LoopbackAgent.ViewerScript(new()
+            {
+                HostInstance = identity.Host, Build = identity.Build, Contract = identity.Contract, SchemaVersion = identity.Schema
+            })
+            {
+                Fresh = new(freshEpoch, StatusCode.OK)
+            };
+            await using var agent = await LoopbackAgent.StartAsync(token, credentialsDisabled: true, viewer: script);
+            var tokenFile = Path.Combine(root.FullName, "development-token");
+            var pinFile = Path.Combine(root.FullName, "current-target.json");
+            await WritePrivateFileAsync(tokenFile, DevelopmentToken, token);
+            await WritePrivateFileAsync(pinFile, JsonSerializer.Serialize(new
+            {
+                Endpoint = agent.Address, TokenFile = tokenFile, LaunchOperation = "other-launch", OperationFile = "other.json", Identity = identity
+            }), token);
+
+            Environment.SetEnvironmentVariable(state, root.FullName);
+            using var session = await AgentSession.AttachLatestAsync(token);
+            var request = Assert.Single(agent.AcquireCalls).Request;
+            Assert.Empty(request.LaunchOperation);
+            Assert.Empty(request.LaunchAction);
+            Assert.Equal(request.Owner.Conversation, session.PinnedConversation);
+            Assert.Equal(LoopbackAgent.PolicyPath, agent.Calls.First());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(state, prior);
+            root.Delete(true);
+        }
+    }
 }

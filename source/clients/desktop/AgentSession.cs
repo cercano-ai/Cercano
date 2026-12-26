@@ -87,14 +87,13 @@ public sealed partial class AgentSession : IAgentSession
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
         var pending = await Task.Run(PinnedHost.FromLatest, deadline.Token);
         PinnedHost acquired;
-        var control = CreateTransport(pending.Address, null, IsolationRequested());
-        try
+        var isolated = IsolationRequested();
+        using (var control = CreateTransport(pending.Address, pending.Authentication, isolated))
         {
-            var client = new Agent.Agent.AgentClient(control.Channel.Intercept(_ => pending.Authentication));
-            acquired = await pending.AcquireLatestAsync(client, deadline.Token);
+            await CheckCredentialIsolationAsync(control, isolated, deadline.Token);
+            acquired = await pending.AcquireFreshAsync(control.Client, deadline.Token);
         }
-        finally { control.Dispose(); }
-        try { return await ConnectAsync(acquired.Address, acquired, deadline.Token, offerTakeover: takeover != null); }
+        try { return await ConnectAsync(acquired.Address, acquired, deadline.Token, requireIsolation: isolated, offerTakeover: takeover != null); }
         catch (AttachmentConflict conflict) when (takeover != null)
         {
             await conflict.ConfirmAsync(takeover, token);

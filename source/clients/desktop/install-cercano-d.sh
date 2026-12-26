@@ -14,6 +14,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 # os.replace, so an existing file or symlink is replaced atomically and readers
 # always see a complete launcher. Destination symlinks are replaced, never
 # followed; failed staging files are the only files removed.
+# The launcher's app path is resolved against the stamped repository root
+# written here, never an inherited CERCANO_REPO.
 python3 - "$SCRIPT_DIR/cercano-d.sh" "$REPO_ROOT" "$2" <<'PY'
 import os
 from pathlib import Path
@@ -28,7 +30,7 @@ if not dest.parent.is_dir():
 if dest.is_dir():
     sys.exit('install-cercano-d: destination is a directory')
 lines = Path(template).read_text().splitlines()
-replacement = 'REPO="${CERCANO_REPO:-}"\nif [[ -z "$REPO" ]]; then REPO=' + shlex.quote(repo) + '; fi'
+replacement = 'REPO=' + shlex.quote(repo)
 if sum(line.startswith('REPO=') for line in lines) != 1:
     sys.exit('install-cercano-d: template must have exactly one REPO assignment')
 body = '\n'.join(replacement if line.startswith('REPO=') else line for line in lines)
