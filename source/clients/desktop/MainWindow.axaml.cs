@@ -7,6 +7,8 @@ namespace Cercano.Desktop;
 
 public sealed class HistoryView : ScrollViewer
 {
+    protected override Type StyleKeyOverride => typeof(ScrollViewer);
+
     public HistoryView()
     {
         HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
