@@ -29,25 +29,40 @@ import (
 // safer than guessing for tools we don't recognise.
 func verbForInProgress(tool string) string {
 	switch strings.ToLower(tool) {
-	case "read":
+	case "read", "read_file":
 		return "Reading"
-	case "write":
+	case "write", "write_file":
 		return "Writing"
-	case "edit":
+	case "edit", "edit_file":
 		return "Editing"
 	case "bash":
+		return "Running"
+	case "run_command":
 		return "Running"
 	case "grep":
 		return "Searching"
 	case "glob":
 		return "Matching"
-	case "ls":
+	case "ls", "list_dir":
 		return "Listing"
 	case "stat_file":
 		return "Stating"
 	case "rm_file":
 		return "Deleting"
-	case "git_info", "git_status", "git_log", "git_add", "git_commit", "git_push", "github_issue_close":
+	case "plan_experiment":
+		return "Testing"
+	case "dispatch", "workflow":
+		return "Delegating"
+	case "task_wait", "task_list", "task_inspect":
+		return "Waiting"
+	case "budget_request":
+		return "Requesting budget"
+	case "fetch", "web_fetch":
+		return "Fetching"
+	case "research", "web_research", "deep_research":
+		return "Researching"
+	}
+	if strings.HasPrefix(strings.ToLower(tool), "git_") || tool == "github_issue_close" {
 		return "Git"
 	}
 	return tool
@@ -103,9 +118,9 @@ func humanizeArgs(tool, argsJSON, root, home string) string {
 	switch tool {
 	case "Bash", "RunCommand", "run_command":
 		return shellJoin(toStrings(m["cmd"]))
-	case "Read", "Write", "Edit", "LS", "stat_file", "rm_file":
+	case "Read", "read_file", "Write", "write_file", "Edit", "edit_file", "LS", "list_dir", "stat_file", "rm_file":
 		return relPath(str("path"), root, home)
-	case "Glob", "Grep":
+	case "Glob", "Grep", "glob", "grep":
 		pat := str("pattern")
 		if p := str("path"); p != "" {
 			if rp := relPath(p, root, home); rp != "" && rp != "." {
@@ -113,10 +128,41 @@ func humanizeArgs(tool, argsJSON, root, home string) string {
 			}
 		}
 		return pat
+	case "plan_experiment":
+		if t := str("test"); t != "" {
+			if p := str("package"); p != "" {
+				return p + " · " + t
+			}
+			return t
+		}
+		return str("package")
+	case "dispatch", "workflow":
+		// Delegation: the child's task text, flattened to one line.
+		return truncate(strings.Join(strings.Fields(str("task")), " "), 60)
+	case "task_wait", "task_list", "task_inspect":
+		return str("task_id")
+	case "budget_request":
+		// budget_request grants nothing; show what was asked for.
+		return truncate(strings.Join(strings.Fields(str("reason")), " "), 60)
+	case "fetch", "web_fetch":
+		return str("url")
+	case "research", "web_research", "deep_research":
+		return truncate(strings.Join(strings.Fields(str("query")), " "), 60)
 	case "git_commit":
 		return str("message")
-	case "git_info", "git_status", "git_log":
+	case "git_info", "git_status", "git_log", "git_add", "git_diff", "git_diff_stat", "git_squash", "git_reset_hard", "git_recover":
 		return relPath(str("path"), root, home)
+	case "git_stash":
+		return str("action")
+	case "git_bisect":
+		if g, b := str("good"), str("bad"); g != "" && b != "" {
+			return g + ".." + b
+		}
+		return relPath(str("cwd"), root, home)
+	case "git_land":
+		return str("feature")
+	case "git_worktree":
+		return str("branch")
 	case "git_push":
 		rb := strings.TrimSpace(str("remote") + " " + str("branch"))
 		return rb

@@ -80,7 +80,15 @@ type ToolEntry struct {
 // focused renders a left-margin caret in the accent color so the user can see
 // which entry the up/down nav cursor is currently on. When false, a two-space
 // gutter holds the slot so toggling fold doesn't shift the body horizontally.
-func renderToolEntry(e ToolEntry, width int, focused bool, styles theme.Styles, md *render.Markdown) string {
+//
+// argsOverride optionally replaces the args column with a readable activity
+// description ("Finding common ancestor with main"). It is passed by group
+// rendering for member calls so an expanded run lists readable activities —
+// the exact original args stay available by expanding the entry's detail
+// (the body always shows FullArgs verbatim). Standalone entries and detail
+// expansions keep the exact command line; unrecognized commands never get a
+// paraphrase.
+func renderToolEntry(e ToolEntry, width int, focused bool, styles theme.Styles, md *render.Markdown, argsOverride ...string) string {
 	toolEntrySubtle := styles.Muted
 	toolEntrySuccess := styles.ToolSuccess
 	toolEntryError := styles.ToolError
@@ -154,6 +162,12 @@ func renderToolEntry(e ToolEntry, width int, focused bool, styles theme.Styles, 
 	// the right-aligned status, segment-elide (paths) or middle-elide so the
 	// line fits one row. width<=0 disables this (no budget known).
 	argsText := flattenSummary(e.ArgsSummary)
+	if len(argsOverride) > 0 && argsOverride[0] != "" && e.Folded {
+		// Group-member rendering: readable activity instead of the raw
+		// command wall. Only applies to the folded one-liner — an unfolded
+		// entry shows the exact original args.
+		argsText = argsOverride[0]
+	}
 	if isSessionControlTool(e.ToolName) {
 		argsText = ""
 	}
@@ -492,7 +506,14 @@ func renderToolGroupSpans(entries []ToolEntry, width int, styles theme.Styles, m
 		rows = append(rows, toolArrowRow{Line: 0, Entry: 0, Group: true})
 		cursor := strings.Count(header, "\n") + 1
 		for i, e := range entries {
-			seg := indentBlock("  ", renderToolEntry(e, width-2, i == opts.FocusedIdx, styles, md))
+			// Expanded group members read as readable activities
+			// ("Finding common ancestor with main"), not raw command walls.
+			// Unfolding an entry still shows its exact original args.
+			desc := ""
+			if e.Folded {
+				desc = runCallDescription(runCmdArgv(e))
+			}
+			seg := indentBlock("  ", renderToolEntry(e, width-2, i == opts.FocusedIdx, styles, md, desc))
 			rows = append(rows, toolArrowRow{Line: cursor, Entry: i, Group: false})
 			if !e.Folded {
 				// Nested entry: its own rail is one level in, [content, nested).
@@ -544,9 +565,15 @@ func renderToolGroupSpans(entries []ToolEntry, width int, styles theme.Styles, m
 		// In-progress entries stay visible as live rows below the collapsed
 		// completed-call summary. Respect their own Folded state so clicking a
 		// live row expands just that running call; when it completes it stops
-		// being an active row and folds back into the group summary.
+		// being an active row and folds back into the group summary. A live
+		// member of a recognized run family reads as its activity, not a raw
+		// command wall.
 		rows = append(rows, toolArrowRow{Line: len(lines), Entry: i, Group: false})
-		lines = append(lines, renderToolEntry(e, width, false, styles, md))
+		desc := ""
+		if e.Folded {
+			desc = runCallDescription(runCmdArgv(e))
+		}
+		lines = append(lines, renderToolEntry(e, width, false, styles, md, desc))
 	}
 	return strings.Join(lines, "\n"), rows
 }
@@ -577,10 +604,12 @@ func renderGroupSummary(completed []ToolEntry, width int, styles theme.Styles, f
 	var total time.Duration
 	anyErr := false
 	anyActive := false
+	errCount := 0
 	for _, e := range completed {
 		switch e.Status {
 		case ToolStatusError:
 			anyErr = true
+			errCount++
 		case ToolStatusInProgress:
 			anyActive = true
 		}
@@ -603,9 +632,24 @@ func renderGroupSummary(completed []ToolEntry, width int, styles theme.Styles, f
 	if len(completed) == 1 {
 		label = "1 tool call"
 	}
+	// A uniform run of recognized activity reads as what the run was doing
+	// ("Checking Git branch state and history"), not a noun count
+	// ("(44 Run)"). Mixed or unrecognized runs keep the numeric breakdown —
+	// a heterogeneous run has no single honest activity phrase, and unknown
+	// shapes are never paraphrased.
 	breakdown := ""
-	if len(parts) > 0 {
+	if activity := groupActivityPhrase(completed); activity != "" {
+		breakdown = " · " + activity
+	} else if len(parts) > 0 {
 		breakdown = " (" + strings.Join(parts, ", ") + ")"
+	}
+	// Failures stay visible even when the run is collapsed: append an
+	// explicit "N failed" segment after the breakdown so the reader doesn't
+	// have to expand the group to learn something went wrong (the ⚠ glyph
+	// alone doesn't say how many or that it's tool failures).
+	errPart := ""
+	if errCount > 0 {
+		errPart = " — " + fmt.Sprintf("%d failed", errCount)
 	}
 
 	toolEntryFaint := styles.Muted
@@ -635,7 +679,7 @@ func renderGroupSummary(completed []ToolEntry, width int, styles theme.Styles, f
 	if expanded {
 		marker = "▾"
 	}
-	left := gutter + styles.Primary.Render(marker+" "+label) + toolEntryFaint.Render(breakdown)
+	left := gutter + styles.Primary.Render(marker+" "+label) + toolEntryFaint.Render(breakdown) + styles.ToolError.Render(errPart)
 	timing := formatDur(total)
 	rightPlain := timing + " " + glyph
 	statusStyled := toolEntryFaint.Render(timing+" ") + glyphStyle.Render(glyph)
@@ -656,24 +700,11 @@ func renderGroupSummary(completed []ToolEntry, width int, styles theme.Styles, f
 }
 
 // groupBreakdownName humanizes a tool name for the group breakdown ("Read",
-// "Edit", "Bash"). Falls back to the original name for unknown / non-builtin
+// "Edit", "Git"). Falls back to the original name for unknown / non-builtin
 // tools so MCP-supplied tools surface intact.
 func groupBreakdownName(s string) string {
-	switch strings.ToLower(s) {
-	case "read":
-		return "Read"
-	case "write":
-		return "Write"
-	case "edit":
-		return "Edit"
-	case "bash":
-		return "Bash"
-	case "grep":
-		return "Grep"
-	case "glob":
-		return "Glob"
-	case "ls":
-		return "LS"
+	if l := activityLabel(s); l != "" {
+		return l
 	}
 	return s
 }

@@ -156,7 +156,7 @@ func TestQuietMainPreservesGenuineErrors(t *testing.T) {
 		c.resolveStaleInProgressTools()
 		c.rebuild()
 		text := ansi.Strip(chatLayoutContent(c))
-		for _, name := range []string{"task_wait", "Bash"} {
+		for _, name := range []string{groupBreakdownName("task_wait"), "Bash"} {
 			if !strings.Contains(text, name) {
 				t.Fatalf("debug=%v: genuine error hidden: %q", debug, text)
 			}
