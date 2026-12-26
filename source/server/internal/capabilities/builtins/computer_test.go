@@ -28,29 +28,32 @@ func TestComputer_TierFor(t *testing.T) {
 	}
 }
 
-func TestComputer_RegisteredOnlyWhenEnabled(t *testing.T) {
+func TestComputer_RegisteredWhenDriverAvailable(t *testing.T) {
 	has := func() bool {
 		reg := capabilities.NewRegistry(capabilities.Services{})
 		Register(reg)
-		for _, c := range reg.All() {
-			if c.Name() == "computer" {
-				return true
-			}
-		}
-		return false
+		_, ok := reg.Get("computer")
+		return ok
 	}
-	t.Setenv("CERCANO_COMPUTER_USE", "")
+	defer func(f func() bool) { computerUseAvailable = f }(computerUseAvailable)
+	computerUseAvailable = func() bool { return false }
 	if has() {
-		t.Fatal("computer registered without opt-in")
+		t.Fatal("computer registered without a driver")
 	}
-	t.Setenv("CERCANO_COMPUTER_USE", "1")
-	if runtime.GOOS != "darwin" {
-		if has() {
-			t.Fatal("computer registered on a non-macOS host")
-		}
-		return
-	}
+	computerUseAvailable = func() bool { return true }
 	if !has() {
-		t.Fatal("computer not registered with CERCANO_COMPUTER_USE=1 on macOS")
+		t.Fatal("computer not registered with a driver installed")
+	}
+	if (computerCap{}).Surfaces().Has(capabilities.SurfaceMCP) {
+		t.Fatal("computer must not be offered over MCP: that path has no per-action approval")
+	}
+}
+
+func TestComputer_UnavailableOffMacOS(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS")
+	}
+	if computerUseAvailable() {
+		t.Fatal("computer use available on " + runtime.GOOS)
 	}
 }

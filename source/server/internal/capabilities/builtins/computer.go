@@ -15,11 +15,24 @@ import (
 	"cercano/source/server/internal/llm"
 )
 
-// ComputerUseEnabled gates the computer capability. It is experimental
-// (efforts/cua-computer-use-integration): local machine only, no broker, no
-// desktop grants beyond macOS's own and the loop's per-action approval.
-func ComputerUseEnabled() bool {
-	return runtime.GOOS == "darwin" && os.Getenv("CERCANO_COMPUTER_USE") == "1"
+// ComputerUseEnabled reports whether the computer capability is offered: on
+// macOS whenever the pinned cua-driver is installed, with no switch. Profiles
+// and per-action tiers govern it like any other tool. Local machine only, no
+// broker (efforts/cua-computer-use-integration).
+func ComputerUseEnabled() bool { return computerUseAvailable() }
+
+// computerUseAvailable is a variable so tests do not depend on whether the
+// machine running them has the driver.
+var computerUseAvailable = func() bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	p, err := desktop.ResolveDriver()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(p)
+	return err == nil
 }
 
 var (
@@ -51,9 +64,12 @@ func Computer() capabilities.Capability { return computerCap{} }
 
 func (computerCap) Name() string            { return "computer" }
 func (computerCap) Tier() capabilities.Tier { return capabilities.TierW }
-func (computerCap) Surfaces() capabilities.Surface {
-	return capabilities.SurfaceAgent | capabilities.SurfaceMCP
-}
+
+// Surfaces is the agent only: the agent loop asks before every action that
+// changes the desktop and shows screenshots to the model. The MCP bridge does
+// neither (it forwards calls unconfirmed and returns text), so other agents
+// connected to Cercano do not get desktop control.
+func (computerCap) Surfaces() capabilities.Surface { return capabilities.SurfaceAgent }
 
 // TierFor takes each action's tier from the desktop catalogue: looking is
 // silent, changing the desktop is W, force-quitting is X. Malformed or
@@ -140,7 +156,7 @@ func (computerCap) Schema() capabilities.Schema {
 
 func (computerCap) Execute(ctx context.Context, call *capabilities.Call) (*capabilities.Result, error) {
 	if !ComputerUseEnabled() {
-		return nil, errors.New("computer: disabled (macOS only; set CERCANO_COMPUTER_USE=1)")
+		return nil, errors.New("computer: unavailable (macOS only, and the pinned cua-driver must be installed)")
 	}
 	var req desktop.Request
 	if err := json.Unmarshal(call.Args, &req); err != nil {
