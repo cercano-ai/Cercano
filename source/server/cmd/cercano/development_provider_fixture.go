@@ -125,12 +125,18 @@ func (*acceptanceProvider) Chat(ctx context.Context, req inference.Call) (infere
 		fixtureRecord(kind+"-entered", req)
 		ticker := time.NewTicker(50 * time.Millisecond)
 		defer ticker.Stop()
+		done := ctx.Done()
+		// Opt-in: model work that never honors cancellation, so its owner's close
+		// cannot drain and only host termination ends it.
+		if _, e := os.Stat(filepath.Join(os.Getenv("CERCANO_FIXTURE_BARRIER"), kind+".uncancellable")); e == nil {
+			done = nil
+		}
 		for {
 			if _, e := os.Stat(filepath.Join(os.Getenv("CERCANO_FIXTURE_BARRIER"), kind+".release")); e == nil {
 				break
 			}
 			select {
-			case <-ctx.Done():
+			case <-done:
 				return inference.Result{}, ctx.Err()
 			case <-ticker.C:
 			}

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,7 @@ type destinationResumeFixture struct {
 	noAdapter          bool
 	originalRecovery   bool
 	stuckBusy          bool
+	owner              string // originalRecovery source; enables the server's requester guard
 	recoveryToken      string
 	credentialsEnabled bool
 }
@@ -43,8 +45,16 @@ func (s *destinationResumeFixture) LifecycleResume(_ context.Context, r *pb.Life
 		return nil, status.Error(codes.Unknown, "retained sessions or work prevent transition")
 	}
 	if s.originalRecovery {
-		source := &pb.LifecycleIdentity{Host: "old", Build: "old", Store: s.identity.Store, Contract: s.identity.Contract, Schema: s.identity.Schema}
-		return &pb.LifecycleControlResponse{Identity: s.identity, ConfirmationRequired: true, OriginalRecovery: &pb.LifecycleOriginalRecovery{Challenge: "fresh", Selection: &pb.LifecycleRecoverySelection{Identity: s.identity, Endpoint: r.DestinationEndpoint, TokenFile: s.recoveryToken}, Operation: &pb.LifecycleControlRequest{Target: source, Source: source, Destination: s.identity, Owner: &pb.LifecycleOwner{Conversation: r.Owner.Conversation, Host: "old", Epoch: "old-epoch"}, HandoverId: "stable", LegacyProcessIdentity: "snapshot"}}}, nil
+		owner, challenge := "old", "fresh"
+		if s.owner != "" {
+			// liveSourceRecovery: a host never offers its own termination.
+			if r.GetRequester().GetHost() == s.owner {
+				return nil, status.Error(codes.FailedPrecondition, "authenticated source and selected destination required")
+			}
+			owner, challenge = s.owner, fmt.Sprintf("fresh-%d", s.calls)
+		}
+		source := &pb.LifecycleIdentity{Host: owner, Build: "old", Store: s.identity.Store, Contract: s.identity.Contract, Schema: s.identity.Schema}
+		return &pb.LifecycleControlResponse{Identity: s.identity, ConfirmationRequired: true, OriginalRecovery: &pb.LifecycleOriginalRecovery{Challenge: challenge, Selection: &pb.LifecycleRecoverySelection{Identity: s.identity, Endpoint: r.DestinationEndpoint, TokenFile: s.recoveryToken}, Operation: &pb.LifecycleControlRequest{Target: source, Source: source, Destination: s.identity, Owner: &pb.LifecycleOwner{Conversation: r.Owner.Conversation, Host: owner, Epoch: "old-epoch"}, HandoverId: "stable", LegacyProcessIdentity: "snapshot"}}}, nil
 	}
 	if s.legacy && r.ConfirmLegacyStop && r.LegacyProcessIdentity != "fixture-process"+s.snapshot {
 		s.rejected++

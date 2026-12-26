@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
+	"os"
 	"path/filepath"
 	"syscall"
 )
@@ -34,8 +36,69 @@ func VerifyPreparedWritersAbsent(ctx context.Context, generation, store string) 
 	return verifyPreparedWritersAbsent(ctx, generation, ListCandidates, recoveryProcessArguments, Inspect, mappedFiles)
 }
 
-// Dependencies are passed per call so deterministic probes never replace native globals.
+// VerifyPreparedWritersAbsentExceptSelf is VerifyPreparedWritersAbsent for a
+// destination host that runs recovery from the same prepared generation as the
+// source. It excludes only the calling process, and only after the kernel proves
+// that this process is the recorded destination: its image is the generation
+// binary, its role is development-host, its one --host argument is host, and it
+// holds the recorded listener. The caller must take host and endpoint from its
+// exact private record. No PID is accepted from the caller. Without that proof
+// the strict check applies unchanged. Workers and other hosts, including
+// children of this process, still refuse.
+func VerifyPreparedWritersAbsentExceptSelf(ctx context.Context, generation, store, host string, endpoint netip.AddrPort) error {
+	if !filepath.IsAbs(generation) || !filepath.IsAbs(store) {
+		return fmt.Errorf("absolute prepared generation and store required")
+	}
+	self, proofErr := preparedDestinationSelf(generation, host, endpoint)
+	if proofErr != nil {
+		err := VerifyPreparedWritersAbsent(ctx, generation, store)
+		if errors.Is(err, ErrPreparedProcessPresent) {
+			return fmt.Errorf("%w (destination self not proven: %v)", err, proofErr)
+		}
+		return err
+	}
+	return verifyPreparedWritersAbsentExcept(ctx, generation, &self, ListCandidates, recoveryProcessArguments, Inspect, mappedFiles)
+}
+
+func preparedDestinationSelf(generation, host string, endpoint netip.AddrPort) (Identity, error) {
+	if host == "" {
+		return Identity{}, fmt.Errorf("exact destination host required")
+	}
+	id, err := Inspect(os.Getpid())
+	if err != nil {
+		return Identity{}, err
+	}
+	if id.UID != uint32(os.Getuid()) || id.StartSeconds == 0 || id.Executable != filepath.Join(generation, "cercano") {
+		return Identity{}, fmt.Errorf("process is not a host of this generation")
+	}
+	_, argv, err := recoveryProcessArguments(id.PID)
+	if err != nil {
+		return Identity{}, err
+	}
+	if upgradeArgvRole(argv) != "development-host" {
+		return Identity{}, fmt.Errorf("process role is not development-host")
+	}
+	if err := verifyLegacyHostArg(id, host); err != nil {
+		return Identity{}, err
+	}
+	owns, err := HoldsListener(id, endpoint)
+	if err != nil {
+		return Identity{}, err
+	}
+	if !owns {
+		return Identity{}, fmt.Errorf("process does not hold the recorded listener")
+	}
+	return id, nil
+}
+
+// The strict default excludes no host.
 func verifyPreparedWritersAbsent(ctx context.Context, generation string, list func() ([]int, error), args func(int) (string, []string, error), inspect func(int) (Identity, error), mapped func(context.Context, int) ([]mappedFile, error)) error {
+	return verifyPreparedWritersAbsentExcept(ctx, generation, nil, list, args, inspect, mapped)
+}
+
+// Dependencies are passed per call so deterministic probes never replace native globals.
+// A non-nil self must already be proven; its process incarnation is rechecked here.
+func verifyPreparedWritersAbsentExcept(ctx context.Context, generation string, self *Identity, list func() ([]int, error), args func(int) (string, []string, error), inspect func(int) (Identity, error), mapped func(context.Context, int) ([]mappedFile, error)) error {
 	pids, err := list()
 	if err != nil {
 		return err
@@ -78,6 +141,11 @@ func verifyPreparedWritersAbsent(ctx context.Context, generation string, list fu
 		if executable == image {
 			if upgradeArgvRole(argv) == "model-host" {
 				continue
+			}
+			if self != nil && pid == self.PID {
+				if now, err := inspect(pid); err == nil && now.SameProcess(*self) {
+					continue
+				}
 			}
 			return fmt.Errorf("%w pid=%d", ErrPreparedProcessPresent, pid)
 		}

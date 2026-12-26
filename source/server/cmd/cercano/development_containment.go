@@ -55,6 +55,21 @@ func (p *developmentContainedSource) preparedAbsent(ctx context.Context, host, g
 	if p.absent != nil {
 		return p.absent(ctx, host)
 	}
+	return p.nativeAbsent(ctx, generation, store)
+}
+
+// nativeAbsent lets a destination of the source's own generation recover without
+// waiting for its own exit. The exact destination identity must match one private
+// host record; brewrestart then proves that this process is that host. Without
+// either, the strict check applies and any generation process refuses.
+func (p *developmentContainedSource) nativeAbsent(ctx context.Context, generation, store string) error {
+	if host := p.destination.GetHost(); host != "" {
+		if own, err := selectDevelopmentRecord(p.state, p.destination, "", host, true); err == nil {
+			if endpoint, err := netip.ParseAddrPort(own.Endpoint); err == nil {
+				return brewrestart.VerifyPreparedWritersAbsentExceptSelf(ctx, generation, store, host, endpoint)
+			}
+		}
+	}
 	return brewrestart.VerifyPreparedWritersAbsent(ctx, generation, store)
 }
 
@@ -209,7 +224,7 @@ func (p *developmentContainedSource) WithStoppedSource(ctx context.Context, sour
 	}
 	return p.containSource(ctx, source, snapshot, validate, func(ctx context.Context, generation, store string) error {
 		if err := waitPreparedWritersAbsent(ctx, func(ctx context.Context) error {
-			return brewrestart.VerifyPreparedWritersAbsent(ctx, generation, store)
+			return p.nativeAbsent(ctx, generation, store)
 		}); err != nil {
 			return err
 		}

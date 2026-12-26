@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	pb "cercano/source/server/pkg/proto"
+	"cercano/source/server/pkg/proto"
 	tea "charm.land/bubbletea/v2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -31,11 +31,27 @@ func stuckHostBusy(err error) bool {
 type stuckResumeOffer struct {
 	destination  DevHostSelection
 	conversation string
-	requester    *pb.LifecycleIdentity
 }
 
 func (o *stuckResumeOffer) Error() string {
 	return "conversation stuck on its current host; relaunch-and-recover consent required"
+}
+
+// stuckRelaunch records an accepted relaunch. This CLI stays attached to the
+// stuck host until recovery completes, so a retry after a declined or failed
+// stop step still needs to know that the fresh host may make the request.
+type stuckRelaunch struct {
+	stuck, fresh, conversation string
+}
+
+// requester returns the identity that asks destination to reopen conversation.
+// A host never offers its own termination, so the fresh host asks in place of
+// the stuck one. This only obtains an offer; stopping still needs new consent.
+func (r stuckRelaunch) requester(attached *proto.LifecycleIdentity, destination DevHostSelection, conversation string) *proto.LifecycleIdentity {
+	if r.stuck != "" && r.stuck == attached.GetHost() && r.fresh == destination.Identity.GetHost() && r.conversation == conversation {
+		return destination.Identity
+	}
+	return attached
 }
 
 // offerStuckResume shows the relaunch consent. Acceptance is single-use: it
@@ -72,7 +88,11 @@ func (m Model) offerStuckResume(offer *stuckResumeOffer) (tea.Model, tea.Cmd) {
 				result.err = err
 				return result
 			}
-			s, err := reopenDevHostFrom(ctx, fresh, offer.conversation, offer.requester)
+			result.relaunch = &stuckRelaunch{stuck: offer.destination.Identity.GetHost(), fresh: fresh.Identity.GetHost(), conversation: offer.conversation}
+			// The fresh host makes this request. A host never offers its own
+			// termination, so naming the stuck host would refuse the offer. The
+			// accepted consent already covers this CLI's session on that host.
+			s, err := reopenDevHost(ctx, fresh, offer.conversation)
 			if err != nil {
 				if recovery, ok := err.(*forcedResumeOffer); ok {
 					// The fresh destination produced the standard recovery

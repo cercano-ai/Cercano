@@ -121,8 +121,8 @@ func TestStuckRelaunchUsesDevelopmentGeneration(t *testing.T) {
 	if !ok {
 		t.Fatalf("fresh destination did not offer recovery: %v", result.err)
 	}
-	if !offer.latest || offer.destination.Identity.GetHost() != "C" || offer.requester.GetHost() != "B" {
-		t.Fatalf("recovery not bound to the fresh destination and original requester: %+v", offer)
+	if !offer.latest || offer.destination.Identity.GetHost() != "C" || offer.requester.GetHost() != "C" || f.freshServer.request.GetRequester().GetHost() != "C" {
+		t.Fatalf("recovery not bound to and requested by the fresh destination: %+v", offer)
 	}
 	want := strings.Join([]string{"development-launch", "--generation", f.generation, "--new-instance", "--state", f.state,
 		"--runtime-root", f.runtime, "--config-authority", f.authority}, "\n") + "\n"
@@ -136,6 +136,70 @@ func TestStuckRelaunchUsesDevelopmentGeneration(t *testing.T) {
 	next, _ := m.applyDevHost(result)
 	if confirm := next.(Model).pendingConfirm; confirm == nil || confirm.title != "Terminate the old host and recover this conversation?" {
 		t.Fatalf("standard recovery consent not prompted: %+v", confirm)
+	}
+}
+
+// Declining the stop consent stops nothing. A retry reuses the fresh host already
+// launched and asks for its own stop consent, also after /clear replaced the model.
+func TestStuckRelaunchDeclinedStopCanBeRetried(t *testing.T) {
+	f := newStuckGenerationFixture(t)
+	f.freshServer.owner = "B"
+	m, result := f.relaunch(t)
+	// The launcher publishes the fresh host; this CLI stays attached to the stuck one.
+	published, _ := json.Marshal(f.returned)
+	writeStuckFixture(t, filepath.Join(f.state, "current-target.json"), string(published))
+	offered := func(m Model, result devHostResult) Model {
+		t.Helper()
+		next, _ := m.applyDevHost(result)
+		m = next.(Model)
+		if m.pendingConfirm == nil || m.pendingConfirm.title != "Terminate the old host and recover this conversation?" {
+			t.Fatalf("stop consent not prompted: %v", result.err)
+		}
+		return m
+	}
+	retry := func(m Model) (Model, devHostResult) {
+		t.Helper()
+		m, cmd := m.beginDevHostReopen("history")
+		if cmd == nil {
+			t.Fatalf("retry unavailable: %s", m.errMsg)
+		}
+		return m, cmd().(devHostResult)
+	}
+	m = offered(m, result)
+	m, cmd := m.pendingConfirm.onNo(m)
+	if cmd != nil || m.pendingConfirm != nil || m.devHost.busy || m.devHost.selection.Identity.GetHost() != "B" || f.freshServer.calls != 1 {
+		t.Fatal("decline was not inert")
+	}
+	m = offered(retry(m))
+	m, _ = m.pendingConfirm.onNo(m)
+
+	cleared := f.stuck
+	cleared.Conversation, cleared.Epoch = "cleared", "epoch"
+	next, _ := m.applyDevHost(devHostResult{action: "reopen", selection: &cleared, client: &agentclient.Client{}})
+	m = offered(retry(next.(Model)))
+
+	// The accepted relaunch covers one conversation; others keep the server's guard.
+	other := New(&agentclient.Client{}, false).WithDevHost(f.stuck, "test")
+	other.devHost.relaunch = m.devHost.relaunch
+	_, cmd = other.beginDevHostReopen("other")
+	if _, ok := cmd().(devHostResult).err.(*forcedResumeOffer); ok || f.freshServer.request.GetRequester().GetHost() != "B" {
+		t.Fatal("relaunch consent extended to another conversation")
+	}
+
+	_, confirm := m.pendingConfirm.onYes(m)
+	if confirm == nil {
+		t.Fatal("retried stop consent not actionable")
+	}
+	confirm()
+	request := f.freshServer.request
+	if f.freshServer.calls != 5 || !request.GetConfirmOriginalRecovery() || request.GetRecoveryChallenge() != "fresh-3" || request.GetRequester().GetHost() != "C" {
+		t.Fatalf("stop consent not bound to the latest offer: calls=%d %+v", f.freshServer.calls, request)
+	}
+	if argv, err := os.ReadFile(f.generationLog); err != nil || strings.Count(string(argv), "development-launch\n") != 1 {
+		t.Fatalf("retry launched another host: %v\n%s", err, argv)
+	}
+	if f.stuckServer.calls != 1 {
+		t.Fatalf("stuck host resumed %d times", f.stuckServer.calls)
 	}
 }
 

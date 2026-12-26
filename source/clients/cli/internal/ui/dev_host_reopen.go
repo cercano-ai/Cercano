@@ -68,7 +68,7 @@ func (m Model) beginDevHostReopen(conversation string) (Model, tea.Cmd) {
 		selection = m.devHost.selection
 	}
 	origin, originID, generation := m.agent, m.convID, m.taskSubscriptionGeneration
-	requester := m.devHost.selection.Identity
+	requester, relaunch := m.devHost.selection.Identity, m.devHost.relaunch
 	return m, func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -78,7 +78,7 @@ func (m Model) beginDevHostReopen(conversation string) (Model, tea.Cmd) {
 			r.err = err
 			return r
 		}
-		s, err := reopenDevHostFrom(ctx, latest, conversation, requester)
+		s, err := reopenDevHostFrom(ctx, latest, conversation, relaunch.requester(requester, latest, conversation))
 		// Recovery terminates the validated source, never launches it.
 		// Pin fresh confirmation to the latest selected destination.
 		if offer, ok := err.(*forcedResumeOffer); ok {
@@ -88,7 +88,7 @@ func (m Model) beginDevHostReopen(conversation string) (Model, tea.Cmd) {
 		// same-host stuck case: offer the relaunch-and-recover escape hatch
 		// instead of surfacing a terminal dead end.
 		if err != nil && stuckHostBusy(err) {
-			err = &stuckResumeOffer{destination: latest, conversation: conversation, requester: requester}
+			err = &stuckResumeOffer{destination: latest, conversation: conversation}
 		}
 
 		r.err = err

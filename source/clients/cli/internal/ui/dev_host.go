@@ -158,6 +158,7 @@ type devHostState struct {
 	version          string
 	detached         bool
 	busy             bool
+	relaunch         stuckRelaunch
 }
 type devHostResult struct {
 	fenced     bool
@@ -169,6 +170,7 @@ type devHostResult struct {
 	client     *agentclient.Client
 	err        error
 	action     string
+	relaunch   *stuckRelaunch
 }
 
 func (m Model) WithDevHost(s DevHostSelection, version string) Model {
@@ -261,6 +263,9 @@ func (m Model) applyDevHost(r devHostResult) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.devHost.busy = false
+	if r.relaunch != nil {
+		m.devHost.relaunch = *r.relaunch
+	}
 	if offer, ok := r.err.(*forcedResumeOffer); ok {
 		return m.offerForcedResume(offer)
 	}
@@ -285,6 +290,7 @@ func (m Model) applyDevHost(r devHostResult) (tea.Model, tea.Cmd) {
 		// New client-bound slash handlers, same running executable and TUI identity.
 		n := New(r.client, false).WithVersion(m.devHost.version).WithDevHost(m.devHost.selection, m.devHost.version)
 		n.devHost.defaultSelection = m.devHost.defaultSelection
+		n.devHost.relaunch = m.devHost.relaunch
 		// New rebuilds client-bound handlers, but queued subscription messages
 		// and permission results still belong to this TUI's lifetime. Fence
 		// them even before Init's first reducer establishes the replacement
