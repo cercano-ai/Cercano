@@ -2,7 +2,7 @@
         xmlns:vm="using:Cercano.Desktop" x:Class="Cercano.Desktop.MainWindow" x:DataType="vm:WorkspaceViewModel"
         Width="1440" Height="860" MinWidth="{x:Static vm:PaneLayout.MinimumWindowWidth}" MinHeight="650" Title="Cercano" Icon="/Icons/Cercano.png"
         ExtendClientAreaToDecorationsHint="{OnPlatform macOS=True, Default=False}"
-        ExtendClientAreaTitleBarHeightHint="{OnPlatform macOS=50, Default=-1}"
+        ExtendClientAreaTitleBarHeightHint="{OnPlatform macOS=36, Default=-1}"
         Background="{DynamicResource Deep}" Foreground="{DynamicResource Body}">
   <Window.Styles>
     <Style Selector="TextBlock.label">
@@ -69,12 +69,14 @@
          to a bare presenter; a transparent background keeps the whole button
          area clickable (a presenter alone hit-tests only the stroke). -->
     <Style Selector="ToggleButton.pane-toggle">
+      <Setter Property="Width" Value="32"/>
+      <Setter Property="Height" Value="32"/>
       <Setter Property="Template">
         <ControlTemplate>
           <Border Background="Transparent">
             <ContentPresenter Content="{TemplateBinding Content}"
                               ContentTemplate="{TemplateBinding ContentTemplate}"
-                              Margin="{TemplateBinding Padding}"/>
+                              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
           </Border>
         </ControlTemplate>
       </Setter>
@@ -104,19 +106,23 @@
     </Style>
   </Window.Styles>
   <Panel>
-  <Grid x:Name="MainSurface" RowDefinitions="50,*">
-    <!-- Keep the native macOS traffic lights in the same 50 DIP row as the app header. -->
+  <Grid x:Name="MainSurface" RowDefinitions="36,*">
+    <!-- Keep the native macOS traffic lights in the same 36 DIP row as the app header. -->
     <Grid>
       <Border Background="Transparent" WindowDecorationProperties.ElementRole="TitleBar"/>
       <!-- Study BuildHeader: [icons + wordmark, spacing 5] [heading *] [right side, spacing 14];
            the wordmark's baked trailing spaces form the heading gap. -->
-      <Grid ColumnDefinitions="Auto,*,Auto" Margin="{OnPlatform macOS='84,8,8,8', Default=8}">
+      <Grid ColumnDefinitions="Auto,*,Auto" Margin="{OnPlatform macOS='84,-3,8,3', Default='8,0'}">
         <StackPanel Orientation="Horizontal" Spacing="5">
           <ToggleButton x:Name="ProjectsToggle" Classes="pane-toggle" VerticalAlignment="Center" Classes.pane-shown="{Binding #ProjectsPane.IsVisible}"
                         AutomationProperties.Name="Projects pane" ToolTip.Tip="Show or hide projects">
             <Path Classes="pane-icon" Data="M2 3H22V21H2Z M9 3V21"/>
           </ToggleButton>
-          <TextBlock Classes="label" Text="  ▒▒ CERCANO   " FontSize="17" Foreground="{DynamicResource Orange}" IsHitTestVisible="False"/>
+          <StackPanel Orientation="Horizontal" IsHitTestVisible="False">
+            <!-- Menlo shade glyphs extend below the capital letters. -->
+            <TextBlock Classes="label" Text="  ▒▒" Margin="0,-2,0,2" FontSize="17" Foreground="{DynamicResource Orange}"/>
+            <TextBlock Classes="label" Text=" CERCANO   " FontSize="17" Foreground="{DynamicResource Orange}"/>
+          </StackPanel>
         </StackPanel>
         <TextBlock Grid.Column="1" Classes="label" Text="{Binding Title}" TextTrimming="CharacterEllipsis"
                    IsHitTestVisible="False" IsVisible="{Binding !#SettingsRoot.IsVisible}"/>
