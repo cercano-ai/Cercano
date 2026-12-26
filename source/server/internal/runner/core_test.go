@@ -754,6 +754,44 @@ func TestBuildSystemPrompt_SignalsActiveProfile(t *testing.T) {
 	}
 }
 
+// The refined progress-beacon paragraph must carry three things: a concise
+// purpose stated before every new activity, factual milestones (findings,
+// approach changes, failures/blockers, phase changes, long stretches) rather
+// than per-call chatter, and the framing that beacons are ordinary assistant
+// prose alongside normal tool calls — never new requests or extra tools.
+func TestBuildSystemPrompt_BeaconCadence(t *testing.T) {
+	d := Deps{} // no Persist: project context is empty, fine for this check
+
+	main := BuildSystemPrompt(d, "", agent.Profile{})
+	for _, want := range []string{
+		"Before every new activity, state its concise purpose",
+		"not per tool call or repetitive waits",
+		"when you find something",
+		"when your approach changes",
+		"failure or blocker",
+		"phase change",
+		"long stretch of quiet work",
+		"ordinary assistant prose written alongside normal tool calls",
+		"no new tools, no extra requests, no pauses",
+	} {
+		if !strings.Contains(main, want) {
+			t.Fatalf("main prompt beacon paragraph missing %q; got:\n%s", want, main)
+		}
+	}
+
+	autonomous := BuildSystemPrompt(d, "", agent.AutonomousProfile())
+	for _, want := range []string{
+		"before every new activity (stating its concise purpose)",
+		"at factual milestones",
+		"long stretches of quiet work",
+		"not per tool call",
+	} {
+		if !strings.Contains(autonomous, want) {
+			t.Fatalf("autonomous-mode signal missing beacon cadence %q; got:\n%s", want, autonomous)
+		}
+	}
+}
+
 // The main chat turn builds its system prompt here. Every profile must carry
 // the Simplified Technical English default and the clause that lets the user
 // or the project instructions override it.
