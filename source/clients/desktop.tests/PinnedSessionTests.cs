@@ -23,12 +23,24 @@ public sealed class PinnedSessionTests
     [InlineData("--installed-state=/tmp", "--session=one")]
     [InlineData("--address=localhost:1234", "--dev-host=file")]
     [InlineData("--dev-host=file", "--address=localhost:1234")]
-    [InlineData("--dev-host", "--daylight")]
     [InlineData("--dev-host=", "--daylight")]
     [InlineData("--dev-host=file", "--dev-host=other")]
     [InlineData("--dev-host-action=list", "--daylight")]
     public void RejectAmbiguousSelection(string first, string second) =>
         Assert.Throws<ArgumentException>(() => DesktopApp.ParseTarget([first, second]));
+
+    // Bare --dev-host attaches to the latest published target; with another
+    // flag following it stays latest, so the former ambiguity case is valid.
+    [Fact]
+    public void BareDevHostSelectsTheLatestPublishedTarget()
+    {
+        var target = DesktopApp.ParseTarget(["--dev-host"]);
+        Assert.Null(target.Host);
+        Assert.False(target.Observe);
+        Assert.True(target.Latest);
+        var themed = DesktopApp.ParseTarget(["--dev-host", "--daylight"]);
+        Assert.True(themed.Latest);
+    }
 
     [Fact]
     public void SelectHostWithoutLocalFallback()

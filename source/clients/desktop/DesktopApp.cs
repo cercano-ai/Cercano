@@ -69,7 +69,9 @@ public sealed class DesktopApp : Application
                     async Task<bool> Takeover(string conversation) => !token.IsCancellationRequested && !releasing &&
                         await new TakeoverDialog(conversation).ShowDialog<bool>(window) && !releasing && !token.IsCancellationRequested;
                     var target = ParseTarget(desktop.Args ?? []);
-                    var connected = target.Host != null
+                    var connected = target.Latest
+                        ? await AgentSession.AttachLatestAsync(token, takeover: Takeover)
+                        : target.Host != null
                         ? await AgentSession.AttachPinnedAsync(target.Host, token, target.Observe, takeover: Takeover)
                         : target.Address != null
                             ? await AgentSession.AttachAsync(target.Address, token)
@@ -115,10 +117,10 @@ public sealed class DesktopApp : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    public static (string? Address, string? Host, bool Observe) ParseTarget(string[] args)
+    public static (string? Address, string? Host, bool Observe, bool Latest) ParseTarget(string[] args)
     {
         string? address = null, host = null;
-        bool observe = false, developmentHost = false;
+        bool observe = false, developmentHost = false, latest = false;
         for (int i = 0; i < args.Length; ++i)
         {
             if (args[i].StartsWith("--observe", StringComparison.Ordinal))
@@ -133,15 +135,27 @@ public sealed class DesktopApp : Application
                 if (parts[0].StartsWith("--", StringComparison.Ordinal) && parts[0] != "--daylight") throw new ArgumentException();
                 continue;
             }
-            if (address != null || host != null) throw new ArgumentException();
+            if (address != null || host != null || latest) throw new ArgumentException();
             var value = parts.Length == 2 ? parts[1] : ++i < args.Length ? args[i] : null;
-            if (string.IsNullOrWhiteSpace(value) || value.StartsWith("--", StringComparison.Ordinal)) throw new ArgumentException();
+            // Bare --dev-host attaches to the latest published target, like the
+            // terminal's installed flow; the other selectors need a value.
+            if (value == null || value.StartsWith("--", StringComparison.Ordinal))
+            {
+                if (parts.Length == 1 && parts[0] == "--dev-host")
+                {
+                    latest = true;
+                    developmentHost = true;
+                    continue;
+                }
+                throw new ArgumentException();
+            }
+            if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException();
             if (parts[0] == "--address") address = value;
             else { host = value; developmentHost = parts[0] == "--dev-host"; }
         }
         if (observe && host == null) throw new ArgumentException();
         if (!developmentHost && Environment.GetEnvironmentVariable("CERCANO_LAUNCHED_DEVELOPMENT") == "1")
             throw new InvalidOperationException("A pinned development host is required.");
-        return (address, host, observe);
+        return (address, host, observe, latest);
     }
 }

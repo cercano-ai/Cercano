@@ -78,6 +78,30 @@ public sealed partial class AgentSession : IAgentSession
         }
     }
 
+    // The latest published target: acquire a fresh conversation while accepting
+    // launch delivery on a short-lived control transport, then attach like any
+    // pinned session. Mirrors the terminal's new-selection flow.
+    public static async Task<AgentSession> AttachLatestAsync(CancellationToken token, Func<string, Task<bool>>? takeover = null)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        var pending = await Task.Run(PinnedHost.FromLatest, deadline.Token);
+        PinnedHost acquired;
+        var control = CreateTransport(pending.Address, null, IsolationRequested());
+        try
+        {
+            var client = new Agent.Agent.AgentClient(control.Channel.Intercept(_ => pending.Authentication));
+            acquired = await pending.AcquireLatestAsync(client, deadline.Token);
+        }
+        finally { control.Dispose(); }
+        try { return await ConnectAsync(acquired.Address, acquired, deadline.Token, offerTakeover: takeover != null); }
+        catch (AttachmentConflict conflict) when (takeover != null)
+        {
+            await conflict.ConfirmAsync(takeover, token);
+            return await conflict.AttachAsync(token);
+        }
+    }
+
     private static async Task<AgentSession> ConnectAsync(string address, PinnedHost? pin, CancellationToken token, bool observe = false, bool requireIsolation = false, bool offerTakeover = false, string? expectedTerminal = null)
     {
         if (pin == null && Environment.GetEnvironmentVariable("CERCANO_LAUNCHED_DEVELOPMENT") == "1")
