@@ -105,6 +105,83 @@ public sealed class RoutingSessionTests
         AssertWriteAndReadback(agent);
     }
 
+    [Fact]
+    public async Task ReadRoutesSnapshotCarriesQualityModelsForHeaderSlots()
+    {
+        // Regression port of configuredHeaderModels (source/clients/cli/internal/
+        // ui/header_models.go): ReadRoutesAsync rebuilt each profile with only
+        // Name and Provider, dropping EffectiveQualityModels, so the header chips
+        // (WorkspaceViewModel.HeaderSlots) resolved to "—" even though
+        // GetCloudProviders carried them. It also ordered provider profiles
+        // before custom ones, while the CLI appends custom profiles first, so a
+        // name shared by a provider profile and a custom profile must resolve to
+        // the custom entry ("fixture-shared" exists in both here).
+        using var environment = new AgentSessionTests.CredentialEnvironment(null);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var providerCatalog = new Wire.CloudProvider
+        {
+            Id = "fixture-vendor",
+            Label = "fixture vendor",
+            Profiles =
+            {
+                new Wire.CloudProfileInfo
+                {
+                    Name = "fixture-work",
+                    EffectiveQualityModels = { { "premium", "fixture-vendor/gpt-work-premium" } }
+                },
+                new Wire.CloudProfileInfo
+                {
+                    Name = "fixture-shared",
+                    EffectiveQualityModels =
+                    {
+                        { "premium", "fixture-vendor/provider-premium" }, { "standard", "fixture-vendor/provider-standard" }
+                    }
+                }
+            }
+        };
+        var customShared = new Wire.CloudProfileInfo
+        {
+            Name = "fixture-shared",
+            EffectiveQualityModels = { { "premium", "custom-shared-premium" }, { "standard", "custom-shared-standard" } }
+        };
+        var initial = new Wire.RoutingSnapshot
+        {
+            Assignments = new Wire.RoutingAssignments
+            {
+                Primary = "fixture-work",
+                Secondary = "fixture-shared",
+                Tasks =
+                {
+                    { "chat", new Wire.TaskModelAssignment { Destination = "primary", Quality = "premium" } },
+                    { "dispatch", new Wire.TaskModelAssignment { Destination = "secondary", Quality = "standard" } }
+                }
+            },
+            Profiles = { customShared }
+        };
+        await using var agent = await LoopbackAgent.StartAsync(timeout.Token,
+            routing: new(initial, Providers: new[] { providerCatalog }));
+        using var session = await AgentSession.AttachAsync(agent.Address, timeout.Token);
+        IRoutingSession routing = session;
+
+        var snapshot = await routing.ReadRoutesAsync(timeout.Token);
+        var slots = WorkspaceViewModel.HeaderSlots(snapshot, new Wire.GetConfigResponse
+        {
+            OpenModel = "llama_server:catalog:qwen3-8b"
+        });
+
+        // Probe: every profile that survives ReadRoutesAsync must still carry the
+        // effective quality maps the RPC returned (the regression's root cause).
+        Assert.True(snapshot.Profiles.All(p => p.EffectiveQualityModels.Count > 0),
+            $"ReadRoutesAsync dropped EffectiveQualityModels: [{string.Join(", ", snapshot.Profiles.Select(p => $"{p.Name}={p.EffectiveQualityModels.Count}"))}]; " +
+            $"header slots [{string.Join(" | ", slots.Select(s => $"{s.Role}={s.Model}"))}].");
+
+        Assert.Equal(new[] { "gpt-work-premium", "custom-shared-standard", "qwen3-8b" },
+            slots.Select(s => s.Model).ToArray());
+        Assert.Equal(new[] { "Primary", "Secondary", "Local" }, slots.Select(s => s.Role).ToArray());
+        Assert.Equal(new[] { true, false, false }, slots.Select(s => s.First).ToArray());
+        Assert.Equal(LoopbackAgent.GetCloudProvidersPath, Assert.Single(agent.Calls));
+    }
+
     private static void AssertWriteAndReadback(LoopbackAgent agent) => Assert.Equal(new[]
     {
         LoopbackAgent.GetCloudProvidersPath, LoopbackAgent.CompareAndUpdateRoutingPath, LoopbackAgent.GetCloudProvidersPath

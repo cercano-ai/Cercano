@@ -92,11 +92,12 @@ public sealed partial class WorkspaceViewModel
     }
 
     // Port of configuredHeaderModels (source/clients/cli/internal/ui/
-    // header_models.go): chips name resolved destination models — the chat
-    // task's quality resolves the primary chip, the dispatch task's the
-    // secondary chip, and the open model fills the local chip. Redirects
-    // preserve quality; missing bindings stay missing ("—"). Slots show bare
-    // model names, no vendor or transport namespace.
+    // header_models.go): chips name resolved destination models — chip 1
+    // always resolves the primary destination and chip 2 the secondary; the
+    // chat and dispatch tasks only supply each destination's quality, as in
+    // profilechain. Explicit redirects preserve that quality and may chain;
+    // invalid redirects or cycles fail closed. Missing bindings stay missing
+    // ("—"). Slots show bare model names, no vendor or transport namespace.
     internal static IReadOnlyList<ModelSlot> HeaderSlots(Agent.RoutingSnapshot snapshot, Agent.GetConfigResponse cfg)
     {
         var assignments = snapshot.Assignments ?? new Agent.RoutingAssignments();
@@ -104,37 +105,62 @@ public sealed partial class WorkspaceViewModel
         var dispatch = assignments.Tasks.TryGetValue("dispatch", out var d) ? d : null;
         string ChatQuality() => chat?.Quality is { Length: > 0 } q ? q : "premium";
         string DispatchQuality() => dispatch?.Quality is { Length: > 0 } q ? q : "standard";
-        string ChatDestination() => chat?.Destination is { Length: > 0 } ds ? ds : "primary";
-        string DispatchDestination() => dispatch?.Destination is { Length: > 0 } ds ? ds : "secondary";
 
         string Resolve(string destination, string quality)
         {
-            // Redirects are one hop (ValidateDestinationRedirects permits only
-            // secondary→primary|local and local→primary|secondary); the final
-            // destination decides cloud vs local resolution.
-            var final = destination switch
+            // Port of config.Config.ResolveDestination plus
+            // ValidateDestinationRedirects (source/server/pkg/config/
+            // routing.go): unknown destinations and invalid redirect edges or
+            // cycles fail closed; valid edges are followed in a loop, and the
+            // task's quality is preserved across hops.
+            if (destination is not ("primary" or "secondary" or "local")) return "";
+            var secondaryRedirect = assignments.SecondaryRedirect;
+            var localRedirect = assignments.LocalRedirect;
+            if (secondaryRedirect.Length > 0 && secondaryRedirect is not ("primary" or "local")) return "";
+            if (localRedirect.Length > 0 && localRedirect is not ("primary" or "secondary")) return "";
+            if (secondaryRedirect == "local" && localRedirect == "secondary") return "";
+            while (true)
             {
-                "secondary" when assignments.SecondaryRedirect is { Length: > 0 } r => r,
-                "local" when assignments.LocalRedirect is { Length: > 0 } r => r,
-                _ => destination,
-            };
-            return final switch
+                var next = destination switch
+                {
+                    "secondary" => secondaryRedirect,
+                    "local" => localRedirect,
+                    _ => "",
+                };
+                if (next.Length == 0) break;
+                destination = next;
+            }
+            // DestinationProfiles (routing.go): primary binds the active cloud
+            // profile and secondary the secondary cloud profile; the local
+            // destination has no profile case and binds the reserved local
+            // member (header_models.go). The backup name is intentionally not
+            // consulted for header chips.
+            var member = destination switch
             {
-                "local" => LocalModel(quality),
-                "secondary" => CloudModel("secondary", quality),
-                _ => CloudModel("primary", quality),
+                "local" => "local",
+                "primary" => assignments.Primary,
+                _ => assignments.Secondary,
             };
+            return MemberModel(member, quality);
         }
 
-        string CloudModel(string destination, string quality)
+        // Port of resolveMemberModel (source/clients/cli/internal/ui/
+        // tier_model.go): the reserved "local" member binds a destination to
+        // the open runtime (no cloud profile ever carries that name); any
+        // other member is a cloud profile resolved by effective quality.
+        string MemberModel(string member, string quality) =>
+            member == "local" ? LocalModel(quality) : CloudModel(member, quality);
+
+        string CloudModel(string member, string quality)
         {
-            var name = destination == "secondary" ? assignments.Secondary : assignments.Primary;
-            if (name.Length == 0) return "";
+            if (member.Length == 0) return "";
             foreach (var profile in snapshot.Profiles)
-                if (profile.Name == name &&
-                    profile.EffectiveQualityModels.TryGetValue(quality, out var model) &&
-                    model.Length > 0)
-                    return StripNamespace(model);
+            {
+                if (profile.Name != member) continue;
+                if (profile.EffectiveQualityModels.TryGetValue(quality, out var model) &&
+                    model.Length > 0) return StripNamespace(model);
+                return "";
+            }
             return "";
         }
 
@@ -157,8 +183,8 @@ public sealed partial class WorkspaceViewModel
 
         var slots = new List<ModelSlot>
         {
-            new(1, "Primary", SlotLabel(Resolve(ChatDestination(), ChatQuality())), First: true),
-            new(2, "Secondary", SlotLabel(Resolve(DispatchDestination(), DispatchQuality())), First: false),
+            new(1, "Primary", SlotLabel(Resolve("primary", ChatQuality())), First: true),
+            new(2, "Secondary", SlotLabel(Resolve("secondary", DispatchQuality())), First: false),
         };
         if (cfg.OpenModel is { Length: > 0 } open)
             slots.Add(new ModelSlot(3, "Local", StripNamespace(open), First: false));

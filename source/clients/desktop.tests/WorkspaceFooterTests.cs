@@ -42,7 +42,6 @@ public sealed class WorkspaceFooterTests
     [Fact]
     public void ChipsResolveDestinationModelsAtTaskQualities()
     {
-        // Defaults: chat -> primary @ premium, dispatch -> secondary @ standard.
         var slots = WorkspaceViewModel.HeaderSlots(
             Snapshot(profile: ("work", "gpt-6-astra", "glm-4.5-air"),
                 secondary: "work",
@@ -50,9 +49,7 @@ public sealed class WorkspaceFooterTests
                 dispatch: ("dispatch", "secondary", "standard")),
             Config());
         Assert.Equal("gpt-6-astra", slots[0].Model);
-        Assert.Equal("Primary", slots[0].Role);
         Assert.Equal("glm-4.5-air", slots[1].Model);
-        Assert.Equal("qwen3:8b", slots[2].Model);
         Assert.True(slots[0].First);
         Assert.False(slots[1].First);
     }
@@ -81,14 +78,97 @@ public sealed class WorkspaceFooterTests
     [Fact]
     public void LocalChipsFallBackToTheOpenModel()
     {
+        // CLI "local primary member honors chat quality": the reserved local
+        // member resolves through the quality's tier slot, falling back to the
+        // open model when the slot is unset.
         var slots = WorkspaceViewModel.HeaderSlots(
-            Snapshot(chat: ("chat", "local", "economy"),
+            Snapshot(primary: "local",
+                chat: ("chat", "local", "economy"),
                 secondary: "work",
                 dispatch: ("dispatch", "secondary", "standard"),
                 profile: ("work", "gpt-6-astra", "glm-4.5-air")),
             Config(openModel: "fallback-model", tiers: ("llama_server.fast_light", "qwen2:1b")));
         Assert.Equal("qwen2:1b", slots[0].Model);
         Assert.Equal("glm-4.5-air", slots[1].Model);
+    }
+
+    [Fact]
+    public void ChipsResolveFixedDestinationsNotTaskDestinations()
+    {
+        // Chips 1 and 2 always resolve the primary and secondary destinations
+        // respectively; the chat/dispatch tasks supply quality only, so
+        // swapped task destinations must not swap the chips.
+        var snapshot = Snapshot(primary: "work", secondary: "edge",
+            chat: ("chat", "secondary", "premium"),
+            dispatch: ("dispatch", "primary", "standard"));
+        snapshot.Profiles.Add(new Agent.CloudProfileInfo
+        {
+            Name = "work",
+            EffectiveQualityModels = { { "premium", "gpt-6-astra" }, { "standard", "glm-4.5-air" } }
+        });
+        snapshot.Profiles.Add(new Agent.CloudProfileInfo
+        {
+            Name = "edge",
+            EffectiveQualityModels = { { "premium", "edge-premium" }, { "standard", "edge-standard" } }
+        });
+        var slots = WorkspaceViewModel.HeaderSlots(snapshot, Config());
+        Assert.Equal("gpt-6-astra", slots[0].Model);
+        Assert.Equal("edge-standard", slots[1].Model);
+    }
+
+    [Fact]
+    public void ReservedLocalMemberFallsBackToTheOpenModel()
+    {
+        // The reserved "local" member binds a destination to the open runtime
+        // even without a redirect (no cloud profile ever carries that name);
+        // an unset tier slot falls back to the open model, and a missing
+        // open model resolves to nothing.
+        var slots = WorkspaceViewModel.HeaderSlots(
+            Snapshot(primary: "local", secondary: "work",
+                profile: ("work", "gpt-6-astra", "glm-4.5-air"),
+                chat: ("chat", "primary", "economy"),
+                dispatch: ("dispatch", "secondary", "standard")),
+            Config(openModel: "fallback-model"));
+        Assert.Equal("fallback-model", slots[0].Model);
+        Assert.Equal("glm-4.5-air", slots[1].Model);
+
+        var missing = WorkspaceViewModel.HeaderSlots(
+            Snapshot(primary: "local", chat: ("chat", "primary", "economy")),
+            Config(openModel: ""));
+        Assert.Equal("—", missing[0].Model);
+    }
+
+    [Fact]
+    public void ValidChainedRedirectResolvesToFinalDestination()
+    {
+        // secondary -> local -> primary is a valid chain: the secondary chip
+        // resolves the final destination's member at the dispatch quality.
+        var slots = WorkspaceViewModel.HeaderSlots(
+            Snapshot(profile: ("work", "gpt-6-astra", "glm-4.5-air"),
+                secondary: "work", secondaryRedirect: "local", localRedirect: "primary",
+                dispatch: ("dispatch", "secondary", "standard")),
+            Config());
+        Assert.Equal("gpt-6-astra", slots[0].Model);
+        Assert.Equal("glm-4.5-air", slots[1].Model);
+    }
+
+    [Fact]
+    public void InvalidRedirectsAndCyclesFailClosed()
+    {
+        var invalid = WorkspaceViewModel.HeaderSlots(
+            Snapshot(profile: ("work", "gpt-6-astra", "glm-4.5-air"), secondaryRedirect: "bogus",
+                chat: ("chat", "primary", "premium"), dispatch: ("dispatch", "secondary", "standard")),
+            Config());
+        Assert.Equal("—", invalid[0].Model);
+        Assert.Equal("—", invalid[1].Model);
+
+        var cycle = WorkspaceViewModel.HeaderSlots(
+            Snapshot(profile: ("work", "gpt-6-astra", "glm-4.5-air"),
+                secondaryRedirect: "local", localRedirect: "secondary",
+                chat: ("chat", "primary", "premium"), dispatch: ("dispatch", "secondary", "standard")),
+            Config());
+        Assert.Equal("—", cycle[0].Model);
+        Assert.Equal("—", cycle[1].Model);
     }
 
     [Fact]

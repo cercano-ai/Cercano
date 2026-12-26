@@ -19,8 +19,14 @@ public sealed partial class AgentSession : IRoutingSession
         var catalog = await call.ResponseAsync.ConfigureAwait(false);
         if (catalog.Assignments == null) throw new InvalidOperationException("Routing unavailable.");
         var result = new Agent.RoutingSnapshot { Assignments = catalog.Assignments };
-        result.Profiles.Add(catalog.Providers.SelectMany(p => p.Profiles).Concat(catalog.CustomProfiles)
-            .DistinctBy(p => p.Name).Select(p => new Agent.CloudProfileInfo { Name = p.Name, Provider = p.Provider }));
+        // Match the terminal's first match on profile name. The footer needs
+        // effective models, but the routing snapshot need not retain account details.
+        result.Profiles.Add(catalog.CustomProfiles.Concat(catalog.Providers.SelectMany(p => p.Profiles))
+            .DistinctBy(p => p.Name).Select(p => new Agent.CloudProfileInfo
+            {
+                Name = p.Name, Provider = p.Provider,
+                EffectiveQualityModels = { p.EffectiveQualityModels }
+            }));
         return result;
     }
 

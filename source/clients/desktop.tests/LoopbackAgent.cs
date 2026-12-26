@@ -90,7 +90,8 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal ConcurrentQueue<Wire.McpRegistrationRequest> ChangeMcpRequests { get; } = new();
 
     internal sealed record RoutingScript(Wire.RoutingSnapshot Initial, Wire.RoutingSnapshot? Readback = null,
-        StatusCode UpdateStatus = StatusCode.OK, string Warning = "");
+        StatusCode UpdateStatus = StatusCode.OK, string Warning = "",
+        IReadOnlyList<Wire.CloudProvider>? Providers = null);
     internal ConcurrentQueue<Wire.CompareAndUpdateRoutingRequest> RoutingUpdates { get; } = new();
     private int routingReadCount;
 
@@ -308,6 +309,8 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                     config.Assignments = snapshot.Assignments;
                     config.CustomProfiles.Add(snapshot.Profiles);
                 }
+                if (routing.Providers is { } providers)
+                    config.Providers.AddRange(providers);
                 reply = config;
                 break;
             case CompareAndUpdateRoutingPath when routing != null:
