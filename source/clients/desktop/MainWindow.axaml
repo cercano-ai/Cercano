@@ -334,8 +334,8 @@
           </Grid>
           <Border Background="{DynamicResource Surface}" Margin="20,8,20,18" Padding="12"
                   BorderBrush="{DynamicResource Lime}" BorderThickness="0,2,0,0">
-            <Grid RowDefinitions="Auto,Auto">
-              <StackPanel>
+            <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
+              <StackPanel Spacing="4">
                 <ScrollViewer IsVisible="{Binding HasThumbnails}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                   <ItemsControl ItemsSource="{Binding Thumbnails}">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -350,16 +350,25 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                 </ScrollViewer>
-                <vm:ChatEditor x:Name="Composer"/>
+                <vm:ChatEditor x:Name="Composer">
+                  <vm:ChatEditor.Styles>
+                    <!-- Fluent paints the template border directly on focus and hover. -->
+                    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement, TextBox:pointerover /template/ Border#PART_BorderElement">
+                      <Setter Property="Background" Value="Transparent"/>
+                      <Setter Property="BorderBrush" Value="Transparent"/>
+                      <Setter Property="BorderThickness" Value="0"/>
+                    </Style>
+                  </vm:ChatEditor.Styles>
+                </vm:ChatEditor>
               </StackPanel>
               <Button Grid.Row="1" IsVisible="{Binding !CanCheckHistory}" Click="ChooseImages"
                       Background="Transparent" Foreground="{DynamicResource Cyan}"
-                      FontFamily="Menlo, Consolas, monospace" FontSize="13">+ Image</Button>
+                      FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" MinHeight="32" CornerRadius="5">+ Image</Button>
               <Button Grid.Row="1" IsVisible="{Binding CanCheckHistory}" Command="{Binding CheckHistory}">Check saved messages</Button>
               <Button Grid.Row="1" IsVisible="{Binding CanStop}" Command="{Binding Stop}" HorizontalAlignment="Right">Stop</Button>
               <Button Grid.Row="1" IsVisible="{Binding !CanStop}" IsEnabled="{Binding CanSend}" Command="{Binding Send}" HorizontalAlignment="Right"
                       Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}"
-                      FontFamily="Menlo, Consolas, monospace" FontSize="13"
+                      FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" MinHeight="32" CornerRadius="5"
                       Content="{OnPlatform macOS='Send  ⌘↵', Default='Send  Ctrl ↵'}"/>
             </Grid>
           </Border>
