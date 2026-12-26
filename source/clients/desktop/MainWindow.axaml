@@ -50,6 +50,8 @@
       <Setter Property="BorderThickness" Value="1"/>
     </Style>
     <Style Selector="GridSplitter">
+      <!-- Fluent's 6 DIP minimum would draw over the adjacent tab strip. -->
+      <Setter Property="MinWidth" Value="0"/>
       <Setter Property="Background" Value="{DynamicResource Line}"/>
       <Setter Property="ResizeDirection" Value="Columns"/>
       <Setter Property="ResizeBehavior" Value="PreviousAndNext"/>

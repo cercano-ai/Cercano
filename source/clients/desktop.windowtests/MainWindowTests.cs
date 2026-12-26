@@ -240,6 +240,12 @@ public sealed class MainWindowTests
             void AssertPane(string pane, string splitter, int paneColumn, int dividerColumn, bool visible)
             {
                 Assert.Equal(visible, Named<Control>(window, pane).IsVisible);
+                if (visible)
+                {
+                    var bounds = Named<GridSplitter>(window, splitter).Bounds;
+                    Assert.Equal(columns[dividerColumn].ActualWidth, bounds.Width);
+                    Assert.Equal(columns.Take(dividerColumn).Sum(c => c.ActualWidth), bounds.X);
+                }
                 Assert.Equal(visible, Named<GridSplitter>(window, splitter).IsVisible);
                 Assert.Equal(visible, columns[paneColumn].ActualWidth > 0);
                 Assert.Equal(visible ? PaneLayout.SplitterWidth : 0, columns[dividerColumn].ActualWidth);
