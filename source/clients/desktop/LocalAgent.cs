@@ -32,6 +32,12 @@ internal static class LocalAgent
         }};
         if (repo != null)
         {
+            // LaunchServices can start the app at /. Let the shared resolver walk
+            // up from the bundle only when there is no caller-selected checkout.
+            if (repo.Length == 0 && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CERCANO_REPO")) &&
+                Path.GetPathRoot(Environment.CurrentDirectory) == Environment.CurrentDirectory)
+                helper.StartInfo.WorkingDirectory = AppContext.BaseDirectory;
+
             helper.StartInfo.ArgumentList.Add("--dev-repo");
             helper.StartInfo.ArgumentList.Add(repo);
         }
