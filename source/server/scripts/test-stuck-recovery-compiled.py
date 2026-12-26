@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Offline compiled acceptance: stuck close -> relaunch consent -> fresh host of
-the same build -> separate stop consent, declined then retried -> recovery with
-durable history.
+the same build -> separate stop consent, declined then retried and declined again
+-> another conversation stuck on the same host, with its own reuse and stop
+consents -> recovery of both with durable history.
 
 The real launcher publishes and starts the real compiled server and CLI; the CLI
 is driven over a PTY. Only inference is synthetic (developmentfixture build tag).
@@ -28,10 +29,12 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 HARNESS = REPO / 'efforts/dev-host-generations'
 RELAUNCH = 'Relaunch a fresh host and force-recover this conversation?'
+REUSE = 'Use the running fresh host to force-recover this conversation?'
 STOP = 'Terminate the old host and recover this conversation?'
 # Tall enough that every prompt of the journey stays on screen.
-ROWS, COLS = 160, 140
+ROWS, COLS = 240, 140
 HISTORY = 'FIXTURE_STUCK_HISTORY'
+OTHER_HISTORY = 'FIXTURE_OTHER_STUCK_CHAT'
 RESUMED = 'FIXTURE_AFTER_RECOVERY'
 CONFIG = '''open_runtime: llama_server
 locus_mode: open_only
@@ -178,7 +181,7 @@ def display(data, rows=ROWS, cols=COLS):
 def prompts(data, **size):
     """Every consent prompt on screen, oldest first; answered ones stay in the
     transcript, so only the last can be active."""
-    return [title for line in display(data, **size) for title in (RELAUNCH, STOP) if '▸ ' + title in line]
+    return [title for line in display(data, **size) for title in (RELAUNCH, REUSE, STOP) if '▸ ' + title in line]
 
 
 class Journey:
@@ -317,24 +320,38 @@ class Journey:
         except AssertionError as error:
             raise AssertionError(f'{label}: wanted {before + [title]}, shown {prompts(t.data)}') from error
 
-    def run(self):
-        # 1. A conversation with durable history and work that will not finish.
-        first, A = self.launch('first')
-        conversation, stuck = A['Conversation'], A['Identity']['host']
-        first.send(HISTORY + '\r')
+    def occupy(self, t, conversation, text, children):
+        """Give a conversation durable history and work that will not finish."""
+        t.send(text + '\r')
         self.wait(lambda: self.rows("select 1 from turns where conversation_id=? and role='assistant'", conversation),
                   'first answer durable')
-        first.send('FIXTURE_DISPATCH\r')
-        self.wait(lambda: self.events('child-entered'), 'independent task running')
-        stuck_pid = self.events('child-entered')[0]['pid']
+        t.send('FIXTURE_DISPATCH\r')
+        self.wait(lambda: len(self.events('child-entered')) == children, 'independent task running')
         self.wait(lambda: self.rows("select count(*) from turns where conversation_id=? and role='assistant' "
                                     "and content like '%FIXTURE_OK%'", conversation)[0][0] >= 2,
                   'dispatch turn durable')
-        history = self.rows('select id,role,content from turns where conversation_id=? order by rowid', conversation)
-        stuck_owner = self.owner(conversation)
+        return self.turns(conversation)
+
+    def turns(self, conversation):
+        return self.rows('select id,role,content from turns where conversation_id=? order by rowid', conversation)
+
+    def run(self):
+        # 1. Two conversations on one host, each with history and unfinished work.
+        first, A = self.launch('first')
+        conversation, stuck = A['Conversation'], A['Identity']['host']
+        history = self.occupy(first, conversation, HISTORY, 1)
+        second, O = self.launch('other')
+        other = O['Conversation']
+        assert O['Identity'] == A['Identity'] and other != conversation
+        other_history = self.occupy(second, other, OTHER_HISTORY, 2)
+        stuck_pid = self.events('child-entered')[0]['pid']
+        assert self.events('child-entered')[1]['pid'] == stuck_pid
+        stuck_owner, other_owner = self.owner(conversation), self.owner(other)
         self.quit(first)
-        assert self.owner(conversation) == stuck_owner, 'close completed; it was not stuck'
-        self.record('close is stuck on retained work', owner=stuck_owner)
+        self.quit(second)
+        assert (self.owner(conversation), self.owner(other)) == (stuck_owner, other_owner), 'close completed; it was not stuck'
+        assert stuck_owner[0] == other_owner[0] == stuck
+        self.record('close is stuck on retained work in two conversations', owners=[stuck_owner, other_owner])
 
         # 2. Reopen on the same host. The first consent must launch, never stop.
         cli, B = self.launch('second')
@@ -370,19 +387,48 @@ class Journey:
         assert self.owner(conversation) == stuck_owner, 'decline moved ownership'
         self.record('declined stop consent was retried on the same fresh host', fresh=fresh)
 
-        # 5. The renewed consent stops the stuck host and recovers.
+        # 5. Another conversation on the stuck host. Its first prompt must be a new
+        # consent to use the running fresh host: neither a launch nor a stop.
+        def untouched(label):
+            assert self.hosts() == hosts, f'{label}: running hosts changed'
+            assert len(list((self.state / 'hosts').glob('*.starting'))) == 2, f'{label}: another host started'
+            assert self.owned.identity(stuck_pid) == stuck_identity, f'{label}: stuck host stopped'
+            assert (self.owner(conversation), self.owner(other)) == (stuck_owner, other_owner), f'{label}: ownership moved'
+
+        shown = [RELAUNCH, STOP, STOP]
+        for _ in range(2):  # decline the stop, then decline the first reuse offer
+            cli.send('n')
+            time.sleep(1)
+            cli.send(f'/resume {other}\r')
+            self.prompt(cli, shown, REUSE, 'consent for the other conversation')
+            untouched('before reuse consent')
+            shown.append(REUSE)
+        cli.send('y')
+        self.prompt(cli, shown, STOP, 'stop consent for the other conversation')
+        untouched('after reuse consent')
+        self.record('other conversation got its own consent on the same fresh host', conversation=other, fresh=fresh)
+
+        # 6. Its stop consent stops the stuck host and recovers that conversation.
         offset = len(cli.data)
         cli.send('y')
-        self.wait(lambda: self.owner(conversation)[0] == fresh, 'recovered ownership', 60)
-        owner = self.owner(conversation)
-        assert owner[2] == 'owned' and owner[1] != stuck_owner[1], owner
+        self.wait(lambda: self.owner(other)[0] == fresh, 'recovered ownership', 60)
+        owner = self.owner(other)
+        assert owner[2] == 'owned' and owner[1] != other_owner[1], owner
         assert self.owned.identity(stuck_pid) is None, 'recovery left the stuck host running'
-        self.wait(lambda: HISTORY in screen(cli.data[offset:]), 'history on screen')
-        kept = self.rows('select id,role,content from turns where conversation_id=? order by rowid', conversation)
-        assert kept[:len(history)] == history, 'committed history changed'
-        self.record('stop consent recovered the conversation', owner=owner)
+        self.wait(lambda: OTHER_HISTORY in screen(cli.data[offset:]), 'other history on screen')
+        assert self.turns(other)[:len(other_history)] == other_history, 'committed history changed'
+        self.record('stop consent recovered the other conversation', owner=owner)
 
-        # 6. The same CLI continues on the fresh host with that history.
+        # 7. The first conversation then reopens on the same fresh host.
+        offset = len(cli.data)
+        cli.send(f'/resume {conversation}\r')
+        self.wait(lambda: self.owner(conversation)[0] == fresh, 'first conversation recovered', 60)
+        self.wait(lambda: HISTORY in screen(cli.data[offset:]), 'history on screen')
+        assert self.turns(conversation)[:len(history)] == history, 'committed history changed'
+        assert len(list((self.state / 'hosts').glob('*.starting'))) == 2, 'recovery started another host'
+        self.record('first conversation recovered on the same fresh host', owner=self.owner(conversation))
+
+        # 8. The same CLI continues on the fresh host with that history.
         cli.send(RESUMED + '\r')
         self.wait(lambda: self.rows(
             "select 1 from turns where conversation_id=? and role='assistant' and rowid > "
@@ -392,10 +438,10 @@ class Journey:
         assert any(HISTORY in json.dumps(e['request']['Messages']) for e in calls), 'model request lost history'
         fresh_identity = self.owned.identity(calls[0]['pid'])
         assert fresh_identity and 'development-host' in fresh_identity['command'], fresh_identity
-        assert len(self.events('child-entered')) == 1, 'interrupted task was replayed'
+        assert len(self.events('child-entered')) == 2, 'interrupted task was replayed'
         self.quit(cli)
 
-        # 7. Reopen from a new CLI process: the result is durable, not a cached view.
+        # 9. Reopen from a new CLI process: the result is durable, not a cached view.
         again, C = self.launch('third')
         offset = len(again.data)
         again.send(f'/resume {conversation}\r')

@@ -203,6 +203,122 @@ func TestStuckRelaunchDeclinedStopCanBeRetried(t *testing.T) {
 	}
 }
 
+// After the stop is declined, another conversation held by the same stuck host
+// needs its own consent. It reuses the fresh host and still asks before stopping.
+func TestStuckRelaunchOtherConversationNeedsOwnConsent(t *testing.T) {
+	const reuse, stop = "Use the running fresh host to force-recover this conversation?", "Terminate the old host and recover this conversation?"
+	f := newStuckGenerationFixture(t)
+	f.freshServer.owner = "B"
+	m, result := f.relaunch(t)
+	publish := func(record map[string]any) {
+		t.Helper()
+		data, _ := json.Marshal(record)
+		writeStuckFixture(t, filepath.Join(f.state, "current-target.json"), string(data))
+	}
+	publish(f.returned)
+	prompted := func(m Model, result devHostResult, title, conversation string) Model {
+		t.Helper()
+		next, _ := m.applyDevHost(result)
+		m = next.(Model)
+		if m.pendingConfirm == nil || m.pendingConfirm.title != title || !strings.Contains(strings.Join(m.pendingConfirm.details, " "), "Conversation "+conversation+":") {
+			t.Fatalf("want %q for %s, got %+v (result: %v)", title, conversation, m.pendingConfirm, result.err)
+		}
+		return m
+	}
+	reopen := func(m Model, conversation string) (Model, devHostResult) {
+		t.Helper()
+		m, cmd := m.beginDevHostReopen(conversation)
+		if cmd == nil {
+			t.Fatalf("reopen unavailable: %s", m.errMsg)
+		}
+		return m, cmd().(devHostResult)
+	}
+	m = prompted(m, result, stop, "history")
+	m, _ = m.pendingConfirm.onNo(m)
+
+	m, result = reopen(m, "other")
+	if got := f.freshServer.request.GetRequester().GetHost(); got != "B" {
+		t.Fatalf("prior consent transferred: requester %s", got)
+	}
+	m = prompted(m, result, reuse, "other")
+	m, cmd := m.pendingConfirm.onNo(m)
+	if cmd != nil || m.pendingConfirm != nil || m.devHost.busy || m.devHost.relaunch.conversation != "history" || f.freshServer.calls != 2 {
+		t.Fatal("declined reuse was not inert")
+	}
+
+	// Consent binds the destination it named; a changed one is refused unasked.
+	m, result = reopen(m, "other")
+	m = prompted(m, result, reuse, "other")
+	publish(f.published)
+	changed, cmd := m.pendingConfirm.onYes(m)
+	result = cmd().(devHostResult)
+	if result.err == nil || result.relaunch != nil || f.freshServer.calls != 3 || f.stuckServer.calls != 1 {
+		t.Fatalf("changed destination used: %+v", result)
+	}
+	next, _ := changed.applyDevHost(result)
+	m = next.(Model)
+	publish(f.returned)
+
+	m, result = reopen(m, "other")
+	m = prompted(m, result, reuse, "other")
+	accept := m.pendingConfirm.onYes
+	m, cmd = accept(m)
+	if cmd == nil {
+		t.Fatal("accepted reuse not actionable")
+	}
+	if _, again := accept(m); again != nil {
+		t.Fatal("reuse consent accepted twice")
+	}
+	result = cmd().(devHostResult)
+	if request := f.freshServer.request; request.GetRequester().GetHost() != "C" || request.GetOwner().GetConversation() != "other" || request.GetConfirmOriginalRecovery() {
+		t.Fatalf("reuse consent did more than request an offer: %+v", request)
+	}
+	m = prompted(m, result, stop, "other")
+
+	// The new consent does not cover the first conversation either.
+	m, _ = m.pendingConfirm.onNo(m)
+	m, result = reopen(m, "history")
+	m = prompted(m, result, reuse, "history")
+	m, _ = m.pendingConfirm.onNo(m)
+
+	// A retry of the consented one goes straight to a new stop offer.
+	m, result = reopen(m, "other")
+	m = prompted(m, result, stop, "other")
+	challenge := fmt.Sprintf("fresh-%d", f.freshServer.calls)
+	_, cmd = m.pendingConfirm.onYes(m)
+	cmd()
+	if request := f.freshServer.request; !request.GetConfirmOriginalRecovery() || request.GetRecoveryChallenge() != challenge || request.GetOwner().GetConversation() != "other" || request.GetRequester().GetHost() != "C" {
+		t.Fatalf("stop consent not bound to this conversation's latest offer: %+v", request)
+	}
+	if argv, err := os.ReadFile(f.generationLog); err != nil || strings.Count(string(argv), "development-launch\n") != 1 {
+		t.Fatalf("another host launched: %v\n%s", err, argv)
+	}
+	if f.stuckServer.calls != 1 {
+		t.Fatalf("stuck host resumed %d times", f.stuckServer.calls)
+	}
+}
+
+// The same refusal without a matching accepted relaunch stays a plain failure.
+func TestRequesterRefusalWithoutRelaunchIsNotOffered(t *testing.T) {
+	f := newStuckGenerationFixture(t)
+	f.freshServer.owner = "B"
+	data, _ := json.Marshal(f.returned)
+	writeStuckFixture(t, filepath.Join(f.state, "current-target.json"), string(data))
+	for name, relaunch := range map[string]stuckRelaunch{
+		"none":        {},
+		"other stuck": {stuck: "A", fresh: "C", conversation: "history"},
+		"other fresh": {stuck: "B", fresh: "D", conversation: "history"},
+	} {
+		m := New(&agentclient.Client{}, false).WithDevHost(f.stuck, "test")
+		m.devHost.relaunch = relaunch
+		m, cmd := m.beginDevHostReopen("other")
+		next, _ := m.applyDevHost(cmd().(devHostResult))
+		if confirm := next.(Model).pendingConfirm; confirm != nil {
+			t.Fatalf("%s: prompted %q", name, confirm.title)
+		}
+	}
+}
+
 func TestStuckRelaunchRefusesUnverifiedGeneration(t *testing.T) {
 	for name, tc := range map[string]struct {
 		tamper   func(*testing.T, *stuckGenerationFixture)

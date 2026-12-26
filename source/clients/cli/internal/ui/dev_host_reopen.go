@@ -89,6 +89,8 @@ func (m Model) beginDevHostReopen(conversation string) (Model, tea.Cmd) {
 		// instead of surfacing a terminal dead end.
 		if err != nil && stuckHostBusy(err) {
 			err = &stuckResumeOffer{destination: latest, conversation: conversation}
+		} else if relaunch.needsConsent(err, requester, latest, conversation) {
+			err = &stuckResumeOffer{destination: latest, conversation: conversation, stuck: relaunch.stuck}
 		}
 
 		r.err = err

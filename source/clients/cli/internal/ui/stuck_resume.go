@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	protobuf "google.golang.org/protobuf/proto"
 )
 
 // stuckHostBusy matches the lifecycle admission gate's bare retained-work
@@ -28,9 +29,14 @@ func stuckHostBusy(err error) bool {
 // the client offers to relaunch a fresh host of the same build and rerun the
 // reopen on it. The stuck host then becomes a foreign source and the standard
 // cross-host recovery offer ("terminate the old host and recover") applies.
+//
+// When stuck is set, destination is instead the fresh host an earlier accepted
+// relaunch already started. The offer then asks to use it for this conversation
+// and launches nothing.
 type stuckResumeOffer struct {
 	destination  DevHostSelection
 	conversation string
+	stuck        string
 }
 
 func (o *stuckResumeOffer) Error() string {
@@ -54,9 +60,39 @@ func (r stuckRelaunch) requester(attached *proto.LifecycleIdentity, destination 
 	return attached
 }
 
+// needsConsent reports whether destination refused conversation only because the
+// attached stuck host asked, while the relaunch was accepted for another one.
+// The refusal carries no typed detail, so its exact text is matched; accepting
+// the resulting offer only repeats the request, which the server decides again.
+func (r stuckRelaunch) needsConsent(err error, attached *proto.LifecycleIdentity, destination DevHostSelection, conversation string) bool {
+	st := status.Convert(err)
+	return st.Code() == codes.FailedPrecondition && st.Message() == "authenticated source and selected destination required" &&
+		r.stuck != "" && r.stuck == attached.GetHost() && r.fresh == destination.Identity.GetHost() && r.conversation != conversation
+}
+
+// freshHost returns the destination the accepted offer named: the running fresh
+// host if it is still the published one, otherwise a newly launched instance.
+func (o *stuckResumeOffer) freshHost(ctx context.Context) (DevHostSelection, error) {
+	if o.stuck == "" {
+		path, err := selectFreshInstance(ctx, o.destination)
+		if err != nil {
+			return DevHostSelection{}, err
+		}
+		return ReadDevHostSelection(path)
+	}
+	latest, err := latestResumeSelection(o.destination)
+	if err != nil {
+		return latest, err
+	}
+	if !protobuf.Equal(latest.Identity, o.destination.Identity) || latest.Endpoint != o.destination.Endpoint || latest.TokenFile != o.destination.TokenFile {
+		return latest, fmt.Errorf("fresh host changed; reopen the conversation for a new offer")
+	}
+	return latest, nil
+}
+
 // offerStuckResume shows the relaunch consent. Acceptance is single-use: it
-// launches a separate instance (the old host and its conversations stay
-// untouched) and reruns the reopen on the fresh destination, delivering either
+// launches a separate instance, or uses the one already running (the old host
+// and its conversations stay untouched), and reruns the reopen on the fresh destination, delivering either
 // the standard recovery offer or a completed reopen.
 func (m Model) offerStuckResume(offer *stuckResumeOffer) (tea.Model, tea.Cmd) {
 	client, parent, gen := m.agent, m.convID, m.taskSubscriptionGeneration
@@ -68,6 +104,18 @@ func (m Model) offerStuckResume(offer *stuckResumeOffer) (tea.Model, tea.Cmd) {
 		"Consent is single-use for this conversation and the fresh destination. No host is stopped by this step.",
 	}
 	hints := "y: relaunch fresh host and continue · n/esc/enter: cancel"
+	stuck := offer.stuck
+	if stuck == "" {
+		stuck = offer.destination.Identity.GetHost()
+	} else {
+		title = "Use the running fresh host to force-recover this conversation?"
+		details = []string{
+			fmt.Sprintf("Conversation %s: your earlier relaunch consent covered a different conversation. The stuck host is %s; the fresh host already running is %s.", offer.conversation, stuck, offer.destination.Identity.GetHost()),
+			"No other host starts. The reopen reruns on the fresh host, which offers to terminate the host still holding this conversation and recover it. That termination would interrupt all work on the old host, including this CLI's own session if it is there; committed history is preserved.",
+			"Consent is single-use for this conversation and that fresh host. No host is stopped by this step.",
+		}
+		hints = "y: use fresh host and continue · n/esc/enter: cancel"
+	}
 	m.enqueueConfirmation(&confirmRequest{title: title, details: details, hints: hints, extras: map[string]func(Model) (Model, tea.Cmd){"enter": decline}, onNo: decline, onYes: func(m Model) (Model, tea.Cmd) {
 		m.pendingConfirm = nil
 		if m.agent != client || m.convID != parent || m.taskSubscriptionGeneration != gen || m.devHost == nil || m.devHost.busy {
@@ -78,17 +126,12 @@ func (m Model) offerStuckResume(offer *stuckResumeOffer) (tea.Model, tea.Cmd) {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
 			result := devHostResult{action: "reopen", fenced: true, origin: client, originID: parent, generation: gen}
-			path, err := selectFreshInstance(ctx, offer.destination)
+			fresh, err := offer.freshHost(ctx)
 			if err != nil {
 				result.err = err
 				return result
 			}
-			fresh, err := ReadDevHostSelection(path)
-			if err != nil {
-				result.err = err
-				return result
-			}
-			result.relaunch = &stuckRelaunch{stuck: offer.destination.Identity.GetHost(), fresh: fresh.Identity.GetHost(), conversation: offer.conversation}
+			result.relaunch = &stuckRelaunch{stuck: stuck, fresh: fresh.Identity.GetHost(), conversation: offer.conversation}
 			// The fresh host makes this request. A host never offers its own
 			// termination, so naming the stuck host would refuse the offer. The
 			// accepted consent already covers this CLI's session on that host.
