@@ -41,7 +41,7 @@ window.Opened += async (_, _) =>
                     await Task.Delay(25, timeout.Token);
                 window.UpdateLayout();
                 var left = window.FindControl<Grid>("ProjectsPane")!.IsVisible;
-                var right = window.FindControl<Border>("PreviewPane")!.IsVisible;
+                var right = window.FindControl<Grid>("PreviewPane")!.IsVisible;
                 Console.WriteLine($"{width}: projects={left}, preview={right}, selection={draft.SelectionStart}:{draft.SelectionEnd}");
                 if (left != projects || right != preview || composer.Child != draft || draft.Text != "first line\nsecond line" ||
                     draft.SelectionStart != 2 || draft.SelectionEnd != 7) throw new InvalidOperationException();
