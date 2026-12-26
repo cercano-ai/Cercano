@@ -277,6 +277,25 @@ public sealed class WorkspaceTurnTests
         Assert.Equal(2, vm.Chats.Count());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpdateReopensExactChatEvenBeforeFirstMessage(bool listed)
+    {
+        using var first = new Controlled { PinnedConversation = "temp", Listed = listed };
+        using var next = new Controlled { PinnedConversation = "other" };
+        IAgentSession current = first;
+        var vm = new WorkspaceViewModel { AdoptChat = s => current = s,
+            ResumeOwner = (id, _) => { Assert.Equal("other", id); return Task.FromResult<IAgentSession>(next); } };
+        await vm.LoadAsync(first, "test", default);
+        await vm.RestoreUpdatedChatAsync("other");
+        await vm.HistoryLoaded;
+        Assert.Same(next, current);
+        Assert.Equal("other", vm.Selected?.Id);
+        Assert.Single(vm.Chats, c => c.Id == "other");
+        Assert.Equal(0, first.Calls + next.Calls);
+    }
+
     private sealed class Controlled : IAgentSession, IWorkspaceTurnSession, IPromptSession, IChatRecapSession
     {
         public int RecapReads { get; private set; }

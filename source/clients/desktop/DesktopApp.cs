@@ -69,6 +69,8 @@ public sealed class DesktopApp : Application
                     async Task<bool> Takeover(string conversation) => !token.IsCancellationRequested && !releasing &&
                         await new TakeoverDialog(conversation).ShowDialog<bool>(window) && !releasing && !token.IsCancellationRequested;
                     var target = ParseTarget(desktop.Args ?? []);
+                    var restartChat = await UpdateLaunch.WaitForPreviousAsync(token);
+                    if (restartChat != null && (target.Host == null || target.Observe)) throw new InvalidDataException();
                     var connected = target.Latest
                         ? await AgentSession.AttachLatestAsync(token, takeover: Takeover)
                         : target.Host != null
@@ -83,6 +85,19 @@ public sealed class DesktopApp : Application
                     {
                         if (connected.IsPinned)
                         {
+                            if (OperatingSystem.IsMacOS() && UpdateLaunch.Project(AppContext.BaseDirectory) is { } project)
+                            {
+                                model.StartDesktopUpdate = async (chat, cancellation) =>
+                                {
+                                    var owner = session!;
+                                    bool Current() => !releasing && session == owner && !owner.ControlLost.IsCompleted &&
+                                        owner.PinnedConversation == chat && model.Selected?.Id == chat;
+                                    if (!Current()) throw new InvalidOperationException();
+                                    await UpdateLaunch.StartAsync(project, owner.DesktopStore, chat,
+                                        desktop.Args?.Contains("--daylight") == true, Current, cancellation);
+                                    Avalonia.Threading.Dispatcher.UIThread.Post(window.Close);
+                                };
+                            }
                             model.AcquireChat = async cancellation => releasing
                                 ? throw new InvalidOperationException() : await session!.AcquireFreshAsync(cancellation);
                             model.ResumeOwner = async (id, cancellation) =>
@@ -104,6 +119,24 @@ public sealed class DesktopApp : Application
                         }
                         await model.ConfigureNavigationAsync(connected.NavigationIdentity);
                         if (!token.IsCancellationRequested) await model.LoadAsync(session, connected.Address, token);
+                        if (restartChat != null && !token.IsCancellationRequested)
+                        {
+                            // The launcher supplied a temporary owner. Release it only once
+                            // the replacement has attached, before ChangeOwner disposes it.
+                            var resume = model.ResumeOwner!;
+                            model.ResumeOwner = async (id, cancellation) =>
+                            {
+                                var replacement = await resume(id, cancellation);
+                                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                                try { await connected.ReleaseAsync(deadline.Token); }
+                                catch (Exception error) when (error is Grpc.Core.RpcException or IOException or
+                                    InvalidOperationException or OperationCanceledException)
+                                { Console.Error.WriteLine("Could not confirm temporary session release."); }
+                                return replacement;
+                            };
+                            try { await model.RestoreUpdatedChatAsync(restartChat); }
+                            finally { model.ResumeOwner = resume; }
+                        }
                     }
                 }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or

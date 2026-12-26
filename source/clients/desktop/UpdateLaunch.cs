@@ -1,0 +1,108 @@
+using System.Diagnostics;
+
+namespace Cercano.Desktop;
+
+public sealed partial class AgentSession
+{
+    internal string DesktopStore => pin?.StoreIdentity ?? throw new InvalidOperationException();
+}
+
+internal static class UpdateLaunch
+{
+    const string RestartKey = "CERCANO_DESKTOP_RESTART";
+
+    // Only a source-built app at the launcher’s stable location can update itself.
+    // Never use an agent-supplied working folder as a build script location.
+    internal static string? Project(string executableDirectory)
+    {
+        var directory = new DirectoryInfo(executableDirectory);
+        if (directory.Name != "MacOS" || directory.Parent?.Name != "Contents" ||
+            directory.Parent.Parent?.Name != "Cercano.app" || directory.Parent.Parent.Parent?.Name != "bin") return null;
+        var project = directory.Parent.Parent.Parent.Parent?.FullName;
+        return project != null && File.Exists(Path.Combine(project, "update-desktop.py")) ? project : null;
+    }
+
+    internal static async Task StartAsync(string project, string store, string chat, bool daylight,
+        Func<bool> current, CancellationToken token)
+    {
+        var state = Path.GetDirectoryName(store);
+        if (state == null || !Path.IsPathFullyQualified(state) || Path.GetFileName(store) != "conversations.db")
+            throw new InvalidOperationException();
+        var build = new ProcessStartInfo("python3") { WorkingDirectory = project, UseShellExecute = false,
+            RedirectStandardOutput = true, RedirectStandardInput = true };
+        build.ArgumentList.Add(Path.Combine(project, "update-desktop.py"));
+        // The installed terminal launcher may point at main. Build the agent
+        // and the app from the same source tree as this running bundle.
+        var checkout = Path.GetFullPath(Path.Combine(project, "..", "..", ".."));
+        build.Environment["CERCANO_REPO"] = checkout;
+        build.Environment["CERCANO_DEVELOPMENT_STATE"] = state;
+        using var process = Process.Start(build) ?? throw new IOException();
+        process.StandardInput.Close();
+        var output = await process.StandardOutput.ReadToEndAsync(token);
+        await process.WaitForExitAsync(token);
+        var selection = output.TrimEnd('\r','\n');
+        if (process.ExitCode != 0 || !Path.IsPathFullyQualified(selection) ||
+            Path.GetDirectoryName(selection) != Path.Combine(state, "selections") ||
+            PinnedHost.Load(selection, installed: true).StoreIdentity != store || !current()) throw new IOException();
+        token.ThrowIfCancellationRequested();
+        var open = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
+        open.ArgumentList.Add("-n");
+        void Forward(string name, string? value)
+        {
+            if (value == null) return;
+            open.ArgumentList.Add("--env");
+            open.ArgumentList.Add($"{name}={value}");
+        }
+        Forward(RestartKey, $"{Environment.ProcessId}:{chat}");
+        Forward("CERCANO_DEVELOPMENT_STATE", state);
+        foreach (var name in new[] { "CERCANO_DISABLE_CREDENTIALS", "CERCANO_DEVELOPMENT_CONFIG_AUTHORITY",
+            "CERCANO_RUNTIME_ROOT", "CERCANO_REPO", "PATH" }) Forward(name, Environment.GetEnvironmentVariable(name));
+        open.ArgumentList.Add(Path.Combine(project, "bin", "Cercano.app"));
+        open.ArgumentList.Add("--args");
+        open.ArgumentList.Add("--dev-host");
+        open.ArgumentList.Add(selection);
+        if (daylight) open.ArgumentList.Add("--daylight");
+        using var launch = Process.Start(open) ?? throw new IOException();
+        await launch.WaitForExitAsync(token);
+        if (launch.ExitCode != 0) throw new IOException();
+    }
+
+    internal static async Task<string?> WaitForPreviousAsync(CancellationToken token)
+    {
+        var value = Environment.GetEnvironmentVariable(RestartKey);
+        if (value == null) return null;
+        Environment.SetEnvironmentVariable(RestartKey, null);
+        var parts = value.Split(':', 2);
+        if (parts.Length != 2 || !int.TryParse(parts[0], out var pid) || pid <= 0 ||
+            pid == Environment.ProcessId || string.IsNullOrWhiteSpace(parts[1])) throw new InvalidDataException();
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
+        budget.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            using var previous = Process.GetProcessById(pid);
+            await previous.WaitForExitAsync(budget.Token);
+        }
+        catch (ArgumentException) { /* The previous instance already closed. */ }
+        return parts[1];
+    }
+}
+
+public sealed partial class WorkspaceViewModel
+{
+    internal async Task RestoreUpdatedChatAsync(string id)
+    {
+        var original = agent;
+        await HistoryLoaded;
+        if (original != agent || Viewing || lifetime.IsCancellationRequested || OwnerId == null ||
+            OwnerId == id || ResumeOwner == null || Selected?.Id != OwnerId) return;
+        var target = history.FirstOrDefault(chat => chat.Id == id);
+        if (target == null)
+        {
+            target = new ChatSummary(id, "New chat", "", "");
+            history = [target, ..history];
+        }
+        Selected = target;
+        await HistoryLoaded;
+        if (original == agent && Selected?.Id == id) await ResumeChat();
+    }
+}

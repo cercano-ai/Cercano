@@ -1,0 +1,201 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Xunit;
+
+namespace Cercano.Desktop.WindowTests;
+
+// Restart with Update in the Help overlay: shown only when the host provides the
+// callback, never started without an explicit click, refused while the pinned
+// chat is busy or has drafts, and failure text is fixed.
+public class DesktopUpdateTests
+{
+    [AvaloniaFact]
+    public async Task HiddenWithoutCallbackAndNeverStartedOnLoad()
+    {
+        var calls = 0;
+        using var plain = await Open(callback: null);
+        Assert.False(plain.Model.ShowRestartWithUpdate);
+        Assert.False(plain.Control<StackPanel>("HelpUpdate").IsVisible);
+
+        using var fixture = await Open((_, _) => { calls++; return Task.CompletedTask; });
+        Assert.True(fixture.Model.ShowRestartWithUpdate);
+        var button = fixture.Control<Button>("HelpRestartWithUpdate");
+        Assert.Equal("Restart with Update", AutomationProperties.GetName(button));
+        Assert.Equal(0, calls); // no startup auto-build
+    }
+
+    [AvaloniaFact]
+    public async Task SuccessPassesPinnedChatAndLifetime()
+    {
+        using var lifetime = new CancellationTokenSource();
+        (string Chat, CancellationToken Token)? seen = null;
+        var gate = new TaskCompletionSource();
+        using var fixture = await Open(async (chat, token) => { seen = (chat, token); await gate.Task; }, lifetime.Token);
+        var run = fixture.Model.RestartWithUpdate();
+        Assert.True(fixture.Model.ChangingChat);
+        Assert.False(fixture.Model.CanRestartWithUpdate);
+        Assert.Contains("Building the update", fixture.Model.UpdateStatus);
+        await fixture.Model.RestartWithUpdate(); // double click is ignored
+        gate.SetResult();
+        await run;
+        Assert.Equal("mine", seen!.Value.Chat);
+        Assert.Equal(lifetime.Token, seen.Value.Token);
+        Assert.False(fixture.Model.ChangingChat);
+        Assert.Contains("Update started", fixture.Model.UpdateStatus);
+    }
+
+    [AvaloniaFact]
+    public async Task DoubleClickStartsOnce()
+    {
+        var calls = 0;
+        var gate = new TaskCompletionSource();
+        using var fixture = await Open(async (_, _) => { calls++; await gate.Task; });
+        var first = fixture.Model.RestartWithUpdate();
+        var second = fixture.Model.RestartWithUpdate();
+        gate.SetResult();
+        await Task.WhenAll(first, second);
+        Assert.Equal(1, calls);
+    }
+
+    [AvaloniaFact]
+    public async Task FailureShowsFixedTextAndRestoresChat()
+    {
+        using var fixture = await Open((_, _) => throw new InvalidOperationException("/secret/path build log"));
+        await fixture.Model.RestartWithUpdate();
+        Assert.False(fixture.Model.ChangingChat);
+        Assert.True(fixture.Model.CanRestartWithUpdate);
+        Assert.Equal("Update did not start. Your chat is unchanged. Check the build, then try again.", fixture.Model.UpdateStatus);
+        Assert.DoesNotContain("secret", fixture.Model.Status);
+        fixture.Window.UpdateLayout();
+        var status = fixture.Control<TextBlock>("HelpUpdateStatus");
+        Assert.True(status.IsVisible);
+        Assert.Equal(fixture.Model.UpdateStatus, status.Text);
+    }
+
+    [AvaloniaFact]
+    public async Task RefusesDraftInAnotherChat()
+    {
+        var calls = 0;
+        using var fixture = await Open((_, _) => { calls++; return Task.CompletedTask; });
+        fixture.Model.Selected = fixture.Model.Chats.First(c => c.Id == "other");
+        await fixture.Model.HistoryLoaded;
+        fixture.Model.Draft = "unsent";
+        fixture.Model.NewChat(); // back to the pinned chat
+        await fixture.Model.HistoryLoaded;
+        Assert.Equal("mine", fixture.Model.Selected?.Id);
+        await fixture.Model.RestartWithUpdate();
+        Assert.Equal(0, calls);
+        Assert.Contains("unsent drafts", fixture.Model.UpdateStatus);
+        Assert.Equal("unsent", DraftOf(fixture.Model, "other")); // the draft is kept
+    }
+
+    [AvaloniaFact]
+    public async Task RefusesWhenPinnedChatIsNotSelected()
+    {
+        var calls = 0;
+        using var fixture = await Open((_, _) => { calls++; return Task.CompletedTask; });
+        fixture.Model.Selected = fixture.Model.Chats.First(c => c.Id == "other");
+        await fixture.Model.HistoryLoaded;
+        await fixture.Model.RestartWithUpdate();
+        Assert.Equal(0, calls);
+        Assert.Contains("own chat selected", fixture.Model.UpdateStatus);
+    }
+
+    [AvaloniaFact]
+    public async Task RefusesDuringActiveTurn()
+    {
+        var calls = 0;
+        using var fixture = await Open((_, _) => { calls++; return Task.CompletedTask; });
+        fixture.Model.Draft = "hello";
+        var send = fixture.Model.Send();
+        Assert.True(fixture.Model.CanStop);
+        await fixture.Model.RestartWithUpdate();
+        Assert.Equal(0, calls);
+        Assert.Contains("current reply", fixture.Model.UpdateStatus);
+        fixture.Session.Reply.SetResult();
+        await send;
+    }
+
+    [AvaloniaFact]
+    public async Task RefusesWhileHistoryIsLoading()
+    {
+        var calls = 0;
+        var session = new PinnedFixture { HoldHistory = true };
+        using var fixture = await Open((_, _) => { calls++; return Task.CompletedTask; }, session: session, awaitHistory: false);
+        await fixture.Model.RestartWithUpdate();
+        Assert.Equal(0, calls);
+        Assert.Contains("finish loading", fixture.Model.UpdateStatus);
+        session.History.SetResult();
+        await fixture.Model.HistoryLoaded;
+    }
+
+    [AvaloniaFact]
+    public async Task RefusesWithoutHydratedSession()
+    {
+        var calls = 0;
+        var model = new WorkspaceViewModel { StartDesktopUpdate = (_, _) => { calls++; return Task.CompletedTask; } };
+        await model.RestartWithUpdate();
+        Assert.Equal(0, calls);
+        Assert.Contains("Connect to your chat", model.UpdateStatus);
+    }
+
+    private static string DraftOf(WorkspaceViewModel model, string id)
+    {
+        var keep = model.Selected;
+        model.Selected = model.Chats.First(c => c.Id == id);
+        var draft = model.Draft;
+        model.Selected = keep;
+        return draft;
+    }
+
+    private static async Task<UpdateWindow> Open(Func<string, CancellationToken, Task>? callback,
+        CancellationToken lifetime = default, PinnedFixture? session = null, bool awaitHistory = true)
+    {
+        session ??= new PinnedFixture();
+        var model = new WorkspaceViewModel { StartDesktopUpdate = callback };
+        await model.LoadAsync(session, "test", lifetime);
+        if (awaitHistory) await model.HistoryLoaded;
+        var window = new MainWindow { DataContext = model };
+        window.Show();
+        window.UpdateLayout();
+        return new UpdateWindow(session, model, window);
+    }
+
+    private sealed class UpdateWindow(PinnedFixture session, WorkspaceViewModel model, MainWindow window) : IDisposable
+    {
+        public PinnedFixture Session => session;
+        public WorkspaceViewModel Model => model;
+        public MainWindow Window => window;
+        public T Control<T>(string name) where T : Control => window.FindControl<T>(name)!;
+        public void Dispose() { window.Close(); session.Dispose(); }
+    }
+
+    private sealed class PinnedFixture : IAgentSession, ITurnSession
+    {
+        public bool HoldHistory { get; init; }
+        public TaskCompletionSource History { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Reply { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string? PinnedConversation => "mine";
+
+        public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<ChatSummary>>([new("mine", "Own", "", ""), new("other", "Other", "", "")]);
+
+        public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+        {
+            if (HoldHistory && id == "mine") await History.Task.WaitAsync(token);
+            yield break;
+        }
+
+        public async IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+        {
+            await Reply.Task.WaitAsync(token);
+            yield break;
+        }
+
+        public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) =>
+            throw new NotSupportedException();
+        public void Dispose() { }
+    }
+}

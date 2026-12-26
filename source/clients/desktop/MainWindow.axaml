@@ -485,6 +485,15 @@
             <TextBlock TextWrapping="Wrap" Text="Close task tab (×) hides the tab in this window without stopping the task. Use Reopen tabs to bring it back."/>
             <TextBlock TextWrapping="Wrap" Text="Stop… on a task asks for confirmation before requesting a stop. It appears only when stopping is available to you, and does not close the tab."/>
             <TextBlock x:Name="HelpVersion" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+            <StackPanel x:Name="HelpUpdate" Spacing="6" IsVisible="{Binding ShowRestartWithUpdate}">
+              <TextBlock TextWrapping="Wrap" Text="Restart with Update builds this checkout, then closes and reopens Cercano on your chat. It runs only when you choose it."/>
+              <Button x:Name="HelpRestartWithUpdate" Content="Restart with Update" HorizontalAlignment="Left"
+                      Command="{Binding RestartWithUpdate}" IsEnabled="{Binding CanRestartWithUpdate}"
+                      AutomationProperties.Name="Restart with Update"
+                      ToolTip.Tip="Build the update, then close and reopen Cercano on your chat"/>
+              <TextBlock x:Name="HelpUpdateStatus" TextWrapping="Wrap" Text="{Binding UpdateStatus}"
+                         IsVisible="{Binding HasUpdateStatus}" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
           </StackPanel>
         </ScrollViewer>
         <Button Grid.Row="2" x:Name="HelpClose" Content="Close help" HorizontalAlignment="Right"/>

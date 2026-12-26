@@ -461,11 +461,55 @@ def confirmed_upgrade(state, db, authority, repo, env):
     return backup
 
 
+DESKTOP_UPDATE = '--desktop-update'
+
+
+def desktop_update_mode(argv):
+    """Exact `--repo REPO --desktop-update`; any other placement is refused.
+
+    Later placements already fail parse_args as unsupported flags (or remain
+    CLI positionals after a parsing stop, unchanged).
+    """
+    if len(argv) == 4 and argv[1] == '--repo' and argv[2] and argv[3] == DESKTOP_UPDATE:
+        return True
+    if DESKTOP_UPDATE in argv[1:3]:
+        raise ValueError(DESKTOP_UPDATE + ' must be the sole argument after --repo REPO')
+    return False
+
+
+def desktop_selection(selection, generation, state, authority):
+    """Validate a delivered (non-handoff) selection for the desktop client.
+
+    Go already claimed delivery: never abort or release on refusal here.
+    """
+    path = None
+    try:
+        path = selection_file(selection, state)
+        details = object_json(path)
+        if 'Fixture' in details and details['Fixture'] is not False:
+            raise ValueError('fixture selection refused')
+        operation_id = details.get('LaunchOperation')
+        candidate = details.get('OperationFile')
+        if (not isinstance(operation_id, str) or not operation_id or not isinstance(candidate, str)
+                or Path(candidate) != state / 'launch-operations' / (operation_id + '.json')
+                or Path(candidate).resolve() != Path(candidate)):
+            raise ValueError('exact launch operation required')
+        if details.get('ConfigAuthority') != str(authority):
+            raise ValueError('selection config authority mismatch')
+        if details.get('Generation') != str(generation):
+            raise ValueError('selection generation differs from published generation')
+        validate_generation(details['Generation'], state)
+    except (OSError, ValueError, KeyError) as cause:
+        raise ValueError(f'{cause}; delivered selection retained ({path or selection!r}), do not abort') from cause
+    return path
+
+
 def main():
     # Same identity as agentclient.acquireAutoLaunchLock (os.TempDir()), taken
     # before setup/runtime/development acquisition locks. CLOEXEC releases at CLI
     # entry, after migration and host acquisition; reconnect cannot spawn mid-upgrade.
-    if parse_args(sys.argv[3:])[2]:
+    desktop = desktop_update_mode(sys.argv)
+    if not desktop and parse_args(sys.argv[3:])[2]:
         return launch_main()
     feedback('Starting Cercano...')
     path = Path(os.environ.get('TMPDIR') or '/tmp') / 'cercano-agent-launch.lock'
@@ -477,11 +521,12 @@ def main():
         if not stat.S_ISREG(mode.st_mode) or mode.st_uid != os.getuid() or mode.st_nlink != 1:
             raise ValueError('unsafe SDK launch lock')
         acquire_lock(lock, 'launch lock')
-        launch_main()
+        launch_main(True) if desktop else launch_main()
 
 
-def launch_main():
-    selected, args, info = parse_args(sys.argv[3:])
+def launch_main(desktop=False):
+    # Desktop update: no selector, CLI args, informational flags or exec.
+    selected, args, info = (None, [], None) if desktop else parse_args(sys.argv[3:])
     if info:
         if info == 'version':
             ordinary_output('cercano development source launcher (binary version requires an explicit generation)')
@@ -505,7 +550,10 @@ def launch_main():
                          'only the exact state/conversations.db path is supported. '
                          'Select its state with CERCANO_DEVELOPMENT_STATE or unset the DB override.')
     explicit_authority = os.environ.get('CERCANO_DEVELOPMENT_CONFIG_AUTHORITY')
-    if selected is None:
+    if desktop:
+        if not os.path.lexists(state):
+            raise ValueError('desktop update requires existing prepared state; no provisioning performed')
+    elif selected is None:
         if explicit_authority and explicit_authority != str(state / 'config.yaml') and not state.exists():
             raise ValueError('explicit config authority requires already prepared isolated state; no ambient provisioning')
         prepare_if_absent(state, repo, runtime_env)
@@ -525,6 +573,8 @@ def launch_main():
     with phase('inspection'):
         compatible = compatible_store(db)
     if not compatible:
+        if desktop:
+            raise ValueError('desktop update requires compatible store; no upgrade performed, run ordinary cercano')
         if selected is not None:
             raise ValueError('explicit selection requires compatible store; retry ordinary cercano')
         backup = confirmed_upgrade(state, db, authority, repo, runtime_env)
@@ -583,6 +633,12 @@ def launch_main():
     validate_generation(generation, state)
     binary = str(Path(generation) / 'cercano')
     feedback('Acquiring development host...')
+    if desktop:
+        # Normal delivered selection (no --launch-handoff); never exec the CLI.
+        selection = progress_check_output([binary, 'development-launch', '--state', str(state), '--generation', generation, '--runtime-root', str(runtime), '--config-authority', str(authority)], env=runtime_env, text=True).strip()
+        path = desktop_selection(selection, generation, state, authority)
+        ordinary_output(str(path), flush=True)
+        return
     selection = progress_check_output([binary, 'development-launch', '--launch-handoff', '--state', str(state), '--generation', generation, '--runtime-root', str(runtime), '--config-authority', str(authority)], env=runtime_env, text=True).strip()
     handoff_development_selection(binary, generation, selection, state, args, runtime_env)
 
@@ -592,6 +648,9 @@ if __name__ == '__main__':
         main()
     except (OSError, ValueError, KeyError, IndexError, sqlite3.Error, subprocess.CalledProcessError) as error:
         ordinary_output('[cercano] launch refused: ' + str(error), file=sys.stderr)
+        if DESKTOP_UPDATE in sys.argv[1:]:
+            ordinary_output('Desktop update requires existing prepared, compatible state; run ordinary cercano to prepare or upgrade.', file=sys.stderr)
+            sys.exit(78)
         ordinary_output('Absent state is prepared automatically from existing config.yaml. Existing incompatible state requires confirmed upgrade; unverified or surviving writers block migration.', file=sys.stderr)
         sys.exit(78)
 
