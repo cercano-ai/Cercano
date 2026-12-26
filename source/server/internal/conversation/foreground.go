@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // ForegroundAccounting is local accounting only. The original context and
@@ -23,17 +24,31 @@ func ForegroundAccount(ctx context.Context) *ForegroundAccounting {
 	return a
 }
 
-func foregroundWrite(ctx context.Context, policy WritePolicy, legacy func() error, result func() StorageResult) error {
+// requiredWriteTimeout exceeds SQLite's five-second writer wait.
+const requiredWriteTimeout = 10 * time.Second
+
+// foregroundWrite has no retry producer: a required write refused because its
+// client went away would stay pending on the sealed scope and block release
+// forever. Such a write therefore runs on a bounded context that keeps ctx's
+// ownership capability but not its cancellation. Its result is still accounted
+// exactly as reported, so other refusals and unknown outcomes keep blocking.
+// Policies that may abandon a refused write still observe cancellation.
+func foregroundWrite(ctx context.Context, policy WritePolicy, legacy func(context.Context) error, result func(context.Context) StorageResult) error {
 	a := ForegroundAccount(ctx)
 	if a == nil {
-		return legacy()
+		return legacy(ctx)
 	}
 	record, err := a.BeginWrite(policy)
 	if err != nil {
 		a.Fail(err)
 		return err
 	}
-	r := result()
+	if policy == RequireWrite {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), requiredWriteTimeout)
+		defer cancel()
+	}
+	r := result(ctx)
 	if err := record(r); err != nil {
 		a.Fail(err)
 		return err
@@ -51,25 +66,25 @@ func foregroundWrite(ctx context.Context, policy WritePolicy, legacy func() erro
 	return r.Err
 }
 func ForegroundEnsure(ctx context.Context, s Store, id, dir, model string) error {
-	legacy := func() error { return s.EnsureConversation(ctx, id, dir, model) }
-	return foregroundWrite(ctx, RequireWrite, legacy, func() StorageResult {
+	legacy := func(ctx context.Context) error { return s.EnsureConversation(ctx, id, dir, model) }
+	return foregroundWrite(ctx, RequireWrite, legacy, func(ctx context.Context) StorageResult {
 		if v, ok := s.(interface {
 			EnsureConversationResult(context.Context, string, string, string) StorageResult
 		}); ok {
 			return v.EnsureConversationResult(ctx, id, dir, model)
 		}
-		return NewStorageResult(OutcomeUnknown, legacy())
+		return NewStorageResult(OutcomeUnknown, legacy(ctx))
 	})
 }
 func ForegroundDevWorkDir(ctx context.Context, s Store, id, dir string) error {
-	legacy := func() error { return s.SetDevWorkDir(ctx, id, dir) }
-	return foregroundWrite(ctx, RequireWrite, legacy, func() StorageResult {
+	legacy := func(ctx context.Context) error { return s.SetDevWorkDir(ctx, id, dir) }
+	return foregroundWrite(ctx, RequireWrite, legacy, func(ctx context.Context) StorageResult {
 		if v, ok := s.(interface {
 			SetDevWorkDirResult(context.Context, string, string) StorageResult
 		}); ok {
 			return v.SetDevWorkDirResult(ctx, id, dir)
 		}
-		return NewStorageResult(OutcomeUnknown, legacy())
+		return NewStorageResult(OutcomeUnknown, legacy(ctx))
 	})
 }
 func ForegroundAppend(ctx context.Context, s Store, t Turn, allowCanceledInput bool) error {
@@ -84,8 +99,8 @@ func ForegroundAppendWithCommit(ctx context.Context, s Store, t Turn, allowCance
 	if allowCanceledInput {
 		policy = AbandonCanceledInput
 	}
-	legacy := func() error { return s.Append(ctx, t) }
-	err = foregroundWrite(ctx, policy, legacy, func() StorageResult {
+	legacy := func(ctx context.Context) error { return s.Append(ctx, t) }
+	err = foregroundWrite(ctx, policy, legacy, func(ctx context.Context) StorageResult {
 		if v, ok := s.(interface {
 			AppendResult(context.Context, Turn) StorageResult
 		}); ok {
@@ -93,7 +108,7 @@ func ForegroundAppendWithCommit(ctx context.Context, s Store, t Turn, allowCance
 			committed = r.Evidence() == OutcomeCommitted
 			return r
 		}
-		err := legacy()
+		err := legacy(ctx)
 		if e, ok := err.(*TurnWriteRefused); ok && e != nil {
 			return NewStorageResult(OutcomeNotEntered, err)
 		}

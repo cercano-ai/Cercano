@@ -101,6 +101,8 @@ func TestStuckRelaunchRerunsReopenOnFreshDestination(t *testing.T) {
 
 	dest, f := resumeFixture(t, false)
 	f.stuckBusy = true
+	// Only a packaged host selects its agent through PATH.
+	dest.Identity.Build = "installed-fixture"
 	dest.Identity.Store = filepath.Join(state, "conversations.db")
 	data, _ := json.Marshal(dest)
 	if err := os.WriteFile(filepath.Join(state, "current-target.json"), data, 0600); err != nil {

@@ -33,6 +33,8 @@ type DevHostSelection struct {
 	Identity        *proto.LifecycleIdentity
 	Conversation    string
 	Epoch           string
+	// Generation is the published artifact directory behind Identity.Build.
+	Generation string `json:",omitempty"`
 }
 
 func ReadDevHostSelection(path string) (DevHostSelection, error) {

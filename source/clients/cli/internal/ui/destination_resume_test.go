@@ -61,11 +61,15 @@ func (s *destinationResumeFixture) LifecycleResume(_ context.Context, r *pb.Life
 }
 func resumeFixture(t *testing.T, legacy bool) (DevHostSelection, *destinationResumeFixture) {
 	t.Helper()
+	return resumeFixtureHost(t, "B", legacy)
+}
+func resumeFixtureHost(t *testing.T, host string, legacy bool) (DevHostSelection, *destinationResumeFixture) {
+	t.Helper()
 	token := filepath.Join(t.TempDir(), "token")
 	if err := devhostauth.Create(token); err != nil {
 		t.Fatal(err)
 	}
-	auth, err := devhostauth.Load("B", token)
+	auth, err := devhostauth.Load(host, token)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +77,7 @@ func resumeFixture(t *testing.T, legacy bool) (DevHostSelection, *destinationRes
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := &pb.LifecycleIdentity{Host: "B", Build: "fixture", Contract: "fixture", Schema: 2, Store: "fixture.db"}
+	id := &pb.LifecycleIdentity{Host: host, Build: "fixture", Contract: "fixture", Schema: 2, Store: "fixture.db"}
 	f := &destinationResumeFixture{identity: id, legacy: legacy, recoveryToken: token}
 	g := grpc.NewServer(auth.ServerOptions()...)
 	pb.RegisterAgentServer(g, f)

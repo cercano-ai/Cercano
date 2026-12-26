@@ -62,7 +62,7 @@ func (m Model) offerStuckResume(offer *stuckResumeOffer) (tea.Model, tea.Cmd) {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
 			result := devHostResult{action: "reopen", fenced: true, origin: client, originID: parent, generation: gen}
-			path, err := SelectInstalledSession(ctx, "", "", true)
+			path, err := selectFreshInstance(ctx, offer.destination)
 			if err != nil {
 				result.err = err
 				return result

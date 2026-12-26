@@ -31,7 +31,9 @@ Two destination==owner cases exist:
   (`stuckHostBusy`: code Unknown, exact retained-work message — near matches
   stay refusals) and offers the relaunch-and-recover consent: a fresh host of
   the same build starts beside the stuck one (`development-launch
-  --new-instance`; the old host and its conversations stay untouched) and the
+  --new-instance`; the old host and its conversations stay untouched; a
+  development host launches its verified published generation directly, a
+  packaged host the `cercano` on PATH) and the
   reopen reruns on the fresh destination, which then offers the standard
   cross-host termination and recovery. A same-host busy refusal is never a
   user-visible dead end.
