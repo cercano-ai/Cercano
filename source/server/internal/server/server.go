@@ -4176,16 +4176,19 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 	})
 
 	// persist is the host-fenced turn persister. The generation fence ensures a
-	// superseded turn's late writes cannot land in the live history.
+	// superseded turn's late writes cannot land in the live history. A save
+	// admitted before supersession still completes, ahead of the new turn.
 	var persist runnersvc.PersistFunc
 	if convID != "" {
 		persist = func(m llm.Message) {
-			if !s.turnIsCurrent(convID, turnGen) {
+			done, ok := s.turnBroker.BeginWrite(convID, turnGen)
+			if !ok {
 				if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
 					w.fail(broker.CauseOwnerResolution)
 				}
 				return
 			}
+			defer done()
 			s.persistTurn(ctx, convID, m)
 		}
 	}

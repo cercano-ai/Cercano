@@ -194,6 +194,14 @@ func (a *Agent) loadHistory(ctx context.Context, req *Request) (augmented, origi
 	return
 }
 
+type turnWriteFenceKey struct{}
+
+// WithTurnWriteFence gates saving a completed turn. begin admits the whole save
+// (input and reply together) until done is called, or refuses a superseded turn.
+func WithTurnWriteFence(ctx context.Context, begin func() (done func(), ok bool)) context.Context {
+	return context.WithValue(ctx, turnWriteFenceKey{}, begin)
+}
+
 // storeConversationTurn compacts the response and stores the turn in BOTH
 // the in-memory session store (fast intra-session history) AND the persistent
 // SQLite store (cross-restart /history & /resume), if configured.
@@ -207,6 +215,13 @@ func (a *Agent) loadHistory(ctx context.Context, req *Request) (augmented, origi
 func (a *Agent) storeConversationTurn(ctx context.Context, conversationID, originalInput, augmentedInput string, resp *Response) {
 	if conversationID == "" {
 		return
+	}
+	if fence, _ := ctx.Value(turnWriteFenceKey{}).(func() (func(), bool)); fence != nil {
+		done, ok := fence()
+		if !ok {
+			return // A newer turn owns the conversation.
+		}
+		defer done()
 	}
 	compacted := CompactResponse(resp)
 	if a.conversation != nil {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cercano/source/server/internal/agent"
 	"cercano/source/server/internal/conversation"
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
 	"cercano/source/server/pkg/proto"
@@ -166,7 +167,10 @@ func (s *Server) foregroundAgentTurn(ctx context.Context, conversation string, w
 	if w == nil {
 		return ctx, func() {}
 	}
-	ctx, _, release := s.beginTurn(ctx, conversation)
+	ctx, gen, release := s.beginTurn(ctx, conversation)
+	ctx = agent.WithTurnWriteFence(ctx, func() (func(), bool) {
+		return s.turnBroker.BeginWrite(conversation, gen)
+	})
 	return ctx, func() {
 		release()
 		if !w.failed.Load() {

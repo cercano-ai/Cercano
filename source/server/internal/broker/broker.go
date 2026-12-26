@@ -52,8 +52,9 @@ type convState struct {
 	background bool
 	observers  map[chan struct{}]struct{}
 	// turn-exclusivity
-	gen    uint64      // current turn generation (monotonic, starts at 0 = no turn)
-	handle *turnHandle // nil when no active turn
+	gen    uint64                     // current turn generation (monotonic, starts at 0 = no turn)
+	handle *turnHandle                // nil when no active turn
+	writes map[chan struct{}]struct{} // admitted turn saves; each closes when its save returns
 
 	// fan-out + replay
 	buffer []runner.Event            // current turn's events (reset each BeginTurn)
@@ -107,6 +108,9 @@ func (b *Broker) convLocked(conv string) *convState {
 // replay for any mid-turn joiner). Existing subscribers are kept attached
 // across the turn boundary; they will see the old turn's events stop and the
 // new turn's start.
+//
+// BeginTurn returns only after saves already admitted by BeginWrite finish, so
+// the new turn reads and extends a history that includes them.
 func (b *Broker) BeginTurn(parent context.Context, conv string) (context.Context, uint64, func()) {
 	ctx, gen, release, _ := b.beginTurn(parent, conv, false)
 	return ctx, gen, release
@@ -138,7 +142,18 @@ func (b *Broker) beginTurn(parent context.Context, conv string, idleOnly bool) (
 	h := &turnHandle{gen: cs.gen, cancel: cancel}
 	cs.handle = h
 	cs.buffer = nil // reset replay buffer for the new turn
+	// No save from this turn can be admitted before we return, so these all
+	// belong to earlier turns.
+	earlier := make([]chan struct{}, 0, len(cs.writes))
+	for done := range cs.writes {
+		earlier = append(earlier, done)
+	}
 	b.mu.Unlock()
+	// Wait even if this turn is canceled: a canceled turn can still make
+	// required saves, and those must not overtake earlier ones.
+	for _, done := range earlier {
+		<-done
+	}
 
 	release := func() {
 		cancel()
@@ -165,6 +180,30 @@ func (b *Broker) IsCurrent(conv string, gen uint64) bool {
 		return false
 	}
 	return cs.gen == gen
+}
+
+// BeginWrite admits one save for gen, or refuses it if gen is no longer live.
+// The check and registration are atomic: a later turn either causes a refusal
+// or waits in BeginTurn until done is called. The caller must always call done,
+// and must not begin a turn on conv before doing so.
+func (b *Broker) BeginWrite(conv string, gen uint64) (done func(), ok bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	cs, exists := b.convs[conv]
+	if !exists || cs.gen != gen {
+		return nil, false
+	}
+	if cs.writes == nil {
+		cs.writes = make(map[chan struct{}]struct{})
+	}
+	ch := make(chan struct{})
+	cs.writes[ch] = struct{}{}
+	return func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		delete(cs.writes, ch)
+		close(ch)
+	}, true
 }
 
 // CancelTurn cancels the current turn for conv, if any, and advances the
