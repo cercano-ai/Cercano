@@ -94,7 +94,7 @@ public sealed class DesktopApp : Application
                                         owner.PinnedConversation == chat && model.Selected?.Id == chat;
                                     if (!Current()) throw new InvalidOperationException();
                                     await UpdateLaunch.StartAsync(project, owner.DesktopStore, chat,
-                                        desktop.Args?.Contains("--daylight") == true, Current, cancellation);
+                                        desktop.Args?.Contains("--daylight") == true, Current, cancellation, model.ReportUpdateStage);
                                     Avalonia.Threading.Dispatcher.UIThread.Post(window.Close);
                                 };
                             }

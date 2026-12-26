@@ -112,6 +112,33 @@ class UpdateDesktopTest(unittest.TestCase):
         self.assertFalse((self.tmp / 'pwned').exists())
         self.assertFalse(Path('pwned').exists())
 
+    def stderr_events(self, stderr):
+        tracked = ('cercano-update:desktop', 'cercano-update:agent', 'cercano-update:validate',
+                   'build-noise-on-stdout', 'launcher-noise')
+        return [l for l in stderr.splitlines() if l in tracked]
+
+    def test_progress_markers_on_stderr_in_operation_order(self):
+        r = self.run_update()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn('cercano-update:', r.stdout)
+        self.assertEqual(len(r.stdout.splitlines()), 1)
+        # Each marker precedes the output of the (mocked) operation it announces.
+        self.assertEqual(self.stderr_events(r.stderr), [
+            'cercano-update:desktop', 'build-noise-on-stdout',
+            'cercano-update:agent', 'launcher-noise',
+            'cercano-update:validate'])
+
+    def test_progress_markers_stop_at_failed_operation(self):
+        r = self.run_update(FAKE_BUILD_FAIL='1')
+        self.assertEqual(self.stderr_events(r.stderr),
+                         ['cercano-update:desktop', 'build-noise-on-stdout'])
+        r = self.run_update(FAKE_LAUNCHER_MODE='fail')
+        self.assertEqual(self.stderr_events(r.stderr), [
+            'cercano-update:desktop', 'build-noise-on-stdout', 'cercano-update:agent'])
+        r = self.run_update(FAKE_LAUNCHER_MODE='outside')
+        self.assertEqual(r.stdout, '')
+        self.assertEqual(self.stderr_events(r.stderr)[-1], 'cercano-update:validate')
+
     def test_runs_this_checkouts_launcher_with_sys_executable(self):
         r = self.run_update()
         self.assertEqual(r.returncode, 0, r.stderr)

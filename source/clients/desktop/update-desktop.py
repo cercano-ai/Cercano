@@ -39,6 +39,12 @@ def log(message):
     print('update-desktop: ' + message, file=sys.stderr, flush=True)
 
 
+def marker(name):
+    """Fixed progress marker on stderr, flushed, emitted immediately before
+    the named operation. Never written to stdout."""
+    print('cercano-update:' + name, file=sys.stderr, flush=True)
+
+
 def development_state():
     value = os.environ.get('CERCANO_DEVELOPMENT_STATE', '')
     if not value:
@@ -96,6 +102,7 @@ def acquire_lock():
 def build():
     log('building desktop app...')
     env = dict(os.environ, CERCANO_DISABLE_CREDENTIALS='1')
+    marker('desktop')
     result = subprocess.run(['/bin/sh', str(BUILD_SCRIPT)], cwd=str(DESKTOP), env=env,
                             stdin=subprocess.DEVNULL, stdout=sys.stderr.fileno())
     if result.returncode != 0:
@@ -123,6 +130,7 @@ def selection_path(output, state):
 def launch(repo, state):
     log('preparing agent selection from ' + repo + '...')
     # Inherit the caller's environment unchanged, including its credential policy.
+    marker('agent')
     result = subprocess.run([sys.executable, str(LAUNCHER), '--repo', repo, '--desktop-update'],
                             cwd=str(DESKTOP), stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, universal_newlines=True)
@@ -130,6 +138,7 @@ def launch(repo, state):
         if result.stdout:
             sys.stderr.write(result.stdout)
         raise UpdateError('agent desktop update failed (exit ' + str(result.returncode) + ')')
+    marker('validate')
     return selection_path(result.stdout, state)
 
 

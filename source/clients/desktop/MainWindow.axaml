@@ -425,13 +425,15 @@
       </Grid>
       <Border Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="7">
         <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
-          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasContextMeter}">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" Margin="0,0,16,0" IsVisible="{Binding HasContextMeter}">
             <TextBlock Classes="label" Text="ctx" VerticalAlignment="Center"/>
             <TextBlock Classes="label" Text="{Binding ContextMeter}" Foreground="{DynamicResource Gold}" VerticalAlignment="Center"/>
             <TextBlock Classes="label" Text="{Binding ContextUsed}" Foreground="{DynamicResource Lime}" VerticalAlignment="Center"/>
             <TextBlock Classes="label" Text="{Binding ContextMax}" VerticalAlignment="Center"/>
           </StackPanel>
-          <TextBlock Grid.Column="1" Classes="label" Text="{Binding Status}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}"/>
+          <TextBlock Grid.Column="1" Classes="label" Text="{Binding Status}" ToolTip.Tip="{Binding Status}"
+                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MinWidth="0" Margin="0,0,12,0"
+                     Foreground="{DynamicResource Muted}"/>
           <TextBlock Grid.Column="2" Classes="label" Text="{Binding RuntimeLabel}" Foreground="{DynamicResource Muted}"
                      ToolTip.Tip="Agent runtime readiness, not model process activity"/>
           <TextBlock x:Name="ProfileChip" Grid.Column="3" Classes="label" Text="{Binding ProfileLabel}"
@@ -491,12 +493,19 @@
                       Command="{Binding RestartWithUpdate}" IsEnabled="{Binding CanRestartWithUpdate}"
                       AutomationProperties.Name="Restart with Update"
                       ToolTip.Tip="Build the update, then close and reopen Cercano on your chat"/>
-              <TextBlock x:Name="HelpUpdateStatus" TextWrapping="Wrap" Text="{Binding UpdateStatus}"
-                         IsVisible="{Binding HasUpdateStatus}" AutomationProperties.LiveSetting="Polite"/>
+
             </StackPanel>
           </StackPanel>
         </ScrollViewer>
-        <Button Grid.Row="2" x:Name="HelpClose" Content="Close help" HorizontalAlignment="Right"/>
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+          <StackPanel VerticalAlignment="Center" Spacing="5">
+              <TextBlock x:Name="HelpUpdateStatus" TextWrapping="Wrap" Text="{Binding UpdateStatus}"
+                         IsVisible="{Binding HasUpdateStatus}" AutomationProperties.LiveSetting="Polite"/>
+            <ProgressBar x:Name="UpdateProgress" IsVisible="{Binding Updating}" IsIndeterminate="{Binding Updating}"
+                         Height="4" Foreground="{DynamicResource Lime}" AutomationProperties.Name="Update in progress"/>
+          </StackPanel>
+          <Button Grid.Column="1" x:Name="HelpClose" Content="Close help" HorizontalAlignment="Right"/>
+        </Grid>
       </Grid>
     </Border>
   </Panel>

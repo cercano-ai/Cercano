@@ -23,13 +23,13 @@ internal static class UpdateLaunch
     }
 
     internal static async Task StartAsync(string project, string store, string chat, bool daylight,
-        Func<bool> current, CancellationToken token)
+        Func<bool> current, CancellationToken token, Action<string> report)
     {
         var state = Path.GetDirectoryName(store);
         if (state == null || !Path.IsPathFullyQualified(state) || Path.GetFileName(store) != "conversations.db")
             throw new InvalidOperationException();
         var build = new ProcessStartInfo("python3") { WorkingDirectory = project, UseShellExecute = false,
-            RedirectStandardOutput = true, RedirectStandardInput = true };
+            RedirectStandardError = true, RedirectStandardOutput = true, RedirectStandardInput = true };
         build.ArgumentList.Add(Path.Combine(project, "update-desktop.py"));
         // The installed terminal launcher may point at main. Build the agent
         // and the app from the same source tree as this running bundle.
@@ -38,13 +38,16 @@ internal static class UpdateLaunch
         build.Environment["CERCANO_DEVELOPMENT_STATE"] = state;
         using var process = Process.Start(build) ?? throw new IOException();
         process.StandardInput.Close();
-        var output = await process.StandardOutput.ReadToEndAsync(token);
+        var stdout = process.StandardOutput.ReadToEndAsync(token);
+        await ReadProgressAsync(process.StandardError, report, token);
+        var output = await stdout;
         await process.WaitForExitAsync(token);
         var selection = output.TrimEnd('\r','\n');
         if (process.ExitCode != 0 || !Path.IsPathFullyQualified(selection) ||
             Path.GetDirectoryName(selection) != Path.Combine(state, "selections") ||
             PinnedHost.Load(selection, installed: true).StoreIdentity != store || !current()) throw new IOException();
         token.ThrowIfCancellationRequested();
+        report("Opening the updated app…");
         var open = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
         open.ArgumentList.Add("-n");
         void Forward(string name, string? value)
@@ -65,6 +68,20 @@ internal static class UpdateLaunch
         using var launch = Process.Start(open) ?? throw new IOException();
         await launch.WaitForExitAsync(token);
         if (launch.ExitCode != 0) throw new IOException();
+    }
+
+    internal static async Task ReadProgressAsync(TextReader reader, Action<string> report, CancellationToken token)
+    {
+        // Only show known stages, never raw diagnostics, paths or command arguments.
+        while (await reader.ReadLineAsync(token) is { } line)
+        {
+            switch (line)
+            {
+                case "cercano-update:desktop": report("Building the desktop app…"); break;
+                case "cercano-update:agent": report("Building and starting the agent…"); break;
+                case "cercano-update:validate": report("Checking the new agent session…"); break;
+            }
+        }
     }
 
     internal static async Task<string?> WaitForPreviousAsync(CancellationToken token)

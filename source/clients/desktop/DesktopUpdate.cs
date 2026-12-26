@@ -33,6 +33,13 @@ public sealed partial class WorkspaceViewModel
     }
     public bool HasUpdateStatus => updateStatus.Length != 0;
 
+    public bool Updating => updating;
+
+    internal void ReportUpdateStage(string message)
+    {
+        if (updating) UpdateStatus = message;
+    }
+
     private string? UpdateBlocker()
     {
         if (lifetime.IsCancellationRequested || agent == null) return "Restart with Update is unavailable. Connect to your chat first.";
@@ -59,8 +66,9 @@ public sealed partial class WorkspaceViewModel
         var chat = OwnerId!;
         var token = lifetime;
         updating = true;
+        Changed(nameof(Updating));
         ChangingChat = true;
-        UpdateStatus = "Building the update and restarting… Keep this window open.";
+        UpdateStatus = "Building the update… Preparing the build.";
         UpdateActions();
         try
         {
@@ -75,6 +83,7 @@ public sealed partial class WorkspaceViewModel
         finally
         {
             updating = false;
+            Changed(nameof(Updating));
             ChangingChat = false;
             UpdateActions();
         }

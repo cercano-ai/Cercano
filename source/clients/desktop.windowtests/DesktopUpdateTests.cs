@@ -32,13 +32,25 @@ public class DesktopUpdateTests
         (string Chat, CancellationToken Token)? seen = null;
         var gate = new TaskCompletionSource();
         using var fixture = await Open(async (chat, token) => { seen = (chat, token); await gate.Task; }, lifetime.Token);
+        fixture.Control<Button>("HelpButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         var run = fixture.Model.RestartWithUpdate();
         Assert.True(fixture.Model.ChangingChat);
         Assert.False(fixture.Model.CanRestartWithUpdate);
         Assert.Contains("Building the update", fixture.Model.UpdateStatus);
         await fixture.Model.RestartWithUpdate(); // double click is ignored
+        var bar = fixture.Control<ProgressBar>("UpdateProgress");
+        Assert.True(bar.IsEffectivelyVisible && bar.IsIndeterminate);
+        var stages = new List<string>();
+        await UpdateLaunch.ReadProgressAsync(new StringReader(
+            "cercano-update:desktop\nprivate-output\ncercano-update:agent\ncercano-update:validate\n"), message =>
+        {
+            fixture.Model.ReportUpdateStage(message);
+            stages.Add(fixture.Control<TextBlock>("HelpUpdateStatus").Text!);
+        }, lifetime.Token);
+        Assert.Equal(new[] { "Building the desktop app…", "Building and starting the agent…", "Checking the new agent session…" }, stages);
         gate.SetResult();
         await run;
+        Assert.False(bar.IsVisible);
         Assert.Equal("mine", seen!.Value.Chat);
         Assert.Equal(lifetime.Token, seen.Value.Token);
         Assert.False(fixture.Model.ChangingChat);
