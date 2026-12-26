@@ -527,10 +527,11 @@ points, treat it as a brief revision. Do not silently reinterpret the run.
 7. **Fix failures with data.** If a test or bug appears, follow systematic
    debugging before patching.
 8. **Keep visible progress.** Autonomy is not silence. Emit concise, user-visible
-   progress beacons before meaningful phases, before long or noisy tool batches,
-   before verification, before checkpointing, and when moving to the next major
-   slice. These are beacons, not pause points: write one short sentence and keep
-   working in the same turn.
+   progress beacons before every new activity (state its concise purpose in one
+   short sentence) and at factual milestones: findings, approach changes,
+   failures or blockers, phase changes, and long stretches of quiet work — not
+   per tool call and not repetitive waiting updates. These are beacons, not
+   pause points: write one short sentence and keep working in the same turn.
 9. **Checkpoint solved units, then continue.** Commit solved units with clear
    messages. A checkpoint boundary is not a pause boundary: after checkpointing,
    immediately continue to the next unsatisfied ` + "`done_when`" + ` item or next necessary

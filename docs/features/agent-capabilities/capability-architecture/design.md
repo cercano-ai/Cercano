@@ -85,9 +85,10 @@ type Services struct {
 ```
 
 Note: there is no `ProviderSet` type today — the agent server holds `cloudLLMProvider`
-and `localLLMProvider` as two discrete `llm.Provider` fields and selects per-request via
-Locus Mode. `Services` mirrors that. A capability that needs "the active provider" gets a
-helper (`Services.MainProvider(isCloud)`) rather than a set.
+and `localLLMProvider` as two discrete `llm.Provider` fields and selects per-request by
+task assignment within the configured provider set. `Services` mirrors that. A capability
+that needs "the active provider" gets a helper (`Services.MainProvider(isCloud)`) rather
+than a set.
 
 **`Call`** — per-invocation state, constructed by the adapter for each tool call:
 

@@ -10,7 +10,7 @@ import (
 
 func TestProfileSnapshotRejectedSave(t *testing.T) {
 	credentialtest.Enable(t)
-	s := routingUpdateServer(t, "open_only")
+	s := routingUpdateServer(t)
 	before := s.cfgSvc.Get()
 	other, err := config.Load(s.cfgSvc.Path())
 	if err != nil {
@@ -33,7 +33,7 @@ func TestProfileSnapshotRejectedSelectionAndRemoval(t *testing.T) {
 	for _, operation := range []string{"select", "remove"} {
 		t.Run(operation, func(t *testing.T) {
 			credentialtest.Enable(t)
-			s := routingUpdateServer(t, "open_only")
+			s := routingUpdateServer(t)
 			before := s.cfgSvc.Get()
 			key, _ := s.cfgSvc.Secrets().Get("messages-one")
 			other, err := config.Load(s.cfgSvc.Path())

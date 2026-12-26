@@ -61,7 +61,6 @@ public class SlashCommandWindowTests
     [InlineData("/mcp", "MCP")]
     [InlineData("/runtime", "Runtime")]
     [InlineData("/m", "Local models")]
-    [InlineData("/locus", "Setup")]
     [InlineData("/mode", "General")]
     [InlineData("/bypass", "General")]
     public async Task SettingsCommandsOpenTheRoutedPageWithoutSendingATurn(string input, string page)
@@ -160,6 +159,26 @@ public class SlashCommandWindowTests
             Assert.Contains("Unknown command", window.Model.Status);
             Assert.DoesNotContain("secret-value", window.Model.Status);
             Assert.DoesNotContain("nosuchcommand", window.Model.Status);
+            Assert.Equal(0, window.Session.Sends);
+            Assert.Equal(count, TranscriptCount(window.Model));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task RemovedLocusCommandNeverReachesTheModelAndOpensNothing()
+    {
+        // /locus was removed with the locus policy; like main, the desktop never sends the slash text.
+        using var window = await Open();
+        try
+        {
+            var count = TranscriptCount(window.Model);
+            window.Model.Draft = "/locus";
+            await window.Model.Send();
+            window.UpdateLayout();
+            Assert.False(window.Control<Panel>("HelpOverlay").IsVisible);
+            Assert.False(window.Control<Border>("FindBar").IsVisible);
+            Assert.False(window.Control<Grid>("SettingsRoot").IsVisible);
             Assert.Equal(0, window.Session.Sends);
             Assert.Equal(count, TranscriptCount(window.Model));
         }

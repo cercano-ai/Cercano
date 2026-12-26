@@ -181,3 +181,74 @@ func TestGLMNonStreamingReasoningCapture(t *testing.T) {
 		}
 	}
 }
+
+// A reply cut off at the output-token limit while a GLM cloud model was still
+// thinking is not an answer. Recorded sub-agent data (2026-12) holds 50 such
+// replies, and every one was shown as the reply text. On the three that the
+// tool loop continued, it asked the model to "continue" its own thinking with
+// tools disabled. The thinking must stay out of the visible text: the reply is
+// empty and explicitly cut off, and the wire-presence evidence still records
+// that thinking arrived.
+//
+// Other models and local llama-server GLM keep the recovery: there
+// reasoning_content can carry the plaintext answer (see stream.go).
+func TestGLMThinkingOnlyLengthStopIsNotPromoted(t *testing.T) {
+	const thinking = "still thinking"
+	for _, tc := range []struct {
+		name, model, backend, wantText string
+	}{
+		{"glm cloud flash", "zai-org/GLM-5.3-Flash", "", ""},
+		{"glm cloud", "zai-org/GLM-5.3", "", ""},
+		{"other model keeps recovery", "gpt-x", "", thinking},
+		{"local llama-server glm keeps recovery", "glm-4.5-air", "llama_server", thinking},
+	} {
+		for _, streaming := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/stream=%v", tc.name, streaming), func(t *testing.T) {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if streaming {
+						w.Header().Set("Content-Type", "text/event-stream")
+						fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":%q},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n", thinking)
+						return
+					}
+					json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"index": 0,
+						"message":       map[string]any{"role": "assistant", "reasoning_content": thinking},
+						"finish_reason": "length"}}})
+				}))
+				defer srv.Close()
+				c := NewClient(Config{BaseURL: srv.URL + "/v1", Model: tc.model, Backend: tc.backend, APIKey: "k"})
+				req := llm.ChatRequest{Messages: []llm.Message{{Role: llm.RoleUser, Blocks: []llm.Block{{Type: llm.BlockText, Text: "q"}}}}}
+				var resp llm.ChatResponse
+				if streaming {
+					stream, err := c.StreamChat(context.Background(), req)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer stream.Close()
+					if resp, err = llm.CollectStream(context.Background(), stream, nil, nil); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					var err error
+					if resp, err = c.Chat(context.Background(), req); err != nil {
+						t.Fatal(err)
+					}
+				}
+				text := ""
+				for _, b := range resp.Blocks {
+					if b.Type == llm.BlockText {
+						text += b.Text
+					}
+				}
+				if text != tc.wantText {
+					t.Fatalf("visible text = %q, want %q (blocks %+v)", text, tc.wantText, resp.Blocks)
+				}
+				if !llm.IsLengthTruncation(resp.StopReason) {
+					t.Fatalf("stop reason = %q, want the length cut-off preserved", resp.StopReason)
+				}
+				if got := resp.Usage.ReasoningBytes; !got.Known || got.Value != int64(len(thinking)) {
+					t.Fatalf("reasoning wire evidence = %+v, want %d known bytes", got, len(thinking))
+				}
+			})
+		}
+	}
+}

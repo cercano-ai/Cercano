@@ -10,7 +10,6 @@ import (
 func TestWizardReuseActiveAccountWithoutAuthOrWrites(t *testing.T) {
 	wp := newTestWizardPage(t)
 	wp.state.Step = wizard.StepCloud
-	wp.state.LocusMode = "cloud_only"
 	wp.curActiveProfile = "work"
 	wp.curProfiles = []agentclient.CloudProfileInfo{{Name: "work", Provider: "anthropic", EffectiveQualityModels: map[string]string{"premium": "custom-deep", "standard": "custom-main", "economy": "custom-small"}}}
 	wp.hasCloudAccount = true

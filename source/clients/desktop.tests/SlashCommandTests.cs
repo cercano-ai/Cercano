@@ -76,7 +76,8 @@ public sealed class SlashCommandTests
     [InlineData("mcp", "Settings", "MCP")]
     [InlineData("runtime", "Settings", "Runtime")]
     [InlineData("m", "Settings", "Local models")]
-    [InlineData("locus", "Settings", "Setup")]
+    // /locus was retired with the locus policy: it is no longer a registered route.
+    [InlineData("locus", "Unknown", null)]
     [InlineData("mode", "Settings", "General")]
     [InlineData("strict", "Settings", "General")]
     [InlineData("permissive", "Settings", "General")]
@@ -153,7 +154,8 @@ public sealed class SlashCommandTests
     [InlineData("/mcp", "settings:MCP")]
     [InlineData("/runtime", "settings:Runtime")]
     [InlineData("/m", "settings:Local models")]
-    [InlineData("/locus", "settings:Setup")]
+    // /locus is unknown now: the draft is kept with the fixed status and nothing is sent.
+    [InlineData("/locus", "unknown:")]
     [InlineData("/mode", "settings:General")]
     [InlineData("/strict", "settings:General")]
     [InlineData("/permissive", "settings:General")]
@@ -180,14 +182,17 @@ public sealed class SlashCommandTests
         await vm.LoadAsync(session, "local", default);
         vm.Draft = input;
         await vm.Send();
-        Assert.Equal("", vm.Draft);
         var tag = expected.Split(':', 2);
+        // The retired /locus keeps its draft with the fixed unknown-command status.
+        if (tag[0] == "unknown") Assert.Equal(input, vm.Draft);
+        else Assert.Equal("", vm.Draft);
         var others = tag[0] switch
         {
             "help" => finds + chats + quit,
             "find" => help + chats + quit,
             "settings" => help + finds + chats + quit,
             "chats" => help + finds + quit,
+            "unknown" => help + finds + chats + quit,
             _ => help + finds + chats
         };
         Assert.Equal(0, others);
@@ -203,6 +208,10 @@ public sealed class SlashCommandTests
             case "settings": Assert.Equal(tag[1].Length == 0 ? (string?)null : tag[1], page); break;
             case "chats": Assert.Equal(1, chats); break;
             case "quit": Assert.Equal(1, quit); break;
+            case "unknown":
+                Assert.Equal("Not sent. Unknown command. Press F1 for Help.", vm.Status);
+                Assert.Equal(0, help + finds + chats + quit);
+                break;
         }
     }
 

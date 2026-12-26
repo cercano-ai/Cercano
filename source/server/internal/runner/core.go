@@ -22,7 +22,6 @@ import (
 	"cercano/source/server/internal/failurelog"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/managedrouting"
 	"cercano/source/server/internal/managedsettings"
 	"cercano/source/server/internal/modelpolicy"
@@ -265,7 +264,7 @@ func addCloudProfileFields(fields routinglog.Event, prefix string, cfg config.Co
 }
 
 // RunTurn executes one conversation turn end-to-end:
-//  1. Resolve provider from locus config.
+//  1. Resolve provider from the configured provider set / task assignment.
 //  2. Assemble conversation history.
 //  3. Persist the user turn up front (crash resilience).
 //  4. Build watchdog gate/turn-end + gated tool registry.
@@ -292,7 +291,6 @@ func (c *Core) RunTurn(
 	}
 	if c.d.Config != nil {
 		cfgSnap := c.d.Config.Get()
-		startFields["locus_mode"] = cfgSnap.LocusMode
 		startFields["active_cloud_profile"] = cfgSnap.ActiveCloudProfile
 		startFields["backup_cloud_profile"] = cfgSnap.BackupCloudProfile
 		startFields["open_runtime"] = cfgSnap.OpenRuntime
@@ -308,7 +306,7 @@ func (c *Core) RunTurn(
 		assignment = c.d.Config.Get().TaskAssignment(config.TaskChat)
 	}
 
-	// 1. Resolve the provider per the active Locus Mode.
+	// 1. Resolve the provider per the configured provider set / task assignment.
 	var provider inference.Provider
 	var isCloud, fellBack bool
 	var err error
@@ -376,9 +374,9 @@ func (c *Core) RunTurn(
 		if managed {
 			return Result{}, err
 		}
-		// *_only mode with its required tier unavailable — return a synthetic
+		// No provider available for the configured placement — return a synthetic
 		// result so the host can send a terminal FinalResponse.
-		return Result{FinalText: "Locus: " + err.Error()}, nil
+		return Result{FinalText: "Routing: " + err.Error()}, nil
 	}
 	if chosen, ok := inference.TaskAssignmentFor(provider, config.TaskChat); ok {
 		assignment = chosen
@@ -398,7 +396,7 @@ func (c *Core) RunTurn(
 		"provider":        providerName(provider),
 		"model":           selectedModel,
 		"is_cloud":        isCloud,
-		"locus_fell_back": fellBack,
+		"fell_back":       fellBack,
 	})
 	if fellBack {
 		sink.Emit(Event{
@@ -431,15 +429,18 @@ func (c *Core) RunTurn(
 	fallbackHistory := []llm.Message(nil)
 	fallbackAccounting := requestassembly.Accounting{}
 	fallbackPrepared := false
-	mode := locus.Mode("cloud_primary")
-	if c.d.Config != nil {
-		mode, _ = locus.ParseMode(c.d.Config.Get().LocusMode)
-	}
-	res := mode.Main()
+	// Cross-tier fallback target: the next provider in the primary set — the
+	// tier other than the selection. A local runtime serving the primary
+	// placement falls back to the cloud chain; a cloud selection falls back to
+	// the open runtime when one is configured. A sentinel "NONE" provider is
+	// not a usable target.
 	fbProv := c.d.Providers.Cloud()
 	fbCloud := true
-	if res.Fallback == locus.TierLocal {
+	if isCloud {
 		fbProv, fbCloud = c.d.Providers.Open(), false
+	}
+	if fbProv != nil && fbProv.Name() == "NONE" {
+		fbProv = nil
 	}
 	destination := assignment.Destination
 	if effective, ok := inference.TaskDestination(provider); ok {
@@ -518,19 +519,13 @@ func (c *Core) RunTurn(
 		sink.Emit(Event{Kind: EventToken, Text: t})
 	}
 
-	// 4. Build watchdog gate/turn-end and the per-turn gated registry.
+	// 4. Build watchdog gate/turn-end and the gated registry.
 	// Watchdog is default-OFF (d.Watchdog == nil ⇒ unchanged behavior).
+	// A budget review turn needs no per-turn registry: the standing
+	// budget_decide capability is present through the shared registry
+	// whenever the conversation has pending requests, including this
+	// review wake turn.
 	gateRegistry := c.d.Tools.Registry()
-	if req.BudgetReview != nil {
-		reg := agenttools.NewRegistry()
-		for _, t := range gateRegistry.All() {
-			_ = reg.Register(t)
-		}
-		if err := reg.Register(req.BudgetReview.Tool); err != nil {
-			return Result{}, err
-		}
-		gateRegistry = reg
-	}
 	var wdGate agent.WatchdogGate
 	var wdTurnEnd agent.WatchdogTurnEnd
 	var wd *watchdog.Watchdog
@@ -568,18 +563,12 @@ func (c *Core) RunTurn(
 	// 5. Read the active capability profile (read-only planning fence / autonomous
 	// mode signal). Live accessor: read at turn time so a mid-session mode switch
 	// takes effect on the next turn. Nil accessor = unrestricted (zero Profile).
+	// A budget review turn needs no profile escape hatch: budget_decide is
+	// read-tier, and its per-conversation presence holds through the shared
+	// registry (see step 4).
 	var profile agent.Profile
 	if c.d.Profiles != nil {
 		profile = c.d.Profiles(req.ConversationID)
-	}
-
-	if req.BudgetReview != nil {
-		caps := make(map[string]bool, len(profile.ExtraCaps)+1)
-		for k, v := range profile.ExtraCaps {
-			caps[k] = v
-		}
-		caps[req.BudgetReview.Tool.Name()] = true
-		profile.ExtraCaps = caps
 	}
 
 	// 6. Internal adapter: agent.LoopEvent → runner.Event, forwarded to sink.
@@ -607,7 +596,7 @@ func (c *Core) RunTurn(
 		"model":           selectedModel,
 		"is_cloud":        isCloud,
 	})
-	if req.AuthRecovery != nil && isCloud && req.ChatRoute == nil && !fellBack && res.CrossAllowed && fbProv != nil {
+	if req.AuthRecovery != nil && isCloud && req.ChatRoute == nil && !fellBack && fbProv != nil {
 		window, known := c.knownContextWindowFor(fbCloud, fallbackModel)
 		provider = &authenticationFallback{primary: provider, fallback: fbProv, model: fallbackModel, window: window, windowKnown: known, onSelect: func() {
 			fellBack = true
@@ -699,11 +688,16 @@ func (c *Core) RunTurn(
 		logReplayBlocked("same_provider_retry")
 	}
 
-	// 7. Cross-tier fallback: on error, attempt the other tier if locus allows.
+	// 7. Cross-tier fallback: on error, retry on the next provider in the
+	// primary set (the tier other than the selection). This covers both a
+	// local runtime serving the primary placement failing mid-turn and a
+	// cloud selection failing to a configured open runtime.
 	var fallbackNotice string
 	if loopErr != nil && !replayUnsafe.Load() && ctx.Err() == nil && !errors.Is(loopErr, context.Canceled) {
 		failedProvider := failedProviderName(provider, loopErr)
-		if req.ChatRoute == nil && !fellBack && res.CrossAllowed && fbProv != nil && fbProv.Name() == "llama_server" {
+		// The llama_server runtime reports its serving context lazily; probe
+		// it once and only assemble fallback history if the runtime is up.
+		if req.ChatRoute == nil && !fellBack && fbProv != nil && fbProv.Name() == "llama_server" {
 			if _, err := llm.ResolveRuntimeContext(ctx, fbProv, fallbackModel, true); err == nil {
 				fallbackHistory, fallbackAccounting = c.assembleAttemptHistory(ctx, req, "cross_tier_fallback", fbProv, fallbackModel, assignment.Quality.CapabilityTier(), false, true)
 				fallbackPrepared = true
@@ -713,8 +707,6 @@ func (c *Core) RunTurn(
 		fallbackWindow, fallbackWindowKnown := c.knownContextWindowFor(fbCloud, fallbackModel)
 		c.logRoute("fallback.consider", routinglog.Event{
 			"conversation_id":         req.ConversationID,
-			"mode":                    string(mode),
-			"cross_allowed":           res.CrossAllowed,
 			"already_fell_back":       fellBack,
 			"from_provider":           providerName(provider),
 			"from_route_provider":     providerName(provider),
@@ -722,7 +714,6 @@ func (c *Core) RunTurn(
 			"from_effective_provider": failedProvider,
 			"from_model":              selectedModel,
 			"from_is_cloud":           isCloud,
-			"fallback_tier":           res.Fallback.String(),
 			"fallback_provider":       providerName(fbProv),
 			"fallback_model":          fallbackModel,
 			"fallback_is_cloud":       fbCloud,
@@ -732,7 +723,7 @@ func (c *Core) RunTurn(
 			"trigger_error_class":     errClassString(loopErr),
 			"trigger_error":           errorString(loopErr),
 		})
-		if req.ChatRoute == nil && !fellBack && res.CrossAllowed && fbProv != nil && fallbackPrepared && llm.FailoverableToWindow(llm.ClassOf(loopErr), loopErr, fromWindow, fallbackWindow, fallbackWindowKnown) {
+		if req.ChatRoute == nil && !fellBack && fbProv != nil && fallbackPrepared && llm.FailoverableToWindow(llm.ClassOf(loopErr), loopErr, fromWindow, fallbackWindow, fallbackWindowKnown) {
 			// The local fallback generally has a much smaller context window than
 			// the cloud provider. Keep its tool catalog compact for every
 			// cross-tier fallback, including transient cloud failures whose error
@@ -875,7 +866,7 @@ func (c *Core) runLoop(
 		Model:                model,
 		Tier:                 tier,
 		System:               BuildSystemPrompt(c.d, req.WorkDir, profile) + managedsettings.SkillPrompt(ctx) + budgetReviewInstructions(req) + req.InputRequestContext,
-		PreauthorizedTools:   budgetReviewPreauthorization(req),
+		PreauthorizedTools:   nil,
 		WorkDir:              req.WorkDir,
 		ConversationID:       req.ConversationID,
 		VisionStore:          c.d.VisionStore,
@@ -1149,7 +1140,7 @@ func profileStateSignal(p agent.Profile) string {
 	case "plan":
 		return "<planning-mode>\nYou are currently IN PLANNING MODE (a read-only exploration fence is active). You may read the codebase and author the effort's spec.md and plan.md, but write/exec tools on other files are unavailable until the plan is approved. Do NOT call suggest_plan again — you are already planning; proceed to investigate and author the spec. When the plan is ready, call request_plan_approval with the effort: in a Git repository, approval commits the effort's spec.md and plan.md to git on the current branch (only those files) before leaving planning mode, and a failed commit keeps the session in planning mode; outside a Git repository approval simply leaves planning mode. To abandon planning, call plan_exit.\n</planning-mode>"
 	case "autonomous":
-		return "<autonomous-mode>\nYou are currently IN AUTONOMOUS MODE. Follow the autonomous-run protocol. Work against the approved run brief: pursue the goal, satisfy the done_when items, honor constraints, and pay attention to review_points. Keep visible progress: emit concise user-visible progress beacons before meaningful phases, long or noisy tool batches, verification, checkpointing, and major slice transitions, then continue working in the same turn. For meaningful in-scope forks, use the design-decision protocol, call capture_decision with the real options/trade-offs/hack flags/counterarguments/reversibility, then continue without asking. Stop mid-run only for high-risk boundary cases: effectively irreversible choices, scope expansion, security/permission/data-loss semantics, destructive operations, push/merge/migration/user-data changes, or when you cannot identify a clean preferred option. A checkpoint boundary is not a pause boundary: after checkpointing a solved unit, continue to the next unsatisfied done_when item or necessary implementation slice instead of ending with a status report. When the brief is satisfied, present a concise completion summary, verification results, and remaining limitations, then call request_autonomous_exit. One approval completes the run and leaves autonomous mode. Captured decisions are an audit trail: do not replay settled decisions or ask for renewed acceptance. Raise unresolved blockers or new high-risk choices when they arise, not at completion. For a child budget pause, end this turn so the parent reviewer can decide; do not request user approval. If you are blocked and need the user (an approval, decision, credential, missing resource, or external input), call report_autonomous_blocker with a specific reason: the run pauses, the user's next message resumes it.\n</autonomous-mode>"
+		return "<autonomous-mode>\nYou are currently IN AUTONOMOUS MODE. Follow the autonomous-run protocol. Work against the approved run brief: pursue the goal, satisfy the done_when items, honor constraints, and pay attention to review_points. Keep visible progress: emit concise user-visible progress beacons before every new activity (stating its concise purpose) and at factual milestones — findings, approach changes, failures or blockers, phase changes, and long stretches of quiet work — not per tool call, then continue working in the same turn. For meaningful in-scope forks, use the design-decision protocol, call capture_decision with the real options/trade-offs/hack flags/counterarguments/reversibility, then continue without asking. Stop mid-run only for high-risk boundary cases: effectively irreversible choices, scope expansion, security/permission/data-loss semantics, destructive operations, push/merge/migration/user-data changes, or when you cannot identify a clean preferred option. A checkpoint boundary is not a pause boundary: after checkpointing a solved unit, continue to the next unsatisfied done_when item or necessary implementation slice instead of ending with a status report. When the brief is satisfied, present a concise completion summary, verification results, and remaining limitations, then call request_autonomous_exit. One approval completes the run and leaves autonomous mode. Captured decisions are an audit trail: do not replay settled decisions or ask for renewed acceptance. Raise unresolved blockers or new high-risk choices when they arise, not at completion. For a child budget pause, end this turn so the parent reviewer can decide; do not request user approval. If you are blocked and need the user (an approval, decision, credential, missing resource, or external input), call report_autonomous_blocker with a specific reason: the run pauses, the user's next message resumes it.\n</autonomous-mode>"
 	default:
 		return fmt.Sprintf("<active-profile>\nYou are currently in the %q capability profile, which fences off some tools. Tools outside the profile are unavailable this turn.\n</active-profile>", p.Name)
 	}
@@ -1173,7 +1164,7 @@ func buildToolLoopSystem(env loopEnv, steering, dirSnapshot, projectContext stri
 	b.WriteString("You are Cercano, an agentic coding assistant operating in a terminal.\n\n")
 	b.WriteString("A note on tool naming: depending on your cloud route, some tools in your schema may appear under a host prefix like `mcp__oc__Read` instead of plain `Read`. That prefix is a wire-level routing artifact from the provider (e.g. an OpenCode/Meridian adapter) — it does not mean you are running inside a different host. You are Cercano either way. Call tools using whatever name is in your schema. But when you pass tool names as data — for example, in the `tools` argument of `dispatch` or `workflow` — always use the plain registered names (Read, Write, Edit, RunCommand, Glob, Grep, LS, git_info, git_status, etc.) without any host prefix.\n\n")
 	b.WriteString("Never end your turn on a promise. Your turn ends the moment you send a reply with no tool calls — anything you say you are \"about to\" do (\"let me check…\", \"running it now…\") will never happen unless you do it in this same turn, with tool calls, before replying. Either do the work now, or state plainly that you are not doing it and why. Never claim you checked, ran, or verified something unless a tool call in this turn actually did it.\n\n")
-	b.WriteString("Keep the user oriented during tool-using work. Before the first tool call in a non-trivial turn, say what you are going to do in one short sentence. For long runs or phase changes, emit concise progress beacons before the next meaningful tool batch, verification step, or checkpoint. These beacons are not promises and not pause points: write the update, then do the work in the same turn.\n\n")
+	b.WriteString("Keep the user oriented during tool-using work. Before the first tool call in a non-trivial turn, say what you are going to do in one short sentence. Before every new activity, state its concise purpose the same way. Emit concise progress beacons at factual milestones, not per tool call or repetitive waits: when you find something, when your approach changes, when you hit a failure or blocker, at a phase change, and after a long stretch of quiet work. These beacons are ordinary assistant prose written alongside normal tool calls — no new tools, no extra requests, no pauses: write the update, then do the work in the same turn.\n\n")
 	if strings.TrimSpace(steering) != "" {
 		b.WriteString(steering)
 		b.WriteString("\n\n")
@@ -1309,10 +1300,4 @@ func budgetReviewInstructions(req Request) string {
 		return ""
 	}
 	return "\n\n" + req.BudgetReview.Instructions
-}
-func budgetReviewPreauthorization(req Request) []string {
-	if req.BudgetReview == nil {
-		return nil
-	}
-	return []string{req.BudgetReview.Tool.Name()}
 }

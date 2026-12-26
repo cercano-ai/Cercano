@@ -18,7 +18,7 @@ func TestLaunchDevRepo(t *testing.T) {
 	// Repo setup does not use launch policy or select a session.
 	t.Setenv("CERCANO_LAUNCHED_DEVELOPMENT", "1")
 	t.Setenv("CERCANO_DISABLE_CREDENTIALS", "invalid")
-	selectSession := func(context.Context, string, string) (string, error) {
+	selectSession := func(context.Context, string, string, bool) (string, error) {
 		t.Fatal("repo setup selected a session")
 		return "", nil
 	}
@@ -202,9 +202,9 @@ func TestPreparedDesktopLaunch(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a session.json")
 	var out, diagnostic bytes.Buffer
 	calls := 0
-	selectSession := func(ctx context.Context, state, root string) (string, error) {
+	selectSession := func(ctx context.Context, state, root string, newInstance bool) (string, error) {
 		calls++
-		if _, ok := ctx.Deadline(); !ok || state != "" || root != "" {
+		if _, ok := ctx.Deadline(); !ok || state != "" || root != "" || newInstance {
 			t.Fatal("expected bounded environmental discovery")
 		}
 		if calls == 1 {

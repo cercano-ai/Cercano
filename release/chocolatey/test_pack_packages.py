@@ -161,7 +161,10 @@ class PackPackagesTest(unittest.TestCase):
                 self.assert_refused(pattern)
         for old, new, pattern in [(b"Copyright Cercloud", b"Wrong copyright", "metadata"),
                                   (b"<version>1.2.3</version>", b"<version>9.9.9</version>", "metadata"),
-                                  (b'id="cercano-cli"', b'id="wrong-cli"', "dependencies")]:
+                                  (b'id="cercano-cli"', b'id="wrong-cli"', "dependencies"),
+                                  (b'<dependency id="ripgrep" version="16.0.0" />',
+                                   b'<dependency id="cercano-cli" version="1.2.3" />',
+                                   "must not depend on a Cercano package")]:
             with self.subTest(old=old):
                 def mutate(package_id, members):
                     name = f"{package_id}.nuspec"

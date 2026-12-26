@@ -121,7 +121,6 @@ public partial class MainWindow
                 "Routing" => new RoutingSettings(workspace),
                 "Runtime" => new RuntimeSettings(workspace),
                 "General" => new GeneralSettings(workspace),
-                "Setup" => new ProcessingModeSettings(workspace),
                 "Token metrics" or "Context" => new UsageSettings(workspace, name == "Context"),
                 _ => throw new ArgumentOutOfRangeException(nameof(name))
             };

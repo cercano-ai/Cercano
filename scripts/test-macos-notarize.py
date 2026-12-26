@@ -40,7 +40,7 @@ class NotaryTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.stage = self.root / 'stage bin'
         self.stage.mkdir()
-        for name in ('cercano', 'cercano-cli'):
+        for name in ('cercano', 'cercano-cli', 'rg'):
             p = self.stage / name
             p.write_bytes(b'mock executable')
             p.chmod(0o755)
@@ -72,8 +72,9 @@ class NotaryTests(unittest.TestCase):
         self.execute()
         archive = self.out / 'cercano-notarization-submission.zip'
         with zipfile.ZipFile(archive) as z:
-            self.assertEqual(z.namelist(), ['bin/cercano', 'bin/cercano-cli'])
+            self.assertEqual(z.namelist(), ['bin/cercano', 'bin/cercano-cli', 'bin/rg'])
             self.assertEqual(z.read('bin/cercano'), b'mock executable')
+            self.assertEqual(z.read('bin/rg'), b'mock executable')
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         self.assertTrue(Path(str(archive) + '.sha256').read_text().startswith(digest))
         call, = self.uploads()

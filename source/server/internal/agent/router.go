@@ -105,6 +105,11 @@ type Response struct {
 	InputTokens      int            // Prompt tokens consumed (from Ollama prompt_eval_count)
 	OutputTokens     int            // Completion tokens generated (from Ollama eval_count)
 	Usage            llm.TokenUsage // normalized inclusive counters, including known zero
+	// StopReason carries the provider's actual stop reason ("length",
+	// "max_tokens", "stop", ...). Callers that must not act on partial output
+	// (loop summary compaction) use it to reject responses cut off by the
+	// output-token cap; empty means the provider did not report one.
+	StopReason string
 	// Notice carries a non-fatal informational message produced by the agent
 	// (e.g. "cloud was unavailable — answered locally"). Clients render it as
 	// a system message in the scrollback so the user always knows when routing

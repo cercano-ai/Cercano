@@ -123,15 +123,14 @@ func TestWorkerCredential_StaticKeyProfileSendsCredRequest(t *testing.T) {
 	stream := startCredTestServer(t)
 
 	// ConfigSnapshot with a static-key (Anthropic/FlavorMessages) profile.
-	// LocusMode=open_primary: the runner uses the open provider for the actual
-	// turn so we avoid a real HTTP call. The cloud provider is still built
-	// (which triggers the credential fetch) even though the turn uses open.
+	// The runner uses the open provider for the actual turn so we avoid a real
+	// HTTP call. The cloud provider is still built (which triggers the
+	// credential fetch) even though the turn uses open.
 	start := &proto.StartTurn{
 		ConversationId: "cred-static-1",
 		Input:          "hi",
 		WorkDir:        t.TempDir(),
 		Config: &proto.ConfigSnapshot{
-			LocusMode:          "open_primary",
 			ActiveCloudProfile: profileName,
 			CloudFlavor:        cloudfactory.FlavorMessages,
 			CloudModel:         "claude-3-5-haiku-20241022",
@@ -174,7 +173,7 @@ func TestWorkerCredential_ChatGPTSubProfileBuildsProvider(t *testing.T) {
 	stream := startCredTestServer(t)
 
 	// ChatGPT subscription profile.
-	// LocusMode=cloud_primary: the runner uses the cloud provider.
+	// The runner uses the cloud provider (active cloud profile configured).
 	// The responses client will attempt to reach the codex backend → network error.
 	// That's expected; we verify the provider WAS built (no "requires a token source").
 	start := &proto.StartTurn{
@@ -182,7 +181,6 @@ func TestWorkerCredential_ChatGPTSubProfileBuildsProvider(t *testing.T) {
 		Input:          "hi",
 		WorkDir:        t.TempDir(),
 		Config: &proto.ConfigSnapshot{
-			LocusMode:          "cloud_primary",
 			ActiveCloudProfile: profileName,
 			CloudFlavor:        cloudfactory.FlavorResponses,
 			CloudRoute:         cloudfactory.RouteChatGPT,

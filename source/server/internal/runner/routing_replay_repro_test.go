@@ -115,7 +115,7 @@ func TestRoutingContractVisibleOutputBlocksCrossDestinationFallback(t *testing.T
 	p := &partialNetworkProvider{}
 	backup := &spyProvider{}
 	deps := buildDeps(p)
-	deps.Config = &fakeConfig{cfg: config.Config{LocusMode: "cloud_primary"}}
+	deps.Config = &fakeConfig{cfg: config.Config{}}
 	deps.Providers = &fakeResolver{prov: p, cloud: p, open: backup, isCloud: true, isCloudSet: true}
 	_, err := New(deps).RunTurn(context.Background(), Request{Input: "fixture", ConversationID: "cross-replay", WorkDir: t.TempDir()}, &captureSink{}, nil, nil)
 	if err == nil || p.calls != 1 || len(backup.requests) != 0 {
@@ -127,7 +127,7 @@ func TestRoutingContractSecondaryChatCannotFallBackToLocal(t *testing.T) {
 	primary := &busyProvider{}
 	local := &spyProvider{}
 	deps := buildDeps(primary)
-	deps.Config = &fakeConfig{cfg: config.Config{LocusMode: "cloud_primary", TaskAssignments: map[config.Task]config.TaskAssignment{config.TaskChat: {Destination: config.DestinationSecondary}}}}
+	deps.Config = &fakeConfig{cfg: config.Config{TaskAssignments: map[config.Task]config.TaskAssignment{config.TaskChat: {Destination: config.DestinationSecondary}}}}
 	deps.Providers = &fakeResolver{prov: primary, cloud: primary, open: local, isCloud: true, isCloudSet: true}
 	_, err := New(deps).RunTurn(context.Background(), Request{Input: "fixture", ConversationID: "secondary", WorkDir: t.TempDir()}, &captureSink{}, nil, nil)
 	if err == nil || len(local.requests) != 0 {
@@ -150,7 +150,7 @@ func TestRedirectedChatUsesFinalFallbackPolicy(t *testing.T) {
 			assigned := inference.WithTaskRoute(primary, config.TaskChat, config.TaskAssignment{Destination: tt.origin, Quality: config.CostStandard}, tt.final, "fake-cloud-model")
 			p := usage.Wrap(assigned, "main", true, nil)
 			deps := buildDeps(p)
-			deps.Config = &fakeConfig{cfg: config.Config{LocusMode: "cloud_primary"}}
+			deps.Config = &fakeConfig{cfg: config.Config{}}
 			deps.Providers = &fakeResolver{prov: p, cloud: primary, open: local, isCloud: true, isCloudSet: true}
 			_, err := New(deps).RunTurn(context.Background(), Request{Input: "fixture", ConversationID: tt.name, WorkDir: t.TempDir()}, &captureSink{}, nil, nil)
 			if (len(local.requests) > 0) != tt.fallback {

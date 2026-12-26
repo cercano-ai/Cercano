@@ -4,6 +4,7 @@ package brewrestart
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"syscall"
@@ -13,7 +14,16 @@ import (
 // the host owns persistence and independent tasks; workers call back to that
 // host and execute the same generation binary. The caller holds that generation's
 // launch lock through authenticated shutdown, this observation and recovery.
-// Any remaining generation process (even an ambiguous role/root) refuses recovery.
+// Any remaining generation process (even an ambiguous role/root) refuses recovery,
+// with one exception: the shared model host. One model host serves every agent,
+// it is detached at launch and outlives the host that started it, and it never
+// opens the conversation store. It is excluded only when the kernel reports its
+// arguments and the role is exactly "model-host"; it is never signalled.
+// A process whose saved launch path is relative or unavailable cannot be named
+// by path: it was started as "target/release/tool", or its file was unlinked.
+// The kernel memory map then decides. It refuses when the generation binary is
+// mapped and admits only a readable map that shows no generation binary. An
+// unrelated same-user program must never block recovery by how it was started.
 // This is deliberately NOT a file-descriptor sweep or a fence against arbitrary
 // same-user tools. SQLite transactions and ownership checks protect committed
 // history; interrupted external effects remain uncertain and must not be replayed.
@@ -21,20 +31,21 @@ func VerifyPreparedWritersAbsent(ctx context.Context, generation, store string) 
 	if !filepath.IsAbs(generation) || !filepath.IsAbs(store) {
 		return fmt.Errorf("absolute prepared generation and store required")
 	}
-	return verifyPreparedWritersAbsent(ctx, generation, ListCandidates, recoveryProcessArguments, Inspect)
+	return verifyPreparedWritersAbsent(ctx, generation, ListCandidates, recoveryProcessArguments, Inspect, mappedFiles)
 }
 
 // Dependencies are passed per call so deterministic probes never replace native globals.
-func verifyPreparedWritersAbsent(ctx context.Context, generation string, list func() ([]int, error), args func(int) (string, []string, error), inspect func(int) (Identity, error)) error {
+func verifyPreparedWritersAbsent(ctx context.Context, generation string, list func() ([]int, error), args func(int) (string, []string, error), inspect func(int) (Identity, error), mapped func(context.Context, int) ([]mappedFile, error)) error {
 	pids, err := list()
 	if err != nil {
 		return err
 	}
+	image := filepath.Join(generation, "cercano")
 	for _, pid := range pids {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		executable, _, err := args(pid)
+		executable, argv, err := args(pid)
 		if err == syscall.ESRCH {
 			continue
 		}
@@ -47,13 +58,73 @@ func verifyPreparedWritersAbsent(ctx context.Context, generation string, list fu
 				return fmt.Errorf("prepared process attribution pid=%d: argv: %v; identity: %w", pid, err, inspectErr)
 			}
 			executable = id.Executable
+			// No readable arguments means no role evidence. Keep refusing.
+			argv = nil
 		}
 		if executable == "" || !filepath.IsAbs(executable) {
-			return fmt.Errorf("uncertain kernel executable pid=%d", pid)
+			// Never resolve a relative path: the working directory may have changed.
+			present, err := preparedImageMapped(ctx, generation, pid, mapped)
+			if errors.Is(err, syscall.ESRCH) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("uncertain kernel executable pid=%d: %w", pid, err)
+			}
+			if !present {
+				continue
+			}
+			executable = image
 		}
-		if executable == filepath.Join(generation, "cercano") {
+		if executable == image {
+			if upgradeArgvRole(argv) == "model-host" {
+				continue
+			}
 			return fmt.Errorf("%w pid=%d", ErrPreparedProcessPresent, pid)
 		}
 	}
 	return nil
+}
+
+// preparedImageMapped reports whether the generation binary is mapped into the
+// process. While the binary is on disk it matches file identity, which no
+// rename or second name can hide. It also matches the kernel path, which still
+// names a binary that was unlinked. Any doubt is an error, not absence.
+//
+// Known limit: the kernel path is lost when the binary had a second hard link
+// or was renamed before it left the generation path. A generation binary that
+// someone started by a relative path and then treated that way is not found.
+// Cercano starts every host, worker and model host by an absolute path, and
+// those are attributed by the saved launch path before this function runs.
+func preparedImageMapped(ctx context.Context, generation string, pid int, mapped func(context.Context, int) ([]mappedFile, error)) (bool, error) {
+	image := filepath.Join(generation, "cercano")
+	paths := map[string]bool{image: true}
+	if resolved, err := filepath.EvalSymlinks(generation); err == nil {
+		paths[filepath.Join(resolved, "cercano")] = true
+	}
+	var st syscall.Stat_t
+	onDisk := false
+	switch err := syscall.Stat(image, &st); err {
+	case nil:
+		onDisk = true
+	case syscall.ENOENT, syscall.ENOTDIR:
+	default:
+		return false, fmt.Errorf("prepared image identity: %w", err)
+	}
+	files, err := mapped(ctx, pid)
+	if err != nil {
+		return false, fmt.Errorf("memory map: %w", err)
+	}
+	if len(files) == 0 {
+		return false, fmt.Errorf("no mapped image")
+	}
+	present := false
+	for _, f := range files {
+		if f.Path == "" {
+			return false, fmt.Errorf("unnamed mapped file")
+		}
+		if paths[f.Path] || (onDisk && f.Device == uint64(uint32(st.Dev)) && f.Inode == st.Ino) {
+			present = true
+		}
+	}
+	return present, nil
 }

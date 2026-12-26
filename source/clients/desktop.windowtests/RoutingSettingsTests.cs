@@ -22,7 +22,7 @@ public class RoutingSettingsTests
         fixture.Field("Primary backup 1").SelectedItem = "None";
         fixture.Field("Primary backup 2").SelectedItem = "beta";
         fixture.Field("Secondary").SelectedItem = "delta";
-        fixture.Field("Secondary backup").SelectedItem = "gamma";
+        fixture.Field("Secondary backup 1").SelectedItem = "gamma";
         fixture.Field("Chat tier").SelectedItem = "2: Secondary";
         fixture.Field("Chat quality").SelectedItem = "Light";
         fixture.Field("Review tier").SelectedItem = "3: Local";
@@ -34,6 +34,7 @@ public class RoutingSettingsTests
         var desired = original.Clone();
         desired.PrimaryBackups.AddRange(new[] { "delta", "beta" });
         desired.PrimaryBackup = desired.Secondary = "delta";
+        desired.SecondaryBackups.AddRange(new[] { "gamma" });
         desired.SecondaryBackup = "gamma";
         desired.Tasks["chat"].Destination = "secondary";
         desired.Tasks["chat"].Quality = "economy";
@@ -42,6 +43,38 @@ public class RoutingSettingsTests
         Assert.Equal(2, fixture.Reads);
         Assert.Contains("Restart required.", fixture.Text);
         Assert.False(fixture.Save.IsEnabled);
+    }
+
+    [AvaloniaFact]
+    public async Task OrderedSecondaryBackupsRoundtripAndGuardDuplicates()
+    {
+        using var fixture = new Fixture();
+        fixture.Snapshot.Assignments.SecondaryBackups.AddRange(new[] { "beta", "delta" });
+        fixture.Snapshot.Assignments.SecondaryBackup = "beta"; // scalar mirrors the first entry
+        var original = fixture.Snapshot.Assignments.Clone();
+        await fixture.OpenAsync();
+        Assert.Equal("beta", fixture.Field("Secondary backup 1").SelectedItem);
+        Assert.Equal("delta", fixture.Field("Secondary backup 2").SelectedItem);
+        Assert.Equal("None", fixture.Field("Secondary backup 3").SelectedItem); // trailing add row
+        Assert.False(fixture.Save.IsEnabled);
+        fixture.Field("Secondary backup 2").SelectedItem = "beta"; // duplicate of backup 1
+        Assert.Contains("Choose different accounts", fixture.Text);
+        Assert.False(fixture.Save.IsEnabled);
+        fixture.Click(fixture.Save);
+        Assert.Null(fixture.Written);
+        fixture.Field("Secondary backup 2").SelectedItem = "delta";
+        fixture.Field("Secondary backup 1").SelectedItem = "None";
+        fixture.Field("Secondary backup 2").SelectedItem = "gamma";
+        Assert.False(fixture.Save.IsEnabled); // secondary cannot back itself up
+        fixture.Field("Secondary backup 2").SelectedItem = "beta";
+        Assert.True(fixture.Save.IsEnabled);
+        fixture.Click(fixture.Save);
+        var desired = original.Clone();
+        desired.SecondaryBackups.Clear();
+        desired.SecondaryBackups.AddRange(new[] { "delta", "beta" });
+        desired.SecondaryBackup = "delta";
+        Assert.Equal(desired, fixture.Written);
+        Assert.Equal(desired, fixture.Snapshot.Assignments); // roundtrip: the stored routes match the draft
     }
 
     [AvaloniaFact]

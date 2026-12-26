@@ -92,7 +92,7 @@ func TestBothModes_Parity(t *testing.T) {
 	const wantText = "hello from both modes"
 
 	// ── in-process ──
-	inCfg := cfgsvc.New("", config.Config{LocusMode: "open_primary"}, secrets.NewMemory())
+	inCfg := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	inHist := &recordingHistory{projectCtx: "ctx"}
 	inRunner := newInProcessRunner(t, wantText, inHist, inCfg)
 	inRes, inEvents := runOneTurn(t, inRunner)
@@ -100,7 +100,7 @@ func TestBothModes_Parity(t *testing.T) {
 	// ── worker (bufconn) ──
 	dial, stop := startBufconnWorker(t, wantText)
 	defer stop()
-	wkCfg := cfgsvc.New("", config.Config{LocusMode: "open_primary"}, secrets.NewMemory())
+	wkCfg := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	wkHist := &recordingHistory{projectCtx: "ctx"}
 	wkRunner := worker.NewWorkerRunnerForTest(wkHist, wkCfg, newTestBroker(), newHostSecrets(nil), dial)
 	wkRes, wkEvents := runOneTurn(t, wkRunner)
@@ -187,7 +187,7 @@ func TestWorker_CrashMidTurnIsIsolated(t *testing.T) {
 
 	crashDial := bufconnDial(crashLis)
 
-	cfg := cfgsvc.New("", config.Config{LocusMode: "open_primary"}, secrets.NewMemory())
+	cfg := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	broker := newTestBroker()
 	crashRunner := worker.NewWorkerRunnerForTest(&recordingHistory{}, cfg, broker, newHostSecrets(nil), crashDial)
 

@@ -17,6 +17,11 @@ const (
 	DestinationLocal     Destination = "local"
 )
 
+// ProfileNameLocal is the reserved profile name that binds a Primary/Secondary
+// tier slot to the local open runtime (llama_server/ollama/mistralrs). It never
+// names a cloud profile — see ValidateRouting and UpsertCloudProfile.
+const ProfileNameLocal = "local"
+
 type Task string
 
 const (
@@ -168,7 +173,11 @@ func (c Config) DestinationProfiles(d Destination) (preferred, backup string) {
 		}
 		return c.ActiveCloudProfile, ""
 	case DestinationSecondary:
-		return c.SecondaryCloudProfile, c.SecondaryBackupCloudProfile
+		backups := c.SecondaryBackups()
+		if len(backups) != 0 {
+			return c.SecondaryCloudProfile, backups[0]
+		}
+		return c.SecondaryCloudProfile, ""
 	}
 	return "", ""
 }
@@ -255,10 +264,34 @@ func (c *Config) SetPrimaryBackups(names []string) {
 	}
 }
 
+// SecondaryBackups returns an independent ordered list, accepting legacy configs.
+func (c Config) SecondaryBackups() []string {
+	if c.SecondaryBackupCloudProfiles != nil {
+		return append([]string{}, c.SecondaryBackupCloudProfiles...)
+	}
+	if c.SecondaryBackupCloudProfile != "" {
+		return []string{c.SecondaryBackupCloudProfile}
+	}
+	return nil
+}
+
+// SetSecondaryBackups synchronizes the legacy first-entry field, including clears.
+// Callers editing user routing must validate the candidate before publishing it.
+func (c *Config) SetSecondaryBackups(names []string) {
+	c.SecondaryBackupCloudProfiles = append([]string{}, names...)
+	c.SecondaryBackupCloudProfile = ""
+	if len(names) > 0 {
+		c.SecondaryBackupCloudProfile = names[0]
+	}
+}
+
 // DestinationProfileNames retains configuration order; it does not hide duplicates.
 func (c Config) DestinationProfileNames(d Destination) []string {
 	if d == DestinationPrimary {
 		return append([]string{c.ActiveCloudProfile}, c.PrimaryBackups()...)
+	}
+	if d == DestinationSecondary {
+		return append([]string{c.SecondaryCloudProfile}, c.SecondaryBackups()...)
 	}
 	preferred, backup := c.DestinationProfiles(d)
 	return []string{preferred, backup}
@@ -333,6 +366,15 @@ func (c Config) ResolveDestination(d Destination) (Destination, error) {
 	}
 }
 
+// ValidCloudProfileName rejects names reserved by the runtime tiering, so
+// cloud profiles cannot shadow the reserved local member.
+func ValidCloudProfileName(name string) error {
+	if name == ProfileNameLocal {
+		return fmt.Errorf("%q is reserved for the local runtime", ProfileNameLocal)
+	}
+	return nil
+}
+
 func (c Config) ValidateRouting() error {
 	if err := c.Delegation.Validate(); err != nil {
 		return err
@@ -344,8 +386,8 @@ func (c Config) ValidateRouting() error {
 		seen := map[string]bool{}
 		for i, name := range c.DestinationProfileNames(d) {
 			if name == "" {
-				if d == DestinationPrimary && i > 0 {
-					return fmt.Errorf("primary backup must not be empty")
+				if i > 0 {
+					return fmt.Errorf("%s backup must not be empty", d)
 				}
 				continue
 			}
@@ -353,8 +395,12 @@ func (c Config) ValidateRouting() error {
 				return fmt.Errorf("%s preferred and backups must differ: duplicate profile %q", d, name)
 			}
 			seen[name] = true
-			if _, ok := c.Profile(name); !ok {
-				return fmt.Errorf("%s references missing profile %q", d, name)
+			// The reserved name binds the slot to the local open runtime; it
+			// intentionally has no CloudProfiles entry.
+			if name != ProfileNameLocal {
+				if _, ok := c.Profile(name); !ok {
+					return fmt.Errorf("%s references missing profile %q", d, name)
+				}
 			}
 		}
 	}
@@ -418,7 +464,12 @@ func (c *Config) SetDestinationProfiles(d Destination, preferred, backup string)
 			next.SetPrimaryBackups([]string{backup})
 		}
 	case DestinationSecondary:
-		next.SecondaryCloudProfile, next.SecondaryBackupCloudProfile = preferred, backup
+		next.SecondaryCloudProfile = preferred
+		if backup == "" {
+			next.SetSecondaryBackups(nil)
+		} else {
+			next.SetSecondaryBackups([]string{backup})
+		}
 	default:
 		return fmt.Errorf("destination %q has no profile bindings", d)
 	}

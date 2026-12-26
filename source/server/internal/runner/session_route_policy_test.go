@@ -21,7 +21,6 @@ import (
 // account is NOT permission to use it from another.
 func sessionRoutePolicyConfig() *fakeConfig {
 	return &fakeConfig{cfg: config.Config{
-		LocusMode: "cloud_primary",
 		CloudProfiles: []config.CloudProfile{
 			{Name: "work", Flavor: cloudfactory.FlavorMessages, Route: cloudfactory.RouteSubscription},
 			{Name: "other", Flavor: cloudfactory.FlavorMessages, BaseURL: "https://gateway.example.com"},

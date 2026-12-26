@@ -7,25 +7,25 @@ import (
 
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 )
 
-// TestCoprocDispatchOpenPick verifies that local_primary routes coproc to local.
-func TestCoprocDispatchOpenPick(t *testing.T) {
+// TestCoprocDispatchPrimaryServesOnCloudEntry verifies that a primary set whose
+// first entry is a real cloud provider serves the coproc on that entry.
+func TestCoprocDispatchPrimaryServesOnCloudEntry(t *testing.T) {
 	local := &fakeLLMProvider{name: "ollama", out: "local response"}
 	cloud := &fakeLLMProvider{name: "anthropic", out: "cloud response"}
-	a := newDispatchCoprocAgent("open_primary", local, cloud)
+	a := newDispatchCoprocAgent(local, cloud)
 
 	r, err := a.ProcessRequest(context.Background(), &Request{Input: "hello", Coproc: true})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if r.RoutingMetadata.ModelName != "ollama" {
-		t.Errorf("ModelName=%q, want %q", r.RoutingMetadata.ModelName, "ollama")
+	if r.RoutingMetadata.ModelName != "anthropic" {
+		t.Errorf("ModelName=%q, want %q", r.RoutingMetadata.ModelName, "anthropic")
 	}
-	if r.RoutingMetadata.IsCloud {
-		t.Error("IsCloud=true, want false for local_primary coproc")
+	if !r.RoutingMetadata.IsCloud {
+		t.Error("IsCloud=false, want true for cloud primary entry")
 	}
 	if r.RoutingMetadata.Confidence != 1.0 {
 		t.Errorf("Confidence=%v, want 1.0", r.RoutingMetadata.Confidence)
@@ -35,11 +35,12 @@ func TestCoprocDispatchOpenPick(t *testing.T) {
 	}
 }
 
-// TestLegacyOneShotAssignedPrimaryUsesCloud verifies cloud_primary coproc stays local.
+// TestLegacyOneShotAssignedPrimaryUsesCloud verifies the saved Primary assignment
+// resolves to the primary set's cloud entry when present.
 func TestLegacyOneShotAssignedPrimaryUsesCloud(t *testing.T) {
 	local := &fakeLLMProvider{name: "ollama", out: "local response"}
 	cloud := &fakeLLMProvider{name: "anthropic", out: "cloud response"}
-	a := newDispatchCoprocAgent("cloud_primary", local, cloud)
+	a := newDispatchCoprocAgent(local, cloud)
 
 	r, err := a.ProcessRequest(context.Background(), &Request{Input: "hello", Coproc: true})
 	if err != nil {
@@ -55,33 +56,29 @@ func TestLegacyOneShotAssignedPrimaryUsesCloud(t *testing.T) {
 
 // TestCoprocDispatchFallbackNotice verifies that a fallback sets the Notice.
 func TestCoprocDispatchFallbackNotice(t *testing.T) {
-	// local_primary, no local available → falls back to cloud.
-	cloud := &fakeLLMProvider{name: "anthropic", out: "cloud response"}
-	a := newDispatchCoprocAgent("open_primary", nil, cloud)
+	// No cloud entry in the primary set → the set's own chain runs on the local
+	// runtime and the caller must be told it is not on the configured primary.
+	local := &fakeLLMProvider{name: "ollama", out: "local response"}
+	a := newDispatchCoprocAgent(local, nil)
 
 	r, err := a.ProcessRequest(context.Background(), &Request{Input: "hello", Coproc: true})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !strings.Contains(r.Notice, "preferred main tier unavailable") {
+	if !strings.Contains(r.Notice, "primary cloud unavailable") {
 		t.Errorf("Notice missing expected text: %q", r.Notice)
 	}
-	if !r.RoutingMetadata.IsCloud {
-		t.Error("IsCloud=false, want true for cloud fallback")
+	if r.RoutingMetadata.IsCloud {
+		t.Error("IsCloud=true, want false for local runtime fallback")
 	}
 }
 
 // TestCoprocDispatchNoProviderError verifies a hard error when no provider available.
 func TestCoprocDispatchNoProviderError(t *testing.T) {
-	eng := dispatch.NewEngine(
-		func() dispatch.Providers { return dispatch.Providers{} }, // both nil
-		func() locus.Mode { return locus.OpenOnly },
-		nil,
-	)
+	eng := dispatch.NewEngine(func() dispatch.Providers { return dispatch.Providers{} }, nil)
 	eng.SetModelFor(func(isCloud bool, _ config.Tier) string { return "local-model" })
 
 	a := NewAgent(&fakeCoprocRouter{providers: map[string]TurnRunner{}}, nil)
-	a.SetLocusModeGetter(func() string { return "open_only" })
 	a.SetDispatchEngine(eng)
 
 	_, err := a.ProcessRequest(context.Background(), &Request{Input: "hello", Coproc: true})
@@ -96,7 +93,7 @@ func TestCoprocDispatchNoProviderError(t *testing.T) {
 // TestCoprocDispatchModelOverride verifies ModelOverride reflected in RoutingMetadata.ModelName.
 func TestCoprocDispatchModelOverride(t *testing.T) {
 	local := &fakeLLMProvider{name: "ollama", out: "local response"}
-	a := newDispatchCoprocAgent("open_only", local, nil)
+	a := newDispatchCoprocAgent(local, nil)
 
 	const override = "my-special-model"
 	r, err := a.ProcessRequest(context.Background(), &Request{
@@ -129,7 +126,7 @@ func TestCoprocDispatchNoEngine(t *testing.T) {
 // TestCoprocDispatchTokensPopulated verifies input/output token counts propagate.
 func TestCoprocDispatchTokensPopulated(t *testing.T) {
 	local := &fakeLLMProvider{name: "ollama", out: "some output"}
-	a := newDispatchCoprocAgent("open_only", local, nil)
+	a := newDispatchCoprocAgent(local, nil)
 
 	r, err := a.ProcessRequest(context.Background(), &Request{Input: "hello", Coproc: true})
 	if err != nil {
@@ -145,7 +142,7 @@ func TestLegacyOneShotUsesDefaultDispatchClass(t *testing.T) {
 	secondary := &fakeLLMProvider{name: "secondary", out: "secondary"}
 	eng := dispatch.NewEngine(func() dispatch.Providers {
 		return dispatch.Providers{Open: local, Destinations: map[config.Destination]inference.Candidate{config.DestinationSecondary: {Provider: secondary, IsCloud: true}}}
-	}, func() locus.Mode { return locus.CloudPrimary }, nil)
+	}, nil)
 	eng.SetDestinationModelFor(func(sel inference.Selection, tier config.Tier) string {
 		if tier != config.TierEveryday {
 			t.Errorf("tier=%s", tier)

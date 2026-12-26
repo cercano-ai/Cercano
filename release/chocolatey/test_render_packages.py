@@ -200,10 +200,17 @@ class RenderPackagesTest(unittest.TestCase):
         self.assertEqual(sorted(p.relative_to(self.output / "cercano").as_posix()
                                 for p in (self.output / "cercano").rglob("*") if p.is_file()),
                          ["cercano.nuspec", "tools/LICENSE.txt"])
-        # Components must not depend on each other: a remote-only CLI stays possible.
-        for package_id in render_packages.COMPONENTS:
-            text = (self.output / package_id / f"{package_id}.nuspec").read_text()
-            self.assertNotIn("<dependencies>", text)
+        # Components must not depend on each other: a remote-only CLI stays
+        # possible. Third-party runtime dependencies are allowed; the agent
+        # needs ripgrep for its search capability.
+        agent = (self.output / "cercano-agent" / "cercano-agent.nuspec").read_text()
+        cli = (self.output / "cercano-cli" / "cercano-cli.nuspec").read_text()
+        self.assertIn('<dependency id="ripgrep" version="16.0.0" />', agent)
+        for text in (agent, cli):
+            for component in render_packages.COMPONENTS:
+                self.assertNotIn(f'id="{component}"', text)
+            self.assertNotIn(f'id="{render_packages.CONVENIENCE}"', text)
+        self.assertNotIn("<dependencies>", cli)
 
     def test_rejects_checksum_mismatch(self):
         archive, _ = write_archive(self.dir)

@@ -261,6 +261,23 @@ func (c *Client) buildRequest(req llm.ChatRequest, stream bool) goopenai.ChatCom
 	return r
 }
 
+// thinkingOnlyCutOff reports whether reasoning_content with no answer text
+// must stay hidden instead of being recovered as the visible answer.
+//
+// The recovery exists for servers that put the plaintext final answer in
+// reasoning_content (see streamReader.reasoningBuf). A reasoning-family cloud
+// model (reasoningFamily: the keepsToolReasoning gate) that stops at the
+// output-token limit is a different case: thinking counts against that limit,
+// so the buffer is thinking that never reached an answer. Recorded sub-agent
+// data from 2026-12 holds 50 such GLM replies, and all 50 were shown as the
+// reply. On the three that the tool loop continued, it asked the model to
+// continue its own thinking with tools disabled, and one of those tasks was
+// reported as completed with thinking in its result. Hidden, the reply is
+// empty and cut off, which the loop reports as incomplete.
+func thinkingOnlyCutOff(reasoningFamily bool, stopReason string) bool {
+	return reasoningFamily && llm.IsLengthTruncation(stopReason)
+}
+
 // keepsToolReasoning mirrors the buildRequest reasoning-effort gate: only
 // GLM-family cloud calls capture tool-call reasoning for round-trip.
 func (c *Client) keepsToolReasoning(req llm.ChatRequest) bool {
@@ -335,8 +352,15 @@ func (c *Client) Chat(ctx context.Context, req llm.ChatRequest) (out llm.ChatRes
 		Model:        resp.Model,
 	}
 	if len(resp.Choices) > 0 {
-		out.Blocks = blocksFromOpenAI(resp.Choices[0].Message, c.keepsToolReasoning(req))
+		msg := resp.Choices[0].Message
+		keep := c.keepsToolReasoning(req)
 		out.StopReason = string(resp.Choices[0].FinishReason)
+		if len(msg.ToolCalls) == 0 && thinkingOnlyCutOff(keep, out.StopReason) {
+			// Mirror of the streaming path: unfinished thinking is never
+			// shown as the answer. The wire evidence above still counts it.
+			msg.ReasoningContent = ""
+		}
+		out.Blocks = blocksFromOpenAI(msg, keep)
 	}
 	return out, nil
 }

@@ -46,7 +46,7 @@ func TestInstalledProductionColdHost(t *testing.T) {
 	}
 	// No local runtime, provider call or OS credential backend is needed for
 	// readiness/acquisition. The child environment is an allowlist, not inherited.
-	if err := os.WriteFile(filepath.Join(state, "config.yaml"), []byte("locus_mode: cloud_only\nworker_idle_timeout_seconds: -1\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(state, "config.yaml"), []byte("worker_idle_timeout_seconds: -1\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	env := []string{"PATH=/usr/bin:/bin", "HOME=" + root, "XDG_CONFIG_HOME=" + root, "XDG_DATA_HOME=" + root, "XDG_CACHE_HOME=" + root, "XDG_STATE_HOME=" + root, "TMPDIR=" + root, "TMP=" + root, "TEMP=" + root, "CERCANO_DISABLE_CREDENTIALS=1"}

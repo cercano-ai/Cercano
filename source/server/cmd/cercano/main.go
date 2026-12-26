@@ -39,7 +39,6 @@ import (
 	"cercano/source/server/internal/localruntime/catalogdefaults"
 	runtimellama "cercano/source/server/internal/localruntime/llamaserver"
 	runtimemistralrs "cercano/source/server/internal/localruntime/mistralrs"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/loopcompact"
 	mcpserver "cercano/source/server/internal/mcp"
 	"cercano/source/server/internal/modelhost"
@@ -208,6 +207,13 @@ func startGRPCServerWithServices(cfg config.Config, bindAddr string, events *cra
 	return startGRPCServerWithLifecycle(cfg, bindAddr, events, credentials, admission, runtimes, catalogs, accounting, productionLifecycleDefaults())
 }
 
+// developmentHostRestartNotice is the pinned-development-host truth
+// restart_agent reports after scheduling its self-bounce: attached CLIs hold
+// pinned sessions (they never relaunch a host) and no supervisor daemon
+// exists, so the only recovery is restarting the CLI, which re-runs the
+// launcher (publish/choose generation, start a fresh host, reattach).
+const developmentHostRestartNotice = "the development host will exit and nothing relaunches it automatically — restart the CLI so the launcher starts a fresh host and reattaches the conversation"
+
 func startGRPCServerWithLifecycle(cfg config.Config, bindAddr string, events *crashlog.Writer, credentials productionCredentialDependencies, admission productionStartupAdmission, runtimes productionRuntimeDependencies, catalogs productionCatalogDependencies, accounting productionAccountingDependencies, lifecycle productionLifecycleDependencies) (address string, shutdown *productionShutdown, startupErr error) {
 	if err := admission.validateActivation(); err != nil {
 		return "", nil, err
@@ -293,6 +299,14 @@ func startGRPCServerWithLifecycle(cfg config.Config, bindAddr string, events *cr
 	if admission.generation != nil && runtimes.generation != nil {
 		connectRuntime = func() (localruntime.Manager, func() error, error) {
 			return runtimes.generation(context.Background(), cfg, admission.bounded.state, admission.bounded.host)
+		}
+	} else if admission.generation != nil {
+		// A development generation host manages the ambient model host itself
+		// through the ordinary remote connector, so it may replace one built
+		// from older code. Installed agents keep the adopt-only connector,
+		// and restart-after-upgrade still owns replacements.
+		connectRuntime = func() (localruntime.Manager, func() error, error) {
+			return runtimes.replaceStaleBuild().connect(context.Background(), cfg, events)
 		}
 	}
 	runtimeManager, closeRuntime, err := connectRuntime()
@@ -557,6 +571,16 @@ func startGRPCServerWithLifecycle(cfg config.Config, bindAddr string, events *cr
 		}
 	}
 	srv.SetCloudProviderBuilder(lifecycle.cloudBuilder)
+	// restart_agent's result text must tell the truth about who relaunches the
+	// agent. A development generation host has pinned sessions (they never
+	// relaunch a host) and no supervisor daemon: nothing restarts it until the
+	// user runs the launcher again — in practice, by restarting the CLI.
+	// Ordinary installs keep the default (CLI reconnect loop auto-launches).
+	// Must run before srv.InstallCapabilities() (composeProductionServices
+	// below), which freezes the notice into the capability Services.
+	if admission.generation != nil {
+		srv.SetRestartAgentNotice(developmentHostRestartNotice)
+	}
 	srv.SetWatchdogDependencies(lifecycle.watchdog)
 	rollback = append(rollback, func() error {
 		s.Stop()
@@ -976,6 +1000,14 @@ func connectRuntimeManager(ctx context.Context, cfg config.Config, events *crash
 // The whole connect is bounded by modelHostConnectBudget. A failed NewRemote has
 // already closed its client, so nothing keeps retrying in the background.
 func newModelHostRemote(ctx context.Context) (*modelhost.Remote, error) {
+	return newModelHostRemoteOpts(ctx, false)
+}
+
+// newModelHostRemoteOpts is newModelHostRemote with replaceOlderBuild: only a
+// development generation host sets it, so it replaces a live host that speaks
+// the current API but was built from older code. Installed agents keep the
+// adopt-only connector, and restart-after-upgrade still owns replacements.
+func newModelHostRemoteOpts(ctx context.Context, replaceOlderBuild bool) (*modelhost.Remote, error) {
 	runDir, err := modelhost.RunDir()
 	if err != nil {
 		return nil, err
@@ -983,13 +1015,7 @@ func newModelHostRemote(ctx context.Context) (*modelhost.Remote, error) {
 	bctx, cancel := context.WithTimeout(ctx, modelHostConnectBudget)
 	defer cancel()
 	remote, err := modelhost.NewRemote(bctx, modelhost.RemoteOptions{
-		Ensure: modelhost.EnsureOptions{
-			RefuseOlderHost: true,
-			RunDir:          runDir,
-			ClientVersion:   version,
-			Launch:          launchModelHost(runDir),
-			Timeout:         modelHostEnsureTimeout,
-		},
+		Ensure: modelHostEnsureOptions(runDir, replaceOlderBuild),
 		// The active profile is reported once profiles reach the agent host.
 		Profile: "",
 	})
@@ -997,6 +1023,19 @@ func newModelHostRemote(ctx context.Context) (*modelhost.Remote, error) {
 		return nil, fmt.Errorf("model host not connected within %s: %w", modelHostConnectBudget, err)
 	}
 	return remote, err
+}
+
+// modelHostEnsureOptions builds the EnsureOptions both connectors share; the
+// ordinary one never replaces same-API hosts.
+func modelHostEnsureOptions(runDir string, replaceOlderBuild bool) modelhost.EnsureOptions {
+	return modelhost.EnsureOptions{
+		RefuseOlderHost:   true,
+		RunDir:            runDir,
+		ClientVersion:     version,
+		Launch:            launchModelHost(runDir),
+		Timeout:           modelHostEnsureTimeout,
+		ReplaceOlderBuild: replaceOlderBuild,
+	}
 }
 
 // startDefaultRuntimeAsync warms the llama-server default model in the
@@ -1350,18 +1389,11 @@ func main() {
 }
 
 // shouldWarnCloudRebuildFailure decides whether a startup cloud rebuild error
-// is actionable for the configured intent. Missing cloud is expected for
-// local/open-only configs, but it is a real startup problem when cloud is the
-// primary lane or when the user has explicitly configured an active profile.
+// is actionable for the configured intent. Placement follows the configured
+// provider set, so a rebuild failure only matters when a cloud profile is
+// actually part of the set (the user has configured an active profile).
 func shouldWarnCloudRebuildFailure(cfg config.Config) bool {
-	if strings.TrimSpace(cfg.ActiveCloudProfile) != "" {
-		return true
-	}
-	mode, err := locus.ParseMode(cfg.LocusMode)
-	if err != nil {
-		return true
-	}
-	return mode.Main().Preferred == locus.TierCloud
+	return strings.TrimSpace(cfg.ActiveCloudProfile) != ""
 }
 
 // runSetup checks prerequisites and pulls required Ollama models.

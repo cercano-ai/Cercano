@@ -76,7 +76,7 @@ func TestNativeRecoveryBridge(t *testing.T) {
 		o, _ := developmentProductionFixture(t)
 		o.State, o.Generation, o.Host, o.Identity = state, generation, host, identity
 		// Synthetic backends and a private config; no model download or credentials.
-		must(os.WriteFile(filepath.Join(state, "config.yaml"), []byte("worker_idle_timeout_seconds: -1\nopen_runtime: llama_server\nlocus_mode: open_only\n"), 0600))
+		must(os.WriteFile(filepath.Join(state, "config.yaml"), []byte("worker_idle_timeout_seconds: -1\nopen_runtime: llama_server\n"), 0600))
 		o.ConfigAuthority = filepath.Join(state, "config.yaml")
 		binding := developmentBinding(o)
 		o.startupAdmission = productionStartupAdmission{paths: productionAuthorityPaths{config: o.ConfigAuthority, conversations: identity.Store}, generationPreflight: true, bounded: &binding}

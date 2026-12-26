@@ -553,7 +553,11 @@ def launch_main():
                 if record.is_symlink():
                     raise ValueError('runtime record must not be a symlink')
                 runtime = json.loads(record.read_text())
-            else:
+                if not os.path.isdir(runtime):
+                    # /tmp is purged on reboot and idle cleanup; a stale record must not refuse launch.
+                    record.unlink()
+                    runtime = None
+            if runtime is None:
                 runtime = str(Path(tempfile.mkdtemp(prefix='cd-', dir='/tmp')).resolve())
                 fd = os.open(record, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
                 with os.fdopen(fd, 'w') as f:

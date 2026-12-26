@@ -78,7 +78,47 @@ func (r *BudgetReviewer) Decide(ctx context.Context, id, request string, approve
 	return r.decide(ctx, id, request, approve, false)
 }
 
+// missOffer records a review-turn miss for a still-pending request. A miss is
+// a review turn that ended without the model calling budget_decide (model
+// finished with prose, or the turn/model failed) — it is not a decision.
+// Below maxReviewOffers it only resets the offer flag so a later wake can
+// re-offer the batch; no ledger state changes. At the limit the request is
+// terminated as review_undecided, exactly as the immediate-decline path did.
+func (r *BudgetReviewer) missOffer(ctx context.Context, id, request string) error {
+	m := r.manager
+	m.mu.Lock()
+	e := m.active[id]
+	if m.closed.Load() {
+		// Mirror the decide-path fence: a closed manager must not be mutated,
+		// including in-memory offer state.
+		m.mu.Unlock()
+		return broker.ErrAdmissionClosed
+	}
+	if e == nil || e.extension == nil || e.extension.ledger.Pending == nil || e.extension.ledger.Pending.ID != request {
+		m.mu.Unlock()
+		return ErrBudgetRequest
+	}
+	m.mu.Unlock()
+	attempts := m.incrementOfferAttempts(id)
+	if attempts < maxReviewOffers {
+		// Reset the offer flag so PendingBudgetReviews turns true again and
+		// ClaimBudgetReview can batch this request in a later wake.
+		m.mu.Lock()
+		if w := e.extension; w != nil && w.ledger.Pending != nil && w.ledger.Pending.ID == request {
+			w.offered = false
+		}
+		m.mu.Unlock()
+		return nil
+	}
+	return r.decide(ctx, id, request, false, true)
+}
+
 func (r *BudgetReviewer) decide(ctx context.Context, id, request string, approve, unfinished bool) (decisionErr error) {
+	defer func() {
+		if decisionErr == nil {
+			r.manager.clearOfferAttempts(id)
+		}
+	}()
 	m := r.manager
 	// Re-resolve current authority; the retained launch nonce is not authority.
 	var identity broker.Owner

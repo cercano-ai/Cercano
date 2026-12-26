@@ -442,6 +442,28 @@ func TestAutonomousRunProtocolDoesNotAskForEveryDecision(t *testing.T) {
 	}
 }
 
+// The autonomous-run protocol's beacon step must name the concise purpose of
+// the next activity and a factual milestone cadence (findings, approach
+// changes, failures/blockers, phase changes, long stretches) — explicitly
+// excluding per-call chatter and repetitive waiting updates.
+func TestAutonomousRunProtocolBeaconsStatePurposeAndMilestoneCadence(t *testing.T) {
+	p, _ := Get("autonomous-run")
+	body := strings.Join(strings.Fields(p.Body), " ")
+	for _, want := range []string{
+		"progress beacons before every new activity",
+		"state its concise purpose in one short sentence",
+		"at factual milestones",
+		"failures or blockers",
+		"phase changes",
+		"long stretches of quiet work",
+		"not per tool call and not repetitive waiting updates",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("autonomous-run protocol beacon step missing %q", want)
+		}
+	}
+}
+
 func TestDesignDecisionsQuestionFirstWithoutOptionQuota(t *testing.T) {
 	p, _ := Get("design-decisions")
 	for label, text := range map[string]string{"trigger": p.Trigger, "body": p.Body} {

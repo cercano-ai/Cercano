@@ -12,7 +12,6 @@ import (
 	"cercano/source/server/internal/engine"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 )
 
@@ -42,15 +41,16 @@ func (p *startupFallback) Capabilities() inference.Capabilities {
 	return p.local.Capabilities()
 }
 
-func (e *Engine) startupFallback(sel inference.Selection, candidates inference.Tiers, mode locus.Mode, spec Spec, tier config.Tier) inference.Selection {
+func (e *Engine) startupFallback(sel inference.Selection, candidates inference.Tiers, spec Spec, tier config.Tier) inference.Selection {
 	if spec.RoutingTask != "" && sel.PolicyDestination != config.DestinationPrimary {
 		return sel
 	}
-	policy := mode.Main()
-	if spec.RoutingTask == "" && spec.Role == RoleCoproc {
-		policy = mode.Coproc()
-	}
-	if sel.IsCloud || !policy.CrossAllowed || policy.Preferred != locus.TierLocal || policy.Fallback != locus.TierCloud || candidates.Cloud == nil || candidates.Cloud.Name() == "NONE" {
+	// Wrap only when the primary chain actually selected the local runtime and
+	// a real cloud provider exists to fail over to. The primary chain's own
+	// order handles all other placement; this is purely a startup-time
+	// local→cloud handoff so a local runtime that never came up still serves
+	// the dispatch.
+	if sel.IsCloud || candidates.Cloud == nil || candidates.Cloud.Name() == "NONE" {
 		return sel
 	}
 	model := inference.TargetForCall(candidates.Cloud, inference.Call{Tier: string(tier)}).Model

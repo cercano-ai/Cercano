@@ -71,7 +71,7 @@ func testCatalog(rec map[string]string, downloaded map[string]bool) agentclient.
 func TestRecommendCloudOnlyOneAccount(t *testing.T) {
 	recs := testRecs()
 	got := recommendSetup(wizardRecommendInputs{
-		LocusMode:     "cloud_only",
+		CloudSide:     true,
 		CloudProvider: "anthropic",
 		Recs:          recs,
 		RecsOK:        true,
@@ -108,7 +108,8 @@ func TestRecommendMixedDisclosesCloudUse(t *testing.T) {
 		"llama_server:catalog:embed-bge-m3": true, // on disk
 	})
 	got := recommendSetup(wizardRecommendInputs{
-		LocusMode:     "cloud_primary",
+		CloudSide:     true,
+		OpenSide:      true,
 		CloudProvider: "anthropic",
 		Recs:          recs,
 		RecsOK:        true,
@@ -153,9 +154,11 @@ func TestRecommendLocalOnlyHasNoCloudRoutes(t *testing.T) {
 		"fast_light_text": "llama_server:catalog:glm-4.5-air-q4km",
 		"embedding":       "llama_server:catalog:embed-bge-m3",
 	}, nil)
+	// An account exists, but the local configuration carries no cloud side:
+	// the configured provider must be ignored.
 	got := recommendSetup(wizardRecommendInputs{
-		LocusMode:     "open_only",
-		CloudProvider: "anthropic", // account exists; local preference must win
+		OpenSide:      true,
+		CloudProvider: "anthropic",
 		Recs:          recs,
 		RecsOK:        true,
 		Catalog:       cat,
@@ -189,30 +192,41 @@ func TestRecommendLocalOnlyHasNoCloudRoutes(t *testing.T) {
 
 func TestRecommendLocalPreferenceHonored(t *testing.T) {
 	recs := testRecs()
-	for _, mode := range []string{"open_only", "open_primary"} {
-		got := recommendSetup(wizardRecommendInputs{LocusMode: mode, Recs: recs, RecsOK: true})
-		if got.LocusMode != mode {
-			t.Fatalf("preference not preserved: %s", got.LocusMode)
+	// The open side follows the collected configuration alone: any run
+	// with an open side gets open picks, whether or not a cloud side is
+	// also configured.
+	for _, tc := range []struct {
+		name        string
+		cloudSide   bool
+		wantCloudU  bool
+		wantCloudB  bool
+	}{
+		{"local only", false, false, false},
+		{"mixed", true, true, true},
+	} {
+		got := recommendSetup(wizardRecommendInputs{CloudSide: tc.cloudSide, OpenSide: true, Recs: recs, RecsOK: true})
+		if len(got.OpenPicks) == 0 {
+			t.Errorf("%s: want open picks, got %v", tc.name, got.OpenPicks)
 		}
-		if !wizard.ModeUsesOpen(got.LocusMode) || len(got.OpenPicks) == 0 {
-			t.Errorf("%s: want open picks, got %v", mode, got.OpenPicks)
+		if got.CloudUsed != tc.wantCloudU || got.CloudBackup != tc.wantCloudB {
+			t.Errorf("%s: cloud flags used=%v backup=%v, want %v/%v", tc.name, got.CloudUsed, got.CloudBackup, tc.wantCloudU, tc.wantCloudB)
 		}
 	}
-	// cloud_only is honored too: no open side.
-	got := recommendSetup(wizardRecommendInputs{LocusMode: "cloud_only", CloudProvider: "anthropic", Recs: recs, RecsOK: true})
+	// Cloud-only configuration stays honored too: no open side.
+	got := recommendSetup(wizardRecommendInputs{CloudSide: true, CloudProvider: "anthropic", Recs: recs, RecsOK: true})
 	if got.OpenPicks != nil {
-		t.Errorf("cloud_only: want no open picks, got %v", got.OpenPicks)
+		t.Errorf("cloud-only: want no open picks, got %v", got.OpenPicks)
 	}
 }
 
 func TestRecommendNoUsableResources(t *testing.T) {
 	// Cloud side: no account selected.
-	got := recommendSetup(wizardRecommendInputs{LocusMode: "cloud_only", Recs: testRecs(), RecsOK: true})
+	got := recommendSetup(wizardRecommendInputs{CloudSide: true, Recs: testRecs(), RecsOK: true})
 	if len(got.CloudPicks) != 0 || len(got.Notes) == 0 {
 		t.Errorf("no account: want empty picks + note, got %v / %v", got.CloudPicks, got.Notes)
 	}
 	// Open side: neither catalog nor shipped recs available.
-	got = recommendSetup(wizardRecommendInputs{LocusMode: "open_only"})
+	got = recommendSetup(wizardRecommendInputs{OpenSide: true})
 	if len(got.OpenPicks) != 0 {
 		t.Errorf("no resources: want empty open picks, got %v", got.OpenPicks)
 	}
@@ -223,7 +237,7 @@ func TestRecommendNoUsableResources(t *testing.T) {
 
 func TestRecommendUnknownProvider(t *testing.T) {
 	got := recommendSetup(wizardRecommendInputs{
-		LocusMode:     "cloud_only",
+		CloudSide:     true,
 		CloudProvider: "bedrock", // no shipped recommendations
 		Recs:          testRecs(),
 		RecsOK:        true,
@@ -237,7 +251,7 @@ func TestRecommendUnknownHardwareNotesHonestly(t *testing.T) {
 	cat := testCatalog(map[string]string{"most_capable": "llama_server:catalog:qwen3-4b-instruct"}, nil)
 	cat.SystemRAMBytes = 0 // probe failed server-side
 	got := recommendSetup(wizardRecommendInputs{
-		LocusMode: "open_only", Recs: testRecs(), RecsOK: true, Catalog: cat, CatalogOK: true,
+		OpenSide: true, Recs: testRecs(), RecsOK: true, Catalog: cat, CatalogOK: true,
 	})
 	found := false
 	for _, n := range got.Notes {
@@ -279,7 +293,7 @@ func TestRecommendDefersToServerMemoryBand(t *testing.T) {
 		most string
 	}{{"small band", small, "llama_server:catalog:qwen3-4b-instruct"}, {"big band", big, "llama_server:catalog:glm-4.5-air-q4km"}} {
 		got := recommendSetup(wizardRecommendInputs{
-			LocusMode: "open_only", Recs: recs, RecsOK: true, Catalog: c.cat, CatalogOK: true,
+			OpenSide: true, Recs: recs, RecsOK: true, Catalog: c.cat, CatalogOK: true,
 		})
 		if got.OpenPicks[config.TierMostCapable] != c.most {
 			t.Errorf("%s: most_capable want %s, got %v", c.name, c.most, got.OpenPicks[config.TierMostCapable])
@@ -292,7 +306,7 @@ func TestRecommendFallsBackToShippedRecsWithNote(t *testing.T) {
 	// the open side, honestly labeled as not machine-fit-verified, and
 	// nothing is scheduled for download (no artifacts to resolve).
 	got := recommendSetup(wizardRecommendInputs{
-		LocusMode: "open_only", Recs: testRecs(), RecsOK: true,
+		OpenSide: true, Recs: testRecs(), RecsOK: true,
 	})
 	if got.OpenPicks[config.TierMostCapable] != "glm-4.5-air-q4km" {
 		t.Errorf("fallback: most_capable want glm-4.5-air-q4km, got %v", got.OpenPicks[config.TierMostCapable])
@@ -328,7 +342,7 @@ func TestRecommendReusesInstalledArtifacts(t *testing.T) {
 		"llama_server:catalog:embed-bge-m3":      true,
 	})
 	got := recommendSetup(wizardRecommendInputs{
-		LocusMode: "open_only", Recs: testRecs(), RecsOK: true, Catalog: cat, CatalogOK: true,
+		OpenSide: true, Recs: testRecs(), RecsOK: true, Catalog: cat, CatalogOK: true,
 	})
 	if got.Downloads != nil {
 		t.Errorf("installed artifacts: want no downloads, got %v", got.Downloads)
@@ -344,7 +358,8 @@ func TestRecommendTierPicksUsesSlotConventions(t *testing.T) {
 		"embedding":       "llama_server:catalog:embed-bge-m3",
 	}, nil)
 	got := recommendSetup(wizardRecommendInputs{
-		LocusMode:     "cloud_primary",
+		CloudSide:     true,
+		OpenSide:      true,
 		CloudProvider: "anthropic",
 		Recs:          testRecs(),
 		RecsOK:        true,
@@ -382,7 +397,7 @@ func TestRecommendSetupPerformsNoWrites(t *testing.T) {
 	// UpdateConfig), only on the explicit finish action. This test pins
 	// the type signature so a future writeable field can't slip in
 	// unnoticed.
-	got := recommendSetup(wizardRecommendInputs{LocusMode: "cloud_primary", CloudProvider: "anthropic", Recs: testRecs(), RecsOK: true})
+	got := recommendSetup(wizardRecommendInputs{CloudSide: true, CloudProvider: "anthropic", Recs: testRecs(), RecsOK: true})
 	if len(got.CloudPicks) == 0 {
 		t.Fatal("fixture regression: cloud picks empty")
 	}
@@ -491,7 +506,7 @@ func TestRecommendEqualRAMDifferentTopology(t *testing.T) {
 		t.Run(sc.name, func(t *testing.T) {
 			cat := hardwareTestCatalog(sc.topology, sc.hardwareOK)
 			got := recommendSetup(wizardRecommendInputs{
-				LocusMode: "open_only", Recs: recs, RecsOK: true, Catalog: cat, CatalogOK: true,
+				OpenSide: true, Recs: recs, RecsOK: true, Catalog: cat, CatalogOK: true,
 			})
 			// Every scenario has the same RAM and the same server band
 			// picks; picks always defer to the server.
@@ -542,7 +557,7 @@ func TestRecommendDiscreteScreenIsPreliminaryWeightBudget(t *testing.T) {
 		GPUs: []agentclient.HardwareGPU{{Name: "RTX A6000", MemoryBytes: 48 << 30}},
 	}, true)
 	got := recommendSetup(wizardRecommendInputs{
-		LocusMode: "open_only", Recs: testRecs(), RecsOK: true, Catalog: cat, CatalogOK: true,
+		OpenSide: true, Recs: testRecs(), RecsOK: true, Catalog: cat, CatalogOK: true,
 	})
 	joined := strings.Join(got.Notes, "\n")
 	if strings.Contains(joined, "fit checked") {
@@ -572,7 +587,7 @@ func TestRecommendDiscreteUnknownModelSizeDisclosed(t *testing.T) {
 		"embedding":    "llama_server:catalog:not-in-catalog", // resolves to no catalog entry
 	}
 	got := recommendSetup(wizardRecommendInputs{
-		LocusMode: "open_only", Recs: testRecs(), RecsOK: true, Catalog: cat, CatalogOK: true,
+		OpenSide: true, Recs: testRecs(), RecsOK: true, Catalog: cat, CatalogOK: true,
 	})
 	joined := strings.Join(got.Notes, "\n")
 	if !strings.Contains(joined, "model size unknown") {
@@ -595,7 +610,7 @@ func TestRecommendUnifiedDisclosesContextDeferral(t *testing.T) {
 		Kind: agentclient.HardwareTopologyUnified, UnifiedMemoryBytes: 64 << 30,
 	}, true)
 	got := recommendSetup(wizardRecommendInputs{
-		LocusMode: "open_only", Recs: testRecs(), RecsOK: true, Catalog: cat, CatalogOK: true,
+		OpenSide: true, Recs: testRecs(), RecsOK: true, Catalog: cat, CatalogOK: true,
 	})
 	joined := strings.Join(got.Notes, "\n")
 	if joined == "" {
@@ -619,7 +634,7 @@ func TestRecommendOldServerDefaultsDisclosed(t *testing.T) {
 	// but the client must not present them as machine-fit-verified.
 	cat := hardwareTestCatalog(agentclient.HardwareTopology{}, false)
 	got := recommendSetup(wizardRecommendInputs{
-		LocusMode: "open_only", Recs: testRecs(), RecsOK: true, Catalog: cat, CatalogOK: true,
+		OpenSide: true, Recs: testRecs(), RecsOK: true, Catalog: cat, CatalogOK: true,
 	})
 	if got.OpenPicks[config.TierMostCapable] != "llama_server:catalog:big-model" {
 		t.Errorf("old server: picks should defer to server, got %v", got.OpenPicks)

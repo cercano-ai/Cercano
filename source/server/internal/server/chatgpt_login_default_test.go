@@ -175,7 +175,6 @@ func TestChatGPTLoginWithoutSetupMakesMainProviderAvailable(t *testing.T) {
 		t.Run(fmt.Sprint("reauth=", reauthenticate), func(t *testing.T) {
 			s, _ := newTestServer()
 			c := config.Defaults()
-			c.LocusMode = "cloud_primary"
 			if reauthenticate {
 				c.CloudProfiles = []config.CloudProfile{{Name: "chatgpt", Flavor: "responses", Route: "chatgpt"}}
 				c.ActiveCloudProfile = "chatgpt"
@@ -204,7 +203,6 @@ func TestSavingFirstCloudKeyWithoutSetupMakesMainProviderAvailable(t *testing.T)
 	credentialtest.Enable(t)
 	s, _ := newTestServer()
 	c := config.Defaults()
-	c.LocusMode = "cloud_primary"
 	c.CloudProfiles = []config.CloudProfile{{Name: "first", Flavor: "responses"}}
 	s.cfgSvc.Set(c)
 	s.providerSvc.InstallAbsentCloud("setup was interrupted")

@@ -100,8 +100,8 @@ func (wp *wizardPage) localResource() (bool, string) {
 }
 
 type wizardPreference struct {
-	key, label, description, mode, primary, secondary string
-	local                                             bool
+	key, label, description, primary, secondary string
+	local                                       bool
 }
 
 func (wp *wizardPage) resourcePreferences() []wizardPreference {
@@ -123,7 +123,7 @@ func (wp *wizardPage) resourcePreferences() []wizardPreference {
 	local, _ := wp.localResource()
 	var out []wizardPreference
 	if f != "" {
-		out = append(out, wizardPreference{key: "frontier", label: "Frontier-first", description: "Frontier capabilities without local downloads", mode: "cloud_only", primary: f})
+		out = append(out, wizardPreference{key: "frontier", label: "Frontier-first", description: "Frontier capabilities without local downloads", primary: f})
 	}
 	resources := 0
 	for _, available := range []bool{f != "", h != "", local} {
@@ -140,10 +140,6 @@ func (wp *wizardPage) resourcePreferences() []wizardPreference {
 		if h != "" && h != primary {
 			secondary = h
 		}
-		mode := "cloud_only"
-		if local {
-			mode = "cloud_primary"
-		}
 		parts := []string{primary + " for primary work"}
 		if secondary != "" {
 			parts = append(parts, secondary+" for routine work")
@@ -151,13 +147,13 @@ func (wp *wizardPage) resourcePreferences() []wizardPreference {
 		if local {
 			parts = append(parts, "local background helpers")
 		}
-		out = append(out, wizardPreference{key: "balanced", label: "Balanced", description: strings.Join(parts, "; "), mode: mode, primary: primary, secondary: secondary, local: local})
+		out = append(out, wizardPreference{key: "balanced", label: "Balanced", description: strings.Join(parts, "; "), primary: primary, secondary: secondary, local: local})
 	}
 	if h != "" {
-		out = append(out, wizardPreference{key: "cloud_open", label: wp.hostedPreferenceLabel(h), description: "Hosted models; no local downloads", mode: "cloud_only", primary: h})
+		out = append(out, wizardPreference{key: "cloud_open", label: wp.hostedPreferenceLabel(h), description: "Hosted models; no local downloads", primary: h})
 	}
 	if local {
-		out = append(out, wizardPreference{key: "local", label: "Local only", description: "Inference stays on this machine; no cloud fallback", mode: "open_only", local: true})
+		out = append(out, wizardPreference{key: "local", label: "Local only", description: "Inference stays on this machine; no cloud fallback", local: true})
 	}
 	return out
 }
@@ -293,7 +289,6 @@ func (wp *wizardPage) chooseResourcePreference(p wizardPreference) {
 		wp.state.ReplaceTaskOverrides = false
 	}
 	wp.state.Preference = p.key
-	wp.state.LocusMode = p.mode
 	wp.state.UseLocal = p.local
 	wp.state.SecondaryProfile = p.secondary
 	if p.primary == "" {
@@ -346,14 +341,24 @@ func (wp *wizardPage) recommendedPreference() string {
 		}
 	}
 	if wp.curConfig != nil {
+		// Derive the hint from the live configuration: local model tiers
+		// configured means an open side; a connected cloud account means a
+		// cloud side.
 		wanted := ""
-		switch wp.curConfig.LocusMode {
-		case "open_only":
-			wanted = "local"
-		case "cloud_primary", "open_primary":
+		openSide := false
+		for _, t := range openTierOrder() {
+			if wp.curConfig.ModelTiers[wizardOpenTierKey(t)] != "" {
+				openSide = true
+				break
+			}
+		}
+		switch {
+		case openSide && wp.hasCloudAccount:
 			wanted = "balanced"
-		case "cloud_only":
+		case wp.hasCloudAccount:
 			wanted = "frontier"
+		case openSide:
+			wanted = "local"
 		}
 		for _, p := range ps {
 			if p.key == wanted {

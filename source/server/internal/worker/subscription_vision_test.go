@@ -12,7 +12,6 @@ import (
 func TestSubscriptionVisionSurvivesWorkerSnapshot(t *testing.T) {
 	credentialtest.Enable(t)
 	c := config.Defaults()
-	c.LocusMode = "cloud_only"
 	c.ActiveCloudProfile = "signed-in"
 	c.CloudProfiles = []config.CloudProfile{{Name: "signed-in", Flavor: "responses", Route: "chatgpt"}}
 	p := c.CloudProfiles[0]

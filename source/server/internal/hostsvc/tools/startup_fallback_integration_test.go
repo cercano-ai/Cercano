@@ -11,7 +11,6 @@ import (
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 )
 
@@ -94,9 +93,13 @@ func TestAgenticDispatch_MidLoopStartupFailureContinuesWithoutReplay(t *testing.
 	svc.SetRegistry(reg)
 
 	local, cloud := &localThenStartupFailure{}, &cloudFinisher{}
+	// Local-first provider set: no primary cloud profiles configured, so the
+	// local runtime is the placement and the real cloud candidate exists only
+	// as the failover target.
 	eng := dispatch.NewEngine(
-		func() inference.Tiers { return inference.Tiers{Open: local, Cloud: cloud} },
-		func() locus.Mode { return locus.OpenPrimary },
+		func() inference.Tiers {
+			return inference.Tiers{Open: local, Cloud: cloud, DeveloperConfig: &config.Config{}}
+		},
 		nil,
 	)
 	eng.SetModelFor(func(isCloud bool, _ config.Tier) string {

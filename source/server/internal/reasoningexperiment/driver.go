@@ -169,8 +169,8 @@ func Run(ctx context.Context, c config.Config, s Spec, build func(config.CloudPr
 	if err != nil {
 		return report, err
 	}
-	if c.LocusMode == "open_only" || c.LocusMode == "local_only" {
-		return report, errors.New("cloud diagnostic prohibited by local-only policy")
+	if len(c.CloudProfiles) == 0 {
+		return report, errors.New("cloud diagnostic prohibited: no cloud profile is configured")
 	}
 	p, ok := c.Profile(s.Profile)
 	if !ok || p.Flavor != "chat_completions" {

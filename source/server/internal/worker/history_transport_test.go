@@ -68,7 +68,7 @@ func TestHistoryWorkerTransport(t *testing.T) {
 	dial := func(context.Context) (*grpc.ClientConn, error) {
 		return grpc.NewClient("passthrough:///history", grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	}
-	cfg := cfgsvc.New("", config.Config{LocusMode: "open_only"}, secrets.NewMemory())
+	cfg := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	r := worker.NewWorkerRunnerWithDial(&recordingHistory{}, cfg, newTestBroker(), dial)
 	// Tool execution reads the authoritative host profile, as in production.
 	r.(worker.ProfileReaderSetter).SetProfileReader(func(id string) agent.Profile {

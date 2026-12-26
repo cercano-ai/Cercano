@@ -20,7 +20,7 @@ func windowSvc(t *testing.T, c cfg.Config, cloud func(string) (int, bool)) *svc 
 // A hosted model's published window is invisible to the model-name family
 // table, which answers from name matching alone.
 func TestResolveWindow_PrefersPublishedCapacityOverNameTable(t *testing.T) {
-	x := windowSvc(t, cfg.Config{LocusMode: "cloud_primary"}, func(string) (int, bool) {
+	x := windowSvc(t, cfg.Config{ActiveCloudProfile: "primary"}, func(string) (int, bool) {
 		return 262_144, true
 	})
 	window, known := x.resolveWindow("Qwen/Qwen3.8-2.4T-A95B")
@@ -32,7 +32,7 @@ func TestResolveWindow_PrefersPublishedCapacityOverNameTable(t *testing.T) {
 // Absent evidence keeps the conventional table — this adds provider truth, it
 // does not remove the existing fallback.
 func TestResolveWindow_FallsBackToNameTable(t *testing.T) {
-	x := windowSvc(t, cfg.Config{LocusMode: "cloud_primary"}, func(string) (int, bool) {
+	x := windowSvc(t, cfg.Config{ActiveCloudProfile: "primary"}, func(string) (int, bool) {
 		return 0, false
 	})
 	window, known := x.resolveWindow("claude-sonnet-4-6")
@@ -45,7 +45,7 @@ func TestResolveWindow_FallsBackToNameTable(t *testing.T) {
 // for a same-named hosted model must never raise it, or the meter would report
 // headroom the running process cannot serve.
 func TestResolveWindow_LocalRuntimeCeilingWins(t *testing.T) {
-	c := cfg.Config{LocusMode: "open_primary", OpenRuntime: "llama_server"}
+	c := cfg.Config{OpenRuntime: "llama_server"}
 	c.LlamaServer.ContextSize = contextOverridePtr(8192)
 	x := windowSvc(t, c, func(string) (int, bool) { return 1_048_576, true })
 	x.SetLocalContextWindow(func(string) (int, bool) { return 8192, true })
@@ -57,7 +57,7 @@ func TestResolveWindow_LocalRuntimeCeilingWins(t *testing.T) {
 
 // A nil resolver behaves exactly as before provider evidence existed.
 func TestResolveWindow_NilResolverKeepsPreviousBehavior(t *testing.T) {
-	x := windowSvc(t, cfg.Config{LocusMode: "cloud_primary"}, nil)
+	x := windowSvc(t, cfg.Config{ActiveCloudProfile: "primary"}, nil)
 	window, known := x.resolveWindow("claude-sonnet-4-6")
 	if window != 200_000 || !known {
 		t.Fatalf("resolveWindow = %d/%v, want 200000/true", window, known)
@@ -67,7 +67,7 @@ func TestResolveWindow_NilResolverKeepsPreviousBehavior(t *testing.T) {
 func contextOverridePtr(n int) *int { return &n }
 
 func TestResolveWindowUnknownRuntimeDoesNotUseConfig(t *testing.T) {
-	c := cfg.Config{LocusMode: "open_only", OpenRuntime: "llama_server"}
+	c := cfg.Config{OpenRuntime: "llama_server"}
 	c.LlamaServer.ContextSize = contextOverridePtr(131072)
 	x := windowSvc(t, c, nil)
 	if n, known := x.resolveWindow("qwen3"); n != 0 || known {

@@ -49,7 +49,7 @@ func developmentProductionFixtureWithResources(t *testing.T, resources string) (
 	if err := conversation.PrepareDevelopmentStore(context.Background(), filepath.Join(state, "conversations.db")); err != nil {
 		t.Fatal(err)
 	}
-	for p, body := range map[string]string{filepath.Join(state, "config.yaml"): "worker_idle_timeout_seconds: -1\nopen_runtime: llama_server\nlocus_mode: open_only\n", filepath.Join(generation, "manifest.json"): "{\"test\":true}", filepath.Join(generation, "cercano"): "not executed"} {
+	for p, body := range map[string]string{filepath.Join(state, "config.yaml"): "worker_idle_timeout_seconds: -1\nopen_runtime: llama_server\n", filepath.Join(generation, "manifest.json"): "{\"test\":true}", filepath.Join(generation, "cercano"): "not executed"} {
 		if err := os.WriteFile(p, []byte(body), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -79,7 +79,7 @@ func TestDevelopmentProductionInjectedGraph(t *testing.T) {
 		t.Run(map[bool]string{false: "open", true: "cloud"}[cloud], func(t *testing.T) {
 			o, auth := developmentProductionFixture(t)
 			if cloud {
-				if err := os.WriteFile(filepath.Join(o.State, "config.yaml"), []byte("worker_idle_timeout_seconds: -1\nopen_runtime: llama_server\nlocus_mode: cloud_only\nactive_cloud_profile: test-cloud\ncloud_profiles:\n  - name: test-cloud\n    provider: openai\n    flavor: chat_completions\n    model: test-model\n    base_url: http://127.0.0.1:1/v1\n"), 0600); err != nil {
+				if err := os.WriteFile(filepath.Join(o.State, "config.yaml"), []byte("worker_idle_timeout_seconds: -1\nopen_runtime: llama_server\nactive_cloud_profile: test-cloud\ncloud_profiles:\n  - name: test-cloud\n    provider: openai\n    flavor: chat_completions\n    model: test-model\n    base_url: http://127.0.0.1:1/v1\n"), 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -213,11 +213,14 @@ func TestDevelopmentProductionMissingAdmissionBeforeOpener(t *testing.T) {
 }
 
 func TestDevelopmentProductionRejectsUnsupportedSnapshotBeforeDependencies(t *testing.T) {
+	// Post-locus: only unsupported runtimes are rejected here. The two former
+	// locus_mode rejections (invalid value, cloud_only) lost their subject —
+	// retired locus_mode keys now load with a deprecation warning (pinned in
+	// pkg/config) and `worker_idle_timeout_seconds: -1` + llama_server is the
+	// supported local snapshot (pinned by developmentProductionFixture).
 	for _, snapshot := range []string{
-		"open_runtime: ollama\nlocus_mode: open_only\n",
-		"open_runtime: inprocess\nlocus_mode: open_only\n",
-		"worker_idle_timeout_seconds: -1\nopen_runtime: llama_server\nlocus_mode: invalid\n",
-		"worker_idle_timeout_seconds: -1\nopen_runtime: llama_server\nlocus_mode: cloud_only\n",
+		"open_runtime: ollama\n",
+		"open_runtime: inprocess\n",
 	} {
 		t.Run(strings.ReplaceAll(snapshot, "\n", "/"), func(t *testing.T) {
 			o, auth := developmentProductionFixture(t)
@@ -269,7 +272,7 @@ func TestDevelopmentProductionCleanupShutdownError(t *testing.T) {
 	for _, resourceFailure := range []bool{false, true} {
 		t.Run(map[bool]string{false: "shutdown-only", true: "joined-resource-error"}[resourceFailure], func(t *testing.T) {
 			o, auth := developmentProductionFixture(t)
-			if err := os.WriteFile(filepath.Join(o.State, "config.yaml"), []byte("worker_idle_timeout_seconds: -1\nopen_runtime: llama_server\nlocus_mode: open_only\nwatchdog:\n  enabled: true\n  audit:\n    enabled: true\n"), 0600); err != nil {
+			if err := os.WriteFile(filepath.Join(o.State, "config.yaml"), []byte("worker_idle_timeout_seconds: -1\nopen_runtime: llama_server\nwatchdog:\n  enabled: true\n  audit:\n    enabled: true\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
 			sentinel := errors.New("audit close sentinel")

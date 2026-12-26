@@ -136,7 +136,14 @@ func developerPreference(ctx context.Context, task config.Task, tiers inference.
 	}
 	preference.Destination = string(final)
 	model := request.Model
-	local := final == config.DestinationLocal || (final == config.DestinationPrimary && (c.LocusMode == "open_only" || c.LocusMode == "open_primary"))
+	local := final == config.DestinationLocal
+	if final == config.DestinationPrimary {
+		// The Primary destination resolves by the configured provider set: a
+		// cloud profile first, falling back to the local runtime only when no
+		// cloud account is configured.
+		preferred, backup := c.DestinationProfiles(final)
+		local = preferred == "" && backup == ""
+	}
 	if local {
 		if model == "" && task == config.TaskCompaction && final == config.DestinationLocal {
 			model = c.Compaction.SummarizerModel

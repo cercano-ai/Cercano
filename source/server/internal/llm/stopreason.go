@@ -11,6 +11,11 @@ package llm
 const (
 	StopReasonLength    = "length"
 	StopReasonMaxTokens = "max_tokens"
+	// StopReasonRefusal: the provider's safety classifier declined the request
+	// (Anthropic: HTTP 200, stop_reason "refusal", usually no content, input
+	// tokens still billed). The adapters copy it through verbatim like every
+	// other stop reason.
+	StopReasonRefusal = "refusal"
 )
 
 // IsLengthTruncation reports whether a stop/finish reason indicates the model's
@@ -28,4 +33,14 @@ func IsLengthTruncation(stopReason string) bool {
 	default:
 		return false
 	}
+}
+
+// IsRefusal reports whether a stop/finish reason indicates the provider's
+// safety classifier declined the request. A refusal is determined by the
+// request content — and the trigger usually rides the conversation history,
+// so every later request carrying that history is declined the same way.
+// Callers surface it as an explicit error rather than a silent empty reply,
+// and never retry or fail over (see ErrRefusal).
+func IsRefusal(stopReason string) bool {
+	return stopReason == StopReasonRefusal
 }

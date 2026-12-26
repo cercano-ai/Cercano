@@ -34,11 +34,19 @@ func TestCrossHostConfigFailedApplyOutcome(t *testing.T) {
 	a.providerSvc = removalRebuildFailure{a.providerSvc}
 	events, unsub := a.events.subscribe()
 	defer unsub()
-	r, err := a.UpdateConfig(context.Background(), &proto.UpdateConfigRequest{LocusMode: "open_only"})
+	// Post-removal the failed live apply on this path is a cloud rebuild: the
+	// retired locus_mode used to carry the rebuild trigger, so anchor an active
+	// profile and drive it with a real cloud-field change (cloud_model is
+	// retired over RPC; base_url still rebuilds the active profile).
+	a.cfgSvc.Mutate(func(c *config.Config) {
+		c.CloudProfiles = append(c.CloudProfiles, config.CloudProfile{Name: "messages-one", Flavor: "messages"})
+		c.ActiveCloudProfile = "messages-one"
+	})
+	r, err := a.UpdateConfig(context.Background(), &proto.UpdateConfigRequest{CloudBaseUrl: "https://messages-one.invalid/v1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Success || !strings.Contains(r.Message, "configuration saved but not applied") {
+	if r.Success || !strings.Contains(r.Message, "configuration saved; live cloud application failed") {
 		t.Fatalf("failed rebuild acknowledged usable policy: %+v", r)
 	}
 	select {
@@ -50,7 +58,8 @@ func TestCrossHostConfigFailedApplyOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if disk.LocusMode != "open_only" || disk.Snapshot().Revision != a.cfgSvc.Get().Snapshot().Revision {
+	prof, ok := disk.Profile("messages-one")
+	if !ok || prof.BaseURL != "https://messages-one.invalid/v1" || disk.ActiveCloudProfile != "messages-one" || disk.Snapshot().Revision != a.cfgSvc.Get().Snapshot().Revision {
 		t.Fatal("durable save outcome lost")
 	}
 }

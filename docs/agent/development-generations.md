@@ -150,6 +150,23 @@ SELECTION="$CERCANO_DEVELOPMENT_STATE/selections/EXACT-CONVERSATION.json"
 
 Explicit `--dev-host` validates that saved generation and executes its pinned CLI; it neither builds current source nor creates a new attachment owner/host. It must validate the same authenticated host and epoch. Exiting the TUI or `/host detach` **retains ownership and independent work**; `/host reconnect` reconnects that exact owner. Do not substitute a plain invocation when the intent is to resume.
 
+That exact-selection rule is for **terminal reconnect** of a live session: it keeps
+the conversation on its current owner with no interruption. UI reopen (the
+conversation history picker) is intentionally different: it sends `LifecycleResume`
+to the **latest launcher-published host** (`state/current-target.json`), so a
+reopened conversation lands on the newest build and the old host is handed over
+or recovered per the destination resume contract. The intended workflow: rebuilds
+publish new generations; old hosts keep serving their live sessions
+uninterrupted; reopening a conversation migrates it forward. Same inputs reuse
+the generation's authenticated host, so reopening when the latest host is also
+the owner exercises the same-host contract cases.
+
+Three tiers participate: the **session client** (CLI), the **agent host**
+(development-host, one per generation), and the **runtime host** (model-host,
+shared). The runtime host migrates to the newest compatible generation on
+replacement; agent hosts lazily re-attach to the current runtime host, so
+runtime handover does not orphan sessions or their local-model access.
+
 ## Explicit lifecycle management
 
 In the TUI, `/host list` reports lifecycle state. `/host detach` closes the attachment, not the task or host. Detach before `/host release`, `/host retire`, `/host acquire`, `/host transfer <destination.json> <unique-handover-id>` or `/host claim <destination.json> <handover-id> <receipt>`. `/host reconnect` reattaches after management when the retained owner is still valid.

@@ -158,7 +158,6 @@ func TestProductionSchedulingCommonFactory(t *testing.T) {
 						return c.Err()
 					}
 					cfg := config.Defaults()
-					cfg.LocusMode = "open_only"
 					cfg.TaskAssignments = map[config.Task]config.TaskAssignment{config.TaskCompaction: {Destination: config.DestinationLocal, Quality: config.CostEconomy}}
 					cfg.Compaction.Enabled = true
 					cfg.Compaction.ActivationFloorTokens = 1000

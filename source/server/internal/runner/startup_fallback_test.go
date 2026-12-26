@@ -29,11 +29,11 @@ func (p *localStartupRefusalProvider) StreamChat(context.Context, llm.ChatReques
 }
 
 // A main-agent turn must not die because the local runtime refused to start:
-// locus permits the other tier, so the turn continues there.
+// the primary chain's cloud entry serves the turn instead.
 func TestCore_LocalStartupRefusalFallsBackCrossTier(t *testing.T) {
 	cloudSpy := &spyProvider{}
 	deps := buildDeps(&localStartupRefusalProvider{})
-	deps.Config = &fakeConfig{cfg: config.Config{LocusMode: "open_primary", OpenRuntime: "llama_server"}}
+	deps.Config = &fakeConfig{cfg: config.Config{OpenRuntime: "llama_server"}}
 	deps.Providers = &fakeResolver{
 		prov:       &localStartupRefusalProvider{},
 		cloud:      cloudSpy,

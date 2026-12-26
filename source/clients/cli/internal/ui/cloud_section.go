@@ -1,11 +1,12 @@
 package ui
 
 import (
-	"cercano/source/server/pkg/agentclient"
-	"cercano/source/server/pkg/config"
 	"fmt"
+	"strings"
 
 	"cercano/source/clients/cli/internal/form"
+	"cercano/source/server/pkg/agentclient"
+	"cercano/source/server/pkg/config"
 )
 
 // cloudDraft is the in-progress profile edit backing the detail editor.
@@ -50,6 +51,11 @@ func revealCloudCustomEntry(field string) {
 // fresh catalog for THIS profile's endpoint rather than reusing a stale one
 // from the previously-selected row.
 func (sp *settingsPage) selectCloudRow(rowID string) {
+	if strings.HasPrefix(rowID, "family:") {
+		// Provider family headings are not selectable: clicking one keeps the
+		// current editor state instead of opening or closing anything.
+		return
+	}
 	sp.invalidateCatalog()
 	sp.catalogPicker = nil
 	sp.cloudEditorOpen = rowID != "" && (sp.cloudEditorActive() || len(rowID) > 8 && rowID[:8] == "profile:")
@@ -124,22 +130,25 @@ func (sp *settingsPage) buildCloudSection() form.Section {
 
 func (sp *settingsPage) cloudProviderListSection() form.Section {
 	rows := buildCloudRowsFromProviders(sp.cloudView)
+	// Every provider renders the same way: a non-selectable family label
+	// followed by one indented row per account. Custom endpoints (no known
+	// provider) keep their own rows.
 	var fields []form.Field
 	seen := map[string]bool{}
 	for _, r := range rows {
-		if !r.IsProfile || r.SubProfile {
+		if !r.IsProfile && !r.FamilyHeader {
 			continue
 		}
-		label := r.Label
-		if r.Preset != nil {
+		if r.FamilyHeader {
 			family := cloudProviderFamily(r.Preset.ID)
 			if seen[family] {
 				continue
 			}
 			seen[family] = true
-			label = cloudProviderLabel(r.Preset.ID, r.Preset.Label)
+			fields = append(fields, form.NewRow("cloud-row:"+r.ID, r.Label, "", false))
+			continue
 		}
-		fields = append(fields, form.NewRow("cloud-row:"+r.ID, label, authHint(r), r.Active))
+		fields = append(fields, form.NewRow("cloud-row:"+r.ID, r.Label, authHint(r), r.Active))
 	}
 	if len(fields) == 0 {
 		fields = append(fields, form.NewReadOnly("cloud-empty", "Providers", "No providers configured", ""))

@@ -106,7 +106,7 @@ func main() {
 			*devHost = *session
 		} else {
 			ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
-			path, err := selectInstalledSession(ctx, *installedState, *installedRuntime)
+			path, err := cliui.SelectInstalledSession(ctx, *installedState, *installedRuntime, false)
 			cancel()
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "cercano: installed activation deferred:", err)

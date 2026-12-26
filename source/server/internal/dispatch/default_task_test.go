@@ -2,7 +2,6 @@ package dispatch
 
 import (
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 	"context"
 	"testing"
@@ -50,11 +49,9 @@ func TestCandidateSnapshotOwnsModeAndModel(t *testing.T) {
 	original := e.providersFn
 	e.providersFn = func() inference.Tiers {
 		c := original()
-		c.Mode = locus.CloudOnly
 		c.ModelFor = func(sel inference.Selection, tier config.Tier) string { return "captured-" + string(tier) }
 		return c
 	}
-	e.modeFn = func() locus.Mode { t.Fatal("independent live mode lookup"); return locus.OpenOnly }
 	e.SetDestinationModelFor(func(inference.Selection, config.Tier) string {
 		t.Fatal("independent live model lookup")
 		return "wrong"

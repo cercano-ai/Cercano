@@ -2,7 +2,6 @@ package dispatch
 
 import (
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 )
 
 // Role is kept as a dispatch-level alias because dispatch.Spec lives in this
@@ -22,6 +21,6 @@ const (
 // Select delegates to inference.Select. Production callers should prefer
 // inference.Select or inference.Router directly; this keeps dispatch package
 // tests and Spec-adjacent compatibility code lightweight.
-func Select(mode locus.Mode, role Role, p Providers) (Selection, error) {
-	return inference.Select(mode, role, p)
+func Select(role Role, p Providers) (Selection, error) {
+	return inference.Select(role, p)
 }

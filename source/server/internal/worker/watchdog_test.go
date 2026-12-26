@@ -56,7 +56,6 @@ func (r *openResolver) InstallAbsentCloud(_ string)                             
 func (r *openResolver) Cloud() inference.Provider                                       { return nil }
 func (r *openResolver) Open() inference.Provider                                        { return r.prov }
 func (r *openResolver) ActiveCloudModel() string                                        { return "" }
-func (r *openResolver) LocusMode() string                                               { return "" }
 func (r *openResolver) Router() providers.RouterCloudUpdater                            { return nil }
 func (r *openResolver) Registry() *engine.EngineRegistry                                { return nil }
 func (r *openResolver) CatalogManager() *ollamacatalog.Manager                          { return nil }
@@ -79,7 +78,7 @@ func TestBuildWorkerWatchdog_DisabledIsNil(t *testing.T) {
 	r := &openResolver{prov: &chatProvider{name: "open", text: ""}}
 
 	// Enabled=false (zero value).
-	cfg := config.Config{LocusMode: "open_primary"}
+	cfg := config.Config{}
 	if wd := worker.BuildWorkerWatchdogForTest(cfg, r); wd != nil {
 		t.Fatalf("disabled watchdog should be nil, got %v", wd)
 	}
@@ -102,7 +101,6 @@ func TestBuildWorkerWatchdog_EnabledGatesToolCall(t *testing.T) {
 	r := &openResolver{prov: prov}
 
 	cfg := config.Config{
-		LocusMode: "open_primary",
 		Watchdog: config.WatchdogConfig{
 			Enabled: true,
 			Mode:    "strict",
@@ -138,7 +136,6 @@ func TestBuildWorkerWatchdog_EnabledAllowsWhenNoViolation(t *testing.T) {
 	r := &openResolver{prov: prov}
 
 	cfg := config.Config{
-		LocusMode: "open_primary",
 		Watchdog: config.WatchdogConfig{
 			Enabled: true,
 			Mode:    "strict",

@@ -98,7 +98,7 @@ func TestPool_ReuseSameConversation(t *testing.T) {
 		return worker.HandleFromConn(conn), nil
 	}
 
-	cfgSvc := cfgsvc.New("", config.Config{LocusMode: "open_primary"}, secrets.NewMemory())
+	cfgSvc := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	r := worker.NewWorkerRunnerWithPoolSpawnForTest(&recordingHistory{}, cfgSvc, newTestBroker(), newHostSecrets(nil), spawn)
 
 	if _, err := runPoolTurn(t, r, "conv-A", 1); err != nil {
@@ -152,7 +152,7 @@ func TestPool_CrashEvictsThenRespawns(t *testing.T) {
 		return worker.HandleFromConn(healthyConn), nil // respawn is healthy
 	}
 
-	cfgSvc := cfgsvc.New("", config.Config{LocusMode: "open_primary"}, secrets.NewMemory())
+	cfgSvc := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	r := worker.NewWorkerRunnerWithPoolSpawnForTest(&recordingHistory{}, cfgSvc, newTestBroker(), newHostSecrets(nil), spawn)
 
 	// Turn 1 crashes → Unavailable, entry evicted.
@@ -190,7 +190,7 @@ func TestPool_DifferentConversationsGetOwnWorker(t *testing.T) {
 		return worker.HandleFromConn(connA), nil
 	}
 
-	cfgSvc := cfgsvc.New("", config.Config{LocusMode: "open_primary"}, secrets.NewMemory())
+	cfgSvc := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	r := worker.NewWorkerRunnerWithPoolSpawnForTest(&recordingHistory{}, cfgSvc, newTestBroker(), newHostSecrets(nil), spawn)
 
 	if _, err := runPoolTurn(t, r, "conv-A", 1); err != nil {
@@ -214,7 +214,7 @@ func TestPoolReplacesWorkerWhenEnterpriseModeChanges(t *testing.T) {
 		t.Cleanup(stop)
 		return worker.HandleFromConn(conn), nil
 	}
-	cfgSvc := cfgsvc.New("", config.Config{LocusMode: "open_primary"}, secrets.NewMemory())
+	cfgSvc := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	r := worker.NewWorkerRunnerWithPoolSpawnForTest(&recordingHistory{}, cfgSvc, newTestBroker(), newHostSecrets(nil), spawn)
 	for i, managed := range []bool{false, false, true, true, false, false} {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

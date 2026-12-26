@@ -13,39 +13,19 @@ func TestShouldWarnCloudRebuildFailure(t *testing.T) {
 		want bool
 	}{
 		{
-			name: "cloud primary without active profile warns",
-			cfg:  config.Config{LocusMode: "cloud_primary"},
-			want: true,
-		},
-		{
-			name: "cloud only without active profile warns",
-			cfg:  config.Config{LocusMode: "cloud_only"},
-			want: true,
-		},
-		{
-			name: "empty locus defaults to cloud primary and warns",
+			name: "no active profile configured — failure is not actionable",
 			cfg:  config.Config{},
-			want: true,
-		},
-		{
-			name: "open only without active profile is intentionally local",
-			cfg:  config.Config{LocusMode: "open_only"},
 			want: false,
 		},
 		{
-			name: "open primary without active profile keeps local primary quiet",
-			cfg:  config.Config{LocusMode: "open_primary"},
+			name: "active profile exists — rebuild failure is actionable",
+			cfg:  config.Config{ActiveCloudProfile: "anthropic"},
+			want: true,
+		},
+		{
+			name: "whitespace-only active profile counts as unconfigured",
+			cfg:  config.Config{ActiveCloudProfile: "   "},
 			want: false,
-		},
-		{
-			name: "active profile exists so rebuild failure is actionable even in open only",
-			cfg:  config.Config{LocusMode: "open_only", ActiveCloudProfile: "anthropic"},
-			want: true,
-		},
-		{
-			name: "invalid locus is suspicious and should warn",
-			cfg:  config.Config{LocusMode: "bogus"},
-			want: true,
 		},
 	}
 

@@ -398,21 +398,16 @@ func TestDefaults_Retention(t *testing.T) {
 	}
 }
 
-func TestDefaultsLocusMode(t *testing.T) {
-	if got := Defaults().LocusMode; got != "cloud_primary" {
-		t.Errorf("Defaults().LocusMode = %q; want cloud_primary", got)
-	}
-}
-
 func TestLoad_LegacyLocalKeysBackwardCompat(t *testing.T) {
-	// Pre-rename YAML with `local_model` / `local_runtime` / legacy locus_mode
-	// values should still load into the new Open* fields and normalized modes.
+	// Pre-rename YAML with `local_model` / `local_runtime` should still load
+	// into the new Open* fields; a retired `locus_mode` key is tolerated,
+	// ignored (placement now resolves purely from the provider set), and never
+	// persisted back.
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
 	os.WriteFile(path, []byte(`
 local_model: legacy-model
 local_runtime: llama_server
-locus_mode: local_primary
 `), 0644)
 
 	cfg, err := Load(path)
@@ -425,8 +420,38 @@ locus_mode: local_primary
 	if cfg.OpenRuntime != "llama_server" {
 		t.Errorf("expected legacy local_runtime to populate OpenRuntime, got %q", cfg.OpenRuntime)
 	}
-	if cfg.LocusMode != "open_primary" {
-		t.Errorf("expected locus_mode local_primary to normalize to open_primary, got %q", cfg.LocusMode)
+	if out, err := yaml.Marshal(cfg); err != nil {
+		t.Fatalf("marshal: %v", err)
+	} else if strings.Contains(string(out), "locus_mode") {
+		t.Errorf("retired locus_mode persisted back:\n%s", out)
+	}
+}
+
+func TestLoad_RetiredLocusModeToleratedAndNotPersisted(t *testing.T) {
+	for _, mode := range []string{"cloud_only", "cloud_primary", "open_primary", "open_only", "local_primary", "local_only", "bogus"} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "config.yaml")
+		raw := "locus_mode: " + mode + "\nactive_cloud_profile: primary\n"
+		os.WriteFile(path, []byte(raw), 0644)
+
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatalf("Load(%q) failed: %v", mode, err)
+		}
+		if cfg.ActiveCloudProfile != "primary" {
+			t.Fatalf("Load(%q) lost other config keys", mode)
+		}
+		// Save must not write the retired key back.
+		if err := Save(cfg, path); err != nil {
+			t.Fatalf("Save(%q) failed: %v", mode, err)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read back: %v", err)
+		}
+		if strings.Contains(string(b), "locus_mode") {
+			t.Fatalf("Save(%q) persisted retired locus_mode key", mode)
+		}
 	}
 }
 

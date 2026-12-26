@@ -4,7 +4,6 @@ import (
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/inference/resilience"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 	"context"
 	"errors"
@@ -45,7 +44,7 @@ func TestDestinationChainsAndTaskTarget(t *testing.T) {
 			candidates := Providers{Cloud: primary, Open: local, Destinations: map[config.Destination]inference.Candidate{
 				config.DestinationPrimary: {Provider: primary, Profile: "p", IsCloud: true}, config.DestinationSecondary: {Provider: secondary, Profile: "s", IsCloud: true},
 			}}
-			e := NewEngine(provs(candidates), func() locus.Mode { return locus.CloudPrimary }, nil)
+			e := NewEngine(provs(candidates), nil)
 			e.SetDestinationModelFor(func(sel inference.Selection, tier config.Tier) string { return sel.Profile + "-" + string(tier) })
 			target, err := e.Target(Spec{RoutingTask: config.TaskDispatch})
 			if err != nil || target.Model != "s-everyday" {
@@ -83,26 +82,30 @@ func TestDestinationChainsAndTaskTarget(t *testing.T) {
 
 func TestSecondaryCannotFallbackAndLegacyCoprocUnchanged(t *testing.T) {
 	local, primary, secondary := &destinationProvider{name: "local"}, &destinationProvider{name: "primary"}, &destinationProvider{name: "secondary"}
-	for _, mode := range []locus.Mode{locus.CloudPrimary, locus.OpenPrimary, locus.CloudOnly, locus.OpenOnly} {
-		candidates := Providers{Cloud: primary, Open: local}
-		e := NewEngine(provs(candidates), func() locus.Mode { return mode }, nil)
-		e.SetModelFor(func(bool, config.Tier) string { return "legacy" })
-		if _, err := e.Dispatch(context.Background(), Spec{RoutingTask: config.TaskDispatch}); err == nil {
-			t.Fatal("missing Secondary fell back")
-		}
-	}
-	candidates := Providers{Cloud: primary, Open: local, Destinations: map[config.Destination]inference.Candidate{config.DestinationSecondary: {Provider: secondary, Profile: "s", IsCloud: true}}}
-	e := NewEngine(provs(candidates), func() locus.Mode { return locus.OpenOnly }, nil)
-	e.SetDestinationModelFor(func(inference.Selection, config.Tier) string { return "image" })
+	candidates := Providers{Cloud: primary, Open: local}
+	e := NewEngine(provs(candidates), nil)
+	e.SetModelFor(func(bool, config.Tier) string { return "legacy" })
 	if _, err := e.Dispatch(context.Background(), Spec{RoutingTask: config.TaskDispatch}); err == nil {
-		t.Fatal("open-only cloud call allowed")
+		t.Fatal("missing Secondary fell back")
 	}
-	e = NewEngine(provs(candidates), func() locus.Mode { return locus.CloudPrimary }, nil)
+	// With the mode gates gone, a configured Secondary candidate is used as-is.
+	candidates = Providers{Cloud: primary, Open: local, Destinations: map[config.Destination]inference.Candidate{config.DestinationSecondary: {Provider: secondary, Profile: "s", IsCloud: true}}}
+	e = NewEngine(provs(candidates), nil)
+	e.SetDestinationModelFor(func(inference.Selection, config.Tier) string { return "image" })
+	if _, err := e.Dispatch(context.Background(), Spec{RoutingTask: config.TaskDispatch}); err != nil {
+		t.Fatal(err)
+	}
+	if len(secondary.calls) != 1 || len(primary.calls)+len(local.calls) != 0 {
+		t.Fatal("Secondary candidate not honored")
+	}
+	// Fresh providers so the counters above don't leak into this phase.
+	coprocLocal, coprocPrimary := &destinationProvider{name: "local"}, &destinationProvider{name: "primary"}
+	e = NewEngine(provs(Providers{Cloud: coprocPrimary, Open: coprocLocal}), nil)
 	e.SetModelFor(func(bool, config.Tier) string { return "legacy" })
 	if _, err := e.Dispatch(context.Background(), Spec{LocalOffload: true, Role: RoleCoproc}); err != nil {
 		t.Fatal(err)
 	}
-	if len(local.calls) != 1 || len(primary.calls)+len(secondary.calls) != 0 {
+	if len(coprocLocal.calls) != 1 || len(coprocPrimary.calls) != 0 {
 		t.Fatal("legacy coproc redirected")
 	}
 }
@@ -110,7 +113,7 @@ func TestSecondaryCannotFallbackAndLegacyCoprocUnchanged(t *testing.T) {
 func TestInvocationOverridePreservesFallbackQuality(t *testing.T) {
 	primary, backup := &destinationProvider{name: "s", fail: true}, &destinationProvider{name: "sb"}
 	chain := resilience.New(primary, resilience.Options{Backup: backup, BackupModelFor: func(tier string) string { return "backup-" + tier }})
-	e := NewEngine(provs(Providers{Destinations: map[config.Destination]inference.Candidate{config.DestinationSecondary: {Provider: chain, Profile: "s", IsCloud: true}}}), func() locus.Mode { return locus.CloudOnly }, nil)
+	e := NewEngine(provs(Providers{Destinations: map[config.Destination]inference.Candidate{config.DestinationSecondary: {Provider: chain, Profile: "s", IsCloud: true}}}), nil)
 	e.SetDestinationModelFor(func(inference.Selection, config.Tier) string { return "default" })
 	_, err := e.Dispatch(context.Background(), Spec{RoutingTask: config.TaskDispatch, Tier: config.TierFastLight, ModelOverride: "custom"})
 	if err != nil {
@@ -123,7 +126,7 @@ func TestInvocationOverridePreservesFallbackQuality(t *testing.T) {
 
 func TestPreparedTargetUsesSavedSecondaryDestination(t *testing.T) {
 	primary, secondary := &destinationProvider{name: "primary"}, &destinationProvider{name: "secondary"}
-	e := NewEngine(provs(Providers{Cloud: primary, Destinations: map[config.Destination]inference.Candidate{config.DestinationPrimary: {Provider: primary, Profile: "p", IsCloud: true}, config.DestinationSecondary: {Provider: secondary, Profile: "s", IsCloud: true}}}), func() locus.Mode { return locus.CloudOnly }, nil)
+	e := NewEngine(provs(Providers{Cloud: primary, Destinations: map[config.Destination]inference.Candidate{config.DestinationPrimary: {Provider: primary, Profile: "p", IsCloud: true}, config.DestinationSecondary: {Provider: secondary, Profile: "s", IsCloud: true}}}), nil)
 	e.SetDestinationModelFor(func(sel inference.Selection, tier config.Tier) string { return sel.Profile + ":" + string(tier) })
 	target, err := e.PreparedTarget(context.Background(), Spec{RoutingTask: config.TaskDispatch})
 	if err != nil || target.Provider != "secondary" || target.Model != "s:everyday" || len(primary.calls) != 0 || len(secondary.calls) != 0 {

@@ -281,7 +281,6 @@ func SnapshotConfig(cfg config.Config, cred string, openTiers map[string]string)
 	return &proto.ConfigSnapshot{
 		Routing:            routingwire.Snapshot(cfg),
 		TierVisionOpen:     openTiers[string(config.TierVision)],
-		LocusMode:          cfg.LocusMode,
 		ActiveCloudProfile: cfg.ActiveCloudProfile,
 		CloudFlavor:        flavor,
 		CloudBackend:       backend,
@@ -427,7 +426,6 @@ func ConfigFromSnapshot(p *proto.ConfigSnapshot) config.Config {
 	}
 
 	cfg := config.Config{
-		LocusMode:          p.LocusMode,
 		CloudProfiles:      profiles,
 		ActiveCloudProfile: p.ActiveCloudProfile,
 		BackupCloudProfile: p.BackupCloudProfile,
@@ -475,8 +473,10 @@ func ConfigFromSnapshot(p *proto.ConfigSnapshot) config.Config {
 		cfg.CloudProfiles = nil
 		cfg.ActiveCloudProfile = ""
 		cfg.BackupCloudProfile = ""
+		cfg.BackupCloudProfiles = nil
 		cfg.SecondaryCloudProfile = ""
 		cfg.SecondaryBackupCloudProfile = ""
+		cfg.SecondaryBackupCloudProfiles = nil
 	} else if len(p.DeepinfraProfiles) != 0 {
 		// ApplySnapshot rebuilds CloudProfiles from the routing graph, which
 		// only carries REFERENCED (active/backup/secondary) profiles. Re-append

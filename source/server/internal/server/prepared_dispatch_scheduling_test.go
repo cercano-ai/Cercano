@@ -11,7 +11,6 @@ import (
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/recap"
 	"cercano/source/server/internal/taskrun"
 	"cercano/source/server/pkg/config"
@@ -37,7 +36,7 @@ func TestPreparedDispatchChildScheduling(t *testing.T) {
 	p := &scriptedProvider{caps: inference.Capabilities{SupportsTools: true}, scripts: [][]llm.Block{{{Type: llm.BlockText, Text: "FIXTURE_OK child"}}}}
 	engine := dispatch.NewEngine(func() inference.Tiers {
 		return inference.Tiers{Destinations: map[config.Destination]inference.Candidate{config.Destination("secondary"): {Provider: p}}}
-	}, func() locus.Mode { return locus.OpenOnly }, nil)
+	}, nil)
 	engine.SetDestinationModelFor(func(inference.Selection, config.Tier) string { return "fixture" })
 	s.toolSvc.SetEngine(engine)
 	m, err := taskrun.NewPrepared(tasks, engine.Dispatch, nil)

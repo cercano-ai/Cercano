@@ -256,9 +256,17 @@ func (m Model) handleConfigSurfaceKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool
 		return m, nil, true
 	}
 
-	// Body focused: Shift+Tab always lifts focus back to the tab strip, so there
-	// is a dependable keyboard route back to the tabs from any tab's body.
+	// Body focused: Shift+Tab lifts focus back to the tab strip by default,
+	// so there is a dependable keyboard route back to the tabs from any
+	// tab's body. A page that owns its own reverse traversal (the runtime
+	// dashboard walks its sections with tab and shift+tab, wrapping within
+	// the page) consumes the key instead; esc and ↑ still climb back to the
+	// strip from those pages.
 	if key == "shift+tab" {
+		if p, ok := m.content.(shiftTabConsumingPage); ok && p.consumesShiftTab() {
+			next, cmd := m.dropFocusForwarding(msg)
+			return next, cmd, true
+		}
 		cs.focused = true
 		m.blurContentBody()
 		return m, nil, true
@@ -322,6 +330,14 @@ func (m Model) pageWantsFilterKey(msg tea.KeyPressMsg) bool {
 // should receive printable characters typed from the config tab strip.
 type filterForwardingPage interface {
 	wantsFilterKey(msg tea.KeyPressMsg) bool
+}
+
+// shiftTabConsumingPage is a content page that owns shift+tab traversal
+// itself — it walks its own focus stops in reverse and wraps within the
+// page, so the config surface must forward the key instead of lifting
+// focus to the tab strip.
+type shiftTabConsumingPage interface {
+	consumesShiftTab() bool
 }
 
 // pageWantsEscape reports whether the active page has a transient overlay open

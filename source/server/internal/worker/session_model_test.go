@@ -55,7 +55,6 @@ func TestSessionModelWorkerNextTurnAndToolControl(t *testing.T) {
 	}))
 	defer api.Close()
 	cfg := config.Defaults()
-	cfg.LocusMode = "cloud_only"
 	cfg.ActiveCloudProfile = "normal"
 	cfg.BackupCloudProfile = ""
 	cfg.CloudProfiles = []config.CloudProfile{

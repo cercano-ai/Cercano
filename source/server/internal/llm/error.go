@@ -49,6 +49,13 @@ const (
 	// another provider spends the same money again. Used/Limit carry the
 	// cumulative spent tokens and the budget.
 	ErrTokenBudgetExhausted ErrorClass = "token_budget_exhausted"
+	// ErrOutputRepetition: the tool loop stopped reading a reply because the
+	// model was repeating one passage without end. Like output truncation it
+	// is a result of the request, not a provider fault: the same request
+	// starts the same loop, so it is never retried and never failed over. A
+	// "continue" request is also wrong, because it sends the repeated text
+	// back to the model.
+	ErrOutputRepetition ErrorClass = "output_repetition"
 	// ErrOutputTruncated: the provider stopped at the output-token limit —
 	// a final answer or a tool call was cut off mid-flight. It is a
 	// deterministic result of the request size, not a provider fault: a retry
@@ -57,6 +64,14 @@ const (
 	// partial text/history retained so callers can hand off explicitly
 	// incomplete work instead of a silent nil success.
 	ErrOutputTruncated ErrorClass = "output_truncated"
+	// ErrRefusal: the provider's safety classifier declined the request and
+	// produced no (or truncated) content — stop reason "refusal" on a 200
+	// response, so it arrives as a successful stream, not a provider error.
+	// It is content-determined: the trigger usually rides the conversation
+	// history, so a retry on the same provider repeats the decline, and
+	// re-serving the same conversation elsewhere to dodge the classifier is
+	// wrong even when it would work. Never retried, never failed over.
+	ErrRefusal ErrorClass = "refusal"
 	// ErrNetwork: transport-level failure before an HTTP response existed
 	// (DNS, connection refused/reset, TLS).
 	ErrNetwork ErrorClass = "network"
@@ -165,11 +180,12 @@ func Failoverable(class ErrorClass, err error) bool {
 // plausibly serve the failed request. Context overflow is allowed only when the
 // target window is known and strictly larger than the failed attempt's window.
 func FailoverableToWindow(class ErrorClass, err error, failedWindow, targetWindow int, targetWindowKnown bool) bool {
-	if class == ErrLoginRequired || class == ErrCredential || class == ErrPermission || class == ErrTokenBudgetExhausted || class == ErrOutputTruncated {
+	if class == ErrLoginRequired || class == ErrCredential || class == ErrPermission || class == ErrTokenBudgetExhausted || class == ErrOutputRepetition || class == ErrOutputTruncated || class == ErrRefusal {
 		// A budget-exhausted loop already billed its cap; re-serving the same
 		// work elsewhere doubles the spend the budget exists to stop. An
 		// output-truncated response is size-determined: another provider cuts
-		// at its own limit the same way.
+		// at its own limit the same way. A repetition loop comes from the
+		// request the loop would send again unchanged.
 		return false
 	}
 	if class == ErrContextOverflow {

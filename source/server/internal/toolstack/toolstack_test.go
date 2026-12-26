@@ -7,7 +7,6 @@ import (
 	"cercano/source/server/internal/capabilities"
 	toolssvc "cercano/source/server/internal/hostsvc/tools"
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/toolstack"
 	"cercano/source/server/pkg/config"
 )
@@ -32,7 +31,6 @@ func TestInstallCapabilities_WiresDispatch(t *testing.T) {
 
 	eng := toolstack.NewEngine(toolstack.EngineDeps{
 		Providers: func() inference.Tiers { return inference.Tiers{} },
-		LocusMode: func() locus.Mode { var m locus.Mode; return m },
 		ModelFor:  func(bool, config.Tier) string { return "model" },
 	})
 	svc.SetEngine(eng)
@@ -56,7 +54,6 @@ func TestInstallCapabilities_WiresDispatch(t *testing.T) {
 func TestInstallCapabilities_WiresVision(t *testing.T) {
 	eng := toolstack.NewEngine(toolstack.EngineDeps{
 		Providers: func() inference.Tiers { return inference.Tiers{} },
-		LocusMode: func() locus.Mode { var m locus.Mode; return m },
 	})
 
 	// With a Vision service supplied.
@@ -81,7 +78,6 @@ func TestInstallCapabilities_WiresVision(t *testing.T) {
 func TestNewEngine_NilOptionalsSafe(t *testing.T) {
 	eng := toolstack.NewEngine(toolstack.EngineDeps{
 		Providers: func() inference.Tiers { return inference.Tiers{} },
-		LocusMode: func() locus.Mode { var m locus.Mode; return m },
 	})
 	if eng == nil {
 		t.Fatal("NewEngine returned nil")

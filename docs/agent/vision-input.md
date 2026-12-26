@@ -19,25 +19,24 @@ failures return explanatory tool text rather than aborting the reasoning turn.
 
 ### Routing and fallback
 
-`toolstack.BuildVision` wraps the shared attachment store with a locus-aware
+`toolstack.BuildVision` wraps the shared attachment store with a provider-aware
 inspector and answer cache. Cloud image capability must be affirmatively known
 for the selected model; adapter `SupportsVision` alone only proves transport
 support. The cloud profile chain can resolve a confirmed backup without sending
 an image to an unconfirmed preferred model.
 
-| Locus | Inspection preference | Fallback |
+| Configured provider set | Inspection preference | Fallback |
 | --- | --- | --- |
-| `cloud_only` | Cloud | No local calls |
-| `cloud_primary` | Cloud | Local if configured |
-| `open_primary` | Cloud (even though reasoning is local-first) | Local if configured |
-| `open_only` | Local | No cloud calls |
+| Cloud profiles configured | Cloud | Local if the local runtime is configured |
+| Local runtime only | Local | No cloud calls |
 
 Fallback occurs both when the preferred service is unavailable and when its
 request fails. Configure a confirmed image model under Cloud → Model tiers, or
-local vision for local-only use; if neither permitted lane works, ask for a text
-description rather than inventing image contents. The source label reflects the
-answering route/model. A local fallback is a separate bounded inspector call,
-not a promise that the whole fallback sequence takes at most 90 seconds.
+use local vision when the provider set is local-only; if no configured provider
+can inspect the image, ask for a text description rather than inventing image
+contents. The source label reflects the answering route/model. A local fallback
+is a separate bounded inspector call, not a promise that the whole fallback
+sequence takes at most 90 seconds.
 
 ### Cache and attachment limits
 
@@ -53,7 +52,7 @@ restore a removed temporary file. There are no cumulative conversation image
 count/byte caps in this store. Owners close it for cleanup; a crash can leave
 files for OS cleanup. This is not durable attachment persistence.
 
-The cache key does **not** include provider, model or locus, and there is no TTL
+The cache key does **not** include provider, model or route, and there is no TTL
 or concurrent-request coalescing in this wrapper. A routing change alone does
 not force a new answer to an identical question; cached source labels describe
 the original inspection. `Clear(conversationID)` exists for lifecycle callers,
@@ -62,7 +61,7 @@ clear method was found in the audit; do not promise eviction on tab dismissal. D
 independent verification.
 
 Source: `source/server/internal/toolstack/vision.go`,
-`internal/visioninspect/{visioninspect,locus,cache}.go`, and
+`internal/visioninspect/{visioninspect,fallback,cache}.go`, and
 `internal/capabilities/builtins/inspect_image.go` (the latter paths relative to
 `source/server`). Targeted tests and limitations are recorded in the
 [audit report](../audit-agent-specialists.md). No live image inference was run.

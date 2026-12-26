@@ -239,7 +239,7 @@ llama_server:
   version: ""         # optional pinned managed version
   model_dirs:
     - ~/.cercano/models
-  default_model: ""
+  default_model: ""  # optional warm-model override; unset = most-capable tier
   context_size: 8192
   gpu_layers: -1
   threads: 0
@@ -266,9 +266,12 @@ management can follow once the runtime inventory and dashboard are in place.
 - If `llama-server` is not found, setup prompts to install `llama.cpp` through
   Homebrew on macOS/Linux. Platforms without an automated install path get a
   clear manual instruction and keep the managed runtime disabled.
-- If exactly one GGUF model is found in the configured model directories, setup
-  records it as `llama_server.default_model`. If several are found, setup leaves
-  selection explicit.
+- `llama_server.default_model` is an optional warm-model override: when set,
+  the runtime keeps that model loaded; when unset, it falls back to the
+  most-capable local tier's model (tier override, else the curated catalog
+  recommendation for this machine's RAM). Setup no longer needs to record a
+  pin — with several GGUF models on disk, an unpinned runtime resolves
+  through the tier instead of refusing to disambiguate.
 - Setup enables `llama_server.enabled` when the binary is available, but it does
   not change `local_runtime` from `ollama` yet. The supervised runtime can be
   displayed and controlled by the dashboard before it becomes the active

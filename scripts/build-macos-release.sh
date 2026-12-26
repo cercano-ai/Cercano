@@ -2,7 +2,7 @@
 # Build, sign and package a macOS arm64 release archive.
 #
 # Produces exactly the layout release/homebrew/render_formula.py accepts:
-#   cercano-<version>-darwin-arm64/{bin/cercano,bin/cercano-cli,LICENSE,README.txt}
+#   cercano-<version>-darwin-arm64/{bin/cercano,bin/cercano-cli,bin/rg,LICENSE,README.txt,rg-LICENSE-MIT,rg-UNLICENSE}
 #
 # Signing is mandatory here; there is no unsigned escape hatch. Use
 # scripts/build-macos-unsigned.sh for rehearsal builds. This script does NOT
@@ -83,6 +83,22 @@ for name in cercano cercano-cli; do
     echo "Verified arm64, macOS 12.0 target, version $VERSION: $name"
 done
 
+# Vendor the pinned ripgrep the agent's search capability resolves beside the
+# server binary. Release archives must deterministically contain rg, so any
+# non-zero fetch-rg.sh exit is fatal here.
+RG_FETCH_DIR="$TEMP_DIR/rg-fetch"
+mkdir -p "$RG_FETCH_DIR"
+"$REPO_ROOT/source/server/scripts/fetch-rg.sh" "$RG_FETCH_DIR" \
+    || fail 'Fetching pinned ripgrep failed; no archive was produced'
+[[ -f "$RG_FETCH_DIR/rg" && -x "$RG_FETCH_DIR/rg" ]] || fail "Fetched ripgrep is missing or not executable: $RG_FETCH_DIR/rg"
+mv "$RG_FETCH_DIR/rg" "$STAGE_ROOT/bin/rg"
+mv "$RG_FETCH_DIR/rg-LICENSE-MIT" "$STAGE_ROOT/rg-LICENSE-MIT"
+mv "$RG_FETCH_DIR/rg-UNLICENSE" "$STAGE_ROOT/rg-UNLICENSE"
+RG_VERSION_LINE="$("$STAGE_ROOT/bin/rg" --version 2>/dev/null | head -n 1)" \
+    || fail 'Vendored ripgrep does not report a version'
+[[ "$RG_VERSION_LINE" == "ripgrep 16.0.0"* ]] \
+    || fail "Vendored ripgrep reports '$RG_VERSION_LINE', expected ripgrep 16.0.0"
+
 cp "$REPO_ROOT/LICENSE" "$STAGE_ROOT/LICENSE"
 cat > "$STAGE_ROOT/README.txt" <<EOF
 Cercano $VERSION for macOS (Apple Silicon)
@@ -90,10 +106,14 @@ Cercano $VERSION for macOS (Apple Silicon)
 Contents:
   bin/cercano      agent; also the Homebrew upgrade entrypoint
   bin/cercano-cli  terminal client
+  bin/rg           vendored ripgrep 16.0.0, used by the agent's search
+                   (MIT/UNLICENSE licenses included as rg-LICENSE-MIT and
+                   rg-UNLICENSE)
 
-Both binaries are signed with a Developer ID Application identity and built
-with a macOS 12.0 deployment target. The deployment target is a compile-time
-floor, not a guarantee of tested support on that OS version.
+All binaries are signed with a Developer ID Application identity. cercano and
+cercano-cli are built with a macOS 12.0 deployment target. The deployment
+target is a compile-time floor, not a guarantee of tested support on that OS
+version.
 
 Notarization is performed as a separate step and is not implied by the
 presence of this file. Models, runtimes and provider credentials are not
@@ -101,14 +121,14 @@ included and are provisioned on first use.
 
 Homepage: https://github.com/cercano-ai/Cercano
 EOF
-chmod 0644 "$STAGE_ROOT/LICENSE" "$STAGE_ROOT/README.txt"
-chmod 0755 "$STAGE_ROOT/bin/cercano" "$STAGE_ROOT/bin/cercano-cli"
+chmod 0644 "$STAGE_ROOT/LICENSE" "$STAGE_ROOT/README.txt" "$STAGE_ROOT/rg-LICENSE-MIT" "$STAGE_ROOT/rg-UNLICENSE"
+chmod 0755 "$STAGE_ROOT/bin/cercano" "$STAGE_ROOT/bin/cercano-cli" "$STAGE_ROOT/bin/rg"
 
 echo "Signing staged binaries..."
 "$SIGN_SCRIPT" "$STAGE_ROOT/bin" || fail 'Signing failed; no archive was produced'
 
 # Re-verify the exact bytes that will be archived, not an earlier copy.
-for name in cercano cercano-cli; do
+for name in cercano cercano-cli rg; do
     codesign --verify --strict "$STAGE_ROOT/bin/$name" || fail "Signature verification failed after staging: $name"
 done
 
@@ -118,7 +138,7 @@ python3 "$SCRIPT_DIR/runtime_inventory.py" produce "$STAGE_ROOT" "$VERSION" darw
 # directory and moved into place only after it is complete.
 TEMP_ARCHIVE="$TEMP_DIR/$NAME.tar.gz"
 ( cd "$TEMP_DIR" && tar --uid 0 --gid 0 --numeric-owner -czf "$TEMP_ARCHIVE" \
-    "$NAME/LICENSE" "$NAME/README.txt" "$NAME/bin/cercano" "$NAME/bin/cercano-cli" "$NAME/runtime-inventory.json" ) \
+    "$NAME/LICENSE" "$NAME/README.txt" "$NAME/rg-LICENSE-MIT" "$NAME/rg-UNLICENSE" "$NAME/bin/cercano" "$NAME/bin/cercano-cli" "$NAME/bin/rg" "$NAME/runtime-inventory.json" ) \
     || fail 'Archive creation failed'
 python3 "$SCRIPT_DIR/runtime_inventory.py" validate "$TEMP_ARCHIVE" "$VERSION" darwin-arm64 "$NAME"
 mv "$TEMP_ARCHIVE" "$FINAL_ARCHIVE"

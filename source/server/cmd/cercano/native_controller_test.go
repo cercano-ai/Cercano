@@ -142,7 +142,7 @@ func runNativeProductionController(t *testing.T, historicalBinary string) {
 		t.Fatal(err)
 	}
 	// The child environment is an allowlist, not inherited.
-	if err := os.WriteFile(filepath.Join(state, "config.yaml"), []byte("locus_mode: open_only\nopen_runtime: llama_server\nllama_server:\n  enabled: true\nmodels:\n  open:\n    overrides:\n      llama_server:\n        most_capable: m1\n        balanced: m1\n        fastest: m1\nworker_idle_timeout_seconds: -1\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(state, "config.yaml"), []byte("open_runtime: llama_server\nllama_server:\n  enabled: true\nmodels:\n  open:\n    overrides:\n      llama_server:\n        most_capable: m1\n        balanced: m1\n        fastest: m1\nworker_idle_timeout_seconds: -1\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	env := []string{"PATH=/usr/bin:/bin", "HOME=" + root, "XDG_CONFIG_HOME=" + root, "XDG_DATA_HOME=" + root, "XDG_CACHE_HOME=" + root, "XDG_STATE_HOME=" + root, "TMPDIR=" + root, "TMP=" + root, "TEMP=" + root, "CERCANO_DISABLE_CREDENTIALS=1"}

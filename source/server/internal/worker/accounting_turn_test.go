@@ -89,7 +89,7 @@ func TestModelTurnCompletesBeforeAccountingReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = turn.Send(&wire.HostToWorker{Msg: &wire.HostToWorker_Start{Start: &wire.StartTurn{ConversationId: "conversation", Input: "hello", WorkDir: t.TempDir(), Config: &wire.ConfigSnapshot{LocusMode: "open_primary"}, Accounting: &wire.AccountingWork{OperationId: "parent-operation", SessionId: "parent-session", Source: "main"}}}}); err != nil {
+	if err = turn.Send(&wire.HostToWorker{Msg: &wire.HostToWorker_Start{Start: &wire.StartTurn{ConversationId: "conversation", Input: "hello", WorkDir: t.TempDir(), Config: &wire.ConfigSnapshot{}, Accounting: &wire.AccountingWork{OperationId: "parent-operation", SessionId: "parent-session", Source: "main"}}}}); err != nil {
 		t.Fatal(err)
 	}
 	first, err := account.Recv()

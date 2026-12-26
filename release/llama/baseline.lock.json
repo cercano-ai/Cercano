@@ -3,7 +3,7 @@
   "status": "configured-local-baseline",
   "source": {
     "project": "llama.cpp",
-    "revision": "74976e1aefd8d64845ae5510674b36079c855c0c",
+    "revision": "7b923e60af99239b876f33c192b736623ab573cf",
     "revision_evidence": "Homebrew INSTALL_RECEIPT.json source.scm_revision",
     "upstream_tag": null,
     "source_archive_sha256": null
@@ -12,33 +12,33 @@
     "platform": "darwin-arm64",
     "package_manager": "homebrew",
     "package": "llama.cpp",
-    "package_version": "9890",
-    "version_revision": "74976e1ae",
-    "compiler": "AppleClang 21",
+    "package_version": "1.2.0",
+    "version_revision": "7b923e60a",
+    "compiler": "AppleClang 21.0.0.21000401",
     "built_as_bottle": true,
     "poured_from_bottle": true,
     "runtime_dependencies": [
       {
         "name": "ggml",
-        "version": "0.15.3",
+        "version": "1.3.0",
         "revision": 0,
         "bottle_rebuild": 0
       },
       {
-        "name": "openssl@3",
-        "version": "3.6.3",
+        "name": "openssl@4",
+        "version": "4.1.1",
         "revision": 0,
-        "bottle_rebuild": 1
+        "bottle_rebuild": 0
       },
       {
         "name": "libomp",
-        "version": "22.1.8",
+        "version": "23.1.8",
         "revision": 0,
         "bottle_rebuild": 0
       },
       {
         "name": "ca-certificates",
-        "version": "2026-05-14",
+        "version": "2026-12-03",
         "revision": 0,
         "bottle_rebuild": 0
       }

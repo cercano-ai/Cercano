@@ -182,7 +182,7 @@ def main():
         created = True
         # Initialize diagnostic report early so it's available even on early failures
         (output / 'diagnostic-report.json').write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
-        sources = [args.staging_bin_dir.absolute() / name for name in ('cercano', 'cercano-cli')]
+        sources = [args.staging_bin_dir.absolute() / name for name in ('cercano', 'cercano-cli', 'rg')]
         for binary in sources:
             verify(binary)
         archive = output / 'cercano-notarization-submission.zip'
@@ -199,7 +199,7 @@ def main():
         with archive.open('rb') as stream:
             digest = hashlib.file_digest(stream, 'sha256').hexdigest() if hasattr(hashlib, 'file_digest') else hashlib.sha256(stream.read()).hexdigest()
         (output / (archive.name + '.sha256')).write_text(f'{digest}  {archive.name}\n')
-        print('Uploading both signed binaries to Apple for notarization.', flush=True)
+        print('Uploading all signed binaries to Apple for notarization.', flush=True)
         code, timed_out, payload = recorded(
             ['xcrun', 'notarytool', 'submit', str(archive), *auth, '--wait', '--output-format', 'json'],
             args.timeout, output, 'submit')

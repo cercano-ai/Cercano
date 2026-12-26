@@ -58,7 +58,7 @@ printf '%s\n' "$TEST_INSTALLED_SELECTION"
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if got, err := SelectInstalledSession(ctx, state, runtimeRoot); err != nil || got != selection {
+	if got, err := SelectInstalledSession(ctx, state, runtimeRoot, false); err != nil || got != selection {
 		t.Fatalf("SelectInstalledSession() = %q, %v; want %q, nil", got, err, selection)
 	}
 }
@@ -81,7 +81,7 @@ func TestSelectInstalledSessionRejectsAgentOutput(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			got, err := SelectInstalledSession(ctx, root, root)
+			got, err := SelectInstalledSession(ctx, root, root, false)
 			if got != "" || err == nil || !strings.Contains(err.Error(), tc.wantError) {
 				t.Fatalf("SelectInstalledSession() = %q, %v; want empty path and error containing %q", got, err, tc.wantError)
 			}

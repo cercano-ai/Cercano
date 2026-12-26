@@ -393,11 +393,14 @@ type Config struct {
 	BackupCloudProfiles         []string                `yaml:"backup_cloud_profiles,omitempty"`
 	SecondaryCloudProfile       string                  `yaml:"secondary_cloud_profile,omitempty"`
 	SecondaryBackupCloudProfile string                  `yaml:"secondary_backup_cloud_profile,omitempty"`
+	// SecondaryBackupCloudProfiles is the ordered Secondary account list. The
+	// scalar above remains the first-entry compatibility field for older
+	// configurations.
+	SecondaryBackupCloudProfiles []string                `yaml:"secondary_backup_cloud_profiles,omitempty"`
 	TaskAssignments             map[Task]TaskAssignment `yaml:"task_assignments,omitempty"`
 	// Empty redirects use the destination's own configuration, not fallback.
 	SecondaryRedirect Destination `yaml:"secondary_redirect,omitempty"`
 	LocalRedirect     Destination `yaml:"local_redirect,omitempty"`
-	LocusMode         string      `yaml:"locus_mode"` // cloud_only|cloud_primary|open_primary|open_only
 	Port              string      `yaml:"port"`
 	// ExecutionMode selects how a conversation's turns are executed:
 	//   "worker"     — each turn runs in a dedicated child process ("cercano
@@ -647,7 +650,6 @@ func Defaults() Config {
 	return Config{
 		OllamaURL:     "http://localhost:11434",
 		OpenRuntime:   "llama_server",
-		LocusMode:     "cloud_primary",
 		Port:          "50052",
 		ExecutionMode: "worker",
 		// 0 is the "use the default" sentinel; WorkerIdleTimeout() resolves it to
@@ -870,9 +872,24 @@ func collapseLegacySubscriptionAliases(cfg *Config) {
 	if removed[cfg.SecondaryBackupCloudProfile] {
 		cfg.SecondaryBackupCloudProfile = canonical
 	}
-	if cfg.SecondaryBackupCloudProfile == cfg.SecondaryCloudProfile {
-		cfg.SecondaryBackupCloudProfile = ""
+	// Canonicalize the ordered Secondary backup list the same way Primary's
+	// list is canonicalized: remap removed names, then dedupe (an entry equal
+	// to the preferred Secondary profile is dropped individually, never by
+	// clearing the whole list).
+	secondaryBackups := cfg.SecondaryBackups()
+	keptSecondary := make([]string, 0, len(secondaryBackups))
+	seenSecondary := map[string]bool{}
+	for _, name := range secondaryBackups {
+		if removed[name] {
+			name = canonical
+		}
+		if name == cfg.SecondaryCloudProfile || seenSecondary[name] {
+			continue
+		}
+		seenSecondary[name] = true
+		keptSecondary = append(keptSecondary, name)
 	}
+	cfg.SetSecondaryBackups(keptSecondary)
 }
 
 func isLegacySubscriptionAlias(p CloudProfile) bool {
@@ -1043,10 +1060,10 @@ func LoadWithOptions(path string, options secrets.Options) (Config, error) {
 		}
 
 		// Backward-compat: accept the pre-rename `local_model` /
-		// `local_runtime` YAML keys (and `locus_mode` values
-		// `local_primary` / `local_only`). Prefer the new `open_*`
-		// keys when both are present. Save() only writes the new
-		// spelling, so this shim is read-only.
+		// `local_runtime` YAML keys. Prefer the new `open_*` keys when both
+		// are present. Save() only writes the new spelling, so this shim is
+		// read-only. A legacy `locus_mode` key (any value) is tolerated and
+		// ignored — placement now follows the configured provider set.
 		applyLegacyLocalKeys(data, &cfg)
 
 		// Seed the model taxonomy from the legacy standalone model keys —
@@ -1088,14 +1105,17 @@ func LoadWithOptions(path string, options secrets.Options) (Config, error) {
 }
 
 // applyLegacyLocalKeys parses the raw YAML for the pre-rename `local_model`
-// and `local_runtime` keys, and normalizes `locus_mode` values
-// `local_primary` / `local_only` to their `open_*` equivalents.
+// and `local_runtime` keys.
 //
 // The check has to look at raw YAML presence (not the merged Config value)
 // because Defaults() pre-populates OpenModel/OpenRuntime, so we can't
 // distinguish "YAML didn't set it, so defaults remain" from "YAML set it to
 // the same value as defaults." Presence wins: if the file has a legacy key
 // and no new-name key, we use the legacy value.
+//
+// A `locus_mode` key is retired: any value is tolerated and ignored, with a
+// one-line deprecation warning per load. Placement resolves from the
+// configured provider set alone. Save() never emits the key.
 //
 // Save() emits only the new spelling; this shim is a one-way read migration.
 func applyLegacyLocalKeys(data []byte, cfg *Config) {
@@ -1111,11 +1131,8 @@ func applyLegacyLocalKeys(data []byte, cfg *Config) {
 	if legacy, ok := raw["local_runtime"].(string); ok && !hasOpenRuntime && legacy != "" {
 		cfg.OpenRuntime = legacy
 	}
-	switch cfg.LocusMode {
-	case "local_primary":
-		cfg.LocusMode = "open_primary"
-	case "local_only":
-		cfg.LocusMode = "open_only"
+	if mode, ok := raw["locus_mode"].(string); ok && mode != "" {
+		log.Printf("config: ignoring deprecated `locus_mode: %s` — placement follows the configured provider set", mode)
 	}
 }
 
@@ -1233,6 +1250,9 @@ func (c Config) Clone() Config {
 	out := c
 	if c.BackupCloudProfiles != nil {
 		out.BackupCloudProfiles = append([]string{}, c.BackupCloudProfiles...)
+	}
+	if c.SecondaryBackupCloudProfiles != nil {
+		out.SecondaryBackupCloudProfiles = append([]string{}, c.SecondaryBackupCloudProfiles...)
 	}
 	// A routing graph must not observe later edits to per-runtime model slots.
 	if c.Models.Open.Overrides != nil {

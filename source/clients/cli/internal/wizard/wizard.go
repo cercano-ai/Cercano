@@ -4,22 +4,27 @@
 // Design: docs/features/setup-wizard/README.md.
 //
 // Fresh setup discovers resources, asks for a viable preference, then previews
-// confirmation. Legacy step values remain readable for migration and the shared
-// account/model editing screens.
+// confirmation. Shared legacy step values remain readable for migration and
+// the shared account/model editing screens.
 package wizard
 
 import (
-	"cercano/source/server/pkg/setupstate"
 	"fmt"
+
+	"cercano/source/server/pkg/setupstate"
 )
 
 // Persisted types live in setupstate; navigation remains in this package.
 type Step = setupstate.Step
 
+// State is the persisted wizard state; navigation methods live here.
+type State setupstate.State
+type Baseline = setupstate.Baseline
+type ProfileSnapshot = setupstate.ProfileSnapshot
+
 const (
 	StepResources  = setupstate.StepResources
 	StepPreference = setupstate.StepPreference
-	StepLocus      = setupstate.StepLocus
 	StepCloud      = setupstate.StepCloud
 	StepOpen       = setupstate.StepOpen
 	StepDone       = setupstate.StepDone
@@ -32,46 +37,18 @@ const (
 	SideOpen  = "open"
 )
 
-// ModeUsesCloud reports whether a locus mode routes any work to the cloud (so
-// the wizard runs the cloud-profile step).
-func ModeUsesCloud(mode string) bool {
-	return mode == "cloud_only" || mode == "cloud_primary"
-}
-
-// ModeUsesOpen reports whether a locus mode runs any work on open models (so
-// the wizard runs the open-model-set step).
-func ModeUsesOpen(mode string) bool {
-	return mode == "open_only" || mode == "open_primary" || mode == "cloud_primary"
-}
-
-type State setupstate.State
-type Baseline = setupstate.Baseline
-type ProfileSnapshot = setupstate.ProfileSnapshot
-
 // New returns a fresh resource-discovery run.
 func New() State { return State(setupstate.Fresh()) }
 
-// next returns the step after s. The two middle steps are conditional on the
-// locus mode: cloud-profile setup only when the locus uses cloud, the
-// open-model set only when it uses open.
+// next returns the step after s. The two middle steps chain to Done; whether
+// a run visits them is decided by the UI from the collected configuration (a
+// cloud account for the cloud step, open models for the open step), not by
+// the state machine.
 func (s State) next() Step {
 	switch s.Step {
 	case StepResources:
 		return StepPreference
-	case StepPreference:
-		return StepDone
-	case StepLocus:
-		if ModeUsesCloud(s.LocusMode) {
-			return StepCloud
-		}
-		if ModeUsesOpen(s.LocusMode) {
-			return StepOpen
-		}
-		return StepDone
-	case StepCloud:
-		if ModeUsesOpen(s.LocusMode) {
-			return StepOpen
-		}
+	case StepPreference, StepCloud:
 		return StepDone
 	case StepOpen:
 		return StepDone
@@ -80,36 +57,19 @@ func (s State) next() Step {
 }
 
 // Prev returns the step before s (for back-navigation), branching the same
-// way next does. The first step returns itself.
+// way next does. Everything after the preference step walks back to it, so
+// resources and the configuration can be re-reviewed before re-advancing.
+// The first step returns itself.
 func (s State) Prev() Step {
-	if s.FlowVersion >= 2 {
-		switch s.Step {
-		case StepResources:
-			return StepResources
-		case StepPreference:
-			return StepResources
-		case StepDone, StepOpen, StepCloud:
-			return StepPreference
-		}
-	}
 	switch s.Step {
-	case StepCloud:
-		return StepLocus
-	case StepOpen:
-		if ModeUsesCloud(s.LocusMode) {
-			return StepCloud
-		}
-		return StepLocus
-	case StepDone:
-		if ModeUsesOpen(s.LocusMode) {
-			return StepOpen
-		}
-		if ModeUsesCloud(s.LocusMode) {
-			return StepCloud
-		}
-		return StepLocus
+	case StepResources:
+		return StepResources
+	case StepPreference:
+		return StepResources
+	case StepCloud, StepOpen, StepDone:
+		return StepPreference
 	}
-	return StepLocus
+	return StepResources
 }
 
 // Advance validates that the current step's answer is present, then moves
@@ -117,14 +77,10 @@ func (s State) Prev() Step {
 func (s *State) Advance() error {
 	switch s.Step {
 	case StepResources:
+		// Resource discovery is automatic; nothing to validate.
 	case StepPreference:
 		if s.Preference == "" {
 			return fmt.Errorf("choose an available setup preference")
-		}
-
-	case StepLocus:
-		if s.LocusMode == "" {
-			return fmt.Errorf("locus step: no mode selected")
 		}
 	case StepCloud:
 		if s.CloudProvider == "" {

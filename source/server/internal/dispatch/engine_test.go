@@ -8,7 +8,6 @@ import (
 	projectctx "cercano/source/server/internal/context"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/usage"
 	"cercano/source/server/pkg/config"
 )
@@ -62,7 +61,6 @@ func TestOneShotScopesOwnProviderSession(t *testing.T) {
 	prov := &sessionEchoProvider{}
 	eng := NewEngine(
 		provs(Providers{Open: prov}),
-		func() locus.Mode { return locus.OpenOnly },
 		nil,
 	)
 	eng.SetModelFor(func(isCloud bool, _ config.Tier) string { return "local-model" })
@@ -94,7 +92,6 @@ func TestOneShotReturnsTextAndTokens(t *testing.T) {
 	prov := echoProvider{}
 	eng := NewEngine(
 		provs(Providers{Open: prov}),
-		func() locus.Mode { return locus.OpenOnly },
 		nil, // no project context loader
 	)
 	eng.SetModelFor(func(isCloud bool, _ config.Tier) string { return "local-model" })
@@ -107,7 +104,7 @@ func TestOneShotReturnsTextAndTokens(t *testing.T) {
 		t.Fatalf("expected echoed prompt, got %q", res.Text)
 	}
 	if res.Model != "local-model" || res.IsCloud {
-		t.Fatalf("locus_only=local must pick local model: %+v", res)
+		t.Fatalf("local provider picks the local model: %+v", res)
 	}
 	if res.InputTokens == 0 || res.OutputTokens == 0 {
 		t.Fatalf("tokens not propagated: %+v", res)
@@ -118,7 +115,6 @@ func TestOneShotModelOverride(t *testing.T) {
 	prov := echoProvider{}
 	eng := NewEngine(
 		provs(Providers{Open: prov}),
-		func() locus.Mode { return locus.OpenOnly },
 		nil,
 	)
 	eng.SetModelFor(func(isCloud bool, _ config.Tier) string { return "default-model" })
@@ -138,7 +134,7 @@ func TestOneShotModelOverride(t *testing.T) {
 
 func TestOneShotAgenticReturnsError(t *testing.T) {
 	prov := echoProvider{}
-	eng := NewEngine(provs(Providers{Open: prov}), func() locus.Mode { return locus.OpenOnly }, nil)
+	eng := NewEngine(provs(Providers{Open: prov}), nil)
 	// No AgenticRunner installed — must return a clear error.
 
 	_, err := eng.Dispatch(context.Background(), Spec{LocalOffload: true, Mode: Agentic, Role: RoleCoproc, Task: "x"})
@@ -157,7 +153,6 @@ func TestOneShotEmitsSourceLabeledUsage(t *testing.T) {
 	prov := echoProvider{}
 	eng := NewEngine(
 		provs(Providers{Open: prov}),
-		func() locus.Mode { return locus.OpenOnly },
 		nil,
 	)
 	eng.SetModelFor(func(isCloud bool, _ config.Tier) string { return "local-model" })
@@ -183,7 +178,7 @@ func TestOneShotEmitsSourceLabeledUsage(t *testing.T) {
 		t.Errorf("Model=%q, want %q", u.Model, "local-model")
 	}
 	if u.IsCloud {
-		t.Errorf("IsCloud=true, want false for OpenOnly locus")
+		t.Errorf("IsCloud=true, want false for a local placement")
 	}
 	if u.InputTokens != 9 || u.OutputTokens != 4 {
 		t.Errorf("tokens=%d/%d, want 9/4", u.InputTokens, u.OutputTokens)
@@ -198,7 +193,6 @@ func TestOneShotRecordsUsageOnlyWhenRequested(t *testing.T) {
 	mkEng := func() *Engine {
 		eng := NewEngine(
 			provs(Providers{Open: prov}),
-			func() locus.Mode { return locus.OpenOnly },
 			nil,
 		)
 		eng.SetModelFor(func(isCloud bool, _ config.Tier) string { return "local-model" })
@@ -259,7 +253,6 @@ func TestOneShotWantsProjectContext_NoContextFile(t *testing.T) {
 	loader := projectctx.NewLoader()
 	eng := NewEngine(
 		provs(Providers{Open: prov}),
-		func() locus.Mode { return locus.OpenOnly },
 		loader,
 	)
 	eng.SetModelFor(func(isCloud bool, _ config.Tier) string { return "local-model" })
@@ -285,7 +278,6 @@ func TestDispatchTierResolution(t *testing.T) {
 	var seen []config.Tier
 	eng := NewEngine(
 		provs(Providers{Open: echoProvider{}}),
-		func() locus.Mode { return locus.OpenOnly },
 		nil,
 	)
 	eng.SetModelFor(func(_ bool, tier config.Tier) string {
@@ -319,7 +311,6 @@ func TestTargetMirrorsDispatchModelResolution(t *testing.T) {
 	prov := echoProvider{}
 	eng := NewEngine(
 		provs(Providers{Open: prov}),
-		func() locus.Mode { return locus.OpenOnly },
 		nil,
 	)
 	eng.SetModelFor(func(isCloud bool, tier config.Tier) string {

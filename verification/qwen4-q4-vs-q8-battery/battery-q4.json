@@ -1,0 +1,551 @@
+{
+ "summary": {
+  "base": "http://127.0.0.1:8097/v1",
+  "model": "qwen4-35b-a3b-q4",
+  "passed": 22,
+  "total": 22,
+  "total_prompt_tokens": 108354,
+  "total_completion_tokens": 2329,
+  "total_elapsed_s": 53.1
+ },
+ "results": [
+  {
+   "name": "weather_paris_c",
+   "pass": true,
+   "checks": {
+    "tool_0_get_weather": true,
+    "answer": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "get_weather",
+     "args": {
+      "city": "Paris",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "answer": "The weather in Paris is currently **18\u00b0C**.",
+   "error": null,
+   "prompt_tokens": 530,
+   "completion_tokens": 68,
+   "reasoning_chars": 60,
+   "elapsed_s": 1.06
+  },
+  {
+   "name": "weather_tokyo_f",
+   "pass": true,
+   "checks": {
+    "tool_0_get_weather": true,
+    "answer": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "get_weather",
+     "args": {
+      "city": "Tokyo",
+      "unit": "fahrenheit"
+     }
+    }
+   ],
+   "answer": "The weather in Tokyo is currently **53.6\u00b0F**.",
+   "error": null,
+   "prompt_tokens": 532,
+   "completion_tokens": 65,
+   "reasoning_chars": 46,
+   "elapsed_s": 0.95
+  },
+  {
+   "name": "calc_simple",
+   "pass": true,
+   "checks": {
+    "tool_0_calculator": true,
+    "answer": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "calculator",
+     "args": {
+      "expression": "17*23"
+     }
+    }
+   ],
+   "answer": "17 \u00d7 23 = **391**",
+   "error": null,
+   "prompt_tokens": 478,
+   "completion_tokens": 55,
+   "reasoning_chars": 25,
+   "elapsed_s": 0.93
+  },
+  {
+   "name": "calc_paren",
+   "pass": true,
+   "checks": {
+    "tool_0_calculator": true,
+    "answer": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "calculator",
+     "args": {
+      "expression": "(144/12)+8"
+     }
+    }
+   ],
+   "answer": "(144 \u00f7 12) + 8 = **20**",
+   "error": null,
+   "prompt_tokens": 489,
+   "completion_tokens": 67,
+   "reasoning_chars": 38,
+   "elapsed_s": 1.22
+  },
+  {
+   "name": "calc_negative",
+   "pass": true,
+   "checks": {
+    "tool_0_calculator": true,
+    "answer": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "calculator",
+     "args": {
+      "expression": "-5*3.5"
+     }
+    }
+   ],
+   "answer": "-5 \u00d7 3.5 = **-17.5**",
+   "error": null,
+   "prompt_tokens": 480,
+   "completion_tokens": 72,
+   "reasoning_chars": 43,
+   "elapsed_s": 1.35
+  },
+  {
+   "name": "calc_float",
+   "pass": true,
+   "checks": {
+    "tool_0_calculator": true,
+    "answer": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "calculator",
+     "args": {
+      "expression": "0.1+0.2"
+     }
+    }
+   ],
+   "answer": "The calculator returns **0.30000000000000004**.\n\nThis is the expected result of IEEE 754 double-precision floating-point arithmetic: 0.1 and 0.2 cannot be represented exactly in binary, so their sum comes out slightly above 0.3. Mathematically, of course, 0.1 + 0.2 = 0.3.",
+   "error": null,
+   "prompt_tokens": 508,
+   "completion_tokens": 177,
+   "reasoning_chars": 141,
+   "elapsed_s": 2.8
+  },
+  {
+   "name": "read_line",
+   "pass": true,
+   "checks": {
+    "tool_0_read_file": true,
+    "answer": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "read_file",
+     "args": {
+      "path": "notes.txt"
+     }
+    }
+   ],
+   "answer": "Line 3 says:\n\n> \"line 3: server maintenance at 0300\"",
+   "error": null,
+   "prompt_tokens": 498,
+   "completion_tokens": 60,
+   "reasoning_chars": 35,
+   "elapsed_s": 1.15
+  },
+  {
+   "name": "read_count",
+   "pass": true,
+   "checks": {
+    "tool_0_read_file": true,
+    "answer": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "read_file",
+     "args": {
+      "path": "log.txt"
+     }
+    }
+   ],
+   "answer": "The word \"error\" appears **3 times** in log.txt:\n\n1. Line 2: `error: disk quota`\n2. Line 4: `error: timeout`\n3. Line 5: `error: disk quota`\n\nAll occurrences are lowercase and appear at the start of their respective lines.",
+   "error": null,
+   "prompt_tokens": 494,
+   "completion_tokens": 122,
+   "reasoning_chars": 107,
+   "elapsed_s": 1.89
+  },
+  {
+   "name": "search_then_read",
+   "pass": true,
+   "checks": {
+    "tool_0_search_files": true,
+    "tool_1_read_file": true,
+    "answer": true
+   },
+   "rounds": 3,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "search_files",
+     "args": {
+      "query": "sentinel"
+     }
+    },
+    {
+     "round": 2,
+     "name": "read_file",
+     "args": {
+      "path": "config/sentinel.conf"
+     }
+    },
+    {
+     "round": 2,
+     "name": "read_file",
+     "args": {
+      "path": "notes.txt"
+     }
+    }
+   ],
+   "answer": "Two files matched the search for 'sentinel':\n\n1. **`config/sentinel.conf`** \u2014 contains the version number:\n   ```\n   version=2.4.1\n   owner=platform-team\n   ```\n2. **`notes.txt`** \u2014 matched only because of the word \"server\" context (no version info).\n\n**The version number is 2.4.1**, from `config/sentinel.conf`.",
+   "error": null,
+   "prompt_tokens": 1050,
+   "completion_tokens": 204,
+   "reasoning_chars": 82,
+   "elapsed_s": 3.11
+  },
+  {
+   "name": "json_arg",
+   "pass": true,
+   "checks": {
+    "tool_0_send_data": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "send_data",
+     "args": {
+      "payload": {
+       "user": "a,b",
+       "tags": [
+        "x",
+        "y"
+       ]
+      }
+     }
+    }
+   ],
+   "answer": "Payload sent successfully. The server responded with `{\"status\": \"received\", \"bytes\": 35}`.",
+   "error": null,
+   "prompt_tokens": 511,
+   "completion_tokens": 107,
+   "reasoning_chars": 128,
+   "elapsed_s": 1.74
+  },
+  {
+   "name": "add_days",
+   "pass": true,
+   "checks": {
+    "tool_0_add_days": true,
+    "answer": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "add_days",
+     "args": {
+      "date": "2026-12-23",
+      "days": 17
+     }
+    }
+   ],
+   "answer": "17 days after 2026-12-23 is **2027-01-09**.",
+   "error": null,
+   "prompt_tokens": 546,
+   "completion_tokens": 78,
+   "reasoning_chars": 0,
+   "elapsed_s": 1.49
+  },
+  {
+   "name": "path_exact",
+   "pass": true,
+   "checks": {
+    "tool_0_read_file": true,
+    "answer": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "read_file",
+     "args": {
+      "path": "data/2026/report v2.txt"
+     }
+    }
+   ],
+   "answer": "Q3 revenue is **$1.2M** (the file also lists a Q4 projection of $1.5M).",
+   "error": null,
+   "prompt_tokens": 523,
+   "completion_tokens": 78,
+   "reasoning_chars": 49,
+   "elapsed_s": 1.32
+  },
+  {
+   "name": "convert_units",
+   "pass": true,
+   "checks": {
+    "tool_0_convert": true,
+    "answer": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "convert",
+     "args": {
+      "value": 5,
+      "from_unit": "km",
+      "to_unit": "mi"
+     }
+    }
+   ],
+   "answer": "5 km = **3.107 miles**",
+   "error": null,
+   "prompt_tokens": 583,
+   "completion_tokens": 67,
+   "reasoning_chars": 5,
+   "elapsed_s": 1.06
+  },
+  {
+   "name": "parallel_weather",
+   "pass": true,
+   "checks": {
+    "parallel_count": true,
+    "parallel_city": true,
+    "answer": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "get_weather",
+     "args": {
+      "city": "Paris",
+      "unit": "celsius"
+     }
+    },
+    {
+     "round": 1,
+     "name": "get_weather",
+     "args": {
+      "city": "London",
+      "unit": "celsius"
+     }
+    }
+   ],
+   "answer": "Here's the current weather in both cities:\n\n- **Paris:** 18 \u00b0C\n- **London:** 15 \u00b0C\n\nParis is currently 3 degrees warmer than London.",
+   "error": null,
+   "prompt_tokens": 595,
+   "completion_tokens": 132,
+   "reasoning_chars": 62,
+   "elapsed_s": 2.12
+  },
+  {
+   "name": "no_tool",
+   "pass": true,
+   "checks": {
+    "no_tool": true,
+    "answer": true
+   },
+   "rounds": 1,
+   "tool_calls": [],
+   "answer": "2 + 2 = 4",
+   "error": null,
+   "prompt_tokens": 763,
+   "completion_tokens": 23,
+   "reasoning_chars": 47,
+   "elapsed_s": 0.47
+  },
+  {
+   "name": "tool_required",
+   "pass": true,
+   "checks": {
+    "tool_0_calculator": true,
+    "answer": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "calculator",
+     "args": {
+      "expression": "2+2"
+     }
+    }
+   ],
+   "answer": "The result of 2 + 2 is **4**.",
+   "error": null,
+   "prompt_tokens": 482,
+   "completion_tokens": 51,
+   "reasoning_chars": 23,
+   "elapsed_s": 0.94
+  },
+  {
+   "name": "enum_mode",
+   "pass": true,
+   "checks": {
+    "tool_0_set_mode": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "set_mode",
+     "args": {
+      "mode": "eco"
+     }
+    }
+   ],
+   "answer": "Done \u2014 the device is now set to **eco** mode, the most power-efficient option available.",
+   "error": null,
+   "prompt_tokens": 467,
+   "completion_tokens": 68,
+   "reasoning_chars": 80,
+   "elapsed_s": 1.08
+  },
+  {
+   "name": "multi_step_sum",
+   "pass": true,
+   "checks": {
+    "tool_0_search_files": true,
+    "tool_1_calculator": true,
+    "answer": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "search_files",
+     "args": {
+      "query": "metric"
+     }
+    },
+    {
+     "round": 1,
+     "name": "calculator",
+     "args": {
+      "expression": "12+7+31"
+     }
+    }
+   ],
+   "answer": "Here are the results:\n\n**Files mentioning 'metric':**\n1. `config/metrics.conf`\n2. `config/metrics-old.conf`\n3. `log.txt`\n\n**Calculation:** 12 + 7 + 31 = **50**",
+   "error": null,
+   "prompt_tokens": 675,
+   "completion_tokens": 126,
+   "reasoning_chars": 34,
+   "elapsed_s": 1.89
+  },
+  {
+   "name": "tricky_quoting",
+   "pass": true,
+   "checks": {
+    "tool_0_send_data": true
+   },
+   "rounds": 2,
+   "tool_calls": [
+    {
+     "round": 1,
+     "name": "send_data",
+     "args": {
+      "payload": {
+       "note": "she said \"hi\" twice"
+      }
+     }
+    }
+   ],
+   "answer": "Sent. The server responded with `{\"status\": \"received\", \"bytes\": 33}`.",
+   "error": null,
+   "prompt_tokens": 500,
+   "completion_tokens": 198,
+   "reasoning_chars": 512,
+   "elapsed_s": 2.99
+  },
+  {
+   "name": "bat_and_ball",
+   "pass": true,
+   "checks": {
+    "answer": true
+   },
+   "rounds": 1,
+   "tool_calls": [],
+   "answer": "**The ball costs $0.05 (5 cents).**\n\n**Why:** The intuitive answer is $0.10, but that fails the check \u2014 if the ball were $0.10, the bat would be $1.10, making the total $1.20.\n\n**Algebraic solution:**\n- Let the ball = *x*\n- Then the bat = *x* + $1.00\n- Total: *x* + (*x* + 1.00) = 1.10\n- 2*x* = 0.10\n- *x* = **0.05**\n\n**Verification:** Ball $0.05 + Bat $1.05 = $1.10 \u2713 and $1.05 \u2212 $0.05 = $1.00 \u2713",
+   "error": null,
+   "prompt_tokens": 781,
+   "completion_tokens": 251,
+   "reasoning_chars": 178,
+   "elapsed_s": 3.67
+  },
+  {
+   "name": "haystack_8k",
+   "pass": true,
+   "checks": {
+    "no_tool": true,
+    "answer": true
+   },
+   "rounds": 1,
+   "tool_calls": [],
+   "answer": "The secret access code is **MANGO-7741**.\n\nIt appears in the line: `MAINTENANCE NOTICE: the secret access code is MANGO-7741.` \u2014 embedded roughly a third of the way through the log, between the \"pipeline service drained for region shard 394 at checkpoint 1182\" and \"worker service drained for region shard 68 at checkpoint 204\" entries.",
+   "error": null,
+   "prompt_tokens": 19815,
+   "completion_tokens": 189,
+   "reasoning_chars": 344,
+   "elapsed_s": 17.77
+  },
+  {
+   "name": "haystack_32k",
+   "pass": true,
+   "checks": {
+    "no_tool": true,
+    "answer": true
+   },
+   "rounds": 1,
+   "tool_calls": [],
+   "answer": "The secret access code mentioned in the log is **ZEBRA-3390**.\n\nIt appears in this line, embedded among the routine service entries:\n\n> MAINTENANCE NOTICE: the secret access code is ZEBRA-3390.",
+   "error": null,
+   "prompt_tokens": 77054,
+   "completion_tokens": 71,
+   "reasoning_chars": 37,
+   "elapsed_s": 2.12
+  }
+ ]
+}

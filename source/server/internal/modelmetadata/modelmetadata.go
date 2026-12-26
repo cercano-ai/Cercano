@@ -74,6 +74,12 @@ type Evidence struct {
 	// modelevidence.ShippedTemperature directly, so the host-to-worker
 	// snapshot does not carry this field.
 	Temperature Temperature
+	// MaxOutputTokens is the model's provider-enforced maximum OUTPUT tokens —
+	// an output-specific cap, never derived from the context window. Zero means
+	// unknown. Only shipped evidence supplies it today; like Temperature, the
+	// host-to-worker snapshot does not carry it — the worker recomputes it from
+	// modelevidence.ShippedMaxOutputTokens for each entry's identity.
+	MaxOutputTokens int
 }
 
 // Normalized ensures malformed or absent evidence cannot grant a capability.
@@ -86,6 +92,9 @@ func (e Evidence) Normalized() Evidence {
 	}
 	if e.Temperature != TemperatureSupported && e.Temperature != TemperatureUnsupported {
 		e.Temperature = TemperatureUnknown
+	}
+	if e.MaxOutputTokens < 0 {
+		e.MaxOutputTokens = 0
 	}
 	return e
 }

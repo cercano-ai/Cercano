@@ -146,7 +146,7 @@ func TestTaskTaxonomySettingsAtomicityAndReset(t *testing.T) {
 
 func TestCompareAndUpdateRouting(t *testing.T) {
 	credentialtest.Enable(t)
-	s := routingUpdateServer(t, "open_only")
+	s := routingUpdateServer(t)
 	ctx := t.Context()
 	view, err := s.GetCloudProviders(ctx, &proto.GetCloudProvidersRequest{})
 	if err != nil {
@@ -185,7 +185,7 @@ func TestCompareAndUpdateRouting(t *testing.T) {
 
 func TestCompareAndUpdateRoutingConcurrent(t *testing.T) {
 	credentialtest.Enable(t)
-	s := routingUpdateServer(t, "open_only")
+	s := routingUpdateServer(t)
 	expected := routingwire.Assignments(s.cfgSvc.Get())
 	type result struct {
 		draft *proto.RoutingAssignments

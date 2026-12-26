@@ -15,7 +15,6 @@ import (
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/runner"
 	"cercano/source/server/pkg/config"
 	"cercano/source/server/pkg/proto"
@@ -148,7 +147,7 @@ func TestPreparedDurableReloadPendingAndSibling(t *testing.T) {
 			_ = b.visionStore.Close()
 		}
 	})
-	engine := dispatch.NewEngine(func() inference.Tiers { return inference.Tiers{Open: ownedSyntheticProvider{}} }, func() locus.Mode { return locus.Mode("local") }, nil)
+	engine := dispatch.NewEngine(func() inference.Tiers { return inference.Tiers{Open: ownedSyntheticProvider{}} }, nil)
 	b.toolSvc.SetEngine(engine)
 	b.inProcessRunner = ownedWakeRunner(func(runctx context.Context, persist runner.PersistFunc) (runner.Result, error) {
 		cap, err := b.resolvePreparedTaskOwner(runctx, "parent")

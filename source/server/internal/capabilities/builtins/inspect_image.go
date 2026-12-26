@@ -68,7 +68,7 @@ func (inspectImageCap) Execute(ctx context.Context, call *capabilities.Call) (*c
 
 	vs := call.Svc.Vision
 	// No vision service wired, or no vision model configured/reachable for this
-	// locus: report unavailable as a normal tool result, not a hard error, so
+	// Report unavailable as a normal tool result, not a hard error, so
 	// the reasoning turn continues.
 	if vs == nil || !vs.Available() {
 		return capabilities.NewTextResult(

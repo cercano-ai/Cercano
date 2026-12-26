@@ -30,7 +30,7 @@ func TestPreparedWriterAttributionBranches(t *testing.T) {
 					t.Fatal(pid)
 				}
 				return tt.path, nil, tt.argvErr
-			}, func(pid int) (Identity, error) { called = true; return Identity{Executable: tt.path}, tt.identityErr })
+			}, func(pid int) (Identity, error) { called = true; return Identity{Executable: tt.path}, tt.identityErr }, unreadableMap)
 			if (err != nil) != tt.wantErr || called != tt.fallback {
 				t.Fatalf("err=%v fallback=%v", err, called)
 			}

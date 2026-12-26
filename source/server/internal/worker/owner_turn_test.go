@@ -101,7 +101,7 @@ func testOwnerPipeMetadataFreeRunTurn(t *testing.T, stubborn bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := turn.Send(&wire.HostToWorker{Msg: &wire.HostToWorker_Start{Start: &wire.StartTurn{Input: "hello", ConversationId: "owner", WorkDir: t.TempDir(), Config: &wire.ConfigSnapshot{LocusMode: "open_primary"}}}}); err != nil {
+		if err := turn.Send(&wire.HostToWorker{Msg: &wire.HostToWorker_Start{Start: &wire.StartTurn{Input: "hello", ConversationId: "owner", WorkDir: t.TempDir(), Config: &wire.ConfigSnapshot{}}}}); err != nil {
 			t.Fatal(err)
 		}
 		return turn

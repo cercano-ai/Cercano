@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"cercano/source/server/internal/agenttools"
 	"cercano/source/server/internal/capabilities"
+	"cercano/source/server/internal/capabilities/agentadapter"
 	"cercano/source/server/internal/capabilities/builtins"
 	"cercano/source/server/internal/runner"
 	"cercano/source/server/pkg/proto"
@@ -27,6 +30,15 @@ func TestBudgetReviewIdleLifecycle(t *testing.T) {
 	for _, action := range []string{"approve", "decline", "stop"} {
 		t.Run(action, func(t *testing.T) {
 			s, store := newServerWithStore(t)
+			// The helper registry wires builtins with empty services, which
+			// fails the standing capability closed. Re-wire it exactly as
+			// production does: the adapter over the capability with the
+			// host's trusted per-chat task service.
+			reg := agenttools.NewRegistry()
+			if err := reg.Register(agentadapter.AsTool(builtins.BudgetDecide(), "budget_decide", capabilities.Services{Tasks: serverTasks{s}})); err != nil {
+				t.Fatal(err)
+			}
+			s.SetToolRegistry(reg)
 			if err := store.EnsureConversation(t.Context(), "owner", t.TempDir(), "fixture"); err != nil {
 				t.Fatal(err)
 			}
@@ -244,12 +256,18 @@ func TestBudgetReviewAfterLaunchingTurnEnds(t *testing.T) {
 						t.Errorf("budget handoff recorded human blocker: %v, want %v", blocked, human)
 					}
 				} else if req.BudgetReview != nil {
-					args, _ := json.Marshal(map[string]any{"task_id": childID, "request_id": "budget_1", "approve": true, "reason": "useful elimination"})
-					if _, err := req.BudgetReview.Tool.Execute(ctx, args); err != nil {
-						return runner.Result{}, err
-					}
-					close(reviewDone)
-				} else if strings.HasPrefix(req.Input, autonomyContinuationMarkerPrefix) {
+				// The fixture stands in for the model deciding through the
+				// standing capability: bind the reviewer for the trusted
+				// parent and record the decision.
+				reviewer, bindErr := m.BindBudgetReviewer("owner")
+				if bindErr != nil {
+					return runner.Result{}, bindErr
+				}
+				if err := reviewer.Decide(ctx, childID, "budget_1", true); err != nil {
+					return runner.Result{}, err
+				}
+				close(reviewDone)
+			} else if strings.HasPrefix(req.Input, autonomyContinuationMarkerPrefix) {
 					select {
 					case <-reviewDone:
 					default:
@@ -310,9 +328,13 @@ func TestBudgetReviewUndecidedTerminates(t *testing.T) {
 				t.Fatal(err)
 			}
 			s.taskManager = m
-			s.taskWakeCtx, s.taskWakeCancel = context.WithCancel(t.Context())
+			s.taskWakeCtx, s.taskWakeCancel = context.WithCancel(context.Background())
 			defer s.closeTaskManager()
+			offers := &atomic.Int32{}
 			s.inProcessRunner = completionProbeRunner{run: func(ctx context.Context, req runner.Request, _ runner.PermissionRequester) (runner.Result, error) {
+				if req.BudgetReview != nil {
+					offers.Add(1)
+				}
 				if outcome == "cancelled" {
 					s.taskWakeCancel()
 					return runner.Result{}, context.Canceled
@@ -329,10 +351,37 @@ func TestBudgetReviewUndecidedTerminates(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			if outcome == "cancelled" {
+				// The first wake turn cancels its own context, so it does not
+				// self-re-arm. Wait for that first (missed) review turn to
+				// complete, then drive the remaining bounded re-offers on a
+				// live context until the request reaches the offer limit.
+				deadline := time.Now().Add(5 * time.Second)
+				for {
+					if time.Now().After(deadline) {
+						t.Fatal("first wake never re-armed the request")
+					}
+					if offers.Load() >= 1 && m.PendingBudgetReviews("owner") {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				for m.PendingBudgetReviews("owner") {
+					if time.Now().After(deadline) {
+						t.Fatal("request never reached the offer limit")
+					}
+					if err := s.tryTaskCompletionWake(t.Context(), "owner"); err != nil {
+						t.Fatalf("re-offer wake: %v", err)
+					}
+				}
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			if _, err := m.Wait(ctx, "owner", child.ID); err != nil {
 				t.Fatalf("undecided review stranded child: %v", err)
+			}
+			if got := offers.Load(); got != int32(taskrun.MaxReviewOffers) {
+				t.Fatalf("review offered %d times, want %d", got, taskrun.MaxReviewOffers)
 			}
 			rec, err := s.persistSvc.Store().(conversation.TaskStore).GetTask(ctx, "owner", child.ID)
 			if err != nil {

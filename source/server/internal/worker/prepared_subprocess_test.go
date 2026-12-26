@@ -119,7 +119,6 @@ func TestPreparedCredentialPolicySubprocessPropagation(t *testing.T) {
 			}
 			defer conn.Close()
 			cfg := config.Defaults()
-			cfg.LocusMode = "cloud_only"
 			cfg.ActiveCloudProfile = "fixture"
 			cfg.CloudProfiles = []config.CloudProfile{{Name: "fixture", Provider: "openai", Backend: "openai", Flavor: "chat_completions", BaseURL: endpoint.URL, Model: "fake-model"}}
 			store := secrets.NewMemory()

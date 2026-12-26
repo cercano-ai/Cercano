@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestSessionModelProfileCopyAndLocusBoundary(t *testing.T) {
+func TestSessionModelProfileCopyAndNoCloudBoundary(t *testing.T) {
 	cfg := config.Defaults()
 	cfg.CloudProfiles = []config.CloudProfile{{Name: "deepinfra", Model: "default-model", Flavor: "chat_completions", BaseURL: "https://example.invalid/v1"}}
 	route := Route{Profile: "deepinfra", Model: "exact-model"}
@@ -17,11 +17,11 @@ func TestSessionModelProfileCopyAndLocusBoundary(t *testing.T) {
 	if cfg.CloudProfiles[0].Model != "default-model" {
 		t.Fatal("global profile mutated")
 	}
-	cfg.LocusMode = "open_only"
+	cfg.CloudProfiles = nil
 	if _, err := ProfileFor(cfg, route); err == nil {
-		t.Fatal("local-only privacy boundary bypassed")
+		t.Fatal("host with no cloud profile has no session chat override")
 	}
-	cfg.LocusMode = "cloud_only"
+	cfg.CloudProfiles = []config.CloudProfile{{Name: "deepinfra", Model: "default-model", Flavor: "chat_completions", BaseURL: "https://example.invalid/v1"}}
 	for _, route := range []Route{{Profile: "missing", Model: "model"}, {Profile: "deepinfra"}, {Model: "model"}} {
 		if _, err := ProfileFor(cfg, route); err == nil {
 			t.Fatal("invalid route accepted", route)

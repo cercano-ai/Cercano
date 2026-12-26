@@ -129,14 +129,21 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
     private static IEnumerable<string> Backups(Routes routes) => routes.PrimaryBackups.Count > 0
         ? routes.PrimaryBackups : routes.PrimaryBackup == "" ? [] : [routes.PrimaryBackup];
 
+    // Ordered secondary backups mirror the primary tier: the repeated field wins when present and
+    // the scalar mirrors the first entry for older clients (see RoutingAssignments in agent.proto).
+    private static IEnumerable<string> SecondaryBackups(Routes routes) => routes.SecondaryBackups.Count > 0
+        ? routes.SecondaryBackups : routes.SecondaryBackup == "" ? [] : [routes.SecondaryBackup];
+
     private static string Problem(Routes routes)
     {
         if (routes.SecondaryRedirect == "local" && routes.LocalRedirect == "secondary" ||
             routes.SecondaryRedirect == "secondary" || routes.LocalRedirect == "local")
             return "Redirects would create a loop. Choose another tier.";
         var names = new HashSet<string> { routes.Primary };
-        if (Backups(routes).Any(name => name == "" || !names.Add(name)) ||
-            routes.Secondary != "" && routes.Secondary == routes.SecondaryBackup)
+        if (Backups(routes).Any(name => name == "" || !names.Add(name)))
+            return "Choose different accounts for a tier and each of its backups.";
+        var secondaries = new HashSet<string> { routes.Secondary };
+        if (SecondaryBackups(routes).Any(name => name == "" || !secondaries.Add(name)))
             return "Choose different accounts for a tier and each of its backups.";
         return "";
     }
@@ -239,9 +246,29 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
             }
         }
         ShowBackups();
+        var secondaryBackups = Stack();
+        void ShowSecondaryBackups()
+        {
+            secondaryBackups.Children.Clear();
+            var order = SecondaryBackups(routes).ToList();
+            order.Add("");
+            for (var i = 0; i < order.Count; i++)
+            {
+                var index = i;
+                var label = $"Secondary backup {i + 1}";
+                secondaryBackups.Children.Add(Columns(Text(label), Account(label, order[i], value =>
+                {
+                    order[index] = value;
+                    routes.SecondaryBackups.Clear();
+                    routes.SecondaryBackups.AddRange(order.Where(n => n != ""));
+                    routes.SecondaryBackup = routes.SecondaryBackups.FirstOrDefault() ?? "";
+                    ShowSecondaryBackups();
+                })));
+            }
+        }
+        ShowSecondaryBackups();
         editor.Children.Add(Text("Backup accounts · tried in order", 14, "Gold"));
-        editor.Children.Add(Card(backups, Columns(Text("Secondary backup"),
-            Account("Secondary backup", routes.SecondaryBackup, v => routes.SecondaryBackup = v))));
+        editor.Children.Add(Card(backups, secondaryBackups));
         editor.Children.Add(Text("Redirects", 14, "Gold"));
         editor.Children.Add(Card(Text("Redirects apply to every task assigned to that tier."),
             Columns(Text("Secondary"), Pick("Secondary redirect", routes.SecondaryRedirect, ["", "primary", "local"],

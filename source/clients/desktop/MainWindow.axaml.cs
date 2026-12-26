@@ -40,7 +40,7 @@ public partial class MainWindow : Window
             if (DataContext is WorkspaceViewModel model)
             {
                 model.PickProjectContext ??= ChooseProjectContext;
-                model.OpenSetup = () => { if (SettingsRoot.IsVisible) SelectPage("Setup"); else { currentPage = "Setup"; OpenSettings(); } };
+                model.OpenSetup = () => { if (SettingsRoot.IsVisible) SelectPage("Routing"); else { currentPage = "Routing"; OpenSettings(); } };
                 model.OpenContextSettings = () => { currentPage = "Context"; OpenSettings(); };
                 model.OpenContextAction = name =>
                 {

@@ -50,9 +50,12 @@ type ToolSvc interface {
 // inference.Provider and NO assembled history — the runner resolves the provider and
 // assembles history itself (so it works across a process boundary; see the
 // plan's load-bearing decision).
-// BudgetReview is an in-process, host-only capability. It is never serialized to workers.
+// BudgetReview is an in-process, host-only capability. It is never serialized
+// to workers. Under the unified standing budget_decide capability it carries
+// only the review-turn framing for the system prompt: the decision tool itself
+// is the standing capability, present through the same registry as every other
+// tool, so no per-turn tool is minted or registered here.
 type BudgetReview struct {
-	Tool         agenttools.Tool
 	Instructions string
 }
 

@@ -52,6 +52,14 @@ type EnsureOptions struct {
 	ClientVersion string
 	// Launch starts a host process; it must not wait for it to be ready.
 	Launch func(ctx context.Context) error
+	// ReplaceOlderBuild replaces a live host that speaks the current API but
+	// reports an older build version on the same release line as
+	// ClientVersion, through the same shutdown and launch path as an
+	// older-API host; it needs Launch. Versions that do not both parse
+	// ("dev"), a different release line, and equal or newer builds keep the
+	// host. RefuseOlderHost does not gate this replacement; it concerns
+	// hosts that speak an older API only.
+	ReplaceOlderBuild bool
 	// Timeout bounds how long Ensure waits for a launched host. Default 10s.
 	Timeout time.Duration
 }
@@ -164,13 +172,21 @@ const (
 	older
 	// newer: the host speaks a newer API; this client leaves it alone.
 	newer
+	// staleBuild: the host speaks the current API but reports an older build
+	// version on one release line than the client's, and the caller permits
+	// replacing stale builds; this client replaces it the same way as an
+	// older-API host. RefuseOlderHost does not gate it.
+	staleBuild
 )
 
 // probe reads the record and classifies the host it names. Any read, dial,
 // verification or handshake failure (including a draining host) is notLive.
-// For an older host the verified connection is returned; the caller closes
-// it. For a newer host the returned error describes it.
-func probe(ctx context.Context, dir, clientVersion string, requireProtection ...bool) (Record, probeState, *grpc.ClientConn, error) {
+// For an older or staleBuild host the verified connection is returned; the
+// caller closes it. For a newer host the returned error describes it.
+// replaceOlderBuild only turns a same-API host with an older parseable build
+// version into staleBuild; unordered ("dev") and equal or newer builds stay
+// live.
+func probe(ctx context.Context, dir, clientVersion string, replaceOlderBuild bool, requireProtection ...bool) (Record, probeState, *grpc.ClientConn, error) {
 	rec, err := ReadRecord(dir)
 	if err != nil {
 		return Record{}, notLive, nil, nil
@@ -181,6 +197,11 @@ func probe(ctx context.Context, dir, clientVersion string, requireProtection ...
 	}
 	switch v := int(resp.GetApiVersion()); {
 	case v == APIVersion:
+		if replaceOlderBuild {
+			if stale, ordered := buildOlderThan(resp.GetVersion(), clientVersion); ordered && stale {
+				return rec, staleBuild, conn, nil
+			}
+		}
 		conn.Close()
 		return rec, live, nil, nil
 	case v > APIVersion:
@@ -228,6 +249,9 @@ func sleep(ctx context.Context, d time.Duration) {
 // A host speaking a newer API is left
 // running and Ensure returns an error wrapping ErrNewerModelHost, so an older
 // client lingering after an upgrade never takes the newer host down.
+// With ReplaceOlderBuild, a host speaking the current API but reporting an
+// older build version on the same release line is replaced the same way;
+// RefuseOlderHost does not stop that.
 func Ensure(ctx context.Context, opts EnsureOptions) (Record, error) {
 	dir := opts.RunDir
 	if dir == "" {
@@ -246,18 +270,21 @@ func Ensure(ctx context.Context, opts EnsureOptions) (Record, error) {
 		}
 
 	}
-	rec, st, conn, err := probe(ctx, dir, opts.ClientVersion, opts.CoexistenceProtection)
+	// Replacing a stale build launches, so it needs a launcher; without one
+	// a same-API host built from older code stays live.
+	staleBuildReplace := opts.ReplaceOlderBuild && opts.Launch != nil
+	rec, st, conn, err := probe(ctx, dir, opts.ClientVersion, staleBuildReplace, opts.CoexistenceProtection)
 	switch st {
 	case live:
 		return rec, nil
 	case newer:
 		return Record{}, err
-	case older:
+	case older, staleBuild:
 		if opts.CoexistenceProtection {
 			conn.Close()
 			return Record{}, ErrCoexistenceProtected
 		}
-		if opts.RefuseOlderHost {
+		if st == older && opts.RefuseOlderHost {
 			conn.Close()
 			return Record{}, ErrOlderModelHost
 		}
@@ -283,7 +310,7 @@ func Ensure(ctx context.Context, opts EnsureOptions) (Record, error) {
 	defer release()
 
 	// Another Ensure may have launched while we waited for the lock.
-	rec, st, conn, err = probe(ctx, dir, opts.ClientVersion, opts.CoexistenceProtection)
+	rec, st, conn, err = probe(ctx, dir, opts.ClientVersion, staleBuildReplace, opts.CoexistenceProtection)
 	if conn != nil {
 		conn.Close()
 	}
@@ -305,7 +332,7 @@ func Ensure(ctx context.Context, opts EnsureOptions) (Record, error) {
 	// replacement publishes its own, so keep polling until the deadline.
 	deadline := time.Now().Add(timeout)
 	for {
-		rec, st, conn, err := probe(ctx, dir, opts.ClientVersion, opts.CoexistenceProtection)
+		rec, st, conn, err := probe(ctx, dir, opts.ClientVersion, staleBuildReplace, opts.CoexistenceProtection)
 		if conn != nil {
 			conn.Close()
 		}

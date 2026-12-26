@@ -120,7 +120,7 @@ func TestWorkerCallsHostMCPToolThroughProxy(t *testing.T) {
 			grpc.WithTransportCredentials(insecure.NewCredentials()))
 	}
 
-	cfg := cfgsvc.New("", config.Config{LocusMode: "open_only"}, secrets.NewMemory())
+	cfg := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	r := worker.NewWorkerRunnerWithDial(&recordingHistory{}, cfg, newTestBroker(), dial)
 	r.(worker.ProfileReaderSetter).SetProfileReader(func(string) agent.Profile { return agent.Profile{Name: "developer"} })
 
@@ -215,7 +215,7 @@ func TestWorkerWithoutAdvertisedToolsExposesNoMCP(t *testing.T) {
 			grpc.WithTransportCredentials(insecure.NewCredentials()))
 	}
 
-	cfg := cfgsvc.New("", config.Config{LocusMode: "open_only"}, secrets.NewMemory())
+	cfg := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	// No SetMCPBridge call at all — the nil-bridge default.
 	r := worker.NewWorkerRunnerWithDial(&recordingHistory{}, cfg, newTestBroker(), dial)
 	r.(worker.ProfileReaderSetter).SetProfileReader(func(string) agent.Profile { return agent.Profile{Name: "developer"} })

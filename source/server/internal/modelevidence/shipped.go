@@ -30,7 +30,60 @@ import (
 // back to contextmeter for anything this resolver does not know, so vendors
 // without an index behave exactly as before.
 func shippedEvidence(id modelmetadata.Identity) modelmetadata.Evidence {
-	return modelmetadata.Evidence{Vision: shippedVision(id), Temperature: ShippedTemperature(id)}
+	return modelmetadata.Evidence{Vision: shippedVision(id), Temperature: ShippedTemperature(id), MaxOutputTokens: ShippedMaxOutputTokens(id)}
+}
+
+// shippedClaudeMaxOutputTokens is a deliberately conservative fixed output cap
+// for Claude models served by the native Anthropic API. Anthropic's model
+// overview (https://platform.claude.com/docs/en/models/overview, checked
+// 2026-12-22) documents a 128K-token maximum output for every current Claude
+// model, including each ID in temperatureUnsupportedClaude except
+// claude-mythos-preview, which has no published page and is deprecated; the
+// fixed vendor value still covers it. This is NOT a per-model capacity claim
+// and never a live model-list lookup — see docs/agent/model-default-updates.md.
+const shippedClaudeMaxOutputTokens = 32000
+
+// shippedDeepInfraMaxOutputTokens lists the exact DeepInfra model IDs
+// (lowercased) that get an output cap above the 8192 default.
+//
+// These models think before they answer, and thinking counts against the
+// output limit. At 8192, 55 of 363 recorded December 2026 sub-agent tasks on
+// these two IDs stopped at the output limit with no tool call. In 49 of the
+// 55 the reply was thinking only, with no answer. A live replay on 2026-12-22
+// reproduced the cut-off at 8192 and completed the same request at 32768.
+//
+// 32768 is a deliberately conservative value, far below what DeepInfra
+// publishes for each ID (https://api.deepinfra.com/models/<id>, checked
+// 2026-12-22: max_output_tokens 131072 for GLM-5.3 and 1048576 for
+// GLM-5.3-Flash). It is the only larger value that was tested. Add an ID here
+// only with both a published provider limit and recorded evidence that the
+// default is too small. See docs/agent/model-default-updates.md.
+var shippedDeepInfraMaxOutputTokens = map[string]int{
+	"zai-org/glm-5.3":       32768,
+	"zai-org/glm-5.3-flash": 32768,
+}
+
+// ShippedMaxOutputTokens reports the model's known maximum supported OUTPUT
+// tokens, from shipped vendor evidence only. Zero means unknown. It is
+// exported for the worker, which recomputes shipped-only facts locally instead
+// of carrying them in the host snapshot (see modelmetadata.Evidence).
+//
+// Matching requires the recognized endpoint AND the model: a Claude model name
+// on the Anthropic endpoint, or an exact listed ID on the DeepInfra endpoint.
+// A third-party gateway serving a model with the same name carries none of
+// those guarantees and stays unknown, exactly like shippedVision.
+func ShippedMaxOutputTokens(id modelmetadata.Identity) int {
+	m := strings.ToLower(strings.TrimSpace(id.Model))
+	if m == "" {
+		return 0
+	}
+	if vendorOf(id) == vendorAnthropic && strings.Contains(m, "claude") {
+		return shippedClaudeMaxOutputTokens
+	}
+	if catalogSourceForHost(id.BaseURL) == "deepinfra" {
+		return shippedDeepInfraMaxOutputTokens[m]
+	}
+	return 0
 }
 
 // temperatureUnsupportedClaude lists the exact Claude API IDs that Anthropic

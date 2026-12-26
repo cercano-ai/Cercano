@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 )
 
@@ -38,7 +37,7 @@ func taxonomyEngine() (*Engine, *destinationProvider, *destinationProvider, *des
 		},
 		TaskFor: cfg.TaskAssignment,
 	}
-	e := NewEngine(provs(candidates), func() locus.Mode { return locus.CloudPrimary }, nil)
+	e := NewEngine(provs(candidates), nil)
 	e.SetModelFor(func(_ bool, _ config.Tier) string {
 		return "legacy"
 	})

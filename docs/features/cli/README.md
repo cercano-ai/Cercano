@@ -81,7 +81,6 @@ involve inference.
 | `/cloud [list]`, `/cloud use <name>`, `/cloud key <name> <api-key>` | List saved profiles, select the active profile, or store its key. Prefer the masked Cloud editor for credentials. |
 | `/model [status\|models <profile>\|set <profile> <exact-model-id>\|clear]` | Inspect, pin or clear the session's main-chat model. |
 | `/escalate`, `/ultrathink` | Pin this session to the configured Premium model; send the message after success. No arguments. |
-| `/locus [cloud_only\|cloud_primary\|local_primary\|local_only]` | Inspect or change locus policy. |
 | `/m`, `/runtime` | Open Local Models management or Runtime configuration. |
 | `/mcp [list]` | Open the MCP configuration tab. |
 | `/mcp add <name> <command> [args…]`, `/mcp remove <name>`, `/mcp restart <name>` | Manage hosted MCP servers. |
@@ -113,6 +112,13 @@ Generation-aware restart is not implemented. Pinned `/restart-agent` and runtime
 or model changes that require shutdown are therefore refused before saving those
 changes or requesting shutdown, so singleton restart cannot strand the terminal.
 Ordinary settings and non-shutdown changes remain available.
+
+The model-driven `restart_agent` tool (unlike the CLI slash command above) is
+accepted on a development host: it exits the host after confirming. Nothing
+relaunches the host automatically — pinned CLI sessions never relaunch a host
+and there is no supervisor daemon. Recovery is to restart the CLI, which re-runs
+the launcher (publish/choose a generation, start a fresh host, reattach the
+conversation). The tool's result text states this for dev-host sessions.
 
 The UI queues confirmations for known write/destructive direct tool calls;
 the unary invocation RPC can still reject operations requiring streaming approval.

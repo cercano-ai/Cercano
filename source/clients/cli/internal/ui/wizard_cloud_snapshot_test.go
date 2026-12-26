@@ -61,7 +61,9 @@ func TestWizardCloudChoiceRPCUsesActiveProfileAndExplicitEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	wp := &wizardPage{agent: client, state: wizard.State{LocusMode: "cloud_only", CloudProvider: "preset-id", TierPicks: map[string]string{"most_capable.cloud": "autofilled", "everyday.cloud": "chosen"}}}
+	// wizardCloudChoices only mutates the named profile; without CloudProfile
+	// the whole apply is a no-op (autofilled picks are never pins).
+	wp := &wizardPage{agent: client, state: wizard.State{CloudProfile: "work-profile", TierPicks: map[string]string{"most_capable.cloud": "autofilled", "everyday.cloud": "chosen"}}}
 	if err := wp.applyCloudChoices(context.Background()); err != nil {
 		t.Fatal(err)
 	}

@@ -121,7 +121,6 @@ func TestPreparedCredentialsRealWorkerIsolation(t *testing.T) {
 			defer server.Stop()
 			defer listener.Close()
 			cfg := config.Defaults()
-			cfg.LocusMode = "cloud_only"
 			cfg.ActiveCloudProfile = "fixture"
 			cfg.CloudModel = "fixture-model"
 			cfg.CloudProfiles = []config.CloudProfile{{Name: "fixture", Provider: "openai", Backend: "openai", Flavor: "chat_completions", BaseURL: endpoint.URL, Model: "fixture-model"}}

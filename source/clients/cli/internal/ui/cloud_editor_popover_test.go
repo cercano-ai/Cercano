@@ -26,7 +26,7 @@ func TestConfiguredCloudEditorIsModal(t *testing.T) {
 func TestCloudEditorPopoverMouseAndUnsavedClose(t *testing.T) {
 	p := layoutPage()
 	p.SetSize(140, 50)
-	layoutClick(t, p, "OpenAI")
+	layoutClick(t, p, "work-openai")
 	if !p.cloudEditorActive() {
 		t.Fatal("provider click did not open editor")
 	}

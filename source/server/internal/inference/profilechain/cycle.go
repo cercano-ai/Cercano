@@ -52,7 +52,27 @@ func StateOf(p inference.Provider) *CycleState {
 // callers explicitly clearing a binding can recognize that expected outcome.
 var ErrPrimaryAbsent = errors.New("primary has no preferred profile")
 
+// openLocalAccount resolves the reserved local member. The NONE sentinel
+// (absent-cloud) is treated as absent: unusable, like a failed construction.
+func openLocalAccount(open OpenAccount) (inference.Provider, func(string) string, error) {
+	if open == nil {
+		return nil, nil, fmt.Errorf("no local runtime source is configured")
+	}
+	provider, modelFor, err := open()
+	if provider != nil && provider.Name() == "NONE" {
+		return nil, modelFor, fmt.Errorf("local runtime is not available")
+	}
+	return provider, modelFor, err
+}
+
 func BuildPrimary(c config.Config, build Builder, state *CycleState, events ...func(resilience.Event)) (inference.Provider, error) {
+	return BuildPrimaryWithOpen(c, build, nil, state, events...)
+}
+
+// BuildPrimaryWithOpen extends BuildPrimary with a source for the reserved
+// local member (config.ProfileNameLocal). A nil source is valid for callers
+// that never bind "local".
+func BuildPrimaryWithOpen(c config.Config, build Builder, open OpenAccount, state *CycleState, events ...func(resilience.Event)) (inference.Provider, error) {
 	if c.ActiveCloudProfile == "" {
 		return nil, ErrPrimaryAbsent
 	}
@@ -72,6 +92,25 @@ func BuildPrimary(c config.Config, build Builder, state *CycleState, events ...f
 			continue
 		}
 		seen[name] = true
+		if name == config.ProfileNameLocal {
+			provider, localModelFor, err := openLocalAccount(open)
+			if err == nil && (provider == nil || localModelFor == nil) {
+				err = fmt.Errorf("local runtime source returned no provider")
+			}
+			if err != nil {
+				// Mirror stale-backup tolerance: keep resolving the remaining
+				// configured accounts, but record the failure so a local-only
+				// Primary still surfaces an error (the absent-cloud path then
+				// applies in the host).
+				if constructionErr == nil {
+					constructionErr = err
+				}
+				continue
+			}
+			usable = true
+			out.accounts = append(out.accounts, account{name: name, provider: &routeProvider{Provider: provider, profile: name, destination: string(config.DestinationPrimary)}, modelFor: localModelFor})
+			continue
+		}
 		profile, ok := c.Profile(name)
 		if !ok {
 			if name == c.ActiveCloudProfile {

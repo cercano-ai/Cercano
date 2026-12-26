@@ -24,11 +24,11 @@ func TestDebugAdvertisementDoesNotRestrictAvailability(t *testing.T) {
 	reg.MustRegister(debugRuntimeTool{&called})
 	for _, tight := range []bool{false, true} {
 		for _, debug := range []bool{false, true} {
-			catalog := buildCompactToolCatalog(reg, Profile{}, tight, map[string]bool{"restart_runtime": true}, debug)
+			catalog := buildCompactToolCatalog(reg, Profile{}, tight, map[string]bool{"restart_runtime": true}, "", debug)
 			if toolSet(catalog)["restart_runtime"] != debug {
 				t.Fatalf("debug=%v tight=%v has incorrect catalog", debug, tight)
 			}
-			directory := compactToolDirectory(reg, Profile{}, nil, debug)
+			directory := compactToolDirectory(reg, Profile{}, nil, "", debug)
 			if !debug && strings.Contains(directory, "restart_runtime") {
 				t.Fatal("debug tool leaked into compact directory")
 			}
@@ -67,11 +67,11 @@ func TestReasoningDiagnosticDebugAdvertisementAndConfirmation(t *testing.T) {
 	reg.MustRegister(debugReasoningTool{debugRuntimeTool{&called}})
 	for _, tight := range []bool{false, true} {
 		for _, debug := range []bool{false, true} {
-			catalog := buildCompactToolCatalog(reg, Profile{}, tight, nil, debug)
+			catalog := buildCompactToolCatalog(reg, Profile{}, tight, nil, "", debug)
 			if toolSet(catalog)["reasoning_diagnostic"] != debug {
 				t.Fatal("incorrect debug advertisement")
 			}
-			if !debug && strings.Contains(compactToolDirectory(reg, Profile{}, nil, debug), "reasoning_diagnostic") {
+			if !debug && strings.Contains(compactToolDirectory(reg, Profile{}, nil, "", debug), "reasoning_diagnostic") {
 				t.Fatal("tool leaked into directory")
 			}
 		}

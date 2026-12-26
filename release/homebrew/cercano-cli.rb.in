@@ -1,4 +1,3 @@
-# Non-publishing package-definition fixture; runtime/migration acceptance pending.
 class CercanoCli < Formula
   desc "Cercano remote-capable command-line client"
   homepage "https://github.com/cercano-ai/Cercano"
@@ -16,10 +15,10 @@ class CercanoCli < Formula
 
   def caveats
     <<~EOS
-      Package-definition fixture only; not release-ready.
-      No bundled llama/model runtime; full runtime acceptance remains blocked.
-      Installation does not start, stop, or restart an agent.
-      Old-monolith migration requires isolated native acceptance before publication.
+      Installs the terminal client as `cercano-cli`.
+      No model runtime is bundled. Setup and upgrade notes:
+        https://github.com/cercano-ai/Cercano/blob/main/docs/installation-macos.md
+      Installing or upgrading does not start, stop, or restart a running agent.
     EOS
   end
 

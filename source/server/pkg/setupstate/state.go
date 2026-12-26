@@ -14,9 +14,8 @@ type Step string
 const (
 	StepResources  Step = "resources"
 	StepPreference Step = "preference"
-	StepLocus      Step = "locus" // legacy locus-first screen; migrated on resume
-	StepCloud      Step = "cloud" // provider + auth; only when the locus uses cloud
-	StepOpen       Step = "open"  // curated open-model set; only when the locus uses open
+	StepCloud      Step = "cloud" // provider + auth; only when the configured set uses cloud
+	StepOpen       Step = "open"  // curated open-model set; only when the configured set uses open
 	StepDone       Step = "done"  // confirmation screen; apply and Clear complete the run
 )
 
@@ -35,7 +34,6 @@ type State struct {
 	// Explicit edits are separate from automatically displayed recommendations.
 	CloudPicksEdited map[string]bool   `yaml:"cloud_picks_edited,omitempty" json:"cloud_picks_edited,omitempty"`
 	Step             Step              `yaml:"step"`
-	LocusMode        string            `yaml:"locus_mode,omitempty"`     // locus.Mode string value (the organizing answer)
 	CloudProfile     string            `yaml:"cloud_profile,omitempty"`  // pending default account; applied only on confirmation
 	CloudProvider    string            `yaml:"cloud_provider,omitempty"` // cloud preset ID
 	AuthMethod       string            `yaml:"auth_method,omitempty"`    // meridian | chatgpt | device_code | api_key

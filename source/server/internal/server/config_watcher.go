@@ -134,9 +134,6 @@ func (s *Server) applyConfigFromDisk(ctx context.Context) {
 	if newCfg.OpenRuntime != snap.OpenRuntime {
 		req.OpenRuntime = newCfg.OpenRuntime
 	}
-	if newCfg.LocusMode != snap.LocusMode {
-		req.LocusMode = newCfg.LocusMode
-	}
 	if newCfg.Compaction.ElideToolResults != snap.Compaction.ElideToolResults {
 		if newCfg.Compaction.ElideToolResults {
 			req.ElideToolResults = "true"

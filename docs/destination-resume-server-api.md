@@ -5,6 +5,56 @@ destination**. Normal CLI resume uses that destination's existing authenticated
 control connection. It does not select/start another destination, duplicate launcher
 build logic, or attach to the historical source. `defaultSelection` is unchanged.
 
+## Destination rule and the same-host case
+
+UI reopen (the conversation history picker) targets the **newest
+launcher-published host**: the CLI reads `current-target.json` from the selected
+store (`dev_host_latest.go`) and sends `LifecycleResume` to that endpoint. The
+intent is that a reopened conversation lands on the latest build, so sessions
+migrate forward across rebuilds while old hosts keep serving live sessions
+uninterrupted. Terminal reconnect (`--dev-host` with the exact selection) is the
+different flow that keeps a live session on its current owner.
+
+Two destination==owner cases exist:
+
+- **Destination owns the conversation and is ready** (no retained session with open
+  work): reacquire locally, same epoch, no offer.
+- **Destination owns the conversation but still holds a retained, closed or
+  draining admission session with open work tickets** (leaked from interrupted
+  tasks): the acquire returns bare `retained sessions or work prevent transition`
+  (`broker.ErrAdmissionBusy`), not an ownership conflict. As implemented today
+  this refusal is terminal: no discovery, no `OriginalRecovery` offer, no retry.
+  The cross-host consent machinery requires destination != owner (`live_recovery.go`
+  declines same-host ownership), so a host cannot offer to terminate itself mid-RPC.
+
+  Intended behavior (landed): the CLI detects this raw refusal
+  (`stuckHostBusy`: code Unknown, exact retained-work message — near matches
+  stay refusals) and offers the relaunch-and-recover consent: a fresh host of
+  the same build starts beside the stuck one (`development-launch
+  --new-instance`; the old host and its conversations stay untouched) and the
+  reopen reruns on the fresh destination, which then offers the standard
+  cross-host termination and recovery. A same-host busy refusal is never a
+  user-visible dead end.
+
+  Convergence (landed): a terminal-release drain settles persistence latches
+  (`SettleForRelease`, `watchTerminalDrain`) and asynchronously releases
+  executors parked on committed safe pauses (`taskrun.ReleaseParked` via
+  `watchTerminalDrain`; never synchronously under the lifecycle lock — a
+  producer's in-flight write holds the manager lock). A parked executor cannot
+  progress without a session client; its durable pause survives cancellation,
+  so the ticket completes, the drain finishes, the deferred release commits,
+  and the conversation becomes normally acquirable again — the incident class
+  that produced a permanent same-host wedge.
+
+`current-target.json` is destination authority, published only after
+authenticated readiness and acquisition. There is no retained-host fallback
+by design; a publication whose store/contract/schema differs is an error, not a
+fallback. A publication failure aborts the launch itself (abort receipt plus
+artifact cleanup), so a failed launch never silently promotes its host to
+destination authority: the file keeps naming a coherent running host. A
+publication whose host has since died errors visibly at the resume dial — it is
+never silently re-targeted.
+
 ## Caller and retry contract
 
 Supply the exact selected `target`, `owner.conversation`, registered loopback

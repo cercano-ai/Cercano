@@ -14,7 +14,6 @@ import (
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/runner"
 	"cercano/source/server/pkg/config"
 )
@@ -65,7 +64,7 @@ func preparedWakeFixtureWithConfig(t *testing.T, cfg config.Config, scheduling .
 		}
 		_ = s.coexistence.store.Close()
 	})
-	engine := dispatch.NewEngine(func() inference.Tiers { return inference.Tiers{Open: ownedSyntheticProvider{}} }, func() locus.Mode { return locus.Mode("local") }, nil)
+	engine := dispatch.NewEngine(func() inference.Tiers { return inference.Tiers{Open: ownedSyntheticProvider{}} }, nil)
 	engine.SetAgenticRunner(func(context.Context, dispatch.Spec, inference.Selection, string) (dispatch.Result, error) {
 		return dispatch.Result{Text: "child finished"}, nil
 	})

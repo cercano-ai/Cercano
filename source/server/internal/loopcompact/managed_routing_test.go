@@ -19,7 +19,7 @@ func TestCompactionUsesPinnedManagedDefault(t *testing.T) {
 	snapshot.Policy.TaskDefaults[0].Quality = "economy"
 	snapshot.Policy.AllowedRoutes[0].Model = "gpt-4o-mini"
 	approved, personal := &policyProvider{name: "approved"}, &policyProvider{name: "personal"}
-	cfg := config.Config{LocusMode: "open_only", TaskAssignments: map[config.Task]config.TaskAssignment{config.TaskCompaction: {Destination: config.DestinationLocal, Quality: config.CostPremium}}}
+	cfg := config.Config{TaskAssignments: map[config.Task]config.TaskAssignment{config.TaskCompaction: {Destination: config.DestinationLocal, Quality: config.CostPremium}}}
 	cfg.Compaction.SummarizerModel = "personal-override"
 	tiers := inference.Tiers{DeveloperConfig: &cfg, Cloud: personal, Open: personal, TaskFor: cfg.TaskAssignment, ManagedRoute: func(context.Context, v1.Route, config.Destination) (inference.Candidate, error) {
 		return inference.Candidate{Provider: approved, IsCloud: true}, nil

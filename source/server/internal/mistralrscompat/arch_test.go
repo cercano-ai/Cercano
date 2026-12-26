@@ -14,9 +14,10 @@ func TestSupported_KnownArches(t *testing.T) {
 	}
 }
 
-// TestSupported_Qwen3Next is the headline: mistral.rs admits qwen3next — the
-// hybrid-MoE architecture llamacompat deliberately gates out. This divergence
-// is the reason mistral.rs exists as a second runtime.
+// TestSupported_Qwen3Next: mistral.rs loads qwen3next. It used to be the
+// headline divergence from llamacompat; llama.cpp 1.2.0's table ships
+// qwen3next now too, so this pins the loader's continued availability
+// across the model_type naming change.
 func TestSupported_Qwen3Next(t *testing.T) {
 	if !Supported("qwen3next") {
 		t.Error(`Supported("qwen3next") = false, want true (mistral.rs loads it)`)

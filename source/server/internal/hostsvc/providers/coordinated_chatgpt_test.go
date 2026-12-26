@@ -50,7 +50,6 @@ func TestCoordinatedChatGPTHostGraph(t *testing.T) {
 	authority := &hostCredentialFake{Store: secrets.NewMemory()}
 	prof := config.CloudProfile{Name: "subscription-profile", Flavor: cloudfactory.FlavorResponses, Route: cloudfactory.RouteChatGPT, Model: "fixture"}
 	c := config.Defaults()
-	c.LocusMode = "cloud_only"
 	c.ActiveCloudProfile = prof.Name
 	c.CloudProfiles = []config.CloudProfile{prof}
 	s := &service{cfgSvc: cfgsvc.New("", c, authority), router: &recordingRouter{}}

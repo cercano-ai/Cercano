@@ -1,5 +1,12 @@
 # Dispatch Engine Implementation Plan
 
+> **Historical record / design context.** Original dates, status labels, proposed
+> APIs and unchecked steps below describe this document's implementation stage,
+> not a current feature matrix or authorization to execute a plan. Model routing
+> has since moved to the configured provider set; see [`design.md`](design.md) for
+> current semantics. Consult the [Agent Capabilities index](../README.md) and the
+> [routing reference](../../../cloud-routing.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build one "delegated model work" primitive — `Dispatch` — on the modern `llm.Provider` boundary, with a single seam where model routing, project-context injection, and usage recording attach; then migrate the co-processor commands and the agentic loop onto it so co-processor (one-shot) and subagent (agentic) work share that one seam.

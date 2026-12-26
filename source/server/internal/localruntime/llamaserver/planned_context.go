@@ -150,6 +150,14 @@ func checkedKVBytes(m *gguf.Meta) (int64, error) {
 	}
 	heads := m.KVHeadsTotal
 	var err error
+	if heads == 0 && m.KVLayerCount > 0 {
+		// Hybrid architecture with a recurrent-layer map: the scalar
+		// head_count_kv applies only to the attention layers.
+		heads, err = multiply(m.KVLayerCount, m.HeadCountKV)
+		if err != nil {
+			return 0, err
+		}
+	}
 	if heads == 0 {
 		heads, err = multiply(m.BlockCount, m.HeadCountKV)
 		if err != nil {

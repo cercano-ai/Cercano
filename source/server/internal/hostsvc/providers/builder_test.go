@@ -22,7 +22,6 @@ func TestCloudBuilderInvocationAndCredentialBoundary(t *testing.T) {
 	failed := errors.New("fixture builder failure")
 	for i := range services {
 		c := config.Defaults()
-		c.LocusMode = "cloud_only"
 		c.ActiveCloudProfile = prof.Name
 		c.CloudProfiles = []config.CloudProfile{prof}
 		s := &service{cfgSvc: cfgsvc.New("", c, secrets.NewMemory()), router: &recordingRouter{}}

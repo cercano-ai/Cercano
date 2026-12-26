@@ -82,7 +82,7 @@ Reconciling the two required these changes beyond the plan:
 - **Cloud dispatch profile routing** — add provider-neutral `economy` / `standard` /
   `premium` profiles for cloud subagents. `standard` should be the default; `auto`
   routing should choose the least expensive configured model likely to succeed, bounded
-  by locus mode and the provider allowlist. Keep this separate from permissions: tools
+  by the configured provider set. Keep this separate from permissions: tools
   decide what the subagent may do, while the profile decides how strong and expensive
   the cloud model should be. See `design.md` → "Cloud dispatch uses provider-neutral
   cost/quality profiles."

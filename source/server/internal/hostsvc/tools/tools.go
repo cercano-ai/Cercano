@@ -1195,6 +1195,7 @@ func buildSubagentSystemPrompt(workDir string, grantedTools []string) string {
 	b.WriteString("- Do not delegate to another agent. Do not call dispatch/workflow.\n")
 	b.WriteString("- If the answer depends on repository contents, call Read, Grep, Glob, or another granted inspection tool before answering.\n")
 	b.WriteString("- Do not claim you inspected, ran, or verified anything unless you used a tool in this run.\n")
+	b.WriteString("- During tool-using stretches, write brief progress notes as ordinary assistant prose between tool calls: state the concise purpose before starting a new activity, and report factual milestones (findings, approach changes, failures or blockers, phase changes, long stretches). No per-call chatter and no repetitive waiting updates; interim notes never widen the final answer contract.\n")
 	b.WriteString("- Keep the final answer concise and limited to the delegated task. Include file:line citations when applicable.\n")
 	b.WriteString("- End when the delegated task is complete; do not ask for follow-up work.\n\n")
 	b.WriteString("<env>\n")

@@ -61,7 +61,7 @@ func TestMainTurnUsesManagedDefaultBeforePersonalRouter(t *testing.T) {
 	var recorded []usage.Usage
 	approved, personal := &spyProvider{}, &spyProvider{}
 	deps := buildDeps(personal)
-	cfg := config.Config{LocusMode: "cloud_primary", TaskAssignments: map[config.Task]config.TaskAssignment{config.TaskChat: {Destination: config.DestinationLocal, Quality: config.CostPremium}}}
+	cfg := config.Config{TaskAssignments: map[config.Task]config.TaskAssignment{config.TaskChat: {Destination: config.DestinationLocal, Quality: config.CostPremium}}}
 	deps.Config = &fakeConfig{cfg: cfg}
 	deps.Providers = &managedResolver{fakeResolver: &fakeResolver{prov: personal, open: personal, cloud: personal}, tiers: inference.Tiers{DeveloperConfig: &cfg, WrapManagedMain: func(p inference.Provider, isCloud bool) inference.Provider {
 		return usage.Wrap(p, "main", isCloud, func(u usage.Usage) { recorded = append(recorded, u) })

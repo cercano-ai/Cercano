@@ -23,7 +23,7 @@ public class ContextEditorTests
             model.Draft = "/setup";
             await model.Send();
             window.UpdateLayout();
-            Assert.True(window.GetVisualDescendants().OfType<ProcessingModeSettings>().Single().IsEffectivelyVisible);
+            Assert.True(window.GetVisualDescendants().OfType<RoutingSettings>().Single().IsEffectivelyVisible);
             Assert.Empty(model.Draft);
             Assert.Equal(count, model.Transcript.Count);
         }

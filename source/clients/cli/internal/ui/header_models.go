@@ -27,19 +27,13 @@ func configuredHeaderModels(cfg *agentclient.Config, view *agentclient.CloudProv
 		if err != nil {
 			return ""
 		}
-		if resolved == config.DestinationLocal {
-			if model := cfg.ModelTiers[activeTierKey(cfg, string(quality.CapabilityTier()))]; model != "" {
-				return model
-			}
-			return cfg.OpenModel
-		}
 		name, _ := c.DestinationProfiles(resolved)
-		for _, p := range profiles {
-			if p.Name == name {
-				return p.EffectiveQualityModels[string(quality)]
-			}
+		if resolved == config.DestinationLocal {
+			// DestinationProfiles has no case for the local destination; the
+			// reserved member name is the local runtime's binding.
+			name = config.ProfileNameLocal
 		}
-		return ""
+		return resolveMemberModel(cfg, profiles, name, quality)
 	}
 	return resolve(config.DestinationPrimary, config.TaskChat), resolve(config.DestinationSecondary, config.TaskDispatch)
 }

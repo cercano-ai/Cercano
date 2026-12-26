@@ -48,7 +48,6 @@ func TestPublicWorkerDispatchReturnsBeforeChildFinishes(t *testing.T) {
 	}))
 	defer api.Close()
 	cfg := config.Defaults()
-	cfg.LocusMode = "cloud_only"
 	cfg.ActiveCloudProfile = "normal"
 	cfg.BackupCloudProfile = ""
 	cfg.CloudProfiles = []config.CloudProfile{{Name: "normal", Flavor: "chat_completions", Model: "fixture", BaseURL: api.URL}}

@@ -50,6 +50,17 @@ func (d productionRuntimeDependencies) validate() error {
 	return nil
 }
 
+// replaceStaleBuild returns a copy whose remote connector may replace a live
+// model host that speaks the current API but was built from older code. Only
+// a development generation host sets this: it manages the ambient host
+// through the ordinary connector. Installed agents keep the adopt-only
+// connector, and restart-after-upgrade keeps owning replacements. The
+// in-process mode and local fallback are untouched.
+func (d productionRuntimeDependencies) replaceStaleBuild() productionRuntimeDependencies {
+	d.remote = func(ctx context.Context) (productionRuntimeRemote, error) { return newModelHostRemoteOpts(ctx, true) }
+	return d
+}
+
 // connect preserves ordinary fallback and warming order. Cleanup closes the
 // invocation-owned local manager or releases its remote attachment after
 // Server.Shutdown; it never stops shared resources. Once guards duplicate

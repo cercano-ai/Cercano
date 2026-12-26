@@ -27,6 +27,7 @@ func TestHostCompletionEnvelopeNotRenderedOnResume(t *testing.T) {
 func TestRoutineTaskActivityVisibility(t *testing.T) {
 	for _, name := range []string{"task_list", "task_inspect", "task_wait"} {
 		t.Run(name, func(t *testing.T) {
+			disp := groupBreakdownName(name) // how the collapsed summary would label it
 			c := newTestChatView(100, 30)
 			c.setTaskVisibility(false, true)
 			c.Apply(toolEntryStartMsg{id: "poll", name: name})
@@ -36,7 +37,7 @@ func TestRoutineTaskActivityVisibility(t *testing.T) {
 			c.Apply(toolEntryExecCompleteMsg{id: "stop", summary: "stop acknowledged"})
 			c.rebuild()
 			text := ansi.Strip(chatLayoutContent(c))
-			if strings.Contains(text, name) {
+			if strings.Contains(text, name) || strings.Contains(text, disp) {
 				t.Fatalf("normal poll visible: %s", text)
 			}
 			if !strings.Contains(text, "task_stop") {
@@ -50,18 +51,18 @@ func TestRoutineTaskActivityVisibility(t *testing.T) {
 			// Dev mode is still the main chat's ordinary presentation: routine
 			// successful polls and their running-progress notes stay hidden
 			// there too (only genuine failures remain visible).
-			if strings.Contains(ansi.Strip(chatLayoutContent(c)), name) {
+			if text := ansi.Strip(chatLayoutContent(c)); strings.Contains(text, name) || strings.Contains(text, disp) {
 				t.Fatal("debug leaked routine poll")
 			}
 			c.setTaskVisibility(false, true)
 			c.Apply(toolEntryExecCompleteMsg{id: "poll", isError: true, summary: "poll failed"})
 			c.rebuild()
-			if !strings.Contains(ansi.Strip(chatLayoutContent(c)), name) {
+			if text := ansi.Strip(chatLayoutContent(c)); !strings.Contains(text, name) && !strings.Contains(text, disp) {
 				t.Fatal("poll error hidden")
 			}
 			c.setTaskVisibility(false, false)
 			c.rebuild()
-			if !strings.Contains(ansi.Strip(chatLayoutContent(c)), name) {
+			if text := ansi.Strip(chatLayoutContent(c)); !strings.Contains(text, name) && !strings.Contains(text, disp) {
 				t.Fatal("child evidence hidden")
 			}
 		})

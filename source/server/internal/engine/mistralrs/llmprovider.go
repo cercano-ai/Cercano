@@ -17,7 +17,7 @@ import (
 // OpenAI-compatible client pointed at that instance — mistral.rs exposes
 // /v1/chat/completions natively. This is what lets the dispatch engine's open
 // lane (watchdog checks, coproc capabilities, sub-agent loops under a local
-// locus) follow the configured runtime instead of silently requiring an
+// placement) follow the configured runtime instead of silently requiring an
 // Ollama daemon.
 type LLMProvider struct {
 	eng *Engine

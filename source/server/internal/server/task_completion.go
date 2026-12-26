@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"cercano/source/server/internal/agenttools"
 	"cercano/source/server/internal/broker"
+	"cercano/source/server/internal/capabilities"
 	"cercano/source/server/internal/conversation"
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
 	runnersvc "cercano/source/server/internal/runner"
@@ -195,19 +195,22 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 		return ctx.Err() == nil && s.turnIsCurrent(parent, gen) && (w == nil || !w.failed.Load())
 	}
 	canReview := m != nil && s.canReviewBudgetParent(ctx, parent)
-	var decision *currentBudgetDecision
+	var reviewer *taskrun.BudgetReviewer
+	var reviewScope map[string]string
 	var review *runnersvc.BudgetReview
-	var reviewBatch interface{ Finalize(context.Context) error }
 	// Never mix public completion output with private reviewer output. Pending
 	// reviews are queued separately below, even if the public reaction fails.
+	// The model decides through the standing budget_decide capability (present
+	// for this conversation because the claimed requests are pending); this
+	// wake only claims the batch and injects the evidence.
 	if len(notices) == 0 && canReview && current() {
-		reviewer, bindErr := m.BindBudgetReviewer(parent)
+		bound, bindErr := m.BindBudgetReviewer(parent)
 		if bindErr == nil {
-			tool, evidence := reviewer.ClaimBudgetReview()
-			if tool != nil {
-				reviewBatch, _ = tool.(interface{ Finalize(context.Context) error })
-				decision = &currentBudgetDecision{Tool: tool, current: current}
-				review = &runnersvc.BudgetReview{Tool: decision, Instructions: taskrun.BudgetReviewInstructions}
+			scope, evidence := bound.ClaimBudgetReview()
+			if len(scope) > 0 {
+				reviewer = bound
+				reviewScope = scope
+				review = &runnersvc.BudgetReview{Instructions: capabilities.BudgetReviewInstructions}
 				input += "\n" + evidence
 			}
 		}
@@ -217,9 +220,24 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	}
 	stream := &completionTurnStream{ctx: ctx, server: s, parent: parent, generation: gen, baselineTurnID: s.latestCompletionTurn(parent).ID}
 	err = s.streamConversationTurn(&proto.ProcessRequestRequest{ConversationId: parent, Input: input, WorkDir: info.ProjectDir, DebugMode: info.DevWorkDir != ""}, stream, &completionTurnLease{ctx: ctx, gen: gen, release: release, review: review})
-	if reviewBatch != nil {
+	// Probe the claimed batch BEFORE miss accounting: a request the model
+	// decided (approve or decline) is no longer pending, while a miss keeps
+	// it pending until MissOffers resolves it below. This is the unified
+	// replacement for the retired per-turn tool's recorded flag.
+	allDecided := reviewer != nil
+	for id, request := range reviewScope {
+		if reviewer.BudgetRequestPending(id, request) {
+			allDecided = false
+			break
+		}
+	}
+	if reviewer != nil {
+		// Bounded re-offer accounting for claimed requests the model never
+		// decided: below maxReviewOffers the offer flag is reset so a later
+		// wake can re-offer the batch; at the limit the request is declined
+		// as review_undecided.
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		if finalErr := reviewBatch.Finalize(cleanup); finalErr != nil {
+		if finalErr := reviewer.MissOffers(cleanup, reviewScope); finalErr != nil {
 			err = errors.Join(err, finalErr)
 			log.Printf("budget review finalization %s: %v", parent, finalErr)
 		}
@@ -235,19 +253,26 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 	if err != nil {
 		log.Printf("task completion turn %s: %v", parent, err)
 	}
-	if !current() {
+	// A failed owned wake (w.failed) is not supersession. Its review turn can
+	// end with missed decisions below the re-offer bound, and this wake is the
+	// only scheduled follow-up, so the re-arm below must still run. Real
+	// supersession (a newer turn holds the lease) and cancellation must not
+	// re-arm: the superseding turn re-arms on release, and cutover machinery
+	// owns the canceled case.
+	failedWake := w != nil && w.failed.Load() && ctx.Err() == nil
+	if !current() && !failedWake {
 		return err
 	}
 	success := err == nil && stream.succeeded
-	if success {
+	if success && current() {
 		s.ackCompletionBatch(ctx, store, parent, notices)
 	}
-	if !current() {
+	if !current() && !failedWake {
 		return err
 	}
 	// The private review and its tool scope are over. Only a real decision on
 	// this still-current lease may hand an unblocked run to a public system turn.
-	if success && decision != nil && decision.recorded.Load() && !m.PendingBudgetReviews(parent) {
+	if success && current() && allDecided && !m.PendingBudgetReviews(parent) {
 		n := 0
 		gate := s.evaluateAutonomyContinuation(ctx, parent, gen, 1, conversation.AutonomyRun{}, false, newAutonomyWorkMonitor(), &n)
 		if gate.cont {
@@ -258,10 +283,16 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 		}
 	}
 	// A failed public reaction leaves its notices claimed, but must not
-	// strand an independently authorized private review.
-	if current() && ((success && len(notices) == 64) ||
-		(canReview && (success || len(notices) > 0) && m.PendingBudgetReviews(parent))) {
-		if w, _ := ctx.Value(ownedCompletionKey{}).(*ownedCompletionWake); w != nil {
+	// strand an independently authorized private review. A review turn that
+	// ended without decisions (model prose, or turn/model error) also re-arms
+	// here: below the bounded re-offer limit the pending requests' offer flags
+	// were reset, so PendingBudgetReviews is true again and the next wake
+	// re-offers the batch. Each cycle costs a full review turn, so this cannot
+	// spin hot; at the limit MissOffers declines and the predicate turns false.
+	rearm := (current() || failedWake) && ((success && len(notices) == 64) ||
+		(canReview && m.PendingBudgetReviews(parent)))
+	if rearm {
+		if w != nil {
 			if err := conversation.ForegroundRequired(ctx, func() error {
 				return s.notifyOwnedTaskChange(ctx, w.owner, parent)
 			}); err != nil {
@@ -682,27 +713,6 @@ func (s *Server) budgetReviewManager() *taskrun.Manager {
 	s.taskRunMu.Lock()
 	defer s.taskRunMu.Unlock()
 	return s.taskManager
-}
-
-// A later parent turn revokes even an already-built decision capability.
-type currentBudgetDecision struct {
-	agenttools.Tool
-	recorded atomic.Bool
-	current  func() bool
-}
-
-func (t *currentBudgetDecision) Execute(ctx context.Context, args json.RawMessage) (*agenttools.Result, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if !t.current() {
-		return nil, fmt.Errorf("budget review turn no longer current")
-	}
-	result, err := t.Tool.Execute(ctx, args)
-	if err == nil {
-		t.recorded.Store(true)
-	}
-	return result, err
 }
 
 // ConfigureBudgetReviews applies saved opt-in policy after runner installation.

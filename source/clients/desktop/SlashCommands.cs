@@ -30,7 +30,6 @@ internal static class SlashCommands
         ["mcp"] = new(SlashAction.Settings, "MCP"),
         ["runtime"] = new(SlashAction.Settings, "Runtime"),
         ["m"] = new(SlashAction.Settings, "Local models"),
-        ["locus"] = new(SlashAction.Settings, "Setup"),
         ["mode"] = new(SlashAction.Settings, "General"),
         ["strict"] = new(SlashAction.Settings, "General"),
         ["permissive"] = new(SlashAction.Settings, "General"),
@@ -94,6 +93,7 @@ public sealed partial class WorkspaceViewModel
     internal Action? OpenHelp { get; set; }
     internal Action<string>? OpenFind { get; set; }          // argument = query text, may be ""
     internal Action<string?>? OpenSettingsPage { get; set; } // null = current page
+    internal Action? OpenSetup { get; set; }
     internal Action? OpenChatSearch { get; set; }
     internal Action? OpenRename { get; set; }
     internal Action? OpenSessionModel { get; set; }

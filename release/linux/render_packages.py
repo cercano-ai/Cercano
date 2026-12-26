@@ -88,8 +88,12 @@ CONVENIENCE_DESCRIPTION = [
     "commands itself.",
     "Experimental and unsigned.",
 ]
-# Versioned dependency syntax per format, for the convenience package.
+# Versioned dependency syntax per format; a dependency given as (name, None)
+# is rendered unversioned (the distro's own ripgrep, any version).
 DEPENDS_SYNTAX = {"deb": "{} (>= {})", "rpm": "{} >= {}", "apk": "{}>={}", "archlinux": "{}>={}"}
+# The agent's Grep capability uses ripgrep from PATH on Linux (the archive does
+# not vendor it); any distro version satisfies it, so the entry is unversioned.
+AGENT_DEPENDS = (("ripgrep", None),)
 
 
 def archive_files(platform):
@@ -241,7 +245,10 @@ def nfpm_config(package, arch, version, maintainer, summary, paragraphs, payload
         lines.append("overrides:")
         for fmt, syntax in DEPENDS_SYNTAX.items():
             lines.append(f"  {fmt}:")
-            lines.append("    depends: [" + ", ".join(q(syntax.format(d, version)) for d in depends) + "]")
+            rendered = []
+            for name, minimum in depends:
+                rendered.append(q(name if minimum is None else syntax.format(name, minimum)))
+            lines.append("    depends: [" + ", ".join(rendered) + "]")
     lines.append("contents:")
     # Explicit directories, or rpm leaves them behind on removal.
     dirs = [(f"/usr/share/doc/{package}", ("deb",)), (f"/usr/share/licenses/{package}", NON_DEB)]
@@ -262,9 +269,11 @@ def nfpm_config(package, arch, version, maintainer, summary, paragraphs, payload
 def stage(root, final, version, maintainer, date, files, arch, convenience=True):
     """Write payloads and configs under `root`; config paths point at `final`."""
     common = {"VERSION": version, "MAINTAINER": maintainer, "DATE": date}
-    packages = [(p, exe, summary, paragraphs, None) for p, (exe, summary, paragraphs) in COMPONENTS.items()]
+    packages = [(p, exe, summary, paragraphs, AGENT_DEPENDS if p == "cercano-agent" else None)
+                for p, (exe, summary, paragraphs) in COMPONENTS.items()]
     if convenience:
-        packages.append((CONVENIENCE, None, CONVENIENCE_SUMMARY, CONVENIENCE_DESCRIPTION, list(COMPONENTS)))
+        packages.append((CONVENIENCE, None, CONVENIENCE_SUMMARY, CONVENIENCE_DESCRIPTION,
+                         [(name, version) for name in COMPONENTS]))
     for package, exe, summary, paragraphs, depends in packages:
         payload = root / package
         entries = []

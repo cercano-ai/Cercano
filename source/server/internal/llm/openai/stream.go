@@ -128,7 +128,12 @@ func (r *streamReader) Next() (llm.StreamEvent, bool, error) {
 			// Recover the answer from reasoning: if no real text streamed but we
 			// buffered reasoning_content, emit it now as a single visible text
 			// delta before EventMessageStop.
-			if !r.emittedText && !r.emittedToolCall && r.reasoningBuf.Len() > 0 {
+			//
+			// Not when a GLM cloud reply was cut off at the output limit: that
+			// buffer is unfinished thinking, not an answer (see
+			// thinkingOnlyCutOff). The reply stays empty and explicitly cut off.
+			if !r.emittedText && !r.emittedToolCall && r.reasoningBuf.Len() > 0 &&
+				!thinkingOnlyCutOff(r.keepToolReasoning, r.stopReason) {
 				r.pending = append(r.pending, llm.StreamEvent{
 					Type:      llm.EventTextDelta,
 					TextDelta: r.reasoningBuf.String(),

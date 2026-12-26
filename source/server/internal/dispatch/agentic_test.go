@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 )
 
@@ -17,7 +16,6 @@ func TestAgenticDispatch_InvokesRunner(t *testing.T) {
 	prov := echoProvider{}
 	eng := NewEngine(
 		provs(Providers{Open: prov}),
-		func() locus.Mode { return locus.OpenOnly },
 		nil,
 	)
 	eng.SetModelFor(func(isCloud bool, _ config.Tier) string { return "local-model" })
@@ -47,7 +45,7 @@ func TestAgenticDispatch_InvokesRunner(t *testing.T) {
 		t.Errorf("expected model local-model, got %q", gotModel)
 	}
 	if gotSel.IsCloud {
-		t.Errorf("local-only locus should not be cloud")
+		t.Errorf("local provider selection should not be cloud")
 	}
 	if gotSpec.Task != "summarise the codebase" {
 		t.Errorf("spec.Task not forwarded: %q", gotSpec.Task)
@@ -63,7 +61,6 @@ func TestAgenticDispatch_ModelOverride(t *testing.T) {
 	prov := echoProvider{}
 	eng := NewEngine(
 		provs(Providers{Open: prov}),
-		func() locus.Mode { return locus.OpenOnly },
 		nil,
 	)
 	eng.SetModelFor(func(isCloud bool, _ config.Tier) string { return "default-model" })
@@ -89,7 +86,6 @@ func TestAgenticDispatch_NoRunner(t *testing.T) {
 	prov := echoProvider{}
 	eng := NewEngine(
 		provs(Providers{Open: prov}),
-		func() locus.Mode { return locus.OpenOnly },
 		nil,
 	)
 	eng.SetModelFor(func(isCloud bool, _ config.Tier) string { return "local-model" })
@@ -109,7 +105,6 @@ func TestAgenticDispatch_RunnerError(t *testing.T) {
 	prov := echoProvider{}
 	eng := NewEngine(
 		provs(Providers{Open: prov}),
-		func() locus.Mode { return locus.OpenOnly },
 		nil,
 	)
 	eng.SetModelFor(func(isCloud bool, _ config.Tier) string { return "local-model" })
@@ -131,7 +126,6 @@ func TestAgenticAndOneShotCoexist(t *testing.T) {
 	prov := echoProvider{}
 	eng := NewEngine(
 		provs(Providers{Open: prov}),
-		func() locus.Mode { return locus.OpenOnly },
 		nil,
 	)
 	eng.SetModelFor(func(isCloud bool, _ config.Tier) string { return "local-model" })

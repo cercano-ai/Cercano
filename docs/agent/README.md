@@ -251,9 +251,10 @@ one keystroke away in the same UI. Design + endpoint details:
 
 ### Local inference
 
-Select a compatible runtime and model in Runtime / Local Models. Use local-only
-locus policy when cloud inference must be prohibited; simply configuring a local
-model does not prevent other task routes or network tools from using the network.
+Select a compatible runtime and model in Runtime / Local Models. To keep inference
+local, configure the provider set to the local runtime alone (no cloud profiles);
+simply configuring a local model alongside cloud profiles does not prevent other
+task routes or network tools from using the network.
 Tool and image support depend on the selected model/backend.
 
 ## Architecture

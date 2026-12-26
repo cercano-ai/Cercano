@@ -40,7 +40,6 @@ type wizardScenarioStub struct {
 	client *agentclient.Client
 
 	// Server-side fake state.
-	locusMode      string
 	modelTiers     map[string]string
 	profiles       []*proto.CloudProfileInfo
 	active         string
@@ -102,16 +101,13 @@ func (s *wizardScenarioStub) GetConfig(context.Context, *proto.GetConfigRequest)
 	for k, v := range s.modelTiers {
 		tiers[k] = v
 	}
-	return &proto.GetConfigResponse{LocusMode: s.locusMode, ModelTiers: tiers}, nil
+	return &proto.GetConfigResponse{ModelTiers: tiers}, nil
 }
 
 func (s *wizardScenarioStub) UpdateConfig(_ context.Context, req *proto.UpdateConfigRequest) (*proto.UpdateConfigResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.updates = append(s.updates, req)
-	if req.GetLocusMode() != "" {
-		s.locusMode = req.GetLocusMode()
-	}
 	if k := req.GetModelTierKey(); k != "" {
 		s.modelTiers[k] = req.GetModelTierValue()
 	}
@@ -318,8 +314,8 @@ func newScenario(t *testing.T) (*wizardScenarioStub, *agentclient.Client) {
 	return stub, client
 }
 
-// scenarioWizard retains the legacy scoped-apply fixture. New resource flow
-// tests instantiate the production constructor without this compatibility shim.
+// scenarioWizard builds the wizard against a scenario fixture: fresh runs
+// start at the resource screen; resumed runs pick up the persisted state.
 func scenarioWizard(t *testing.T, client *agentclient.Client) *wizardPage {
 	t.Helper()
 	p := theme.BuiltinThemes()[0]
@@ -327,12 +323,9 @@ func scenarioWizard(t *testing.T, client *agentclient.Client) *wizardPage {
 	wp := newWizardPage(client, p.Palette, theme.NewStyles(p.Palette), 100, 40)
 	if resumed {
 		wp.state = saved
-	} else {
-		wp.state = wizard.State{Step: wizard.StepLocus}
-	}
-	wp.state.FlowVersion = 0
-	if wp.state.Step == wizard.StepOpen {
-		wp.autofillTiers()
+		if wp.state.Step == wizard.StepOpen {
+			wp.autofillTiers()
+		}
 	}
 	wp.cursor = wp.defaultCursor()
 	return wp
@@ -355,7 +348,7 @@ func pressRows(t *testing.T, wp *wizardPage, key string) bool {
 		t.Fatalf("no enabled row %q on step %s", key, wp.state.Step)
 	}
 	// Move toward the target from wherever the cursor sits — rows above the
-	// cursor (e.g. overriding the recommended locus) need KeyUp, not KeyDown.
+	// cursor (e.g. a non-default preference) need KeyUp, not KeyDown.
 	guard := 0
 	for wp.cursor != at {
 		code := tea.KeyDown
@@ -436,20 +429,24 @@ func TestWizardScenarioCloudOnlyOneAccountFullAccept(t *testing.T) {
 	stub.profiles = stub.profiles[:1] // This scenario really has only one account.
 	stub.mu.Unlock()
 	wp := scenarioWizard(t, client)
-	if wp.state.Step != wizard.StepLocus {
-		t.Fatalf("fresh run should start at locus, got %s", wp.state.Step)
+	if wp.state.Step != wizard.StepResources {
+		t.Fatalf("fresh run should start at the resource screen, got %s", wp.state.Step)
 	}
-	if got := wp.recommendedLocus(); got != "cloud_only" {
-		t.Fatalf("resource discovery should recommend cloud_only for an account-holding user, got %q", got)
+	rec := wp.recommendedPreference()
+	if rec != "frontier" {
+		t.Fatalf("resource discovery should recommend the frontier configuration for an account-holding user, got %q", rec)
 	}
-	if closed := pressRows(t, wp, wp.recommendedLocus()); closed {
+	if closed := pressRows(t, wp, "resource_next"); closed {
+		t.Fatal("resource screen closed the page")
+	}
+	if closed := pressRows(t, wp, rec); closed {
 		t.Fatal("recommendation must stop at preview")
 	}
 	if stub.writeCount() != 0 {
 		t.Fatal("recommendation wrote before confirmation")
 	}
 	if wp.state.Step != wizard.StepDone {
-		t.Fatalf("cloud_only: want done step, got %s", wp.state.Step)
+		t.Fatalf("frontier: want done step, got %s", wp.state.Step)
 	}
 	// The preview shows the complete three-tier recommendation from the one
 	// account, explicitly not yet applied.
@@ -472,12 +469,12 @@ func TestWizardScenarioCloudOnlyOneAccountFullAccept(t *testing.T) {
 	updates := append([]*proto.UpdateConfigRequest(nil), stub.updates...)
 	downloads := len(stub.downloads)
 	stub.mu.Unlock()
-	if len(updates) != 1 || updates[0].GetLocusMode() != "cloud_only" {
+	if len(updates) != 1 || updates[0].GetOpenRuntime() != "" {
 		var keys []string
 		for _, u := range updates {
 			keys = append(keys, u.GetModelTierKey())
 		}
-		t.Fatalf("cloud-only accept should write exactly the locus patch; got %d updates, tier keys %v", len(updates), keys)
+		t.Fatalf("cloud-only accept should write exactly one sparse config patch; got %d updates, tier keys %v", len(updates), keys)
 	}
 	if downloads != 0 {
 		t.Fatalf("cloud-only accept enrolled %d download(s)", downloads)
@@ -498,12 +495,11 @@ func TestWizardScenarioCloudOnlyOneAccountFullAccept(t *testing.T) {
 func TestWizardScenarioLocalOnlyNoCloudWritesOrResets(t *testing.T) {
 	stub, client := newScenario(t)
 	stub.mu.Lock()
-	stub.locusMode = "open_only"
 	stub.modelTiers["unrelated.key"] = "keep-me"
 	stub.mu.Unlock()
 	if err := wizard.Save(wizard.State{
 		Step:      wizard.StepOpen,
-		LocusMode: "open_only",
+		UseLocal:  true,
 		TierPicks: map[string]string{"llama_server.everyday": "GLM-4.5-Air Q4_K_M"},
 	}); err != nil {
 		t.Fatal(err)
@@ -536,9 +532,9 @@ func TestWizardScenarioLocalOnlyNoCloudWritesOrResets(t *testing.T) {
 		stub.mu.Unlock()
 		t.Fatal("apply wrote nothing")
 	}
-	if stub.updates[0].GetLocusMode() != "open_only" || stub.updates[0].GetOpenRuntime() != "llama_server" {
+	if stub.updates[0].GetOpenRuntime() != "llama_server" {
 		stub.mu.Unlock()
-		t.Fatalf("finish patch wrong: locus=%q runtime=%q", stub.updates[0].GetLocusMode(), stub.updates[0].GetOpenRuntime())
+		t.Fatalf("finish patch wrong: runtime=%q", stub.updates[0].GetOpenRuntime())
 	}
 	for _, u := range stub.updates[1:] {
 		if k := u.GetModelTierKey(); !strings.HasPrefix(k, "llama_server.") {
@@ -561,49 +557,55 @@ func TestWizardScenarioLocalOnlyNoCloudWritesOrResets(t *testing.T) {
 }
 
 // TestWizardScenarioExistingUserRerunPreservesUnrelatedConfig: an existing
-// cloud_only user reruns the wizard, switches to the mixed mode cloud_primary,
-// and accepts. The rerun reuses the existing account without authentication,
-// keeps the explicit local assignment it discovers, never touches unrelated
-// config keys server-side, and never resets. (open_primary skips the cloud
-// step — see wizard's TestOpenPathsSkipCloudStep — so the rerun-with-reuse
-// scenario walks cloud_primary instead.)
+// user with a cloud account and local picks reruns the wizard and accepts
+// the balanced setup. The rerun reuses the existing account without
+// authentication, keeps the explicit local assignment it discovers, never
+// touches unrelated config keys server-side, and never resets.
 func TestWizardScenarioExistingUserRerunPreservesUnrelatedConfig(t *testing.T) {
 	stub, client := newScenario(t)
 	stub.mu.Lock()
-	stub.locusMode = "cloud_only"
 	stub.modelTiers["unrelated.key"] = "keep-me"
-	stub.modelTiers["llama_server.everyday"] = "my-custom-pick"
+	// The explicit assignment uses a resolvable curated label so local
+	// eligibility (and therefore the balanced mix) stays offered; the rerun
+	// must still preserve it verbatim.
+	stub.modelTiers["llama_server.everyday"] = "GLM-4.5-Air Q4_K_M"
 	stub.mu.Unlock()
 	wp := scenarioWizard(t, client) // rerun: fresh page, existing user's config
-	if got := wp.recommendedLocus(); got != "cloud_only" {
-		t.Fatalf("rerun should recommend the standing mode cloud_only, got %q", got)
+	if wp.state.Step != wizard.StepResources {
+		t.Fatalf("rerun starts at %v, want %v", wp.state.Step, wizard.StepResources)
 	}
-	if closed := pressRows(t, wp, "cloud_primary"); closed {
-		t.Fatal("locus selection closed the page")
+	pressRows(t, wp, "resource_next")
+	// The setup preview is driven by configuration alone: with both a cloud
+	// account and local eligibility, balanced mixes cloud and local work.
+	if closed := pressRows(t, wp, "balanced"); closed {
+		t.Fatal("setup selection closed the page")
 	}
 	if wp.state.Step != wizard.StepDone || wp.state.AuthMethod != "existing" {
-		t.Fatalf("template should reuse account and preview: %+v", wp.state)
+		t.Fatalf("setup should reuse account and preview: %+v", wp.state)
+	}
+	if got := stub.writeCount(); got != 0 {
+		t.Fatalf("preview performed %d server writes, want 0", got)
 	}
 	pressRows(t, wp, "edit_models")
 	if wp.state.Step != wizard.StepOpen {
 		t.Fatal("model customization did not open")
 	}
 
-	if got := wp.state.TierPicks["llama_server.everyday"]; got != "my-custom-pick" {
+	if got := wp.state.TierPicks["llama_server.everyday"]; got != "GLM-4.5-Air Q4_K_M" {
 		t.Fatalf("rerun autofill lost the explicit assignment: %q", got)
 	}
 	if closed := pressRows(t, wp, "continue"); closed {
 		t.Fatal("continue closed the page")
 	}
 	summary := wp.summary()
-	if !strings.Contains(summary, "Work may leave this machine") {
+	if !strings.Contains(summary, "work may leave this machine") {
 		t.Fatalf("mixed preview must disclose cloud use:\n%s", summary)
 	}
 	if !strings.Contains(summary, "Assignments remain editable in /config") {
 		t.Fatalf("preview must point at existing configuration surfaces:\n%s", summary)
 	}
-	if closed := press(t, wp, tea.KeyEnter); !closed {
-		t.Fatal("apply should close the wizard")
+	if closed := pressRows(t, wp, "finish"); !closed {
+		t.Fatalf("confirmation failed: %s", wp.status)
 	}
 	stub.mu.Lock()
 	for _, u := range stub.updates[1:] {
@@ -616,13 +618,13 @@ func TestWizardScenarioExistingUserRerunPreservesUnrelatedConfig(t *testing.T) {
 		stub.mu.Unlock()
 		t.Fatal("rerun clobbered unrelated server-side configuration")
 	}
-	if stub.modelTiers["llama_server.everyday"] != "my-custom-pick" {
+	if stub.modelTiers["llama_server.everyday"] != "GLM-4.5-Air Q4_K_M" {
 		stub.mu.Unlock()
 		t.Fatalf("explicit assignment not preserved server-side: %q", stub.modelTiers["llama_server.everyday"])
 	}
-	if stub.locusMode != "cloud_primary" {
+	if openRuntime := stub.updates[0].GetOpenRuntime(); openRuntime != "llama_server" {
 		stub.mu.Unlock()
-		t.Fatalf("locus not applied: %q", stub.locusMode)
+		t.Fatalf("rerun with open picks wrote OpenRuntime %q, want llama_server", openRuntime)
 	}
 	stub.mu.Unlock()
 	stub.assertNoAccountWrites(t)
@@ -636,22 +638,23 @@ func TestWizardScenarioExistingUserRerunPreservesUnrelatedConfig(t *testing.T) {
 // resets.
 func TestWizardScenarioCancelPersistsAccountsClearsOnlyResume(t *testing.T) {
 	stub, client := newScenario(t)
-	stub.mu.Lock()
-	stub.locusMode = "cloud_primary"
-	stub.mu.Unlock()
 	wp := scenarioWizard(t, client)
-	if closed := pressRows(t, wp, "cloud_primary"); closed {
-		t.Fatal("locus selection closed the page")
+	pressRows(t, wp, "resource_next")
+	pressRows(t, wp, "balanced")
+	if wp.state.Step != wizard.StepDone || wp.state.AuthMethod != "existing" {
+		t.Fatalf("setup should reuse account and preview: %+v", wp.state)
 	}
 	pressRows(t, wp, "change_account")
-	// The account-persistence contract is disclosed on the cloud step, where
-	// account decisions happen — verify it before leaving that step.
+	if wp.state.Step != wizard.StepResources {
+		t.Fatalf("change_account left step %v, want %v", wp.state.Step, wizard.StepResources)
+	}
+	// The account-persistence contract is disclosed on the resource step,
+	// where account decisions happen — verify it before leaving that step.
 	if !strings.Contains(wp.stepDesc(), "Connected accounts remain if you cancel setup") {
-		t.Fatalf("cloud step must disclose the account-persistence contract:\n%s", wp.stepDesc())
+		t.Fatalf("resource step must disclose the account-persistence contract:\n%s", wp.stepDesc())
 	}
-	if closed := pressRows(t, wp, "use_existing"); closed {
-		t.Fatal("existing-account reuse closed the page")
-	}
+	pressRows(t, wp, "resource_next")
+	pressRows(t, wp, "balanced")
 	pressRows(t, wp, "edit_models")
 	if wp.state.Step != wizard.StepOpen {
 		t.Fatalf("want open step, got %s", wp.state.Step)
@@ -668,12 +671,6 @@ func TestWizardScenarioCancelPersistsAccountsClearsOnlyResume(t *testing.T) {
 	if n := stub.writeCount(); n != 0 {
 		t.Fatalf("cancellation performed %d server write(s)", n)
 	}
-	stub.mu.Lock()
-	locus := stub.locusMode
-	stub.mu.Unlock()
-	if locus != "cloud_primary" {
-		t.Fatal("cancellation changed server-side configuration")
-	}
 	stub.assertProfilesIntact(t, "personal", "team-external")
 	stub.assertNeverReset(t)
 	if _, ok := wizard.Load(); ok {
@@ -682,8 +679,8 @@ func TestWizardScenarioCancelPersistsAccountsClearsOnlyResume(t *testing.T) {
 }
 
 // TestWizardScenarioInterruptedResumeThenAbandon: esc on the first screen
-// persists the run; re-entry resumes it; abandoning then clears only the
-// resume file with zero server writes.
+// persists the run; re-entry resumes it at the resource step; abandoning
+// then clears only the resume file with zero server writes.
 func TestWizardScenarioInterruptedResumeThenAbandon(t *testing.T) {
 	stub, client := newScenario(t)
 	wp := scenarioWizard(t, client)
@@ -691,11 +688,11 @@ func TestWizardScenarioInterruptedResumeThenAbandon(t *testing.T) {
 		t.Fatal("esc on the first screen should close the page")
 	}
 	st, ok := wizard.Load()
-	if !ok || st.Step != wizard.StepLocus {
-		t.Fatal("interrupted run did not persist for re-entry")
+	if !ok || st.Step != wizard.StepResources {
+		t.Fatalf("interrupted run did not persist for re-entry: %+v", st)
 	}
 	resumed := scenarioWizard(t, client)
-	if resumed.state.Step != wizard.StepLocus {
+	if resumed.state.Step != wizard.StepResources {
 		t.Fatalf("re-entry did not resume: %s", resumed.state.Step)
 	}
 	if closed := press(t, resumed, 'q'); closed {
@@ -713,38 +710,33 @@ func TestWizardScenarioInterruptedResumeThenAbandon(t *testing.T) {
 	}
 }
 
-// TestWizardScenarioGuidedRerunNeverInvokesSetupReset: across accepts in all
-// four locus modes followed by a rerun and a cancellation, the guided path
-// never calls the destructive ResetSetup RPC — re-entry and reset stay
-// separate surfaces.
+// TestWizardScenarioGuidedRerunNeverInvokesSetupReset: across accepts of
+// every offered setup configuration followed by a rerun and a cancellation,
+// the guided path never calls the destructive ResetSetup RPC — re-entry and
+// reset stay separate surfaces. Configuration alone drives the flow.
 func TestWizardScenarioGuidedRerunNeverInvokesSetupReset(t *testing.T) {
-	for _, mode := range []string{"cloud_only", "cloud_primary", "open_primary", "open_only"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, pref := range []string{"frontier", "balanced", "local"} {
+		t.Run(pref, func(t *testing.T) {
 			stub, client := newScenario(t)
 			wp := scenarioWizard(t, client)
-			wp.state.LocusMode = mode
-			wp.state.CloudProvider = "anthropic"
-			wp.state.AuthMethod = "existing"
-			for wp.state.Step != wizard.StepDone {
-				if err := wp.state.Advance(); err != nil {
-					t.Fatal(err)
-				}
+			pressRows(t, wp, "resource_next")
+			if closed := pressRows(t, wp, pref); closed {
+				t.Fatal("setup selection closed the page")
+			}
+			if wp.state.Step != wizard.StepDone {
+				t.Fatalf("%s: want done step, got %s", pref, wp.state.Step)
 			}
 			if err := wp.applyConfig(); err != nil {
-				t.Fatal(err)
+				t.Fatalf("%s apply failed: %v", pref, err)
 			}
 			if err := wizard.Clear(); err != nil {
 				t.Fatal(err)
 			}
 			// Re-enter (rerun), walk partway, then cancel.
 			wp2 := scenarioWizard(t, client)
-			wp2.state.LocusMode = mode
-			wp2.state.CloudProvider = "anthropic"
-			wp2.state.AuthMethod = "existing"
-			for wp2.state.Step != wizard.StepDone {
-				if err := wp2.state.Advance(); err != nil {
-					t.Fatal(err)
-				}
+			pressRows(t, wp2, "resource_next")
+			if closed := pressRows(t, wp2, pref); closed {
+				t.Fatal("setup selection closed the page")
 			}
 			if closed := press(t, wp2, 'q'); closed {
 				t.Fatal("first q should arm")
@@ -759,49 +751,58 @@ func TestWizardScenarioGuidedRerunNeverInvokesSetupReset(t *testing.T) {
 	}
 }
 
-// Exercise the shortcut through real client RPCs, not only the customization
-// path, with multiple accounts present and every existing placement policy.
-func TestWizardScenarioRecommendedRerunAllModes(t *testing.T) {
-	for _, mode := range []string{"cloud_only", "cloud_primary", "open_primary", "open_only"} {
-		t.Run(mode, func(t *testing.T) {
-			stub, client := newScenario(t)
-			stub.mu.Lock()
-			stub.locusMode = mode
-			stub.modelTiers["llama_server.everyday"] = "preserved-explicit"
-			stub.modelTiers["unrelated.key"] = "untouched"
-			stub.mu.Unlock()
-			wp := scenarioWizard(t, client)
-			if pressRows(t, wp, wp.recommendedLocus()) {
-				t.Fatal("closed before confirmation")
-			}
-			if wp.state.Step != wizard.StepDone {
-				t.Fatalf("expected preview, got %s: %s", wp.state.Step, wp.status)
-			}
-			if n := stub.writeCount(); n != 0 {
-				t.Fatalf("%d writes before confirmation", n)
-			}
-			if mode == "open_only" && !strings.Contains(wp.summary(), "no cloud routes or backups") {
-				t.Fatal("missing local-only disclosure")
-			}
-			if wizard.ModeUsesOpen(mode) && !strings.Contains(wp.summary(), "preserved-explicit") {
-				t.Fatal("preview lost explicit choice")
-			}
-			if !pressRows(t, wp, "finish") {
-				t.Fatalf("confirmation failed: %s", wp.status)
-			}
-			stub.mu.Lock()
-			gotMode := stub.locusMode
-			unrelated := stub.modelTiers["unrelated.key"]
-			explicit := stub.modelTiers["llama_server.everyday"]
-			stub.mu.Unlock()
-			if gotMode != mode || unrelated != "untouched" || explicit != "preserved-explicit" {
-				t.Fatalf("preservation failed: %s, %s, %s", gotMode, unrelated, explicit)
-			}
-			stub.assertNoAccountWrites(t)
-			stub.assertProfilesIntact(t, "personal", "team-external")
-			stub.assertNeverReset(t)
-		})
+// TestWizardScenarioRecommendedRerunPreservesConfiguration: accepting the
+// recommended configuration through real client RPCs — with a configured
+// open side discovered from the server — keeps the explicit local
+// assignment and unrelated server-side keys, discloses what applies before
+// confirmation, and performs no account writes or resets.
+func TestWizardScenarioRecommendedRerunPreservesConfiguration(t *testing.T) {
+	stub, client := newScenario(t)
+	stub.mu.Lock()
+	stub.modelTiers["llama_server.everyday"] = "GLM-4.5-Air Q4_K_M"
+	stub.modelTiers["unrelated.key"] = "untouched"
+	stub.mu.Unlock()
+	wp := scenarioWizard(t, client)
+	if wp.state.Step != wizard.StepResources {
+		t.Fatalf("rerun starts at %v, want %v", wp.state.Step, wizard.StepResources)
 	}
+	// With a cloud account and a configured open side, the recommendation
+	// is the mixed balanced configuration — driven by configuration alone.
+	if rec := wp.recommendedPreference(); rec != "balanced" {
+		t.Fatalf("recommended configuration should be balanced, got %q", rec)
+	}
+	if closed := pressRows(t, wp, "resource_next"); closed {
+		t.Fatal("closed before confirmation")
+	}
+	if closed := pressRows(t, wp, "balanced"); closed {
+		t.Fatal("closed before confirmation")
+	}
+	if wp.state.Step != wizard.StepDone {
+		t.Fatalf("expected preview, got %s: %s", wp.state.Step, wp.status)
+	}
+	if n := stub.writeCount(); n != 0 {
+		t.Fatalf("%d writes before confirmation", n)
+	}
+	summary := wp.summary()
+	if !strings.Contains(summary, "GLM-4.5-Air Q4_K_M") {
+		t.Fatalf("preview lost the explicit everyday pick:\n%s", summary)
+	}
+	if !strings.Contains(summary, "work may leave this machine") {
+		t.Fatalf("mixed preview must disclose cloud use:\n%s", summary)
+	}
+	if !pressRows(t, wp, "finish") {
+		t.Fatalf("confirmation failed: %s", wp.status)
+	}
+	stub.mu.Lock()
+	unrelated := stub.modelTiers["unrelated.key"]
+	explicit := stub.modelTiers["llama_server.everyday"]
+	stub.mu.Unlock()
+	if unrelated != "untouched" || explicit != "GLM-4.5-Air Q4_K_M" {
+		t.Fatalf("preservation failed: %q, %q", unrelated, explicit)
+	}
+	stub.assertNoAccountWrites(t)
+	stub.assertProfilesIntact(t, "personal", "team-external")
+	stub.assertNeverReset(t)
 }
 
 // wizardScenarioStub uses only in-memory RPC fixtures, never host credentials.

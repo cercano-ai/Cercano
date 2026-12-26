@@ -60,7 +60,7 @@ func (p *assignedProvider) RuntimeContext(ctx context.Context, model string, pre
 
 // WithTaskRoute preserves saved task intent and the effective routing policy from
 // the same immutable graph. The policy destination may differ from the physical
-// endpoint when Primary selects a local provider under locus policy.
+// endpoint when Primary selects the local runtime of the configured provider set.
 func WithTaskRoute(provider Provider, task config.Task, assignment config.TaskAssignment, destination config.Destination, model string) Provider {
 	return &assignedProvider{Provider: provider, task: task, assignment: assignment, destination: destination, model: model}
 }

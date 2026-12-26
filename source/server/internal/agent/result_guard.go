@@ -1,6 +1,10 @@
 package agent
 
-import "fmt"
+import (
+	"fmt"
+
+	"cercano/source/server/internal/agenttools"
+)
 
 // maxResultWindowFraction bounds how much of the caller's context window a
 // single tool result may consume.
@@ -42,6 +46,24 @@ func capToolResultForWindow(content string, window int) (string, bool) {
 		"\n… (tool result truncated: %d of %d bytes shown, capped at 1/%d of this model's context; narrow the request for the rest)",
 		len(kept), len(content), maxResultWindowFraction)
 	return kept + note, true
+}
+
+// boundToolError bounds a tool error string before it becomes model-facing
+// tool-result content. Error strings bypass the rows/text result constructors
+// entirely, so without this a tool that quotes raw command output in its error
+// (a recursive grep embedding the full stdout of a match-heavy sweep —
+// observed at ~127 MB in production, killing the sub-agent's context preflight)
+// floods the conversation and every later turn's history. The absolute
+// constructor ceiling applies first because the window fraction alone is a
+// no-op when the context window is unknown.
+func boundToolError(err error, window int) string {
+	content := err.Error()
+	if len(content) > agenttools.MaxResultBytes {
+		content = truncateUTF8Boundary(content, agenttools.MaxResultBytes) +
+			fmt.Sprintf("\n… (error truncated: %d of %d bytes shown)", agenttools.MaxResultBytes, len(content))
+	}
+	content, _ = capToolResultForWindow(content, window)
+	return content
 }
 
 // truncateUTF8Boundary cuts s to at most maxBytes without splitting a rune.

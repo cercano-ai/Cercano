@@ -48,6 +48,17 @@ func (t capTool) Description() string               { return t.cap.Description()
 func (t capTool) Permission() agenttools.Permission { return t.cap.Tier().ToPermission() }
 func (t capTool) Schema() json.RawMessage           { return json.RawMessage(t.cap.Schema()) }
 
+// AvailableFor implements agenttools.ConvoConditional: capabilities that are
+// per-conversation present (capabilities.ConvoPresence) decide with the same
+// live Services the registry wired; every other capability is always present.
+// Fails closed: a presence capability with an unavailable service is absent.
+func (t capTool) AvailableFor(conversationID string) bool {
+	if cp, ok := t.cap.(capabilities.ConvoPresence); ok {
+		return cp.Present(t.svc, conversationID)
+	}
+	return true
+}
+
 // PermissionFor implements agenttools.ArgsPermissioner: capabilities that
 // derive their tier from call arguments (capabilities.ArgsTiered) get their
 // dynamic tier; everything else keeps the static one.

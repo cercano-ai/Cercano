@@ -202,7 +202,7 @@ func TestPinnedPromptFinalPassCannotDropTaskToFit(t *testing.T) {
 	p := &pinnedPromptProvider{}
 	executed := 0
 	registry := probeRegistry(t, &executed)
-	tools := buildCompactToolCatalog(registry, Profile{}, false, map[string]bool{}, false)
+	tools := buildCompactToolCatalog(registry, Profile{}, false, map[string]bool{}, "", false)
 	// Choose the smallest window that fits the initial request. The final
 	// instruction adds more tokens than removing this one small tool schema
 	// saves, so the no-tools pass must fail rather than drop the task.

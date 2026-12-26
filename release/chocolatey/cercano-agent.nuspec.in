@@ -23,6 +23,9 @@ This package installs the agent, `cercano.exe`, and its `cercano` command. Insta
 - The executable is not code signed, so Windows may show a SmartScreen warning.
 - A local model runtime is not bundled.</description>
     <releaseNotes>https://github.com/cercano-ai/Cercano/releases/tag/v@VERSION@</releaseNotes>
+    <dependencies>
+      <dependency id="ripgrep" version="16.0.0" />
+    </dependencies>
   </metadata>
   <files>
     <file src="tools\**" target="tools" />

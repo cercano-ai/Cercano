@@ -20,11 +20,24 @@ func buildTestRegistry() *agenttools.Registry {
 
 func TestBuildToolCatalog_CoversAllRegistered(t *testing.T) {
 	reg := buildTestRegistry()
+	// Per-conversation conditional tools (the standing budget_decide
+	// capability) are deliberately absent without a conversation binding and
+	// an available service; every unconditionally present tool must still
+	// appear.
+	absentWithoutConversation := map[string]bool{}
+	for _, tool := range reg.All() {
+		if cc, ok := tool.(agenttools.ConvoConditional); ok && !cc.AvailableFor("") {
+			absentWithoutConversation[tool.Name()] = true
+		}
+	}
 	cat := agenttools.BuildToolCatalog(reg)
-	if len(cat) != len(reg.All()) {
-		t.Errorf("catalog len %d != registry len %d", len(cat), len(reg.All()))
+	if len(cat) != len(reg.All())-len(absentWithoutConversation) {
+		t.Errorf("catalog len %d != registry len %d minus %d conversation-conditional", len(cat), len(reg.All()), len(absentWithoutConversation))
 	}
 	for _, tl := range cat {
+		if absentWithoutConversation[tl.Name] {
+			t.Errorf("conditional tool %q advertised without a conversation", tl.Name)
+		}
 		if tl.Name == "" || tl.Description == "" || len(tl.Schema) == 0 {
 			t.Errorf("incomplete catalog entry: %+v", tl)
 		}

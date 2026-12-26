@@ -7,10 +7,13 @@ and dispatch summarization through the shared summarizer wiring.
 
 ## Summary contract
 
-The structured format now includes `FINDINGS` alongside
-`GOAL / DECISIONS / PROPOSALS / FILES / OPEN / STATE` (see
-[working memory](compaction-working-memory.md)). Status qualifiers live inside
-its string fields:
+The structured format has seven sections. The prompt asks for them in this
+order: `GOAL / STATE / OPEN / DECISIONS / PROPOSALS / FINDINGS / FILES` (see
+[working memory](compaction-working-memory.md)). `GOAL`, `STATE` and `OPEN`
+come first because a model writes a summary from top to bottom: when the
+summary is too long, the sections at the end are the ones that are lost. The
+parser accepts the sections in any order. Status qualifiers live inside the
+string fields:
 
 - `DECISIONS`: `[instruction]` constraints and `[approved]` decisions, including
   scope, conditions, prohibitions, and stopping rules.

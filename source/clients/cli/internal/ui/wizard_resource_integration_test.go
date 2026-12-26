@@ -137,6 +137,12 @@ func TestResourceLocalOnlyRemovesCloudRoutesNotAccounts(t *testing.T) {
 	wp := resourceWizard(t, client)
 	resourcePreferencesPage(t, wp)
 	pressRows(t, wp, "local")
+	// Local-only is now the "local" configuration preference, not a retired
+	// routing mode: the selection itself must record UseLocal with no cloud
+	// primary before anything is written.
+	if wp.state.Preference != "local" || !wp.state.UseLocal || wp.state.CloudProfile != "" {
+		t.Fatalf("local selection did not record a local-only configuration: %+v", wp.state)
+	}
 	if !strings.Contains(wp.stepDesc(), "No cloud inference or fallback") {
 		t.Fatal("missing privacy disclosure")
 	}
@@ -146,7 +152,7 @@ func TestResourceLocalOnlyRemovesCloudRoutesNotAccounts(t *testing.T) {
 	stub.mu.Lock()
 	defer stub.mu.Unlock()
 	a := stub.routing
-	if stub.locusMode != "open_only" || a.Primary != "" || a.Secondary != "" || len(a.PrimaryBackups) != 0 || a.SecondaryBackup != "" {
+	if a.Primary != "" || a.Secondary != "" || len(a.PrimaryBackups) != 0 || a.SecondaryBackup != "" {
 		t.Fatalf("local setup retained cloud routes: %+v", a)
 	}
 	for _, v := range a.Tasks {
@@ -222,7 +228,7 @@ func TestResourceResumeAndCancelPreserveAccounts(t *testing.T) {
 
 func TestResourceOldProgressMigratesWithoutLosingPicks(t *testing.T) {
 	stub, client := newScenario(t)
-	old := wizard.State{Step: wizard.StepDone, LocusMode: "cloud_primary", TierPicks: map[string]string{"llama_server.everyday": "explicit"}, CloudProfile: "personal"}
+	old := wizard.State{Step: wizard.StepDone, FlowVersion: 1, TierPicks: map[string]string{"llama_server.everyday": "explicit"}, CloudProfile: "personal"}
 	if err := wizard.Save(old); err != nil {
 		t.Fatal(err)
 	}

@@ -323,7 +323,6 @@ func TestMarshalEventRoundTrip(t *testing.T) {
 // preserves all the fields the worker needs at turn time.
 func TestSnapshotConfigRoundTrip(t *testing.T) {
 	orig := config.Config{
-		LocusMode:          "cloud_primary",
 		ActiveCloudProfile: "myprofile",
 		BackupCloudProfile: "backup",
 		OllamaURL:          "http://localhost:11434",
@@ -399,10 +398,7 @@ func TestSnapshotConfigRoundTrip(t *testing.T) {
 	p := SnapshotConfig(orig, cred, openTiers)
 	got := ConfigFromSnapshot(p)
 
-	// Check locus + profile identity.
-	if got.LocusMode != orig.LocusMode {
-		t.Errorf("LocusMode: got %q want %q", got.LocusMode, orig.LocusMode)
-	}
+	// Check profile identity.
 	if got.ActiveCloudProfile != orig.ActiveCloudProfile {
 		t.Errorf("ActiveCloudProfile: got %q want %q", got.ActiveCloudProfile, orig.ActiveCloudProfile)
 	}
@@ -601,7 +597,6 @@ func TestTaskTaxonomyWorkerSnapshot(t *testing.T) {
 // are properly round-tripped through the wire codec.
 func TestSnapshotConfigRoundTrip_ExtendedCompactionFields(t *testing.T) {
 	orig := config.Config{
-		LocusMode:          "cloud_primary",
 		ActiveCloudProfile: "myprofile",
 		OllamaURL:          "http://localhost:11434",
 		OpenRuntime:        "ollama",

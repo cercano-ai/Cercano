@@ -43,6 +43,14 @@ then validate reuse or publish from that same initial tuple. Stdout is one absol
 generation path. This takes one collection on reuse, three on publication (initial,
 snapshot, final live recheck), rather than the explicit two-command API's two/four.
 Full SDK/toolchain hashing remains; no persistent identity cache is used.
+Generations may optionally contain a vendored ripgrep trio (rg, rg-LICENSE-MIT,
+rg-UNLICENSE) fetched by running source/server/scripts/fetch-rg.sh from the
+private snapshot tree after the target binaries are built. The rg binary is
+fetched, never fingerprinted; fetch failures (missing script, missing bash,
+non-zero exit) are non-fatal and produce a generation without rg. Reuse accepts
+both legacy generations without rg and vendored generations with the complete
+trio: manifest binaries.rg must be present and match the vendored rg exactly
+when rg exists, and must be absent when it does not.
 GOFLAGS and other unsupported Go/compiler overrides fail closed; builds force
 native Go cgo defaults (or explicit CGO_ENABLED=0/1), GOENV=off, GOWORK=off, GOTOOLCHAIN=local, readonly modules and no VCS
 stamping. Local module replacements must stay inside source/. Dependency versions
@@ -84,6 +92,10 @@ import uuid
 
 TARGETS = (("cercano", "source/server", "./cmd/cercano/"),
            ("cercano-cli", "source/clients/cli", "."))
+# Optional vendored ripgrep beside the pair: fetched, never fingerprinted.
+RG_TRIO = ("rg", "rg-LICENSE-MIT", "rg-UNLICENSE")
+RG_FETCH = "source/server/scripts/fetch-rg.sh"
+RG_PROVENANCE = "ripgrep-16.0.0 pinned upstream release via scripts/fetch-rg.sh"
 
 
 def rename_exclusive(source, destination):
@@ -428,8 +440,16 @@ def reusable(destination, fingerprint):
     manifest = json.loads((destination / "manifest.json").read_text())
     if manifest.get("fingerprint") != fingerprint or not manifest.get("build_id"):
         raise ValueError("existing generation fingerprint mismatch")
-    if {p.name for p in destination.iterdir()} != {"manifest.json", "cercano", "cercano-cli"}:
+    contents = {p.name for p in destination.iterdir()}
+    required = {"manifest.json", "cercano", "cercano-cli"}
+    if contents not in (required, required | set(RG_TRIO)):
         raise ValueError("invalid existing generation contents")
+    # The vendored rg trio is all-or-none and must agree with the manifest:
+    # legacy generations without rg stay reusable, vendored ones are verified.
+    if ("rg" in contents) != ("rg" in manifest["binaries"]):
+        raise ValueError("existing generation rg manifest mismatch")
+    if "rg" in contents and validate(destination / "rg")["sha256"] != manifest["binaries"]["rg"]["sha256"]:
+        raise ValueError("existing generation binary hash mismatch")
     for name, _, _ in TARGETS:
         if validate(destination / name)["sha256"] != manifest["binaries"][name]["sha256"]:
             raise ValueError("existing generation binary hash mismatch")
@@ -498,10 +518,39 @@ def publish(args, *, fingerprint_generation=False):
                                    env=env, check=True, stdout=sys.stderr)
             manifest["binaries"][name] = {**validate(output), "module": module,
                                             "package": package, "command": command}
-        if set(p.name for p in stage.iterdir()) != {t[0] for t in TARGETS}:
+        # Optionally vendor ripgrep beside the pair, from the SNAPSHOT tree
+        # only (never the live repo, which the final collection may prove
+        # changed). Tool output goes to stderr; stdout stays the destination
+        # path. All fetch failures (missing script, missing bash, non-zero
+        # exit) are tolerated and yield a generation without rg; a successful
+        # fetch is validated and signed exactly like the built targets.
+        vendored = False
+        try:
+            fetch = subprocess.run(["/bin/bash", str(snapshot / RG_FETCH), str(stage)],
+                                   env=env, stdout=sys.stderr)
+        except OSError:
+            fetch = None
+        if fetch is not None and fetch.returncode == 0:
+            manifest["binaries"]["rg"] = {**validate(stage / "rg"),
+                                          "provenance": RG_PROVENANCE}
+            vendored = True
+            if args.sign and sys.platform == "darwin" and metadata["signing"]["enabled"]:
+                subprocess.run(["codesign", "--verify", "--strict", str(stage / "rg")],
+                               env=env, check=True, stdout=sys.stderr)
+        else:
+            # A failed fetch must not leave partial rg artifacts behind; the
+            # contents check below still refuses any unexpected leftovers.
+            for name in RG_TRIO:
+                try:
+                    (stage / name).unlink()
+                except OSError:
+                    pass
+        contents = {p.name for p in stage.iterdir()}
+        targets = {t[0] for t in TARGETS}
+        if contents not in (targets, targets | set(RG_TRIO)):
             raise ValueError("unexpected build output in generation")
         # Validate the complete pair again after all build/sign commands finish.
-        for name, _, _ in TARGETS:
+        for name in [t[0] for t in TARGETS] + (["rg"] if vendored else []):
             if validate(stage / name)["sha256"] != manifest["binaries"][name]["sha256"]:
                 raise ValueError(f"output changed during build: {name}")
         final_inventory = {}
@@ -519,7 +568,9 @@ def publish(args, *, fingerprint_generation=False):
                                            metadata, final_metadata))
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         for child in stage.iterdir():
-            child.chmod(0o444 if child.name == "manifest.json" else 0o555)
+            # Executables keep their exec bit read-only; licenses are data.
+            child.chmod(0o444 if child.name in ("manifest.json", "rg-LICENSE-MIT",
+                                                "rg-UNLICENSE") else 0o555)
         stage.chmod(0o555)
         try:
             rename_exclusive(stage, destination)

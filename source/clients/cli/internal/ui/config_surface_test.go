@@ -237,3 +237,50 @@ func TestConfigSurfaceShiftTabInBodyReturnsToTabBar(t *testing.T) {
 			handled, m.configSurface.focused)
 	}
 }
+
+// TestConfigSurfaceShiftTabWalksDashboardSections verifies the reported bug
+// fix: shift+tab inside the runtime dashboard body walks the page stops in
+// reverse (mirroring tab) instead of the config surface lifting focus all
+// the way to the tab strip. Esc and ↑ still climb back to the strip.
+func TestConfigSurfaceShiftTabWalksDashboardSections(t *testing.T) {
+	d := focusNavTestDashboard()
+	d.focus = runtimeFocusActions
+	d.operationCursor = 0 // entry: first tier row
+	m := Model{content: d, configSurface: &configSurface{active: configTabRuntime, focused: false}}
+
+	starts := d.sectionStarts()
+	if len(starts) != 2 {
+		t.Fatalf("fixture must yield tiers + installed sections, got %v", starts)
+	}
+
+	shiftTab := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+
+	// First shift+tab: wraps to the LAST section (installed models), staying
+	// in the body — not on the tab strip.
+	m, _, handled := m.handleConfigSurfaceKey(shiftTab)
+	if !handled || m.configSurface.focused {
+		t.Fatalf("shift+tab should stay in the dashboard body: handled=%v focused=%v",
+			handled, m.configSurface.focused)
+	}
+	if d.focus != runtimeFocusActions || d.operationCursor != starts[1] {
+		t.Fatalf("first shift+tab: focus=%v cursor=%d, want actions@%d (installed)", d.focus, d.operationCursor, starts[1])
+	}
+
+	// Second: into the catalog rows.
+	m, _, _ = m.handleConfigSurfaceKey(shiftTab)
+	if d.focus != runtimeFocusList {
+		t.Fatalf("second shift+tab: focus=%v, want list", d.focus)
+	}
+
+	// Third: into the catalog search.
+	m, _, _ = m.handleConfigSurfaceKey(shiftTab)
+	if d.focus != runtimeFocusFilter {
+		t.Fatalf("third shift+tab: focus=%v, want filter", d.focus)
+	}
+
+	// Fourth: back up to the model tiers.
+	m, _, _ = m.handleConfigSurfaceKey(shiftTab)
+	if d.focus != runtimeFocusActions || d.operationCursor != starts[0] {
+		t.Fatalf("fourth shift+tab: focus=%v cursor=%d, want actions@%d (tiers)", d.focus, d.operationCursor, starts[0])
+	}
+}

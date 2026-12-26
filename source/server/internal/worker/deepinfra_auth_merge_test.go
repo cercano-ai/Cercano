@@ -26,7 +26,6 @@ func TestWorkerDeepInfraStoreFailureDoesNotBecomeAnonymousOrFallback(t *testing.
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1); w.WriteHeader(500) }))
 	defer endpoint.Close()
 	c := cfg.Defaults()
-	c.LocusMode = "cloud_only"
 	c.ActiveCloudProfile = "named-di"
 	c.BackupCloudProfile = "backup"
 	c.CloudProfiles = []cfg.CloudProfile{{Name: "named-di", Provider: "deepinfra", Backend: "openai", Flavor: "chat_completions", BaseURL: endpoint.URL + "/primary"}, {Name: "backup", Provider: "deepinfra", Backend: "openai", Flavor: "chat_completions", BaseURL: endpoint.URL + "/backup"}}

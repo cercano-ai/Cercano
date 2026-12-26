@@ -14,7 +14,6 @@ import (
 // select it via the 'profile' argument in the crash-isolated worker.
 func TestSnapshotConfigCarriesNonActiveDeepinfraProfile(t *testing.T) {
 	orig := config.Config{
-		LocusMode:          "cloud_primary",
 		ActiveCloudProfile: "myprofile",
 		CloudProfiles: []config.CloudProfile{
 			{Name: "myprofile", Flavor: "messages", BaseURL: "https://api.anthropic.com", Model: "claude-opus-4-5"},

@@ -138,7 +138,6 @@ func (f *echoResolver) InstallAbsentCloud(_ string)                             
 func (f *echoResolver) Cloud() inference.Provider                                       { return nil }
 func (f *echoResolver) Open() inference.Provider                                        { return nil }
 func (f *echoResolver) ActiveCloudModel() string                                        { return "" }
-func (f *echoResolver) LocusMode() string                                               { return "" }
 func (f *echoResolver) Router() providers.RouterCloudUpdater                            { return nil }
 func (f *echoResolver) Registry() *engine.EngineRegistry                                { return nil }
 func (f *echoResolver) CatalogManager() *ollamacatalog.Manager                          { return nil }
@@ -215,7 +214,7 @@ func TestWorkerRunner_EndToEnd(t *testing.T) {
 	defer stop()
 
 	hist := &fakeHistory{projectCtx: "my project context"}
-	cfgSvc := cfgsvc.New("", config.Config{LocusMode: "open_primary"}, secrets.NewMemory())
+	cfgSvc := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 
 	var persisted []llm.Message
 	var permCalled atomic.Bool
@@ -304,7 +303,7 @@ func TestWorkerRunner_CrashDetect(t *testing.T) {
 		)
 	}
 
-	cfgSvc := cfgsvc.New("", config.Config{LocusMode: "open_primary"}, secrets.NewMemory())
+	cfgSvc := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	wr := worker.NewWorkerRunnerForTest(&fakeHistory{}, cfgSvc, newTestBroker(), newHostSecrets(nil), dial)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -371,7 +370,7 @@ func TestWorkerRunner_ContextCancel(t *testing.T) {
 		)
 	}
 
-	cfgSvc := cfgsvc.New("", config.Config{LocusMode: "open_primary"}, secrets.NewMemory())
+	cfgSvc := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	wr := worker.NewWorkerRunnerForTest(&fakeHistory{}, cfgSvc, newTestBroker(), newHostSecrets(nil), dial)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -440,7 +439,7 @@ func TestWorkerServerRejectsInvalidInitialProfileMetadata(t *testing.T) {
 			}
 			err = stream.Send(&proto.HostToWorker{Msg: &proto.HostToWorker_Start{Start: &proto.StartTurn{
 				ConversationId: "invalid-profile", Input: "hi", WorkDir: t.TempDir(),
-				Config: &proto.ConfigSnapshot{LocusMode: "open_primary"},
+				Config: &proto.ConfigSnapshot{},
 			}}})
 			if err != nil {
 				t.Fatal(err)

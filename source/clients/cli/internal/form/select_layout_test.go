@@ -27,14 +27,14 @@ func ansiStrip(s string) string {
 }
 
 // TestFormOpenSelectDoesNotWrapFlushLeft reproduces the width=53 screenshot:
-// a section with a wide label (so colOffset is large) plus an open locus-mode
+// a section with a wide label (so colOffset is large) plus an open select
 // picker. Before the fix, the value column was sized against panelW instead of
 // the box's usable width (panelW-4), so the first option line overflowed and
 // lipgloss re-wrapped the remainder flush against the left border ("│ option").
 // Options must always stay indented in the right-hand column.
 func TestFormOpenSelectDoesNotWrapFlushLeft(t *testing.T) {
 	p, s := testStyles()
-	sel := NewSelect("locus-mode", "locus-mode", []Option{
+	sel := NewSelect("open-runtime", "open-runtime", []Option{
 		{Label: "cloud_only", Value: "cloud_only"},
 		{Label: "cloud_primary", Value: "cloud_primary"},
 		{Label: "open_primary", Value: "open_primary"},

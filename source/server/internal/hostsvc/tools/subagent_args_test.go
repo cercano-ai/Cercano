@@ -18,6 +18,10 @@ func TestBuildSubagentSystemPrompt_IsLeanAndBounded(t *testing.T) {
 		"Working directory: /repo",
 		"Use only the tools provided",
 		"If the answer depends on repository contents",
+		"brief progress notes as ordinary assistant prose between tool calls",
+		"state the concise purpose before starting a new activity",
+		"findings, approach changes, failures or blockers, phase changes, long stretches",
+		"No per-call chatter and no repetitive waiting updates",
 		"- Read\n",
 		"- Grep\n",
 	} {

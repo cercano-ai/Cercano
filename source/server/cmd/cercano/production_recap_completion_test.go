@@ -89,7 +89,6 @@ func TestProductionRecapTaskCompletion(t *testing.T) {
 			}
 			cfg := config.Defaults()
 			cfg.OpenRuntime = "synthetic"
-			cfg.LocusMode = "cloud_primary"
 			cfg.Compaction.Enabled = true
 			cfg.CloudProfiles = []config.CloudProfile{{Name: "mock-account", Provider: "mock-vendor"}}
 			cfg.ActiveCloudProfile = "mock-account"

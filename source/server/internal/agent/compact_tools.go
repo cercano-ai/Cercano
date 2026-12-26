@@ -31,6 +31,10 @@ var compactFallbackTools = map[string]bool{
 	"dispatch": true, "workflow": true, "local": true, "classify": true,
 	"explain": true, "extract": true, "summarize": true, "review": true,
 	"session_model": true, "get_protocol": true, "get_shared_skill": true, "restart_runtime": true, "reasoning_diagnostic": true,
+	// The standing budget review tool stays in the fallback catalog whenever
+	// its per-conversation presence holds: a paused child must not become
+	// undecidable just because the parent's context overflowed.
+	"budget_decide": true,
 	// Planning/autonomous handoff and status tools that the active profile may
 	// require even in a narrowed catalog.
 	"suggest_plan": true, "request_plan_approval": true, "plan_exit": true,
@@ -63,7 +67,7 @@ func enableToolsCatalogEntry() llm.Tool {
 	}
 }
 
-func buildCompactToolCatalog(reg *agenttools.Registry, profile Profile, tight bool, hydrated map[string]bool, debug ...bool) []llm.Tool {
+func buildCompactToolCatalog(reg *agenttools.Registry, profile Profile, tight bool, hydrated map[string]bool, conversationID string, debug ...bool) []llm.Tool {
 	allowTool := func(_ llm.Permission, name string) bool {
 		return (name != "restart_runtime" && name != "reasoning_diagnostic") || (len(debug) > 0 && debug[0])
 	}
@@ -75,7 +79,7 @@ func buildCompactToolCatalog(reg *agenttools.Registry, profile Profile, tight bo
 			return compactFallbackAllows(tier, name) || hydrated[name]
 		})
 	}
-	catalog := agenttools.BuildToolCatalogFiltered(reg, allowTool)
+	catalog := agenttools.BuildToolCatalogScoped(reg, conversationID, allowTool)
 	if tight {
 		catalog = append(catalog, enableToolsCatalogEntry())
 		sort.Slice(catalog, func(i, j int) bool { return catalog[i].Name < catalog[j].Name })
@@ -83,9 +87,12 @@ func buildCompactToolCatalog(reg *agenttools.Registry, profile Profile, tight bo
 	return catalog
 }
 
-func compactToolDirectory(reg *agenttools.Registry, profile Profile, hydrated map[string]bool, debug ...bool) string {
+func compactToolDirectory(reg *agenttools.Registry, profile Profile, hydrated map[string]bool, conversationID string, debug ...bool) string {
 	entries := []string{}
 	for _, tool := range reg.All() {
+		if cc, ok := tool.(agenttools.ConvoConditional); ok && !cc.AvailableFor(conversationID) {
+			continue
+		}
 		if (tool.Name() == "restart_runtime" || tool.Name() == "reasoning_diagnostic") && (len(debug) == 0 || !debug[0]) {
 			continue
 		}

@@ -10,7 +10,6 @@ import (
 	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/conversation"
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/loopcompact"
 	"cercano/source/server/internal/managedsettings"
 	"cercano/source/server/internal/managedsettings/settingstest"
@@ -30,14 +29,13 @@ func TestRecapRoutePrecedence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := config.Defaults()
-			cfg.LocusMode = "cloud_only"
 			dest := config.DestinationSecondary
 			if tc.override {
 				dest = config.DestinationPrimary
 				cfg.TaskAssignments = map[config.Task]config.TaskAssignment{config.TaskCompaction: {Destination: dest, Quality: config.CostEconomy}}
 			}
 			cloud := &schedulingProvider{}
-			tiers := inference.Tiers{Mode: locus.CloudOnly, Cloud: cloud, Destinations: map[config.Destination]inference.Candidate{
+			tiers := inference.Tiers{Cloud: cloud, Destinations: map[config.Destination]inference.Candidate{
 				config.DestinationPrimary: {Provider: cloud, Profile: "primary-fixture", IsCloud: true}, config.DestinationSecondary: {Provider: cloud, Profile: "secondary-fixture", IsCloud: true},
 			}, ModelFor: func(s inference.Selection, _ config.Tier) string { return string(s.Destination) + "-mock-model" }}
 			if tc.graph {
@@ -91,7 +89,6 @@ func TestRecapRequestUsesCurrentRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Defaults()
-	cfg.LocusMode = "cloud_only"
 	cfg.TaskAssignments = map[config.Task]config.TaskAssignment{
 		config.Task("recap"): {Destination: config.DestinationLocal, Quality: config.CostEconomy},
 	}
@@ -103,7 +100,7 @@ func TestRecapRequestUsesCurrentRoute(t *testing.T) {
 	secondary, primary := makeProvider(config.DestinationSecondary), makeProvider(config.DestinationPrimary)
 	p := composeProductionScheduling(st, productionSchedulingDependencies{loop: loopcompact.WiringDeps{Cfg: cfg, Candidates: func() inference.Tiers {
 		pinned := dest
-		return inference.Tiers{Mode: locus.CloudOnly, Cloud: primary, Destinations: map[config.Destination]inference.Candidate{config.DestinationSecondary: {Provider: secondary, Profile: "secondary", IsCloud: true}}, Open: &schedulingProvider{call: func(context.Context) error { t.Error("unexpected local inference"); return nil }}, TaskFor: func(task config.Task) config.TaskAssignment {
+		return inference.Tiers{Cloud: primary, Destinations: map[config.Destination]inference.Candidate{config.DestinationSecondary: {Provider: secondary, Profile: "secondary", IsCloud: true}}, Open: &schedulingProvider{call: func(context.Context) error { t.Error("unexpected local inference"); return nil }}, TaskFor: func(task config.Task) config.TaskAssignment {
 			if task != config.TaskCompaction {
 				t.Errorf("selected task=%s, want compaction", task)
 				return cfg.TaskAssignment(task)
@@ -153,16 +150,18 @@ func TestRecapRequestUsesCurrentRoute(t *testing.T) {
 	}
 }
 
-func TestRecapCloudOnlyRejectsLocal(t *testing.T) {
+// Post-locus: recap follows the configured Compaction placement. A local
+// destination with a local-first provider set serves recap directly — no
+// cloud-only gate remains.
+func TestRecapFollowsConfiguredLocalPlacement(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CERCANO_DISABLE_CREDENTIALS", "1")
 	cfg := config.Defaults()
-	cfg.LocusMode = "cloud_only"
 	cfg.TaskAssignments = map[config.Task]config.TaskAssignment{config.TaskCompaction: {Destination: config.DestinationLocal, Quality: config.CostEconomy}}
-	local := &schedulingProvider{call: func(context.Context) error { t.Fatal("local inference must not run"); return nil }}
-	_, runner, _, _, err := resolveRecapRoute(context.Background(), loopcompact.WiringDeps{Cfg: cfg, Candidates: func() inference.Tiers { return inference.Tiers{Mode: locus.CloudOnly, Open: local} }})
-	if err == nil || runner != nil {
-		t.Fatalf("cloud-only local selection: runner=%v err=%v", runner, err)
+	local := &schedulingProvider{}
+	_, runner, _, _, err := resolveRecapRoute(context.Background(), loopcompact.WiringDeps{Cfg: cfg, Candidates: func() inference.Tiers { return inference.Tiers{Open: local} }})
+	if err != nil || runner == nil {
+		t.Fatalf("local placement rejected: runner=%v err=%v", runner, err)
 	}
 }
 
@@ -171,13 +170,16 @@ func TestRecapUsesCompactionAssignment(t *testing.T) {
 	for _, graph := range []bool{false, true} {
 		t.Run(map[bool]string{false: "config", true: "graph"}[graph], func(t *testing.T) {
 			cfg := config.Defaults()
-			cfg.LocusMode = "cloud_only"
+			// The configured set includes a primary cloud chain: placement for
+			// DestinationPrimary resolves to it, in both graph and nil-snapshot
+			// wiring.
+			cfg.ActiveCloudProfile = "fixture-primary"
 			cfg.TaskAssignments = map[config.Task]config.TaskAssignment{
 				config.Task("recap"):  {Destination: config.DestinationLocal, Quality: config.CostEconomy},
 				config.TaskCompaction: {Destination: config.DestinationPrimary, Quality: config.CostPremium},
 			}
 			cloud := &schedulingProvider{}
-			tiers := inference.Tiers{Mode: locus.CloudOnly, Cloud: cloud, Open: &schedulingProvider{}, ModelFor: func(s inference.Selection, tier config.Tier) string {
+			tiers := inference.Tiers{Cloud: cloud, Open: &schedulingProvider{}, ModelFor: func(s inference.Selection, tier config.Tier) string {
 				if !s.IsCloud || s.PolicyDestination != config.DestinationPrimary || tier != config.TierMostCapable {
 					t.Errorf("selection=%+v tier=%s", s, tier)
 				}
@@ -204,7 +206,7 @@ func TestRecapUsesManagedCompactionRoute(t *testing.T) {
 	}
 	ctx := managedsettings.WithSnapshot(context.Background(), snapshot)
 	cfg := config.Defaults()
-	tiers := inference.Tiers{Mode: locus.CloudOnly, ManagedRoute: func(_ context.Context, route v1.Route, dest config.Destination) (inference.Candidate, error) {
+	tiers := inference.Tiers{ManagedRoute: func(_ context.Context, route v1.Route, dest config.Destination) (inference.Candidate, error) {
 		if route.ID != "approved" || dest != config.DestinationSecondary {
 			t.Errorf("route=%s destination=%s", route.ID, dest)
 		}

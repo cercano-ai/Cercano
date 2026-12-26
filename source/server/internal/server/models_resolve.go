@@ -13,7 +13,7 @@ func (s *Server) resolveTierModel(t config.Tier) string {
 }
 
 // DispatchModelFor resolves the model id for a dispatch: the provider side is
-// already chosen by locus, the tier names the capability class.
+// already chosen by the provider set, the tier names the capability class.
 //
 // Cloud: resolution runs through the active profile's vendor cost table
 // (model_profiles.cloud) — the capability tier maps to a cost tier, and the
@@ -46,7 +46,9 @@ func (s *Server) TaskAssignment(task config.Task) config.TaskAssignment {
 	return s.cfgSvc.Get().TaskAssignment(task)
 }
 func (s *Server) DestinationModelFor(sel inference.Selection, tier config.Tier) string {
-	if !sel.IsCloud {
+	if !sel.IsCloud || sel.Profile == config.ProfileNameLocal {
+		// The reserved local profile rides the open runtime, so it resolves
+		// through the same per-tier open-model path as the local destination.
 		return s.resolveTierModel(tier)
 	}
 	c := s.cfgSvc.Get()

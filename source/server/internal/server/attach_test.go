@@ -25,7 +25,9 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,7 +57,10 @@ type pausableStream struct {
 	paused  sync.Once
 }
 
+var pauseDebugNext int32
+
 func (s *pausableStream) Next() (llm.StreamEvent, bool, error) {
+	atomic.AddInt32(&pauseDebugNext, 1)
 	if s.idx >= len(s.events) {
 		return llm.StreamEvent{}, false, nil
 	}
@@ -222,7 +227,16 @@ func TestAttachConversation_TwoSurfacesSeeOneTurn(t *testing.T) {
 	}()
 
 	// Wait until the provider is paused (RouteSelected has been published).
-	<-pauseReady
+	select {
+	case <-pauseReady:
+	case <-time.After(10 * time.Second):
+		msgs := initiatorStream.collected()
+		desc := "none"
+		if len(msgs) > 0 {
+			desc = fmt.Sprintf("first=%T payload=%+v count=%d", msgs[0].Payload, msgs[0].Payload, len(msgs))
+		}
+		t.Fatalf("turn goroutine exited without pausing the provider; turnErr=%v nextCalls=%d initiator=%s", turnErr, atomic.LoadInt32(&pauseDebugNext), desc)
+	}
 
 	// Now attach the second surface.
 	// Set notifyAfter so we know when the attacher has received all expected events.

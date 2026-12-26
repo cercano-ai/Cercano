@@ -11,7 +11,6 @@ import (
 	"cercano/source/server/internal/conversation"
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/inference"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 )
 
@@ -85,7 +84,6 @@ type Agent struct {
 	ownedScheduling   *OwnedScheduling
 	recap             RecapScheduler
 	compaction        CompactionScheduler
-	locusMode         func() string // live getter for the configured Locus Mode
 	engine            *dispatch.Engine
 	managedCandidates func() inference.Tiers
 }
@@ -127,20 +125,10 @@ func WithCompactionScheduler(cs CompactionScheduler) AgentOption {
 	return func(a *Agent) { a.compaction = cs }
 }
 
-// SetLocusModeGetter wires a live getter for the active Locus Mode so co-proc
-// routing reflects runtime UpdateConfig changes. Nil getter → DefaultMode.
-func (a *Agent) SetLocusModeGetter(f func() string) { a.locusMode = f }
 
 // SetDispatchEngine wires the unified dispatch engine used for co-processor
 // (one-shot) work. Must be set before any Coproc request is processed.
 func (a *Agent) SetDispatchEngine(e *dispatch.Engine) { a.engine = e }
-
-func (a *Agent) currentLocusMode() string {
-	if a.locusMode == nil {
-		return string(locus.DefaultMode)
-	}
-	return a.locusMode()
-}
 
 // ScheduleCompaction requests a debounced compaction pass. Nil-safe.
 func (a *Agent) ScheduleCompaction(conversationID string) {

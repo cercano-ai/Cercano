@@ -11,9 +11,23 @@ import (
 )
 
 func TestWizardPreviewDisclosesBeforeApply(t *testing.T) {
-	for _, mode := range []string{"cloud_only", "open_only", "open_primary", "cloud_primary"} {
-		t.Run(mode, func(t *testing.T) {
-			wp := &wizardPage{state: wizard.State{Step: wizard.StepDone, LocusMode: mode, CloudProvider: "anthropic", TierPicks: map[string]string{}}}
+	// Disclosures follow the collected configuration alone: a cloud
+	// provider means cloud routes, UseLocal means local models, and the
+	// two are independent.
+	for _, tc := range []struct {
+		name          string
+		state         wizard.State
+		wantLocalNote bool // "no cloud routes or backups"
+		wantCloud     bool // configured provider disclosed
+	}{
+		{"cloud only", wizard.State{CloudProvider: "anthropic"}, false, true},
+		{"open only", wizard.State{UseLocal: true}, true, false},
+		{"cloud + open", wizard.State{CloudProvider: "anthropic", UseLocal: true}, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.state.Step = wizard.StepDone
+			tc.state.TierPicks = map[string]string{}
+			wp := &wizardPage{state: tc.state}
 			text := wp.summary()
 			if strings.Contains(text, "Setup complete") {
 				t.Fatalf("preview claims application already happened: %s", text)
@@ -21,11 +35,14 @@ func TestWizardPreviewDisclosesBeforeApply(t *testing.T) {
 			if !strings.Contains(text, "Review") {
 				t.Fatalf("missing review heading: %s", text)
 			}
-			if mode == "open_only" && (!strings.Contains(text, "no cloud routes or backups") || strings.Contains(text, "anthropic")) {
-				t.Fatalf("local-only disclosure: %s", text)
+			if tc.wantLocalNote != strings.Contains(text, "no cloud routes or backups") {
+				t.Fatalf("local-only disclosure mismatch: %s", text)
 			}
-			if mode == "cloud_only" && strings.Contains(text, "download in the background") {
-				t.Fatalf("cloud-only implies download: %s", text)
+			if tc.wantCloud != strings.Contains(text, "anthropic") {
+				t.Fatalf("cloud disclosure mismatch: %s", text)
+			}
+			if !tc.state.UseLocal && strings.Contains(text, "download in the background") {
+				t.Fatalf("run without local models must not promise downloads: %s", text)
 			}
 			if wp.rows()[0].Label != "Use this setup" {
 				t.Fatal("missing explicit apply action")
@@ -43,7 +60,7 @@ func TestWizardOpenDescriptionDoesNotClaimMachineValidation(t *testing.T) {
 
 func TestWizardOpenAutofillPreservesCustomLocalPick(t *testing.T) {
 	wp := newTestWizardPage(t)
-	wp.state.LocusMode = "open_only"
+	wp.state.UseLocal = true
 	wp.state.TierPicks = map[string]string{
 		"llama_server.most_capable": "custom-model-123",
 	}
@@ -71,7 +88,7 @@ func TestWizardOpenAutofillPreservesCustomLocalPick(t *testing.T) {
 
 func TestWizardCatalogRecommendationsWorkWhenRecsOKFalse(t *testing.T) {
 	wp := newTestWizardPage(t)
-	wp.state.LocusMode = "open_only"
+	wp.state.UseLocal = true
 	wp.state.TierPicks = nil // Start empty
 	wp.state.Step = wizard.StepOpen
 
@@ -97,7 +114,7 @@ func TestWizardCatalogRecommendationsWorkWhenRecsOKFalse(t *testing.T) {
 
 func TestWizardPreviewDisclosesDistinctRequiredDownloads(t *testing.T) {
 	wp := newTestWizardPage(t)
-	wp.state.LocusMode = "open_only"
+	wp.state.UseLocal = true
 	wp.state.Step = wizard.StepDone
 	wp.state.TierPicks = map[string]string{
 		"llama_server.most_capable": "Recommended Model",
@@ -148,7 +165,7 @@ func TestWizardPreviewDisclosesDistinctRequiredDownloads(t *testing.T) {
 
 func TestWizardPreviewDisclosesDownloadedModelsReuse(t *testing.T) {
 	wp := newTestWizardPage(t)
-	wp.state.LocusMode = "open_only"
+	wp.state.UseLocal = true
 	wp.state.Step = wizard.StepDone
 	wp.state.TierPicks = map[string]string{
 		"llama_server.most_capable": "Recommended Model",
@@ -183,7 +200,7 @@ func TestWizardPreviewDisclosesDownloadedModelsReuse(t *testing.T) {
 
 func TestWizardPreviewDisclosesCustomSelectedInsteadOfDefault(t *testing.T) {
 	wp := newTestWizardPage(t)
-	wp.state.LocusMode = "open_only"
+	wp.state.UseLocal = true
 	wp.state.Step = wizard.StepDone
 	wp.state.TierPicks = map[string]string{
 		"llama_server.most_capable": "Custom Model", // Custom selection
@@ -226,7 +243,7 @@ func TestWizardPreviewDisclosesCustomSelectedInsteadOfDefault(t *testing.T) {
 
 func TestWizardPreviewDisclosesUnknownCatalog(t *testing.T) {
 	wp := newTestWizardPage(t)
-	wp.state.LocusMode = "open_only"
+	wp.state.UseLocal = true
 	wp.state.Step = wizard.StepDone
 	wp.state.TierPicks = map[string]string{
 		"llama_server.most_capable": "Some Model",
@@ -247,7 +264,7 @@ func TestWizardPreviewDisclosesUnknownCatalog(t *testing.T) {
 
 func TestWizardPreviewDisclosesUnknownSystemRAM(t *testing.T) {
 	wp := newTestWizardPage(t)
-	wp.state.LocusMode = "open_only"
+	wp.state.UseLocal = true
 	wp.state.Step = wizard.StepDone
 	wp.state.TierPicks = map[string]string{
 		"llama_server.most_capable": "Recommended Model",
@@ -281,7 +298,7 @@ func TestWizardPreviewDisclosesUnknownSystemRAM(t *testing.T) {
 
 func TestWizardPreviewDisclosesUnresolvedCustomModel(t *testing.T) {
 	wp := newTestWizardPage(t)
-	wp.state.LocusMode = "open_only"
+	wp.state.UseLocal = true
 	wp.state.Step = wizard.StepDone
 	wp.state.TierPicks = map[string]string{
 		"llama_server.most_capable": "Unknown Custom Model", // Not in catalog
@@ -319,7 +336,7 @@ func TestWizardPreviewDisclosesUnresolvedCustomModel(t *testing.T) {
 func TestWizardPreviewIsSideEffectFree(t *testing.T) {
 	// Verify that summary() doesn't modify state or make RPC calls
 	wp := newTestWizardPage(t)
-	wp.state.LocusMode = "open_only"
+	wp.state.UseLocal = true
 	wp.state.Step = wizard.StepDone
 	wp.state.TierPicks = map[string]string{
 		"llama_server.most_capable": "Test Model",
@@ -372,7 +389,7 @@ func TestWizardPreviewIsSideEffectFree(t *testing.T) {
 }
 
 func TestWizardPreviewListsSelectedDownloadsOnce(t *testing.T) {
-	wp := &wizardPage{state: wizard.State{LocusMode: "open_only", TierPicks: map[string]string{"llama_server.most_capable": "Selected", "llama_server.everyday": "Selected", "llama_server.lightweight": "Installed"}}, catalogOK: true}
+	wp := &wizardPage{state: wizard.State{UseLocal: true, TierPicks: map[string]string{"llama_server.most_capable": "Selected", "llama_server.everyday": "Selected", "llama_server.lightweight": "Installed"}}, catalogOK: true}
 	wp.catalog.Models = []agentclient.RuntimeModel{
 		{ID: "selected-id", DisplayName: "Selected", Runtime: "llama_server", Source: "catalog"},
 		{ID: "installed-id", DisplayName: "Installed", Runtime: "llama_server", Source: "catalog", DownloadState: "downloaded"},
@@ -389,7 +406,7 @@ func TestWizardPreviewListsSelectedDownloadsOnce(t *testing.T) {
 	}
 }
 func TestWizardPreviewUnknownSelectionDoesNotPromiseDownload(t *testing.T) {
-	wp := &wizardPage{state: wizard.State{LocusMode: "open_only", TierPicks: map[string]string{"llama_server.everyday": "custom-model"}}, catalogOK: true}
+	wp := &wizardPage{state: wizard.State{UseLocal: true, TierPicks: map[string]string{"llama_server.everyday": "custom-model"}}, catalogOK: true}
 	text := wp.summary()
 	if !strings.Contains(text, "Readiness not verified: custom-model") {
 		t.Fatalf("unknown model not disclosed: %s", text)
@@ -399,7 +416,7 @@ func TestWizardPreviewUnknownSelectionDoesNotPromiseDownload(t *testing.T) {
 func TestWizardPreviewDisclosesUnknownTopology(t *testing.T) {
 	// RAM known but topology not probed (or an older server without the
 	// fields): the preview must still refuse a fit claim.
-	wp := &wizardPage{state: wizard.State{Step: wizard.StepDone, LocusMode: "open_only", TierPicks: map[string]string{"llama_server.most_capable": "Recommended Model"}}}
+	wp := &wizardPage{state: wizard.State{Step: wizard.StepDone, UseLocal: true, TierPicks: map[string]string{"llama_server.most_capable": "Recommended Model"}}}
 	wp.catalog = agentclient.RuntimeModelCatalog{
 		Models: []agentclient.RuntimeModel{{
 			ID: "llama_server:catalog:recommended-model", DisplayName: "Recommended Model",
@@ -424,7 +441,7 @@ func TestWizardPreviewDiscreteScreensSelectedPicks(t *testing.T) {
 	// doing so.
 	wp := &wizardPage{state: wizard.State{
 		Step:      wizard.StepDone,
-		LocusMode: "open_only",
+		UseLocal: true,
 		TierPicks: map[string]string{"llama_server.most_capable": "Custom Big Model"},
 	}}
 	wp.catalog = agentclient.RuntimeModelCatalog{
@@ -470,7 +487,7 @@ func TestWizardPreviewDisclosesDiscreteFitPerGPU(t *testing.T) {
 	// Same RAM as a unified machine, but discrete GPUs: the preview must
 	// check fit against the largest GPU pool — never system RAM, never a
 	// sum across devices — and name picks that don't fit any single GPU.
-	wp := &wizardPage{state: wizard.State{Step: wizard.StepDone, LocusMode: "open_only", TierPicks: map[string]string{"llama_server.most_capable": "Big Model"}}}
+	wp := &wizardPage{state: wizard.State{Step: wizard.StepDone, UseLocal: true, TierPicks: map[string]string{"llama_server.most_capable": "Big Model"}}}
 	wp.catalog = agentclient.RuntimeModelCatalog{
 		Models: []agentclient.RuntimeModel{{
 			ID: "llama_server:catalog:big-model", DisplayName: "Big Model",
@@ -495,7 +512,7 @@ func TestWizardPreviewDisclosesDiscreteFitPerGPU(t *testing.T) {
 }
 
 func TestWizardPreviewIncludesEveryAppliedLocalAssignment(t *testing.T) {
-	wp := &wizardPage{state: wizard.State{LocusMode: "open_only", TierPicks: map[string]string{}}, curConfig: &agentclient.Config{ModelTiers: map[string]string{}}}
+	wp := &wizardPage{state: wizard.State{UseLocal: true, TierPicks: map[string]string{}}, curConfig: &agentclient.Config{ModelTiers: map[string]string{}}}
 	for _, tier := range openTierOrder() {
 		key := wizardOpenTierKey(tier)
 		wp.state.TierPicks[key] = "selected-" + key
@@ -512,7 +529,9 @@ func TestWizardPreviewIncludesEveryAppliedLocalAssignment(t *testing.T) {
 
 func TestWizardExistingAccountPreviewShowsEditedCloudChoice(t *testing.T) {
 	wp := &wizardPage{
-		state:            wizard.State{LocusMode: "cloud_only", AuthMethod: "existing", CloudProvider: "anthropic", TierPicks: map[string]string{"most_capable.cloud": "new-premium"}, CloudPicksEdited: map[string]bool{"most_capable.cloud": true}},
+		// CloudProfile marks the pending account the edits apply to, matching
+		// what the flow records before confirmCloudAccount activates it.
+		state:            wizard.State{AuthMethod: "existing", CloudProvider: "anthropic", CloudProfile: "existing", TierPicks: map[string]string{"most_capable.cloud": "new-premium"}, CloudPicksEdited: map[string]bool{"most_capable.cloud": true}},
 		curActiveProfile: "existing",
 		curProfiles:      []agentclient.CloudProfileInfo{{Name: "existing", EffectiveQualityModels: map[string]string{"premium": "old-premium"}}},
 	}
@@ -538,7 +557,7 @@ func TestWizardExistingAccountPreviewCloudChoiceVariants(t *testing.T) {
 				edited[key] = true
 			}
 			wp := &wizardPage{
-				state:            wizard.State{LocusMode: "cloud_only", AuthMethod: "existing", CloudProvider: "anthropic", TierPicks: tc.picks, CloudPicksEdited: edited},
+				state:            wizard.State{AuthMethod: "existing", CloudProvider: "anthropic", CloudProfile: "existing", TierPicks: tc.picks, CloudPicksEdited: edited},
 				curActiveProfile: "existing",
 				curProfiles:      []agentclient.CloudProfileInfo{{Name: "existing", EffectiveQualityModels: map[string]string{"premium": "old-premium", "economy": "old-economy"}}},
 			}

@@ -54,7 +54,6 @@ func TestBuildWorkerProviders_SelectsActiveProfileByName(t *testing.T) {
 func TestWorkerSnapshotKeepsPrimaryWithDeletedBackupAccounts(t *testing.T) {
 	credentialtest.Enable(t)
 	cfg := pkgcfg.Defaults()
-	cfg.LocusMode = "cloud_primary"
 	cfg.CloudProfiles = []pkgcfg.CloudProfile{{Name: "signed-in", Flavor: "responses", Route: "chatgpt"}}
 	cfg.ActiveCloudProfile = "signed-in"
 	cfg.SetPrimaryBackups([]string{"deleted-chatgpt", "deleted-claude"})

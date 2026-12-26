@@ -84,6 +84,12 @@ func (m Model) beginDevHostReopen(conversation string) (Model, tea.Cmd) {
 		if offer, ok := err.(*forcedResumeOffer); ok {
 			offer.latest = true
 		}
+		// A bare retained-work refusal from the destination itself is the
+		// same-host stuck case: offer the relaunch-and-recover escape hatch
+		// instead of surfacing a terminal dead end.
+		if err != nil && stuckHostBusy(err) {
+			err = &stuckResumeOffer{destination: latest, conversation: conversation, requester: requester}
+		}
 
 		r.err = err
 		if err == nil {

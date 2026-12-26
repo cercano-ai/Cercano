@@ -97,7 +97,7 @@ func TestPreparedAbsenceClassification(t *testing.T) {
 		{"permission", "", syscall.EPERM, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := verifyPreparedWritersAbsent(context.Background(), "/prepared", func() ([]int, error) { return []int{123}, nil }, func(int) (string, []string, error) { return tc.executable, nil, tc.cause }, func(int) (Identity, error) { return Identity{}, tc.cause })
+			err := verifyPreparedWritersAbsent(context.Background(), "/prepared", func() ([]int, error) { return []int{123}, nil }, func(int) (string, []string, error) { return tc.executable, nil, tc.cause }, func(int) (Identity, error) { return Identity{}, tc.cause }, unreadableMap)
 			if errors.Is(err, ErrPreparedProcessPresent) != tc.present {
 				t.Fatalf("classification: %v", err)
 			}

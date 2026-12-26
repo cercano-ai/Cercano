@@ -6,7 +6,6 @@ import (
 
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/pkg/config"
 )
 
@@ -26,7 +25,7 @@ func TestCoprocQueryPolicyReachesProviderWithoutLeaking(t *testing.T) {
 		return dispatch.Providers{Open: p, TaskFor: func(config.Task) config.TaskAssignment {
 			return config.TaskAssignment{Destination: config.DestinationLocal, Quality: config.CostStandard}
 		}}
-	}, func() locus.Mode { return locus.OpenOnly }, nil)
+	}, nil)
 	engine.SetModelFor(func(bool, config.Tier) string { return "model" })
 	a := NewAgent(&fakeCoprocRouter{}, nil)
 	a.SetDispatchEngine(engine)

@@ -56,7 +56,6 @@ import (
 	"cercano/source/server/internal/localruntime"
 	"cercano/source/server/internal/localruntime/catalogdefaults"
 	"cercano/source/server/internal/localruntime/llamaserver"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/loop"
 	mcphost "cercano/source/server/internal/mcp_host"
 	"cercano/source/server/internal/mistralcatalog"
@@ -152,7 +151,7 @@ type Server struct {
 	// restart, so a resumed conversation's image IDs resolve to a clear reattach
 	// message rather than crashing.
 	visionStore     *visionattach.Store
-	visionService   capabilities.VisionService // caching + locus-aware inspector over visionStore; backs inspect_image
+	visionService   capabilities.VisionService // caching + fallback inspector over visionStore; backs inspect_image
 	toolSvc         toolssvc.Catalog           // owns toolRegistry, capRegistry, dispatchEngine
 	persistSvc      persistsvc.Service         // owns retentionSweeper, compactionGen, contextLoader
 	permBroker      permissions.Broker
@@ -200,6 +199,14 @@ type Server struct {
 	requestAccounting   map[string]requestAccountingSnapshot
 
 	buildVersion string // surfaced in exported trajectory metadata
+	// restartAgentNotice is the mode-appropriate follow-up text the
+	// restart_agent capability reports after scheduling its self-bounce:
+	// who relaunches the agent in this startup mode. Empty = ordinary
+	// install (CLI reconnect loop relaunches); a development generation
+	// host sets the pinned-session truth (restart the CLI; the launcher
+	// starts a fresh host). Set via SetRestartAgentNotice before
+	// InstallCapabilities; read once at capability wiring.
+	restartAgentNotice string
 
 	events *eventHub // server->client push fan-out (SubscribeEvents)
 
@@ -349,9 +356,12 @@ func (s *Server) InstallCapabilities() {
 		EnterProfile: func(convID, name string) error {
 			return s.setSessionProfile(convID, name)
 		},
-		// restart_agent bounces the singleton agent via a self-SIGTERM once the
+		// restart_agent bounces the agent process via a self-SIGTERM once the
 		// user approves at the confirm gate. Same drain+child-stop path as the
-		// ShutdownAgent RPC; the CLI reconnect loop auto-launches a fresh agent.
+		// ShutdownAgent RPC. Who relaunches a fresh agent afterwards is
+		// mode-specific (see s.restartAgentNotice): ordinary installs rely on
+		// the CLI reconnect loop; pinned development hosts require a CLI
+		// restart (the launcher starts the fresh host).
 		SessionModel:   s.sessionModel,
 		RestartRuntime: s.restartRuntimeTool,
 		ReasoningDiagnostic: func(ctx context.Context, spec reasoningexperiment.Spec) (reasoningexperiment.Report, error) {
@@ -366,6 +376,7 @@ func (s *Server) InstallCapabilities() {
 			s.scheduleSelfShutdown()
 			return nil
 		},
+		RestartAgentNotice: s.restartAgentNotice,
 		// inspect_image resolves per-conversation images from the SAME store the
 		// runner registers placeholders into (see runnerDeps.VisionStore) and asks
 		// the vision model a focused question. nil when vision is unconfigured, in
@@ -440,22 +451,16 @@ func (s *Server) runtimeMgr() localruntime.Manager {
 }
 
 // runtimeWantedModels returns the set of model refs that SHOULD be present on
-// disk for a runtime — its "default tier set" — sourced from config. Today
-// that is just the configured default model; when tier models (most_capable /
-// everyday / fast_light / …) become part of the ensured set, they are added
-// here, and the engine-agnostic EnsureModelsPresent fetches them uniformly for
-// every backend. Ollama manages its own model presence, so it wants nothing
-// from this path.
+// disk for a runtime: its effective default (warm) model — the explicit pin,
+// else the most-capable tier's model — resolved through the same
+// runtimeDefaultModel seam the readiness and observer paths use. When tier
+// models beyond the most-capable default become part of the ensured set, they
+// are added here, and the engine-agnostic EnsureModelsPresent fetches them
+// uniformly for every backend. Ollama manages its own model presence, so it
+// wants nothing from this path.
 func runtimeWantedModels(cfg config.Config, runtime string) []string {
-	switch runtime {
-	case "mistralrs":
-		if m := strings.TrimSpace(cfg.MistralRS.DefaultModel); m != "" {
-			return []string{m}
-		}
-	case "llama_server":
-		if m := strings.TrimSpace(cfg.LlamaServer.DefaultModel); m != "" {
-			return []string{m}
-		}
+	if m := runtimeDefaultModel(cfg, runtime); m != "" {
+		return []string{m}
 	}
 	return nil
 }
@@ -475,10 +480,20 @@ func runtimeWantedModels(cfg config.Config, runtime string) []string {
 // (which reads committed config) would see stale state — e.g. mid-UpdateConfig,
 // after mutating c.OpenRuntime but before the mutation lands.
 func effectiveOpenModelFor(cfg config.Config, t config.Tier) string {
-	if id, ok := cfg.Models.OverrideFor(cfg.OpenRuntime, t); ok {
+	return effectiveTierModelFor(cfg, cfg.OpenRuntime, t)
+}
+
+// effectiveTierModelFor is effectiveOpenModelFor for an explicit runtime, not
+// just the active one: the runtime's tier override, else that runtime's
+// catalog default for this machine's RAM. This is the resolution the
+// default-model seam (runtimeDefaultModel) falls back to when no explicit
+// pin is configured, so an unpinned runtime warms and reports readiness for
+// the same model its most-capable tier resolves to.
+func effectiveTierModelFor(cfg config.Config, runtime string, t config.Tier) string {
+	if id, ok := cfg.Models.OverrideFor(runtime, t); ok {
 		return id
 	}
-	return catalogdefaults.ForRuntime(cfg.OpenRuntime, uint64(sysram.Total()))[string(t)]
+	return catalogdefaults.ForRuntime(runtime, uint64(sysram.Total()))[string(t)]
 }
 
 func (s *Server) ensureRuntimeModelsPresent(ctx context.Context, cfg config.Config, runtime string) {
@@ -820,7 +835,7 @@ func (s *Server) notifyTaskChange(parent string) {
 		defer s.taskWakeWG.Done()
 		for {
 			s.taskRunMu.Lock()
-			if s.workFenced.Load() || s.taskManagerClosed || !s.taskWakePending[parent] {
+			if s.workFenced.Load() || s.taskManagerClosed || !s.taskWakePending[parent] || ctx.Err() != nil {
 				delete(s.taskWakePending, parent)
 				s.taskRunMu.Unlock()
 				return
@@ -1194,6 +1209,9 @@ func (s *Server) UpsertCloudProfile(ctx context.Context, req *proto.UpsertCloudP
 	if name == "" {
 		return &proto.UpsertCloudProfileResponse{Ok: false, Error: "profile name is required"}, nil
 	}
+	if name == config.ProfileNameLocal {
+		return &proto.UpsertCloudProfileResponse{Ok: false, Error: config.ValidCloudProfileName(name).Error()}, nil
+	}
 	c := s.cfgSvc.Get()
 	np, _ := c.Profile(name)
 	np.Name = name
@@ -1314,9 +1332,14 @@ func (s *Server) RemoveCloudProfile(ctx context.Context, req *proto.RemoveCloudP
 	if candidate.SecondaryCloudProfile == name {
 		candidate.SecondaryCloudProfile = ""
 	}
-	if candidate.SecondaryBackupCloudProfile == name {
-		candidate.SecondaryBackupCloudProfile = ""
+	secondaryBackups := candidate.SecondaryBackups()
+	keptSecondary := secondaryBackups[:0]
+	for _, backup := range secondaryBackups {
+		if backup != name {
+			keptSecondary = append(keptSecondary, backup)
+		}
 	}
+	candidate.SetSecondaryBackups(keptSecondary)
 	if err := candidate.ValidateRouting(); err != nil {
 		return &proto.RemoveCloudProfileResponse{Error: err.Error()}, nil
 	}
@@ -1347,9 +1370,10 @@ func (s *Server) RemoveCloudProfile(ctx context.Context, req *proto.RemoveCloudP
 }
 
 // resolveMainProvider picks the inference.Provider for the main tool-loop per the
-// active Locus Mode. Returns the provider, whether it's the cloud tier, whether
-// this is a fallback (preferred tier unavailable), or an error when the mode
-// forbids crossing and the required tier has no provider wired.
+// configured provider set. Returns the provider, whether it's the cloud tier, whether
+// this is a fallback (the configured primary chain was unavailable and the next
+// entry of the set served the request), or an error when the set offers no
+// usable provider.
 // Delegates to providerSvc.Main().
 func (s *Server) resolveMainProvider() (inference.Provider, bool, bool, error) {
 	return s.providerSvc.Main()
@@ -1398,6 +1422,13 @@ func (s *Server) SetRetentionSweeper(sw *retention.Sweeper) {
 // SetBuildVersion records the binary version for generated metadata such as
 // trajectory exports. Empty versions fall back to "dev" at point of use.
 func (s *Server) SetBuildVersion(v string) { s.buildVersion = strings.TrimSpace(v) }
+
+// SetRestartAgentNotice sets the mode-appropriate follow-up text the
+// restart_agent capability reports after scheduling its self-bounce (who
+// relaunches the agent in this startup mode). Empty keeps the ordinary-install
+// default. Must be called before InstallCapabilities; the notice is read once
+// at capability wiring.
+func (s *Server) SetRestartAgentNotice(notice string) { s.restartAgentNotice = notice }
 
 // SetLoopCompactorFactory attaches the per-dispatch synchronous compactor
 // factory used by sub-agent tool loops. Main turns compact asynchronously via
@@ -1473,10 +1504,10 @@ func newServerWithConfig(a *agent.Agent, router RouterCloudUpdater, coordinator 
 	// The live meter denominator must track the same capacity the turn used.
 	s.agent.SetContextWindowResolver(s.cloudContextWindow)
 	s.agent.SetManagedCandidates(s.DispatchCandidates)
-	// Build the shared vision-as-tool store and service. Cloud vision is preferred
-	// whenever the current locus permits cloud; open_only remains a hard no-cloud
-	// boundary. The local/open vision lane remains wired as fallback so images can
-	// still work in open-only deployments once a local model is validated. The
+	// Build the shared vision-as-tool store and service. Cloud vision is the
+	// preferred lane when a cloud provider is configured; the local/open vision
+	// lane remains wired as fallback so images can still work when the cloud
+	// lane is unavailable once a local model is validated. The
 	// store is threaded into the runner (rewrite) and the service into
 	// InstallCapabilities (lookup).
 	s.visionStore, s.visionService = toolstack.BuildVision(toolstack.VisionDeps{
@@ -1484,7 +1515,6 @@ func newServerWithConfig(a *agent.Agent, router RouterCloudUpdater, coordinator 
 		OpenVisionModel: openModelsResolver.VisionModel,
 		CloudProvider:   func() inference.Provider { return s.providerSvc.Cloud() },
 		CloudTarget:     func() (visioninspect.Resolved, bool) { return toolstack.ResolveCloudVision(s.providerSvc.Cloud()) },
-		Mode:            func() locus.Mode { m, _ := locus.ParseMode(s.providerSvc.LocusMode()); return m },
 	})
 	// Construct the persistence service. It wraps the agent for store access;
 	// the agent itself is NOT owned by this service. The func-value collaborators
@@ -1804,12 +1834,6 @@ func (s *Server) SetConfigPersistence(path string, cfg config.Config) error {
 	return nil
 }
 
-// LocusMode returns the currently configured Locus Mode (live; reflects
-// UpdateConfig). Used by the agent for co-processor tier resolution.
-func (s *Server) LocusMode() string {
-	return s.providerSvc.LocusMode()
-}
-
 // UpdateConfig implements proto.AgentServer — updates runtime config without restart.
 //
 // Split: the config service owns parse→validate→mutate→persist; the
@@ -1947,22 +1971,28 @@ func (s *Server) updateConfigLocked(ctx context.Context, req *proto.UpdateConfig
 		}
 		// Runtime-swap auto-configure: for llama_server, run headless detection
 		// so an edit like `local_runtime: llama_server` in config.yaml
-		// populates Binary + DefaultModel from the environment (PATH lookup +
-		// GGUF scan) instead of silently landing a swap that fails on the next
-		// inference call. The swap itself proceeds either way — a failed
-		// detection lands as a OpenRuntimeStatusChanged{ok=false} event so
-		// the CLI can offer the install/model-picker flow.
+		// populates Binary from the environment (PATH lookup) instead of
+		// silently landing a swap that fails on the next inference call.
+		// DefaultModel is deliberately NOT persisted from detection: the pin
+		// is an explicit user override of the warm model, and an unset pin now
+		// falls back to the most-capable tier, so a transient auto-pick must
+		// not freeze into config.yaml. The swap itself proceeds either way —
+		// a failed detection lands as a OpenRuntimeStatusChanged{ok=false}
+		// event so the CLI can offer the install/model-picker flow.
 		if req.OpenRuntime == "llama_server" {
-			// Detect populates c.LlamaServer.Binary/DefaultModel in place from
-			// the environment (PATH + GGUF scan). We no longer capture the
-			// error here — the fresh chip is emitted by the runtime-agnostic
-			// openRuntimeStatus broadcast below, which re-derives readiness.
+			// Detect populates c.LlamaServer.Binary (and, when it can
+			// auto-pick, DefaultModel) in place from the environment (PATH +
+			// GGUF scan). We no longer capture the error here — the fresh chip
+			// is emitted by the runtime-agnostic openRuntimeStatus broadcast
+			// below, which re-derives readiness.
+			pin := c.LlamaServer.DefaultModel
 			if err := llamaserver.Detect(ctx, &c.LlamaServer); err != nil {
 				fmt.Printf("UpdateConfig: llama-server detection: %v\n", err)
 			} else {
 				fmt.Printf("UpdateConfig: llama-server auto-configured — binary=%s default_model=%s\n",
 					c.LlamaServer.Binary, c.LlamaServer.DefaultModel)
 			}
+			c.LlamaServer.DefaultModel = pin
 		}
 		// Provider block handled by providerSvc.Reconfigure (called below after
 		// all mutations are assembled). The resolved model is computed here and
@@ -1979,14 +2009,6 @@ func (s *Server) updateConfigLocked(ctx context.Context, req *proto.UpdateConfig
 		// runtime being switched to — ready / downloading / missing.
 		effects = append(effects, func() { s.ensureRuntimeModelsPresent(ctx, c, req.OpenRuntime) })
 		effects = append(effects, func() { s.broadcastOpenRuntimeStatus(s.openRuntimeStatus(ctx, c, req.OpenRuntime)) })
-	}
-
-	if req.LocusMode != "" {
-		if _, err := locus.ParseMode(req.LocusMode); err != nil {
-			return &proto.UpdateConfigResponse{Success: false, Message: err.Error()}, nil
-		}
-		changes = append(changes, fmt.Sprintf("locus_mode=%s", req.LocusMode))
-		fmt.Printf("UpdateConfig: Locus mode set to %s\n", req.LocusMode)
 	}
 
 	if req.ElideToolResults != "" {
@@ -2372,10 +2394,6 @@ func (s *Server) updateConfigLocked(ctx context.Context, req *proto.UpdateConfig
 		c.CloudBaseURL = req.CloudBaseUrl
 		effects = append(effects, func() { s.broadcastConfigChanged("cloud_base_url", req.CloudBaseUrl) })
 	}
-	if req.LocusMode != "" {
-		c.LocusMode = req.LocusMode
-		effects = append(effects, func() { s.broadcastConfigChanged("locus_mode", req.LocusMode) })
-	}
 
 	// Commit all config mutations to the service and persist.
 	if authoritative != nil {
@@ -2425,10 +2443,10 @@ func (s *Server) updateConfigLocked(ctx context.Context, req *proto.UpdateConfig
 			effects = append(effects, func() { s.broadcastConfigChanged("local_model", resolvedModel) })
 		}
 		if resolvedModel == "" && req.OpenRuntime == "llama_server" {
-			resolvedModel = c.LlamaServer.DefaultModel
+			resolvedModel = runtimeDefaultModel(c, "llama_server")
 		}
 		if resolvedModel == "" && req.OpenRuntime == "mistralrs" {
-			resolvedModel = c.MistralRS.DefaultModel
+			resolvedModel = runtimeDefaultModel(c, "mistralrs")
 		}
 		if resolvedModel == "" && req.OpenRuntime != "" {
 			resolvedModel = effectiveOpenModelFor(c, config.TierEveryday)
@@ -2474,11 +2492,11 @@ func (s *Server) updateConfigLocked(ctx context.Context, req *proto.UpdateConfig
 	}
 
 	// Dispatch prefers the mode captured in the immutable provider graph over
-	// the live config. Publish a fresh graph after mode updates (including
-	// reapplying the same mode), rather than mixing new policy with old bindings.
+	// the live config. Publish a fresh graph after authoritative updates,
+	// rather than mixing new policy with old bindings.
 	// Rebuild also publishes the new policy when cloud is unavailable, so
 	// cloud-only fails closed instead of retaining a stale local-only route.
-	if req.LocusMode != "" || authoritative != nil {
+	if authoritative != nil {
 		if err := s.rebuildCloud(); err != nil {
 			var unavailable *providers.CloudUnavailableError
 			if !errors.As(err, &unavailable) {
@@ -2977,7 +2995,6 @@ func (s *Server) GetConfig(ctx context.Context, req *proto.GetConfigRequest) (*p
 		CloudState:                state,
 		Port:                      cfg.Port,
 		OpenRuntime:               cfg.OpenRuntime,
-		LocusMode:                 cfg.LocusMode,
 		WatchdogEnabled:           cfg.Watchdog.Enabled,
 		WatchdogEcho:              cfg.Watchdog.Echo,
 		WatchdogMode:              cfg.Watchdog.Mode,
@@ -3433,7 +3450,7 @@ func (s *Server) DownloadRuntimeModel(ctx context.Context, req *proto.DownloadRu
 		if err != nil {
 			return &proto.DownloadRuntimeModelResponse{Ok: false, Error: err.Error()}, nil
 		}
-		rec, err := buildCatalogDownloadRecord(ctx, dl, got.ID, req.GetModelId(), req.GetRuntime(), defaultModelDir(s.cfgSvc.Get()))
+		rec, err := buildCatalogDownloadRecord(ctx, dl, got.ID, req.GetFile(), req.GetModelId(), req.GetRuntime(), defaultModelDir(s.cfgSvc.Get()))
 		if err != nil {
 			return &proto.DownloadRuntimeModelResponse{Ok: false, Error: err.Error()}, nil
 		}
@@ -3457,7 +3474,8 @@ func (s *Server) DownloadRuntimeModel(ctx context.Context, req *proto.DownloadRu
 
 // buildCatalogDownloadRecord turns an online-catalog id into an enrollable
 // download record via the active backend: fetch Detail (for the arch gate),
-// refuse an architecture llama.cpp can't load, pick the default quant, resolve
+// refuse an architecture llama.cpp can't load, pick the requested quant file
+// (or the default quant when the request names none), resolve
 // its URL(s), and place the file(s) under modelDir. Multi-shard aware —
 // DownloadURLs may hold several shard URLs (the manager fetches them all).
 // activeCatalogFormat returns the model format the active open runtime browses
@@ -3515,9 +3533,11 @@ func (s *Server) activeCatalogFormat() string {
 
 // runtimeArchSupported reports whether the target runtime's build can load a
 // model of this architecture. The compatibility gate is runtime-specific:
-// llama-server and mistral.rs compile in different loader sets (mistral.rs can
-// load qwen3next; llama.cpp can't), so the gate is chosen by the download's
-// target runtime rather than hardcoded to llama-server.
+// llama-server and mistral.rs compile in different loader sets and use
+// different architecture-name spaces (llama.cpp gates on the 1.2.0
+// llama-arch.cpp table; mistral.rs on its own model_type registry), so the
+// gate is chosen by the download's target runtime rather than hardcoded to
+// llama-server.
 func runtimeArchSupported(runtime, arch string) bool {
 	if strings.EqualFold(runtime, "mistralrs") {
 		return mistralrscompat.Supported(arch)
@@ -3529,7 +3549,10 @@ func runtimeArchSupported(runtime, arch string) bool {
 // a source that yields local files can produce a download record, and taking
 // the narrower interface makes handing it a servable-only source a
 // compile-time error.
-func buildCatalogDownloadRecord(ctx context.Context, backend catalog.Downloadable, id, modelID, runtime, modelDir string) (localruntime.ModelRecord, error) {
+//
+// wantFile names a specific quant variant file; empty falls back to the
+// default-quant pick.
+func buildCatalogDownloadRecord(ctx context.Context, backend catalog.Downloadable, id, wantFile, modelID, runtime, modelDir string) (localruntime.ModelRecord, error) {
 	detail, err := backend.Detail(ctx, id)
 	if err != nil {
 		return localruntime.ModelRecord{}, fmt.Errorf("catalog detail for %q: %w", id, err)
@@ -3537,9 +3560,25 @@ func buildCatalogDownloadRecord(ctx context.Context, backend catalog.Downloadabl
 	if !runtimeArchSupported(runtime, detail.Architecture) {
 		return localruntime.ModelRecord{}, fmt.Errorf("%s can't run %q: unsupported architecture %q (switch the runtime or pick a compatible model)", runtime, id, detail.Architecture)
 	}
-	file, ok := pickDefaultQuant(detail.Variants)
-	if !ok {
-		return localruntime.ModelRecord{}, fmt.Errorf("no downloadable quant files for %q", id)
+	// An explicit file overrides the default-quant pick; it must name a
+	// variant the catalog actually offers. Any shard of a sharded quant
+	// names the group — ResolveDownload expands it to the whole set.
+	file, ok := catalog.Variant{}, false
+	if wantFile != "" {
+		for _, v := range detail.Variants {
+			if v.Name == wantFile {
+				file, ok = v, true
+				break
+			}
+		}
+		if !ok {
+			return localruntime.ModelRecord{}, fmt.Errorf("model %q offers no file %q (pick a variant from its catalog listing)", id, wantFile)
+		}
+	} else {
+		file, ok = pickDefaultQuant(detail.Variants)
+		if !ok {
+			return localruntime.ModelRecord{}, fmt.Errorf("no downloadable quant files for %q", id)
+		}
 	}
 	plan, err := backend.ResolveDownload(ctx, id, file.Name)
 	if err != nil {
@@ -4481,8 +4520,9 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			return tr.err
 		}
 
-		// If the runner returned a synthetic locus-error FinalText (no real loop
-		// ran), wrap it in a FinalResponse and exit.  The runner signals this by
+		// If the runner returned a synthetic provider-selection error FinalText
+		// (no real loop ran), wrap it in a FinalResponse and exit.  The runner
+		// signals this by
 		// returning a non-empty FinalText with no Model set. This is a request
 		// end: seal the lossless subscription and deliver its entire remaining
 		// queue BEFORE the terminal FinalResponse — an empty channel does not
@@ -4938,7 +4978,8 @@ func taskSnapshotToProto(t runnersvc.TaskSnapshot) *proto.TaskNode {
 }
 
 // primaryModel returns the model the context meter measures against: the
-// locus route's primary serving model. Delegates to providerSvc.PrimaryModel().
+// primary serving model of the configured provider set. Delegates to
+// providerSvc.PrimaryModel().
 func (s *Server) primaryModel() string {
 	return s.providerSvc.PrimaryModel()
 }

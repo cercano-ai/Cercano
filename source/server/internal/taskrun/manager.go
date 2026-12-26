@@ -62,7 +62,9 @@ type Manager struct {
 	// notifications already pending when the wait began never replay into a
 	// busy loop.
 	waitWake map[string][]chan struct{}
-	closed   atomic.Bool
+	// offerAttempts tracks bounded re-offers per child task id (guarded by mu).
+	offerAttempts map[string]int
+	closed        atomic.Bool
 	wg       sync.WaitGroup
 	// Notify is nonblocking host scheduling, not a turn-scoped progress callback.
 	notify      func(string)
@@ -141,7 +143,29 @@ func newManagerWithInitialization(store conversation.TaskStore, execute Executor
 			return nil, err
 		}
 	}
-	return &Manager{store: store, execute: execute, ctx: ctx, cancel: cancel, active: make(map[string]*execution), waitWake: make(map[string][]chan struct{}), notify: notify}, nil
+	return &Manager{store: store, execute: execute, ctx: ctx, cancel: cancel, active: make(map[string]*execution), waitWake: make(map[string][]chan struct{}), offerAttempts: make(map[string]int), notify: notify}, nil
+}
+
+// incrementOfferAttempts bumps the bounded re-offer counter for a child task
+// after a review turn ended without a recorded decision, returning the new
+// total.
+func (m *Manager) incrementOfferAttempts(id string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.offerAttempts == nil {
+		m.offerAttempts = make(map[string]int)
+	}
+	m.offerAttempts[id]++
+	return m.offerAttempts[id]
+}
+
+// clearOfferAttempts drops the bounded re-offer counter for a task once a
+// decision (approve or explicit decline) has been recorded for its pending
+// request.
+func (m *Manager) clearOfferAttempts(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.offerAttempts, id)
 }
 
 func (m *Manager) Launch(ctx context.Context, spec dispatch.Spec) (conversation.TaskRecord, error) {

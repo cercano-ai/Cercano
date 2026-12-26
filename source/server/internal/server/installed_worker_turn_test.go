@@ -132,7 +132,6 @@ func TestInstalledWorkerSuccessfulTurnAfterAliasSwitch(t *testing.T) {
 	cfg := config.Defaults()
 	cfg.ExecutionMode = "worker"
 	cfg.WorkerIdleTimeoutSeconds = -1
-	cfg.LocusMode = "cloud_only"
 	cfg.ActiveCloudProfile = "normal"
 	cfg.BackupCloudProfile = ""
 	cfg.CloudProfiles = []config.CloudProfile{{Name: "normal", Flavor: "chat_completions", Model: "fixture", BaseURL: api.URL}}

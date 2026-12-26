@@ -530,33 +530,17 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 		}
 	}()
 	defer func() { returned.CumulativeTokens = tokenBudget }()
-	maxTokens := config.DefaultToolLoopMaxTokensPerTurn
-	if in.MaxTokensPerTurn > 0 {
-		maxTokens = in.MaxTokensPerTurn
-	}
-	if in.ContextWindow > 0 {
-		// A cloud-sized output reserve can consume most of a small local
-		// context before the compact tool catalog and system prompt are sent.
-		// The reserve is subtracted from the same window the prompt must fit
-		// in, so on a 16K local model the 8K default leaves too little room and
-		// the request fails preflight before a single token is sent.
-		//
-		// This clamp is deliberately NOT gated on TightContextFallback. That
-		// flag also switches the catalog to the restricted compact tool set, so
-		// reusing it here would silently strip a sub-agent's granted tools to
-		// fix a budgeting problem. Any caller with a resolved window gets the
-		// reserve bounded; only the tight-context retry changes the catalog.
-		//
-		// Large windows are unaffected: a 200K cloud window yields a 50K limit,
-		// far above the 8K default, so this is a no-op off small local models.
-		localOutputLimit := in.ContextWindow / 4
-		if localOutputLimit < 1024 {
-			localOutputLimit = 1024
-		}
-		if maxTokens > localOutputLimit {
-			maxTokens = localOutputLimit
-		}
-	}
+	// initialContextWindow backstops the per-request clamp: the loop's target
+	// resolution replaces in.ContextWindow each iteration, and a managed local
+	// route reports Destination "local" with NO window (local runtime providers
+	// carry no scoped metadata), which would otherwise silently lift the
+	// small-window clamp that the caller's resolved window imposed.
+	initialContextWindow := in.ContextWindow
+	// This pre-loop value feeds only paths that reach a request without the
+	// loop's own per-iteration recompute (the resumed-pending branch and the
+	// post-loop final-answer requests); every ordinary iteration recomputes
+	// from the freshly resolved target below.
+	maxTokens := perRequestOutputCap(in, inference.TargetForContext(ctx, in.Provider, inference.Call{Model: in.Model, Tier: in.Tier, FallbackTier: in.FallbackTier}), initialContextWindow)
 
 	userMessage := llm.Message{Role: llm.RoleUser, Blocks: buildUserBlocks(in.UserInput, in.Images)}
 	hist := []llm.Message(nil)
@@ -589,8 +573,10 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 	// profile restricts, forbidden tools are filtered out of the catalog so the
 	// model never reaches for a tool it can't have. Enforcement is separate,
 	// below at the gate — filtering is ergonomics, not the fence.
+	// The catalog is conversation-scoped: per-conversation presence (a paused
+	// child with a budget request) is re-evaluated on every rebuild.
 	hydratedTools := map[string]bool{}
-	catalog := buildCompactToolCatalog(in.Registry, in.Profile, in.TightContextFallback, hydratedTools, in.DebugMode)
+	catalog := buildCompactToolCatalog(in.Registry, in.Profile, in.TightContextFallback, hydratedTools, in.ConversationID, in.DebugMode)
 	if in.TightContextFallback {
 		log.Printf("[tool-loop] compact fallback catalog: conv=%s provider=%s model=%s tools=%d names=%v", in.ConversationID, in.Provider.Name(), in.Model, len(catalog), toolNamesForLog(catalog))
 	}
@@ -829,13 +815,21 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 				in.ContextWindow, in.ContextWindowKnown = capacity.Window, true
 				ctx = llm.WithRuntimeContext(ctx, capacity)
 			}
+			// The output cap follows the route, request by request: a failover
+			// leg switch re-resolves the target above, and the backup's request
+			// must be budgeted against the BACKUP's supported output cap (or the
+			// default when it reports none) — never the primary's. Runs after
+			// the runtime-context refresh so a local model's clamp uses its
+			// runtime-confirmed window, and falls back to the loop's initial
+			// window when the resolved target reports none.
+			maxTokens = perRequestOutputCap(in, target, initialContextWindow)
 
 			// Tool results can add image blocks after the initial user/history rewrite.
 			// Re-apply the vision-as-tool transform before every provider request so a
 			// screenshot returned by a tool cannot be replayed as raw base64 on the next
 			// iteration.
 			hist = RewriteImagesToPlaceholders(in.VisionStore, in.ConversationID, hist)
-			catalog = buildCompactToolCatalog(in.Registry, in.Profile, in.TightContextFallback, hydratedTools, in.DebugMode)
+			catalog = buildCompactToolCatalog(in.Registry, in.Profile, in.TightContextFallback, hydratedTools, in.ConversationID, in.DebugMode)
 			// Compact BEFORE estimating the request budget so a compaction pass can
 			// actually relieve pressure, rather than running after mechanical
 			// trimming has already dropped messages. Sub-agent dispatches keep
@@ -883,7 +877,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			in.System = baseSystem + autonomyContext(ctx, in.Autonomy, in.ConversationID)
 			effectiveSystem := in.System
 			if in.TightContextFallback {
-				effectiveSystem += compactToolDirectory(in.Registry, in.Profile, hydratedTools, in.DebugMode)
+				effectiveSystem += compactToolDirectory(in.Registry, in.Profile, hydratedTools, in.ConversationID, in.DebugMode)
 				log.Printf("[tool-loop] compact fallback catalog: conv=%s provider=%s model=%s iter=%d tools=%d hydrated=%d names=%v", in.ConversationID, in.Provider.Name(), in.Model, iter+1, len(catalog), len(hydratedTools), toolNamesForLog(catalog))
 			}
 			preserveTail := preservedLoopTail(hist, priorHistoryCount, protectedPrefix)
@@ -962,7 +956,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 				tr.ModelResponse(iter+1, in.Provider.Name(), in.Model, llm.ChatResponse{}, err)
 				return ToolLoopResult{Iterations: iter + 1, History: hist, InputTokens: lastIn, OutputTokens: lastOut, LastRequestBudget: budget, CalledTools: calledTools, ToolCallCount: toolCallCount}, err
 			}
-			resp, err = collectStream(ctx, rdr, in.OnTextDelta, noticeSink(in))
+			resp, err = collectStreamFrom(ctx, in.Provider.Name(), rdr, in.OnTextDelta, noticeSink(in))
 			rdr.Close()
 			if resp.Route != nil {
 				actualRoute = resp.Route
@@ -1006,8 +1000,8 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			} else {
 				appendTurn(llm.Message{Role: llm.RoleAssistant, Blocks: resp.Blocks})
 			}
-			log.Printf("[tool-loop] model response: conv=%s provider=%s model=%s iter=%d tool_calls=%d text_len=%d tokens_in=%d tokens_out=%d text_prefix=%q",
-				in.ConversationID, in.Provider.Name(), in.Model, iter+1, len(toolCalls), len([]rune(finalText)), lastIn, lastOut, truncateRunes(strings.TrimSpace(finalText), 160))
+			log.Printf("[tool-loop] model response: conv=%s provider=%s model=%s iter=%d stop_reason=%q tool_calls=%d text_len=%d tokens_in=%d tokens_out=%d text_prefix=%q",
+				in.ConversationID, in.Provider.Name(), in.Model, iter+1, resp.StopReason, len(toolCalls), len([]rune(finalText)), lastIn, lastOut, truncateRunes(strings.TrimSpace(finalText), 160))
 			lastBudget = budget
 			if tokenBudget.Exhausted() && len(toolCalls) > 0 {
 				if in.Resumable {
@@ -1025,6 +1019,27 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			}
 		} // provider phase; a resumed batch must not request or record this response again
 		if len(toolCalls) == 0 {
+			// A safety refusal arrives as a SUCCESSFUL stream (200, stop reason
+			// "refusal", usually no content) — without this check it would end
+			// the turn as a silent empty reply. Surface it typed, keep whatever
+			// text arrived before the decline, and never retry: the trigger
+			// rides the conversation history, so the same request would be
+			// declined again.
+			if llm.IsRefusal(resp.StopReason) {
+				emit(LoopEvent{Kind: LoopNotice, Summary: "The provider's safety classifier declined this request — no reply was produced."})
+				return ToolLoopResult{
+						FinalText: finalText, FinalBlocks: resp.Blocks,
+						Iterations: iter + 1, History: hist,
+						InputTokens: lastIn, OutputTokens: lastOut,
+						LastRequestBudget: budget,
+						CalledTools:       calledTools, ToolCallCount: toolCallCount,
+					}, &llm.Error{
+						Class:    llm.ErrRefusal,
+						Provider: in.Provider.Name(),
+						Err: fmt.Errorf("the model declined this request (stop reason %q): the provider's safety classifier produced no reply — the trigger usually rides the conversation history, so this conversation will keep being declined; start a fresh conversation or trim the history",
+							resp.StopReason),
+					}
+			}
 			if in.ChildResults != nil {
 				note, err := in.ChildResults(ctx, true)
 				if err != nil {
@@ -1096,6 +1111,15 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 					if retryCap <= maxTokens {
 						// No strictly larger supported cap: honest incomplete,
 						// not a doomed replay of the same request.
+						//
+						// Thinking counts against the output limit. When the
+						// provider reports it, say so: "no text" with the whole
+						// limit spent on thinking is a too-small limit for this
+						// model, not an empty answer.
+						thinking := ""
+						if r := resp.Usage.Reasoning; r.Known && r.Value > 0 {
+							thinking = fmt.Sprintf("; the provider reported %d of the %d-token limit as thinking", r.Value, maxTokens)
+						}
 						return ToolLoopResult{
 								FinalText: finalText, FinalBlocks: resp.Blocks,
 								Iterations: iter + 1, History: hist,
@@ -1104,8 +1128,8 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 							}, &llm.Error{
 								Class:    llm.ErrOutputTruncated,
 								Provider: in.Provider.Name(),
-								Err: fmt.Errorf("the final reply was cut off at the output-token limit before any text was produced (stop reason %q) and no larger supported output cap is available — the text is explicitly incomplete",
-									resp.StopReason),
+								Err: fmt.Errorf("the final reply was cut off at the output-token limit before any text was produced (stop reason %q) and no larger supported output cap is available%s — the text is explicitly incomplete",
+									resp.StopReason, thinking),
 							}
 					}
 					contCap = retryCap
@@ -1137,7 +1161,7 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 						CalledTools: calledTools, ToolCallCount: toolCallCount,
 					}, cErr
 				}
-				cresp, cErr := collectStream(ctx, cRdr, in.OnTextDelta, noticeSink(in))
+				cresp, cErr := collectStreamFrom(ctx, in.Provider.Name(), cRdr, in.OnTextDelta, noticeSink(in))
 				cRdr.Close()
 				tr.ModelResponse(iter+1, in.Provider.Name(), cresp.Model, cresp, cErr)
 				// Aggregate usage across the severed answer and its
@@ -1193,6 +1217,13 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 						Provider: in.Provider.Name(),
 						Err: fmt.Errorf("the reply was cut off at the output-token limit again on the tools-disabled continuation (stop reason %q) — the text is explicitly incomplete",
 							cresp.StopReason),
+					}
+				}
+				if llm.IsRefusal(cresp.StopReason) {
+					return contResult, &llm.Error{
+						Class:    llm.ErrRefusal,
+						Provider: in.Provider.Name(),
+						Err:      fmt.Errorf("the tools-disabled continuation was declined by the provider's safety classifier (stop reason %q) — the text is explicitly incomplete", cresp.StopReason),
 					}
 				}
 				// Completed: the merged prose spans both responses, and
@@ -1354,11 +1385,13 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 				out := llm.Block{Type: llm.BlockToolResult, ToolUseRef: pc.block.ToolUseID}
 				var blocks []llm.Block
 				if err != nil {
-					out.Content = err.Error()
+					// Errors bypass the result constructors, so their content
+					// gets the same ceilings here as successful results below.
+					out.Content = boundToolError(err, in.ContextWindow)
 					out.IsError = true
 					tr.ToolResult(iter+1, pc.block.ToolUseID, pc.block.ToolName, out.Content, true, 0, false)
 					blocks = []llm.Block{out}
-					emit(LoopEvent{Kind: LoopToolExecComplete, ToolUseID: pc.block.ToolUseID, ToolName: pc.block.ToolName, Summary: err.Error(), IsError: true})
+					emit(LoopEvent{Kind: LoopToolExecComplete, ToolUseID: pc.block.ToolUseID, ToolName: pc.block.ToolName, Summary: truncateRunes(out.Content, 200), IsError: true})
 				} else {
 					// Same window ceiling as the sequential path below. R-tier
 					// reads run here, and this is the path the production
@@ -1590,10 +1623,12 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 			res, err := pc.tool.Execute(agenttools.WithInputCallID(execCtx, pc.block.ToolUseID), pc.block.ToolInput)
 			out := llm.Block{Type: llm.BlockToolResult, ToolUseRef: pc.block.ToolUseID}
 			if err != nil {
-				out.Content = err.Error()
+				// Errors bypass the result constructors, so their content gets
+				// the same ceilings here as the success path below.
+				out.Content = boundToolError(err, in.ContextWindow)
 				out.IsError = true
 				tr.ToolResult(iter+1, pc.block.ToolUseID, pc.block.ToolName, out.Content, true, 0, false)
-				emit(LoopEvent{Kind: LoopToolExecComplete, ToolUseID: pc.block.ToolUseID, ToolName: pc.block.ToolName, Summary: err.Error(), IsError: true})
+				emit(LoopEvent{Kind: LoopToolExecComplete, ToolUseID: pc.block.ToolUseID, ToolName: pc.block.ToolName, Summary: truncateRunes(out.Content, 200), IsError: true})
 				results = append(results, out)
 				if IsSessionControlTool(pc.block.ToolName) {
 					appendTurn(llm.Message{Role: llm.RoleUser, Blocks: results})
@@ -1770,7 +1805,7 @@ completion:
 		finalBudget := EstimateRequestBudget(RequestBudgetInput{System: in.System, Messages: hist, MaxTokens: maxTokens, ContextWindow: in.ContextWindow})
 		return ToolLoopResult{Iterations: maxIters, History: hist, InputTokens: lastIn, OutputTokens: lastOut, LastRequestBudget: finalBudget, CalledTools: calledTools, ToolCallCount: toolCallCount}, err
 	}
-	resp, err := collectStream(ctx, rdr, in.OnTextDelta, noticeSink(in))
+	resp, err := collectStreamFrom(ctx, in.Provider.Name(), rdr, in.OnTextDelta, noticeSink(in))
 	rdr.Close()
 	tr.ModelResponse(maxIters+1, in.Provider.Name(), resp.Model, resp, err)
 	addUsage(resp)
@@ -1811,6 +1846,19 @@ completion:
 				Provider: in.Provider.Name(),
 				Err: fmt.Errorf("the iteration-cap final answer was cut off at the output-token limit (stop reason %q) — the text is explicitly incomplete",
 					resp.StopReason),
+			}
+	}
+	if llm.IsRefusal(resp.StopReason) {
+		return ToolLoopResult{
+				FinalText: finalText, FinalBlocks: resp.Blocks,
+				Iterations: maxIters, History: hist,
+				InputTokens: resp.InputTokens, OutputTokens: resp.OutputTokens,
+				LastRequestBudget: EstimateRequestBudget(RequestBudgetInput{System: in.System, Messages: hist, MaxTokens: maxTokens, ContextWindow: in.ContextWindow}),
+				CalledTools:       calledTools, ToolCallCount: toolCallCount,
+			}, &llm.Error{
+				Class:    llm.ErrRefusal,
+				Provider: in.Provider.Name(),
+				Err:      fmt.Errorf("the iteration-cap final answer was declined by the provider's safety classifier (stop reason %q) — no complete reply was produced", resp.StopReason),
 			}
 	}
 	return ToolLoopResult{
@@ -1858,10 +1906,17 @@ func truncateForError(s string) string {
 
 // collectStream delegates to llm.CollectStream, which owns the stream->
 // ChatResponse aggregation (moved to the llm package so provider adapters
-// can reuse it — the codex backend requires streaming). Thin wrapper so the
-// loop call sites stay unchanged.
+// can reuse it — the codex backend requires streaming). The wrapper adds the
+// repetition guard (see repetition.go): every model reply the loop reads goes
+// through it, so a runaway reply is stopped while it streams.
 func collectStream(ctx context.Context, rdr llm.StreamReader, onText func(string), onNotice func(string)) (llm.ChatResponse, error) {
-	return llm.CollectStream(ctx, rdr, onText, onNotice)
+	return collectStreamFrom(ctx, "", rdr, onText, onNotice)
+}
+
+// collectStreamFrom is collectStream for a known serving provider, whose name
+// goes into the typed error when the repetition guard stops the reply.
+func collectStreamFrom(ctx context.Context, provider string, rdr llm.StreamReader, onText func(string), onNotice func(string)) (llm.ChatResponse, error) {
+	return llm.CollectStream(ctx, &guardedStream{StreamReader: rdr, provider: provider}, onText, onNotice)
 }
 
 // noticeSink adapts the loop's event sink into the CollectStream notice
@@ -1897,6 +1952,67 @@ func mergeLengthSeveredPrefix(prefix, cont string) string {
 		return trimmed
 	}
 	return prefix + cont
+}
+
+// perRequestOutputCap selects the output cap for one provider request.
+//
+// Default first: config.DefaultToolLoopMaxTokensPerTurn. When the serving
+// target positively reports the addressed model's supported output cap
+// (output-specific metadata only — see llm.ServingRoute.SupportedOutputCap;
+// Anthropic models on the native API report 32,000), that cap replaces the
+// default: a model whose default thinking alone can consume the whole 8192
+// reserve otherwise returns an empty, explicitly length-truncated reply. Only
+// metadata for the model this request addresses counts — a target naming a
+// different model (a failover backup's metadata against a request re-addressing
+// the primary, for example) is stale and ignored, exactly as in
+// lengthStopRetryCap. Providers without the metadata keep the default.
+//
+// Two bounds then apply, in order. An explicit in.MaxTokensPerTurn wins
+// outright — the caller's override replaces default and metadata cap alike,
+// exactly as it always replaced the default. Last, the small-window clamp:
+//
+// A cloud-sized output reserve can consume most of a small local context
+// before the compact tool catalog and system prompt are sent. The reserve is
+// subtracted from the same window the prompt must fit in, so on a 16K local
+// model the 8K default leaves too little room and the request fails preflight
+// before a single token is sent.
+//
+// This clamp is deliberately NOT gated on TightContextFallback. That flag also
+// switches the catalog to the restricted compact tool set, so reusing it here
+// would silently strip a sub-agent's granted tools to fix a budgeting problem.
+// Any caller with a resolved window gets the reserve bounded; only the
+// tight-context retry changes the catalog.
+//
+// Large windows are unaffected: a 200K cloud window yields a 50K limit, far
+// above the 8K default, so this is a no-op off small local models.
+// fallbackWindow bounds the clamp when the current in.ContextWindow is
+// unresolved: the loop's per-iteration target resolution can replace a
+// caller-resolved window with an unknown one (a managed local route reports
+// no window), and losing the clamp would silently revert a small local model
+// to the unclamped default — the preflight starvation the clamp exists for.
+func perRequestOutputCap(in ToolLoopInput, target llm.ServingRoute, fallbackWindow int) int {
+	maxTokens := config.DefaultToolLoopMaxTokensPerTurn
+	if supportedCap, known := target.SupportedOutputCap(); known &&
+		(target.Model == "" || in.Model == "" || target.Model == in.Model) {
+		maxTokens = supportedCap
+	}
+	if in.MaxTokensPerTurn > 0 {
+		maxTokens = in.MaxTokensPerTurn
+	}
+	window := in.ContextWindow
+	if window <= 0 {
+		window = fallbackWindow
+	}
+	if window > 0 {
+		localOutputLimit := window / 4
+		if localOutputLimit < 1024 {
+			localOutputLimit = 1024
+		}
+		if maxTokens > localOutputLimit {
+			maxTokens = localOutputLimit
+		}
+	}
+	return maxTokens
 }
 
 // lengthStopRetryCap selects the output cap for the single retry of a length

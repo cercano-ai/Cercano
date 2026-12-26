@@ -87,7 +87,7 @@ func TestWorkerRunTurn_InputRolePropagatesToPersistWire(t *testing.T) {
 				Input:          inputText,
 				InputRole:      tc.inputRole,
 				WorkDir:        t.TempDir(),
-				Config:         &proto.ConfigSnapshot{LocusMode: "open_primary"},
+				Config:         &proto.ConfigSnapshot{},
 			}}}); err != nil {
 				t.Fatalf("Send StartTurn: %v", err)
 			}

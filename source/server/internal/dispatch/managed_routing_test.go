@@ -6,7 +6,6 @@ import (
 
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/managedsettings"
 	"cercano/source/server/internal/managedsettings/settingstest"
 	"cercano/source/server/internal/modelpolicy"
@@ -32,7 +31,7 @@ func TestManagedDispatchUsesTaskDefaultsAndQualityBudget(t *testing.T) {
 		tiers := inference.Tiers{Cloud: personal, Open: personal, ManagedRoute: func(context.Context, v1.Route, config.Destination) (inference.Candidate, error) {
 			return inference.Candidate{Provider: approved, IsCloud: true}, nil
 		}}
-		eng := NewEngine(func() inference.Tiers { return tiers }, func() locus.Mode { return locus.OpenOnly }, nil)
+		eng := NewEngine(func() inference.Tiers { return tiers }, nil)
 		eng.SetModelFor(func(bool, config.Tier) string { return "personal-model" })
 		ctx := managedsettings.WithSnapshot(t.Context(), snapshot)
 		if _, err := eng.Dispatch(ctx, Spec{Mode: OneShot, RoutingTask: task, Tier: config.TierMostCapable, Prompt: "Hello"}); err != nil {
@@ -56,7 +55,7 @@ func TestManagedLocalToolNeverCrossesToExternalDefault(t *testing.T) {
 	snapshot := settingstest.Snapshot("company-a", "1", "Review carefully.")
 	snapshot.Policy.TaskDefaults[0].Task = string(config.TaskDispatch)
 	ctx := managedsettings.WithSnapshot(t.Context(), snapshot)
-	eng := NewEngine(func() inference.Tiers { return inference.Tiers{} }, func() locus.Mode { return locus.CloudPrimary }, nil)
+	eng := NewEngine(func() inference.Tiers { return inference.Tiers{} }, nil)
 	_, err := eng.Dispatch(ctx, Spec{Mode: OneShot, LocalOffload: true, Prompt: "Local-only task"})
 	if !modelpolicy.IsDenial(err) {
 		t.Fatalf("local-only request escaped managed restrictions: %v", err)

@@ -33,7 +33,6 @@ func TestCoordinatedAnthropicHostGraph(t *testing.T) {
 	authority := &hostCredentialFake{Store: secrets.NewMemory()}
 	prof := config.CloudProfile{Name: "subscription-profile", Flavor: cloudfactory.FlavorMessages, Route: cloudfactory.RouteSubscription, Model: "fixture", BaseURL: "https://must-not-use.invalid"}
 	c := config.Defaults()
-	c.LocusMode = "cloud_only"
 	c.ActiveCloudProfile = prof.Name
 	c.CloudProfiles = []config.CloudProfile{prof}
 	s := &service{cfgSvc: cfgsvc.New("", c, authority), router: &recordingRouter{}, anthropicFlow: &flow}
@@ -147,7 +146,7 @@ func TestCoordinatedAnthropicHostRefresh(t *testing.T) {
 			})
 			prof := config.CloudProfile{Name: "profile", Flavor: cloudfactory.FlavorMessages, Route: cloudfactory.RouteSubscription, Model: "fixture", BaseURL: "https://config.invalid"}
 			c := config.Defaults()
-			c.LocusMode, c.ActiveCloudProfile, c.CloudProfiles = "cloud_only", prof.Name, []config.CloudProfile{prof}
+			c.ActiveCloudProfile, c.CloudProfiles = prof.Name, []config.CloudProfile{prof}
 			s := &service{cfgSvc: cfgsvc.New("", c, authority), router: &recordingRouter{}, anthropicFlow: &flow}
 			var client *anthropic.Client
 			s.SetCloudBuilder(func(p config.CloudProfile, key string, opts ...cloudfactory.Options) (inference.Provider, error) {

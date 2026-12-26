@@ -37,7 +37,12 @@ func DiscoverInstalledEntry() (bool, error) {
 // SelectInstalledSession asks the installed agent to admit a session and
 // returns the absolute path to its non-fixture selection. It does not fall back
 // to singleton startup or validate the full selection.
-func SelectInstalledSession(ctx context.Context, state, runtime string) (string, error) {
+//
+// newInstance starts a separate host instance of the selected build instead of
+// reusing the running one: recovery flows use it when the current host is stuck
+// holding a conversation, so a fresh destination can take it over while the old
+// host and its conversations stay untouched.
+func SelectInstalledSession(ctx context.Context, state, runtime string, newInstance bool) (string, error) {
 	// Reuse source-launcher discovery, without provisioning or legacy adoption.
 	// The agent remains the authority for private paths and store admission.
 	if state == "" {
@@ -80,7 +85,7 @@ func SelectInstalledSession(ctx context.Context, state, runtime string) (string,
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, binary, "development-launch", "--installed", "--state", state, "--runtime-root", runtime)
+	cmd := exec.CommandContext(ctx, binary, developmentLaunchArgs(state, runtime, newInstance)...)
 	if authority := os.Getenv("CERCANO_DEVELOPMENT_CONFIG_AUTHORITY"); authority != "" {
 		cmd.Args = append(cmd.Args, "--config-authority", authority)
 	}
@@ -106,4 +111,15 @@ func SelectInstalledSession(ctx context.Context, state, runtime string) (string,
 		return "", fmt.Errorf("installed agent returned a fixture selection")
 	}
 	return path, nil
+}
+
+// developmentLaunchArgs builds the installed-agent admission command. The
+// --new-instance flag sits immediately after --installed so recovery flows can
+// match on it without parsing the rest of the command line.
+func developmentLaunchArgs(state, runtime string, newInstance bool) []string {
+	args := []string{"development-launch", "--installed"}
+	if newInstance {
+		args = append(args, "--new-instance")
+	}
+	return append(args, "--state", state, "--runtime-root", runtime)
 }

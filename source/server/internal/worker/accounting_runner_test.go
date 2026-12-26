@@ -88,7 +88,7 @@ func TestWorkerRunnerOwnsAccountingAcrossTurnsAndReconnect(t *testing.T) {
 		dials.Add(1)
 		return grpc.NewClient("passthrough:///accounting-runner", grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	}
-	cfg := cfgsvc.New("", config.Config{LocusMode: "open_primary"}, secrets.NewMemory())
+	cfg := cfgsvc.New("", config.Config{}, secrets.NewMemory())
 	turnRunner := worker.NewWorkerRunnerWithDial(nil, cfg, newTestBroker(), dial)
 	if err = turnRunner.(worker.AccountingConfigurer).SetAccountingReceiver(receiver); err != nil {
 		t.Fatal(err)

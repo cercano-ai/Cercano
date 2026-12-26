@@ -16,12 +16,12 @@ import (
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/inference/profilechain"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/modelmetadata"
 	"cercano/source/server/internal/worker"
 	"cercano/source/server/pkg/agentclient"
 	"cercano/source/server/pkg/config"
 	"cercano/source/server/pkg/proto"
+
 	"google.golang.org/grpc"
 	wire "google.golang.org/protobuf/proto"
 )
@@ -59,7 +59,7 @@ func TestRoutingSettingsClientPersistenceSnapshotExecution(t *testing.T) {
 	defer backup.Close()
 	source := endpoint("source", false)
 	defer source.Close()
-	c := config.Config{LocusMode: "cloud_only"}
+	c := config.Config{}
 	for name, url := range map[string]string{"final": final.URL, "backup": backup.URL, "source": source.URL} {
 		c.CloudProfiles = append(c.CloudProfiles, config.CloudProfile{Name: name, Flavor: "chat_completions", BaseURL: url, TierOverrides: map[config.CostTier]string{config.CostStandard: name + "-standard", config.CostPremium: name + "-premium"}})
 	}
@@ -139,11 +139,11 @@ func TestRoutingSettingsClientPersistenceSnapshotExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := dispatch.NewEngine(func() inference.Tiers {
-		return inference.Tiers{Mode: locus.CloudOnly, TaskFor: restored.TaskAssignment, ResolveDestination: restored.ResolveDestination, Destinations: map[config.Destination]inference.Candidate{config.DestinationSecondary: {Provider: chain, Profile: "final", IsCloud: true}}, ModelFor: func(sel inference.Selection, tier config.Tier) string {
+		return inference.Tiers{TaskFor: restored.TaskAssignment, ResolveDestination: restored.ResolveDestination, Destinations: map[config.Destination]inference.Candidate{config.DestinationSecondary: {Provider: chain, Profile: "final", IsCloud: true}}, ModelFor: func(sel inference.Selection, tier config.Tier) string {
 			p, _ := restored.Profile(sel.Profile)
 			return restored.ModelProfiles.ResolveCloudModelForTier(p, tier)
 		}}
-	}, func() locus.Mode { return locus.CloudOnly }, nil)
+	}, nil)
 	spec := dispatch.Spec{RoutingTask: config.TaskWatchdog, Prompt: "fixture"}
 	target, err := engine.PreparedTarget(context.Background(), spec)
 	if err != nil || target.Model != "final-standard" || target.ContextWindow != 8192 || !target.ContextWindowKnown {

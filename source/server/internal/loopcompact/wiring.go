@@ -2,6 +2,7 @@ package loopcompact
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -13,7 +14,6 @@ import (
 	"cercano/source/server/internal/engine"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/managedrouting"
 	"cercano/source/server/internal/managedsettings"
 	"cercano/source/server/internal/modelwindow"
@@ -31,7 +31,16 @@ const (
 	// CompactedBudgetFloorTokens keeps a tiny-window local model from getting a
 	// uselessly small budget.
 	CompactedBudgetFloorTokens = 16000
+	// cloudSummaryAllowance is the cloud summarizer's output-token cap: 4x the
+	// per-chunk output reserve, so a model that follows the prompt's concise
+	// target (<1024 tokens) has enough headroom to finish naturally instead
+	// of being cut off mid-section.
+	cloudSummaryAllowance = compaction.DefaultSummaryOutputReserve * 4
 )
+
+// errSummaryTruncated marks a summary that the provider cut off at the
+// output-token limit. The pass fails and the history stays as it was.
+var errSummaryTruncated = errors.New("summary truncated at the output-token limit")
 
 // WiringDeps carries the seams both front doors (host cmd/cercano/main.go and
 // internal/worker) supply so the two assemble the SAME summarizer routing, the
@@ -151,6 +160,16 @@ func BuildSummarizer(deps WiringDeps) Summarize {
 			if servedModel == "" {
 				servedModel = model
 			}
+			// Reject responses cut off by the output-token cap BEFORE parsing:
+			// ParseSummary is lenient and would happily accept any nonempty
+			// parseable fragment, silently discarding the working memory the
+			// model never got to write.
+			if llm.IsLengthTruncation(resp.StopReason) {
+				err := fmt.Errorf("%w: provider stop reason %q at max_tokens=%d", errSummaryTruncated, resp.StopReason, maxTokens)
+				deps.logf("[compaction] summarizer output truncated: request_id=%s stop_reason=%s output_chars=%d", callID, resp.StopReason, len(resp.Output))
+				tr.SummarizerResponse(dispatchhistory.SummarizerResponseEvent{Route: route, RequestID: callID, Model: servedModel, Err: classifyFailure(err), InputTokens: usage.ReportedInput, OutputTokens: usage.ReportedOutput, EstimatedInputTokens: usage.EstimatedInput, EstimatedOutputTokens: usage.EstimatedOutput, ConversationID: convID, Iteration: iteration})
+				return compaction.StructuredSummary{}, err
+			}
 			tr.SummarizerResponse(dispatchhistory.SummarizerResponseEvent{Route: route, RequestID: callID, Model: servedModel, Output: resp.Output, InputTokens: usage.ReportedInput, OutputTokens: usage.ReportedOutput, EstimatedInputTokens: usage.EstimatedInput, EstimatedOutputTokens: usage.EstimatedOutput, ConversationID: convID, Iteration: iteration})
 			deps.logf("[compaction] summarizer usage: request_id=%s route=%s input_tokens_reported=%d output_tokens_reported=%d", callID, route, usage.ReportedInput, usage.ReportedOutput)
 			summary := compaction.ParseSummary(resp.Output)
@@ -159,10 +178,16 @@ func BuildSummarizer(deps WiringDeps) Summarize {
 			}
 			return summary, nil
 		}
-		// Keep local capacity-aware chunking. Cloud requests retain their existing
-		// prompt construction; provider-profile failover runs within this context.
+		// Keep local capacity-aware chunking with the capacity-derived
+		// per-chunk output reserve. Cloud requests get a flat summary
+		// allowance instead: 4x the output reserve, so a model that follows
+		// the prompt's concise target (<1024 tokens) never hits the cap and
+		// gets cut off mid-section. The old cloud allowance equaled the
+		// reserve, leaving zero headroom — any on-target summary hit the cap
+		// and emitted exactly the truncated-but-parseable fragment the call
+		// closure above now rejects.
 		if selected.IsCloud {
-			return call(ctx, compaction.BuildSummaryPromptWithTask(msgs, compaction.TaskReferenceFrom(ctx)), compaction.DefaultSummaryOutputReserve)
+			return call(ctx, compaction.BuildSummaryPromptWithTask(msgs, compaction.TaskReferenceFrom(ctx)), cloudSummaryAllowance)
 		}
 		summary, _, err := compaction.SummarizeBudgetedLocal(ctx, msgs, window, compaction.DefaultSummaryOutputReserve, call)
 		return summary, err
@@ -259,14 +284,6 @@ func selectSummarizer(ctx context.Context, deps WiringDeps, tiers inference.Tier
 		assignment = tiers.TaskFor(config.TaskCompaction)
 	}
 	tier := assignment.Quality.CapabilityTier()
-	mode, err := locus.ParseMode(deps.Cfg.LocusMode)
-	if tiers.Mode != "" {
-		mode = tiers.Mode
-		err = nil
-	}
-	if err != nil {
-		return inference.Selection{}, assignment, "", err
-	}
 	localModel := ""
 	if tiers.ModelFor != nil {
 		localModel = tiers.ModelFor(inference.Selection{}, tier)
@@ -279,7 +296,7 @@ func selectSummarizer(ctx context.Context, deps WiringDeps, tiers inference.Tier
 	if tiers.OpenReady != nil && !tiers.OpenReady(localModel) {
 		tiers.Open = nil
 	}
-	selected, err = inference.SelectDestination(mode, assignment.Destination, tiers)
+	selected, err = inference.SelectDestination(assignment.Destination, tiers)
 	if err != nil {
 		return inference.Selection{}, assignment, "", err
 	}

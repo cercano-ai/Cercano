@@ -7,7 +7,6 @@ import (
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/taskrun"
 	"cercano/source/server/pkg/config"
 	"context"
@@ -243,7 +242,7 @@ func TestPreparedDispatchEngineFinalization(t *testing.T) {
 			p := &scriptedProvider{caps: inference.Capabilities{SupportsTools: true}, scripts: [][]llm.Block{{{Type: llm.BlockText, Text: "finished"}}}}
 			engine := dispatch.NewEngine(func() inference.Tiers {
 				return inference.Tiers{Open: p, Destinations: map[config.Destination]inference.Candidate{config.Destination("secondary"): {Provider: p}}}
-			}, func() locus.Mode { return locus.Mode("local") }, nil)
+			}, nil)
 			engine.SetDestinationModelFor(func(inference.Selection, config.Tier) string { return "fixture" })
 			s.toolSvc.SetEngine(engine)
 			db, err := sql.Open("sqlite", s.coexistence.options.StorePath)
@@ -331,7 +330,7 @@ func TestPreparedTaskrunEngineFailureAndIsolation(t *testing.T) {
 			provider := preparedFailureProvider{&scriptedProvider{caps: inference.Capabilities{SupportsTools: true}}, mode, make(chan struct{})}
 			engine := dispatch.NewEngine(func() inference.Tiers {
 				return inference.Tiers{Destinations: map[config.Destination]inference.Candidate{config.Destination("secondary"): {Provider: provider}}}
-			}, func() locus.Mode { return locus.OpenOnly }, nil)
+			}, nil)
 			engine.SetDestinationModelFor(func(inference.Selection, config.Tier) string { return "fixture" })
 			s.toolSvc.SetEngine(engine)
 			m, err := taskrun.NewPrepared(tasks, engine.Dispatch, nil)

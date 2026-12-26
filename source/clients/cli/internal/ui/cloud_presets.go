@@ -60,6 +60,7 @@ type cloudRow struct {
 	Backup     bool // this profile is the configured fallback
 	ComingSoon bool
 	SubProfile bool // an extra (non-primary) profile listed under its provider
+	FamilyHeader bool // a non-selectable provider label heading its account rows
 	Preset     *cloudPreset
 	Profile    *agentclient.CloudProfileInfo
 }
@@ -90,21 +91,19 @@ func buildCloudRowsFromProviders(view agentclient.CloudProvidersView) []cloudRow
 			})
 			continue
 		}
-		// Merged provider row: the friendly provider label carries the primary
-		// profile's status. Selecting it edits the primary. profs shares the
-		// view's backing array, so &profs[j] stays valid for the row's lifetime.
+		// profs shares the view's backing array, so &profs[j] stays valid for
+		// the row's lifetime.
 		profs := view.Providers[i].Profiles
+		// Every provider with configured accounts renders the same way: a
+		// non-selectable family label row, then one indented account row per
+		// profile — one or many accounts makes no difference.
 		rows = append(rows, cloudRow{
-			ID: "profile:" + profs[0].Name, Label: profs[0].DistinctAccountLabel(prov.Label, profs), Tier: tier,
-			IsProfile: true, HasKey: profs[0].HasKey, Active: profs[0].Name == view.Active,
-			Backup: profs[0].Name == view.Backup,
-			Preset: preset, Profile: &profs[0],
+			ID: "family:" + prov.ID, Label: cloudProviderLabel(preset.ID, preset.Label), Tier: tier,
+			Preset: preset, FamilyHeader: true,
 		})
-		// Additional profiles: indented sub-rows labeled by profile name, so two
-		// accounts for one provider stay distinguishable.
-		for j := 1; j < len(profs); j++ {
+		for j := range profs {
 			rows = append(rows, cloudRow{
-				ID: "profile:" + profs[j].Name, Label: profileSubIndent + profs[j].DistinctAccountLabel(prov.Label, profs), Tier: tierCustom,
+				ID: "profile:" + profs[j].Name, Label: profileSubIndent + profs[j].DistinctAccountLabel("", profs), Tier: tierCustom,
 				IsProfile: true, HasKey: profs[j].HasKey, Active: profs[j].Name == view.Active,
 				Backup:     profs[j].Name == view.Backup,
 				SubProfile: true, Preset: preset, Profile: &profs[j],
@@ -155,13 +154,15 @@ func rowAnnotation(r cloudRow) string {
 	return ""
 }
 
-// authHint describes authentication, independently of routing assignments. Meridian routes authenticate via
-// Claude Max OAuth (no stored key), so "no key" would mislead — show the route
-// instead. Otherwise reflect keychain presence.
+// authHint describes authentication, independently of routing assignments.
+// Subscription accounts sign in via their provider's OAuth (Claude Max for
+// messages, ChatGPT Plus/Pro for responses) and own refresh credentials — no
+// stored key exists, so "no key" would mislead; name the mechanism instead.
+// Otherwise reflect keychain presence.
 func authHint(r cloudRow) string {
 	switch {
 	case r.Profile != nil && r.Profile.Route == "subscription":
-		return "subscription"
+		return "Claude OAuth"
 	case r.Profile != nil && r.Profile.Flavor == "responses":
 		return "ChatGPT OAuth"
 	case r.HasKey:

@@ -236,7 +236,6 @@ func (f *fakeResolver) Cloud() inference.Provider {
 }
 func (f *fakeResolver) Open() inference.Provider                                        { return f.open }
 func (f *fakeResolver) ActiveCloudModel() string                                        { return "" }
-func (f *fakeResolver) LocusMode() string                                               { return "" }
 func (f *fakeResolver) Router() providers.RouterCloudUpdater                            { return nil }
 func (f *fakeResolver) Registry() *engine.EngineRegistry                                { return nil }
 func (f *fakeResolver) CatalogManager() *ollamacatalog.Manager                          { return nil }
@@ -417,7 +416,6 @@ func TestCore_ContextOverflowCanFallbackToLargerKnownWindow(t *testing.T) {
 	primary := &confirmedRuntimeProvider{Provider: &contextOverflowProvider{}, window: 8192}
 	deps := buildDeps(&contextOverflowProvider{})
 	deps.Config = &fakeConfig{cfg: config.Config{
-		LocusMode:   "open_primary",
 		OpenRuntime: "llama_server",
 		LlamaServer: config.LlamaServerConfig{ContextSize: contextOverridePtr(8_192)},
 	}}
@@ -753,6 +751,44 @@ func TestBuildSystemPrompt_SignalsActiveProfile(t *testing.T) {
 	}
 	if strings.Contains(normal, "PLANNING MODE") || strings.Contains(normal, "AUTONOMOUS MODE") {
 		t.Fatalf("unrestricted prompt must not claim a special profile; got:\n%s", normal)
+	}
+}
+
+// The refined progress-beacon paragraph must carry three things: a concise
+// purpose stated before every new activity, factual milestones (findings,
+// approach changes, failures/blockers, phase changes, long stretches) rather
+// than per-call chatter, and the framing that beacons are ordinary assistant
+// prose alongside normal tool calls — never new requests or extra tools.
+func TestBuildSystemPrompt_BeaconCadence(t *testing.T) {
+	d := Deps{} // no Persist: project context is empty, fine for this check
+
+	main := BuildSystemPrompt(d, "", agent.Profile{})
+	for _, want := range []string{
+		"Before every new activity, state its concise purpose",
+		"not per tool call or repetitive waits",
+		"when you find something",
+		"when your approach changes",
+		"failure or blocker",
+		"phase change",
+		"long stretch of quiet work",
+		"ordinary assistant prose written alongside normal tool calls",
+		"no new tools, no extra requests, no pauses",
+	} {
+		if !strings.Contains(main, want) {
+			t.Fatalf("main prompt beacon paragraph missing %q; got:\n%s", want, main)
+		}
+	}
+
+	autonomous := BuildSystemPrompt(d, "", agent.AutonomousProfile())
+	for _, want := range []string{
+		"before every new activity (stating its concise purpose)",
+		"at factual milestones",
+		"long stretches of quiet work",
+		"not per tool call",
+	} {
+		if !strings.Contains(autonomous, want) {
+			t.Fatalf("autonomous-mode signal missing beacon cadence %q; got:\n%s", want, autonomous)
+		}
 	}
 }
 

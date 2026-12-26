@@ -43,14 +43,14 @@ Co-processor = the degenerate case (fixed prompt, no tools, one-shot). Subagent 
 5. **MCP long-running comms: synchronous + best-effort progress (now).** The MCP tool call blocks until the dispatch finishes and returns the full result; progress notifications are emitted but nothing depends on them. Matches what hosts actually support.
    - **Future upgrade (documented, not built now):** a "sync default + async job+poll opt-in" mode — dispatch returns a job id, host polls a status/result tool — for genuinely long work that risks host-side tool-call timeouts. Captured here so it isn't lost.
 
-6. **Routing is a consumed seam governed by locus mode; not owned by this engine.**
-   - The dispatch primitive asks a **router seam** "for this work, under the current locus mode, which provider + model?" — it does not implement the routing intelligence.
-   - **Locus mode is the hard governor.** `internal/locus/locus.go`: `cloud_only`/`local_only` forbid the other tier; `cloud_primary`/`local_primary` set preferred + fallback with escalation when cross-allowed. `mode.Main()` vs `mode.Coproc()` already return per-path tier policy; co-processor work already routes via `mode.Coproc()` in `processCoproc`. Whatever the router proposes is bounded by locus.
-   - **Today's seam implementation:** reuse the existing locus-driven selection + `SmartRouter`; the dispatch primitive just unifies the call site so one-shot and agentic dispatch route consistently.
-   - **Caller hints** (a role/tier preference, or `ModelOverride`) are advisory inputs the router *may* honor within locus bounds — never an override of locus.
+6. **Routing is a consumed seam; not owned by this engine.**
+   - The dispatch primitive asks a **router seam** "for this work, which provider + model?" — it does not implement the routing intelligence.
+   - **The configured provider set is the routing authority.** Primary placement resolves by the configured provider set — cloud profiles and the local runtime, in configured order — with task assignments (destination and quality tier) governing placement. There is no separate routing-mode setting. When the selected local provider fails to start, the request falls through to the next provider in the chain.
+   - **Today's seam implementation:** reuse the existing provider-set selection; the dispatch primitive just unifies the call site so one-shot and agentic dispatch route consistently.
+   - **Caller hints** (a role/tier preference, or `ModelOverride`) are advisory inputs the router *may* honor — never an override of the configured provider set or task assignment.
    - **Future upgrade (documented, not built now):** an embedded small-model router that analyzes the prompt and references a **model×capability matrix** to choose the target. The matrix is greenfield today (only `llm.Capabilities` + a binary code/research split in `internal/research/modelcheck.go`). When it lands, only the seam's *implementation* changes — the dispatch engine does not.
 
-7. **Cloud dispatch uses provider-neutral cost/quality profiles.** When the locus allows cloud dispatch, model choice should not be a raw vendor model name and should not be tied to tool permissions. Use three user-facing profiles:
+7. **Cloud dispatch uses provider-neutral cost/quality profiles.** When dispatch routes to cloud, model choice should not be a raw vendor model name and should not be tied to tool permissions. Use three user-facing profiles:
    - **economy** — cheap and fast; good for read-only exploration, summaries, catalog checks, and mechanical edits that are easy to verify.
    - **standard** — the default for normal coding, documentation, bounded multi-file edits, and test repair.
    - **premium** — strongest allowed model for hard design, ambiguous debugging, adversarial review, security-sensitive review, or changes where a wrong answer is expensive.
@@ -91,7 +91,7 @@ Co-processor = the degenerate case (fixed prompt, no tools, one-shot). Subagent 
              model: gemini-2.5-pro
    ```
 
-   Dispatch may accept explicit provider/profile hints or `auto`. In `auto`, the router can ask the current cloud model to choose from the configured allowlist using the task, tools, expected output, and risk. The model chooses a profile, not an arbitrary model name; Cercano validates the choice against config and locus. Dispatch results should report the resolved route plainly, for example: `cloud/anthropic/economy: claude-3-5-haiku-latest; reason: read-only catalog check with low risk and easy verification`.
+   Dispatch may accept explicit provider/profile hints or `auto`. In `auto`, the router can ask the current cloud model to choose from the configured allowlist using the task, tools, expected output, and risk. The model chooses a profile, not an arbitrary model name; Cercano validates the choice against config and the task assignment. Dispatch results should report the resolved route plainly, for example: `cloud/anthropic/economy: claude-3-5-haiku-latest; reason: read-only catalog check with low risk and easy verification`.
 
    **As-built (implemented).** §7 is now implemented, with refinements settled during the build:
 

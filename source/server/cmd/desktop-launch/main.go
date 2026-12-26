@@ -28,7 +28,7 @@ func main() {
 	os.Exit(launch(context.Background(), os.Args[1:], os.Stdout, os.Stderr, agentclient.SelectInstalledSession))
 }
 
-func launch(ctx context.Context, args []string, out, diagnostics io.Writer, selectSession func(context.Context, string, string) (string, error)) int {
+func launch(ctx context.Context, args []string, out, diagnostics io.Writer, selectSession func(context.Context, string, string, bool) (string, error)) int {
 	// Repo setup is standalone: it must not discover or start an agent.
 	if len(args) > 0 && args[0] == "--dev-repo" {
 		return resolveDevRepo(args[1:], out, diagnostics)
@@ -51,7 +51,7 @@ func launch(ctx context.Context, args []string, out, diagnostics io.Writer, sele
 	}
 	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
-	path, err := selectSession(ctx, "", "")
+	path, err := selectSession(ctx, "", "", false)
 	if err != nil || !filepath.IsAbs(path) || ctx.Err() != nil {
 		// Do not forward launcher diagnostics or try the singleton on an ambiguous result.
 		fmt.Fprintln(diagnostics, "desktop-launch: installed session unavailable")

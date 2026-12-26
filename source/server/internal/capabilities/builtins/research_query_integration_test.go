@@ -13,7 +13,6 @@ import (
 	"cercano/source/server/internal/dispatch"
 	"cercano/source/server/internal/llm"
 	openaiadapter "cercano/source/server/internal/llm/openai"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/web"
 	"cercano/source/server/pkg/config"
 )
@@ -62,7 +61,7 @@ func TestResearchQueryPolicyThroughDispatchAndHTTP(t *testing.T) {
 	defer server.Close()
 	provider := &queryHTTPProvider{Client: openaiadapter.NewClient(openaiadapter.Config{Backend: "llama_server", Model: "fixture", BaseURL: server.URL + "/v1"})}
 	routing := config.Config{TaskAssignments: map[config.Task]config.TaskAssignment{config.TaskResearch: {Destination: config.DestinationLocal, Quality: config.CostPremium}}}
-	engine := dispatch.NewEngine(func() dispatch.Providers { return dispatch.Providers{Open: provider, TaskFor: routing.TaskAssignment} }, func() locus.Mode { return locus.OpenOnly }, nil)
+	engine := dispatch.NewEngine(func() dispatch.Providers { return dispatch.Providers{Open: provider, TaskFor: routing.TaskAssignment} }, nil)
 	engine.SetModelFor(func(bool, config.Tier) string { return "fixture" })
 	caller := &dispatchModelCaller{call: &capabilities.Call{Svc: capabilities.Services{Dispatch: engine.Dispatch, DispatchTarget: engine.PreparedTarget}}, source: "research", tier: config.TierFastLightText}
 	pipeline := web.NewResearchPipeline(caller, querySearchFixture{}, queryFetchFixture{})

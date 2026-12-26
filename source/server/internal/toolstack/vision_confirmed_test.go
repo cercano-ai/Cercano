@@ -6,7 +6,6 @@ import (
 
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 )
 
 // countingProvider records every image request that reaches a model.
@@ -34,9 +33,6 @@ func inspectFixture(t *testing.T, d VisionDeps) (*countingProvider, *countingPro
 		d.CloudProvider = func() inference.Provider { return cloud }
 	} else {
 		d.CloudProvider = func() inference.Provider { return cloud }
-	}
-	if d.Mode == nil {
-		d.Mode = func() locus.Mode { return locus.DefaultMode }
 	}
 	store, svc := BuildVision(d)
 	t.Cleanup(func() {
@@ -99,7 +95,6 @@ func TestCloudVision_UnconfirmedFallsBackToOpen(t *testing.T) {
 		CloudProvider:        func() inference.Provider { return cloud },
 		CloudVisionModel:     func() (string, bool) { return "unknown/model", true },
 		CloudVisionConfirmed: func(string) bool { return false },
-		Mode:                 func() locus.Mode { return locus.DefaultMode },
 	})
 	t.Cleanup(func() {
 		if err := store.Close(); err != nil {
@@ -115,26 +110,5 @@ func TestCloudVision_UnconfirmedFallsBackToOpen(t *testing.T) {
 	}
 	if open.calls != 1 {
 		t.Fatalf("open fallback served %d requests, want 1", open.calls)
-	}
-}
-
-// open_only remains a hard no-cloud boundary regardless of confirmation.
-func TestCloudVision_OpenOnlyNeverRoutesCloud(t *testing.T) {
-	cloud := &countingProvider{name: "cloud"}
-	store, svc := BuildVision(VisionDeps{
-		CloudProvider:        func() inference.Provider { return cloud },
-		CloudVisionModel:     func() (string, bool) { return "confirmed/model", true },
-		CloudVisionConfirmed: func(string) bool { return true },
-		Mode:                 func() locus.Mode { return locus.OpenOnly },
-	})
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	img := store.Add("conv", "image/png", []byte{0x89, 0x50, 0x4e, 0x47, 1, 2, 3})
-	_, _ = svc.Inspect(context.Background(), "conv", img.Attachment.ID, "q")
-	if cloud.calls != 0 {
-		t.Fatalf("open_only routed %d cloud image requests", cloud.calls)
 	}
 }

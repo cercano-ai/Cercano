@@ -11,6 +11,19 @@ Retained-work refusal, a three-second cooperative deadline, or the exact forced
 cutover refusal `forced cutover fenced old clients; N unresolved persistence outcomes
 remain (not evidence of running work)` (positive count, from ForceRelinquish only)
 offers separate **Terminate the old host and recover this conversation** consent.
+
+All three triggers and the consent machinery require **destination != owner**:
+`liveSourceRecovery` declines same-host ownership, and a host cannot offer to
+terminate itself mid-RPC. When the stuck owner IS the current destination (no
+newer publication exists, so the reopen was same-host), the terminal-release
+drain now converges the dominant wedge server-side: pause-parked executors are
+released asynchronously and persistence latches settle, so the deferred release
+commits and the conversation becomes normally acquirable. Residual same-host
+busy refusals surface as the CLI's relaunch-and-recover consent: a fresh host
+starts beside the stuck one (`development-launch --new-instance`), the reopen
+reruns on it, and the standard triggers apply against the old host as a
+foreign source.
+
 Generic/legacy unresolved-commit preconditions and near matches remain refusals.
 Unresolved persistence is uncertainty, not evidence of running work or successful
 writes. Recovery neither clears those tickets nor establishes persistence success. This interrupts

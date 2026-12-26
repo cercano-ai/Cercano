@@ -325,7 +325,7 @@ func TestRecommendedOpenModels(t *testing.T) {
 			t.Errorf("tier %q: id %q lacks the inventory prefix", tier, got[tier])
 		}
 	}
-	wantVision := runtimeName + ":catalog:gemma-3-4b-it-q4_k_m"
+	wantVision := runtimeName + ":catalog:qwen4-35b-a3b-q4_k_m"
 	if got["vision"] != wantVision {
 		t.Fatalf("vision recommendation = %q, want %q", got["vision"], wantVision)
 	}

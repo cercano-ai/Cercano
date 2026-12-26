@@ -12,7 +12,6 @@ import (
 	projectctx "cercano/source/server/internal/context"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/managedrouting"
 	"cercano/source/server/internal/modelbudget"
 	"cercano/source/server/internal/usage"
@@ -75,7 +74,7 @@ type Spec struct {
 	WorkDir             string
 	ConversationID      string
 	Source              string
-	ModelOverride       string // advisory model name within locus bounds
+	ModelOverride       string // advisory model name within the provider set
 	// DisableThinking is a one-shot generation policy, not a global setting.
 	DisableThinking bool
 	// MaxTokens bounds a one-shot response; zero retains the provider default.
@@ -172,7 +171,6 @@ type Engine struct {
 	attemptSinkMu       sync.RWMutex
 	attemptSink         usage.AttemptSink
 	providersFn         func() inference.Tiers
-	modeFn              func() locus.Mode
 	ctxLoader           *projectctx.Loader
 	modelFor            func(isCloud bool, tier config.Tier) string
 	taskAssignment      func(config.Task) config.TaskAssignment
@@ -188,10 +186,9 @@ type Engine struct {
 // without rebuilding the engine. IMPORTANT: it must return RAW (unwrapped)
 // providers — the engine emits usage directly and conditionally (controlled by
 // Spec.RecordUsage) so returning already-wrapped providers would double-count.
-func NewEngine(providersFn func() inference.Tiers, modeFn func() locus.Mode, ctx *projectctx.Loader) *Engine {
+func NewEngine(providersFn func() inference.Tiers, ctx *projectctx.Loader) *Engine {
 	return &Engine{
 		providersFn: providersFn,
-		modeFn:      modeFn,
 		ctxLoader:   ctx,
 	}
 }
@@ -213,8 +210,8 @@ func (e *Engine) SetModelFor(fn func(isCloud bool, tier config.Tier) string) {
 // rules so callers that must budget before constructing a prompt can stay in
 // sync with execution.
 func (e *Engine) Target(spec Spec) (modelbudget.Target, error) {
-	candidates, mode := e.routingSnapshot()
-	sel, tier, model, err := e.resolve(spec, mode, candidates)
+	candidates := e.routingSnapshot()
+	sel, tier, model, err := e.resolve(spec, candidates)
 	if err != nil {
 		return modelbudget.Target{}, err
 	}
@@ -238,8 +235,8 @@ func dispatchTarget(ctx context.Context, sel inference.Selection, tier config.Ti
 // PreparedTarget uses the same destination snapshot as dispatch, then prepares
 // runtime-confirmed Local capacity before the caller builds its prompt.
 func (e *Engine) PreparedTarget(ctx context.Context, spec Spec) (modelbudget.Target, error) {
-	candidates, mode := e.routingSnapshot()
-	sel, tier, model, _, err := e.resolveForContext(ctx, spec, mode, candidates)
+	candidates := e.routingSnapshot()
+	sel, tier, model, _, err := e.resolveForContext(ctx, spec, candidates)
 	if err != nil {
 		return modelbudget.Target{}, err
 	}
@@ -272,10 +269,10 @@ func (e *Engine) Dispatch(ctx context.Context, spec Spec) (result Result, err er
 	ctx = usage.ForOperation(ctx, sink, source, spec.ConversationID)
 
 	spec = defaultTask(spec)
-	// 1. Select provider via locus (providers resolved fresh each dispatch).
-	candidates, mode := e.routingSnapshot()
+	// 1. Select provider from the configured provider set (resolved fresh each dispatch).
+	candidates := e.routingSnapshot()
 	ctx = managedrouting.PinCandidates(ctx, candidates)
-	sel, tier, model, managed, err := e.resolveForContext(ctx, spec, mode, candidates)
+	sel, tier, model, managed, err := e.resolveForContext(ctx, spec, candidates)
 	if err != nil {
 		return Result{}, err
 	}
@@ -286,7 +283,7 @@ func (e *Engine) Dispatch(ctx context.Context, spec Spec) (result Result, err er
 	}
 
 	if !managed {
-		sel = e.startupFallback(sel, candidates, mode, spec, tier)
+		sel = e.startupFallback(sel, candidates, spec, tier)
 	}
 
 	// 3a. Agentic: delegate to the installed runner (lives in internal/server
@@ -459,7 +456,7 @@ func (e *Engine) resolveTokenBudget(spec Spec) int {
 }
 
 // resolveForContext applies the pinned enterprise layer before personal routing.
-func (e *Engine) resolveForContext(ctx context.Context, spec Spec, mode locus.Mode, candidates inference.Tiers) (inference.Selection, config.Tier, string, bool, error) {
+func (e *Engine) resolveForContext(ctx context.Context, spec Spec, candidates inference.Tiers) (inference.Selection, config.Tier, string, bool, error) {
 	if spec.LocalOffload && spec.RoutingTask != "" {
 		return inference.Selection{}, "", "", false, fmt.Errorf("dispatch: local offload cannot carry a task assignment")
 	}
@@ -472,11 +469,11 @@ func (e *Engine) resolveForContext(ctx context.Context, spec Spec, mode locus.Mo
 	if managed {
 		return selected, assignment.Quality.CapabilityTier(), model, true, err
 	}
-	selected, tier, model, err := e.resolve(spec, mode, candidates)
+	selected, tier, model, err := e.resolve(spec, candidates)
 	return selected, tier, model, false, err
 }
 
-func (e *Engine) resolve(spec Spec, mode locus.Mode, candidates inference.Tiers) (inference.Selection, config.Tier, string, error) {
+func (e *Engine) resolve(spec Spec, candidates inference.Tiers) (inference.Selection, config.Tier, string, error) {
 	if spec.LocalOffload && spec.RoutingTask != "" {
 		return inference.Selection{}, "", "", fmt.Errorf("dispatch: local offload cannot carry a task assignment")
 	}
@@ -499,9 +496,9 @@ func (e *Engine) resolve(spec Spec, mode locus.Mode, candidates inference.Tiers)
 		if tier == "" {
 			tier = assignment.Quality.CapabilityTier()
 		}
-		sel, err = inference.SelectDestination(mode, assignment.Destination, candidates)
+		sel, err = inference.SelectDestination(assignment.Destination, candidates)
 	} else {
-		sel, err = inference.Select(mode, spec.Role, candidates)
+		sel, err = inference.Select(spec.Role, candidates)
 		if tier == "" {
 			tier = config.TierEveryday
 			if spec.Role == RoleCoproc {
@@ -557,12 +554,8 @@ func defaultTask(spec Spec) Spec {
 	return spec
 }
 
-func (e *Engine) routingSnapshot() (inference.Tiers, locus.Mode) {
-	candidates := e.providersFn()
-	if candidates.Mode != "" {
-		return candidates, candidates.Mode
-	}
-	return candidates, e.modeFn()
+func (e *Engine) routingSnapshot() inference.Tiers {
+	return e.providersFn()
 }
 
 func (e *Engine) SetAttemptSink(sink usage.AttemptSink) {

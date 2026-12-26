@@ -336,7 +336,6 @@ type Config struct {
 	CloudAPIKeySet        bool
 	CloudState            string // "ok" | "absent" | "error"
 	Port                  string
-	LocusMode             string
 	WatchdogEnabled       bool
 	WatchdogEcho          bool
 	WatchdogMode          string
@@ -389,7 +388,6 @@ func (c *Client) GetConfig(ctx context.Context) (*Config, error) {
 		CloudAPIKeySet:            resp.GetCloudApiKeySet(),
 		CloudState:                resp.GetCloudState(),
 		Port:                      resp.GetPort(),
-		LocusMode:                 resp.GetLocusMode(),
 		WatchdogEnabled:           resp.GetWatchdogEnabled(),
 		WatchdogEcho:              resp.GetWatchdogEcho(),
 		WatchdogMode:              resp.GetWatchdogMode(),
@@ -427,7 +425,6 @@ type ConfigUpdate struct {
 	CloudModel            string
 	CloudAPIKey           string
 	CloudBaseURL          string
-	LocusMode             string
 	WatchdogEnabled       string // "" = unchanged, "true"/"false"
 	WatchdogEcho          string // "" = unchanged, "true"/"false"
 	WatchdogMode          string // "" = unchanged, "challenge-and-justify"/"strict"
@@ -1460,9 +1457,15 @@ func (c *Client) RestartRuntime(ctx context.Context, instanceID, runtimeName, mo
 // id, plus the id. Both halves travel together because an id only means
 // something within its source ("qwen2.5-coder:7b" is an Ollama name). Build
 // one with CatalogRefOf from the browse entry the user picked.
+//
+// File optionally names one specific quant variant file within the entry
+// (e.g. "Model-UD-Q8_K_XL-00001-of-00002.gguf"), overriding the server's
+// default-quant pick. For a sharded quant, any shard of the group names the
+// group. Zero File keeps the default pick.
 type CatalogRef struct {
 	Source string
 	ID     string
+	File   string
 }
 
 // CatalogRefOf returns the catalog ref for a browse entry, or the zero ref
@@ -1496,6 +1499,7 @@ func (c *Client) DownloadRuntimeModel(ctx context.Context, runtimeName, modelID 
 		ModelId:       modelID,
 		CatalogId:     ref.ID,
 		CatalogSource: ref.Source,
+		File:          ref.File,
 	})
 	if err != nil {
 		return nil, err
@@ -1973,7 +1977,6 @@ func (c *Client) UpdateConfig(ctx context.Context, u ConfigUpdate) (string, erro
 		CloudModel:                u.CloudModel,
 		CloudApiKey:               u.CloudAPIKey,
 		CloudBaseUrl:              u.CloudBaseURL,
-		LocusMode:                 u.LocusMode,
 		WatchdogEnabled:           u.WatchdogEnabled,
 		WatchdogEcho:              u.WatchdogEcho,
 		WatchdogMode:              u.WatchdogMode,

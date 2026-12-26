@@ -41,7 +41,7 @@ class SigningTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.bin = self.root / 'stage with spaces' / 'bin'
         self.bin.mkdir(parents=True)
-        for name in ('cercano', 'cercano-cli'):
+        for name in ('cercano', 'cercano-cli', 'rg'):
             p = self.bin / name
             p.write_bytes(b'mock binary')
             p.chmod(0o755)
@@ -75,14 +75,14 @@ class SigningTests(unittest.TestCase):
         security = next(c for c in calls if c[0] == 'security')
         self.assertEqual(security[-1], self.env['CERCANO_CODESIGN_KEYCHAIN'])
         signs = [c for c in calls if '--force' in c]
-        self.assertEqual(len(signs), 2)
+        self.assertEqual(len(signs), 3)
         for c in signs:
             self.assertIn('--timestamp', c)
             self.assertEqual(c[c.index('--sign') + 1], SHA)
             self.assertEqual(c[c.index('--options') + 1], 'runtime')
             self.assertEqual(c[c.index('--keychain') + 1], self.env['CERCANO_CODESIGN_KEYCHAIN'])
             self.assertTrue(Path(c[-1]).is_file())
-        self.assertEqual(len([c for c in calls if '--verify' in c]), 2)
+        self.assertEqual(len([c for c in calls if '--verify' in c]), 3)
 
     def test_fingerprint(self):
         self.env['CERCANO_CODESIGN_ID'] = SHA.lower()
@@ -104,6 +104,10 @@ class SigningTests(unittest.TestCase):
 
     def test_missing_second_binary(self):
         (self.bin / 'cercano-cli').unlink()
+        self.assertFalse(any('--force' in c for c in self.run_signer(False)))
+
+    def test_missing_third_binary(self):
+        (self.bin / 'rg').unlink()
         self.assertFalse(any('--force' in c for c in self.run_signer(False)))
 
     def test_symlink(self):

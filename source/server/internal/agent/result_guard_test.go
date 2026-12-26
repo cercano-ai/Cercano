@@ -109,6 +109,105 @@ func (p *scriptedToolProvider) StreamChat(_ context.Context, req llm.ChatRequest
 	}}, nil
 }
 
+// bigErrorTool fails with a giant error string, standing in for the recursive
+// Grep that embedded ~127 MB of raw match output in its error quote.
+type bigErrorTool struct{ payload string }
+
+func (bigErrorTool) Name() string                      { return "Grep" }
+func (bigErrorTool) Description() string               { return "search" }
+func (bigErrorTool) Permission() agenttools.Permission { return agenttools.PermR }
+func (bigErrorTool) Schema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"pattern":{"type":"string"}}}`)
+}
+func (t bigErrorTool) Execute(context.Context, json.RawMessage) (*agenttools.Result, error) {
+	return nil, &giantError{msg: t.payload}
+}
+
+type giantError struct{ msg string }
+
+func (e *giantError) Error() string { return e.msg }
+
+func TestBoundToolError_AbsoluteCeilingWhenWindowUnknown(t *testing.T) {
+	// Window unknown (0) — the fraction cap is a no-op there, so the absolute
+	// constructor ceiling must still bound the error. This is the shape of the
+	// observed production failure: a fast-tier sub-agent with no known window
+	// received a ~28.5M-token error result.
+	err := &giantError{msg: strings.Repeat("x", 5_000_000)}
+	got := boundToolError(err, 0)
+	if len(got) > agenttools.MaxResultBytes+256 { // + truncation note
+		t.Fatalf("bounded error = %d bytes, want <= ~%d", len(got), agenttools.MaxResultBytes)
+	}
+	if !strings.Contains(got, "error truncated") {
+		t.Error("the model must be told the error was truncated")
+	}
+	if !strings.Contains(got, "5000000") {
+		t.Error("note should report the original size")
+	}
+}
+
+func TestBoundToolError_WindowFractionApplies(t *testing.T) {
+	// 32k window at 1/8 => ~16 KB, tighter than the 32 KiB absolute ceiling.
+	err := &giantError{msg: strings.Repeat("x", 200_000)}
+	got := boundToolError(err, 32768)
+	limit := (32768 / maxResultWindowFraction) * 4
+	if len(got) > limit+512 { // + both truncation notes
+		t.Fatalf("bounded error = %d bytes, want <= ~%d", len(got), limit)
+	}
+}
+
+func TestBoundToolError_SmallErrorUntouched(t *testing.T) {
+	err := &giantError{msg: "grep: pattern is required"}
+	if got := boundToolError(err, 32768); got != err.Error() {
+		t.Fatalf("small error must pass through unchanged, got %q", got)
+	}
+}
+
+// End-to-end reconstruction of the December 2026 dispatch failure: a
+// sub-agent's first tool call fails with an error string embedding ~127 MB of
+// raw grep output. Before the error bound this entered history verbatim and
+// the next iteration died at the preflight ("context_overflow: ~28.5M tokens
+// used vs 1048576 limit"), killing recon dispatches across every model.
+func TestToolLoop_OversizedToolErrorDoesNotOverflowWindow(t *testing.T) {
+	reg := agenttools.NewRegistry()
+	if err := reg.Register(bigErrorTool{payload: strings.Repeat("z", 127_000_000)}); err != nil {
+		t.Fatal(err)
+	}
+	perms, _ := LoadPermissionStore(t.TempDir() + "/perms.yaml")
+	prov := &scriptedToolProvider{}
+
+	res, err := RunToolLoop(t.Context(), ToolLoopInput{
+		Provider:      prov,
+		Registry:      reg,
+		Permissions:   perms,
+		UserInput:     "find where the system prompt is assembled",
+		ContextWindow: 32768,
+	})
+	if err != nil {
+		t.Fatalf("the turn must survive an oversized tool error, got: %v", err)
+	}
+	if res.FinalText != "done" {
+		t.Fatalf("FinalText = %q, want \"done\"", res.FinalText)
+	}
+	if prov.calls < 2 {
+		t.Fatalf("expected a second iteration after the failed tool call, got %d provider calls", prov.calls)
+	}
+
+	// The error result that entered history must be bounded.
+	var biggest int
+	for _, m := range prov.reqs[len(prov.reqs)-1].Messages {
+		for _, b := range m.Blocks {
+			if len(b.Content) > biggest {
+				biggest = len(b.Content)
+			}
+		}
+	}
+	limit := (32768 / maxResultWindowFraction) * 4
+	if biggest > limit+512 {
+		t.Fatalf("error result in history = %d bytes, want <= ~%d", biggest, limit)
+	}
+	t.Logf("incident shape: 127000000-byte error entered history as %d bytes", biggest)
+}
+
 // End-to-end reconstruction of the production failure: a small sub-agent turn
 // whose first tool call returns a payload far larger than its window. Before
 // the guard this produced "preflight context_overflow (94632 vs 32768)" on

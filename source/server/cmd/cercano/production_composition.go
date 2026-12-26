@@ -11,7 +11,6 @@ import (
 	projectctx "cercano/source/server/internal/context"
 	"cercano/source/server/internal/contextmeter"
 	"cercano/source/server/internal/conversation"
-	"cercano/source/server/internal/locus"
 	"cercano/source/server/internal/server"
 	"cercano/source/server/internal/toolstack"
 	"cercano/source/server/internal/worker"
@@ -141,7 +140,6 @@ func (p productionExecutionPolicy) install(s *server.Server) error {
 // and prepared strict session-local decisions retain their distinct authority.
 func bindProductionAgent(s *server.Server, a *agent.Agent, loader *projectctx.Loader, store *agent.PermissionStore, pending *agent.PendingDecisions) {
 	s.SetContextLoader(loader)
-	a.SetLocusModeGetter(s.LocusMode)
 	s.SetPermissions(store, pending)
 }
 
@@ -160,7 +158,6 @@ func composeProductionServices(s *server.Server, a *agent.Agent, loader *project
 	deps := toolstack.EngineDeps{
 		// Resolve providers and models live, never from a captured startup config.
 		Providers: s.DispatchCandidates,
-		LocusMode: func() locus.Mode { m, _ := locus.ParseMode(s.LocusMode()); return m },
 		CtxLoader: loader, ModelFor: s.DispatchModelFor,
 		DelegationConfig: s.DelegationConfig, TaskAssignment: s.TaskAssignment, DestinationModelFor: s.DestinationModelFor,
 		UsageSink: accounting.UsageSink, AttemptSink: accounting.AttemptSink,

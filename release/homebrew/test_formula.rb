@@ -66,9 +66,8 @@ class FormulaOwnershipTest < Minitest::Test
   def test_dependencies
     assert_includes Cercano.requirements, "cercano-agent"
     assert_includes Cercano.requirements, "cercano-cli"
-    [CercanoAgent, CercanoCli].each do |klass|
-      assert_equal [{macos: :monterey}, {arch: :arm64}], klass.requirements
-    end
+    assert_equal [{macos: :monterey}, {arch: :arm64}, "ripgrep"], CercanoAgent.requirements
+    assert_equal [{macos: :monterey}, {arch: :arm64}], CercanoCli.requirements
   end
   # Filesystem ownership rehearsal only, NOT a Homebrew migration acceptance test.
   # Demonstrates why explicit unlink is needed and why it must retain old files.

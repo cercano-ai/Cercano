@@ -18,17 +18,17 @@ class BaselineTests(unittest.TestCase):
 
     def test_repository_lock_and_source_identity(self):
         self.assertEqual(self.lock['source']['revision'],
-                         '74976e1aefd8d64845ae5510674b36079c855c0c')
+                         '7b923e60af99239b876f33c192b736623ab573cf')
         self.assertIsNone(self.lock['source']['upstream_tag'])
         self.assertEqual(self.lock['delivery']['qualified_platforms'], [])
 
     def test_reject_invalid_and_unearned_claims(self):
         cases = [
             (('schema_version',), True), (('schema_version',), 2),
-            (('source', 'revision'), '74976e1ae'),
+            (('source', 'revision'), '7b923e60a'),
             (('source', 'revision'), 'a' * 40),
-            (('source', 'revision'), '74976e1aefd8d64845ae5510674b36079c855c0c\n'),
-            (('source', 'upstream_tag'), 'b9890'),
+            (('source', 'revision'), '7b923e60af99239b876f33c192b736623ab573cf\n'),
+            (('source', 'upstream_tag'), 'b1.2.0'),
             (('source', 'source_archive_sha256'), 'a' * 64),
             (('observed_build', 'platform'), 'linux-x64'),
             (('observed_build', 'package_version'), ''),
