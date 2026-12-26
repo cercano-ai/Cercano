@@ -7,6 +7,8 @@ import (
 )
 
 func TestRegister_Count(t *testing.T) {
+	defer func(f func() bool) { computerUseAvailable = f }(computerUseAvailable)
+	computerUseAvailable = func() bool { return false } // depends on the machine; counted in computer_test
 	reg := capabilities.NewRegistry(capabilities.Services{})
 	Register(reg)
 	all := reg.All()

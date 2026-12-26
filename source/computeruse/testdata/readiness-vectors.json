@@ -1,0 +1,82 @@
+[
+  {
+    "Name": "empty-request",
+    "Message": "ReadinessRequest",
+    "SerializedHex": "",
+    "Support": 0,
+    "Availability": 0,
+    "Ready": false
+  },
+  {
+    "Name": "default",
+    "Message": "ObservationReadiness",
+    "SerializedHex": "",
+    "Support": 0,
+    "Availability": 0,
+    "Ready": false
+  },
+  {
+    "Name": "ready",
+    "Message": "ObservationReadiness",
+    "SerializedHex": "08011001",
+    "Support": 1,
+    "Availability": 1,
+    "Ready": true
+  },
+  {
+    "Name": "unavailable",
+    "Message": "ObservationReadiness",
+    "SerializedHex": "08011002",
+    "Support": 1,
+    "Availability": 2,
+    "Ready": false
+  },
+  {
+    "Name": "unsupported",
+    "Message": "ObservationReadiness",
+    "SerializedHex": "08021002",
+    "Support": 2,
+    "Availability": 2,
+    "Ready": false
+  },
+  {
+    "Name": "contradictory",
+    "Message": "ObservationReadiness",
+    "SerializedHex": "08021001",
+    "Support": 2,
+    "Availability": 1,
+    "Ready": false
+  },
+  {
+    "Name": "support-only",
+    "Message": "ObservationReadiness",
+    "SerializedHex": "0801",
+    "Support": 1,
+    "Availability": 0,
+    "Ready": false
+  },
+  {
+    "Name": "availability-only",
+    "Message": "ObservationReadiness",
+    "SerializedHex": "1001",
+    "Support": 0,
+    "Availability": 1,
+    "Ready": false
+  },
+  {
+    "Name": "invalid-support",
+    "Message": "ObservationReadiness",
+    "SerializedHex": "08631001",
+    "Support": 99,
+    "Availability": 1,
+    "Ready": false
+  },
+  {
+    "Name": "invalid-availability",
+    "Message": "ObservationReadiness",
+    "SerializedHex": "08011063",
+    "Support": 1,
+    "Availability": 99,
+    "Ready": false
+  }
+]

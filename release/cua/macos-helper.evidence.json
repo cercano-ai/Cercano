@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "status": "candidate-unqualified",
+  "candidate": {
+    "component": "cua-helper",
+    "platform": "darwin-arm64"
+  },
+  "source_observation": {
+    "revision": "80687f6acf4be10997f1d80cd7db1cb974775d9d",
+    "evidence": "efforts/cua-computer-use-integration/local-progress.md#source-grounded-click-construction-and-explicit-subprocess-environment"
+  },
+  "historical_version_observation": {
+    "version": "0.59.1",
+    "evidence": "efforts/cua-computer-use-integration/local-progress.md#source-grounded-click-construction-and-explicit-subprocess-environment"
+  },
+  "release_evidence": {
+    "artifact_identity": null,
+    "artifact_pin": null,
+    "artifact_architecture": null,
+    "artifact_sha256": null,
+    "source_correspondence": null,
+    "licenses": null,
+    "notices": null,
+    "optional_component_exclusions": null
+  }
+}

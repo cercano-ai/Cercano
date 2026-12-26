@@ -1,0 +1,41 @@
+{
+  "type": "object",
+  "required": [
+    "text"
+  ],
+  "properties": {
+    "session": {
+      "type": "string"
+    },
+    "pid": {
+      "type": "integer"
+    },
+    "text": {
+      "type": "string"
+    },
+    "window_id": {
+      "type": "integer"
+    },
+    "delay_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 200
+    },
+    "scope": {
+      "type": "string",
+      "enum": [
+        "window",
+        "desktop"
+      ],
+      "default": "window"
+    },
+    "delivery_mode": {
+      "type": "string",
+      "enum": [
+        "background",
+        "foreground"
+      ]
+    }
+  },
+  "additionalProperties": false
+}
