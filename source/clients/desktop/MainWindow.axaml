@@ -148,7 +148,15 @@
     <Grid x:Name="WorkspaceGrid" IsEnabled="{Binding !ChangingChat}" Grid.Row="1" RowDefinitions="*,34" ColumnDefinitions="0,0,*,0,0">
       <Grid x:Name="ProjectsPane" Grid.RowSpan="2" Background="{DynamicResource Sidebar}" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
         <TextBox IsVisible="{Binding !Viewing}" x:Name="ChatSearch" Margin="12,12,12,0" Text="{Binding Query}"
-                 PlaceholderText="Search chats" FontSize="14" Background="{DynamicResource Deep}" BorderThickness="0"/>
+                 PlaceholderText="Search chats" FontSize="14" Background="{DynamicResource Surface}" Foreground="{DynamicResource Body}" BorderThickness="0">
+          <TextBox.Styles>
+            <Style Selector="TextBox:focus /template/ Border#PART_BorderElement, TextBox:pointerover /template/ Border#PART_BorderElement">
+              <Setter Property="Background" Value="{DynamicResource Surface}"/>
+              <Setter Property="BorderBrush" Value="Transparent"/>
+              <Setter Property="BorderThickness" Value="0"/>
+            </Style>
+          </TextBox.Styles>
+        </TextBox>
         <Button IsVisible="{Binding !Viewing}" Grid.Row="1" Margin="12,0" HorizontalAlignment="Stretch"
                 Background="{DynamicResource Create}" Foreground="{DynamicResource Gold}"
                 FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" CornerRadius="5"
