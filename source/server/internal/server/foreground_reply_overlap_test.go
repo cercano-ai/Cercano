@@ -55,9 +55,8 @@ func TestForegroundDelayedReplyPrecedesSuccessor(t *testing.T) {
 			h.a = s
 			t.Cleanup(func() { _ = s.Shutdown() })
 			s.installPreparedScheduling(ag, func(st conversation.Store) (*recap.Generator, *compactiongen.Generator) {
-				// As in production, the debounce outlasts the turn. Zero would race
-				// optional background saves against turn cancellation, which can
-				// block release even without overlapping turns.
+				// Isolate foreground ordering here. TestZeroDelayBackgroundSavesReleaseTerminal
+				// covers background saves during turn cancellation.
 				const debounce = time.Hour
 				summarize := func(context.Context, []llm.Message) (compaction.StructuredSummary, error) {
 					return compaction.StructuredSummary{Goal: "fixture"}, nil

@@ -1,6 +1,7 @@
 package recap
 
 import (
+	"context"
 	"errors"
 	"sync/atomic"
 
@@ -33,6 +34,19 @@ func (r *scopedRecap) write(store func() conversation.StorageResult) error {
 		return errors.New("recap write not confirmed")
 	}
 	return result.Err
+}
+
+// save lets a save started while live finish. One already canceled keeps its
+// context, so the store itself refuses it and proves that.
+func (r *scopedRecap) save(ctx context.Context, store func(context.Context) conversation.StorageResult) error {
+	return r.write(func() conversation.StorageResult {
+		if ctx.Err() == nil {
+			var cancel context.CancelFunc
+			ctx, cancel = conversation.BackgroundSaveContext(ctx)
+			defer cancel()
+		}
+		return store(ctx)
+	})
 }
 func (r *scopedRecap) unknown(err error) {
 	_ = r.write(func() conversation.StorageResult {

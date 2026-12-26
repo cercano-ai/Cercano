@@ -159,7 +159,7 @@ func (g *Generator) run(parent context.Context, conversationID string, strict bo
 	if run == nil {
 		err = g.store.UpdateRecap(ctx, conversationID, line)
 	} else {
-		err = run.write(func() conversation.StorageResult {
+		err = run.save(ctx, func(ctx context.Context) conversation.StorageResult {
 			if st, ok := g.store.(interface {
 				UpdateRecapResult(context.Context, string, string) conversation.StorageResult
 			}); ok {
@@ -202,7 +202,7 @@ func (g *Generator) run(parent context.Context, conversationID string, strict bo
 	if run == nil {
 		err = g.store.SetGeneratedTitle(ctx, conversationID, title)
 	} else {
-		err = run.write(func() conversation.StorageResult {
+		err = run.save(ctx, func(ctx context.Context) conversation.StorageResult {
 			if st, ok := g.store.(interface {
 				SetGeneratedTitleResult(context.Context, string, string) conversation.StorageResult
 			}); ok {

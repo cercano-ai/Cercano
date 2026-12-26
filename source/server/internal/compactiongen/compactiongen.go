@@ -132,6 +132,13 @@ func (g *Generator) recordUsage(ctx context.Context, conversationID string, sent
 	if pass.quitting() || fn == nil || conversationID == "" || sentTokens <= 0 {
 		return
 	}
+	if pass != nil && pass.account != nil {
+		// The scoped usage write is required once its pass has succeeded, and
+		// has no retry, so the turn ending must not refuse or interrupt it.
+		var cancel context.CancelFunc
+		ctx, cancel = conversation.BackgroundSaveContext(ctx)
+		defer cancel()
+	}
 	fn(ctx, conversationID, sentTokens, rawTokens)
 }
 
@@ -371,7 +378,15 @@ func (g *Generator) runCompaction(ctx context.Context, conversationID string) er
 		var r conversation.StorageResult
 		save := func() conversation.StorageResult {
 			pass.checkpointEntered = true
-			r = conversation.SaveOwnedCheckpoint(ctx, g.store, newState, owner.Host, owner.Epoch)
+			saveCtx := ctx
+			if pass.account != nil && ctx.Err() == nil {
+				// A save started while live finishes. One already canceled keeps
+				// its context, so the store itself refuses it and proves that.
+				var cancel context.CancelFunc
+				saveCtx, cancel = conversation.BackgroundSaveContext(ctx)
+				defer cancel()
+			}
+			r = conversation.SaveOwnedCheckpoint(saveCtx, g.store, newState, owner.Host, owner.Epoch)
 			if _, ok := r.Err.(*conversation.CompactionWriteRefused); ok {
 				r = conversation.NewStorageResult(conversation.OutcomeNotEntered, r.Err)
 			}
