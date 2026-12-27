@@ -227,6 +227,8 @@ public sealed partial class WorkspaceViewModel
         var output = reply.Output;
         try
         {
+            // Terminal parity: a genuine new turn sweeps finished task tabs first.
+            SweepFinishedTaskTabs(chat.Id);
             var (images, blocks) = take();
             UpdateActions();
             rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.User, input, blocks, CreateImageOpener(this)));
@@ -272,6 +274,8 @@ public sealed partial class WorkspaceViewModel
         finally
         {
             output.Finish();
+            // Terminal parity (chatDoneMsg / chatErrorMsg): the turn boundary also sweeps.
+            SweepFinishedTaskTabs(chat.Id);
             ClearAuth(chat.Id);
             prompts.Remove(chat.Id);
             if (!refreshRecap) ForgetRecapRequest(chat.Id, recapRequest);

@@ -335,7 +335,9 @@ public class FindInChatTests
         public IAsyncEnumerable<Agent.TaskSubscriptionEvent> FollowTasksAsync(string parent,
             IReadOnlyDictionary<string, long> cursors, CancellationToken token) => new Agent.TaskSubscriptionEvent[]
             {
-                new() { Task = new() { TaskId = "task", ChildId = "child", Task = "needle", Status = "completed" } },
+                // Running, not completed: per TUI parity (cli task_orphan_replay_test.go) a fresh
+                // subscription replaying a terminal task must open no tab.
+                new() { Task = new() { TaskId = "task", ChildId = "child", Task = "needle", Status = "running" } },
                 new() { SnapshotComplete = true }
             }.ToAsyncEnumerable();
         public Task<Agent.GetTaskMessagesResponse> ReadTaskMessagesAsync(string parent, string task, string child,

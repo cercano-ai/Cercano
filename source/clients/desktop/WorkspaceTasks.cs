@@ -13,6 +13,13 @@ public sealed class TaskTab(int number, string id, string child, TranscriptRows 
     public string Label { get; internal set; } = "";
     internal string? StopParent { get; set; }
     public long Sequence { get; internal set; }
+    // Authoritative host task status (terminal parity: chatTab.taskStatus).
+    internal string Status { get; set; } = "";
+    // Explicitly reopened by the user (chatTab.restored): never auto-retired.
+    internal bool Restored { get; set; }
+    // A failure the user was watching (chatTab.postMortem): explicit close only.
+    internal bool PostMortem { get; set; }
+    internal bool Done => WorkspaceViewModel.TerminalTaskStatus(Status);
     // True while this tab is the visible one; the study marks the active tab
     // with a gold label and an orange underline.
     private bool isActive;
@@ -49,7 +56,11 @@ public sealed partial class WorkspaceViewModel
         foreach (var key in closedTabs.Where(key => key.Parent == parent).ToArray())
         {
             closedTabs.Remove(key);
-            if (agent is ISubagentVisibilitySession && tasks.TryGetValue(key.Task, out var tab) &&
+            if (!tasks.TryGetValue(key.Task, out var tab)) continue;
+            // Terminal parity (reopenSubAgentTabCmd): an explicitly reopened tab is
+            // restored and never auto-retired again.
+            tab.Restored = true;
+            if (agent is ISubagentVisibilitySession &&
                 !string.IsNullOrWhiteSpace(tab.Child) && tab.Child != parent) reopened.Add(tab.Child);
         }
         RefreshTabs();
@@ -96,11 +107,52 @@ public sealed partial class WorkspaceViewModel
         taskRead = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         TaskReader = Follow(feed, selected.Id, taskRead);
     }
+    internal static bool TerminalTaskStatus(string status) =>
+        status is "completed" or "failed" or "interrupted" or "stopped";
+
+    // Hides a task tab without deleting it: rows, cursor, and identity stay so the
+    // tab can be reopened and inspected. Never stops the task or the feed. Focus
+    // falls back to the previous visible tab, ending at main (closeSubAgentTab).
+    private void HideTaskTab(string parent, TaskTab tab)
+    {
+        if (selected?.Id != parent || tasks.GetValueOrDefault(tab.Id) != tab) return;
+        var visible = TaskTabs;
+        var index = Array.IndexOf(visible, tab);
+        var firstClose = closedTabs.Add((parent, tab.Id));
+        if (ActiveTask == tab) SwitchTab(index > 0 ? visible[index - 1] : null);
+        RefreshTabs();
+        // Cross-client dismissal is enforced by the server task snapshot (it already
+        // excludes dismissed children), so only the persisted write is needed here.
+        if (firstClose && agent is ISubagentVisibilitySession visibility &&
+            !string.IsNullOrWhiteSpace(tab.Child) && tab.Child != parent)
+            _ = PersistTabVisibilityAsync(visibility, parent, tab.Child, hide: true,
+                taskRead?.Token ?? CancellationToken.None);
+    }
+
+    // Auto-retirement (retireFinishedSubAgentTab): restored tabs are spared.
+    private void RetireTaskTab(string parent, TaskTab tab)
+    {
+        if (!tab.Restored) HideTaskTab(parent, tab);
+    }
+
+    // Terminal parity (cleanupFinishedSubAgentTabs at turn start and turn end):
+    // finished tabs leave the strip unless restored, kept for post-mortem, or
+    // currently being read. Only the selected chat's own tabs are touched.
+    private void SweepFinishedTaskTabs(string parent)
+    {
+        if (selected?.Id != parent) return;
+        foreach (var tab in TaskTabs)
+            if (tab.Done && !tab.Restored && !tab.PostMortem && tab != ActiveTask)
+                HideTaskTab(parent, tab);
+    }
+
     private async Task Follow(ITaskFeed feed, string parent, CancellationTokenSource request)
     {
         try
         {
             var seen = new HashSet<string>();
+            // Terminal tasks this client never had a tab for: replay must not open them.
+            var skipped = new HashSet<string>();
             var cursors = tasks.ToDictionary(pair => pair.Key, pair => pair.Value.Sequence);
             await foreach (var item in feed.FollowTasksAsync(parent, cursors, request.Token))
             {
@@ -112,41 +164,62 @@ public sealed partial class WorkspaceViewModel
                     seen.Add(id);
                     if (!tasks.TryGetValue(id, out var tab))
                     {
+                        // Terminal parity (applyTaskSubscription): an automatic replay —
+                        // resume, reconnect, or a fresh subscription — never opens a tab
+                        // for a terminal task this client has not seen, failed included.
+                        // History stays server-side; its progress is ignored too.
+                        if (TerminalTaskStatus(snapshot.Status))
+                        {
+                            skipped.Add(id);
+                            continue;
+                        }
+                        skipped.Remove(id);
                         var rows = new TranscriptRows();
                         rows.Append(new("task", TranscriptKind.Info, snapshot.Task));
-                        var child = snapshot.ChildId;
                         tab = new(++nextTask, id, snapshot.ChildId, rows, () => Toggle(false), () => Toggle(true));
                         tasks.Add(id, tab);
                         void Toggle(bool close)
                         {
                             if (selected?.Id != parent || tasks.GetValueOrDefault(id) != tab) return;
-                            var feedToken = taskRead?.Token ?? CancellationToken.None;
-                            if (close)
-                            {
-                                // Local close stays purely local: the feed keeps running and
-                                // the tab hides immediately; the dismissal persists separately.
-                                // Cross-client dismissal is enforced by the server task snapshot
-                                // (it already excludes dismissed children), so no client-side
-                                // proactive hide is needed.
-                                var firstClose = closedTabs.Add((parent,id));
-                                if (ActiveTask == tab) ShowMain();
-                                RefreshTabs();
-                                if (firstClose && agent is ISubagentVisibilitySession visibility &&
-                                    !string.IsNullOrWhiteSpace(child) && child != parent)
-                                    _ = PersistTabVisibilityAsync(visibility, parent, child, hide: true, feedToken);
-                            }
+                            // Local close stays purely local: the feed keeps running, the
+                            // task is never stopped, and the dismissal persists separately.
+                            if (close) HideTaskTab(parent, tab);
                             else if (!closedTabs.Contains((parent,id))) SwitchTab(tab);
                         }
                     }
                     if (tab.Child != snapshot.ChildId) throw new InvalidDataException();
+                    var previous = tab.Status;
+                    tab.Status = snapshot.Status;
+                    if (!TerminalTaskStatus(snapshot.Status)) tab.PostMortem = false;
                     tab.StopParent = snapshot.SupportsOwnedStop && snapshot.Status == "running" &&
                         snapshot.ParentId == parent && tab.Child != parent && !string.IsNullOrWhiteSpace(tab.Child)
                         ? parent : null;
                     tab.Label = $"Task {tab.Number} · {snapshot.Status}";
+                    if (snapshot.Status != previous && !string.IsNullOrEmpty(snapshot.Error) &&
+                        TerminalTaskStatus(snapshot.Status))
+                        tab.Rows.Append(new($"status:{tab.Rows.Count}", TranscriptKind.Info,
+                            $"Task {snapshot.Status}: {snapshot.Error}"));
+                    // Terminal parity (applyTaskSubscription). A budget-denied child closes
+                    // through the normal dismissal; a completion retires immediately even
+                    // when selected; a failure retires off screen but lingers for
+                    // post-mortem when watched. Restored tabs are spared. Stopped and
+                    // interrupted tabs wait for the turn-boundary sweep. Tabs the user
+                    // already closed stay closed.
+                    if (!closedTabs.Contains((parent, id)) && !tab.Restored)
+                    {
+                        if (snapshot.Status == "failed" && snapshot.BudgetDenied) HideTaskTab(parent, tab);
+                        else if (snapshot.Status == "completed" && previous != "completed") RetireTaskTab(parent, tab);
+                        else if (snapshot.Status == "failed")
+                        {
+                            if (ActiveTask == tab) tab.PostMortem = true;
+                            else RetireTaskTab(parent, tab);
+                        }
+                    }
                     RefreshTabs();
                 }
                 else if (item.Progress is { } progress)
                 {
+                    if (skipped.Contains(progress.TaskId)) continue;
                     if (!seen.Contains(progress.TaskId) || !tasks.TryGetValue(progress.TaskId, out var tab) ||
                         progress.ChildId != tab.Child) throw new InvalidDataException();
                     if (progress.Sequence <= tab.Sequence) continue;

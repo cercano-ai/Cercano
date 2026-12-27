@@ -13,15 +13,20 @@ public class WorkspaceTaskStopTests
     [InlineData(null, "parent", "running", true, "child")]
     [InlineData("parent", "other", "running", true, "child")]
     [InlineData("parent", "parent", "running", false, "child")]
-    [InlineData("parent", "parent", "completed", true, "child")]
+    [InlineData("parent", "parent", "stopped", true, "child")]
     [InlineData("parent", "parent", "running", true, "")]
     [InlineData("parent", "parent", "running", true, "parent")]
     public async Task IneligibleTabsCannotEvenAskForConfirmation(string? pin, string parent, string status,
         bool supported, string child)
     {
-        using var feed = new Feed(pin, Snapshot(parent, status, supported, child));
+        // Replay never opens a tab for a terminal task (terminal parity), so a
+        // terminal status reaches an existing live tab; stopped tabs stay visible.
+        var terminal = status != "running";
+        using var feed = new Feed(pin, Snapshot(parent, terminal ? "running" : status, supported, child));
         var vm = await OpenAsync(feed);
+        if (terminal) await feed.PublishAsync(new() { Task = Snapshot(parent, status, supported, child) });
         await feed.CompleteSnapshotAsync();
+        if (terminal) Assert.Single(vm.TaskTabs);
         Assert.False(vm.CanStopTask);
         await vm.RequestTaskStopAsync((_, _) => throw new InvalidOperationException("Unexpected confirmation"));
         Assert.Empty(feed.Requests);
