@@ -117,9 +117,9 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         Assert.True(BrightPixels(window, inactiveActions), "hovered ellipsis must render");
         Assert.Equal(before, InWindow(window, inactiveActions));
         Assert.Equal(titleBefore, InWindow(window, Title(window, Inactive)));
-        // Hover is not selection.
+        // Hover previews the design B highlight (SidebarRowHoverWindowTests) but is not selection.
         Assert.DoesNotContain("selected", Row(window, Inactive).Classes);
-        Assert.True(Row(window, Inactive).Background is null || SolidColor(Row(window, Inactive).Background).A == 0);
+        Assert.Equal(Color(window, "SidebarSelected"), SolidColor(Row(window, Inactive).Background));
 
         Park(window);
         Assert.Equal(0, inactiveActions.Opacity);

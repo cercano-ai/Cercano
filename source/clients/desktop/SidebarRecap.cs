@@ -23,7 +23,16 @@ public sealed partial class WorkspaceViewModel
     }
 
     /// <summary>Preview only: never selects, navigates or rebuilds the sidebar list.</summary>
-    internal void HoverSidebarChat(ChatSummary? chat) => SetPreview(ref hoveredChat, chat?.Id);
+    internal void HoverSidebarChat(ChatSummary? chat)
+    {
+        var hovering = SidebarHovering;
+        SetPreview(ref hoveredChat, chat?.Id);
+        if (hovering != SidebarHovering) Changed(nameof(SidebarHovering));
+    }
+
+    /// <summary>A chat row is under the pointer: it alone carries the design B highlight and
+    /// the selected row yields until the pointer leaves. Selection itself never changes.</summary>
+    public bool SidebarHovering => hoveredChat != null;
 
     internal void FocusSidebarChat(ChatSummary? chat) => SetPreview(ref focusedChat, chat?.Id);
 

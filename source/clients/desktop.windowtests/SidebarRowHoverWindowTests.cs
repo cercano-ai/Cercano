@@ -1,0 +1,275 @@
+using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Xunit;
+
+namespace Cercano.Desktop.WindowTests;
+
+/// <summary>
+/// Design B hover (docs/features/desktop/transcript/sidebar-options.png, middle panel): the
+/// row under a real pointer takes the selected look (bold bright title, inset charcoal fill,
+/// orange rail, visible …) and is the only highlighted row, following the recap preview.
+/// Leaving restores the actual selected row. Nothing navigates, moves or takes focus.
+/// </summary>
+public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
+{
+    private const string Selected = "Traffic Lab";
+    private const string Inactive = "General";
+
+    [AvaloniaFact]
+    public async Task HoveringAnUnselectedRowGivesItTheOnlyHighlightWithoutSideEffects()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var (window, model) = (fixture.Window, fixture.Model);
+        Park(window);
+        Assert.True(Named<TextBox>(window, "ChatSearch").Focus(NavigationMethod.Tab));
+        Settle(window);
+        var focused = window.FocusManager?.GetFocusedElement();
+        var selected = model.Selected;
+        var transcript = model.Transcript;
+        var boxes = new[] { Selected, Inactive, "Terrain" }.Select(n => InWindow(window, Row(window, n))).ToArray();
+        var titleBox = InWindow(window, Title(window, Inactive));
+        var changes = new List<string?>();
+        model.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        Dump(window, "rest");
+
+        window.MouseMove(InWindow(window, Title(window, Inactive)).Center);
+        Settle(window);
+        Dump(window, "hover General");
+        AssertHighlighted(window, Inactive);
+        AssertPlain(window, Selected);
+        AssertPlain(window, "Terrain");
+        Assert.Single(Highlighted(window));
+        Assert.Equal(Inactive, Named<TextBlock>(window, "SidebarRecapTitle").Text);
+
+        // Hover is not selection, navigation, layout or focus.
+        Assert.Same(selected, model.Selected);
+        Assert.Same(transcript, model.Transcript);
+        Assert.DoesNotContain("selected", Row(window, Inactive).Classes);
+        Assert.Contains("selected", Row(window, Selected).Classes);
+        Assert.DoesNotContain(nameof(model.Sidebar), changes);
+        Assert.DoesNotContain(nameof(model.Selected), changes);
+        Assert.Equal(boxes, new[] { Selected, Inactive, "Terrain" }.Select(n => InWindow(window, Row(window, n))).ToArray());
+        Assert.Equal(titleBox.Position, InWindow(window, Title(window, Inactive)).Position);
+        Assert.Same(focused, window.FocusManager?.GetFocusedElement());
+
+        // Moving straight to another row hands over the single highlight with the recap.
+        window.MouseMove(InWindow(window, Title(window, "Terrain")).Center);
+        Settle(window);
+        AssertHighlighted(window, "Terrain");
+        AssertPlain(window, Inactive);
+        AssertPlain(window, Selected);
+        Assert.Single(Highlighted(window));
+        Assert.Equal("Terrain", Named<TextBlock>(window, "SidebarRecapTitle").Text);
+
+        // Hovering the selected row itself keeps it the single highlight.
+        window.MouseMove(InWindow(window, Title(window, Selected)).Center);
+        Settle(window);
+        AssertHighlighted(window, Selected);
+        Assert.Single(Highlighted(window));
+    }
+
+    [AvaloniaFact]
+    public async Task MovingAcrossTheActionsButtonKeepsTheHoverAndTheMenuWorks()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var (window, model) = (fixture.Window, fixture.Model);
+        Park(window);
+        var actions = Actions(window, Inactive);
+        var title = InWindow(window, Title(window, Inactive));
+        var button = InWindow(window, actions);
+
+        // Sweep from the title over the … and back; the row never loses the highlight.
+        for (var x = title.Left; x <= button.Right - 1; x += 6)
+        {
+            window.MouseMove(new Point(x, button.Center.Y));
+            Settle(window);
+            AssertHighlighted(window, Inactive);
+            AssertPlain(window, Selected);
+            Assert.Equal(Inactive, Named<TextBlock>(window, "SidebarRecapTitle").Text);
+        }
+
+        // A real click on … opens the menu without selecting the chat.
+        var flyout = Assert.IsType<MenuFlyout>(actions.Flyout);
+        window.MouseDown(button.Center, MouseButton.Left);
+        window.MouseUp(button.Center, MouseButton.Left);
+        Settle(window);
+        Assert.True(flyout.IsOpen);
+        Assert.Equal(1, actions.Opacity);
+        Assert.Equal(Selected, model.Selected?.Title);
+        Assert.Contains("selected", Row(window, Selected).Classes);
+        flyout.Hide();
+        Settle(window);
+        Assert.False(flyout.IsOpen);
+        Assert.Equal(Selected, model.Selected?.Title);
+    }
+
+    [AvaloniaFact]
+    public async Task ExitingTheListRestoresTheSelectedRowAndKeyboardFocusStillReveals()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var (window, model) = (fixture.Window, fixture.Model);
+        Park(window);
+        window.MouseMove(InWindow(window, Title(window, Inactive)).Center);
+        Settle(window);
+        AssertHighlighted(window, Inactive);
+
+        Park(window);
+        Dump(window, "exit");
+        AssertHighlighted(window, Selected);
+        AssertPlain(window, Inactive);
+        Assert.Equal(0, Actions(window, Inactive).Opacity);
+        Assert.Single(Highlighted(window));
+        Assert.Equal(Selected, Named<TextBlock>(window, "SidebarRecapTitle").Text);
+        Assert.False(model.SidebarHovering);
+
+        // Keyboard focus reveals … without moving the highlight or selecting.
+        var open = Title(window, Inactive).GetVisualAncestors().OfType<Button>().First();
+        Assert.True(open.Focus(NavigationMethod.Tab));
+        Settle(window);
+        Assert.Equal(1, Actions(window, Inactive).Opacity);
+        AssertHighlighted(window, Selected);
+        Assert.Equal(Selected, model.Selected?.Title);
+    }
+
+    private static IEnumerable<Border> Highlighted(Window window) =>
+        Named<Grid>(window, "ProjectsPane").GetVisualDescendants().OfType<Border>()
+            .Where(b => b.Classes.Contains("chat-row") && b.IsEffectivelyVisible && Rail(b).IsVisible);
+
+    private static void AssertHighlighted(Window window, string name)
+    {
+        var row = Row(window, name);
+        var title = Title(window, name);
+        Assert.Equal(Color(window, "SidebarSelected"), SolidColor(row.Background));
+        Assert.True(Rail(row).IsEffectivelyVisible, $"{name} rail");
+        Assert.Equal(Color(window, "Orange"), SolidColor(Rail(row).Background));
+        Assert.True(title.FontWeight >= FontWeight.SemiBold, $"{name} weight {title.FontWeight}");
+        Assert.Equal(Color(window, "Strong"), SolidColor(title.Foreground));
+        Assert.Equal(1, Actions(window, name).Opacity);
+    }
+
+    private static void AssertPlain(Window window, string name)
+    {
+        var row = Row(window, name);
+        var title = Title(window, name);
+        Assert.True(row.Background is null || SolidColor(row.Background).A == 0, $"{name} bg {row.Background}");
+        Assert.False(Rail(row).IsEffectivelyVisible, $"{name} rail");
+        Assert.True(title.FontWeight <= FontWeight.Normal, $"{name} weight {title.FontWeight}");
+        Assert.Equal(Color(window, "Chat"), SolidColor(title.Foreground));
+        Assert.Equal(0, Actions(window, name).Opacity);
+    }
+
+    private static Color SolidColor(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+
+    private static Color Color(Window window, string key) =>
+        window.TryFindResource(key, window.ActualThemeVariant, out var value) && value is ISolidColorBrush b
+            ? b.Color : throw new Xunit.Sdk.XunitException($"missing brush {key}");
+
+    private void Dump(Window window, string phase)
+    {
+        output.WriteLine($"== {phase}");
+        foreach (var name in new[] { Selected, Inactive })
+        {
+            var row = Row(window, name);
+            var title = Title(window, name);
+            output.WriteLine($"[{name}] classes={string.Join(",", row.Classes)} pointerover={row.IsPointerOver} bg={row.Background} " +
+                $"weight={title.FontWeight} fg={title.Foreground} rail={Rail(row).IsVisible} actions={Actions(window, name).Opacity}");
+        }
+        output.WriteLine($"recap={Named<TextBlock>(window, "SidebarRecapTitle").Text}");
+    }
+
+    internal static void Park(Window window)
+    {
+        window.MouseMove(new Point(InWindow(window, Named<Grid>(window, "ProjectsPane")).Right + 400, 400));
+        Settle(window);
+    }
+
+    internal static TextBlock Title(Window window, string title) =>
+        Assert.Single(Named<Grid>(window, "ProjectsPane").GetVisualDescendants().OfType<TextBlock>(),
+            t => t.Classes.Contains("chat-title") && t.Text == title && t.IsEffectivelyVisible);
+
+    internal static Border Row(Window window, string title) =>
+        Title(window, title).GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("chat-row"));
+
+    internal static Border Rail(Border row) =>
+        Assert.Single(row.GetVisualDescendants().OfType<Border>(), b => b.Classes.Contains("chat-rail"));
+
+    internal static Button Actions(Window window, string title) =>
+        Assert.Single(Row(window, title).GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "Chat actions");
+
+    internal static void Settle(Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+    }
+
+    internal static Rect InWindow(Window window, Control control)
+    {
+        var origin = control.TranslatePoint(default, window);
+        Assert.True(origin.HasValue, $"{control} must be attached");
+        return new Rect(origin.Value, control.Bounds.Size);
+    }
+
+    internal static T Named<T>(Window window, string name) where T : Control =>
+        Assert.IsAssignableFrom<T>(window.FindControl<T>(name));
+
+    private sealed class Fixture : IAsyncDisposable
+    {
+        public required MainWindow Window { get; init; }
+        public required WorkspaceViewModel Model { get; init; }
+        private DirectoryInfo? root;
+
+        public static async Task<Fixture> StartAsync()
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var traffic = System.IO.Path.Combine(home, "git_repos", "traffic-lab");
+            List<ChatSummary> chats =
+            [
+                new("traffic", Selected, traffic, "Collision checks started."),
+                new("general", Inactive, traffic, ""),
+                new("routing", "Motile Unit Routing", traffic, "Adjusted routes around obstacles."),
+                new("terrain", "Terrain", traffic, "Compared two height maps.")
+            ];
+            var root = Directory.CreateTempSubdirectory("desktop-sidebar-hover-");
+            var model = new WorkspaceViewModel();
+            await model.LoadAsync(new Session(chats), "fixture", CancellationToken.None);
+            await model.ConfigureNavigationAsync("fixture", new ChatNavigation(System.IO.Path.Combine(root.FullName, "navigation.json")));
+            model.Selected = model.Chats.Single(c => c.Id == "traffic");
+            await model.HistoryLoaded;
+            var window = new MainWindow { DataContext = model, Width = 1440, Height = 860 };
+            Palette.Apply(window, Palette.Names[0]);
+            window.Show();
+            Settle(window);
+            return new() { Window = window, Model = model, root = root };
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Window.Close();
+            root?.Delete(recursive: true);
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class Session(IReadOnlyList<ChatSummary> chats) : IAgentSession
+    {
+        public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult(chats);
+
+        public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [EnumeratorCancellation] CancellationToken token)
+        {
+            await Task.Yield();
+            token.ThrowIfCancellationRequested();
+            yield return new(false, [new() { Id = $"{id}-turn", Role = "assistant", Content = $"History for {id}" }]);
+        }
+
+        public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) => throw new NotSupportedException();
+        public void Dispose() { }
+    }
+}
