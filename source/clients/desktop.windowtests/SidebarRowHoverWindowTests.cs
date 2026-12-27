@@ -13,10 +13,9 @@ using Xunit;
 namespace Cercano.Desktop.WindowTests;
 
 /// <summary>
-/// Design B hover (docs/features/desktop/transcript/sidebar-options.png, middle panel): the
-/// row under a real pointer takes the selected look (bold bright title, inset charcoal fill,
-/// orange rail, visible …) and is the only highlighted row, following the recap preview.
-/// Leaving restores the actual selected row. Nothing navigates, moves or takes focus.
+/// Hover under a real pointer: the hovered row gets a lighter fill and its … while the active
+/// row keeps the orange rail, charcoal fill and bold title, so only the active row is highlighted.
+/// The recap preview follows the hover. Nothing navigates, moves or takes focus.
 /// </summary>
 public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
 {
@@ -43,8 +42,8 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         window.MouseMove(InWindow(window, Title(window, Inactive)).Center);
         Settle(window);
         Dump(window, "hover General");
-        AssertHighlighted(window, Inactive);
-        AssertPlain(window, Selected);
+        AssertHovered(window, Inactive);
+        AssertHighlighted(window, Selected);
         AssertPlain(window, "Terrain");
         Assert.Single(Highlighted(window));
         Assert.Equal(Inactive, Named<TextBlock>(window, "SidebarRecapTitle").Text);
@@ -60,12 +59,12 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         Assert.Equal(titleBox.Position, InWindow(window, Title(window, Inactive)).Position);
         Assert.Same(focused, window.FocusManager?.GetFocusedElement());
 
-        // Moving straight to another row hands over the single highlight with the recap.
+        // Moving straight to another row hands over the hover and recap; the active row stays.
         window.MouseMove(InWindow(window, Title(window, "Terrain")).Center);
         Settle(window);
-        AssertHighlighted(window, "Terrain");
+        AssertHovered(window, "Terrain");
         AssertPlain(window, Inactive);
-        AssertPlain(window, Selected);
+        AssertHighlighted(window, Selected);
         Assert.Single(Highlighted(window));
         Assert.Equal("Terrain", Named<TextBlock>(window, "SidebarRecapTitle").Text);
 
@@ -91,8 +90,8 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         {
             window.MouseMove(new Point(x, button.Center.Y));
             Settle(window);
-            AssertHighlighted(window, Inactive);
-            AssertPlain(window, Selected);
+            AssertHovered(window, Inactive);
+            AssertHighlighted(window, Selected);
             Assert.Equal(Inactive, Named<TextBlock>(window, "SidebarRecapTitle").Text);
         }
 
@@ -119,7 +118,8 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         Park(window);
         window.MouseMove(InWindow(window, Title(window, Inactive)).Center);
         Settle(window);
-        AssertHighlighted(window, Inactive);
+        AssertHovered(window, Inactive);
+        AssertHighlighted(window, Selected);
 
         Park(window);
         Dump(window, "exit");
@@ -152,6 +152,16 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         Assert.Equal(Color(window, "Orange"), SolidColor(Rail(row).Background));
         Assert.True(title.FontWeight >= FontWeight.SemiBold, $"{name} weight {title.FontWeight}");
         Assert.Equal(Color(window, "Strong"), SolidColor(title.Foreground));
+        Assert.Equal(1, Actions(window, name).Opacity);
+    }
+
+    private static void AssertHovered(Window window, string name)
+    {
+        var row = Row(window, name);
+        var title = Title(window, name);
+        Assert.Equal(Color(window, "SidebarHover"), SolidColor(row.Background));
+        Assert.False(Rail(row).IsEffectivelyVisible, $"{name} rail");
+        Assert.True(title.FontWeight <= FontWeight.Normal, $"{name} weight {title.FontWeight}");
         Assert.Equal(1, Actions(window, name).Opacity);
     }
 

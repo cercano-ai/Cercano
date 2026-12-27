@@ -86,6 +86,7 @@ public partial class MainWindow : Window
                 {
                     if (DataContext is WorkspaceViewModel sessionModel) OpenSessionModel(sessionModel);
                 };
+                model.RevealSidebarChat = RevealSidebarChat;
                 model.PickExportTarget ??= ChooseExportTarget;
                 model.CloseWindow = Close;
             }
@@ -266,6 +267,14 @@ public partial class MainWindow : Window
         toggle.IsChecked = visible;
     }
 
+    // Called only for an actual selection or resume; runs after the rebuilt list is laid out.
+    private void RevealSidebarChat(string id) => Dispatcher.UIThread.Post(() =>
+    {
+        if (this.FindControl<ListBox>("ChatList") is { IsEffectivelyVisible: true } list &&
+            list.Items.OfType<SidebarEntry>().FirstOrDefault(e => e.Chat?.Id == id) is { } entry)
+            list.ScrollIntoView(entry);
+    }, DispatcherPriority.Background);
+
     // Design B recap preview: hover and keyboard focus only change what the fixed
     // recap pane shows; they never select, navigate or touch the list.
     private void SidebarRowEntered(object? sender, Avalonia.Input.PointerEventArgs args)
@@ -329,11 +338,37 @@ public partial class MainWindow : Window
             }
         };
         dialog.Opened += (_, _) => { title.Focus(); title.SelectAll(); };
-        title.TextChanged += (_, _) => save.IsEnabled = !string.IsNullOrWhiteSpace(title.Text)
-            && title.Text.Trim() != chat.Title;
+        // Compare with the live title, not the row snapshot: a rename, reload or recap may change
+        // it while the dialog is open. An untouched box follows the live title.
+        var shown = chat.Title;
+        var edited = false;
+        void Refresh()
+        {
+            var live = model.CurrentTitle(chat.Id);
+            if (!edited && live != null && live != shown)
+            {
+                shown = live;
+                title.Text = live;
+                edited = false;
+            }
+            save.IsEnabled = live != null && !string.IsNullOrWhiteSpace(title.Text) && title.Text.Trim() != live;
+        }
+        title.TextChanged += (_, _) =>
+        {
+            if (title.Text != shown) edited = true;
+            Refresh();
+        };
+        void Inventory(object? _, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(WorkspaceViewModel.Chats)) Refresh();
+        }
+        model.PropertyChanged += Inventory;
         cancel.Click += (_, _) => dialog.Close();
         save.Click += (_, _) => dialog.Close(title.Text?.Trim());
-        if (await dialog.ShowDialog<string?>(this) is { Length: > 0 } name)
+        string? name;
+        try { name = await dialog.ShowDialog<string?>(this); }
+        finally { model.PropertyChanged -= Inventory; }
+        if (name is { Length: > 0 })
             await model.RenameAsync(chat, name);
     }
 }

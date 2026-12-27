@@ -261,7 +261,7 @@
                 Background="{DynamicResource Create}" Foreground="{DynamicResource Gold}"
                 FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" CornerRadius="5"
                 Command="{Binding StartChat}" Content="{Binding ChatAction}"/>
-        <ListBox Grid.Row="2" Background="Transparent" ItemsSource="{Binding Sidebar}" Classes.chat-hovering="{Binding SidebarHovering}">
+        <ListBox x:Name="ChatList" Grid.Row="2" Background="Transparent" ItemsSource="{Binding Sidebar}" Classes.chat-hovering="{Binding SidebarHovering}">
           <ListBox.Styles>
             <Style Selector="ListBoxItem">
               <Setter Property="Padding" Value="0"/>
@@ -319,30 +319,10 @@
             <Style Selector="Border.chat-row:pointerover Button.chat-actions, Border.chat-row:focus-within Button.chat-actions, Border.chat-row.selected Button.chat-actions, Button.chat-actions:flyout-open">
               <Setter Property="Opacity" Value="1"/>
             </Style>
-            <!-- Hover previews in place: the hovered row takes the selected look (following the recap
-                 preview) and the selected row yields, so exactly one row is highlighted. Paint-only setters. -->
-            <Style Selector="ListBox.chat-hovering Border.chat-row.selected:not(:pointerover)">
-              <Setter Property="Background" Value="Transparent"/>
-            </Style>
-            <Style Selector="ListBox.chat-hovering Border.chat-row.selected:not(:pointerover) Border.chat-rail">
-              <Setter Property="IsVisible" Value="False"/>
-            </Style>
-            <Style Selector="ListBox.chat-hovering Border.chat-row.selected:not(:pointerover) TextBlock.chat-title">
-              <Setter Property="Foreground" Value="{DynamicResource Chat}"/>
-              <Setter Property="FontWeight" Value="Normal"/>
-            </Style>
-            <Style Selector="ListBox.chat-hovering Border.chat-row.selected:not(:pointerover) Button.chat-actions">
-              <Setter Property="Opacity" Value="0"/>
-            </Style>
-            <Style Selector="Border.chat-row:pointerover">
-              <Setter Property="Background" Value="{DynamicResource SidebarSelected}"/>
-            </Style>
-            <Style Selector="Border.chat-row:pointerover Border.chat-rail">
-              <Setter Property="IsVisible" Value="True"/>
-            </Style>
-            <Style Selector="Border.chat-row:pointerover TextBlock.chat-title">
-              <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
-              <Setter Property="FontWeight" Value="SemiBold"/>
+            <!-- Hover is not selection: a hovered inactive row gets only a lighter fill (its … shows via the
+                 rule above); the active row keeps its rail, fill and bold title. Paint-only setters. -->
+            <Style Selector="Border.chat-row:pointerover:not(.selected)">
+              <Setter Property="Background" Value="{DynamicResource SidebarHover}"/>
             </Style>
             <Style Selector="Border.chat-row:focus-within Button.chat-actions, Button.chat-actions:flyout-open">
               <Setter Property="Opacity" Value="1"/>

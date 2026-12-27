@@ -1,0 +1,267 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Xunit;
+using static Cercano.Desktop.WindowTests.SidebarRowHoverWindowTests;
+
+namespace Cercano.Desktop.WindowTests;
+
+/// <summary>
+/// The active chat stays visible: an actual selection or resume through the model unfolds its
+/// collapsed project and scrolls the row into view; hover and list refreshes never move the
+/// list, and an explicit collapse or search afterwards wins. The active row keeps the orange
+/// rail and bold title while another hovered row only gets a lighter fill and its … menu.
+/// </summary>
+public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
+{
+    private static readonly string Gamma = System.IO.Path.Combine(Path.GetTempPath(), "sidebar-active", "gamma");
+
+    [AvaloniaFact]
+    public async Task SelectingAChatThroughTheModelRevealsItInACollapsedProject()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var (window, model) = (fixture.Window, fixture.Model);
+        model.ToggleProject(Gamma);
+        Settle(window);
+        Probe(window, "collapsed, before select");
+        Assert.Null(Find(window, "Gamma 7"));
+
+        model.Selected = model.Chats.Single(c => c.Id == "g7");
+        Settle(window);
+        Probe(window, "after model select");
+        AssertInView(window, "Gamma 7");
+        Assert.Contains("selected", Row(window, "Gamma 7").Classes);
+    }
+
+    [AvaloniaFact]
+    public async Task ResumingAChatThroughTheModelRevealsItAgainAfterAnExplicitCollapse()
+    {
+        await using var fixture = await Fixture.StartAsync(resumable: true);
+        var (window, model) = (fixture.Window, fixture.Model);
+        model.Selected = model.Chats.Single(c => c.Id == "g7");
+        await model.HistoryLoaded;
+        Settle(window);
+        // The user folds the project and scrolls back to the top before resuming.
+        model.ToggleProject(Gamma);
+        List(window).Offset = default;
+        Settle(window);
+        Assert.Null(Find(window, "Gamma 7"));
+
+        await Until(window, () => model.CanResumeChat);
+        await model.ResumeChat();
+        await model.HistoryLoaded;
+        Settle(window);
+        Probe(window, "after resume");
+        Assert.Equal(["g7"], fixture.Resumes);
+        Assert.Equal("g7", model.Selected?.Id);
+        AssertInView(window, "Gamma 7");
+    }
+
+    [AvaloniaFact]
+    public async Task HoverAndRefreshNeverMoveTheListAndExplicitCollapseOrSearchWins()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var (window, model) = (fixture.Window, fixture.Model);
+        model.ToggleProject(Gamma);
+        model.Selected = model.Chats.Single(c => c.Id == "g7");
+        Settle(window);
+        AssertInView(window, "Gamma 7");
+        var offset = List(window).Offset;
+
+        // Real pointer hover on another visible row and a sidebar refresh keep the offset.
+        window.MouseMove(InWindow(window, Title(window, "Gamma 2")).Center);
+        Settle(window);
+        Assert.Equal(offset, List(window).Offset);
+        model.Query = "";
+        Settle(window);
+        Assert.Equal(offset, List(window).Offset);
+        Park(window);
+        Assert.Equal(offset, List(window).Offset);
+
+        // Explicit collapse after selection stays collapsed through refreshes.
+        model.ToggleProject(Gamma);
+        Settle(window);
+        model.Query = "";
+        Settle(window);
+        Assert.Null(Find(window, "Gamma 7"));
+        Assert.Equal("g7", model.Selected?.Id);
+
+        // A search is not cleared or overridden by the active chat.
+        model.ToggleProject(Gamma);
+        model.Query = "Alpha";
+        Settle(window);
+        Assert.Equal("Alpha", model.Query);
+        Assert.Null(Find(window, "Gamma 7"));
+    }
+
+    [AvaloniaFact]
+    public async Task HoveredRowGetsALighterFillAndMenuWhileTheActiveRowKeepsTheRail()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var (window, model) = (fixture.Window, fixture.Model);
+        model.Selected = model.Chats.Single(c => c.Id == "a1");
+        Settle(window);
+        Park(window);
+        window.MouseMove(InWindow(window, Title(window, "Alpha 2")).Center);
+        Settle(window);
+        Probe(window, "hover Alpha 2 with Alpha 1 active");
+
+        var active = Row(window, "Alpha 1");
+        var hovered = Row(window, "Alpha 2");
+        Assert.Equal(Color(window, "SidebarSelected"), SolidColor(active.Background));
+        Assert.True(Rail(active).IsEffectivelyVisible, "active rail");
+        Assert.Equal(Color(window, "Orange"), SolidColor(Rail(active).Background));
+        Assert.True(Title(window, "Alpha 1").FontWeight >= FontWeight.SemiBold);
+        Assert.Equal(Color(window, "Strong"), SolidColor(Title(window, "Alpha 1").Foreground));
+
+        var fill = SolidColor(hovered.Background);
+        Assert.NotEqual(0, fill.A);
+        Assert.NotEqual(Color(window, "SidebarSelected"), fill);
+        Assert.True(Distance(fill, Color(window, "Sidebar")) < Distance(Color(window, "SidebarSelected"), Color(window, "Sidebar")),
+            $"hover fill {fill} must be lighter than the selected fill");
+        Assert.False(Rail(hovered).IsEffectivelyVisible, "hovered rail");
+        Assert.True(Title(window, "Alpha 2").FontWeight <= FontWeight.Normal);
+        Assert.Equal(1, Actions(window, "Alpha 2").Opacity);
+        Assert.Equal(1, Actions(window, "Alpha 1").Opacity);
+
+        // Only the active row carries a bar; the list never paints its own selection.
+        var rails = Named<Grid>(window, "ProjectsPane").GetVisualDescendants().OfType<Border>()
+            .Where(b => b.Classes.Contains("chat-rail") && b.IsEffectivelyVisible).ToArray();
+        Assert.Same(Rail(active), Assert.Single(rails));
+        foreach (var item in List(window).GetVisualDescendants().OfType<ListBoxItem>())
+            Assert.True(item.Background is null || SolidColor(item.Background).A == 0, $"item bg {item.Background}");
+
+        // Recap preview still follows the hover, without selecting.
+        Assert.Equal("Alpha 2", Named<TextBlock>(window, "SidebarRecapTitle").Text);
+        Assert.Equal("a1", model.Selected?.Id);
+    }
+
+    private void Probe(Window window, string phase)
+    {
+        var list = List(window);
+        output.WriteLine($"== {phase}: offset={list.Offset} viewport={list.Viewport} extent={list.Extent}");
+        foreach (var name in new[] { "Alpha 1", "Alpha 2", "Gamma 7" })
+        {
+            if (Find(window, name) is not { } title) { output.WriteLine($"[{name}] absent"); continue; }
+            var row = Row(window, name);
+            var top = row.TranslatePoint(default, list);
+            output.WriteLine($"[{name}] classes={string.Join(",", row.Classes)} bg={row.Background} rail={Rail(row).IsEffectivelyVisible} " +
+                $"weight={title.FontWeight} actions={Actions(window, name).Opacity} top={top}");
+        }
+    }
+
+    private static TextBlock? Find(Window window, string title) =>
+        Named<Grid>(window, "ProjectsPane").GetVisualDescendants().OfType<TextBlock>()
+            .SingleOrDefault(t => t.Classes.Contains("chat-title") && t.Text == title && t.IsEffectivelyVisible);
+
+    private static ScrollViewer List(Window window) =>
+        Named<Grid>(window, "ProjectsPane").GetVisualDescendants().OfType<ListBox>().First()
+            .GetVisualDescendants().OfType<ScrollViewer>().First();
+
+    private static void AssertInView(Window window, string name)
+    {
+        Assert.NotNull(Find(window, name));
+        var list = List(window);
+        var row = Row(window, name);
+        var top = row.TranslatePoint(default, list);
+        Assert.True(top.HasValue);
+        Assert.True(top.Value.Y >= -0.5 && top.Value.Y + row.Bounds.Height <= list.Viewport.Height + 0.5,
+            $"{name} at {top} outside viewport {list.Viewport}");
+    }
+
+    private static double Distance(Color a, Color b) =>
+        Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
+
+    private static Color SolidColor(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+
+    private static Color Color(Window window, string key) =>
+        window.TryFindResource(key, window.ActualThemeVariant, out var value) && value is ISolidColorBrush b
+            ? b.Color : throw new Xunit.Sdk.XunitException($"missing brush {key}");
+
+    private static async Task Until(Window window, Func<bool> done)
+    {
+        for (var i = 0; i < 150 && !done(); i++)
+        {
+            Settle(window);
+            await Task.Delay(20);
+        }
+        Settle(window);
+        Assert.True(done());
+    }
+
+    private sealed class Fixture : IAsyncDisposable
+    {
+        public required MainWindow Window { get; init; }
+        public required WorkspaceViewModel Model { get; init; }
+        public IReadOnlyList<string> Resumes => track ?? [];
+        private DirectoryInfo? root;
+
+        public static async Task<Fixture> StartAsync(bool resumable = false)
+        {
+            var parent = System.IO.Path.GetDirectoryName(Gamma)!;
+            List<ChatSummary> chats = [];
+            foreach (var (project, label) in new[] { ("alpha", "Alpha"), ("beta", "Beta"), ("gamma", "Gamma") })
+                for (var i = 1; i <= 12; i++)
+                    chats.Add(new($"{label[0]}{i}".ToLowerInvariant(), $"{label} {i}", System.IO.Path.Combine(parent, project), $"Recap {label} {i}."));
+            var root = Directory.CreateTempSubdirectory("desktop-sidebar-active-");
+            var model = new WorkspaceViewModel();
+            var resumes = new List<string>();
+            if (resumable)
+            {
+                Set(model, "AdoptChat", new Action<IAgentSession>(_ => { }));
+                Set(model, "ResumeOwner", new Func<string, CancellationToken, Task<IAgentSession>>((id, _) =>
+                {
+                    resumes.Add(id);
+                    return Task.FromResult<IAgentSession>(new Session(chats, id));
+                }));
+            }
+            await model.LoadAsync(new Session(chats, resumable ? "mine" : null), "fixture", CancellationToken.None);
+            await model.ConfigureNavigationAsync("fixture", new ChatNavigation(System.IO.Path.Combine(root.FullName, "navigation.json")));
+            model.Selected = model.Chats.Single(c => c.Id == "a1");
+            await model.HistoryLoaded;
+            var window = new MainWindow { DataContext = model, Width = 1440, Height = 700 };
+            Palette.Apply(window, Palette.Names[0]);
+            window.Show();
+            Settle(window);
+            var fixture = new Fixture { Window = window, Model = model, root = root };
+            fixture.track = resumes;
+            return fixture;
+        }
+
+        private List<string>? track;
+
+        private static void Set(WorkspaceViewModel vm, string name, object value) =>
+            typeof(WorkspaceViewModel).GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(vm, value);
+
+        public ValueTask DisposeAsync()
+        {
+            Window.Close();
+            root?.Delete(recursive: true);
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class Session(IReadOnlyList<ChatSummary> chats, string? pin) : IAgentSession, ITurnSession
+    {
+        public string? PinnedConversation => pin;
+        public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult(chats);
+
+        public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [EnumeratorCancellation] CancellationToken token)
+        {
+            await Task.Yield();
+            token.ThrowIfCancellationRequested();
+            yield return new(false, [new() { Id = $"{id}-turn", Role = "assistant", Content = $"History for {id}" }]);
+        }
+
+        public IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text, CancellationToken token) =>
+            throw new NotSupportedException();
+        public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) => throw new NotSupportedException();
+        public void Dispose() { }
+    }
+}

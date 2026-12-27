@@ -96,6 +96,17 @@ public sealed partial class WorkspaceViewModel
         }
     }
 
+    /// <summary>Window hook: scroll the active chat's sidebar row into view.</summary>
+    internal Action<string>? RevealSidebarChat { get; set; }
+
+    // Only an actual selection or resume reveals the chat: its project unfolds once, and
+    // a later explicit collapse or a search keeps winning until the next selection.
+    private void RevealSelected(ChatSummary chat)
+    {
+        if (!state.Pins.Contains(chat.Id)) collapsedProjects.Remove(chat.Project);
+        RevealSidebarChat?.Invoke(chat.Id);
+    }
+
     internal void ToggleProject(string project)
     {
         if (!collapsedProjects.Remove(project)) collapsedProjects.Add(project);

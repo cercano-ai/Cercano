@@ -125,6 +125,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         Changed(nameof(Title));
         RefreshImages();
         Changed(nameof(Draft));
+        if (value != null) RevealSelected(value);
         Changed(nameof(Sidebar));
         RecapChanged();
         _ = RefreshFooterAsync();

@@ -109,6 +109,8 @@ internal static class Palette
         ["Selected"] = Brush("#58829E"), // SelectionBg is shared by these CLI palettes.
         // Sidebar selected chat: a quiet fill between the surface and its border color.
         ["SidebarSelected"] = new SolidColorBrush(Blend(Color.Parse(surface), Color.Parse(borderDim), light ? 0.55 : 0.6)),
+        // Hovered (not active) chat: a lighter step toward the selected fill.
+        ["SidebarHover"] = new SolidColorBrush(Blend(Color.Parse(surface), Color.Parse(borderDim), light ? 0.28 : 0.3)),
         ["Canvas"] = Brush(bgDeep),
     };
 
@@ -144,6 +146,7 @@ internal static class Palette
             ["Selected"] = Brush(daylight ? "#E6D7B0" : "#393939"),
             // Approved sidebar design B: rounded charcoal fill behind the selected chat.
             ["SidebarSelected"] = Brush(daylight ? "#E9DCBA" : "#303439"),
+            ["SidebarHover"] = Brush(daylight ? "#F0E5C9" : "#282A2C"),
             ["Canvas"] = Brush(daylight ? "#F8EFD9" : "#121212"),
         };
         foreach (var (role, key) in ActivityRoles) dictionary[key] = Brush(roles[role]);

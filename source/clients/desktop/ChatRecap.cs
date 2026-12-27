@@ -7,8 +7,24 @@ public interface IChatRecapSession
     Task<string?> ReadRecapAsync(string id, CancellationToken token);
 }
 
-public sealed partial class AgentSession : IChatRecapSession
+/// <summary>Recap and current saved title from one conversation read.</summary>
+public sealed record ChatRefresh(string Recap, string Title);
+
+public interface IChatRefreshSession
 {
+    Task<ChatRefresh?> ReadChatAsync(string id, CancellationToken token);
+}
+
+public sealed partial class AgentSession : IChatRecapSession, IChatRefreshSession
+{
+    public async Task<ChatRefresh?> ReadChatAsync(string id, CancellationToken token)
+    {
+        using var call = client.GetConversationAsync(new() { ConversationId = id },
+            deadline: DateTime.UtcNow.AddSeconds(10), cancellationToken: token);
+        var conversation = await call.ResponseAsync.ConfigureAwait(false);
+        return conversation.Id == id ? new(conversation.Recap, conversation.Title) : null;
+    }
+
     public async Task<string?> ReadRecapAsync(string id, CancellationToken token)
     {
         using var call = client.GetConversationAsync(new() { ConversationId = id },
@@ -45,9 +61,19 @@ public sealed partial class WorkspaceViewModel
     {
         try
         {
-            if (service is not IChatRecapSession recapService || !IsCurrent()) return;
-            string? recap;
-            try { recap = await recapService.ReadRecapAsync(id, token); }
+            if (service is not (IChatRefreshSession or IChatRecapSession) || !IsCurrent()) return;
+            // A manual rename that starts or finishes after this read was issued wins over its title.
+            var edit = TitleEdit(id);
+            string? recap, title = null;
+            try
+            {
+                if (service is IChatRefreshSession refresh)
+                {
+                    var read = await refresh.ReadChatAsync(id, token);
+                    (recap, title) = (read?.Recap, read?.Title);
+                }
+                else recap = await ((IChatRecapSession)service).ReadRecapAsync(id, token);
+            }
             catch (Exception ex) when (ex is RpcException or OperationCanceledException or IOException or InvalidOperationException)
             {
                 // This is best effort. Keep the last known recap and the turn status.
@@ -56,16 +82,23 @@ public sealed partial class WorkspaceViewModel
 
             if (recap == null || !IsCurrent()) return;
             var current = history.FirstOrDefault(c => c.Id == id);
-            if (current == null || current.Recap == recap) return;
-            history = history.Select(c => c.Id == id ? c with { Recap = recap } : c).ToArray();
+            if (current == null) return;
+            // The agent may replace the provisional first-prompt title with its own (derived or
+            // generated) title; a blank title or one older than a manual rename never applies.
+            var newTitle = !string.IsNullOrWhiteSpace(title) && TitleEdit(id) == edit && !RenamePending(id)
+                ? title : current.Title;
+            if (current.Recap == recap && current.Title == newTitle) return;
+            var titleChanged = current.Title != newTitle;
+            history = history.Select(c => c.Id == id ? c with { Recap = recap, Title = newTitle } : c).ToArray();
             // A recap refresh must not go through the selection setter or reload the transcript.
             var selectionUpdated = selected?.Id == id;
-            if (selectionUpdated) selected = selected! with { Recap = recap };
+            if (selectionUpdated) selected = selected! with { Recap = recap, Title = newTitle };
             Changed(nameof(Chats));
             Changed(nameof(Sidebar));
             if (selectionUpdated)
             {
                 Changed(nameof(Selected));
+                if (titleChanged) Changed(nameof(Title));
                 RecapChanged();
             }
         }
