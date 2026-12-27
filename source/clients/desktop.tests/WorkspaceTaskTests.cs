@@ -109,7 +109,7 @@ public class WorkspaceTaskTests
             yield return new() { Task = new() { TaskId = "t", ChildId = "child", Task = "Read", Status = Cursor == 0 ? "running" : "interrupted" } };
             yield return new() { SnapshotComplete = true };
             await Next.Task.WaitAsync(token);
-            yield return new() { Progress = new() { TaskId = "t", ChildId = "child", Sequence = 1, Kind = "model_response" } };
+            yield return new() { Progress = new() { TaskId = "t", ChildId = "child", Sequence = 1, Kind = "model_response", PayloadJson = """{"blocks":[{"type":"text","text":"Reading the file."}]}""" } };
             if (Cursor != 0) await Task.Delay(Timeout.Infinite, token);
         }
         public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummary>>([new("a", "A", "", "")]);

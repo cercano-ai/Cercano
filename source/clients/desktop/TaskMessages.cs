@@ -61,11 +61,11 @@ public sealed partial class WorkspaceViewModel
             !tab.HasTask) return; // a restored non-task child already shows its saved transcript
         using var read = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         messageRead = read;
-        var rows = new TranscriptRows();
+        var rows = NewTaskRows();
         rows.Append(new("loading", TranscriptKind.Info, "Loading saved messages…"));
         messages = rows;
         Changed(nameof(TaskRows));
-        rows = new();
+        rows = NewTaskRows();
         try
         {
             var result = await service.ReadTaskMessagesAsync(parent.Id, tab.Id, tab.Child, read.Token);

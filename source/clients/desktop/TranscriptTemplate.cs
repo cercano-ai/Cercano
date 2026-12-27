@@ -424,7 +424,7 @@ internal sealed class TranscriptTemplate : Border
             DockPanel.SetDock(gap, Dock.Left);
             line.Children.Add(gap);
         }
-        if (row.IsToolGroup)
+        if (row.IsToolGroup && row.ToolGroup?.Previewable != false)
         {
             var examine = new Button
             {

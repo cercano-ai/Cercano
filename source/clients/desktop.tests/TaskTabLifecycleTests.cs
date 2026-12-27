@@ -52,7 +52,7 @@ public sealed class TaskTabLifecycleTests
         using var feed = new Feed(Snapshot("t", "child", "running"));
         var vm = await OpenAsync(feed);
         var tab = Assert.Single(vm.TaskTabs);
-        await feed.PublishAsync(new() { Progress = new() { TaskId = "t", ChildId = "child", Sequence = 1, Kind = "model_response" } });
+        await feed.PublishAsync(new() { Progress = new() { TaskId = "t", ChildId = "child", Sequence = 1, Kind = "model_response", PayloadJson = """{"blocks":[{"type":"text","text":"Reading the file."}]}""" } });
         await feed.PublishAsync(Snapshot("t", "child", "completed"));
         Assert.Empty(vm.TaskTabs);
         Assert.True(vm.HasClosedTabs);
@@ -132,7 +132,7 @@ public sealed class TaskTabLifecycleTests
     {
         using var feed = new Feed(Snapshot("done", "c1", "completed"), Snapshot("bad", "c2", "failed"),
             Snapshot("stop", "c3", "stopped"), Snapshot("int", "c4", "interrupted"),
-            new() { Progress = new() { TaskId = "bad", ChildId = "c2", Sequence = 1, Kind = "note" } },
+            new() { Progress = new() { TaskId = "bad", ChildId = "c2", Sequence = 1, Kind = "note", PayloadJson = """{"note_kind":"degraded","text":"Result degraded."}""" } },
             Snapshot("live", "c5", "running"));
         var vm = await OpenAsync(feed);
         var live = Assert.Single(vm.TaskTabs);

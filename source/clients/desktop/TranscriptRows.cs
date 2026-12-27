@@ -31,6 +31,9 @@ public sealed class TranscriptRow : INotifyPropertyChanged
     // Client-observed run time of a live tool call (start event to completion); null when unknown.
     internal TimeSpan? Duration { get; set; }
 
+    // Completion was not observed live (replayed or settled task progress): record no duration.
+    internal bool Untimed { get; set; }
+
     internal TranscriptRow(string id, TranscriptKind kind, string text, IReadOnlyList<SavedBlock>? blocks,
         Action<TranscriptRow, int> openImage) : this(id, kind, text)
     {
@@ -57,6 +60,15 @@ public sealed class TranscriptRow : INotifyPropertyChanged
     public bool IsToolGroup { get; internal init; }
     internal TranscriptPresentation? ToolGroup { get; init; }
     internal TranscriptRow? GroupFirst { get; set; }
+
+    // A finished row whose content is rebuilt in place (the task kickoff card).
+    internal void Replace(string text)
+    {
+        if (buffer != null) throw new InvalidOperationException("Streaming transcript row");
+        summary = null;
+        snapshot = text;
+        PropertyChanged?.Invoke(this, new(nameof(Text)));
+    }
 
     internal void SetGroupSummary(string text)
     {
@@ -98,7 +110,7 @@ public sealed class TranscriptRow : INotifyPropertyChanged
         {
             snapshot = Text;
             buffer = null;
-            if (Kind == TranscriptKind.Tool && started != 0)
+            if (Kind == TranscriptKind.Tool && started != 0 && !Untimed)
                 Duration ??= System.Diagnostics.Stopwatch.GetElapsedTime(started);
         }
         if (delta.Length != 0) PropertyChanged?.Invoke(this, new(nameof(Text)));
@@ -121,6 +133,9 @@ public sealed class TranscriptRows
 
     // The last explicit scroll target, including one not yet loaded. Null follows the tail.
     internal string DevWorkDir { get; set; } = "";
+
+    // False for task transcripts: their tool groups never open in the selected chat's preview.
+    internal bool Previewable { get; init; } = true;
     internal (string Id, double Inset)? ScrollBookmark { get; set; }
 
     // Expanded tool groups, keyed by member row ids so the state survives regrouping,

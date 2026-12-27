@@ -10,6 +10,8 @@ public sealed partial class TaskTab(int number, string id, string child, Transcr
     public string Id => id;
     public string Child => child;
     public TranscriptRows Rows => rows;
+    // Main-chat style projection of this task's durable progress (TaskTranscript.cs).
+    internal TaskTranscript Projection { get; } = new(rows);
     public string Label { get; internal set; } = "";
     internal string? StopParent { get; set; }
     public long Sequence { get; internal set; }
@@ -45,7 +47,10 @@ public sealed partial class WorkspaceViewModel
     private readonly Dictionary<string, TaskTab> tasks = new();
     private readonly HashSet<(string Parent, string Task)> closedTabs = new();
     private int nextTask;
+    private int taskFollowEpoch;
     private CancellationTokenSource? taskRead;
+    // Task transcripts reuse the main grouping, but never the selected chat's preview pane.
+    internal static TranscriptRows NewTaskRows() => new() { Previewable = false };
     public TaskTab? ActiveTask { get; private set; }
     public bool MainVisible => ActiveTask == null;
     public bool ShowComposer => !Viewing && MainVisible;
@@ -196,6 +201,8 @@ public sealed partial class WorkspaceViewModel
                 await RestoreChildTabsAsync(visibility, parent, request);
                 if (request.IsCancellationRequested || request != taskRead) return;
             }
+            var epoch = ++taskFollowEpoch; // live tool durations only within one follow
+            var replaying = true;
             var seen = new HashSet<string>();
             // Terminal tasks this client never had a tab for: replay must not open them.
             var skipped = new HashSet<string>();
@@ -221,14 +228,14 @@ public sealed partial class WorkspaceViewModel
                             continue;
                         }
                         skipped.Remove(id);
-                        var rows = new TranscriptRows();
-                        rows.Append(new("task", TranscriptKind.Info, snapshot.Task));
-                        tab = CreateTaskTab(parent, id, snapshot.ChildId, rows, hasTask: true);
+                        tab = CreateTaskTab(parent, id, snapshot.ChildId, NewTaskRows(), hasTask: true);
                     }
                     else if (!tab.HasTask) throw new InvalidDataException();
-                    else if (tab.Rows.Count == 0 && snapshot.Task.Length != 0)
-                        tab.Rows.Append(new("task", TranscriptKind.Info, snapshot.Task)); // restored tab's kickoff card
                     if (tab.Child != snapshot.ChildId) throw new InvalidDataException();
+                    // One kickoff card (assignment; dispatch_start adds route/model/tier/tools).
+                    // A restored tab already holding saved messages gets it from dispatch_start.
+                    tab.Projection.Assign(snapshot.Task);
+                    if (TerminalTaskStatus(snapshot.Status)) tab.Projection.Settle();
                     var previous = tab.Status;
                     tab.Status = snapshot.Status;
                     tab.Live = true; // confirmed by this live feed; spinner-eligible.
@@ -265,8 +272,8 @@ public sealed partial class WorkspaceViewModel
                     if (!seen.Contains(progress.TaskId) || !tasks.TryGetValue(progress.TaskId, out var tab) ||
                         progress.ChildId != tab.Child) throw new InvalidDataException();
                     if (progress.Sequence <= tab.Sequence) continue;
-                    var text = TaskProgressText.Format(progress);
-                    if (text.Length != 0) tab.Rows.Append(new($"progress:{progress.Sequence}", TranscriptKind.Info, text));
+                    tab.Projection.Apply(progress, replaying ? 0 : epoch);
+                    if (tab.Done) tab.Projection.Settle(); // a finished task answers no further calls
                     tab.Sequence = progress.Sequence;
                 }
                 else if (item.SnapshotComplete)
@@ -279,6 +286,7 @@ public sealed partial class WorkspaceViewModel
                         if (tasks.Remove(id, out var removed) && removed == ActiveTask) ShowMain();
                     }
                     liveTaskFeed = feed;
+                    replaying = false;
                     TaskFeedLost = false;
                     RefreshTabs();
                 }

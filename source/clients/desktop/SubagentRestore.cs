@@ -66,7 +66,7 @@ public sealed partial class WorkspaceViewModel
                 // Saved messages are read once here, before the subscription opens, so
                 // live progress (cursor 0) only ever appends after them. A failed or
                 // empty read leaves the tab blank for the snapshot's kickoff card.
-                var saved = new TranscriptRows();
+                var saved = NewTaskRows();
                 if (visibility is ITaskMessages messages)
                 {
                     Agent.GetTaskMessagesResponse? result = null;
@@ -93,7 +93,7 @@ public sealed partial class WorkspaceViewModel
             { continue; }
             if (!Current()) return;
             if (!SubstantiveChildTranscript(turns) || tasks.Values.Any(t => t.Child == child.Id)) continue;
-            var rows = new TranscriptRows();
+            var rows = NewTaskRows();
             foreach (var turn in turns)
                 if (ChildTurnRow(turn, rows.Count) is { } row) rows.Append(row);
             var legacy = CreateTaskTab(parent, child.Id, child.Id, rows, hasTask: false);

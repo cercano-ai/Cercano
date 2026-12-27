@@ -23,6 +23,9 @@ internal sealed class TranscriptPresentation
 
     public TranscriptPresentation(TranscriptRows source) => this.source = source;
 
+    /// False for task transcripts: the preview pane only examines the selected chat's own rows.
+    internal bool Previewable => source.Previewable;
+
     public int Count { get { Ensure(); return visible.Count; } }
     public TranscriptRow this[int index] { get { Ensure(); return visible[index]; } }
 
@@ -194,6 +197,8 @@ internal sealed class TranscriptPresentation
             dirty = true;
             Ensure();
             source.RaiseRegrouped();
+            // The fold changed, and so may the summary's status (running → done/failed).
+            if (owners.TryGetValue(row, out var current)) source.Refresh(current);
             return;
         }
         var text = Summarize(run);

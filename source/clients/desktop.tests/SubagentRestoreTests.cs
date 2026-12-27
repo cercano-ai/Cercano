@@ -74,7 +74,7 @@ public sealed class SubagentRestoreTests
         var live = Snap("t", "child", "running");
         live.Task.SupportsOwnedStop = true;
         using var session = new Session(live,
-            new() { Progress = new() { TaskId = "t", ChildId = "child", Sequence = 1, Kind = "note" } }, Done)
+            new() { Progress = new() { TaskId = "t", ChildId = "child", Sequence = 1, Kind = "note", PayloadJson = """{"note_kind":"degraded","text":"Result degraded."}""" } }, Done)
         {
             Children = [Child("child", "t", "running")],
             Messages = [new() { Role = "user", Text = "Do it" }, new() { Role = "assistant", Text = "Done so far." }]
@@ -143,7 +143,7 @@ public sealed class SubagentRestoreTests
     public async Task RestoredTabMergesLiveFeedWithoutDuplicatesAndSurvivesCompletion()
     {
         using var session = new Session(Snap("t", "child", "running"),
-            new() { Progress = new() { TaskId = "t", ChildId = "child", Sequence = 1, Kind = "note" } }, Done)
+            new() { Progress = new() { TaskId = "t", ChildId = "child", Sequence = 1, Kind = "note", PayloadJson = """{"note_kind":"degraded","text":"Result degraded."}""" } }, Done)
         {
             Children = [Child("child", "t", "running")]
         };
@@ -154,7 +154,7 @@ public sealed class SubagentRestoreTests
         var rows = tab.Rows.Count;
 
         // A stale (already applied) progress record never appends again.
-        await session.PublishAsync(new() { Progress = new() { TaskId = "t", ChildId = "child", Sequence = 1, Kind = "note" } });
+        await session.PublishAsync(new() { Progress = new() { TaskId = "t", ChildId = "child", Sequence = 1, Kind = "note", PayloadJson = """{"note_kind":"degraded","text":"Result degraded."}""" } });
         Assert.Equal(rows, tab.Rows.Count);
 
         await session.PublishAsync(Snap("t", "child", "completed"));

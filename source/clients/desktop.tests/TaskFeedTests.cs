@@ -137,20 +137,30 @@ public sealed class TaskFeedTests
         finally { root.Delete(recursive: true); }
     }
 
+    // Every progress kind projects without copying private payload fields (args, output,
+    // reasoning, keys, paths) or inventing generic summaries (TaskTranscript.cs).
     [Theory]
-    [InlineData("dispatch_start", """{"task":"private-prompt","api_key":"dummy-key"}""", "Task started.")]
-    [InlineData("model_response", """{"blocks":[{"type":"text","text":"dummy-key"}]}""", "Model responded.")]
-    [InlineData("tool_call", """{"tool_name":"shell","args":"dummy-key"}""", "Tool called.")]
-    [InlineData("tool_result", """{"content":"dummy-key"}""", "Tool completed.")]
-    [InlineData("tool_result", """{"is_error":true,"content":"dummy-key"}""", "Tool failed.")]
-    [InlineData("tool_result", """{"is_error":"dummy-key"}""", "Tool result recorded.")]
-    [InlineData("tool_result", "not JSON: dummy-key", "Tool result recorded.")]
-    [InlineData("tool_result", "[]", "Tool result recorded.")]
-    [InlineData("note", """{"text":"dummy-key"}""", "Task note recorded.")]
-    [InlineData("unknown-dummy-key", "{}", "")]
-    public void FormatsOnlySafeProgressSummaries(string kind, string payload, string expected) =>
-        Assert.Equal(expected, TaskProgressText.Format(new Wire.TaskProgressRecord
+    [InlineData("dispatch_start", """{"task":"Assigned work","api_key":"dummy-key","work_dir":"/private/dummy-key"}""", "Assigned work")]
+    [InlineData("model_response", """{"blocks":[{"type":"reasoning","text":"dummy-key"},{"type":"tool_use","name":"t","input":{"k":"dummy-key"}}]}""", null)]
+    [InlineData("tool_call", """{"tool_use_id":"u","tool_name":"terminal","args":"dummy-key"}""", "terminal")]
+    [InlineData("tool_call", """{"tool_use_id":"u","tool_name":"rm -rf dummy-key"}""", "Tool")]
+    [InlineData("tool_result", """{"tool_use_id":"u","tool_name":"terminal","content":"dummy-key","is_error":true}""", "terminal")]
+    [InlineData("tool_result", "not JSON: dummy-key", null)]
+    [InlineData("tool_result", "[]", null)]
+    [InlineData("note", """{"text":""}""", null)]
+    [InlineData("model_request", """{"system":"dummy-key"}""", null)]
+    [InlineData("unknown-dummy-key", """{"text":"dummy-key"}""", null)]
+    public void ProjectsOnlySafeProgressFields(string kind, string payload, string? expected)
+    {
+        var rows = new TranscriptRows();
+        new TaskTranscript(rows).Apply(new Wire.TaskProgressRecord
         {
-            Kind = kind, PayloadJson = payload, TaskId = "dummy-key", ChildId = "dummy-key"
-        }));
+            Kind = kind, PayloadJson = payload, TaskId = "dummy-key", ChildId = "dummy-key", Sequence = 1
+        }, epoch: 0);
+        var texts = Enumerable.Range(0, rows.Count).Select(i => rows[i].Text).ToArray();
+        Assert.All(texts, text => Assert.DoesNotContain("dummy-key", text));
+        Assert.All(Enumerable.Range(0, rows.Count), i => Assert.Null(rows[i].ToolUseId));
+        if (expected == null) Assert.Empty(texts);
+        else Assert.Contains(texts, text => text.Contains(expected));
+    }
 }

@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using System.Text.Json;
 
 namespace Cercano.Desktop;
 
@@ -28,39 +27,5 @@ public sealed partial class AgentSession : ITaskFeed
         using var call = client.SubscribeTasks(request, cancellationToken: token);
         while (await call.ResponseStream.MoveNext(token).ConfigureAwait(false))
             yield return call.ResponseStream.Current;
-    }
-}
-
-public static class TaskProgressText
-{
-    /// <summary>Summarizes the kinds shown in CLI task tabs without copying transcript or tool data.</summary>
-    public static string Format(Agent.TaskProgressRecord record) => record.Kind switch
-    {
-        "dispatch_start" => "Task started.",
-        "model_response" => "Model responded.",
-        "tool_call" => "Tool called.",
-        "tool_result" => FormatToolResult(record.PayloadJson),
-        "note" => "Task note recorded.",
-        _ => ""
-    };
-
-    private static string FormatToolResult(string payload)
-    {
-        // Even display text can echo credentials. Only read the typed outcome;
-        // never copy payload strings (including tool output) into this summary.
-        try
-        {
-            using var document = JsonDocument.Parse(payload);
-            var root = document.RootElement;
-            if (root.ValueKind == JsonValueKind.Object)
-            {
-                if (!root.TryGetProperty("is_error", out var error) || error.ValueKind == JsonValueKind.False)
-                    return "Tool completed.";
-                if (error.ValueKind == JsonValueKind.True)
-                    return "Tool failed.";
-            }
-        }
-        catch (JsonException) { }
-        return "Tool result recorded.";
     }
 }
