@@ -304,6 +304,8 @@ internal static class MarkdownText
     // or doubled markers never swallow text; unclosed markers stay literal.
     private static Bounds? Match(string text, int i, string marker)
     {
+        // A streamed reply can end partway through an opening marker.
+        if (!text.AsSpan(i).StartsWith(marker, StringComparison.Ordinal)) return null;
         int open = i + marker.Length;
         int at = text.IndexOf(marker, open, StringComparison.Ordinal);
         return at > open ? new Bounds(at, at + marker.Length) : null;
