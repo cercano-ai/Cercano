@@ -40,6 +40,7 @@ public partial class MainWindow
         HelpCommands.Text = "Commands in the message box: /help, /search text, /s, /theme, /mcp, /runtime, /m, /mode, /model, /plan, /export, /traj, /tools, /tool, /restart-agent, /bounce, /rename title, /clear, /history, /c, /compact, /context, /setup, /d, /quit. /setup opens Routing settings for processing-mode review.";
         HelpButton.Click += (_, _) => OpenHelp();
         HelpClose.Click += (_, _) => CloseHelp();
+        RebuildButton.Click += (_, _) => _ = RebuildAndRestart();
         AddHandler(KeyDownEvent, HelpKeyDown, RoutingStrategies.Tunnel);
     }
 
@@ -61,6 +62,15 @@ public partial class MainWindow
         HelpOverlay.IsVisible = true;
         HelpClose.Focus();
         MainSurface.IsEnabled = false;
+    }
+
+    // Title-bar shortcut for Help > Restart with Update: same view-model flow, so its
+    // dev gate, blockers, duplicate-start guard and handoff all apply unchanged.
+    private async Task RebuildAndRestart()
+    {
+        if (DataContext is not WorkspaceViewModel { ShowRestartWithUpdate: true } model) return;
+        RebuildPopover.IsOpen = true;
+        if (!model.Updating) await model.RestartWithUpdate();
     }
 
     private void CloseHelp()

@@ -63,6 +63,9 @@ internal static class Palette
 
     private static SolidColorBrush Brush(string color) => new(Color.Parse(color));
 
+    private static Color Blend(Color a, Color b, double t) => Color.FromRgb(
+        (byte)Math.Round(a.R + (b.R - a.R) * t), (byte)Math.Round(a.G + (b.G - a.G) * t), (byte)Math.Round(a.B + (b.B - a.B) * t));
+
     // Map the CLI roles in internal/theme/builtins.go to the desktop resource keys.
     private static ResourceDictionary FromCli(bool light,
         string bgDeep, string surface, string borderDim,
@@ -93,6 +96,8 @@ internal static class Palette
         ["Chat"] = Brush(light ? primary : bufferCode),
         ["Pin"] = Brush(muted),
         ["Selected"] = Brush("#58829E"), // SelectionBg is shared by these CLI palettes.
+        // Sidebar selected chat: a quiet fill between the surface and its border color.
+        ["SidebarSelected"] = new SolidColorBrush(Blend(Color.Parse(surface), Color.Parse(borderDim), light ? 0.55 : 0.6)),
         ["Canvas"] = Brush(bgDeep),
     };
 
@@ -125,6 +130,8 @@ internal static class Palette
             ["Chat"] = Brush(daylight ? "#544932" : "#C8C8C8"),
             ["Pin"] = Brush(daylight ? "#827759" : "#777777"),
             ["Selected"] = Brush(daylight ? "#E6D7B0" : "#393939"),
+            // Approved sidebar design B: rounded charcoal fill behind the selected chat.
+            ["SidebarSelected"] = Brush(daylight ? "#E9DCBA" : "#303439"),
             ["Canvas"] = Brush(daylight ? "#F8EFD9" : "#121212"),
         };
     }

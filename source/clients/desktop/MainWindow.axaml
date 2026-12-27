@@ -109,7 +109,9 @@
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderBrush" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="0,0,0,2"/>
-      <Setter Property="Padding" Value="8,5"/>
+      <!-- The 2 DIP underline is reserved on every tab; the extra top DIP offsets
+           it so the label sits on the strip's center line with the divider and ×. -->
+      <Setter Property="Padding" Value="8,6,8,4"/>
       <Setter Property="CornerRadius" Value="5"/>
     </Style>
     <!-- Subtle inset divider between Main and each task tab. -->
@@ -157,6 +159,10 @@
          spinner frames never shift the close × or later tabs. -->
     <Style Selector="TextBlock.tab-accessory">
       <Setter Property="Width" Value="14"/>
+      <!-- Braille/emoji frames fall back to fonts with taller lines; pin the line
+           box so the accessory never makes a task tab taller than Main. -->
+      <Setter Property="LineHeight" Value="14"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="TextAlignment" Value="Center"/>
       <Setter Property="FontFamily" Value="Menlo, Consolas, monospace"/>
     </Style>
@@ -211,6 +217,27 @@
           <Button x:Name="HelpButton" Padding="10,3" MinHeight="0" Content="Help" VerticalAlignment="Center"
                   Background="Transparent" Foreground="{DynamicResource Muted}" BorderThickness="0"
                   AutomationProperties.Name="Help" AutomationProperties.AcceleratorKey="F1" ToolTip.Tip="Help (F1)"/>
+          <!-- Dev-only shortcut for Help > Restart with Update; hidden (no spacing) without the dev callback. -->
+          <Panel x:Name="RebuildHost" IsVisible="{Binding ShowRestartWithUpdate}" Margin="-12,0,0,0" VerticalAlignment="Center">
+            <Button x:Name="RebuildButton" Padding="6,3" MinHeight="0" Background="Transparent" BorderThickness="0"
+                    VerticalAlignment="Center" AutomationProperties.Name="Rebuild and restart" ToolTip.Tip="Rebuild and restart">
+              <Path Classes="pane-icon" Width="13" Height="13"
+                    Data="M20 12A8 8 0 0 1 5.5 16.6 M4 12A8 8 0 0 1 18.5 7.4 M18.5 3V7.4H14 M5.5 21V16.6H10"/>
+            </Button>
+            <Popup x:Name="RebuildPopover" PlacementTarget="{Binding #RebuildButton}" Placement="BottomEdgeAlignedRight"
+                   IsLightDismissEnabled="True">
+              <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                      CornerRadius="6" Padding="12" Width="300">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="Rebuild and restart" Foreground="{DynamicResource Gold}"/>
+                  <TextBlock x:Name="RebuildStatus" TextWrapping="Wrap" Text="{Binding UpdateStatus}"
+                             AutomationProperties.LiveSetting="Polite"/>
+                  <ProgressBar x:Name="RebuildProgress" IsVisible="{Binding Updating}" IsIndeterminate="{Binding Updating}"
+                               Height="4" Foreground="{DynamicResource Lime}" AutomationProperties.Name="Rebuild in progress"/>
+                </StackPanel>
+              </Border>
+            </Popup>
+          </Panel>
           <ToggleButton x:Name="PreviewToggle" Classes="pane-toggle" VerticalAlignment="Center" Classes.pane-shown="{Binding #PreviewPane.IsVisible}"
                         AutomationProperties.Name="Preview pane" ToolTip.Tip="Show or hide preview">
             <Path Classes="pane-icon" Data="M2 3H22V21H2Z M15 3V21"/>
@@ -248,21 +275,58 @@
             <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter, ListBoxItem:pressed /template/ ContentPresenter#PART_ContentPresenter, ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter, ListBoxItem:selected:pressed /template/ ContentPresenter#PART_ContentPresenter, ListBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter">
               <Setter Property="Background" Value="Transparent"/>
             </Style>
+            <!-- Design B: rounded inset charcoal fill plus a 3 DIP orange rail mark the selected
+                 chat; titles use the proportional UI font and keep their original case. -->
             <Style Selector="Border.chat-row">
-              <Setter Property="CornerRadius" Value="5"/>
+              <Setter Property="CornerRadius" Value="6"/>
+              <Setter Property="Margin" Value="8,0,8,2"/>
               <Setter Property="Background" Value="Transparent"/>
             </Style>
             <Style Selector="Border.chat-row.selected">
-              <Setter Property="Background" Value="{DynamicResource Selected}"/>
+              <Setter Property="Background" Value="{DynamicResource SidebarSelected}"/>
+            </Style>
+            <Style Selector="Border.chat-rail">
+              <Setter Property="Width" Value="3"/>
+              <Setter Property="Margin" Value="0,6"/>
+              <Setter Property="CornerRadius" Value="1.5"/>
+              <Setter Property="HorizontalAlignment" Value="Left"/>
+              <Setter Property="Background" Value="{DynamicResource Orange}"/>
+              <Setter Property="IsHitTestVisible" Value="False"/>
+              <Setter Property="IsVisible" Value="False"/>
+            </Style>
+            <Style Selector="Border.chat-row.selected Border.chat-rail">
+              <Setter Property="IsVisible" Value="True"/>
             </Style>
             <Style Selector="TextBlock.chat-title">
-              <Setter Property="FontFamily" Value="Menlo, Consolas, monospace"/>
-              <Setter Property="FontSize" Value="13"/>
+              <Setter Property="FontSize" Value="13.5"/>
               <Setter Property="Foreground" Value="{DynamicResource Chat}"/>
               <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
             </Style>
             <Style Selector="Border.chat-row.selected TextBlock.chat-title">
               <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
+              <Setter Property="FontWeight" Value="SemiBold"/>
+            </Style>
+            <!-- Row buttons never paint Fluent hover/pressed boxes; hover is not selection. -->
+            <Style Selector="Border.chat-row Button:pointerover /template/ ContentPresenter#PART_ContentPresenter, Border.chat-row Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+              <Setter Property="Background" Value="Transparent"/>
+            </Style>
+            <!-- The … stays a transparent, focusable click target; inactive rows reveal it only on
+                 hover or keyboard focus within the row (opacity only, so layout never shifts). -->
+            <Style Selector="Button.chat-actions">
+              <Setter Property="Opacity" Value="0"/>
+              <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            </Style>
+            <Style Selector="Border.chat-row:pointerover Button.chat-actions, Border.chat-row:focus-within Button.chat-actions, Border.chat-row.selected Button.chat-actions, Button.chat-actions:flyout-open">
+              <Setter Property="Opacity" Value="1"/>
+            </Style>
+            <Style Selector="Border.chat-row Button.chat-actions:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+              <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
+            </Style>
+            <Style Selector="TextBlock.project-name">
+              <Setter Property="FontSize" Value="13"/>
+              <Setter Property="FontWeight" Value="SemiBold"/>
+              <Setter Property="VerticalAlignment" Value="Center"/>
+              <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
             </Style>
             <Style Selector="Button.pin Path">
               <Setter Property="Stroke" Value="{DynamicResource Pin}"/>
@@ -275,23 +339,25 @@
           <ListBox.ItemTemplate><DataTemplate x:DataType="vm:SidebarEntry">
             <Grid Background="Transparent">
               <TextBlock Classes="label" IsVisible="{Binding SectionHeader}" Text="{Binding Label}"
-                         FontSize="11" Foreground="{DynamicResource Muted}" Margin="10,16,0,4"/>
+                         FontSize="11" Foreground="{DynamicResource Muted}" Margin="20,16,0,4"/>
               <Button IsVisible="{Binding ProjectHeader}" Command="{Binding ToggleProject}"
-                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,5" Margin="0,6,0,1"
-                      Background="Transparent" CornerRadius="5"
+                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,5" Margin="8,8,8,2"
+                      Background="Transparent" CornerRadius="6"
                       AutomationProperties.Name="{Binding ProjectAction}" ToolTip.Tip="{Binding ProjectAction}">
-                <Grid ColumnDefinitions="Auto,*">
-                  <TextBlock Classes="label" Text="{Binding ProjectHeading}" Foreground="{DynamicResource Gold}"/>
-                  <TextBlock Grid.Column="1" Classes="label" IsVisible="{Binding HasProjectPath}" Text="{Binding ProjectPath}"
-                             Foreground="{DynamicResource Muted}" FontSize="12" Margin="10,0,0,0"
+                <Grid ColumnDefinitions="Auto,Auto,*">
+                  <TextBlock Classes="project-name" Text="{Binding ProjectChevron}" Width="14" FontWeight="Normal"/>
+                  <TextBlock Grid.Column="1" Classes="project-name" Text="{Binding ProjectName}"/>
+                  <TextBlock Grid.Column="2" IsVisible="{Binding HasProjectPath}" Text="{Binding ProjectPath}"
+                             Foreground="{DynamicResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"
                              TextTrimming="CharacterEllipsis" HorizontalAlignment="Right"/>
                 </Grid>
               </Button>
-              <Border Classes="chat-row" Classes.selected="{Binding Selected}" IsVisible="{Binding !Header}" Margin="0,0,0,1"
+              <Border Classes="chat-row" Classes.selected="{Binding Selected}" IsVisible="{Binding !Header}"
                       PointerEntered="SidebarRowEntered" PointerExited="SidebarRowExited"
                       GotFocus="SidebarRowGotFocus" LostFocus="SidebarRowLostFocus">
                 <Grid ColumnDefinitions="*,Auto,Auto">
-                  <Button Command="{Binding Open}" HorizontalAlignment="Stretch" Padding="10,4" Background="Transparent">
+                  <Border Classes="chat-rail"/>
+                  <Button Command="{Binding Open}" HorizontalAlignment="Stretch" Padding="12,5" Background="Transparent">
                     <TextBlock Classes="chat-title" Text="{Binding Label}"/>
                   </Button>
                   <!-- Only pinned chats show a pin; pinning lives in the … menu. -->
@@ -299,7 +365,7 @@
                           Padding="6,2" Background="Transparent" AutomationProperties.Name="{Binding PinName}" ToolTip.Tip="{Binding PinName}">
                     <Path Data="M8 3H16L15 10L19 14V15H5V14L9 10Z M12 15V22" Width="11" Height="11" Stretch="Uniform"/>
                   </Button>
-                  <Button Grid.Column="2" Padding="5,2" Background="Transparent"
+                  <Button Grid.Column="2" Classes="chat-actions" Padding="6,2" Margin="0,0,4,0" Background="Transparent"
                           AutomationProperties.Name="Chat actions" ToolTip.Tip="Chat actions" Content="…">
                     <Button.Flyout>
                       <MenuFlyout>
@@ -320,10 +386,10 @@
                 BorderBrush="{DynamicResource Line}" Background="{DynamicResource Sidebar}">
           <Grid RowDefinitions="Auto,*" RowSpacing="8">
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock x:Name="SidebarRecapTitle" Classes="label" Text="{Binding SidebarRecap.Title}"
-                         Foreground="{DynamicResource Strong}" TextTrimming="CharacterEllipsis"/>
-              <TextBlock Grid.Column="1" Classes="label" Text="RECAP" FontSize="11" Margin="10,0,0,0"
-                         Foreground="{DynamicResource Muted}"/>
+              <TextBlock x:Name="SidebarRecapTitle" Text="{Binding SidebarRecap.Title}" FontSize="13" FontWeight="SemiBold"
+                         VerticalAlignment="Center" Foreground="{DynamicResource Strong}" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Grid.Column="1" Text="RECAP" FontSize="11" FontWeight="SemiBold" Margin="10,0,0,0"
+                         VerticalAlignment="Center" Foreground="{DynamicResource Orange}"/>
             </Grid>
             <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
               <TextBlock x:Name="SidebarRecapText" Text="{Binding SidebarRecap.Text}" TextWrapping="Wrap"

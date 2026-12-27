@@ -1,5 +1,7 @@
 using Avalonia.Automation;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Xunit;
 
@@ -150,6 +152,85 @@ public class DesktopUpdateTests
         await model.RestartWithUpdate();
         Assert.Equal(0, calls);
         Assert.Contains("Connect to your chat", model.UpdateStatus);
+    }
+
+    [AvaloniaFact]
+    public async Task RebuildIconHiddenWithoutDevCallbackAndTakesNoSpace()
+    {
+        using var plain = await Open(callback: null);
+        var host = plain.Control<Panel>("RebuildHost");
+        Assert.False(host.IsVisible);
+        var help = plain.Control<Button>("HelpButton");
+        var preview = plain.Control<ToggleButton>("PreviewToggle");
+        Assert.True(help.IsVisible);
+        Assert.Equal("Help", AutomationProperties.GetName(help));
+        // Gap Help→Preview equals the StackPanel spacing alone: no reserved slot.
+        var helpRight = help.TranslatePoint(new Avalonia.Point(help.Bounds.Width, 0), plain.Window)!.Value.X;
+        var previewLeft = preview.TranslatePoint(new Avalonia.Point(0, 0), plain.Window)!.Value.X;
+        Assert.Equal(14, previewLeft - helpRight, 1);
+    }
+
+    [AvaloniaFact]
+    public async Task RebuildIconSitsRightOfHelpWithAccessibleName()
+    {
+        using var fixture = await Open((_, _) => Task.CompletedTask);
+        var help = fixture.Control<Button>("HelpButton");
+        var button = fixture.Control<Button>("RebuildButton");
+        Assert.True(button.IsEffectivelyVisible);
+        Assert.Equal("Rebuild and restart", AutomationProperties.GetName(button));
+        Assert.Equal("Rebuild and restart", ToolTip.GetTip(button));
+        Assert.Equal(Avalonia.Media.Brushes.Transparent, button.Background);
+        var bar = Assert.IsType<StackPanel>(fixture.Control<Panel>("RebuildHost").Parent);
+        Assert.Equal(bar.Children.IndexOf(help) + 1, bar.Children.IndexOf(fixture.Control<Panel>("RebuildHost")));
+        var helpRight = help.TranslatePoint(new Avalonia.Point(help.Bounds.Width, 0), fixture.Window)!.Value.X;
+        var iconLeft = button.TranslatePoint(new Avalonia.Point(0, 0), fixture.Window)!.Value.X;
+        Assert.InRange(iconLeft - helpRight, 0, 4); // immediately right of Help
+        Assert.False(fixture.Control<Panel>("HelpOverlay").IsVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task RebuildIconClickRunsUpdateOnceWithLiveStatusPopover()
+    {
+        var calls = 0;
+        var gate = new TaskCompletionSource();
+        using var fixture = await Open(async (_, _) => { calls++; await gate.Task; });
+        var button = fixture.Control<Button>("RebuildButton");
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); // duplicate ignored
+        Assert.True(fixture.Control<Avalonia.Controls.Primitives.Popup>("RebuildPopover").IsOpen);
+        Assert.True(fixture.Model.Updating);
+        var status = fixture.Control<TextBlock>("RebuildStatus");
+        Assert.Contains("Building the update", status.Text);
+        fixture.Model.ReportUpdateStage("Building the desktop app…");
+        Assert.Equal("Building the desktop app…", status.Text);
+        Assert.True(fixture.Control<ProgressBar>("RebuildProgress").IsVisible);
+        gate.SetResult();
+        await Task.Yield();
+        for (var i = 0; i < 20 && fixture.Model.Updating; i++) await Task.Delay(10);
+        Assert.Equal(1, calls);
+        Assert.Contains("Update started", status.Text);
+        Assert.False(fixture.Control<Panel>("HelpOverlay").IsVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task RebuildIconFailureAndRefusalShowInPopover()
+    {
+        using var failing = await Open((_, _) => throw new InvalidOperationException("/secret/path build log"));
+        failing.Control<Button>("RebuildButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        for (var i = 0; i < 20 && failing.Model.Updating; i++) await Task.Delay(10);
+        var status = failing.Control<TextBlock>("RebuildStatus").Text!;
+        Assert.Equal("Update did not start. Your chat is unchanged. Check the build, then try again.", status);
+        Assert.DoesNotContain("secret", status);
+        Assert.True(failing.Model.CanRestartWithUpdate);
+
+        var calls = 0;
+        using var busy = await Open((_, _) => { calls++; return Task.CompletedTask; });
+        busy.Model.Selected = busy.Model.Chats.First(c => c.Id == "other");
+        await busy.Model.HistoryLoaded;
+        busy.Control<Button>("RebuildButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(0, calls);
+        Assert.True(busy.Control<Avalonia.Controls.Primitives.Popup>("RebuildPopover").IsOpen);
+        Assert.Contains("own chat selected", busy.Control<TextBlock>("RebuildStatus").Text);
     }
 
     private static string DraftOf(WorkspaceViewModel model, string id)
