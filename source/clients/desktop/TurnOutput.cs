@@ -11,6 +11,10 @@ public sealed class TurnOutput(TranscriptRows rows)
 
     public bool Completed { get; private set; }
 
+    /// True while the only tools in flight are task_wait polls (terminal waitBlockedOnly):
+    /// the delegated work runs independently, so steering cancels only the foreground wait.
+    internal bool WaitBlockedOnly => tools.Count != 0 && tools.Values.All(t => t.Text == "task_wait");
+
     public void Apply(Wire.StreamProcessResponse message)
     {
         switch (message.PayloadCase)

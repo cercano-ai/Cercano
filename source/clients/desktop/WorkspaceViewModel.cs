@@ -79,6 +79,8 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             RefreshImages();
             Changed();
             Changed(nameof(CanSend));
+            Changed(nameof(CanSubmit));
+            Changed(nameof(CanQueue));
         }
     }
     public ChatSummary? Selected

@@ -73,20 +73,51 @@ public sealed partial class WorkspaceViewModel
 
     private (List<Agent.InlineImage> Images, List<SavedBlock>? Blocks) TakeImages()
     {
+        var result = ProjectImages(Draft, References());
+        draftImages.Remove(Selected?.Id ?? "");
+        return result;
+    }
+
+    /// The draft images the current text references, keyed by marker index (for queueing).
+    private Dictionary<int, DraftImage> ReferencedImages()
+    {
+        Dictionary<int, DraftImage> images = new();
+        foreach (var (_, item) in References()) images[item.Index] = item;
+        return images;
+    }
+
+    /// Projects a queued prompt with the images captured when it was queued.
+    private static (List<Agent.InlineImage> Images, List<SavedBlock>? Blocks) ProjectImages(
+        string text, IReadOnlyDictionary<int, DraftImage> registry) =>
+        ProjectImages(text, MarkerPattern().Matches(text)
+            .Select(m => (Match: m, Ok: int.TryParse(m.Groups[1].Value, out var n) && registry.ContainsKey(n), Index: n))
+            .Where(r => r.Ok).Select(r => (r.Match, registry[r.Index])));
+
+    private static (List<Agent.InlineImage> Images, List<SavedBlock>? Blocks) ProjectImages(
+        string text, IEnumerable<(Match Match, DraftImage Image)> references)
+    {
         List<Agent.InlineImage> images = [];
         List<SavedBlock> blocks = [];
         var offset = 0;
-        foreach (var (match, item) in References())
+        foreach (var (match, item) in references)
         {
-            if (match.Index > offset) blocks.Add(new(Draft[offset..match.Index], "text/plain", null));
+            if (match.Index > offset) blocks.Add(new(text[offset..match.Index], "text/plain", null));
             blocks.Add(item.Block);
             offset = match.Index + match.Length;
             if (!images.Any(i => i.Index == item.Index))
                 images.Add(new() { Index = item.Index, MediaType = item.Block.MediaType, Data = ByteString.CopyFrom(item.Block.Data!) });
         }
-        draftImages.Remove(Selected?.Id ?? "");
         if (images.Count == 0) return (images, null);
-        if (offset < Draft.Length) blocks.Add(new(Draft[offset..], "text/plain", null));
+        if (offset < text.Length) blocks.Add(new(text[offset..], "text/plain", null));
         return (images, blocks);
+    }
+
+    /// Restores a queued prompt's images to the selected draft so its markers resolve again.
+    private void RestoreImages(IReadOnlyDictionary<int, DraftImage> images)
+    {
+        if (images.Count == 0) return;
+        var id = Selected?.Id ?? "";
+        if (!draftImages.TryGetValue(id, out var registry)) draftImages[id] = registry = new();
+        foreach (var (index, item) in images) registry.TryAdd(index, item);
     }
 }

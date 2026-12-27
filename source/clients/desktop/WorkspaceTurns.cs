@@ -4,7 +4,11 @@ namespace Cercano.Desktop;
 
 public sealed partial class WorkspaceViewModel
 {
-    private sealed record Reply(TranscriptRows Rows, CancellationTokenSource Stop);
+    private sealed record Reply(TranscriptRows Rows, CancellationTokenSource Stop, TurnOutput Output)
+    {
+        public bool Advance { get; set; } // a deliberate Stop/steer: continue with the queue
+        public bool Silent { get; set; }  // steering adds no stop notice
+    }
     private readonly Dictionary<string, Reply> active = new();
     private readonly HashSet<string> startedHere = new();
     private readonly HashSet<string> interrupted = new();
@@ -63,11 +67,17 @@ public sealed partial class WorkspaceViewModel
         Changed(nameof(CanCheckHistory));
         Changed(nameof(CanStop));
         Changed(nameof(CanSend));
+        Changed(nameof(QueuedPrompts));
+        Changed(nameof(HasQueuedPrompts));
+        Changed(nameof(CanSubmit));
+        Changed(nameof(CanQueue));
     }
 
     public void Stop()
     {
-        if (CanStop && selected != null && active.TryGetValue(selected.Id, out var reply)) reply.Stop.Cancel();
+        if (!CanStop || selected == null || !active.TryGetValue(selected.Id, out var reply)) return;
+        reply.Advance = QueueCount(selected.Id) != 0;
+        reply.Stop.Cancel();
     }
 
     public async Task Send()
@@ -146,18 +156,9 @@ public sealed partial class WorkspaceViewModel
         }
         CloseProjectContext();
         var chat = selected ?? new ChatSummary(Guid.NewGuid().ToString(), input.Split('\n', 2)[0].Trim(), "", "");
-        var rows = Transcript;
-        var token = lifetime;
-        var version = inventoryVersion;
-        var recapRequest = new object();
-        recapRequests[chat.Id] = recapRequest;
-        var refreshRecap = false;
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        active.Add(chat.Id, new(rows, stop));
-        var output = new TurnOutput(rows);
-        try
+        await RunTurns(service, chat, Transcript, input, () =>
         {
-            var (images, blocks) = TakeImages();
+            var taken = TakeImages();
             Draft = "";
             if (selected == null)
             {
@@ -167,6 +168,66 @@ public sealed partial class WorkspaceViewModel
                 Query = "";
                 Selected = chat;
             }
+            return taken;
+        });
+    }
+
+    // Runs one turn, then each staged prompt for the chat in order. The chat stays
+    // in `active` across the hand-off so nothing else can start a concurrent send.
+    private async Task RunTurns(ITurnSession service, ChatSummary chat, TranscriptRows rows, string input,
+        Func<(List<Agent.InlineImage> Images, List<SavedBlock>? Blocks)> take)
+    {
+        var reply = new Reply(rows, CancellationTokenSource.CreateLinkedTokenSource(lifetime), new TurnOutput(rows));
+        active.Add(chat.Id, reply);
+        try
+        {
+            while (true)
+            {
+                var (advance, tail) = await RunTurn(service, chat, reply, input, take);
+                var next = advance && CanDrain(chat.Id, service) ? Dequeue(chat.Id) : null;
+                var finished = reply;
+                if (next == null)
+                {
+                    active.Remove(chat.Id);
+                    finished.Stop.Dispose();
+                    UpdateActions();
+                    await tail(true);
+                    return;
+                }
+                reply = new Reply(rows, CancellationTokenSource.CreateLinkedTokenSource(lifetime), new TurnOutput(rows));
+                active[chat.Id] = reply;
+                finished.Stop.Dispose();
+                _ = tail(false);
+                input = next.Text;
+                take = () => ProjectImages(next.Text, next.Images);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(active.GetValueOrDefault(chat.Id), reply))
+            {
+                active.Remove(chat.Id);
+                reply.Stop.Dispose();
+                UpdateActions();
+            }
+        }
+    }
+
+    private async Task<(bool Advance, Func<bool, Task> Tail)> RunTurn(ITurnSession service, ChatSummary chat, Reply reply,
+        string input, Func<(List<Agent.InlineImage> Images, List<SavedBlock>? Blocks)> take)
+    {
+        var rows = reply.Rows;
+        var token = lifetime;
+        var version = inventoryVersion;
+        var recapRequest = new object();
+        recapRequests[chat.Id] = recapRequest;
+        var refreshRecap = false;
+        var advance = false;
+        var stop = reply.Stop;
+        var output = reply.Output;
+        try
+        {
+            var (images, blocks) = take();
             UpdateActions();
             rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.User, input, blocks, CreateImageOpener(this)));
             CrashReport.Mark(CrashStage.Sending);
@@ -192,10 +253,14 @@ public sealed partial class WorkspaceViewModel
                     continue;
                 }
                 output.Apply(message);
+                // A prompt staged during dispatch gets the first-submit treatment once the
+                // foreground is only polling task_wait; durable tasks keep running.
+                if (output.WaitBlockedOnly && !stop.IsCancellationRequested && QueueCount(chat.Id) != 0) Steer(reply);
             }
             if (!output.Completed) Interrupted();
             else
             {
+                advance = true;
                 refreshRecap = !stop.IsCancellationRequested;
                 CrashReport.Mark(CrashStage.Finished);
             }
@@ -209,19 +274,30 @@ public sealed partial class WorkspaceViewModel
             output.Finish();
             ClearAuth(chat.Id);
             prompts.Remove(chat.Id);
-            active.Remove(chat.Id);
             if (!refreshRecap) ForgetRecapRequest(chat.Id, recapRequest);
-            UpdateActions();
         }
+        return (advance, Tail);
 
-        if (refreshRecap) await RefreshRecapAsync(service, chat.Id, recapRequest, version, token);
-        // A normally completed turn asks the agent for one short follow-up prompt.
-        if (refreshRecap && ReferenceEquals(agent, service) && Selected?.Id == chat.Id) StartSuggestionFetch();
-        // Completed turns change context usage and may change effective models.
-        if (refreshRecap && ReferenceEquals(agent, service)) _ = RefreshFooterAsync();
+        async Task Tail(bool last)
+        {
+            if (refreshRecap) await RefreshRecapAsync(service, chat.Id, recapRequest, version, token);
+            // A normally completed turn asks the agent for one short follow-up prompt.
+            if (last && refreshRecap && ReferenceEquals(agent, service) && Selected?.Id == chat.Id) StartSuggestionFetch();
+            // Completed turns change context usage and may change effective models.
+            if (refreshRecap && ReferenceEquals(agent, service)) _ = RefreshFooterAsync();
+        }
 
         void Interrupted()
         {
+            // Stop or steer with a staged prompt: the user chose to move on, so the
+            // next prompt follows (terminal parity) instead of the recovery gate.
+            if (reply.Advance && CanDrain(chat.Id, service))
+            {
+                advance = true;
+                if (!reply.Silent) rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.Info,
+                    "Stopped. Sending the next queued prompt."));
+                return;
+            }
             interrupted.Add(chat.Id);
             rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.Warning, stop.IsCancellationRequested
                 ? "Stop requested. Reopen the chat to check saved messages."

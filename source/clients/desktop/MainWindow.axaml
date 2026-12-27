@@ -360,6 +360,18 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                 </ScrollViewer>
+                <StackPanel IsVisible="{Binding HasQueuedPrompts}" Spacing="3">
+                  <TextBlock Text="Queued  ·  ↑ to edit the last prompt" FontSize="12" Foreground="{DynamicResource Cyan}"/>
+                  <ScrollViewer MaxHeight="90" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding QueuedPrompts}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                          <TextBlock Text="{Binding .}" MaxLines="1" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding .}"/>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </StackPanel>
                 <vm:ChatEditor x:Name="Composer">
                   <vm:ChatEditor.Styles>
                     <!-- Fluent paints the template border directly on focus and hover. -->
@@ -375,8 +387,12 @@
                       Background="Transparent" Foreground="{DynamicResource Cyan}"
                       FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" MinHeight="32" CornerRadius="5">+ Image</Button>
               <Button Grid.Row="1" IsVisible="{Binding CanCheckHistory}" Command="{Binding CheckHistory}">Check saved messages</Button>
-              <Button Grid.Row="1" IsVisible="{Binding CanStop}" Command="{Binding Stop}" HorizontalAlignment="Right">Stop</Button>
-              <Button Grid.Row="1" IsVisible="{Binding !CanStop}" IsEnabled="{Binding CanSend}" Command="{Binding Send}" HorizontalAlignment="Right"
+              <StackPanel Grid.Row="1" IsVisible="{Binding CanStop}" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                <Button Command="{Binding Stop}">Stop</Button>
+                <Button Command="{Binding Submit}" Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}"
+                        IsEnabled="{Binding CanQueue}" ToolTip.Tip="Add this prompt to the queue" Content="Queue"/>
+              </StackPanel>
+              <Button Grid.Row="1" IsVisible="{Binding !CanStop}" IsEnabled="{Binding CanSubmit}" Command="{Binding Submit}" HorizontalAlignment="Right"
                       Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}"
                       FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" MinHeight="32" CornerRadius="5"
                       Content="{OnPlatform macOS='Send  ⌘↵', Default='Send  Ctrl ↵'}"/>

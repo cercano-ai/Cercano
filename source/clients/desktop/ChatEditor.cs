@@ -280,11 +280,19 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
             if (!editor.IsReadOnly && !model.Viewing) editor.SelectedText = "\n";
             return;
         }
+        if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.None && editor.CanInterceptSend &&
+            !editor.IsReadOnly && !model.Viewing && string.IsNullOrEmpty(editor.Text) &&
+            firstDown && model.TryUnstageLast())
+        {
+            e.Handled = true;
+            editor.SelectionStart = editor.SelectionEnd = editor.Text?.Length ?? 0;
+            return;
+        }
         if (SendGesture?.Matches(e) != true || !editor.CanInterceptSend) return;
 
         // A recognized chord is not a newline, even when sending is blocked.
         e.Handled = true;
-        if (firstDown && !editor.IsReadOnly && !model.Viewing && model.CanSend) await model.Send();
+        if (firstDown && !editor.IsReadOnly && !model.Viewing && model.CanSubmit) await model.Submit();
     }
 
     private sealed class DraftBox : TextBox
