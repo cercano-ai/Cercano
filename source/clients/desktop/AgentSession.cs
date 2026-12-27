@@ -195,7 +195,10 @@ public sealed partial class AgentSession : IAgentSession
         // timeout bounds startup only, not the lifetime of the stream.
         token.ThrowIfCancellationRequested();
         var headersOnce = expectedTerminal == null ? null : new Metadata { { "cercano-takeover-terminal", expectedTerminal } };
-        var attachment = transport.Client.AttachConversation(new() { ConversationId = pin.Conversation }, headersOnce);
+        // The owner must observe input requests: ask_user questions travel on
+        // this attachment stream as InputRequestState frames (snapshot before
+        // replay, live changes after); the turn stream never carries them.
+        var attachment = transport.Client.AttachConversation(new() { ConversationId = pin.Conversation, ObserveInputRequests = true }, headersOnce);
         transport.Attachment = attachment;
         var headers = await attachment.ResponseHeadersAsync.WaitAsync(token).ConfigureAwait(false);
         var enrolled = headers.Where(h => h.Key == "cercano-terminal-attached").ToArray();

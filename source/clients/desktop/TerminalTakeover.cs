@@ -56,11 +56,17 @@ public sealed partial class AgentSession
     private async Task MonitorAttachmentAsync(Transport source)
     {
         // The initiator receives its own output separately. Consume the standing
-        // attachment without duplicating replay or exposing its prompts as actions.
+        // attachment without duplicating replay or exposing its prompts as actions,
+        // except for input requests: ask_user questions only travel here, so fold
+        // their snapshot/open/close frames into the session's live state.
         try
         {
             var reader = source.Attachment!.ResponseStream;
-            while (await reader.MoveNext(closingToken).ConfigureAwait(false)) { }
+            while (await reader.MoveNext(closingToken).ConfigureAwait(false))
+            {
+                if (reader.Current.PayloadCase == Agent.StreamProcessResponse.PayloadOneofCase.InputRequests)
+                    ObserveInputRequests(source, reader.Current.InputRequests);
+            }
         }
         catch (RpcException error) when (error.StatusCode == StatusCode.PermissionDenied)
         {
@@ -70,6 +76,7 @@ public sealed partial class AgentSession
         {
             // A transport interruption alone does not establish revocation.
         }
+        finally { EndInputQuestions(source); }
     }
 }
 

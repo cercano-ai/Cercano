@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
+using System.Threading.Channels;
 using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.AspNetCore.Builder;
@@ -103,11 +104,24 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal ConcurrentQueue<string> SubagentReopens { get; } = new();
     internal ConcurrentQueue<string> ChildTurnReads { get; } = new();
 
+    // Snapshot per connection; tests push subsequent changes in wire order.
+    internal sealed record InputScript(params Wire.InputRequestState[] Frames)
+    {
+        internal Wire.InputRequestState[]? ReattachFrames { get; init; }
+        internal Channel<Wire.InputRequestState>? Changes { get; init; }
+        internal Func<HttpResponse, Wire.ProcessRequestRequest, CancellationToken, Task>? Turn { get; init; }
+    }
+    private int inputAttachCount;
+    internal ConcurrentQueue<Wire.AttachConversationRequest> AttachRequests { get; } = new();
+
+    private readonly InputScript? inputs;
+
     // null emulates an older agent that does not implement the policy RPC.
     private LoopbackAgent(bool? credentialsDisabled, Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer,
         McpScript? mcp, RoutingScript? routing, bool runtimeFeed, StatusCode firstSubscribeStatus,
-        ContextEditScript? contextEdit, SubagentScript? subagents)
+        ContextEditScript? contextEdit, SubagentScript? subagents, InputScript? inputs)
     {
+        this.inputs = inputs;
         host = new HostBuilder().ConfigureWebHost(web => web
             .UseKestrel(options => options.Listen(IPAddress.Loopback, 0,
                 listener => listener.Protocols = HttpProtocols.Http2))
@@ -120,11 +134,11 @@ internal sealed class LoopbackAgent : IAsyncDisposable
         bool? credentialsDisabled = false, Wire.SetCloudProfileKeyResponse? keyReply = null, ViewerScript? viewer = null,
         McpScript? mcp = null, RoutingScript? routing = null, bool runtimeFeed = false,
         StatusCode firstSubscribeStatus = StatusCode.OK, ContextEditScript? contextEdit = null,
-        SubagentScript? subagents = null)
+        SubagentScript? subagents = null, InputScript? inputs = null)
     {
         var agent = new LoopbackAgent(credentialsDisabled,
             keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true }, viewer, mcp, routing, runtimeFeed,
-            firstSubscribeStatus, contextEdit, subagents);
+            firstSubscribeStatus, contextEdit, subagents, inputs);
         try
         {
             await agent.host.StartAsync(token);
@@ -173,6 +187,8 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                         }
                     }
                 };
+                if (inputs != null)
+                    ((Wire.ListConversationsResponse)reply).Conversations.Add(new Wire.Conversation { Id = "other-chat", Title = "Other chat" });
                 break;
             case GetConversationPath:
                 var conversationRequest = await ReadUnaryAsync(request, Wire.GetConversationRequest.Parser, context.RequestAborted);
@@ -230,18 +246,42 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 reply = new Wire.ResumeConversationResponse();
                 break;
             case OwnerAttach when viewer != null:
-                await ReadUnaryAsync(request, Wire.AttachConversationRequest.Parser, context.RequestAborted);
+                var attachRequest = await ReadUnaryAsync(request, Wire.AttachConversationRequest.Parser, context.RequestAborted);
+                AttachRequests.Enqueue(attachRequest);
                 Terminals.Enqueue(request.Headers["cercano-terminal-attachment"].ToString());
                 response.ContentType = "application/grpc";
                 response.Headers["cercano-terminal-attached"] = "true";
+                await response.Body.FlushAsync(context.RequestAborted);
+                if (inputs is { } script && attachRequest.ObserveInputRequests)
+                {
+                    var first = Interlocked.Increment(ref inputAttachCount) == 1;
+                    foreach (var frame in first ? script.Frames : script.ReattachFrames ?? script.Frames)
+                        await WriteInputAsync(response, frame, context.RequestAborted);
+                    if (first && script.Changes is { } changes)
+                    {
+                        while (!Revoke.Task.IsCompleted)
+                        {
+                            var ready = changes.Reader.WaitToReadAsync(context.RequestAborted).AsTask();
+                            if (await Task.WhenAny(ready, Revoke.Task) != ready || !await ready) break;
+                            while (changes.Reader.TryRead(out var frame))
+                                await WriteInputAsync(response, frame, context.RequestAborted);
+                        }
+                    }
+                }
                 await response.Body.FlushAsync(context.RequestAborted);
                 await Revoke.Task.WaitAsync(context.RequestAborted);
                 response.AppendTrailer("grpc-status", "7");
                 return;
             case OwnerSend when viewer != null:
-                OwnerSendRequests.Enqueue(await ReadUnaryAsync(request, Wire.ProcessRequestRequest.Parser,
-                    context.RequestAborted));
+                var send = await ReadUnaryAsync(request, Wire.ProcessRequestRequest.Parser, context.RequestAborted);
+                OwnerSendRequests.Enqueue(send);
                 response.ContentType = "application/grpc";
+                if (inputs?.Turn is { } turn)
+                {
+                    await turn(response, send, context.RequestAborted);
+                    response.AppendTrailer("grpc-status", "0");
+                    return;
+                }
                 await WriteMessageAsync(response, new Wire.StreamProcessResponse { TokenDelta = new() { Content = "partial" } }, context.RequestAborted);
                 response.AppendTrailer("grpc-status", "14");
                 return;
@@ -470,13 +510,19 @@ internal sealed class LoopbackAgent : IAsyncDisposable
         await Task.Delay(Timeout.Infinite, token);
     }
 
-    private static async Task WriteMessageAsync(HttpResponse response, IMessage message, CancellationToken token)
+    internal static async Task WriteMessageAsync(HttpResponse response, IMessage message, CancellationToken token)
     {
         var payload = message.ToByteArray();
         var header = new byte[5]; // Uncompressed flag followed by big-endian message length.
         BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(1), payload.Length);
         await response.Body.WriteAsync(header, token);
         await response.Body.WriteAsync(payload, token);
+    }
+
+    private static async Task WriteInputAsync(HttpResponse response, Wire.InputRequestState frame, CancellationToken token)
+    {
+        await WriteMessageAsync(response, new Wire.StreamProcessResponse { InputRequests = frame }, token);
+        await response.Body.FlushAsync(token);
     }
 
     private static async Task<T> ReadUnaryAsync<T>(HttpRequest request, MessageParser<T> parser,

@@ -35,6 +35,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         lifetime = token;
         inventoryVersion++;
         _ = WatchControlAsync();
+        FollowInputQuestions();
         _ = FollowRuntimeAsync();
         _ = FollowProfileAsync();
         recapRequests.Clear();
@@ -121,6 +122,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             ? saved : null;
         if (reply == null && value != null && toolGroupStates.TryGetValue(value.Id, out var groups))
             Transcript.ExpandedToolGroups.UnionWith(groups);
+        if (reply != null) RefreshInputQuestions();
         SetPreviewImage(null);
         if (reply != null) RestorePreview();
         Changed(nameof(Transcript));
@@ -205,6 +207,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             if (reading == request)
             {
                 reading = null;
+                RefreshInputQuestions();
                 UpdateActions();
             }
         }
@@ -273,6 +276,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             rollovers.Clear();
             ClearSuggestion(); // the adopted session is a different conversation
             _ = WatchControlAsync();
+            FollowInputQuestions();
             _ = FollowRuntimeAsync();
             _ = FollowProfileAsync();
             var chat = resume ?? new ChatSummary(id, "New chat", "", "");

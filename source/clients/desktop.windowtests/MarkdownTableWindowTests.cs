@@ -41,6 +41,38 @@ public sealed class MarkdownTableWindowTests
             .Single(b => Grid.GetRow(b) == row && Grid.GetColumn(b) == column).Child!;
 
     [AvaloniaFact]
+    public void AskUserQuestionRendersTableAndProseWithoutDuplicatingOnRefresh()
+    {
+        const string question = "Before I edit the setup wizard:\n\n" +
+            "| Setting | Proposed |\n| --- | --- |\n| Build | Run tests in parallel |\n\n" +
+            "Should I keep the default?";
+        var (window, rows) = Show();
+        try
+        {
+            var request = new global::Agent.InputRequest { Id = "setup", Kind = "prose", Question = question };
+            WorkspaceViewModel.ShowInputQuestions(rows, [request], hasSnapshot: true);
+            WorkspaceViewModel.ShowInputQuestions(rows, [request], hasSnapshot: true);
+            window.UpdateLayout();
+
+            var grid = TableGrid(window);
+            Assert.Equal("Run tests in parallel", Rendered(Cell(grid, 1, 1)));
+            var text = window.GetVisualDescendants().OfType<SelectableTextBlock>().Select(Rendered).ToArray();
+            Assert.Contains("Before I edit the setup wizard:", text);
+            Assert.Contains("Should I keep the default?", text);
+            Assert.DoesNotContain(text, t => t.Contains("| ---") || t.Contains("\"question\""));
+            Assert.Equal(1, rows.Count);
+
+            WorkspaceViewModel.ShowInputQuestions(rows, [], hasSnapshot: true);
+            window.UpdateLayout();
+            Assert.Single(window.GetVisualDescendants().OfType<Grid>(), g => g.Name == "MarkdownTable");
+            Assert.Contains(window.GetVisualDescendants().OfType<SelectableTextBlock>().Select(Rendered),
+                t => t.Contains("Question no longer pending."));
+            Assert.Equal(1, rows.Count);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void TableRendersAsAlignedGridWithoutLiteralPipes()
     {
         var (window, _) = Show(new TranscriptRow("a", TranscriptKind.Assistant,
