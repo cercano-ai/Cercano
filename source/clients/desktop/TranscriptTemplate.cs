@@ -187,6 +187,19 @@ internal sealed class TranscriptTemplate : Border
         }
     }
 
+    internal const double GroupIndent = 12;
+    private bool grouped;
+
+    // Inner rows of an expanded tool group sit one indent right of the summary caret.
+    // Horizontal only: the vertical margin is left as the row kind set it.
+    internal void SetGroupIndent(bool indent)
+    {
+        if (indent == grouped) return;
+        grouped = indent;
+        var delta = indent ? GroupIndent : -GroupIndent;
+        Margin = new(Margin.Left + delta, Margin.Top, Margin.Right, Margin.Bottom);
+    }
+
     private void BuildToolLine(TranscriptRow row, string accent)
     {
         Margin = new(24, 2);
@@ -205,7 +218,11 @@ internal sealed class TranscriptTemplate : Border
                 FontSize = 12,
                 Padding = new(6, 0),
                 MinWidth = 0,
-                MinHeight = 0
+                // Pin the caret to the first 25px line; centring it in the row
+                // would drift it into the middle of expanded multiline detail.
+                Height = 25,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
+                VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center
             };
             detailToggle.Bind(ToggleButton.ForegroundProperty, new DynamicResourceExtension(accent));
             Avalonia.Automation.AutomationProperties.SetName(detailToggle, row.IsToolGroup ? "Toggle tool group" : "Toggle tool detail");

@@ -115,6 +115,13 @@ internal sealed class TranscriptPresentation
         return source.Find(id) is { } row ? IndexFor(row) : -1;
     }
 
+    /// <summary>True for a source row shown inside an expanded group (below its summary row).</summary>
+    internal bool IsExpandedMember(TranscriptRow row)
+    {
+        Ensure();
+        return !row.IsToolGroup && owners.TryGetValue(row, out var group) && group.Expanded;
+    }
+
     /// <summary>The original rows folded under a summary row, in transcript order.</summary>
     internal IReadOnlyList<TranscriptRow> Members(TranscriptRow group)
     {

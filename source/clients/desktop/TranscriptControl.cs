@@ -172,6 +172,8 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
                 Children.Add(view);
                 ViewsCreated++;
             }
+            // Reapplied every pass: regrouping can move a reused view into or out of a group.
+            view.SetGroupIndent(shown.IsExpandedMember(row));
             var before = view.Measures;
             view.Measure(new(width, double.PositiveInfinity));
             RowMeasures += view.Measures - before;
