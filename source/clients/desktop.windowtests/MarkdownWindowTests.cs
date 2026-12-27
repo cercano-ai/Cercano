@@ -132,11 +132,99 @@ public sealed class MarkdownWindowTests
     {
         var window = Show(
             new TranscriptRow("u", TranscriptKind.User, "**not markdown**"),
-            new TranscriptRow("i", TranscriptKind.Info, "*not markdown*"));
+            new TranscriptRow("t", TranscriptKind.Tool, "*not markdown*"));
         var texts = window.GetVisualDescendants().OfType<SelectableTextBlock>()
             .Select(t => t.Text).ToList();
         Assert.Contains("**not markdown**", texts);
         Assert.Contains("*not markdown*", texts);
+        window.Close();
+    }
+
+    private const string Completion =
+        "<host:task-completions>\n[{\"task_id\":\"task_123\",\"child_id\":\"id\",\"status\":\"completed\"}]\n</host:task-completions>\n" +
+        "Delegated tasks have finished. Inspect their retained results with task_inspect, then decide what to report.";
+
+    private static StackPanel RowPanel(Window window)
+    {
+        var control = Assert.Single(window.GetVisualDescendants().OfType<TranscriptControl>());
+        var template = Assert.Single(control.Children.OfType<Border>());
+        var host = Assert.IsType<StackPanel>(template.Child);
+        return Assert.IsType<StackPanel>(Assert.Single(host.Children.OfType<StackPanel>()));
+    }
+
+    [AvaloniaFact]
+    public void InfoHostEnvelopeRendersPrettyJsonAndProse()
+    {
+        var row = new TranscriptRow("i", TranscriptKind.Info, Completion);
+        var window = Show(row);
+        var panel = RowPanel(window);
+        var all = string.Concat(window.GetVisualDescendants().OfType<SelectableTextBlock>().Select(Text));
+        Assert.DoesNotContain("<host:task-completions>", all);
+
+        var code = Assert.IsType<Border>(panel.Children[0]);
+        var json = code.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
+        Assert.Equal("[\n  {\n    \"task_id\": \"task_123\",\n    \"child_id\": \"id\",\n    \"status\": \"completed\"\n  }\n]",
+            json.Text!.Replace("\r\n", "\n"));
+        Assert.Contains(code.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "json");
+
+        var prose = Assert.IsType<SelectableTextBlock>(panel.Children[1]);
+        var runs = prose.Inlines!.OfType<Run>().ToList();
+        var inspect = Assert.Single(runs, r => r.Text == "task_inspect");
+        Assert.Contains("Menlo", inspect.FontFamily?.ToString());
+        Assert.StartsWith("Delegated tasks have finished.", Text(prose));
+        Assert.Equal(Completion, row.Text); // underlying data stays intact
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void InfoMarkdownRendersFencedCode()
+    {
+        var window = Show(new TranscriptRow("i", TranscriptKind.Info, "_note_\n\n```\nls *.go\n```"));
+        var panel = RowPanel(window);
+        var code = Assert.IsType<Border>(panel.Children[1]);
+        Assert.Equal("ls *.go", code.GetVisualDescendants().OfType<SelectableTextBlock>().Single().Text);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void MalformedHostEnvelopeStaysLiteralCode()
+    {
+        const string text = "<host:task-completions>\n[not json\n</host:task-completions>\nafter";
+        var window = Show(new TranscriptRow("i", TranscriptKind.Info, text));
+        var panel = RowPanel(window);
+        var code = Assert.IsType<Border>(panel.Children[0]);
+        Assert.Equal("[not json", code.GetVisualDescendants().OfType<SelectableTextBlock>().Single().Text);
+        Assert.Equal("after", Text(Assert.IsType<SelectableTextBlock>(panel.Children[1])));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void ToolOutputStaysLiteralAndSelectable()
+    {
+        const string text = "bash: **not bold** `x` <b>y</b> *.go";
+        var window = Show(new TranscriptRow("t", TranscriptKind.Tool, text) { ToolUseId = "tu" });
+        var texts = window.GetVisualDescendants().OfType<SelectableTextBlock>().ToList();
+        var body = Assert.Single(texts, t => t.Text == text);
+        Assert.Contains("Menlo", body.FontFamily?.ToString());
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void ExpandedToolDetailRendersAsOneLiteralCodeBlock()
+    {
+        var row = new TranscriptRow("t", TranscriptKind.Tool, "bash: Completed") { ToolUseId = "tu" };
+        row.DetailArgs = "{\n  \"cmd\": \"ls\"\n}";
+        row.DetailResult = "a_b *c*\nline2";
+        row.HasDetail = true;
+        row.Expanded = true;
+        row.ShowDetail($"{row.DetailArgs}\n{row.DetailResult}");
+        var window = Show(row);
+        var panel = RowPanel(window);
+        var code = Assert.IsType<Border>(Assert.Single(panel.Children));
+        var text = code.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
+        Assert.Equal($"{row.DetailArgs}\n{row.DetailResult}", text.Text); // literal: no emphasis parsing
+        Assert.Contains("Menlo", text.FontFamily?.ToString());
+        Assert.Equal($"{row.DetailArgs}\n{row.DetailResult}", row.Text);
         window.Close();
     }
 

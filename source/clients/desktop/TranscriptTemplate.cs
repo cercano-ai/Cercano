@@ -15,6 +15,8 @@ internal sealed class TranscriptTemplate : Border
     };
     private readonly StackPanel? markdown; // assistant rows render styled Markdown blocks
     private ToggleButton? detailToggle;
+    private readonly string ink = "Body";
+    private readonly double proseSize = 16, proseLine = 25;
 
     public long Measures { get; private set; }
 
@@ -26,8 +28,16 @@ internal sealed class TranscriptTemplate : Border
 
     public void Update(TranscriptRow row)
     {
-        if (markdown is { } panel) BuildMarkdown(panel, MarkdownText.Parse(row.Text));
-        else body.Text = row.Text;
+        if (markdown is not { } panel) body.Text = row.Text;
+        else if (row.Kind == TranscriptKind.Assistant) BuildMarkdown(panel, MarkdownText.Parse(row.Text));
+        else if (TranscriptDisplay.Blocks(row) is { } blocks) BuildMarkdown(panel, blocks, ink, proseSize, proseLine);
+        else
+        {
+            // Collapsed tool rows keep their literal monospace body inside the panel.
+            panel.Children.Clear();
+            body.Text = row.Text;
+            panel.Children.Add(body);
+        }
         if (detailToggle != null) detailToggle.Content = row.Expanded ? "▾" : "▸";
         // The virtualizer needs the new height in this measure pass, before
         // Avalonia's deferred child layout queue has propagated up the tree.
@@ -51,7 +61,7 @@ internal sealed class TranscriptTemplate : Border
             TranscriptKind.Recap => ("recap", "Lime"),
             _ => (null, "Body")
         };
-        var ink = row.Kind switch
+        ink = row.Kind switch
         {
             TranscriptKind.User => "Strong",
             TranscriptKind.Info => "Muted",
@@ -60,11 +70,12 @@ internal sealed class TranscriptTemplate : Border
             _ => "Body"
         };
         body.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
-        if (row.Kind == TranscriptKind.Assistant)
-        {
+        if (row.Kind is TranscriptKind.Warning or TranscriptKind.Error or TranscriptKind.Info)
+            (proseSize, proseLine) = (15, 21);
+        // Assistant, Info and tool rows render Markdown blocks; Info/tool blocks are a
+        // display-only projection (TranscriptDisplay) and never rewrite row.Text.
+        if (row.Kind == TranscriptKind.Assistant || TranscriptDisplay.UsesBlocks(row))
             markdown = new StackPanel { Spacing = 8 };
-            BuildMarkdown(markdown, MarkdownText.Parse(row.Text));
-        }
         Update(row);
         if (row.Kind is TranscriptKind.User or TranscriptKind.Code)
         {
@@ -142,7 +153,7 @@ internal sealed class TranscriptTemplate : Border
                 // Rows with saved blocks render the blocks instead of the flat body.
                 if (markdown != null || row.Blocks == null) stack.Children.Add(content);
             }
-            if (markdown != null) return; // assistant rows never carry blocks or labels
+            if (markdown != null) return; // Markdown rows never carry saved blocks
         }
         else Child = body;
         if (row.Blocks is not { } blocks) return;
@@ -188,18 +199,19 @@ internal sealed class TranscriptTemplate : Border
     // without markers, strong Bright/bold, emphasis italic, inline code in the
     // buffer code color, fenced code on the code-block canvas, links in the
     // buffer link color underlined, quotes on a lifted canvas, rules muted.
-    private static void BuildMarkdown(StackPanel panel, IReadOnlyList<MarkdownBlock> blocks)
+    private static void BuildMarkdown(StackPanel panel, IReadOnlyList<MarkdownBlock> blocks,
+        string ink = "Body", double size = 16, double lineHeight = 25)
     {
         panel.Children.Clear();
         foreach (var block in blocks)
         {
             var control = block switch
             {
-                MarkdownParagraph p => (Control?)Prose(p.Runs),
+                MarkdownParagraph p => (Control?)Prose(p.Runs, ink, size, lineHeight),
                 MarkdownHeading h => (Control?)Heading(h),
                 MarkdownCodeBlock c => (Control?)CodeBlock(c),
-                MarkdownQuote q => (Control?)Quote(q.Runs),
-                MarkdownItem it => (Control?)Item(it),
+                MarkdownQuote q => (Control?)Quote(q.Runs, ink, size, lineHeight),
+                MarkdownItem it => (Control?)Item(it, ink, size, lineHeight),
                 MarkdownRule => (Control?)Rule(),
                 _ => null,
             };
@@ -274,12 +286,12 @@ internal sealed class TranscriptTemplate : Border
         return border;
     }
 
-    private static Border Quote(IReadOnlyList<MarkdownRun> runs)
+    private static Border Quote(IReadOnlyList<MarkdownRun> runs, string ink, double size, double lineHeight)
     {
         var border = new Border
         {
             Padding = new(12, 6, 12, 6), CornerRadius = new(0, 4, 4, 0),
-            Child = Prose(runs)
+            Child = Prose(runs, ink, size, lineHeight)
         };
         border.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Surface"));
         border.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Orange"));
@@ -287,12 +299,12 @@ internal sealed class TranscriptTemplate : Border
         return border;
     }
 
-    private static SelectableTextBlock Item(MarkdownItem item)
+    private static SelectableTextBlock Item(MarkdownItem item, string ink, double size, double lineHeight)
     {
         var marker = item.Ordered ? $"{item.Marker}.  " : "•  ";
         var runs = new List<MarkdownRun> { new(marker) };
         runs.AddRange(item.Runs);
-        var text = Prose(runs);
+        var text = Prose(runs, ink, size, lineHeight);
         text.Margin = new(item.Indent * 16, 0, 0, 0);
         return text;
     }
