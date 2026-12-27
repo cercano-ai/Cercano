@@ -990,10 +990,12 @@ func (x *svc) DeleteConversation(ctx context.Context, req *proto.DeleteConversat
 	return &proto.DeleteConversationResponse{Ok: true}, nil
 }
 
-// RenameConversation updates a conversation's title.
+// RenameConversation updates a conversation's title. A manual rename with no
+// persistence backend fails explicitly (FailedPrecondition) rather than
+// reporting a title change that was never stored.
 func (x *svc) RenameConversation(ctx context.Context, req *proto.RenameConversationRequest) (*proto.RenameConversationResponse, error) {
-	if x.convAgent == nil {
-		return &proto.RenameConversationResponse{Ok: true}, nil
+	if x.convAgent == nil || x.convAgent.PersistentStore() == nil {
+		return nil, status.Error(codes.FailedPrecondition, "rename conversation: no persistent conversation store configured")
 	}
 	if err := x.convAgent.RenameConversation(ctx, req.GetConversationId(), req.GetTitle()); err != nil {
 		return nil, err

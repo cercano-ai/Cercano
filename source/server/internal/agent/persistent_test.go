@@ -86,11 +86,19 @@ func TestAgent_RenameConversation_DelegatesToStore(t *testing.T) {
 	}
 }
 
-func TestAgent_RenameConversation_NoPersistent_NoOp(t *testing.T) {
+func TestAgent_RenameConversation_NoPersistent_Fails(t *testing.T) {
 	a := &Agent{}
-	// Should silently no-op when no persistent store is attached.
-	if err := a.RenameConversation(context.Background(), "anything", "new title"); err != nil {
-		t.Errorf("expected no-op, got %v", err)
+	// A manual rename cannot be persisted without a store; reporting success
+	// would tell the user the title stuck when nothing was written.
+	if err := a.RenameConversation(context.Background(), "anything", "new title"); err == nil {
+		t.Fatal("rename without persistent store returned nil error, want failure")
+	}
+}
+
+func TestAgent_RenameConversation_NilAgent_Fails(t *testing.T) {
+	var a *Agent
+	if err := a.RenameConversation(context.Background(), "anything", "new title"); err == nil {
+		t.Fatal("rename on nil agent returned nil error, want failure")
 	}
 }
 

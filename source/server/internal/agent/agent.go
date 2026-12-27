@@ -3,6 +3,7 @@ package agent
 import (
 	"cercano/source/server/internal/llm"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -335,6 +336,10 @@ func (a *Agent) ResumeConversation(ctx context.Context, conversationID string) (
 	return turns, nil
 }
 
+// ErrNoPersistentStore reports that an operation requiring durable
+// conversation storage was requested but no persistent store is attached.
+var ErrNoPersistentStore = errors.New("no persistent conversation store configured")
+
 // PersistentStore returns the configured persistent conversation store, or
 // nil if none was attached. The new tool-loop path in the server reaches
 // through here to dual-write turns the same way storeConversationTurn does.
@@ -427,10 +432,12 @@ func (a *Agent) DeleteConversation(ctx context.Context, conversationID string) e
 
 // RenameConversation sets a custom title for a persisted conversation. A
 // user-chosen title overrides the auto-derived one and is never overwritten
-// by subsequent turn appends.
+// by subsequent turn appends. Unlike the read paths, a manual rename with no
+// persistent store fails explicitly: silently succeeding would report a title
+// change that was never stored.
 func (a *Agent) RenameConversation(ctx context.Context, conversationID, title string) error {
-	if a.persistent == nil {
-		return nil
+	if a == nil || a.persistent == nil {
+		return ErrNoPersistentStore
 	}
 	return a.persistent.Rename(ctx, conversationID, title)
 }
