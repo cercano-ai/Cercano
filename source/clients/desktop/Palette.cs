@@ -53,6 +53,7 @@ internal static class Palette
                 Get("error", "#E84D4D"), Get("buffer_code", "#D9F4FF"), Get("buffer_user_bg", "#1F4163"),
                 Get("buffer_link", "#2EA8BC"));
             palette["Selected"] = Brush(Get("selection_bg", "#58829E"));
+            palette["TextControlSelectionHighlightColor"] = palette["Selected"];
         }
 
         // Trailing working line colors (CLI activity_* / spinner_* roles).
@@ -107,6 +108,8 @@ internal static class Palette
         ["Chat"] = Brush(light ? primary : bufferCode),
         ["Pin"] = Brush(muted),
         ["Selected"] = Brush("#58829E"), // SelectionBg is shared by these CLI palettes.
+        // Text selection highlight (SelectableTextBlock/TextBox SelectionBrush in Fluent).
+        ["TextControlSelectionHighlightColor"] = Brush("#58829E"),
         // Sidebar selected chat: a quiet fill between the surface and its border color.
         ["SidebarSelected"] = new SolidColorBrush(Blend(Color.Parse(surface), Color.Parse(borderDim), light ? 0.55 : 0.6)),
         // Hovered (not active) chat: a lighter step toward the selected fill.
@@ -144,6 +147,8 @@ internal static class Palette
             ["Chat"] = Brush(daylight ? "#544932" : "#C8C8C8"),
             ["Pin"] = Brush(daylight ? "#827759" : "#777777"),
             ["Selected"] = Brush(daylight ? "#E6D7B0" : "#393939"),
+            // Text selection highlight (SelectableTextBlock/TextBox SelectionBrush in Fluent).
+            ["TextControlSelectionHighlightColor"] = Brush(daylight ? "#E6D7B0" : "#393939"),
             // Approved sidebar design B: rounded charcoal fill behind the selected chat.
             ["SidebarSelected"] = Brush(daylight ? "#E9DCBA" : "#303439"),
             ["SidebarHover"] = Brush(daylight ? "#F0E5C9" : "#282A2C"),

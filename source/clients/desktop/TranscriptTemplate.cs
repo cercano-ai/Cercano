@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Documents;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 namespace Cercano.Desktop;
 
@@ -11,7 +12,10 @@ internal sealed class TranscriptTemplate : Border
 {
     private readonly SelectableTextBlock body = new()
     {
-        FontSize = 16, LineHeight = 25, TextWrapping = TextWrapping.Wrap
+        FontSize = 16, LineHeight = 25, TextWrapping = TextWrapping.Wrap,
+        // Empty areas of a line must still be hit-testable so plain clicks collapse the
+        // selection, double-clicks find the nearest word and drags can start there.
+        Background = Brushes.Transparent
     };
     private readonly StackPanel? markdown; // assistant rows render styled Markdown blocks
     private ToggleButton? detailToggle;
@@ -19,6 +23,7 @@ internal sealed class TranscriptTemplate : Border
     private Control? headingLabel;
     private readonly string ink = "Body";
     private readonly double proseSize = 16, proseLine = 25;
+    private TranscriptSelection? selection;
 
     public long Measures { get; private set; }
 
@@ -30,6 +35,8 @@ internal sealed class TranscriptTemplate : Border
 
     public void Update(TranscriptRow row)
     {
+        // Rebuilt content invalidates tracked offsets; never highlight or copy stale ranges.
+        selection?.Reset(this);
         if (markdown is not { } panel)
         {
             if (row.Kind == TranscriptKind.User) SetPromptText(body, row.Text, ink);
@@ -74,6 +81,19 @@ internal sealed class TranscriptTemplate : Border
         // Avalonia's deferred child layout queue has propagated up the tree.
         Child?.InvalidateMeasure();
         InvalidateMeasure();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        selection = TranscriptSelection.For((Control?)this.FindAncestorOfType<TranscriptControl>() ?? this);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        selection?.Reset(this);
+        selection = null;
+        base.OnDetachedFromVisualTree(e);
     }
 
     public TranscriptTemplate(TranscriptRow row)
@@ -190,7 +210,10 @@ internal sealed class TranscriptTemplate : Border
             var block = blocks[i];
             if (block.Data == null)
             {
-                var text = new SelectableTextBlock { FontSize = 16, LineHeight = 25, TextWrapping = TextWrapping.Wrap };
+                var text = new SelectableTextBlock
+                {
+                    FontSize = 16, LineHeight = 25, TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent
+                };
                 text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
                 if (row.Kind == TranscriptKind.User && !SavedBlocks.IsImagePlaceholder(block))
                     SetPromptText(text, block.Text, ink);
@@ -265,7 +288,7 @@ internal sealed class TranscriptTemplate : Border
             if (block.Data == null)
             {
                 // Projection keeps only image placeholders here (text is in the Markdown body).
-                var note = new SelectableTextBlock { Text = block.Text, TextWrapping = TextWrapping.Wrap };
+                var note = new SelectableTextBlock { Text = block.Text, TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent };
                 note.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("Muted"));
                 host.Children.Add(note);
                 continue;
@@ -485,7 +508,10 @@ internal sealed class TranscriptTemplate : Border
     private static SelectableTextBlock Prose(IReadOnlyList<MarkdownRun> runs,
         string ink = "Body", double size = 16, double lineHeight = 25, bool bold = false)
     {
-        var text = new SelectableTextBlock { FontSize = size, LineHeight = lineHeight, TextWrapping = TextWrapping.Wrap };
+        var text = new SelectableTextBlock
+        {
+            FontSize = size, LineHeight = lineHeight, TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent
+        };
         text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
         AddRuns(text, runs, ink, bold);
         return text;
@@ -554,7 +580,7 @@ internal sealed class TranscriptTemplate : Border
         var text = new SelectableTextBlock
         {
             Text = code.Text, FontFamily = "Menlo, Consolas, monospace", FontSize = 13, LineHeight = 19,
-            TextWrapping = TextWrapping.Wrap
+            TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent
         };
         text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("Chat"));
         inner.Children.Add(text);
