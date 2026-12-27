@@ -161,8 +161,21 @@ public sealed partial class WorkspaceViewModel
                 "tool" => TranscriptKind.Tool,
                 _ => TranscriptKind.Info
             };
-            var blocks = kind == TranscriptKind.User ? ProjectUserBlocks(turn, ref remaining) : null;
-            var row = new TranscriptRow(turn.Id, kind, turn.Content, blocks, openImage);
+            var text = turn.Content;
+            IReadOnlyList<SavedBlock>? blocks = null;
+            if (kind == TranscriptKind.User)
+            {
+                var saved = SavedBlocks.Read(turn, out var hasImages);
+                if (hasImages)
+                    blocks = LimitUserImages(saved, ref remaining);
+                else if (string.IsNullOrWhiteSpace(text))
+                {
+                    // Compacted prompts can have text only in the saved blocks.
+                    text = string.Concat(saved.Select(block => block.Text));
+                    if (string.IsNullOrWhiteSpace(text)) continue; // Tool results are not prompts.
+                }
+            }
+            var row = new TranscriptRow(turn.Id, kind, text, blocks, openImage);
             // Attach the first tool_use id of the turn, matching only rows within one turn.
             if (kind is TranscriptKind.Assistant or TranscriptKind.Tool &&
                 FirstToolUseId(turn) is { } toolUseId)
@@ -193,10 +206,8 @@ public sealed partial class WorkspaceViewModel
         return null;
     }
 
-    private static IReadOnlyList<SavedBlock>? ProjectUserBlocks(global::Agent.PersistedTurn turn, ref int remaining)
+    private static IReadOnlyList<SavedBlock> LimitUserImages(IReadOnlyList<SavedBlock> blocks, ref int remaining)
     {
-        var blocks = SavedBlocks.Read(turn, out var hasImageBlocks);
-        if (!hasImageBlocks) return null;
 
         SavedBlock[]? capped = null;
         foreach (var (block, index) in blocks.Select((block, index) => (block, index)))
