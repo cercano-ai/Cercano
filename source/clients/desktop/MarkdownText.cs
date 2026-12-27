@@ -424,6 +424,33 @@ internal static class MarkdownText
 
     private sealed record CodeBounds(string Text, int End);
 
+    // Literal text (user prompts) with only backtick code spans recognized: no
+    // escapes, emphasis or links, so everything outside a closed span on the
+    // same line is kept verbatim. Null when the text holds no code span.
+    internal static IReadOnlyList<MarkdownRun>? ParseCodeSpans(string text)
+    {
+        List<MarkdownRun>? runs = null;
+        int literal = 0, i = 0;
+        while ((i = text.IndexOf('`', i)) >= 0)
+        {
+            if (CodeSpan(text, i) is { } code && code.Text.Length != 0 && code.Text.Trim().Length != 0 &&
+                text.AsSpan(i, code.End - i).IndexOfAny('\n', '\r') < 0)
+            {
+                runs ??= new();
+                if (i > literal) runs.Add(new(text[literal..i]));
+                runs.Add(new(code.Text, Code: true));
+                i = literal = code.End;
+            }
+            else
+            {
+                // Skip the whole backtick run so a longer opener is not re-read as shorter ones.
+                while (i < text.Length && text[i] == '`') i++;
+            }
+        }
+        if (runs != null && literal < text.Length) runs.Add(new(text[literal..]));
+        return runs;
+    }
+
     private static CodeBounds? CodeSpan(string text, int i)
     {
         int n = 1;

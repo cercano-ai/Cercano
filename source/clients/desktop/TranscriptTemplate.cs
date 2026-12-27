@@ -30,7 +30,11 @@ internal sealed class TranscriptTemplate : Border
 
     public void Update(TranscriptRow row)
     {
-        if (markdown is not { } panel) body.Text = row.Text;
+        if (markdown is not { } panel)
+        {
+            if (row.Kind == TranscriptKind.User) SetPromptText(body, row.Text, ink);
+            else body.Text = row.Text;
+        }
         else if (row.Kind == TranscriptKind.Assistant)
         {
             CrashReport.Mark(CrashStage.Rendering);
@@ -186,8 +190,11 @@ internal sealed class TranscriptTemplate : Border
             var block = blocks[i];
             if (block.Data == null)
             {
-                var text = new SelectableTextBlock { Text = block.Text, FontSize = 16, LineHeight = 25, TextWrapping = TextWrapping.Wrap };
+                var text = new SelectableTextBlock { FontSize = 16, LineHeight = 25, TextWrapping = TextWrapping.Wrap };
                 text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
+                if (row.Kind == TranscriptKind.User && !SavedBlocks.IsImagePlaceholder(block))
+                    SetPromptText(text, block.Text, ink);
+                else text.Text = block.Text;
                 host.Children.Add(text);
                 if (SavedBlocks.NeedsReplacement(block))
                 {
@@ -433,6 +440,22 @@ internal sealed class TranscriptTemplate : Border
         text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
         AddRuns(text, runs, ink, bold);
         return text;
+    }
+
+    // User prompts stay literal text; only closed `code` spans become inline code
+    // runs in the same block (same code font and color as assistant Markdown).
+    private static void SetPromptText(SelectableTextBlock text, string value, string ink)
+    {
+        if (MarkdownText.ParseCodeSpans(value) is not { } runs)
+        {
+            text.Inlines?.Clear();
+            text.Text = value;
+            return;
+        }
+        text.Text = null;
+        text.Inlines ??= new InlineCollection();
+        text.Inlines.Clear();
+        AddRuns(text, runs, ink, bold: false);
     }
 
     private static void AddRuns(SelectableTextBlock text, IReadOnlyList<MarkdownRun> runs, string ink, bool bold)

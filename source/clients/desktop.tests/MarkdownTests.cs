@@ -87,6 +87,19 @@ public sealed class MarkdownTests
     }
 
     [Fact]
+    public void PromptCodeSpansKeepEverythingElseLiteral()
+    {
+        Assert.Equal(
+            [new MarkdownRun("run "), new MarkdownRun("git add a_b.cs", Code: true), new MarkdownRun(" then **git** commit\n\\*x*")],
+            MarkdownText.ParseCodeSpans("run `git add a_b.cs` then **git** commit\n\\*x*"));
+        Assert.Equal([new MarkdownRun("a `b", Code: true)], MarkdownText.ParseCodeSpans("``a `b``"));
+        Assert.Null(MarkdownText.ParseCodeSpans("git add . && git commit"));
+        Assert.Null(MarkdownText.ParseCodeSpans("a `code"));
+        Assert.Null(MarkdownText.ParseCodeSpans("a `multi\nline` b"));
+        Assert.Null(MarkdownText.ParseCodeSpans("empty `` and ` ` spans"));
+    }
+
+    [Fact]
     public void UnclosedMarkersStayLiteral()
     {
         var runs = Assert.IsType<MarkdownParagraph>(Assert.Single(Parse("a **bold and b"))).Runs;
