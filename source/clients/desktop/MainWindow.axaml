@@ -87,8 +87,45 @@
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderBrush" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="0,0,0,2"/>
-      <Setter Property="Padding" Value="10,7"/>
+      <Setter Property="Padding" Value="8,5"/>
       <Setter Property="CornerRadius" Value="5"/>
+    </Style>
+    <!-- Subtle inset divider between Main and each task tab. -->
+    <Style Selector="Border.tab-divider">
+      <Setter Property="Width" Value="1"/>
+      <Setter Property="Height" Value="14"/>
+      <Setter Property="Margin" Value="2,0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Background" Value="{DynamicResource Line}"/>
+    </Style>
+    <!-- Task close × is a bare glyph: re-templated so no Fluent button box ever
+         paints (rest, hover, pressed); a transparent Border keeps the full hit
+         area, hover brightens the glyph and keyboard focus draws a thin ring. -->
+    <Style Selector="Button.tab-close">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+      <Setter Property="MinWidth" Value="22"/>
+      <Setter Property="Padding" Value="5,0"/>
+      <Setter Property="VerticalAlignment" Value="Stretch"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border x:Name="PART_Hit" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="3">
+            <ContentPresenter Content="{TemplateBinding Content}" Padding="{TemplateBinding Padding}"
+                              Foreground="{TemplateBinding Foreground}"
+                              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.tab-close:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
+    </Style>
+    <Style Selector="Button.tab-close:focus-visible">
+      <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
+    </Style>
+    <Style Selector="Button.tab-close:focus-visible /template/ Border#PART_Hit">
+      <Setter Property="BorderBrush" Value="{DynamicResource Gold}"/>
     </Style>
     <Style Selector="Button.tab.active">
       <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
@@ -239,26 +276,32 @@
       <GridSplitter x:Name="ProjectsSplitter" Grid.Column="1" Grid.RowSpan="2" HorizontalAlignment="Stretch"/>
       <Grid Grid.Column="2" RowDefinitions="52,Auto,*,Auto,Auto">
         <Border Background="{DynamicResource Surface}" Padding="8">
+          <!-- Main + task tabs scroll together; Reopen tabs stays pinned far right. -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
           <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
             <StackPanel Orientation="Horizontal" Spacing="4">
-              <Button Classes="tab" Classes.active="{Binding MainVisible}" Content="Main" Command="{Binding ShowMain}"/>
+              <StackPanel Orientation="Horizontal">
+                <Button Classes="tab" Classes.active="{Binding MainVisible}" Content="Main" Command="{Binding ShowMain}"/>
+                <ItemsControl ItemsSource="{Binding TaskTabs}">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TaskTab">
+                      <StackPanel Orientation="Horizontal">
+                        <Border Classes="tab-divider"/>
+                        <Button Classes="tab" Classes.active="{Binding IsActive}" Content="{Binding Label}" Command="{Binding Open}"/>
+                        <Button Classes="tab-close" Content="×" Command="{Binding Close}" AutomationProperties.Name="Close task tab" ToolTip.Tip="Hide in this window. The task will continue."/>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
               <Button Content="Resume chat" IsVisible="{Binding CanResumeChat}" Command="{Binding ResumeChat}"/>
               <Button Content="Chat model…" IsVisible="{Binding CanPickSessionModel}" Click="PickSessionModel"/>
               <Button IsVisible="{Binding TaskFeedLost}" Content="Task status unknown · Retry" Command="{Binding RetryTasks}"/>
-              <Button IsVisible="{Binding HasClosedTabs}" Content="Reopen tabs" Command="{Binding ReopenTabs}"/>
-              <ItemsControl ItemsSource="{Binding TaskTabs}">
-                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:TaskTab">
-                    <StackPanel Orientation="Horizontal">
-                      <Button Classes="tab" Classes.active="{Binding IsActive}" Content="{Binding Label}" Command="{Binding Open}"/>
-                      <Button Content="×" Command="{Binding Close}" AutomationProperties.Name="Close task tab" ToolTip.Tip="Hide in this window. The task will continue."/>
-                    </StackPanel>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
             </StackPanel>
           </ScrollViewer>
+          <Button Grid.Column="1" IsVisible="{Binding HasClosedTabs}" Content="Reopen tabs" Command="{Binding ReopenTabs}"/>
+          </Grid>
         </Border>
         <Border x:Name="FindBar" Grid.Row="1" IsVisible="False" Background="{DynamicResource Surface}" Padding="12,6">
           <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
