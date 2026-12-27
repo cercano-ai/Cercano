@@ -16,59 +16,121 @@ public sealed class InlineToolTests
         return transcript;
     }
 
-    [Fact]
-    public void RunningGroupIsOpenThenFoldsInPlaceWhenTheLastCallFinishes()
+    private static List<TranscriptRow> Shown(TranscriptRows rows) =>
+        Enumerable.Range(0, rows.Display.Count).Select(i => rows.Display[i]).ToList();
+
+    // Dispatch and Task_wait finished, two Task_wait still running.
+    private static (TranscriptRows Rows, TranscriptRow[] Calls) Mixed()
     {
-        TranscriptRow a = Tool("a", "read: 3 lines"), b = Tool("b", "edit", streaming: true);
-        var rows = Rows(Prose("p"), a, b);
+        TranscriptRow a = Tool("a", "dispatch: started"), b = Tool("b", "task_wait: done"),
+            c = Tool("c", "task_wait", streaming: true), d = Tool("d", "task_wait", streaming: true);
+        return (Rows(Prose("p"), a, b, c, d), [a, b, c, d]);
+    }
+
+    [Fact]
+    public void MixedRunShowsSummaryOfAllCallsAndOnlyRunningRowsInOrder()
+    {
+        var (rows, calls) = Mixed();
+        var shown = Shown(rows);
+        Assert.Equal(4, shown.Count);
+        var group = shown[1];
+        Assert.True(group.IsToolGroup);
+        Assert.False(group.Expanded); // default state: not manually expanded
+        Assert.Equal("4 tool calls (Dispatch, 3 Task_wait)", group.Text);
+        Assert.Equal(calls, rows.ToolGroupMembers(group)); // summary covers all four
+        Assert.Same(calls[2], shown[2]);
+        Assert.Same(calls[3], shown[3]);
+        Assert.Equal("2 running…", TranscriptPresentation.Status(group));
+        Assert.False(rows.Display.IsExpandedMember(calls[0]));
+        Assert.True(rows.Display.IsExpandedMember(calls[2]));
+        Assert.Equal(1, rows.Display.IndexFor(calls[0])); // hidden finished call maps to the summary
+        Assert.Equal(3, rows.Display.IndexFor(calls[3]));
+    }
+
+    [Fact]
+    public void EachCompletionFoldsImmediatelyAndTheLastLeavesOnlyTheSummary()
+    {
+        var (rows, calls) = Mixed();
         var group = rows.Display[1];
-        Assert.True(group.Expanded); // running calls are visible by default
-        Assert.Equal(4, rows.Display.Count);
         var regrouped = 0;
         rows.Regrouped += () => regrouped++;
 
-        rows.AppendDelta("b", ": Completed", complete: true);
-        Assert.Same(group, rows.Display[1]); // same summary row: folded in place
+        rows.AppendDelta("c", ": done", complete: true);
+        Assert.Equal(1, regrouped);
+        Assert.Equal([rows.Display[0], group, calls[3]], Shown(rows));
+        Assert.Equal("1 running…", TranscriptPresentation.Status(group));
+
+        rows.Complete("d"); // completion without text also folds
+        Assert.Equal(2, regrouped);
+        Assert.Same(group, rows.Display[1]); // same summary row, folded in place
         Assert.False(group.Expanded);
         Assert.Equal(2, rows.Display.Count);
-        Assert.Equal(1, regrouped);
+        Assert.NotNull(calls[3].Duration);
+        Assert.Equal(calls, rows.ToolGroupMembers(group));
     }
 
     [Fact]
-    public void CompletionWithoutTextAlsoFolds()
+    public void FirstCompletionFoldsWhenTheRunningCallIsFirst()
     {
-        var rows = Rows(Tool("a", "read"), Tool("b", "grep", streaming: true));
-        Assert.True(rows.Display[0].Expanded);
-        rows.Complete("b");
-        Assert.False(rows.Display[0].Expanded);
-        Assert.NotNull(rows.Find("b")!.Duration);
-    }
-
-    [Fact]
-    public void ManuallyExpandedGroupStaysOpenAfterCompletion()
-    {
-        var rows = Rows(Tool("a", "read"), Tool("b", "grep", streaming: true));
-        var group = rows.Display[0];
-        var vm = new WorkspaceViewModel();
-        vm.ToggleToolGroup(group); // fold while running
-        Assert.False(group.Expanded);
-        vm.ToggleToolGroup(group); // explicitly reopen
-        Assert.True(group.Expanded);
-        rows.Complete("b");
-        Assert.True(group.Expanded);
-    }
-
-    [Fact]
-    public void UserCanFoldARunningGroup()
-    {
-        var rows = Rows(Tool("a", "read", streaming: true), Tool("b", "grep", streaming: true));
-        var group = rows.Display[0];
-        new WorkspaceViewModel().ToggleToolGroup(group);
-        Assert.False(group.Expanded);
+        TranscriptRow a = Tool("a", "read", streaming: true), b = Tool("b", "grep");
+        var rows = Rows(a, b);
+        Assert.Equal([rows.Display[0], a], Shown(rows));
         rows.Complete("a");
+        Assert.Equal(1, rows.Display.Count);
+    }
+
+    [Fact]
+    public void ManualExpandShowsAllCallsAndStaysOpenThroughCompletions()
+    {
+        var (rows, calls) = Mixed();
+        var group = rows.Display[1];
+        var vm = new WorkspaceViewModel();
+        vm.ToggleToolGroup(group);
+        Assert.True(group.Expanded);
+        Assert.Equal([rows.Display[0], group, .. calls], Shown(rows));
+        Assert.True(rows.Display.IsExpandedMember(calls[0]));
+        rows.Complete("c");
+        rows.Complete("d");
+        Assert.True(group.Expanded);
+        Assert.Equal(6, rows.Display.Count);
+
+        vm.ToggleToolGroup(group); // collapse a finished, expanded run
         Assert.False(group.Expanded);
-        rows.Complete("b");
+        Assert.Equal(2, rows.Display.Count);
+    }
+
+    [Fact]
+    public void ExplicitFoldWhileRunningHidesRunningRowsUntilReopened()
+    {
+        var (rows, calls) = Mixed();
+        var group = rows.Display[1];
+        var vm = new WorkspaceViewModel();
+        vm.ToggleToolGroup(group); // expand
+        vm.ToggleToolGroup(group); // explicitly fold while calls run
         Assert.False(group.Expanded);
+        Assert.Equal(2, rows.Display.Count);
+        Assert.False(rows.Display.IsExpandedMember(calls[2]));
+        rows.Complete("c");
+        Assert.Equal(2, rows.Display.Count);
+
+        vm.ToggleToolGroup(group); // explicit reopen
+        Assert.True(group.Expanded);
+        Assert.Equal(6, rows.Display.Count);
+        rows.Complete("d");
+        Assert.True(group.Expanded);
+    }
+
+    [Fact]
+    public void ANewRunningCallJoiningTheRunAppearsBelowTheSummary()
+    {
+        var rows = Rows(Prose("p"), Tool("a", "read"), Tool("b", "grep"));
+        var group = rows.Display[1];
+        Assert.Equal(2, rows.Display.Count);
+        var live = Tool("live", "edit", streaming: true);
+        rows.Append(live);
+        Assert.Equal([rows.Display[0], group, live], Shown(rows));
+        rows.Complete("live");
+        Assert.Equal(2, rows.Display.Count);
     }
 
     [Fact]

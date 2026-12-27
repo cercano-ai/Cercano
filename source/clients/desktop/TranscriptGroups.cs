@@ -90,7 +90,7 @@ internal sealed class TranscriptPresentation
             foreach (var member in run)
             {
                 owners[member] = group;
-                if (expanded) Add(member);
+                if (IsShown(run, member, expanded)) Add(member);
             }
             i = end - 1;
         }
@@ -125,11 +125,12 @@ internal sealed class TranscriptPresentation
         return source.Find(id) is { } row ? IndexFor(row) : -1;
     }
 
-    /// <summary>True for a source row shown inside an expanded group (below its summary row).</summary>
+    /// <summary>True for a source row shown inside a group (below its summary row): every call of an
+    /// expanded group, or a still-running call of a group in its default state.</summary>
     internal bool IsExpandedMember(TranscriptRow row)
     {
         Ensure();
-        return !row.IsToolGroup && owners.TryGetValue(row, out var group) && group.Expanded;
+        return !row.IsToolGroup && owners.ContainsKey(row) && positions.ContainsKey(row);
     }
 
     /// <summary>The original rows folded under a summary row, in transcript order.</summary>
@@ -146,10 +147,25 @@ internal sealed class TranscriptPresentation
         return continuations.Contains(row);
     }
 
-    // Running runs stay open unless the user folded them; finished runs fold unless the user opened them.
-    private bool IsOpen(TranscriptRow[] run) => run.Any(member => member.IsStreaming)
-        ? !run.Any(member => source.CollapsedToolGroups.Contains(member.Id))
-        : run.Any(member => source.ExpandedToolGroups.Contains(member.Id));
+    // Fully open only when the user opened it. By default a run shows its summary plus just the
+    // calls still running (in order), so each call folds into the summary as it finishes.
+    private bool IsOpen(TranscriptRow[] run) => run.Any(member => source.ExpandedToolGroups.Contains(member.Id));
+
+    // The user folded this run while a call was running: summary only.
+    private bool IsFolded(TranscriptRow[] run) => run.Any(member => source.CollapsedToolGroups.Contains(member.Id));
+
+    private bool IsShown(TranscriptRow[] run, TranscriptRow member, bool expanded) =>
+        expanded || (member.IsStreaming && !IsFolded(run));
+
+    // True when the shown members no longer match the fold state (a call started or finished).
+    private bool ShapeChanged(TranscriptRow[] run, TranscriptRow group)
+    {
+        var expanded = IsOpen(run);
+        if (expanded != group.Expanded) return true;
+        foreach (var member in run)
+            if (IsShown(run, member, expanded) != positions.ContainsKey(member)) return true;
+        return false;
+    }
 
     internal void Toggle(TranscriptRow group)
     {
@@ -173,7 +189,7 @@ internal sealed class TranscriptPresentation
     {
         if (dirty || building || row.IsToolGroup || !owners.TryGetValue(row, out var group)) return;
         var run = members[group];
-        if (IsOpen(run) != group.Expanded)
+        if (ShapeChanged(run, group))
         {
             dirty = true;
             Ensure();

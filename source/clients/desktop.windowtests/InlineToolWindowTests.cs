@@ -72,10 +72,10 @@ public class InlineToolWindowTests
         rows.Append(new("b", TranscriptKind.Tool, "edit", streaming: true) { ToolUseId = "ub" });
         var (window, transcript) = Show(rows);
 
-        // Running: the group is open and its calls are visible.
+        // Running: the summary covers both calls; only the running call shows below it.
         var examine = Assert.Single(transcript.GetVisualDescendants().OfType<Button>(),
             b => b is not ToggleButton && Avalonia.Automation.AutomationProperties.GetName(b) == "Examine in preview");
-        Assert.Equal(3, transcript.GetVisualDescendants().OfType<ToggleButton>().Count()); // summary + 2 calls
+        Assert.Equal(2, transcript.GetVisualDescendants().OfType<ToggleButton>().Count()); // summary + running call
         var carets = transcript.GetVisualDescendants().OfType<ToggleButton>()
             .Select(t => t.TranslatePoint(new Point(0, 0), transcript)!.Value).OrderBy(p => p.Y).ToArray();
         Assert.Equal(carets[0].X + TranscriptTemplate.GroupIndent, carets[1].X, 3);
