@@ -33,6 +33,8 @@ public sealed class DesktopApp : Application
             model.Alerts = MacAlerts.For(window);
             window.LoadAppearance(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Cercano", "appearance.json"), desktop.Args?.Contains("--daylight") == true);
+            window.LoadWindowSize(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Cercano", "window.json"));
             var lifetime = new CancellationTokenSource();
             var token = lifetime.Token;
             AgentSession? session = null;
