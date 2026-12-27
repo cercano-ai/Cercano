@@ -6,7 +6,8 @@ internal enum MarkdownStyle { None = 0, Strong = 1, Emphasis = 2 }
 // One styled span of text inside a paragraph. Links carry the target URL for
 // tooltips; code spans are monospace with the buffer code color.
 internal sealed record MarkdownRun(
-    string Text, MarkdownStyle Style = MarkdownStyle.None, bool Code = false, bool Link = false, string? Url = null);
+    string Text, MarkdownStyle Style = MarkdownStyle.None, bool Code = false, bool Link = false, string? Url = null,
+    bool Image = false); // Image: a local reply image reference (ReplyImages); Url is the relative path
 
 internal abstract record MarkdownBlock;
 
@@ -380,7 +381,14 @@ internal static class MarkdownText
 
             if (c == '!' && i + 1 < text.Length && text[i + 1] == '[' && Link(text, i + 1) is { } image)
             {
-                literal.Append(text[i..image.End]); // image markers render as literal source
+                // Local workspace images become clickable image runs; anything
+                // else (URLs, rooted paths) renders as literal source, never fetched.
+                if (ReplyImages.IsLocalReference(image.Url))
+                {
+                    Flush();
+                    runs.Add(new(image.Text.Length == 0 ? image.Url : image.Text, Link: true, Url: image.Url, Image: true));
+                }
+                else literal.Append(text[i..image.End]);
                 i = image.End;
                 continue;
             }

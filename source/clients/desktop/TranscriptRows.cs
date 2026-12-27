@@ -19,8 +19,17 @@ public sealed class TranscriptRow : INotifyPropertyChanged
         Id = id;
         Kind = kind;
         snapshot = text;
-        if (streaming) buffer = new(text);
+        if (streaming)
+        {
+            buffer = new(text);
+            started = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
     }
+
+    private readonly long started;
+
+    // Client-observed run time of a live tool call (start event to completion); null when unknown.
+    internal TimeSpan? Duration { get; set; }
 
     internal TranscriptRow(string id, TranscriptKind kind, string text, IReadOnlyList<SavedBlock>? blocks,
         Action<TranscriptRow, int> openImage) : this(id, kind, text)
@@ -89,6 +98,8 @@ public sealed class TranscriptRow : INotifyPropertyChanged
         {
             snapshot = Text;
             buffer = null;
+            if (Kind == TranscriptKind.Tool && started != 0)
+                Duration ??= System.Diagnostics.Stopwatch.GetElapsedTime(started);
         }
         if (delta.Length != 0) PropertyChanged?.Invoke(this, new(nameof(Text)));
         if (complete) PropertyChanged?.Invoke(this, new(nameof(IsStreaming)));
@@ -115,6 +126,15 @@ public sealed class TranscriptRows
     // Expanded tool groups, keyed by member row ids so the state survives regrouping,
     // appended calls, prepended history pages and new views over these rows.
     internal HashSet<string> ExpandedToolGroups { get; init; } = new(StringComparer.Ordinal);
+
+    // Groups the user folded while a call was still running (running groups open by default).
+    internal HashSet<string> CollapsedToolGroups { get; init; } = new(StringComparer.Ordinal);
+
+    /// <summary>The original rows folded under a tool-group summary row, even while collapsed.
+    /// Empty for rows that are not a summary of this transcript.</summary>
+    internal IReadOnlyList<TranscriptRow> ToolGroupMembers(TranscriptRow summary) =>
+        summary is { IsToolGroup: true } && ReferenceEquals(summary.ToolGroup, display) && display != null
+            ? display.Members(summary) : [];
 
     /// <summary>What the transcript view shows: these rows with contiguous tool rows folded.</summary>
     internal TranscriptPresentation Display => display ??= new(this);
@@ -148,8 +168,19 @@ public sealed class TranscriptRows
     public void AppendDelta(string id, string text, bool complete = false)
     {
         var row = byId[id];
+        var wasStreaming = row.IsStreaming;
         row.Update(text, complete);
-        if (text.Length == 0) return;
+        if (text.Length == 0)
+        {
+            // A tool call finishing without new text still changes its line (running → done)
+            // and may fold its group.
+            if (complete && wasStreaming && row.Kind == TranscriptKind.Tool)
+            {
+                Updated?.Invoke(row);
+                display?.SourceUpdated(row);
+            }
+            return;
+        }
         TextUpdates++;
         Updated?.Invoke(row);
         display?.SourceUpdated(row);

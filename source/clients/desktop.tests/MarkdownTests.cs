@@ -155,7 +155,7 @@ public sealed class MarkdownTests
     }
 
     [Fact]
-    public void ImageMarkersStayLiteral()
+    public void RemoteImageMarkersStayLiteral()
     {
         var paragraph = Assert.IsType<MarkdownParagraph>(Assert.Single(Parse("![alt](https://x.png)")));
         Assert.Equal(new MarkdownRun("![alt](https://x.png)"), Assert.Single(paragraph.Runs));

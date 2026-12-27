@@ -202,10 +202,13 @@ public sealed class MarkdownWindowTests
     public void ToolOutputStaysLiteralAndSelectable()
     {
         const string text = "bash: **not bold** `x` <b>y</b> *.go";
-        var window = Show(new TranscriptRow("t", TranscriptKind.Tool, text) { ToolUseId = "tu" });
+        var row = new TranscriptRow("t", TranscriptKind.Tool, text) { ToolUseId = "tu" };
+        var window = Show(row);
         var texts = window.GetVisualDescendants().OfType<SelectableTextBlock>().ToList();
-        var body = Assert.Single(texts, t => t.Text == text);
+        // The compact action line humanizes the tool name; the rest stays literal (no Markdown).
+        var body = Assert.Single(texts, t => t.Text == "Bash · **not bold** `x` <b>y</b> *.go");
         Assert.Contains("Menlo", body.FontFamily?.ToString());
+        Assert.Equal(text, row.Text);
         window.Close();
     }
 

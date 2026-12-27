@@ -17,6 +17,7 @@ internal sealed class TranscriptPresentation
     private readonly Dictionary<TranscriptRow, TranscriptRow> owners = new(); // member -> summary row
     private readonly Dictionary<TranscriptRow, TranscriptRow[]> members = new(); // summary row -> run
     private Dictionary<string, TranscriptRow> groups = new(StringComparer.Ordinal); // first member id -> summary row
+    private readonly HashSet<TranscriptRow> continuations = new(); // assistant rows that continue a turn
     private bool dirty = true;
     private bool building;
 
@@ -48,11 +49,20 @@ internal sealed class TranscriptPresentation
         positions.Clear();
         owners.Clear();
         members.Clear();
+        continuations.Clear();
         var previous = groups;
         groups = new(StringComparer.Ordinal);
+        var replied = false; // an assistant row has already headed the current turn
         for (int i = 0; i < source.Count; i++)
         {
             var row = source[i];
+            // Later assistant rows of the same turn (after tools, notices or errors) get no new header.
+            if (row.Kind is TranscriptKind.User or TranscriptKind.Recap) replied = false;
+            else if (row.Kind == TranscriptKind.Assistant)
+            {
+                if (replied) continuations.Add(row);
+                replied = true;
+            }
             int end = i;
             while (end < source.Count && source[end].Kind == TranscriptKind.Tool) end++;
             if (end - i < 2)
@@ -66,7 +76,7 @@ internal sealed class TranscriptPresentation
             if (!previous.TryGetValue(key, out var group))
                 group = new TranscriptRow(GroupIdPrefix + key, TranscriptKind.Tool, "") { IsToolGroup = true, ToolGroup = this };
             group.GroupFirst = run[0];
-            var expanded = run.Any(member => source.ExpandedToolGroups.Contains(member.Id));
+            var expanded = IsOpen(run);
             var text = Summarize(run);
             if (group.Expanded != expanded || group.Text != text)
             {
@@ -129,27 +139,135 @@ internal sealed class TranscriptPresentation
         return members.TryGetValue(group, out var run) ? run : [];
     }
 
+    /// <summary>True for an assistant row continuing a turn that already showed the assistant header.</summary>
+    internal bool IsContinuation(TranscriptRow row)
+    {
+        Ensure();
+        return continuations.Contains(row);
+    }
+
+    // Running runs stay open unless the user folded them; finished runs fold unless the user opened them.
+    private bool IsOpen(TranscriptRow[] run) => run.Any(member => member.IsStreaming)
+        ? !run.Any(member => source.CollapsedToolGroups.Contains(member.Id))
+        : run.Any(member => source.ExpandedToolGroups.Contains(member.Id));
+
     internal void Toggle(TranscriptRow group)
     {
         Ensure();
         if (!members.TryGetValue(group, out var run)) return;
-        if (group.Expanded)
-            foreach (var member in run) source.ExpandedToolGroups.Remove(member.Id);
-        else source.ExpandedToolGroups.Add(run[0].Id);
+        foreach (var member in run)
+        {
+            source.ExpandedToolGroups.Remove(member.Id);
+            source.CollapsedToolGroups.Remove(member.Id);
+        }
+        if (!group.Expanded) source.ExpandedToolGroups.Add(run[0].Id);
+        else if (run.Any(member => member.IsStreaming)) source.CollapsedToolGroups.Add(run[0].Id);
         dirty = true;
         Ensure(); // refreshes the summary row's Expanded state and notifies its view
         source.RaiseRegrouped();
     }
 
-    // A streamed or refreshed member can change its tool name; keep the summary current.
+    // A streamed or refreshed member can change its tool name or status; keep the summary
+    // current, and fold the run in place once its last running call finishes.
     internal void SourceUpdated(TranscriptRow row)
     {
-        if (dirty || row.IsToolGroup || !owners.TryGetValue(row, out var group)) return;
-        var text = Summarize(members[group]);
-        if (text == group.Text) return;
-        group.SetGroupSummary(text);
-        source.Refresh(group);
+        if (dirty || building || row.IsToolGroup || !owners.TryGetValue(row, out var group)) return;
+        var run = members[group];
+        if (IsOpen(run) != group.Expanded)
+        {
+            dirty = true;
+            Ensure();
+            source.RaiseRegrouped();
+            return;
+        }
+        var text = Summarize(run);
+        if (text != group.Text) group.SetGroupSummary(text);
+        source.Refresh(group); // status (running, failures, duration) may have changed
     }
+
+    /// <summary>Compact one-line action text for a tool row; never raw JSON.</summary>
+    internal static string Describe(TranscriptRow row)
+    {
+        if (row.IsToolGroup) return row.Text;
+        var text = row.SummaryText.Trim();
+        if (text.Length == 0) return "Tool";
+        if (text[0] is '{' or '[') return DescribeJson(text);
+        var newline = text.IndexOfAny(['\r', '\n']);
+        if (newline >= 0) text = text[..newline].TrimEnd() + " …";
+        var colon = text.IndexOf(':');
+        string name = text, rest = "";
+        if (colon > 0 && text[..colon].All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.'))
+            (name, rest) = (text[..colon], text[(colon + 1)..].Trim());
+        else if (text.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.')) name = text; // bare tool name
+        else return text.Length > 200 ? text[..199] + "…" : text; // already prose: keep verbatim
+        if (rest.Length != 0 && rest[0] is '{' or '[') rest = DescribeJson(rest, nameless: true);
+        var label = Humanize(name);
+        var line = rest.Length == 0 ? label : $"{label} · {rest}";
+        return line.Length > 200 ? line[..199] + "…" : line;
+    }
+
+    // "task_wait" -> "Task wait"; "mcp__fs__read" -> "Read".
+    private static string Humanize(string name)
+    {
+        var at = name.LastIndexOf("__", StringComparison.Ordinal);
+        if (at >= 0 && at + 2 < name.Length) name = name[(at + 2)..];
+        name = name.Replace('_', ' ').Trim();
+        if (name.Length == 0) return "Tool";
+        return char.IsLower(name[0]) ? char.ToUpperInvariant(name[0]) + name[1..] : name;
+    }
+
+    private static readonly string[] SalientKeys =
+        ["path", "file_path", "file", "command", "cmd", "pattern", "query", "url", "name", "description", "summary"];
+
+    private static string DescribeJson(string text, bool nameless = false)
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(text);
+            var root = document.RootElement;
+            if (root.ValueKind == System.Text.Json.JsonValueKind.Array)
+                return $"{root.GetArrayLength()} item{(root.GetArrayLength() == 1 ? "" : "s")}";
+            if (root.ValueKind == System.Text.Json.JsonValueKind.Object)
+                foreach (var key in SalientKeys)
+                    if (root.TryGetProperty(key, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String &&
+                        value.GetString() is { Length: > 0 } salient)
+                    {
+                        var first = salient.Split('\n', 2)[0];
+                        return nameless ? first : $"Tool · {first}";
+                    }
+        }
+        catch (System.Text.Json.JsonException) { }
+        return nameless ? "details" : "Tool result";
+    }
+
+    /// <summary>Muted trailing status: running, failure and duration where known; empty otherwise.</summary>
+    internal static string Status(TranscriptRow row)
+    {
+        if (row.IsToolGroup && row.ToolGroup is { } presentation)
+        {
+            var run = presentation.Members(row);
+            var running = run.Count(member => member.IsStreaming);
+            var failed = run.Count(member => member.DetailIsError);
+            var parts = new List<string>();
+            if (running != 0) parts.Add(running == run.Count ? "running…" : $"{running} running…");
+            if (failed != 0) parts.Add($"{failed} failed");
+            if (running == 0 && run.Count != 0 && run.All(member => member.Duration != null))
+                parts.Add(FormatDuration(TimeSpan.FromTicks(run.Sum(member => member.Duration!.Value.Ticks))));
+            return string.Join(" · ", parts);
+        }
+        if (row.IsStreaming) return "running…";
+        var duration = row.Duration is { } elapsed ? FormatDuration(elapsed) : null;
+        if (row.DetailIsError) return duration == null ? "failed" : $"failed · {duration}";
+        return duration ?? "";
+    }
+
+    internal static string FormatDuration(TimeSpan span) => span.TotalSeconds switch
+    {
+        < 1 => $"{Math.Max(0, (int)span.TotalMilliseconds)}ms",
+        < 10 => $"{span.TotalSeconds:0.0}s",
+        < 60 => $"{(int)span.TotalSeconds}s",
+        _ => $"{(int)span.TotalMinutes}m {span.Seconds:00}s"
+    };
 
     internal static string Summarize(IReadOnlyList<TranscriptRow> run)
     {

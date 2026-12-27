@@ -13,6 +13,9 @@ public static class SavedBlocks
     private static readonly SavedBlock MalformedImage = new("[Image has malformed base64]", "text/plain", null);
     private static readonly SavedBlock OversizeImage = new("[Image exceeds saved turn limit]", "text/plain", null);
 
+    internal static bool IsImagePlaceholder(SavedBlock block) =>
+        NeedsReplacement(block) || ReferenceEquals(block, OversizeImage);
+
     internal static bool NeedsReplacement(SavedBlock block) =>
         ReferenceEquals(block, UnavailableImage) || ReferenceEquals(block, MalformedImage);
 

@@ -460,9 +460,11 @@
                         <Button Classes="quiet tab-name" Classes.selected="{Binding Active}" Click="ActivatePreviewTab"
                                 Content="{Binding Name}" MaxWidth="155" ToolTip.Tip="{Binding Name}"/>
                         <Button Classes="quiet" Click="OpenPreviewExternally" AutomationProperties.Name="Open externally"
-                                ToolTip.Tip="Open externally">↗</Button>
+                                IsVisible="{Binding !IsTool}" ToolTip.Tip="Open externally">↗</Button>
                         <Button Classes="quiet" Click="ClosePreviewTabButton" AutomationProperties.Name="Close image tab"
-                                ToolTip.Tip="Close image tab">×</Button>
+                                IsVisible="{Binding !IsTool}" ToolTip.Tip="Close image tab">×</Button>
+                        <Button Classes="quiet" Click="ClosePreviewTabButton" AutomationProperties.Name="Close tool tab"
+                                IsVisible="{Binding IsTool}" ToolTip.Tip="Close tool tab">×</Button>
                       </StackPanel>
                     </Border>
                   </DataTemplate>
@@ -478,9 +480,41 @@
             </StackPanel>
           </Grid>
         </Border>
-        <Border Grid.Row="1" Background="{DynamicResource Canvas}" Padding="14">
+        <Border Grid.Row="1" Background="{DynamicResource Canvas}" Padding="14" IsVisible="{Binding !ShowingToolPreview}">
           <vm:ImageSurface x:Name="PreviewSurface" Block="{Binding PreviewImage}"/>
         </Border>
+        <!-- Examined tool group: ordered calls, status, details and raw output on demand. -->
+        <ScrollViewer x:Name="ToolPreview" Grid.Row="1" IsVisible="{Binding ShowingToolPreview}"
+                      HorizontalScrollBarVisibility="Disabled" Padding="10">
+          <ItemsControl ItemsSource="{Binding ToolPreviewCalls}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ToolPreviewCall">
+                <StackPanel Spacing="4" Margin="0,0,0,10">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                    <Button Classes="quiet" Click="ToggleToolPreviewDetails" IsVisible="{Binding CanShowDetails}"
+                            Content="{Binding DetailsToggleText}" AutomationProperties.Name="Toggle call details"
+                            ToolTip.Tip="Show call details"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Heading}" TextWrapping="Wrap" VerticalAlignment="Center"
+                               FontFamily="Menlo, Consolas, monospace" FontSize="12" AutomationProperties.Name="Tool call"/>
+                    <TextBlock Grid.Column="2" Text="{Binding Status}" VerticalAlignment="Center" FontSize="12"
+                               Foreground="{DynamicResource Muted}" Classes.failed="{Binding IsError}"
+                               AutomationProperties.Name="Tool call status"/>
+                  </Grid>
+                  <StackPanel IsVisible="{Binding DetailsOpen}" Spacing="4" Margin="22,0,0,0">
+                    <SelectableTextBlock Text="{Binding DetailsText}" TextWrapping="Wrap" FontSize="12"
+                                         FontFamily="Menlo, Consolas, monospace" AutomationProperties.Name="Tool call details"/>
+                    <Button Classes="quiet" Click="ToggleToolPreviewRaw" IsVisible="{Binding CanShowRaw}"
+                            Content="{Binding RawToggleText}" Foreground="{DynamicResource Cyan}"
+                            AutomationProperties.Name="Toggle raw output"/>
+                    <SelectableTextBlock IsVisible="{Binding RawOpen}" Text="{Binding RawText}" TextWrapping="Wrap"
+                                         FontSize="12" FontFamily="Menlo, Consolas, monospace"
+                                         AutomationProperties.Name="Raw tool output"/>
+                  </StackPanel>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
       </Grid>
       <Border Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="7">
         <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">

@@ -1,7 +1,18 @@
 namespace Cercano.Desktop;
 
 /// One open preview item (study Preview tab): which saved block it shows.
-public sealed record PreviewTab(string Name, string TurnId, int BlockIndex, bool Active);
+/// Reference is set for an image referenced by an assistant reply (ReplyImages).
+public sealed record PreviewTab(string Name, string TurnId, int BlockIndex, bool Active, string? Reference = null)
+{
+    /// A tool-calls tab (not an image): no external open, tool-specific close label.
+    public bool IsTool => BlockIndex == WorkspaceViewModel.ToolPreviewBlock;
+
+    internal bool SameItem(PreviewTab other) =>
+        TurnId == other.TurnId && BlockIndex == other.BlockIndex && Reference == other.Reference;
+}
+
+/// A reply image an inline thumbnail read (validated by ReplyImages) for one transcript and folder.
+internal sealed record ReplyThumbnailSource(TranscriptRows Transcript, string Folder, SavedBlock Image);
 
 public sealed partial class WorkspaceViewModel
 {
@@ -25,7 +36,9 @@ public sealed partial class WorkspaceViewModel
 
     /// The bytes of the previewed image, for open-externally.
     internal SavedBlock? PreviewTabBlock(PreviewTab tab) =>
-        Transcript.Find(tab.TurnId) is { } row ? ImageAt(row, tab.BlockIndex) : null;
+        Transcript.Find(tab.TurnId) is { } row
+            ? tab.Reference is { } reference ? replyImages.GetValueOrDefault((row.Id, reference)) : ImageAt(row, tab.BlockIndex)
+            : null;
 
     internal void SetPreviewDimensions(string text)
     {
@@ -43,10 +56,12 @@ public sealed partial class WorkspaceViewModel
     {
         if (Selected is not { } chat || !previewItems.TryGetValue(chat.Id, out var items)) return;
         // The bound tab may be a projection copy; identity is (turn, block).
-        var index = items.FindIndex(t => t.TurnId == tab.TurnId && t.BlockIndex == tab.BlockIndex);
+        var index = items.FindIndex(t => t.SameItem(tab));
         if (index < 0) return;
         var stored = items[index];
         items.RemoveAt(index);
+        if (stored.Reference is { } reference) replyImages.Remove((stored.TurnId, reference));
+        if (stored.BlockIndex == ToolPreviewBlock && toolPreviews.TryGetValue(chat.Id, out var groups)) groups.Remove(stored.TurnId);
         // The study hands focus to the previous tab when the active one closes.
         if (ReferenceEquals(activePreview, stored))
         {
@@ -59,7 +74,7 @@ public sealed partial class WorkspaceViewModel
     public void ActivatePreviewTab(PreviewTab tab)
     {
         if (Selected is not { } chat || !previewItems.TryGetValue(chat.Id, out var items)) return;
-        var stored = items.FirstOrDefault(t => t.TurnId == tab.TurnId && t.BlockIndex == tab.BlockIndex);
+        var stored = items.FirstOrDefault(t => t.SameItem(tab));
         if (stored == null || ReferenceEquals(activePreview, stored)) return;
         activePreview = stored;
         PublishActiveBlock();
@@ -68,6 +83,7 @@ public sealed partial class WorkspaceViewModel
 
     private void SetPreviewImage(SavedBlock? image)
     {
+        PublishToolPreview(); // ToolPreview.cs: the active tab may now be (or no longer be) a tool group
         if (ReferenceEquals(previewImage, image)) return;
         previewImage = image;
         SetPreviewDimensions("");
@@ -86,21 +102,92 @@ public sealed partial class WorkspaceViewModel
     {
         if (Selected is not { } chat || !ReferenceEquals(Transcript.Find(row.Id), row) ||
             ImageAt(row, blockIndex) is not { } image) return;
+        ShowPreviewItem(chat, row.Id, blockIndex, null, image);
+    }
+
+    // Opens (or re-activates) one preview tab in place; the transcript is untouched.
+    private void ShowPreviewItem(ChatSummary chat, string turnId, int blockIndex, string? reference, SavedBlock image)
+    {
         var items = previewItems.TryGetValue(chat.Id, out var list) ? list : previewItems[chat.Id] = [];
         foreach (var existing in items)
-            if (existing.TurnId == row.Id && existing.BlockIndex == blockIndex)
+            if (existing.TurnId == turnId && existing.BlockIndex == blockIndex && existing.Reference == reference)
             {
                 ActivatePreviewTab(existing);
                 return;
             }
         previewCounters.TryGetValue(chat.Id, out var count);
         previewCounters[chat.Id] = count + 1;
-        var tab = new PreviewTab($"Image {count + 1}", row.Id, blockIndex, Active: false);
+        var tab = new PreviewTab($"Image {count + 1}", turnId, blockIndex, Active: false, reference);
         items.Add(tab);
         activePreview = tab;
         SetPreviewImage(image);
         Changed(nameof(PreviewTabs));
     }
+
+    // Images referenced by assistant replies, keyed by (turn, relative path); only open tabs keep bytes.
+    private readonly Dictionary<(string TurnId, string Reference), SavedBlock> replyImages = new();
+
+    /// Opens a local image referenced by an assistant reply in the preview pane.
+    /// The path resolves inside the chat's working folder only (the folder the
+    /// turn ran in); it is read with the validated attachment reader.
+    internal async Task OpenReplyImage(TranscriptRow row, string reference, ReplyThumbnailSource? loaded = null)
+    {
+        if (Selected is not { } chat || row.Kind != TranscriptKind.Assistant ||
+            !ReferenceEquals(Transcript.Find(row.Id), row) || !ReplyImages.IsLocalReference(reference)) return;
+        // An inline thumbnail already read this file through ReplyImages for this
+        // transcript and folder: open it now instead of re-reading.
+        if (!replyImages.ContainsKey((row.Id, reference)) && loaded is { } source &&
+            ReferenceEquals(source.Transcript, Transcript) && source.Folder == ReplyImageFolder)
+            replyImages[(row.Id, reference)] = source.Image;
+        if (replyImages.TryGetValue((row.Id, reference), out var cached))
+        {
+            ShowPreviewItem(chat, row.Id, -1, reference, cached);
+            return;
+        }
+        var transcript = Transcript;
+        var (folder, _) = AgentSession.ResolveFolder(transcript.DevWorkDir);
+        var image = await ReplyImages.ReadAsync(folder, reference, lifetime);
+        // The chat or transcript may have changed while the file was read.
+        if (Selected?.Id != chat.Id || !ReferenceEquals(Transcript, transcript) ||
+            !ReferenceEquals(Transcript.Find(row.Id), row)) return;
+        if (image == null)
+        {
+            ReportStatus($"Image not available: {reference}");
+            return;
+        }
+        replyImages[(row.Id, reference)] = image;
+        ShowPreviewItem(chat, row.Id, -1, reference, image);
+    }
+
+    /// Decodes a bounded thumbnail for an inline reply image. Same validation as
+    /// <see cref="OpenReplyImage"/> (local reference, chat working folder, validated
+    /// reader); returns null when unsafe, unreadable, or the transcript changed.
+    /// The caller owns the returned bitmap; the encoded bytes are not retained.
+    internal async Task<(Avalonia.Media.Imaging.Bitmap Bitmap, ReplyThumbnailSource Source)?> LoadReplyThumbnailAsync(
+        TranscriptRow row, string reference, CancellationToken token)
+    {
+        if (row.Kind != TranscriptKind.Assistant || !ReplyImages.IsLocalReference(reference) ||
+            !ReferenceEquals(Transcript.Find(row.Id), row)) return null;
+        var transcript = Transcript;
+        var folder = ReplyImageFolder;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime);
+        var image = replyImages.GetValueOrDefault((row.Id, reference)) ??
+                    await ReplyImages.ReadAsync(folder, reference, linked.Token);
+        if (image is not { Data: { } data } || !ReferenceEquals(Transcript, transcript) ||
+            !ReferenceEquals(Transcript.Find(row.Id), row)) return null;
+        try
+        {
+            var bitmap = await ImageDecoder.DecodeAsync(data, image.MediaType, thumbnail: true, linked.Token);
+            if (ReferenceEquals(Transcript, transcript) && !linked.IsCancellationRequested)
+                return (bitmap, new ReplyThumbnailSource(transcript, folder, image));
+            bitmap.Dispose();
+            return null;
+        }
+        catch (InvalidDataException) { return null; }
+    }
+
+    /// Folder the reply thumbnails of the current transcript resolve against.
+    internal string ReplyImageFolder => AgentSession.ResolveFolder(Transcript.DevWorkDir).Folder;
 
     private void RestorePreview()
     {
@@ -180,6 +267,16 @@ public sealed partial class WorkspaceViewModel
                     text = string.Concat(saved.Select(block => block.Text));
                     if (string.IsNullOrWhiteSpace(text)) continue; // Tool results are not prompts.
                 }
+            }
+            else if (kind == TranscriptKind.Assistant)
+            {
+                // Reply image blocks render as thumbnails under the Markdown text and
+                // share the user-image history budget; the text stays turn.Content.
+                var saved = SavedBlocks.Read(turn, out var hasImages);
+                // Only images and their placeholders: the Markdown body already shows the text.
+                if (hasImages) blocks = LimitUserImages(saved, ref remaining)
+                    .Where(b => b.Data != null || SavedBlocks.IsImagePlaceholder(b) || ReferenceEquals(b, HistoryImageLimit))
+                    .ToArray();
             }
             var row = new TranscriptRow(turn.Id, kind, text, blocks, openImage);
             // Attach the first tool_use id of the turn, matching only rows within one turn.

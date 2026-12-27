@@ -34,7 +34,7 @@ public sealed class ToolDetailWindowTests
             var toggle = Assert.Single(window.GetVisualDescendants().OfType<ToggleButton>(),
                 b => AutomationProperties.GetName(b) == "Toggle tool detail");
             Assert.Equal("▸", toggle.Content);
-            Assert.Contains("read: 3 lines", RowTexts(transcript));
+            Assert.Contains("Read · 3 lines", RowTexts(transcript)); // compact action text; row.Text stays "read: 3 lines"
             Assert.DoesNotContain(RowTexts(transcript), t => t.Contains("\"path\""));
 
             Click(window, toggle);
@@ -46,7 +46,7 @@ public sealed class ToolDetailWindowTests
             Click(window, toggle);
             Assert.Equal("▸", toggle.Content);
             Assert.False(model.Transcript[0].Expanded);
-            Assert.Contains("read: 3 lines", RowTexts(transcript));
+            Assert.Contains("Read · 3 lines", RowTexts(transcript)); // compact action text; row.Text stays "read: 3 lines"
             Assert.DoesNotContain(RowTexts(transcript), t => t.Contains("\"path\""));
             Assert.Equal(1, agent.Calls);
         }

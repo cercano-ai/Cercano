@@ -59,6 +59,15 @@ public sealed class PaneLayout
         }
     }
 
+    /// Shows a pane on request (e.g. content opened into it); no-op when it is already visible.
+    public void Reveal(SidePane pane, double width)
+    {
+        var current = Visibility(width);
+        if (pane == SidePane.Projects ? current.Projects : current.Preview) return;
+        if (pane == SidePane.Projects) _projectsOverride = true;
+        else _previewOverride = true;
+    }
+
     public void RememberWidth(SidePane pane, double width)
     {
         if (pane == SidePane.Projects && width >= ProjectsMinimum)

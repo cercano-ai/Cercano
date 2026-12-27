@@ -121,6 +121,16 @@ public partial class MainWindow : Window
             vm.ClosePreviewTab(tab);
     }
 
+    private void ToggleToolPreviewDetails(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (sender is Button { DataContext: ToolPreviewCall call }) call.ToggleDetails();
+    }
+
+    private void ToggleToolPreviewRaw(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (sender is Button { DataContext: ToolPreviewCall call }) call.ToggleRaw();
+    }
+
     private void ActualSize(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
         this.FindControl<ImageSurface>("PreviewSurface")!.Zoom(true);
 
@@ -173,6 +183,21 @@ public partial class MainWindow : Window
 
         WirePane(SidePane.Projects, columns[0], projectsToggle);
         WirePane(SidePane.Preview, columns[4], previewToggle);
+        // Content opened into the preview (an examined tool group) reveals a hidden pane.
+        WorkspaceViewModel? revealing = null;
+        void Reveal()
+        {
+            layout.Reveal(SidePane.Preview, width);
+            ApplyLayout();
+        }
+        void Track()
+        {
+            if (revealing != null) revealing.RevealPreview -= Reveal;
+            revealing = DataContext as WorkspaceViewModel;
+            if (revealing != null) revealing.RevealPreview += Reveal;
+        }
+        DataContextChanged += (_, _) => Track();
+        Track();
         SizeChanged += (_, e) =>
         {
             if (width == e.NewSize.Width) return;

@@ -15,6 +15,8 @@ internal sealed class TranscriptTemplate : Border
     };
     private readonly StackPanel? markdown; // assistant rows render styled Markdown blocks
     private ToggleButton? detailToggle;
+    private TextBlock? toolStatus; // muted running / failed / duration note on tool lines
+    private TextBlock? headingLabel;
     private readonly string ink = "Body";
     private readonly double proseSize = 16, proseLine = 25;
 
@@ -32,7 +34,10 @@ internal sealed class TranscriptTemplate : Border
         else if (row.Kind == TranscriptKind.Assistant)
         {
             CrashReport.Mark(CrashStage.Rendering);
-            BuildMarkdown(panel, MarkdownText.Parse(row.Text));
+            var parsed = MarkdownText.Parse(row.Text);
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            BuildMarkdown(panel, parsed, after: block => ReplyImageLinks(row, block, panel, used));
+            ReleaseThumbnails(used);
         }
         else if (TranscriptDisplay.Blocks(row) is { } blocks)
         {
@@ -45,6 +50,16 @@ internal sealed class TranscriptTemplate : Border
             panel.Children.Clear();
             body.Text = row.Text;
             panel.Children.Add(body);
+        }
+        // Tool lines show a compact action description, never the raw payload.
+        if (row.Kind == TranscriptKind.Tool && body.Parent != null && TranscriptDisplay.Blocks(row) == null)
+            body.Text = TranscriptPresentation.Describe(row);
+        if (toolStatus != null)
+        {
+            var status = TranscriptPresentation.Status(row);
+            toolStatus.Text = status;
+            toolStatus.IsVisible = status.Length != 0;
+            toolStatus.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(status.Contains("failed") ? "Error" : "Muted"));
         }
         if (detailToggle != null)
         {
@@ -65,7 +80,7 @@ internal sealed class TranscriptTemplate : Border
         {
             TranscriptKind.User => ("▶ YOU", "Lime"),
             TranscriptKind.Assistant => ("▒▒  CERCANO", "Orange"),
-            TranscriptKind.Tool => ("TOOL", "Lime"),
+            TranscriptKind.Tool => (null, "Lime"), // inline actions: no TOOL label
             TranscriptKind.Warning => ("⚠  Warning", "Warning"),
             TranscriptKind.Error => ("⚠  Error", "Error"),
             TranscriptKind.Info => ("ⓘ  Info", "Cyan"),
@@ -132,6 +147,7 @@ internal sealed class TranscriptTemplate : Border
                         : FontWeight.Normal
                 };
                 label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(accent));
+                headingLabel = label;
                 stack = new StackPanel
                 {
                     Spacing = row.Kind switch
@@ -146,7 +162,13 @@ internal sealed class TranscriptTemplate : Border
                 // Rows with saved blocks render the blocks instead of the flat body.
                 if (markdown != null || row.Blocks == null) stack.Children.Add(content);
             }
-            if (markdown != null) return; // Markdown rows never carry saved blocks
+            if (markdown != null)
+            {
+                // Saved assistant replies can carry image blocks: thumbnails under the text.
+                if (row.Kind == TranscriptKind.Assistant && row.Blocks is { } replyBlocks && Child is StackPanel replyHost)
+                    ReplyImageButtons(row, replyBlocks, replyHost);
+                return;
+            }
         }
         else Child = body;
         if (row.Blocks is not { } blocks) return;
@@ -187,6 +209,68 @@ internal sealed class TranscriptTemplate : Border
         }
     }
 
+    // Reply images: an inline bounded thumbnail per local image reference
+    // (![alt](path)), placed right after the Markdown block that references it, in
+    // reply order. Clicks go to the window's workspace, which opens the image in
+    // the existing preview pane without touching the transcript scroll.
+    // Thumbnails survive streaming rebuilds (keyed by reference) so they do not
+    // re-read or re-decode on every token.
+    private readonly Dictionary<string, ReplyThumbnail> thumbnails = new(StringComparer.Ordinal);
+
+    private void ReplyImageLinks(TranscriptRow row, MarkdownBlock block, StackPanel panel, HashSet<string> used)
+    {
+        var runs = block switch
+        {
+            MarkdownParagraph p => p.Runs, MarkdownHeading h => h.Runs, MarkdownQuote q => q.Runs,
+            MarkdownItem it => it.Runs, _ => []
+        };
+        WrapPanel? strip = null;
+        foreach (var run in runs)
+        {
+            if (run is not { Image: true, Url: { } reference } || !used.Add(reference)) continue;
+            if (!thumbnails.TryGetValue(reference, out var thumb) || thumb.Alt != run.Text)
+            {
+                thumb?.Release();
+                thumbnails[reference] = thumb = new ReplyThumbnail(row, reference, run.Text);
+            }
+            (thumb.Parent as Panel)?.Children.Remove(thumb);
+            strip ??= new WrapPanel { Name = "ReplyImages" };
+            strip.Children.Add(thumb);
+        }
+        if (strip != null) panel.Children.Add(strip);
+    }
+
+    private void ReleaseThumbnails(HashSet<string> used)
+    {
+        foreach (var reference in thumbnails.Keys.Where(r => !used.Contains(r)).ToList())
+        {
+            thumbnails[reference].Release();
+            thumbnails.Remove(reference);
+        }
+    }
+
+    // Saved reply image blocks as thumbnails; same click route as user attachments.
+    private static void ReplyImageButtons(TranscriptRow row, IReadOnlyList<SavedBlock> blocks, StackPanel host)
+    {
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            var block = blocks[i];
+            if (block.Data == null)
+            {
+                // Projection keeps only image placeholders here (text is in the Markdown body).
+                var note = new SelectableTextBlock { Text = block.Text, TextWrapping = TextWrapping.Wrap };
+                note.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("Muted"));
+                host.Children.Add(note);
+                continue;
+            }
+            var index = i;
+            var button = new Button { Content = new ImageSurface { Thumbnail = true, Block = block, Width = 156, Height = 104, IsHitTestVisible = false } };
+            Avalonia.Automation.AutomationProperties.SetName(button, "Preview reply image");
+            button.Click += (_, _) => row.OpenImage(index);
+            host.Children.Add(button);
+        }
+    }
+
     internal const double GroupIndent = 12;
     private bool grouped;
 
@@ -200,6 +284,38 @@ internal sealed class TranscriptTemplate : Border
         Margin = new(Margin.Left + delta, Margin.Top, Margin.Right, Margin.Bottom);
     }
 
+    private bool continuation;
+
+    // An assistant row continuing a turn (after tool calls) drops its repeated CERCANO header.
+    internal void SetContinuation(bool value)
+    {
+        if (value == continuation || headingLabel == null) return;
+        continuation = value;
+        headingLabel.IsVisible = !value;
+        if (value) Margin = new(Margin.Left, 2, Margin.Right, Margin.Bottom);
+        else Margin = new(Margin.Left, 9, Margin.Right, Margin.Bottom);
+    }
+
+    internal bool IsContinuation => continuation;
+
+    // Bare glyph caret: the Fluent template paints hover, pressed and checked backgrounds,
+    // so re-template to a transparent hit area around the presenter. Still a focusable button.
+    private static readonly Avalonia.Controls.Templates.FuncControlTemplate<ToggleButton> BareCaret = new((_, _) =>
+        new Border
+        {
+            Background = Brushes.Transparent,
+            Child = new Avalonia.Controls.Presenters.ContentPresenter
+            {
+                // Not PART_ContentPresenter: Fluent's hover/checked styles target that name.
+                Name = "CaretPresenter",
+                [!Avalonia.Controls.Presenters.ContentPresenter.ContentProperty] = new Avalonia.Data.TemplateBinding(ContentControl.ContentProperty),
+                [!Avalonia.Controls.Presenters.ContentPresenter.PaddingProperty] = new Avalonia.Data.TemplateBinding(PaddingProperty),
+                [!Avalonia.Controls.Presenters.ContentPresenter.VerticalContentAlignmentProperty] =
+                    new Avalonia.Data.TemplateBinding(ContentControl.VerticalContentAlignmentProperty),
+                HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center
+            }
+        });
+
     private void BuildToolLine(TranscriptRow row, string accent)
     {
         Margin = new(24, 2);
@@ -208,6 +324,7 @@ internal sealed class TranscriptTemplate : Border
         body.TextWrapping = TextWrapping.NoWrap;
         body.TextTrimming = TextTrimming.CharacterEllipsis;
         body.MaxLines = 1;
+        body.Text = TranscriptPresentation.Describe(row);
         var line = new DockPanel();
         if (row.IsToolGroup || row.ToolUseId != null)
         {
@@ -218,6 +335,10 @@ internal sealed class TranscriptTemplate : Border
                 FontSize = 12,
                 Padding = new(6, 0),
                 MinWidth = 0,
+                Background = Brushes.Transparent,
+                BorderThickness = new(0),
+                Focusable = true,
+                Template = BareCaret,
                 // Pin the caret to the first 25px line; centring it in the row
                 // would drift it into the middle of expanded multiline detail.
                 Height = 25,
@@ -240,19 +361,42 @@ internal sealed class TranscriptTemplate : Border
             DockPanel.SetDock(detailToggle, Dock.Left);
             line.Children.Add(detailToggle);
         }
-        if (!row.IsToolGroup)
+        else
         {
-            var label = new TextBlock
-            {
-                Text = "TOOL", FontFamily = body.FontFamily, FontSize = 14,
-                LineHeight = 25, Margin = new(4, 0, 10, 0)
-            };
-            label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(accent));
-            DockPanel.SetDock(label, Dock.Left);
-            line.Children.Add(label);
+            // Rows without a caret keep the same text column as rows with one.
+            var gap = new Border { Width = 21, Height = 25, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+            DockPanel.SetDock(gap, Dock.Left);
+            line.Children.Add(gap);
         }
+        if (row.IsToolGroup)
+        {
+            var examine = new Button
+            {
+                Content = "Examine in preview", Classes = { "quiet" }, FontSize = 12,
+                Padding = new(6, 0), Height = 25, Margin = new(8, 0, 0, 0),
+                Background = Brushes.Transparent, BorderThickness = new(0),
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
+                VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center
+            };
+            examine.Bind(Button.ForegroundProperty, new DynamicResourceExtension("Link"));
+            Avalonia.Automation.AutomationProperties.SetName(examine, "Examine in preview");
+            examine.Click += (_, _) =>
+            {
+                if (TopLevel.GetTopLevel(examine) is MainWindow { DataContext: WorkspaceViewModel vm }) vm.ExamineToolGroup(row);
+            };
+            DockPanel.SetDock(examine, Dock.Right);
+            line.Children.Add(examine);
+        }
+        toolStatus = new TextBlock
+        {
+            FontFamily = body.FontFamily, FontSize = 12, LineHeight = 25, Margin = new(10, 0, 0, 0),
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top
+        };
+        DockPanel.SetDock(toolStatus, Dock.Right);
+        line.Children.Add(toolStatus);
         line.Children.Add(markdown is { } panel ? panel : body);
         Child = line;
+        Update(row); // apply status now that the status block exists
     }
 
     // Assistant Markdown rendering, matching the terminal's Glamour style in
@@ -261,7 +405,7 @@ internal sealed class TranscriptTemplate : Border
     // buffer code color, fenced code on the code-block canvas, links in the
     // buffer link color underlined, quotes on a lifted canvas, rules muted.
     private static void BuildMarkdown(StackPanel panel, IReadOnlyList<MarkdownBlock> blocks,
-        string ink = "Body", double size = 16, double lineHeight = 25)
+        string ink = "Body", double size = 16, double lineHeight = 25, Action<MarkdownBlock>? after = null)
     {
         panel.Children.Clear();
         foreach (var block in blocks)
@@ -278,6 +422,7 @@ internal sealed class TranscriptTemplate : Border
                 _ => null,
             };
             if (control != null) panel.Children.Add(control);
+            after?.Invoke(block);
         }
     }
 
