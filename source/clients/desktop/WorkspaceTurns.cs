@@ -225,6 +225,9 @@ public sealed partial class WorkspaceViewModel
         var advance = false;
         var stop = reply.Stop;
         var output = reply.Output;
+        var autoPreview = new AutoPreviewTurn(DateTime.UtcNow, activePreview);
+        void AutoOpen(TranscriptRow row) => _ = AutoOpenReplyImages(chat, rows, row, autoPreview);
+        output.AssistantCompleted += AutoOpen;
         try
         {
             // Terminal parity: a genuine new turn sweeps finished task tabs first.
@@ -274,6 +277,7 @@ public sealed partial class WorkspaceViewModel
         finally
         {
             output.Finish();
+            output.AssistantCompleted -= AutoOpen;
             // Terminal parity (chatDoneMsg / chatErrorMsg): the turn boundary also sweeps.
             SweepFinishedTaskTabs(chat.Id);
             ClearAuth(chat.Id);

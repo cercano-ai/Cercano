@@ -68,6 +68,13 @@ public sealed class PaneLayout
         else _previewOverride = true;
     }
 
+    /// Like <see cref="Reveal"/>, but never overrides a pane the user explicitly hid.
+    public void RevealUnlessHidden(SidePane pane, double width)
+    {
+        if ((pane == SidePane.Projects ? _projectsOverride : _previewOverride) == false) return;
+        Reveal(pane, width);
+    }
+
     public void RememberWidth(SidePane pane, double width)
     {
         if (pane == SidePane.Projects && width >= ProjectsMinimum)

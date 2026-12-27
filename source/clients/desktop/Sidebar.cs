@@ -13,6 +13,21 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
     public string ProjectChevron => Collapsed ? "›" : "⌄";
     public string ProjectLabel => $"{(Collapsed ? "›  " : "⌄  ")}{Label}";
     public string ProjectAction => $"{(Collapsed ? "Expand" : "Collapse")} {Label}";
+    // Project rows: folder name is primary, the abbreviated path is muted secondary text.
+    public string ProjectHeading => $"{ProjectChevron}  {ProjectName}";
+    public string ProjectName => ProjectKey is { Length: > 0 } key && Path.GetFileName(key.TrimEnd('/', '\\')) is { Length: > 0 } name
+        ? name : Label;
+    public string? ProjectPath
+    {
+        get
+        {
+            if (ProjectKey is not { Length: > 0 } key || key == ProjectName) return null;
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return home.Length != 0 && key.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                ? "~" + key[home.Length..] : key;
+        }
+    }
+    public bool HasProjectPath => ProjectPath != null;
     public string? Recap => WorkspaceViewModel.DisplayRecap(Chat);
     public bool HasRecap => Recap != null;
     public string PinLabel => Pinned ? "Unpin" : "Pin";

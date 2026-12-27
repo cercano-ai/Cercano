@@ -8,8 +8,14 @@ public sealed class TurnOutput(TranscriptRows rows)
 {
     private readonly Dictionary<string, TranscriptRow> tools = new(StringComparer.Ordinal);
     private TranscriptRow? assistant;
+    private readonly HashSet<TranscriptRow> announced = [];
 
     public bool Completed { get; private set; }
+
+    /// Raised once per assistant reply row this stream created, when that row stops
+    /// streaming (a tool starts, the final response arrives, or the stream ends).
+    /// Never raised for history rows, user rows, or redraws of a finished row.
+    internal event Action<TranscriptRow>? AssistantCompleted;
 
     /// True while the only tools in flight are task_wait polls (terminal waitBlockedOnly):
     /// the delegated work runs independently, so steering cancels only the foreground wait.
@@ -82,7 +88,7 @@ public sealed class TurnOutput(TranscriptRows rows)
         {
             // A tool can close the preamble; the post-tool answer may arrive
             // only in the final payload, or may repeat text already shown.
-            AppendIfPresent(TranscriptKind.Assistant, response.Output);
+            if (response.Output.Length != 0) Announce(Append(TranscriptKind.Assistant, response.Output));
         }
 
         Finish();
@@ -127,8 +133,14 @@ public sealed class TurnOutput(TranscriptRows rows)
 
     private void SealAssistant()
     {
-        if (assistant is { IsStreaming: true })
-            rows.Complete(assistant.Id);
+        if (assistant is not { } row) return;
+        if (row.IsStreaming) rows.Complete(row.Id);
+        Announce(row);
+    }
+
+    private void Announce(TranscriptRow row)
+    {
+        if (announced.Add(row)) AssistantCompleted?.Invoke(row);
     }
 
     private void AppendIfPresent(TranscriptKind kind, string text)

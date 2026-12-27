@@ -106,21 +106,26 @@ public sealed partial class WorkspaceViewModel
     }
 
     // Opens (or re-activates) one preview tab in place; the transcript is untouched.
-    private void ShowPreviewItem(ChatSummary chat, string turnId, int blockIndex, string? reference, SavedBlock image)
+    // activate: false adds the tab without switching the pane (automatic opens keep manual choices).
+    private void ShowPreviewItem(ChatSummary chat, string turnId, int blockIndex, string? reference, SavedBlock image,
+        bool activate = true)
     {
         var items = previewItems.TryGetValue(chat.Id, out var list) ? list : previewItems[chat.Id] = [];
         foreach (var existing in items)
             if (existing.TurnId == turnId && existing.BlockIndex == blockIndex && existing.Reference == reference)
             {
-                ActivatePreviewTab(existing);
+                if (activate) ActivatePreviewTab(existing);
                 return;
             }
         previewCounters.TryGetValue(chat.Id, out var count);
         previewCounters[chat.Id] = count + 1;
         var tab = new PreviewTab($"Image {count + 1}", turnId, blockIndex, Active: false, reference);
         items.Add(tab);
-        activePreview = tab;
-        SetPreviewImage(image);
+        if (activate)
+        {
+            activePreview = tab;
+            SetPreviewImage(image);
+        }
         Changed(nameof(PreviewTabs));
     }
 

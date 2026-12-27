@@ -81,7 +81,7 @@ public class SavedChatResumeTaskWindowTests
             Assert.Equal(("live", "child-live"), (tab.Id, tab.Child));
             Assert.Equal(1, tab.Number); // no ordinals burned on skipped terminal tasks.
             Assert.Contains("running", tab.Label);
-            Assert.Equal(tab.Label, TaskTabButtons(window).Single().Content as string);
+            Assert.Equal(tab.Label, Avalonia.Automation.AutomationProperties.GetName(TaskTabButtons(window).Single()));
             Assert.False(vm.HasClosedTabs);
             Assert.False(vm.TaskFeedLost);
 

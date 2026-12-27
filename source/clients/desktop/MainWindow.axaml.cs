@@ -94,6 +94,7 @@ public partial class MainWindow : Window
         InitializeHelp();
         InitializeSettings();
         InitializeFind();
+        InitializeTaskTabTicker();
     }
 
     private TranscriptControl? VisibleTranscript =>
@@ -190,11 +191,25 @@ public partial class MainWindow : Window
             layout.Reveal(SidePane.Preview, width);
             ApplyLayout();
         }
+        // An automatically opened reply image shows a pane hidden only for width, never one the user hid.
+        void AutoReveal()
+        {
+            layout.RevealUnlessHidden(SidePane.Preview, width);
+            ApplyLayout();
+        }
         void Track()
         {
-            if (revealing != null) revealing.RevealPreview -= Reveal;
+            if (revealing != null)
+            {
+                revealing.RevealPreview -= Reveal;
+                revealing.AutoRevealPreview -= AutoReveal;
+            }
             revealing = DataContext as WorkspaceViewModel;
-            if (revealing != null) revealing.RevealPreview += Reveal;
+            if (revealing != null)
+            {
+                revealing.RevealPreview += Reveal;
+                revealing.AutoRevealPreview += AutoReveal;
+            }
         }
         DataContextChanged += (_, _) => Track();
         Track();
@@ -249,6 +264,32 @@ public partial class MainWindow : Window
         column.Width = new GridLength(width);
         divider.Width = new GridLength(dividerWidth);
         toggle.IsChecked = visible;
+    }
+
+    // Design B recap preview: hover and keyboard focus only change what the fixed
+    // recap pane shows; they never select, navigate or touch the list.
+    private void SidebarRowEntered(object? sender, Avalonia.Input.PointerEventArgs args)
+    {
+        if (sender is Control { DataContext: SidebarEntry { Chat: { } chat, Model: var model } }) model.HoverSidebarChat(chat);
+    }
+
+    private void SidebarRowExited(object? sender, Avalonia.Input.PointerEventArgs args)
+    {
+        // Only this row's own preview is cleared, so enter/exit ordering between rows cannot race.
+        if (sender is Control { DataContext: SidebarEntry { Chat: { } chat, Model: var model } })
+            model.EndSidebarHover(chat);
+    }
+
+    private void SidebarRowGotFocus(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (sender is Control { DataContext: SidebarEntry { Chat: { } chat, Model: var model } }) model.FocusSidebarChat(chat);
+    }
+
+    private void SidebarRowLostFocus(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        // Focus moving between the row's own buttons keeps the preview.
+        if (sender is Control { DataContext: SidebarEntry { Chat: { } chat, Model: var model }, IsKeyboardFocusWithin: false })
+            model.EndSidebarFocus(chat);
     }
 
     private void TogglePlanMenu(object? sender, Avalonia.Interactivity.RoutedEventArgs args)

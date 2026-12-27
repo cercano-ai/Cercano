@@ -146,6 +146,110 @@ public class TaskTabStripWindowTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public async Task TabsShowTitleAndTerminalAccessoryWithStatusAsNameAndTooltip()
+    {
+        using var feed = new Feed();
+        var (vm, window) = await OpenAsync(feed);
+        try
+        {
+            await feed.PublishAsync(Snapshot("task1", "one"));
+            await feed.PublishAsync(Snapshot("task2", "two", "safe_paused"));
+            await feed.PublishAsync(Snapshot("task3", "three", "accepted"));
+            await feed.PublishAsync(Snapshot("task4", "four", "weird"));
+            await feed.PublishAsync(new() { SnapshotComplete = true });
+            await Until(() => TaskTabButtons(window).Count == 4);
+            Click(window, TaskTabButtons(window)[0]); // watched, so a failure stays for post-mortem
+            await feed.PublishAsync(Snapshot("task1", "one", "failed"));
+            await Until(() => vm.TaskTabs[0].AccessoryFailed);
+            await feed.PublishAsync(Snapshot("task4", "four", "running"));
+            await Until(() => vm.HasWorkingTaskTabs);
+
+            var tabs = TaskTabButtons(window);
+            string[] expected = ["!", "⌛", "○", null!];
+            for (var i = 0; i < 4; i++)
+            {
+                var texts = tabs[i].GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToList();
+                Assert.Equal($"Task {i + 1}", texts[0].Text);
+                Assert.DoesNotContain(texts, t => t.Text?.Contains('·') == true);
+                Assert.Equal(vm.TaskTabs[i].Label, AutomationProperties.GetName(tabs[i]));
+                Assert.Equal(vm.TaskTabs[i].Label, ToolTip.GetTip(tabs[i]));
+                var accessory = texts.Single(t => t.Classes.Contains("tab-accessory"));
+                if (expected[i] != null) Assert.Equal(expected[i], accessory.Text);
+                else Assert.Contains(accessory.Text, TaskTabAccessories.Frames);
+            }
+            Assert.Contains("failed", AutomationProperties.GetName(tabs[0]));
+            Assert.Contains("safe_paused", AutomationProperties.GetName(tabs[1]));
+            Assert.Equal(Brush(window, "Error"), Color(Accessory(tabs[0]).Foreground));
+            Assert.Equal(Brush(window, "Warning"), Color(Accessory(tabs[1]).Foreground));
+            Assert.Equal(4, CloseButtons(window).Count);
+            Assert.All(CloseButtons(window), c => Assert.Equal("×", c.Content));
+            Assert.True(window.TaskTabTickerRunning);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task SpinnerAdvancesAtFixedWidthAndStopsWhenNothingWorks()
+    {
+        using var feed = new Feed();
+        var (vm, window) = await OpenAsync(feed);
+        try
+        {
+            await feed.PublishAsync(Snapshot("task1", "one"));
+            await feed.PublishAsync(Snapshot("task2", "two"));
+            await feed.PublishAsync(new() { SnapshotComplete = true });
+            await Until(() => TaskTabButtons(window).Count == 2 && window.TaskTabTickerRunning);
+
+            var close = CloseButtons(window)[0];
+            var second = TaskTabButtons(window)[1];
+            var width = TaskTabButtons(window)[0].Bounds.Width;
+            var (closeX, secondX) = (X(close, window), X(second, window));
+            var seen = new HashSet<string>();
+            for (var frame = 0; frame < 10; frame++)
+            {
+                vm.AdvanceTaskTabFrame(DateTimeOffset.FromUnixTimeMilliseconds(80L * frame));
+                window.UpdateLayout();
+                seen.Add(Accessory(TaskTabButtons(window)[0]).Text!);
+                Assert.Equal(width, TaskTabButtons(window)[0].Bounds.Width, 0.01);
+                Assert.Equal(closeX, X(close, window), 0.01);
+                Assert.Equal(secondX, X(second, window), 0.01);
+            }
+            Assert.Equal(10, seen.Count);
+
+            // Real ticker advances on its own.
+            var before = Accessory(TaskTabButtons(window)[0]).Text;
+            await Until(() => Accessory(TaskTabButtons(window)[0]).Text != before);
+
+            // Hidden workspace (settings) stops ticking; returning resumes it.
+            window.FindControl<Grid>("WorkspaceGrid")!.IsVisible = false;
+            Assert.False(window.TaskTabTickerRunning);
+            window.FindControl<Grid>("WorkspaceGrid")!.IsVisible = true;
+            Assert.True(window.TaskTabTickerRunning);
+
+            // Nothing working: ticker stops; static glyphs only.
+            await feed.PublishAsync(Snapshot("task1", "one", "safe_paused"));
+            await feed.PublishAsync(Snapshot("task2", "two", "accepted"));
+            await Until(() => !window.TaskTabTickerRunning);
+            Assert.Equal("⌛", Accessory(TaskTabButtons(window)[0]).Text);
+            Assert.Equal("○", Accessory(TaskTabButtons(window)[1]).Text);
+
+            await feed.PublishAsync(Snapshot("task2", "two"));
+            await Until(() => window.TaskTabTickerRunning);
+
+            // Lost feed: liveness unknown, so no false spinner and no ticking.
+            feed.Fail();
+            await Until(() => vm.TaskFeedLost && !window.TaskTabTickerRunning);
+            Assert.Equal("•", Accessory(TaskTabButtons(window)[1]).Text);
+            Assert.Contains("running", AutomationProperties.GetName(TaskTabButtons(window)[1]));
+        }
+        finally { window.Close(); }
+        Assert.False(window.TaskTabTickerRunning);
+    }
+
+    private static TextBlock Accessory(Button tab) =>
+        tab.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("tab-accessory"));
+
     private static void AssertTransparent(Button close)
     {
         Assert.Equal(0, Color(close.Background)?.A ?? 0);
@@ -180,11 +284,11 @@ public class TaskTabStripWindowTests
         return (vm, window);
     }
 
-    private static Agent.TaskSubscriptionEvent Snapshot(string id, string task) => new()
+    private static Agent.TaskSubscriptionEvent Snapshot(string id, string task, string status = "running") => new()
     {
         Task = new()
         {
-            ParentId = "parent", TaskId = id, ChildId = "child-" + id, Status = "running",
+            ParentId = "parent", TaskId = id, ChildId = "child-" + id, Status = status,
             Task = task, SupportsOwnedStop = true
         }
     };
@@ -261,6 +365,8 @@ public class TaskTabStripWindowTests
                 seen.TrySetResult();
             }
         }
+
+        public void Fail() => updates.Writer.TryComplete(new IOException("feed lost"));
 
         public async Task PublishAsync(Agent.TaskSubscriptionEvent item)
         {

@@ -299,6 +299,10 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         Query = "";
         Selected = OwnerId is { } id ? history.First(c => c.Id == id) : null;
     }
-    private void Changed([CallerMemberName] string? name = null) =>
+    private void Changed([CallerMemberName] string? name = null)
+    {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        // Selection, recap refreshes and renames all republish the sidebar.
+        if (name == nameof(Sidebar)) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarRecap)));
+    }
 }

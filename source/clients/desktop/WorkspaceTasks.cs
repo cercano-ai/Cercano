@@ -3,7 +3,7 @@ using Grpc.Core;
 
 namespace Cercano.Desktop;
 
-public sealed class TaskTab(int number, string id, string child, TranscriptRows rows, Action open, Action close)
+public sealed partial class TaskTab(int number, string id, string child, TranscriptRows rows, Action open, Action close)
     : INotifyPropertyChanged
 {
     public int Number => number;
@@ -32,9 +32,10 @@ public sealed class TaskTab(int number, string id, string child, TranscriptRows 
     public bool IsActive
     {
         get => isActive;
-        internal set { if (isActive == value) return; isActive = value; PropertyChanged?.Invoke(this, new(nameof(IsActive))); }
+        internal set { if (isActive == value) return; isActive = value; Notify(nameof(IsActive)); }
     }
     public event PropertyChangedEventHandler? PropertyChanged;
+    private void Notify(string name) => PropertyChanged?.Invoke(this, new(name));
     public void Open() => open();
     public void Close() => close();
 }
@@ -98,6 +99,7 @@ public sealed partial class WorkspaceViewModel
     private void RefreshTabs()
     {
         RefreshTaskStop();
+        RefreshTaskTabAccessories();
         Changed(nameof(TaskTabs)); Changed(nameof(HasClosedTabs)); Changed(nameof(TaskFeedLost));
     }
     private void ResetTasks()
@@ -229,6 +231,7 @@ public sealed partial class WorkspaceViewModel
                     if (tab.Child != snapshot.ChildId) throw new InvalidDataException();
                     var previous = tab.Status;
                     tab.Status = snapshot.Status;
+                    tab.Live = true; // confirmed by this live feed; spinner-eligible.
                     if (!TerminalTaskStatus(snapshot.Status)) tab.PostMortem = false;
                     tab.StopParent = snapshot.SupportsOwnedStop && snapshot.Status == "running" &&
                         snapshot.ParentId == parent && tab.Child != parent && !string.IsNullOrWhiteSpace(tab.Child)
@@ -289,6 +292,7 @@ public sealed partial class WorkspaceViewModel
             {
                 taskRead = null;
                 liveTaskFeed = null;
+                foreach (var tab in tasks.Values) tab.Live = false; // liveness now unverified.
                 TaskFeedLost = !request.IsCancellationRequested;
                 RefreshTabs();
             }

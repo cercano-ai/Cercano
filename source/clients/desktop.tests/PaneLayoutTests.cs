@@ -95,4 +95,17 @@ public sealed class PaneLayoutTests
 
     private static bool IsVisible(PaneSizes sizes, SidePane pane) =>
         pane == SidePane.Projects ? sizes.ProjectsVisible : sizes.PreviewVisible;
+
+    [Fact]
+    public void AutomaticRevealShowsWidthHiddenPreviewButNotUserHidden()
+    {
+        var layout = new PaneLayout();
+        layout.RevealUnlessHidden(SidePane.Preview, 800);
+        Assert.True(layout.Measure(800).PreviewVisible); // hidden only for width
+
+        var hidden = new PaneLayout();
+        hidden.Toggle(SidePane.Preview, 1440);
+        hidden.RevealUnlessHidden(SidePane.Preview, 1440);
+        Assert.False(hidden.Measure(1440).PreviewVisible); // the user's choice wins
+    }
 }
