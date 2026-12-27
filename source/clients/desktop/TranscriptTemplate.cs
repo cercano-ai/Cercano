@@ -16,7 +16,7 @@ internal sealed class TranscriptTemplate : Border
     private readonly StackPanel? markdown; // assistant rows render styled Markdown blocks
     private ToggleButton? detailToggle;
     private TextBlock? toolStatus; // muted running / failed / duration note on tool lines
-    private TextBlock? headingLabel;
+    private Control? headingLabel;
     private readonly string ink = "Body";
     private readonly double proseSize = 16, proseLine = 25;
 
@@ -151,7 +151,7 @@ internal sealed class TranscriptTemplate : Border
                         : FontWeight.Normal
                 };
                 label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(accent));
-                headingLabel = label;
+                headingLabel = row.Kind == TranscriptKind.Assistant ? AssistantHeader(label) : label;
                 stack = new StackPanel
                 {
                     Spacing = row.Kind switch
@@ -160,7 +160,7 @@ internal sealed class TranscriptTemplate : Border
                         TranscriptKind.Assistant => 6,
                         _ => 4
                     },
-                    Children = { label }
+                    Children = { headingLabel }
                 };
                 Child = stack;
                 // Rows with saved blocks render the blocks instead of the flat body.
@@ -289,6 +289,55 @@ internal sealed class TranscriptTemplate : Border
         grouped = indent;
         var delta = indent ? GroupIndent : -GroupIndent;
         Margin = new(Margin.Left + delta, Margin.Top, Margin.Right, Margin.Bottom);
+    }
+
+    // The assistant header pairs an orange ▒▒ checkerboard logo with the CERCANO wordmark.
+    // In one line the shade glyphs fill the whole font cell (ascent..descent) while the
+    // capitals stand on the baseline, so the logo's ink center sits below the wordmark's.
+    // Split it into logo + wordmark and nudge the logo (render-only, no layout change) so
+    // both ink centers coincide. Font, size, color, spacing and the single header are kept.
+    private static Control AssistantHeader(TextBlock template)
+    {
+        TextBlock Part(string text)
+        {
+            var part = new TextBlock
+            {
+                Text = text, FontFamily = template.FontFamily, FontSize = template.FontSize,
+                FontWeight = template.FontWeight, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top
+            };
+            part.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("Orange"));
+            return part;
+        }
+        var logo = Part("▒▒");
+        var word = Part("  CERCANO"); // keeps the original two-cell gap
+        logo.RenderTransform = new TranslateTransform(0, LogoOffset(template));
+        // A Grid (not a StackPanel) so the row's only StackPanel child stays the Markdown panel.
+        Grid.SetColumn(word, 1);
+        var header = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,Auto"),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+            Classes = { "assistant-header" },
+            Children = { logo, word }
+        };
+        Avalonia.Automation.AutomationProperties.SetName(header, "CERCANO");
+        return header;
+    }
+
+    // Vertical shift (DIPs, whole pixels to keep the checkerboard crisp) that moves the
+    // logo's outline ink center onto the wordmark's.
+    internal static double LogoOffset(TextBlock template)
+    {
+        var typeface = new Typeface(template.FontFamily, template.FontStyle, template.FontWeight);
+        double Center(string text)
+        {
+            var formatted = new FormattedText(text, System.Globalization.CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight, typeface, template.FontSize, Brushes.Black);
+            var bounds = formatted.BuildGeometry(new Point())?.Bounds ?? default;
+            return bounds.Height > 0 ? bounds.Center.Y : double.NaN;
+        }
+        var delta = Center("CERCANO") - Center("▒▒");
+        return double.IsFinite(delta) ? Math.Round(delta) : 0;
     }
 
     private bool continuation;

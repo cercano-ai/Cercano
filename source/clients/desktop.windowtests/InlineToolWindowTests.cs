@@ -34,7 +34,8 @@ public class InlineToolWindowTests
 
         var texts = Texts(transcript);
         Assert.DoesNotContain("TOOL", texts);
-        Assert.Single(texts, t => t == "▒▒  CERCANO"); // second reply in the turn has no header
+        Assert.Single(texts, t => t.Trim() == "CERCANO"); // second reply in the turn has no header
+        Assert.Single(texts, t => t == "▒▒");
         Assert.Contains("Read · 3 lines", texts);
         window.Close();
     }
