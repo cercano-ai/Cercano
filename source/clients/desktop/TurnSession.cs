@@ -58,9 +58,14 @@ public sealed partial class AgentSession : IWorkspaceTurnSession
                 Agent.StreamProcessResponse response;
                 try
                 {
-                    call ??= sendingTransport.Client.StreamProcessRequest(request, cancellationToken: token);
+                    if (call == null)
+                    {
+                        call = sendingTransport.Client.StreamProcessRequest(request, cancellationToken: token);
+                        CrashReport.Mark(CrashStage.Waiting);
+                    }
                     if (!await call.ResponseStream.MoveNext(token).ConfigureAwait(false)) yield break;
                     response = call.ResponseStream.Current;
+                    CrashReport.Mark(CrashStage.Receiving);
                 }
                 catch (RpcException interruption) when (pin != null && interruption.StatusCode == StatusCode.Unavailable)
                 {

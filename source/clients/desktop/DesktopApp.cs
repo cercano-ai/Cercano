@@ -9,8 +9,11 @@ namespace Cercano.Desktop;
 public sealed class DesktopApp : Application
 {
     [STAThread]
-    public static void Main(string[] args) => AppBuilder.Configure<DesktopApp>()
-        .UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+    public static void Main(string[] args)
+    {
+        CrashReport.Install();
+        AppBuilder.Configure<DesktopApp>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+    }
 
     public override void Initialize()
     {

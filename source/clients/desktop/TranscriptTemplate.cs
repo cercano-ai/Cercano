@@ -29,8 +29,16 @@ internal sealed class TranscriptTemplate : Border
     public void Update(TranscriptRow row)
     {
         if (markdown is not { } panel) body.Text = row.Text;
-        else if (row.Kind == TranscriptKind.Assistant) BuildMarkdown(panel, MarkdownText.Parse(row.Text));
-        else if (TranscriptDisplay.Blocks(row) is { } blocks) BuildMarkdown(panel, blocks, ink, proseSize, proseLine);
+        else if (row.Kind == TranscriptKind.Assistant)
+        {
+            CrashReport.Mark(CrashStage.Rendering);
+            BuildMarkdown(panel, MarkdownText.Parse(row.Text));
+        }
+        else if (TranscriptDisplay.Blocks(row) is { } blocks)
+        {
+            CrashReport.Mark(CrashStage.Rendering);
+            BuildMarkdown(panel, blocks, ink, proseSize, proseLine);
+        }
         else
         {
             // Collapsed tool rows keep their literal monospace body inside the panel.

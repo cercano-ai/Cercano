@@ -165,6 +165,7 @@ public sealed partial class WorkspaceViewModel
             }
             UpdateActions();
             rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.User, input, blocks, CreateImageOpener(this)));
+            CrashReport.Mark(CrashStage.Sending);
             var stream = service is IWorkspaceTurnSession workspace
                 ? workspace.SendAsync(chat.Id, input, images, rows.DevWorkDir, stop.Token)
                 : images.Count == 0 ? service.SendAsync(chat.Id, input, stop.Token)
@@ -189,7 +190,11 @@ public sealed partial class WorkspaceViewModel
                 output.Apply(message);
             }
             if (!output.Completed) Interrupted();
-            else refreshRecap = !stop.IsCancellationRequested;
+            else
+            {
+                refreshRecap = !stop.IsCancellationRequested;
+                CrashReport.Mark(CrashStage.Finished);
+            }
         }
         catch (Exception ex) when (ex is RpcException or OperationCanceledException or IOException or InvalidOperationException)
         {
