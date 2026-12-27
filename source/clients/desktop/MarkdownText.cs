@@ -17,10 +17,20 @@ internal sealed record MarkdownQuote(IReadOnlyList<MarkdownRun> Runs) : Markdown
 internal sealed record MarkdownItem(int Indent, bool Ordered, string Marker, IReadOnlyList<MarkdownRun> Runs) : MarkdownBlock;
 internal sealed record MarkdownRule() : MarkdownBlock;
 
+internal enum MarkdownAlign { None, Left, Center, Right }
+
+// GFM pipe table: one alignment per column; every row (header included) has
+// exactly Aligns.Count cells, each a list of inline runs.
+internal sealed record MarkdownTable(
+    IReadOnlyList<MarkdownAlign> Aligns,
+    IReadOnlyList<IReadOnlyList<MarkdownRun>> Header,
+    IReadOnlyList<IReadOnlyList<IReadOnlyList<MarkdownRun>>> Rows) : MarkdownBlock;
+
 /// <summary>
 /// Lightweight Markdown parser matching the terminal's Glamour element scope
 /// (source/clients/cli/internal/theme/markdown.go): headings, emphasis, inline
-/// code, fenced code blocks, lists, block quotes, links and horizontal rules.
+/// code, fenced code blocks, lists, block quotes, links, horizontal rules and
+/// GFM pipe tables.
 /// Anything malformed or unclosed renders as literal text, so streaming input
 /// degrades to plain text exactly like the current renderer — never worse.
 /// </summary>
@@ -112,6 +122,24 @@ internal static class MarkdownText
                 continue;
             }
 
+            // Pipe table: a header row followed by a delimiter row with the
+            // same column count. Like GFM, it may interrupt a paragraph.
+            if (i + 1 < lines.Length && TableStart(line, lines[i + 1]) is { } aligns)
+            {
+                FlushParagraph();
+                FlushQuote();
+                var header = TableRow(line, aligns.Count);
+                var rows = new List<IReadOnlyList<IReadOnlyList<MarkdownRun>>>();
+                i += 2;
+                while (i < lines.Length && lines[i].Trim().Length != 0 && lines[i].Contains('|') && Fence(lines[i]) == null)
+                {
+                    rows.Add(TableRow(lines[i], aligns.Count));
+                    i++;
+                }
+                blocks.Add(new MarkdownTable(aligns, header, rows));
+                continue;
+            }
+
             FlushQuote();
             paragraph.Add(line.TrimStart());
             i++;
@@ -182,6 +210,81 @@ internal static class MarkdownText
     {
         var t = line.TrimStart();
         return t.StartsWith('>') ? (t.Length > 1 && t[1] == ' ' ? t[2..] : t[1..]) : null;
+    }
+
+    // Returns column alignments when header + delimiter open a pipe table.
+    // A partially streamed delimiter ("|---") whose column count does not
+    // match yet stays paragraph text until the row completes.
+    private static IReadOnlyList<MarkdownAlign>? TableStart(string header, string delimiter)
+    {
+        if (!header.Contains('|') || !delimiter.Contains('|')) return null;
+        var marks = SplitCells(delimiter);
+        if (marks.Count == 0) return null;
+        var aligns = new List<MarkdownAlign>(marks.Count);
+        foreach (var raw in marks)
+        {
+            var m = raw.Trim();
+            var left = m.StartsWith(':');
+            var right = m.EndsWith(':') && m.Length > 1;
+            var dashes = m.Trim(':');
+            if (dashes.Length == 0 || dashes.Trim('-').Length != 0) return null;
+            aligns.Add(left && right ? MarkdownAlign.Center : right ? MarkdownAlign.Right : left ? MarkdownAlign.Left : MarkdownAlign.None);
+        }
+        return SplitCells(header).Count == aligns.Count ? aligns : null;
+    }
+
+    // Body rows are padded or truncated to the header's column count (GFM).
+    private static IReadOnlyList<IReadOnlyList<MarkdownRun>> TableRow(string line, int columns)
+    {
+        var cells = SplitCells(line);
+        var row = new List<IReadOnlyList<MarkdownRun>>(columns);
+        for (int c = 0; c < columns; c++)
+            row.Add(c < cells.Count ? ParseInlines(cells[c].Trim()) : []);
+        return row;
+    }
+
+    // Splits a table line on unescaped pipes outside code spans, dropping the
+    // optional leading and trailing pipe. "\|" becomes a literal pipe.
+    private static List<string> SplitCells(string line)
+    {
+        var t = line.Trim();
+        var cells = new List<string>();
+        var cell = new System.Text.StringBuilder();
+        int i = 0;
+        if (t.StartsWith('|')) i = 1;
+        while (i < t.Length)
+        {
+            var c = t[i];
+            if (c == '\\' && i + 1 < t.Length && t[i + 1] == '|') { cell.Append('|'); i += 2; continue; }
+            if (c == '\\' && i + 1 < t.Length) { cell.Append(c).Append(t[i + 1]); i += 2; continue; }
+            if (c == '`')
+            {
+                int n = 1;
+                while (i + n < t.Length && t[i + n] == '`') n++;
+                int close = t.IndexOf(new string('`', n), i + n, StringComparison.Ordinal);
+                if (close > 0)
+                {
+                    cell.Append(t, i, close + n - i);
+                    i = close + n;
+                    continue;
+                }
+                cell.Append(t, i, n);
+                i += n;
+                continue;
+            }
+            if (c == '|')
+            {
+                cells.Add(cell.ToString());
+                cell.Clear();
+                i++;
+                continue;
+            }
+            cell.Append(c);
+            i++;
+        }
+        // A trailing pipe closes the last cell rather than opening an empty one.
+        if (cell.Length > 0 || !t.EndsWith('|') || t.EndsWith("\\|")) cells.Add(cell.ToString());
+        return cells;
     }
 
     private sealed record ParsedItem(int Indent, bool Ordered, string Marker, string Text);

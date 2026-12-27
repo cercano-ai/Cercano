@@ -274,6 +274,7 @@ internal sealed class TranscriptTemplate : Border
                 MarkdownQuote q => (Control?)Quote(q.Runs, ink, size, lineHeight),
                 MarkdownItem it => (Control?)Item(it, ink, size, lineHeight),
                 MarkdownRule => (Control?)Rule(),
+                MarkdownTable t => (Control?)Table(t, ink, size, lineHeight),
                 _ => null,
             };
             if (control != null) panel.Children.Add(control);
@@ -368,6 +369,61 @@ internal sealed class TranscriptTemplate : Border
         var text = Prose(runs, ink, size, lineHeight);
         text.Margin = new(item.Indent * 16, 0, 0, 0);
         return text;
+    }
+
+    // Widest a single column grows before its cell text wraps.
+    internal const double TableCellMaxWidth = 320;
+
+    // Pipe tables: Auto-width grid columns align headers and cells; each cell
+    // wraps at TableCellMaxWidth. The grid sits in a horizontal-only scroller,
+    // so a wide table scrolls in place instead of widening the transcript row.
+    private static ScrollViewer Table(MarkdownTable table, string ink, double size, double lineHeight)
+    {
+        var grid = new Grid { Name = "MarkdownTable" };
+        int columns = table.Aligns.Count;
+        for (int c = 0; c < columns; c++) grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        var rows = new List<IReadOnlyList<IReadOnlyList<MarkdownRun>>> { table.Header };
+        rows.AddRange(table.Rows);
+        for (int r = 0; r < rows.Count; r++)
+        {
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            for (int c = 0; c < columns; c++)
+            {
+                var header = r == 0;
+                var text = Prose(rows[r][c], ink, size, lineHeight, bold: header);
+                text.MaxWidth = TableCellMaxWidth;
+                text.TextAlignment = table.Aligns[c] switch
+                {
+                    MarkdownAlign.Center => TextAlignment.Center,
+                    MarkdownAlign.Right => TextAlignment.Right,
+                    _ => TextAlignment.Left
+                };
+                // Stretch to the column so alignment applies across the full column width.
+                text.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
+                var cell = new Border
+                {
+                    Padding = new(10, 4), Child = text,
+                    BorderThickness = new(0, 0, c == columns - 1 ? 0 : 1, r == rows.Count - 1 ? 0 : 1)
+                };
+                cell.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Line"));
+                if (header) cell.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Surface"));
+                Grid.SetRow(cell, r);
+                Grid.SetColumn(cell, c);
+                grid.Children.Add(cell);
+            }
+        }
+        var frame = new Border
+        {
+            Child = grid, BorderThickness = new(1), CornerRadius = new(4),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left
+        };
+        frame.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Line"));
+        return new ScrollViewer
+        {
+            Content = frame,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
     }
 
     private static Border Rule()
