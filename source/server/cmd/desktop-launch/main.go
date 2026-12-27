@@ -79,7 +79,7 @@ func resolveDevRepo(args []string, out, diagnostics io.Writer) int {
 	if err := json.NewEncoder(out).Encode(struct {
 		Repo   string `json:"repo"`
 		Prompt string `json:"prompt"`
-	}{repo, devmode.DevKickoff(repo)}); err != nil {
+	}{repo, devmode.DesktopDevKickoff(repo)}); err != nil {
 		fmt.Fprintln(diagnostics, "desktop-launch: could not write development-mode setup")
 		return 1
 	}

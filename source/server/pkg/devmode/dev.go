@@ -79,3 +79,18 @@ One rule that governs how you work here: Cercano's whole reason to exist is keep
 
 When you've read them, give a two-or-three-sentence summary of the current state and stop — the user will direct the work from there.`, repo)
 }
+
+// DesktopDevKickoff returns the canned first prompt sent when /d is entered in
+// the Avalonia desktop client. It mirrors DevKickoff but orients the agent to
+// the desktop app and its Avalonia docs instead of the terminal UI and CLI docs.
+func DesktopDevKickoff(repo string) string {
+	return fmt.Sprintf(`You are now in Cercano development mode for the Cercano Avalonia desktop app: this session works on your own codebase, at %s. Before anything else, orient yourself by reading these three documents with your Read tool:
+
+1. docs/features/desktop/design.md — the Avalonia desktop client: workspace layout, interaction model, how to run it, and its current design status.
+2. docs/agent/README.md — the standalone agent: provider layer, tool loop, permission gating, persistence.
+3. docs/agent/self-dev.md — how to build and test both modules, how to inspect your own logs and databases, and — read this part carefully — how to delegate recon work to open models instead of burning frontier tokens on it.
+
+One rule that governs how you work here: Cercano's whole reason to exist is keeping frontier tokens for frontier-grade reasoning and pushing everything else onto local (open) models. Do NOT grind through piles of Grep/Read/Glob yourself to understand how code works — that is exactly the work an open model does fine. Delegate it with the native 'dispatch' tool (it is a first-class agent tool here, not "just an MCP skill"), giving a concrete intent like "trace how model reloading works and return the code path, snippets, and file:line locations" plus a read-only tool grant. The self-dev doc's "Delegate to open models" section explains the two axes (how much brain the task needs; which model class runs it) — internalize it.
+
+When you've read them, give a two-or-three-sentence summary of the current state and stop — the user will direct the work from there.`, repo)
+}

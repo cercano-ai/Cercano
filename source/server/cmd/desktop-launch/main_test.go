@@ -79,7 +79,7 @@ func TestLaunchDevRepo(t *testing.T) {
 			if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 				t.Fatal(err)
 			}
-			if len(result) != 2 || result["repo"] != tc.wantRepo || result["prompt"] != devmode.DevKickoff(tc.wantRepo) {
+			if len(result) != 2 || result["repo"] != tc.wantRepo || result["prompt"] != devmode.DesktopDevKickoff(tc.wantRepo) {
 				t.Fatalf("unexpected development-mode setup: %s", out.String())
 			}
 		})
