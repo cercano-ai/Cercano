@@ -35,6 +35,7 @@ public sealed class DesktopApp : Application
                 "Cercano", "appearance.json"), desktop.Args?.Contains("--daylight") == true);
             window.LoadWindowSize(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Cercano", "window.json"));
+            window.ApplyUpdatePlacement();
             var lifetime = new CancellationTokenSource();
             var token = lifetime.Token;
             AgentSession? session = null;
@@ -99,7 +100,8 @@ public sealed class DesktopApp : Application
                                         owner.PinnedConversation == chat && model.Selected?.Id == chat;
                                     if (!Current()) throw new InvalidOperationException();
                                     await UpdateLaunch.StartAsync(project, owner.DesktopStore, chat,
-                                        desktop.Args?.Contains("--daylight") == true, Current, cancellation, model.ReportUpdateStage);
+                                        desktop.Args?.Contains("--daylight") == true, Current, cancellation, model.ReportUpdateStage,
+                                        HandoffFor(window));
                                     Avalonia.Threading.Dispatcher.UIThread.Post(window.Close);
                                 };
                             }
@@ -154,6 +156,12 @@ public sealed class DesktopApp : Application
         }
         base.OnFrameworkInitializationCompleted();
     }
+
+    // AppKit and Avalonia window state are read on the UI thread only.
+    internal static UpdateHandoff HandoffFor(MainWindow window) => new(
+        () => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => MacWindowSpace.Presence(window)).GetTask(),
+        () => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(window.Activate).GetTask(),
+        () => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => window.CurrentPlacement()?.Format()).GetTask());
 
     public static (string? Address, string? Host, bool Observe, bool Latest) ParseTarget(string[] args)
     {

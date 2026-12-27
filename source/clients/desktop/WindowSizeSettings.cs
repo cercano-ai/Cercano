@@ -72,6 +72,52 @@ public partial class MainWindow
         Closed += (_, _) => { if (windowSizePath != null) normalSize?.Save(windowSizePath); };
     }
 
+    // Source side of Help > Update: the current Normal-state position (omitted when
+    // maximized, full screen or minimized) and the latest Normal-state size.
+    internal WindowPlacement? CurrentPlacement()
+    {
+        var size = normalSize ?? (WindowState == WindowState.Normal && ClientSize is { Width: > 0, Height: > 0 } client
+            ? new WindowSize(client.Width, client.Height) : null);
+        if (size == null || !WindowPlacement.ValidSize(size.Width, size.Height)) return null;
+        return new(WindowState == WindowState.Normal ? Position : null, size.Width, size.Height);
+    }
+
+    // Replacement side: consumes the one-shot placement only for an update
+    // relaunch, before the window is first shown. Invalid values, or a position
+    // off every current screen, fall back to the default placement.
+    internal bool ApplyUpdatePlacement()
+    {
+        var value = Environment.GetEnvironmentVariable(WindowPlacement.Key);
+        if (value == null) return false;
+        Environment.SetEnvironmentVariable(WindowPlacement.Key, null);
+        if (IsVisible || Environment.GetEnvironmentVariable("CERCANO_DESKTOP_RESTART") == null ||
+            WindowPlacement.Parse(value) is not { } placement) return false;
+        var (width, height) = FitScreen(placement.Width, placement.Height);
+        Width = width;
+        Height = height;
+        normalSize = new(width, height);
+        if (placement.Position is { } at && OnScreen(at))
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = at;
+        }
+        return true;
+    }
+
+    private bool OnScreen(PixelPoint at)
+    {
+        try
+        {
+            // Require the title-bar area to land on a connected screen.
+            var probe = new PixelRect(at.X, at.Y, 64, 32);
+            return Screens.All.Any(screen => screen.WorkingArea.Intersects(probe));
+        }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or NullReferenceException)
+        {
+            return false;
+        }
+    }
+
     private (double Width, double Height) FitScreen(double width, double height)
     {
         width = Math.Max(width, double.IsFinite(MinWidth) ? MinWidth : 0);

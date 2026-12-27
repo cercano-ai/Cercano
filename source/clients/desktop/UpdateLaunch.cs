@@ -23,7 +23,7 @@ internal static class UpdateLaunch
     }
 
     internal static async Task StartAsync(string project, string store, string chat, bool daylight,
-        Func<bool> current, CancellationToken token, Action<string> report)
+        Func<bool> current, CancellationToken token, Action<string> report, UpdateHandoff? handoff = null)
     {
         var state = Path.GetDirectoryName(store);
         if (state == null || !Path.IsPathFullyQualified(state) || Path.GetFileName(store) != "conversations.db")
@@ -47,8 +47,19 @@ internal static class UpdateLaunch
             Path.GetDirectoryName(selection) != Path.Combine(state, "selections") ||
             PinnedHost.Load(selection, installed: true).StoreIdentity != store || !current()) throw new IOException();
         token.ThrowIfCancellationRequested();
+        string? placement = null;
+        if (handoff != null)
+        {
+            // The new app opens on the active Space: wait for the user to come back
+            // to this window, then re-check ownership because the wait is unbounded.
+            await handoff.WaitForWindowAsync(current, report, token);
+            token.ThrowIfCancellationRequested();
+            if (!current()) throw new IOException();
+            placement = await handoff.Placement();
+            token.ThrowIfCancellationRequested();
+        }
         report("Opening the updated app…");
-        var open = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
+        var open = new ProcessStartInfo(handoff?.Opener ?? "/usr/bin/open") { UseShellExecute = false };
         open.ArgumentList.Add("-n");
         void Forward(string name, string? value)
         {
@@ -58,6 +69,7 @@ internal static class UpdateLaunch
         }
         Forward(RestartKey, $"{Environment.ProcessId}:{chat}");
         Forward("CERCANO_DEVELOPMENT_STATE", state);
+        Forward(WindowPlacement.Key, WindowPlacement.Parse(placement)?.Format());
         foreach (var name in new[] { "CERCANO_DISABLE_CREDENTIALS", "CERCANO_DEVELOPMENT_CONFIG_AUTHORITY",
             "CERCANO_RUNTIME_ROOT", "CERCANO_REPO", "PATH" }) Forward(name, Environment.GetEnvironmentVariable(name));
         open.ArgumentList.Add(Path.Combine(project, "bin", "Cercano.app"));
