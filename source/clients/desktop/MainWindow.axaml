@@ -40,14 +40,36 @@
       <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
       <Setter Property="Margin" Value="14,20,0,6"/>
     </Style>
+    <!-- Jump to latest is a bare orange arrow in its own layout slot (end of the
+         recap line, or below the task transcript), never an overlay on text or
+         the scrollbar. Re-templated so no Fluent box paints at rest or hover. -->
     <Style Selector="Button.jump-to-latest">
       <Setter Property="HorizontalAlignment" Value="Right"/>
-      <Setter Property="VerticalAlignment" Value="Bottom"/>
-      <Setter Property="Margin" Value="0,0,24,12"/>
-      <Setter Property="Background" Value="{DynamicResource Surface}"/>
-      <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
-      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="VerticalAlignment" Value="Top"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Padding" Value="6,3"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border x:Name="PART_Hit" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="3">
+            <ContentPresenter Content="{TemplateBinding Content}" Padding="{TemplateBinding Padding}"
+                              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.jump-to-latest Path">
+      <Setter Property="Stroke" Value="{DynamicResource Orange}"/>
+      <Setter Property="StrokeThickness" Value="2"/>
+      <Setter Property="StrokeLineCap" Value="Round"/>
+      <Setter Property="StrokeJoin" Value="Round"/>
+      <Setter Property="Data" Value="M7 2V15 M2 10L7 15L12 10"/>
+    </Style>
+    <Style Selector="Button.jump-to-latest:pointerover Path">
+      <Setter Property="Stroke" Value="{DynamicResource Gold}"/>
+    </Style>
+    <Style Selector="Button.jump-to-latest:focus-visible /template/ Border#PART_Hit">
+      <Setter Property="BorderBrush" Value="{DynamicResource Gold}"/>
     </Style>
     <Style Selector="GridSplitter">
       <!-- Fluent's 6 DIP minimum would draw over the adjacent tab strip. -->
@@ -312,7 +334,7 @@
             <Button x:Name="FindClose" Grid.Column="4" Content="×" AutomationProperties.Name="Close find" ToolTip.Tip="Close find (Escape)"/>
           </Grid>
         </Border>
-        <Grid Grid.Row="2" IsVisible="{Binding !MainVisible}" RowDefinitions="Auto,*">
+        <Grid Grid.Row="2" IsVisible="{Binding !MainVisible}" RowDefinitions="Auto,*,Auto">
           <StackPanel Margin="12" Spacing="8">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="Progress" Command="{Binding ShowProgress}"/>
@@ -324,15 +346,13 @@
                        TextWrapping="Wrap"/>
           </StackPanel>
           <vm:HistoryView x:Name="TaskHistory" Grid.Row="1" DataContext="{Binding TaskRows}"/>
-          <Button x:Name="TaskJumpToLatest" Grid.Row="1" Classes="jump-to-latest" Content="Jump to latest"
+          <Button x:Name="TaskJumpToLatest" Grid.Row="2" Classes="jump-to-latest" Margin="0,4,22,4"
+                  AutomationProperties.Name="Jump to latest" ToolTip.Tip="Jump to latest"
                   IsVisible="{Binding !#TaskHistory.((vm:TranscriptControl)Content).Following, FallbackValue=False}"
-                  Click="JumpTranscriptToLatest"/>
+                  Click="JumpTranscriptToLatest"><Path Width="14" Height="17"/></Button>
         </Grid>
         <Grid x:Name="MainTranscriptPane" Grid.Row="2" IsVisible="{Binding MainVisible}">
           <vm:HistoryView x:Name="MainHistory" DataContext="{Binding Transcript}"/>
-          <Button x:Name="MainJumpToLatest" Classes="jump-to-latest" Content="Jump to latest"
-                  IsVisible="{Binding !#MainHistory.((vm:TranscriptControl)Content).Following, FallbackValue=False}"
-                  Click="JumpTranscriptToLatest"/>
           <Grid RowDefinitions="Auto,*" IsVisible="{Binding ShowingProjectContext}" Background="{DynamicResource Deep}">
             <DockPanel Margin="16,8">
               <Button DockPanel.Dock="Right" Content="Close" Command="{Binding CloseProjectContext}"/>
@@ -377,15 +397,27 @@
             </ContentControl.ContentTemplate>
           </ContentControl>
         </StackPanel>
-        <StackPanel Grid.Row="4" IsVisible="{Binding ShowComposer}">
-          <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Grid.Row="4">
+          <ScrollViewer IsVisible="{Binding ShowComposer}" MaxHeight="240" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <vm:AuthPanel DataContext="{Binding CurrentAuth}"/>
           </ScrollViewer>
-          <Grid IsVisible="{Binding HasRecap}" Margin="22,10,22,4" ColumnDefinitions="Auto,*">
-            <TextBlock Classes="label" VerticalAlignment="Top" Margin="0,2,12,0" FontSize="14" Foreground="{DynamicResource Lime}" Text="recap"/>
-            <SelectableTextBlock Grid.Column="1" Foreground="{DynamicResource Gold}" FontSize="15" LineHeight="21" FontStyle="Italic" Text="{Binding Recap}" TextWrapping="Wrap"/>
+          <!-- Recap line; its right end hosts Jump to latest, which stays available
+               without a recap (and in read-only viewing) while not following. -->
+          <Grid Margin="22,0" ColumnDefinitions="*,Auto">
+            <Panel IsVisible="{Binding ShowComposer}">
+              <Grid IsVisible="{Binding HasRecap}" Margin="0,10,0,4" ColumnDefinitions="Auto,*">
+                <TextBlock Classes="label" VerticalAlignment="Top" Margin="0,2,12,0" FontSize="14" Foreground="{DynamicResource Lime}" Text="recap"/>
+                <SelectableTextBlock Grid.Column="1" Foreground="{DynamicResource Gold}" FontSize="15" LineHeight="21" FontStyle="Italic" Text="{Binding Recap}" TextWrapping="Wrap"/>
+              </Grid>
+            </Panel>
+            <Panel Grid.Column="1" IsVisible="{Binding MainVisible}">
+              <Button x:Name="MainJumpToLatest" Classes="jump-to-latest" Margin="12,8,0,0"
+                      AutomationProperties.Name="Jump to latest" ToolTip.Tip="Jump to latest"
+                      IsVisible="{Binding !#MainHistory.((vm:TranscriptControl)Content).Following, FallbackValue=False}"
+                      Click="JumpTranscriptToLatest"><Path Width="14" Height="17"/></Button>
+            </Panel>
           </Grid>
-          <Border Background="{DynamicResource Surface}" Margin="20,8,20,18" Padding="12"
+          <Border IsVisible="{Binding ShowComposer}" Background="{DynamicResource Surface}" Margin="20,8,20,18" Padding="12"
                   BorderBrush="{DynamicResource Lime}" BorderThickness="0,2,0,0">
             <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
               <StackPanel Spacing="4">
