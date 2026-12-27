@@ -19,6 +19,10 @@ public sealed class TurnOutput(TranscriptRows rows)
 
     /// True while the only tools in flight are task_wait polls (terminal waitBlockedOnly):
     /// the delegated work runs independently, so steering cancels only the foreground wait.
+    // Trailing working line inputs (chat_view.go hasInProgressTool / streamingTextEntry).
+    internal int RunningTools => tools.Count;
+    internal bool StreamingText => assistant is { IsStreaming: true };
+
     internal bool WaitBlockedOnly => tools.Count != 0 && tools.Values.All(t => t.Text == "task_wait");
 
     public void Apply(Wire.StreamProcessResponse message)

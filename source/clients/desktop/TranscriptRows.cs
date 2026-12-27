@@ -140,6 +140,21 @@ public sealed class TranscriptRows
     internal TranscriptPresentation Display => display ??= new(this);
     internal void RaiseRegrouped() => Regrouped?.Invoke();
 
+    // The open main-chat turn shown as the trailing working line; null when idle.
+    // Owned per transcript, so chat switches and task panes never see another turn's line.
+    private TurnActivity? activity;
+    internal TurnActivity? Activity
+    {
+        get => activity;
+        set
+        {
+            if (ReferenceEquals(activity, value)) return;
+            activity = value;
+            ActivityChanged?.Invoke();
+        }
+    }
+    internal event Action? ActivityChanged;
+
     internal TranscriptRow? Find(string id) => byId.GetValueOrDefault(id);
     internal int IndexOf(string id) => byId.TryGetValue(id, out var row) ? rows.IndexOf(row) : -1;
 

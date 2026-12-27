@@ -55,11 +55,22 @@ internal static class Palette
             palette["Selected"] = Brush(Get("selection_bg", "#58829E"));
         }
 
+        // Trailing working line colors (CLI activity_* / spinner_* roles).
+        var roles = ThemeRoles.Builtin(Names.Contains(name) ? name : Names[0]);
+        foreach (var (role, key) in ActivityRoles)
+            palette[key] = Brush(custom?.GetValueOrDefault(role) ?? roles[role]);
+
         // All palettes supply the same keys, so switching replaces every override.
         foreach (var entry in palette)
             window.Resources[entry.Key] = entry.Value;
         window.RequestedThemeVariant = light ? ThemeVariant.Light : ThemeVariant.Dark;
     }
+
+    internal static readonly (string Role, string Key)[] ActivityRoles =
+    [
+        ("activity_base", "ActivityBase"), ("activity_peak", "ActivityPeak"),
+        ("spinner_base", "SpinnerBase"), ("spinner_peak", "SpinnerPeak"),
+    ];
 
     private static SolidColorBrush Brush(string color) => new(Color.Parse(color));
 
@@ -103,7 +114,8 @@ internal static class Palette
 
     private static ResourceDictionary Create(bool daylight)
     {
-        return new ResourceDictionary
+        var roles = ThemeRoles.Builtin(daylight ? "daylight" : Names[0]);
+        var dictionary = new ResourceDictionary
         {
             ["TextControlPlaceholderForeground"] = daylight ? Brushes.Black : Brushes.White,
             ["Deep"] = Brush(daylight ? "#FBF3E0" : "#1A1A1A"),
@@ -134,5 +146,7 @@ internal static class Palette
             ["SidebarSelected"] = Brush(daylight ? "#E9DCBA" : "#303439"),
             ["Canvas"] = Brush(daylight ? "#F8EFD9" : "#121212"),
         };
+        foreach (var (role, key) in ActivityRoles) dictionary[key] = Brush(roles[role]);
+        return dictionary;
     }
 }

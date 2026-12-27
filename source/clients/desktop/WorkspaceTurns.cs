@@ -12,6 +12,8 @@ public sealed partial class WorkspaceViewModel
     private readonly Dictionary<string, Reply> active = new();
     private readonly HashSet<string> startedHere = new();
     private readonly HashSet<string> interrupted = new();
+    // Wall clock for the trailing working line; tests substitute a manual clock.
+    internal Func<DateTimeOffset>? TurnClock { get; set; }
     public bool CanStop => MainVisible && selected != null && active.ContainsKey(selected.Id);
     public string WorkingFolder
     {
@@ -225,6 +227,10 @@ public sealed partial class WorkspaceViewModel
         var advance = false;
         var stop = reply.Stop;
         var output = reply.Output;
+        // Terminal trailing working line for this turn only; ended in finally on
+        // completion, stop, steer or error.
+        var activity = new TurnActivity(TurnClock);
+        rows.Activity = activity;
         var autoPreview = new AutoPreviewTurn(DateTime.UtcNow, activePreview);
         void AutoOpen(TranscriptRow row) => _ = AutoOpenReplyImages(chat, rows, row, autoPreview);
         output.AssistantCompleted += AutoOpen;
@@ -258,6 +264,8 @@ public sealed partial class WorkspaceViewModel
                     continue;
                 }
                 output.Apply(message);
+                activity.Observe(message);
+                activity.Sync(output.RunningTools, output.StreamingText, active: true);
                 // A prompt staged during dispatch gets the first-submit treatment once the
                 // foreground is only polling task_wait; durable tasks keep running.
                 if (output.WaitBlockedOnly && !stop.IsCancellationRequested && QueueCount(chat.Id) != 0) Steer(reply);
@@ -277,6 +285,8 @@ public sealed partial class WorkspaceViewModel
         finally
         {
             output.Finish();
+            activity.End();
+            if (ReferenceEquals(rows.Activity, activity)) rows.Activity = null;
             output.AssistantCompleted -= AutoOpen;
             // Terminal parity (chatDoneMsg / chatErrorMsg): the turn boundary also sweeps.
             SweepFinishedTaskTabs(chat.Id);

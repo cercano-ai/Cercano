@@ -15,6 +15,11 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     private TranscriptRow? anchorRow; // identity of Shown[first], kept across regrouping
     private double inset;
     private double width;
+    // Terminal trailing working line; one reserved line under the tail while a turn is open.
+    private readonly TrailingActivityView trailer = new();
+    private bool trailerPlaced;
+    internal TrailingActivityView Trailer => trailer;
+    private double TrailerHeight => Rows.Activity != null ? TrailingActivityView.LineHeight : 0;
 
     public static readonly DirectProperty<TranscriptControl, bool> FollowingProperty =
         AvaloniaProperty.RegisterDirect<TranscriptControl, bool>(nameof(Following), control => control.Following,
@@ -37,6 +42,12 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     {
         Rows = rows;
         ClipToBounds = true;
+        SyncTrailer();
+        Rows.ActivityChanged += () =>
+        {
+            SyncTrailer();
+            InvalidateMeasure();
+        };
         Rows.Inserted += prepended =>
         {
             if (prepended > 0) heights.Clear();
@@ -58,6 +69,16 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
             InvalidateMeasure();
         };
         TryRestoreBookmark();
+    }
+
+    // The trailer is a child only while a turn is open: idle transcripts hold
+    // exactly their realized rows, and detaching stops its timers.
+    private void SyncTrailer()
+    {
+        trailer.Activity = Rows.Activity;
+        var wanted = Rows.Activity != null;
+        if (wanted && !Children.Contains(trailer)) Children.Add(trailer);
+        else if (!wanted) Children.Remove(trailer);
     }
 
     // Display indices shift when rows are inserted or groups fold; the anchor row does not.
@@ -186,6 +207,8 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         // Fill forward from the identity anchor, or backward from the tail. Backfill
         // when a resize or an estimated scrollbar jump would leave blank space.
         var height = availableSize.Height;
+        var tail = TrailerHeight;
+        trailerPlaced = false;
         if (shown.Count > 0 && height > 0)
         {
             if (Following) first = shown.Count;
@@ -198,7 +221,14 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
                 layout.Add(view);
                 bottom += view.DesiredSize.Height;
             }
-            double top = Following ? height : start + Math.Max(0, height - bottom);
+            // The trailer follows the last row; it only counts when that row was reached.
+            if (!Following && tail > 0 && first + layout.Count == shown.Count && bottom < height)
+            {
+                trailerPlaced = true;
+                bottom += tail;
+            }
+            double top = Following ? height - tail : start + Math.Max(0, height - bottom);
+            if (Following) trailerPlaced = tail > 0;
             while (top > 0 && first > 0)
             {
                 var view = MeasureRow(--first);
@@ -214,7 +244,8 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
             realized.Remove(row);
         }
         Viewport = availableSize;
-        Extent = new(width, Math.Max(height, heights.Top(shown.Count)));
+        if (tail > 0) trailer.Measure(new(width, tail));
+        Extent = new(width, Math.Max(height, heights.Top(shown.Count) + tail));
         published = new(0, heights.Top(first) + inset);
         publishing = true;
         try { RaiseScrollInvalidated(EventArgs.Empty); }
@@ -230,6 +261,9 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
             view.Arrange(new(0, y, finalSize.Width, view.DesiredSize.Height));
             y += view.DesiredSize.Height;
         }
+        // Off-screen (zero height) when no turn is open or the tail is scrolled away.
+        if (Rows.Activity != null)
+            trailer.Arrange(trailerPlaced ? new Rect(0, y, finalSize.Width, TrailerHeight) : new Rect(0, finalSize.Height, finalSize.Width, 0));
         return finalSize;
     }
 
