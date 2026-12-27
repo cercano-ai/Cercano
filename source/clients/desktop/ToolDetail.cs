@@ -81,6 +81,13 @@ public sealed partial class WorkspaceViewModel
         }
     }
 
+    /// <summary>Expands or collapses a folded run of tool calls. Members keep their own detail state.</summary>
+    public void ToggleToolGroup(TranscriptRow row)
+    {
+        if (!row.IsToolGroup || row.ToolGroup is not { } group) return;
+        group.Toggle(row);
+    }
+
     private static string ComposeDetail(TranscriptRow row)
     {
         if (row.DetailArgs == null) return "(no details)";

@@ -12,6 +12,7 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     private readonly List<Control> layout = new();
     private readonly Heights heights = new();
     private int first;
+    private TranscriptRow? anchorRow; // identity of Shown[first], kept across regrouping
     private double inset;
     private double width;
 
@@ -22,7 +23,9 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     private bool following = true;
     public TranscriptRows Rows { get; }
     public bool Following => following;
-    public (string Id, double Inset)? Anchor => Following ? null : (Rows[first].Id, inset);
+    public (string Id, double Inset)? Anchor => Following ? null : (Shown[first].Id, inset);
+    // Rows as displayed: contiguous tool rows fold into summary rows.
+    internal TranscriptPresentation Shown => Rows.Display;
     public int RealizedCount => realized.Count;
     public long ViewsCreated { get; private set; }
     public long RowMeasures { get; private set; }
@@ -36,12 +39,15 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         ClipToBounds = true;
         Rows.Inserted += prepended =>
         {
-            if (prepended > 0)
-            {
-                if (Rows.Count > prepended) first += prepended;
-                heights.Clear();
-            }
+            if (prepended > 0) heights.Clear();
+            Reanchor();
             TryRestoreBookmark();
+            InvalidateMeasure();
+        };
+        Rows.Regrouped += () =>
+        {
+            heights.Clear();
+            Reanchor();
             InvalidateMeasure();
         };
         Rows.Updated += row =>
@@ -54,11 +60,21 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         TryRestoreBookmark();
     }
 
+    // Display indices shift when rows are inserted or groups fold; the anchor row does not.
+    private void Reanchor()
+    {
+        if (anchorRow == null) return;
+        var index = Shown.IndexFor(anchorRow);
+        if (index >= 0) first = index;
+        else first = Math.Clamp(first, 0, Math.Max(0, Shown.Count - 1));
+        anchorRow = Shown.Count == 0 ? null : Shown[first];
+    }
+
     private void TryRestoreBookmark()
     {
         // Until the target arrives, follow the tail without replacing the saved target.
         if (!Following || Rows.ScrollBookmark is not { } bookmark) return;
-        var index = Rows.IndexOf(bookmark.Id);
+        var index = Shown.IndexOfId(bookmark.Id);
         if (index >= 0) SetAnchor(index, bookmark.Inset);
     }
 
@@ -71,16 +87,25 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
 
     public void ScrollToRow(int index, double pixelsIntoRow = 0)
     {
-        if (index < 0 || index >= Rows.Count) throw new ArgumentOutOfRangeException(nameof(index));
+        if (index < 0 || index >= Shown.Count) throw new ArgumentOutOfRangeException(nameof(index));
         var rowInset = Math.Max(0, pixelsIntoRow);
-        Rows.ScrollBookmark = (Rows[index].Id, rowInset);
+        Rows.ScrollBookmark = (Shown[index].Id, rowInset);
         SetAnchor(index, rowInset);
         InvalidateMeasure();
+    }
+
+    /// <summary>Scrolls to a source row, or to the summary row of the folded group holding it.</summary>
+    public void ScrollToRow(TranscriptRow row, double pixelsIntoRow = 0)
+    {
+        var index = Shown.IndexFor(row);
+        if (index < 0) throw new ArgumentException("Row is not in this transcript", nameof(row));
+        ScrollToRow(index, pixelsIntoRow);
     }
 
     private void SetAnchor(int index, double rowInset)
     {
         first = index;
+        anchorRow = Shown[index];
         inset = rowInset;
         SetAndRaise(FollowingProperty, ref following, false);
     }
@@ -96,12 +121,12 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         get => published;
         set
         {
-            if (publishing || Rows.Count == 0 || value.Y == Offset.Y) return;
+            if (publishing || Shown.Count == 0 || value.Y == Offset.Y) return;
             var y = Math.Max(0, value.Y);
             if (y >= Extent.Height - Viewport.Height) JumpToLatest();
             else
             {
-                int lo = 0, hi = Rows.Count;
+                int lo = 0, hi = Shown.Count;
                 while (hi - lo > 1)
                 {
                     int mid = (lo + hi) / 2;
@@ -134,9 +159,11 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         }
         var stale = realized.Keys.ToHashSet();
         layout.Clear();
+        var shown = Shown;
+        shown.Ensure();
         Control MeasureRow(int index)
         {
-            var row = Rows[index];
+            var row = shown[index];
             stale.Remove(row);
             if (!realized.TryGetValue(row, out var view))
             {
@@ -155,12 +182,12 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         // Fill forward from the identity anchor, or backward from the tail. Backfill
         // when a resize or an estimated scrollbar jump would leave blank space.
         var height = availableSize.Height;
-        if (Rows.Count > 0 && height > 0)
+        if (shown.Count > 0 && height > 0)
         {
-            if (Following) first = Rows.Count;
+            if (Following) first = shown.Count;
             double start = Following ? 0 : -inset;
             double bottom = start;
-            for (int i = first; i < Rows.Count && bottom < height; i++)
+            for (int i = first; i < shown.Count && bottom < height; i++)
             {
                 var view = MeasureRow(i);
                 if (i == first) start = bottom = -Math.Min(inset, Math.Max(0, view.DesiredSize.Height - 1));
@@ -176,13 +203,14 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
             }
             inset = Math.Max(0, -top);
         }
+        anchorRow = first < shown.Count ? shown[first] : null;
         foreach (var row in stale)
         {
             Children.Remove(realized[row]);
             realized.Remove(row);
         }
         Viewport = availableSize;
-        Extent = new(width, Math.Max(height, heights.Top(Rows.Count)));
+        Extent = new(width, Math.Max(height, heights.Top(shown.Count)));
         published = new(0, heights.Top(first) + inset);
         publishing = true;
         try { RaiseScrollInvalidated(EventArgs.Empty); }

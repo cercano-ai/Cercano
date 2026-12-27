@@ -46,7 +46,11 @@ internal sealed class TranscriptTemplate : Border
             body.Text = row.Text;
             panel.Children.Add(body);
         }
-        if (detailToggle != null) detailToggle.Content = row.Expanded ? "▾" : "▸";
+        if (detailToggle != null)
+        {
+            detailToggle.Content = row.Expanded ? "▾" : "▸";
+            detailToggle.IsChecked = row.Expanded;
+        }
         // The virtualizer needs the new height in this measure pass, before
         // Avalonia's deferred child layout queue has propagated up the tree.
         Child?.InvalidateMeasure();
@@ -99,8 +103,12 @@ internal sealed class TranscriptTemplate : Border
             body.FontSize = 15;
             body.LineHeight = 21;
         }
-        if (row.Kind == TranscriptKind.Code ||
-            (row.Kind == TranscriptKind.Tool && row.ToolUseId != null))
+        if (row.Kind == TranscriptKind.Tool && row.Blocks == null)
+        {
+            BuildToolLine(row, accent);
+            return;
+        }
+        if (row.Kind == TranscriptKind.Code)
             body.FontFamily = "Menlo, Consolas, monospace";
         if (row.Kind == TranscriptKind.Recap) body.FontStyle = FontStyle.Italic;
         if (heading != null || markdown != null)
@@ -135,29 +143,6 @@ internal sealed class TranscriptTemplate : Border
                     Children = { label }
                 };
                 Child = stack;
-                if (row.Kind == TranscriptKind.Tool && row.ToolUseId != null)
-                {
-                    detailToggle = new ToggleButton
-                    {
-                        Content = row.Expanded ? "▾" : "▸",
-                        FontFamily = new FontFamily("Menlo, Consolas, monospace"),
-                        FontSize = 12,
-                        Padding = new(6, 0),
-                        MinWidth = 0,
-                        MinHeight = 0
-                    };
-                    detailToggle.Bind(ToggleButton.ForegroundProperty, new DynamicResourceExtension(accent));
-                    Avalonia.Automation.AutomationProperties.SetName(detailToggle, "Toggle tool detail");
-                    detailToggle.IsChecked = row.Expanded;
-                    detailToggle.Click += (_, _) =>
-                    {
-                        var expand = !row.Expanded;
-                        if (row.ToggleDetail is { } toggle) toggle(row, expand);
-                        else if (TopLevel.GetTopLevel(detailToggle) is MainWindow { DataContext: WorkspaceViewModel vm })
-                            vm.RequestToolDetail(row, expand);
-                    };
-                    stack.Children.Insert(0, detailToggle);
-                }
                 // Rows with saved blocks render the blocks instead of the flat body.
                 if (markdown != null || row.Blocks == null) stack.Children.Add(content);
             }
@@ -200,6 +185,57 @@ internal sealed class TranscriptTemplate : Border
             button.Click += (_, _) => row.OpenImage(index);
             host.Children.Add(button);
         }
+    }
+
+    private void BuildToolLine(TranscriptRow row, string accent)
+    {
+        Margin = new(24, 2);
+        body.FontFamily = "Menlo, Consolas, monospace";
+        body.FontSize = 14;
+        body.TextWrapping = TextWrapping.NoWrap;
+        body.TextTrimming = TextTrimming.CharacterEllipsis;
+        body.MaxLines = 1;
+        var line = new DockPanel();
+        if (row.IsToolGroup || row.ToolUseId != null)
+        {
+            detailToggle = new ToggleButton
+            {
+                Content = row.Expanded ? "▾" : "▸",
+                FontFamily = new FontFamily("Menlo, Consolas, monospace"),
+                FontSize = 12,
+                Padding = new(6, 0),
+                MinWidth = 0,
+                MinHeight = 0
+            };
+            detailToggle.Bind(ToggleButton.ForegroundProperty, new DynamicResourceExtension(accent));
+            Avalonia.Automation.AutomationProperties.SetName(detailToggle, row.IsToolGroup ? "Toggle tool group" : "Toggle tool detail");
+            detailToggle.IsChecked = row.Expanded;
+            detailToggle.Click += (_, _) =>
+            {
+                var expand = !row.Expanded;
+                if (row.ToggleDetail is { } toggle) toggle(row, expand);
+                else if (TopLevel.GetTopLevel(detailToggle) is MainWindow { DataContext: WorkspaceViewModel vm })
+                    {
+                        if (row.IsToolGroup) vm.ToggleToolGroup(row);
+                        else vm.RequestToolDetail(row, expand);
+                    }
+            };
+            DockPanel.SetDock(detailToggle, Dock.Left);
+            line.Children.Add(detailToggle);
+        }
+        if (!row.IsToolGroup)
+        {
+            var label = new TextBlock
+            {
+                Text = "TOOL", FontFamily = body.FontFamily, FontSize = 14,
+                LineHeight = 25, Margin = new(4, 0, 10, 0)
+            };
+            label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(accent));
+            DockPanel.SetDock(label, Dock.Left);
+            line.Children.Add(label);
+        }
+        line.Children.Add(markdown is { } panel ? panel : body);
+        Child = line;
     }
 
     // Assistant Markdown rendering, matching the terminal's Glamour style in

@@ -35,7 +35,11 @@ public sealed partial class WorkspaceViewModel
     {
         if (!CanCheckHistory || selected == null || agent == null) return;
         var id = selected.Id;
-        var fresh = new TranscriptRows { ScrollBookmark = Transcript.ScrollBookmark };
+        var fresh = new TranscriptRows
+        {
+            ScrollBookmark = Transcript.ScrollBookmark,
+            ExpandedToolGroups = new(Transcript.ExpandedToolGroups, StringComparer.Ordinal)
+        };
         HistoryLoaded = ReadAsync(agent, id, fresh, stage: true);
         UpdateActions();
         await HistoryLoaded;

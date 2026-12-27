@@ -163,7 +163,7 @@ public partial class MainWindow
         if (findActive < 0 && findMatches.Count > 0)
         {
             findActive = findOccurrence = 0;
-            transcript?.ScrollToRow(findMatches[0].Row);
+            transcript?.ScrollToRow(findMatches[0].Entry);
         }
         UpdateFindCount();
     }
@@ -183,7 +183,7 @@ public partial class MainWindow
             findActive = (findActive + 1) % findMatches.Count;
             findOccurrence = 0;
         }
-        VisibleTranscript?.ScrollToRow(findMatches[findActive].Row);
+        VisibleTranscript?.ScrollToRow(findMatches[findActive].Entry);
         UpdateFindCount();
     }
 

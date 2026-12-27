@@ -43,6 +43,21 @@ public sealed class TranscriptRow : INotifyPropertyChanged
     public bool HasDetail { get; internal set; }
     public Action<TranscriptRow, bool>? ToggleDetail { get; internal set; }
 
+    // Presentation-only summary row for a contiguous run of tool rows. Text holds the
+    // summary ("3 tool calls (2 Read, Edit)") and Expanded the group's fold state.
+    public bool IsToolGroup { get; internal init; }
+    internal TranscriptPresentation? ToolGroup { get; init; }
+    internal TranscriptRow? GroupFirst { get; set; }
+
+    internal void SetGroupSummary(string text)
+    {
+        snapshot = text;
+        PropertyChanged?.Invoke(this, new(nameof(Text)));
+    }
+
+    // The collapsed one-line text, even while per-call detail is showing.
+    internal string SummaryText => summary ?? Text;
+
     public void OpenImage(int blockIndex) => openImage?.Invoke(this, blockIndex);
 
     internal void ShowDetail(string text)
@@ -87,6 +102,8 @@ public sealed class TranscriptRows
     private readonly Dictionary<string, TranscriptRow> byId = new();
     internal event Action<int>? Inserted; // number inserted before existing rows; zero for append
     internal event Action<TranscriptRow>? Updated;
+    internal event Action? Regrouped; // a tool group expanded or collapsed
+    private TranscriptPresentation? display;
     public int Count => rows.Count;
     public TranscriptRow this[int index] => rows[index];
     public long TextUpdates { get; private set; }
@@ -95,6 +112,14 @@ public sealed class TranscriptRows
     internal string DevWorkDir { get; set; } = "";
     internal (string Id, double Inset)? ScrollBookmark { get; set; }
 
+    // Expanded tool groups, keyed by member row ids so the state survives regrouping,
+    // appended calls, prepended history pages and new views over these rows.
+    internal HashSet<string> ExpandedToolGroups { get; init; } = new(StringComparer.Ordinal);
+
+    /// <summary>What the transcript view shows: these rows with contiguous tool rows folded.</summary>
+    internal TranscriptPresentation Display => display ??= new(this);
+    internal void RaiseRegrouped() => Regrouped?.Invoke();
+
     internal TranscriptRow? Find(string id) => byId.GetValueOrDefault(id);
     internal int IndexOf(string id) => byId.TryGetValue(id, out var row) ? rows.IndexOf(row) : -1;
 
@@ -102,6 +127,7 @@ public sealed class TranscriptRows
     {
         byId.Add(row.Id, row);
         rows.Add(row);
+        display?.Invalidate();
         Inserted?.Invoke(0);
     }
 
@@ -115,6 +141,7 @@ public sealed class TranscriptRows
                 throw new ArgumentException("Duplicate transcript id", nameof(history));
         foreach (var row in page) byId.Add(row.Id, row);
         rows.InsertRange(0, page);
+        display?.Invalidate();
         Inserted?.Invoke(page.Length);
     }
 
@@ -125,10 +152,15 @@ public sealed class TranscriptRows
         if (text.Length == 0) return;
         TextUpdates++;
         Updated?.Invoke(row);
+        display?.SourceUpdated(row);
     }
 
     public void Complete(string id) => AppendDelta(id, "", true);
 
     // Re-raise the update for a row mutated outside streaming, so realized views refresh.
-    internal void Refresh(TranscriptRow row) => Updated?.Invoke(row);
+    internal void Refresh(TranscriptRow row)
+    {
+        Updated?.Invoke(row);
+        display?.SourceUpdated(row);
+    }
 }

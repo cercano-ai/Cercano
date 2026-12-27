@@ -10,6 +10,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
 {
     private readonly Dictionary<string, string> drafts = new();
     private readonly Dictionary<string, (string Id, double Inset)> scrollBookmarks = new();
+    private readonly Dictionary<string, HashSet<string>> toolGroupStates = new();
     private ChatSummary? selected;
     private string query = "";
     private IReadOnlyList<ChatSummary> history = [];
@@ -97,6 +98,8 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         {
             if (Transcript.ScrollBookmark is { } bookmark) scrollBookmarks[previous.Id] = bookmark;
             else scrollBookmarks.Remove(previous.Id);
+            if (Transcript.ExpandedToolGroups.Count != 0) toolGroupStates[previous.Id] = new(Transcript.ExpandedToolGroups);
+            else toolGroupStates.Remove(previous.Id);
             // A pending rollover belongs to the chat it was offered in; leaving the
             // chat drops it, like the other per-chat state the selection swaps.
             rollovers.Remove(previous.Id);
@@ -111,6 +114,8 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         Transcript = reply?.Rows ?? new();
         Transcript.ScrollBookmark = value != null && scrollBookmarks.TryGetValue(value.Id, out var saved)
             ? saved : null;
+        if (reply == null && value != null && toolGroupStates.TryGetValue(value.Id, out var groups))
+            Transcript.ExpandedToolGroups.UnionWith(groups);
         SetPreviewImage(null);
         if (reply != null) RestorePreview();
         Changed(nameof(Transcript));

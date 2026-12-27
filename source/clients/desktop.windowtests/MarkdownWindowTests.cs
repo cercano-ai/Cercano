@@ -148,7 +148,7 @@ public sealed class MarkdownWindowTests
     {
         var control = Assert.Single(window.GetVisualDescendants().OfType<TranscriptControl>());
         var template = Assert.Single(control.Children.OfType<Border>());
-        var host = Assert.IsType<StackPanel>(template.Child);
+        var host = Assert.IsAssignableFrom<Panel>(template.Child);
         return Assert.IsType<StackPanel>(Assert.Single(host.Children.OfType<StackPanel>()));
     }
 
