@@ -113,7 +113,7 @@ public sealed partial class WorkspaceViewModel
         turn.Role == "system" && (turn.Body.StartsWith("sub-agent failed:", StringComparison.Ordinal) ||
                                   turn.Body.Contains(" failed:", StringComparison.Ordinal))));
 
-    private static TranscriptRow? ChildTurnRow(Agent.ContextTurn turn, int index)
+    internal static TranscriptRow? ChildTurnRow(Agent.ContextTurn turn, int index)
     {
         if (turn == null) return null;
         var id = $"child:{index}";
@@ -127,7 +127,7 @@ public sealed partial class WorkspaceViewModel
         {
             "user" => new(id, TranscriptKind.User, turn.Body),
             "assistant" => new(id, TranscriptKind.Assistant, turn.Body),
-            "system" => new(id, TranscriptKind.Info, turn.Body),
+            "system" => HostEnvelope.Visible(turn.Body) is { } info ? new(id, TranscriptKind.Info, info) : null,
             _ => null
         };
     }

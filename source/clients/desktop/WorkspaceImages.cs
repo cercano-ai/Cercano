@@ -162,6 +162,12 @@ public sealed partial class WorkspaceViewModel
                 _ => TranscriptKind.Info
             };
             var text = turn.Content;
+            // Host-authored completion wakes are model input, not transcript cards.
+            if (kind == TranscriptKind.Info)
+            {
+                if (HostEnvelope.Visible(text) is not { } visible) continue;
+                text = visible;
+            }
             IReadOnlyList<SavedBlock>? blocks = null;
             if (kind == TranscriptKind.User)
             {

@@ -133,6 +133,8 @@ public sealed class TurnOutput(TranscriptRows rows)
 
     private void AppendIfPresent(TranscriptKind kind, string text)
     {
+        // Host completion wakes never render as Info cards.
+        if (kind == TranscriptKind.Info && text.Length != 0) text = HostEnvelope.Visible(text) ?? "";
         if (text.Length != 0)
             Append(kind, text);
     }
