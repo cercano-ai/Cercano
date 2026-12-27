@@ -91,6 +91,9 @@ public partial class MainWindow : Window
                 model.CloseWindow = Close;
             }
         };
+        // Another client may have renamed, created or deleted chats, or the agent may have
+        // named this one, while the window was in the background.
+        Activated += (_, _) => { if (DataContext is WorkspaceViewModel model) _ = model.RefreshOnActivationAsync(); };
         InitializePaneLayout();
         InitializeHelp();
         InitializeSettings();

@@ -144,6 +144,8 @@ public sealed class MainWindowTests
             Assert.Equal(1, CountChatButtons("Unassigned chat"));
             Click(window, Header("Collapse No project"));
             Assert.Equal(0, CountChatButtons("Unassigned chat"));
+            Assert.Equal(["Project A", ""], SavedCollapsed());
+            var folded = File.ReadAllText(path);
 
             search.Text = "Image";
             Assert.Equal(1, CountChatButtons("Image chat"));
@@ -152,6 +154,7 @@ public sealed class MainWindowTests
             Assert.NotNull(Header("Collapse Project A"));
             search.Text = "";
             Assert.Equal(0, CountChatButtons("Image chat"));
+            Assert.Equal(folded, File.ReadAllText(path)); // Search never rewrites preferences.
             Click(window, Header("Expand Project A"));
             Assert.Equal(1, CountChatButtons("Image chat"));
             Assert.Equal(2, CountChatButtons("Other chat"));
@@ -159,12 +162,39 @@ public sealed class MainWindowTests
             Assert.Same(selected, model.Selected);
             Assert.Same(transcript, model.Transcript);
             Assert.Equal("Keep this draft", model.Draft);
-            Assert.Equal(preferences, File.ReadAllText(path));
+
+            // Only the explicitly folded project is added to saved preferences; pins and
+            // recents are unchanged and no titles or paths are written.
+            using (var before = JsonDocument.Parse(preferences))
+            {
+                var original = Assert.Single(before.RootElement.EnumerateObject()).Value;
+                Assert.False(original.TryGetProperty("Collapsed", out _));
+                var current = SavedAgent();
+                Assert.Equal(original.GetProperty("Pins").GetRawText(), current.GetProperty("Pins").GetRawText());
+                Assert.Equal(original.GetProperty("Recents").GetRawText(), current.GetProperty("Recents").GetRawText());
+            }
+            Assert.Equal([""], SavedCollapsed());
+            var saved = File.ReadAllText(path);
+            foreach (var title in new[] { "Image chat", "Other chat", "Pinned chat", "Unassigned chat", "No project" })
+                Assert.DoesNotContain(title, saved);
+            Assert.DoesNotContain(root.FullName, saved);
+            Assert.DoesNotContain("fixture", saved);
 
             var otherWindowModel = new WorkspaceViewModel();
             await otherWindowModel.LoadAsync(agent, "fixture", timeout.Token);
             await otherWindowModel.ConfigureNavigationAsync("fixture", new ChatNavigation(path));
-            Assert.Contains(otherWindowModel.Sidebar, e => e.Chat?.Id == "unassigned");
+            Assert.DoesNotContain(otherWindowModel.Sidebar, e => e.Chat?.Id == "unassigned");
+            Assert.Contains(otherWindowModel.Sidebar, e => e.ProjectKey == "" && e.Collapsed);
+            Assert.Contains(otherWindowModel.Sidebar, e => e.ProjectKey == "Project A" && !e.Collapsed);
+            Assert.Contains(otherWindowModel.Sidebar, e => e.Chat?.Id == "image");
+
+            JsonElement SavedAgent()
+            {
+                using var document = JsonDocument.Parse(File.ReadAllText(path));
+                return Assert.Single(document.RootElement.EnumerateObject()).Value.Clone();
+            }
+            string[] SavedCollapsed() =>
+                SavedAgent().GetProperty("Collapsed").EnumerateArray().Select(e => e.GetString()!).ToArray();
 
             IEnumerable<Button> VisibleButtons()
             {

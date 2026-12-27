@@ -52,6 +52,9 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
                 history = [owner, ..chats];
             }
         }
+        // A successful unfiltered list is the complete inventory; empty never prunes.
+        if (chats.Count != 0) PruneNavigation(history.Select(c => c.Id));
+        lastMetadataRefresh = DateTime.UtcNow;
         Changed(nameof(Chats)); Changed(nameof(Sidebar));
         Changed(nameof(ChatAction));
         Status = connectedStatus;

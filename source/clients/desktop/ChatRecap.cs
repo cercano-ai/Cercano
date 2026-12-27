@@ -88,6 +88,7 @@ public sealed partial class WorkspaceViewModel
             var newTitle = !string.IsNullOrWhiteSpace(title) && TitleEdit(id) == edit && !RenamePending(id)
                 ? title : current.Title;
             if (current.Recap == recap && current.Title == newTitle) return;
+            MarkMetadataWrite(id);
             var titleChanged = current.Title != newTitle;
             history = history.Select(c => c.Id == id ? c with { Recap = recap, Title = newTitle } : c).ToArray();
             // A recap refresh must not go through the selection setter or reload the transcript.

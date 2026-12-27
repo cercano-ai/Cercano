@@ -4,7 +4,11 @@ using System.Text.Json;
 
 namespace Cercano.Desktop;
 
-public sealed record ChatNavigationSnapshot(IReadOnlyList<string> Pins, IReadOnlyList<string> Recents);
+public sealed record ChatNavigationSnapshot(IReadOnlyList<string> Pins, IReadOnlyList<string> Recents)
+{
+    /// <summary>Project keys the user explicitly folded in the sidebar.</summary>
+    public IReadOnlyList<string> CollapsedProjects { get; init; } = [];
+}
 
 /// <summary>
 /// Device-local sidebar preferences. Share one instance per file within the client.
@@ -13,6 +17,7 @@ public sealed record ChatNavigationSnapshot(IReadOnlyList<string> Pins, IReadOnl
 public sealed class ChatNavigation
 {
     public const int RecentLimit = 20;
+    public const int CollapsedLimit = 200;
     private static readonly AgentPreferences Empty = new([], []);
     private readonly object gate = new();
     private readonly string path;
@@ -39,8 +44,24 @@ public sealed class ChatNavigation
         lock (gate)
         {
             var state = agents.GetValueOrDefault(agentId, Empty);
-            return new(Array.AsReadOnly(state.Pins), Array.AsReadOnly(state.Recents));
+            return new(Array.AsReadOnly(state.Pins), Array.AsReadOnly(state.Recents))
+            {
+                CollapsedProjects = Array.AsReadOnly(state.Collapsed ?? [])
+            };
         }
+    }
+
+    /// <summary>Call only for an explicit fold or unfold, never for a transient reveal or search.</summary>
+    public void SetProjectCollapsed(string agentId, string project, bool collapsed)
+    {
+        ArgumentNullException.ThrowIfNull(project); // "" is the "No project" group
+        Update(agentId, state =>
+        {
+            var current = state.Collapsed ?? [];
+            if (!collapsed) return state with { Collapsed = Without(current, project) is { Length: > 0 } rest ? rest : null };
+            if (current.Contains(project, StringComparer.Ordinal)) return state;
+            return state with { Collapsed = [..current.TakeLast(CollapsedLimit - 1), project] };
+        });
     }
 
     public void SetPinned(string agentId, string conversationId, bool pinned)
@@ -68,7 +89,10 @@ public sealed class ChatNavigation
     public void RemoveDeleted(string agentId, string conversationId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);
-        Update(agentId, state => new(Without(state.Pins, conversationId), Without(state.Recents, conversationId)));
+        Update(agentId, state => state with
+        {
+            Pins = Without(state.Pins, conversationId), Recents = Without(state.Recents, conversationId)
+        });
     }
 
     /// <summary>Prune both lists using a successful, complete agent inventory, never a filtered or partial page.</summary>
@@ -76,7 +100,11 @@ public sealed class ChatNavigation
     {
         ArgumentNullException.ThrowIfNull(existingConversationIds);
         var existing = new HashSet<string>(existingConversationIds, StringComparer.Ordinal);
-        Update(agentId, state => new([..state.Pins.Where(existing.Contains)], [..state.Recents.Where(existing.Contains)]));
+        // Project folds are keyed by project, not conversation, so they're kept.
+        Update(agentId, state => state with
+        {
+            Pins = [..state.Pins.Where(existing.Contains)], Recents = [..state.Recents.Where(existing.Contains)]
+        });
     }
 
     private static string[] Without(string[] ids, string removed) => [..ids.Where(id => id != removed)];
@@ -88,10 +116,11 @@ public sealed class ChatNavigation
         {
             var previous = agents.GetValueOrDefault(agentId, Empty);
             var next = change(previous);
-            if (previous.Pins.SequenceEqual(next.Pins) && previous.Recents.SequenceEqual(next.Recents)) return;
+            if (previous.Pins.SequenceEqual(next.Pins) && previous.Recents.SequenceEqual(next.Recents)
+                && (previous.Collapsed ?? []).SequenceEqual(next.Collapsed ?? [])) return;
 
             var updated = new Dictionary<string, AgentPreferences>(agents, StringComparer.Ordinal);
-            if (next.Pins.Length == 0 && next.Recents.Length == 0) updated.Remove(agentId);
+            if (next.IsEmpty) updated.Remove(agentId);
             else updated[agentId] = next;
             Save(updated);
             agents = updated;
@@ -111,7 +140,10 @@ public sealed class ChatNavigation
                     if (string.IsNullOrWhiteSpace(agentId) || state == null) continue;
                     var pins = Normalize(state.Pins).ToArray();
                     var recents = Normalize(state.Recents).Take(RecentLimit).ToArray();
-                    if (pins.Length != 0 || recents.Length != 0) result.Add(agentId, new(pins, recents));
+                    var collapsed = (state.Collapsed ?? []).Where(p => p != null).Distinct(StringComparer.Ordinal)
+                        .TakeLast(CollapsedLimit).ToArray();
+                    var loaded = new AgentPreferences(pins, recents, collapsed.Length == 0 ? null : collapsed);
+                    if (!loaded.IsEmpty) result.Add(agentId, loaded);
                 }
         }
         catch (FileNotFoundException) { }
@@ -168,5 +200,13 @@ public sealed class ChatNavigation
             bufferSize: 4096, FileOptions.None, security);
     }
 
-    private sealed record AgentPreferences(string[] Pins, string[] Recents);
+    // Collapsed is optional so files written before project folds still load.
+    // Null when empty, so files without folds keep the original Pins/Recents shape.
+    private sealed record AgentPreferences(string[] Pins, string[] Recents,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        string[]? Collapsed = null)
+    {
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool IsEmpty => Pins.Length == 0 && Recents.Length == 0 && (Collapsed ?? []).Length == 0;
+    }
 }

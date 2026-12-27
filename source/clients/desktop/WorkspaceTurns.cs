@@ -299,6 +299,8 @@ public sealed partial class WorkspaceViewModel
         async Task Tail(bool last)
         {
             if (refreshRecap) await RefreshRecapAsync(service, chat.Id, recapRequest, version, token);
+            // The agent names the chat after a debounced recap; read it again once that can land.
+            if (last && refreshRecap) ScheduleLateTitleReads(service, chat.Id, version, token);
             // A normally completed turn asks the agent for one short follow-up prompt.
             if (last && refreshRecap && ReferenceEquals(agent, service) && Selected?.Id == chat.Id) StartSuggestionFetch();
             // Completed turns change context usage and may change effective models.

@@ -40,7 +40,10 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
 
 public sealed partial class WorkspaceViewModel
 {
+    // Explicit folds (persisted per agent scope) and projects transiently unfolded for the active
+    // chat this window session; a reveal never rewrites the saved fold.
     private readonly HashSet<string> collapsedProjects = new(StringComparer.Ordinal);
+    private readonly HashSet<string> revealedProjects = new(StringComparer.Ordinal);
     private ChatNavigation? navigation;
     private string scope = "";
     private ChatNavigationSnapshot state = new([], []);
@@ -52,6 +55,11 @@ public sealed partial class WorkspaceViewModel
         {
             navigation = preferences ?? await Task.Run(() => new ChatNavigation());
             state = navigation.Get(scope);
+            collapsedProjects.Clear();
+            collapsedProjects.UnionWith(state.CollapsedProjects);
+            revealedProjects.Clear();
+            // A chat already active when folds arrive stays visible.
+            if (Selected is { } active && !state.Pins.Contains(active.Id)) revealedProjects.Add(active.Project);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -80,7 +88,7 @@ public sealed partial class WorkspaceViewModel
             var searching = Query.Length != 0;
             foreach (var project in visible.Values.GroupBy(c => c.Project))
             {
-                var collapsed = !searching && collapsedProjects.Contains(project.Key);
+                var collapsed = !searching && ProjectFolded(project.Key);
                 yield return new(project.Key.Length == 0 ? "No project" : project.Key, null, false, this)
                 {
                     ProjectKey = project.Key,
@@ -103,13 +111,27 @@ public sealed partial class WorkspaceViewModel
     // a later explicit collapse or a search keeps winning until the next selection.
     private void RevealSelected(ChatSummary chat)
     {
-        if (!state.Pins.Contains(chat.Id)) collapsedProjects.Remove(chat.Project);
+        if (!state.Pins.Contains(chat.Id)) revealedProjects.Add(chat.Project);
         RevealSidebarChat?.Invoke(chat.Id);
     }
 
+    private bool ProjectFolded(string project) =>
+        collapsedProjects.Contains(project) && !revealedProjects.Contains(project);
+
+    // An explicit fold or unfold replaces any reveal and is saved with the other sidebar
+    // preferences; without a store it still applies for this window.
     internal void ToggleProject(string project)
     {
-        if (!collapsedProjects.Remove(project)) collapsedProjects.Add(project);
+        var fold = !ProjectFolded(project);
+        revealedProjects.Remove(project);
+        if (fold) collapsedProjects.Add(project);
+        else collapsedProjects.Remove(project);
+        if (navigation != null)
+            try { navigation.SetProjectCollapsed(scope, project, fold); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Status = "Could not save project folds.";
+            }
         Changed(nameof(Sidebar));
     }
 
