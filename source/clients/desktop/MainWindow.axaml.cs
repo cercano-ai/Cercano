@@ -34,15 +34,67 @@ public partial class MainWindow : Window
             FileTypeFilter = [new("Images") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"] }]
         }));
 
+    // One dedicated setup wizard window per owner; both /setup and the
+    // "Processing setup…" button route here. Routing settings remain
+    // independently available in Settings.
+    private SetupWizardWindow? setupWizard;
+    private CancellationTokenSource? setupOpening;
+
+    private async void OpenSetupWizard()
+    {
+        if (!IsVisible || setupOpening != null || DataContext is not WorkspaceViewModel model) return;
+        if (setupWizard is { IsVisible: true })
+        {
+            setupWizard.Activate();
+            return;
+        }
+        if (model.LoginSession is not ISetupWizardSession session)
+        {
+            // Viewer or disconnected sessions cannot run the wizard; keep
+            // Routing settings available as the fallback surface.
+            if (SettingsRoot.IsVisible) SelectPage("Routing");
+            else { currentPage = "Routing"; OpenSettings(); }
+            return;
+        }
+        using var opening = new CancellationTokenSource();
+        setupOpening = opening;
+        bool IsCurrent() => !opening.IsCancellationRequested && IsVisible &&
+            ReferenceEquals(DataContext, model) && ReferenceEquals(model.LoginSession, session);
+        try
+        {
+            var flow = await SetupWizardFlow.StartAsync(session, new SetupWizardStore(), opening.Token);
+            if (!IsCurrent()) return;
+
+            var wizard = new SetupWizardWindow(session, flow);
+            wizard.Closed += (_, _) => { if (ReferenceEquals(setupWizard, wizard)) setupWizard = null; };
+            wizard.Show(this);
+            if (wizard.IsVisible) setupWizard = wizard;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Grpc.Core.RpcException or TimeoutException or OperationCanceledException)
+        {
+            if (IsCurrent()) model.ReportStatus("Could not open the setup wizard. Check the agent connection.");
+        }
+        finally
+        {
+            if (ReferenceEquals(setupOpening, opening)) setupOpening = null;
+        }
+    }
+
     public MainWindow()
     {
         InitializeComponent();
+        Closed += (_, _) =>
+        {
+            var opening = setupOpening;
+            setupOpening = null;
+            opening?.Cancel();
+        };
         DataContextChanged += (_, _) =>
         {
             if (DataContext is WorkspaceViewModel model)
             {
                 model.PickProjectContext ??= ChooseProjectContext;
-                model.OpenSetup = () => { if (SettingsRoot.IsVisible) SelectPage("Routing"); else { currentPage = "Routing"; OpenSettings(); } };
+                model.OpenSetup = OpenSetupWizard;
                 model.OpenContextSettings = () => { currentPage = "Context"; OpenSettings(); };
                 model.OpenContextAction = name =>
                 {
