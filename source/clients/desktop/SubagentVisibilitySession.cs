@@ -9,16 +9,26 @@ namespace Cercano.Desktop;
 public interface ISubagentVisibilitySession
 {
     /// <summary>The persisted sub-agent identities for the parent conversation,
-    /// in spawn order. Dismissed children are filtered out server-side.</summary>
+    /// in spawn order. Dismissed children and terminal suites are filtered out
+    /// server-side. Throws when the list cannot be read, so an unreadable list is
+    /// never mistaken for "no children" (tab_visibility.go reconcile).</summary>
     Task<IReadOnlyList<Agent.SubAgentConversation>> ListAsync(string parent, CancellationToken token);
 
     /// <summary>Marks the child conversation so a resumed client does not reopen
-    /// its tab; true only when the write is confirmed.</summary>
+    /// its tab; true only when the write is confirmed, false when the outcome is
+    /// uncertain. Throws <see cref="SubagentVisibilityRejectedException"/> when the
+    /// agent definitively rejected the write.</summary>
     Task<bool> DismissAsync(string conversation, CancellationToken token);
 
-    /// <summary>Undoes a dismissal; true only when the write is confirmed.</summary>
+    /// <summary>Undoes a dismissal (explicit history open); same outcomes as
+    /// <see cref="DismissAsync"/>.</summary>
     Task<bool> ReopenAsync(string conversation, CancellationToken token);
 }
+
+/// <summary>The agent definitively refused a visibility write, so nothing was
+/// saved (tab_visibility.go: "rejected (visibility unchanged locally)"). Carries
+/// no agent error text.</summary>
+public sealed class SubagentVisibilityRejectedException() : Exception("Visibility change rejected.");
 
 public sealed partial class AgentSession : ISubagentVisibilitySession
 {
@@ -36,7 +46,7 @@ public sealed partial class AgentSession : ISubagentVisibilitySession
             return response.Subagents.ToArray();
         }
         catch (RpcException) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
-        catch (RpcException) { return Array.Empty<Wire.SubAgentConversation>(); } // No agent error text surfaces.
+        catch (RpcException) { throw new IOException("Sub-agent list unavailable."); } // No agent error text surfaces.
     }
 
     public async Task<bool> DismissAsync(string conversation, CancellationToken token)
@@ -53,7 +63,8 @@ public sealed partial class AgentSession : ISubagentVisibilitySession
             return true;
         }
         catch (RpcException) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
-        catch (RpcException) { return false; } // No agent error text surfaces.
+        catch (RpcException e) when (RejectedVisibility(e.StatusCode)) { throw new SubagentVisibilityRejectedException(); }
+        catch (RpcException) { return false; } // Uncertain outcome; no agent error text surfaces.
     }
 
     public async Task<bool> ReopenAsync(string conversation, CancellationToken token)
@@ -70,8 +81,15 @@ public sealed partial class AgentSession : ISubagentVisibilitySession
             return true;
         }
         catch (RpcException) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
-        catch (RpcException) { return false; } // No agent error text surfaces.
+        catch (RpcException e) when (RejectedVisibility(e.StatusCode)) { throw new SubagentVisibilityRejectedException(); }
+        catch (RpcException) { return false; } // Uncertain outcome; no agent error text surfaces.
     }
+
+    // Terminal parity (tab_visibility.go): these codes mean the write was refused,
+    // never applied; anything else leaves the outcome uncertain.
+    private static bool RejectedVisibility(StatusCode code) => code is StatusCode.InvalidArgument or
+        StatusCode.PermissionDenied or StatusCode.Unauthenticated or StatusCode.FailedPrecondition or
+        StatusCode.Unimplemented;
 
     /// <param name="parentScoped">True when the id is the parent conversation
     /// itself; child conversation ids are never compared against the pinned

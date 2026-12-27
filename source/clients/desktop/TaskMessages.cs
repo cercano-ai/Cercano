@@ -35,10 +35,30 @@ public sealed partial class WorkspaceViewModel
         Changed(nameof(TaskRows));
     }
 
+    // Shared by "Saved messages" and restore-time hydration of task tabs.
+    internal static void AppendSavedMessages(TranscriptRows rows, Agent.GetTaskMessagesResponse? result)
+    {
+        if (result == null) return;
+        if (result.Truncated) rows.Append(new("limit", TranscriptKind.Info, "Some message content was omitted."));
+        foreach (var message in result.Messages)
+        {
+            if (message == null) continue;
+            var kind = message.Role switch
+            {
+                "user" => TranscriptKind.User,
+                "assistant" => TranscriptKind.Assistant,
+                "tool" => TranscriptKind.Tool,
+                _ => (TranscriptKind?)null
+            };
+            if (kind.HasValue && message.Text.Length != 0) rows.Append(new($"saved:{rows.Count}", kind.Value, message.Text));
+        }
+    }
+
     public async Task ShowTaskMessages()
     {
         if (Viewing || ActiveTask is not { } tab || selected is not { } parent || agent is not ITaskMessages service ||
-            messageRead != null || lifetime.IsCancellationRequested || string.IsNullOrWhiteSpace(tab.Child)) return;
+            messageRead != null || lifetime.IsCancellationRequested || string.IsNullOrWhiteSpace(tab.Child) ||
+            !tab.HasTask) return; // a restored non-task child already shows its saved transcript
         using var read = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         messageRead = read;
         var rows = new TranscriptRows();
@@ -49,18 +69,7 @@ public sealed partial class WorkspaceViewModel
         try
         {
             var result = await service.ReadTaskMessagesAsync(parent.Id, tab.Id, tab.Child, read.Token);
-            if (result.Truncated) rows.Append(new("limit", TranscriptKind.Info, "Some message content was omitted."));
-            foreach (var message in result.Messages)
-            {
-                var kind = message.Role switch
-                {
-                    "user" => TranscriptKind.User,
-                    "assistant" => TranscriptKind.Assistant,
-                    "tool" => TranscriptKind.Tool,
-                    _ => (TranscriptKind?)null
-                };
-                if (kind.HasValue && message.Text.Length != 0) rows.Append(new($"saved:{rows.Count}", kind.Value, message.Text));
-            }
+            AppendSavedMessages(rows, result);
             if (rows.Count == 0) rows.Append(new("empty", TranscriptKind.Info, "No saved messages yet."));
         }
         catch (Exception e) when (e is RpcException or IOException or OperationCanceledException or InvalidOperationException)

@@ -30,6 +30,7 @@ public sealed class SubagentVisibilityTests
         var vm = new WorkspaceViewModel();
         await vm.LoadAsync(feed, "local", default);
         vm.Selected = Assert.Single(vm.Chats);
+        feed.ForgetRestoreRead(); // resume restore (restoreSubAgentTabs) lists once before the feed opens.
         var tab = Assert.Single(vm.TaskTabs);
 
         tab.Close();
@@ -58,6 +59,7 @@ public sealed class SubagentVisibilityTests
         var vm = new WorkspaceViewModel();
         await vm.LoadAsync(feed, "local", default);
         vm.Selected = Assert.Single(vm.Chats);
+        feed.ForgetRestoreRead(); // resume restore (restoreSubAgentTabs) lists once before the feed opens.
         Assert.Single(vm.TaskTabs).Close();
         await UntilAsync(() => feed.DismissCalls == 1);
         Assert.True(vm.MainVisible);
@@ -86,6 +88,7 @@ public sealed class SubagentVisibilityTests
         var vm = new WorkspaceViewModel();
         await vm.LoadAsync(feed, "local", default);
         vm.Selected = Assert.Single(vm.Chats);
+        feed.ForgetRestoreRead(); // resume restore (restoreSubAgentTabs) lists once before the feed opens.
         Assert.Single(vm.TaskTabs).Close();
         await UntilAsync(() => feed.DismissCalls == 1);
         Assert.True(vm.MainVisible);
@@ -112,6 +115,7 @@ public sealed class SubagentVisibilityTests
         var vm = new WorkspaceViewModel();
         await vm.LoadAsync(feed, "local", default);
         vm.Selected = Assert.Single(vm.Chats);
+        feed.ForgetRestoreRead(); // resume restore (restoreSubAgentTabs) lists once before the feed opens.
         Assert.Single(vm.TaskTabs).Close();
         Assert.Empty(vm.TaskTabs);
 
@@ -138,6 +142,7 @@ public sealed class SubagentVisibilityTests
         var vm = new WorkspaceViewModel();
         await vm.LoadAsync(feed, "local", default);
         vm.Selected = Assert.Single(vm.Chats);
+        feed.ForgetRestoreRead(); // resume restore (restoreSubAgentTabs) lists once before the feed opens.
         Assert.Single(vm.TaskTabs).Close();
 
         await UntilAsync(() => feed.ListCalls == 1);
@@ -159,6 +164,7 @@ public sealed class SubagentVisibilityTests
         var vm = new WorkspaceViewModel();
         await vm.LoadAsync(feed, "local", default);
         vm.Selected = Assert.Single(vm.Chats);
+        feed.ForgetRestoreRead(); // resume restore (restoreSubAgentTabs) lists once before the feed opens.
         Assert.Single(vm.TaskTabs).Close();
         await UntilAsync(() => feed.DismissCalls == 1);
         var observed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -207,12 +213,23 @@ public sealed class SubagentVisibilityTests
         public Exception? ListError, DismissError;
         public bool DismissResult = true, ReopenResult = true, HangDismiss;
 
+        public void ForgetRestoreRead()
+        {
+            Assert.Equal(1, ListCalls);
+            Assert.Equal(["a"], Listed);
+            ListCalls = 0;
+            Listed.Clear();
+        }
+
         public Task<IReadOnlyList<Agent.SubAgentConversation>> ListAsync(string parent, CancellationToken token)
         {
             Listed.Enqueue(parent);
             var call = ListCalls++;
             if (ListError != null) return Task.FromException<IReadOnlyList<Agent.SubAgentConversation>>(ListError);
-            var result = ListSequence is { } sequence && call < sequence.Count ? sequence[call] : ListResult;
+            // The restore read always sees the default list; sequences script reconcile reads.
+            var reconcile = DismissCalls + ReopenCalls == 0 ? -1 : call;
+            var result = ListSequence is { } sequence && reconcile >= 0 && reconcile < sequence.Count
+                ? sequence[reconcile] : ListResult;
             return Task.FromResult(result);
         }
 

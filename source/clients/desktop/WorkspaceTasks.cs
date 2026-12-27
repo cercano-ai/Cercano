@@ -19,6 +19,12 @@ public sealed class TaskTab(int number, string id, string child, TranscriptRows 
     internal bool Restored { get; set; }
     // A failure the user was watching (chatTab.postMortem): explicit close only.
     internal bool PostMortem { get; set; }
+    // False for a restored non-task child (keyed by child id): it has no task
+    // feed entry, cursor, or saved task messages.
+    internal bool HasTask { get; init; } = true;
+    // Restored from the saved child list on resume: kept when absent from a
+    // live snapshot (the saved transcript stays readable), but never stoppable.
+    internal bool Saved { get; set; }
     internal bool Done => WorkspaceViewModel.TerminalTaskStatus(Status);
     // True while this tab is the visible one; the study marks the active tab
     // with a gold label and an orange underline.
@@ -52,21 +58,31 @@ public sealed partial class WorkspaceViewModel
         // The tab always reopens locally; reopens persist separately, fire-and-forget.
         var parent = selected.Id;
         var feedToken = taskRead?.Token ?? CancellationToken.None;
-        var reopened = new List<string>();
+        var reopened = new List<(TaskTab Tab, bool WasRestored)>();
         foreach (var key in closedTabs.Where(key => key.Parent == parent).ToArray())
         {
             closedTabs.Remove(key);
             if (!tasks.TryGetValue(key.Task, out var tab)) continue;
+            var wasRestored = tab.Restored;
             // Terminal parity (reopenSubAgentTabCmd): an explicitly reopened tab is
             // restored and never auto-retired again.
             tab.Restored = true;
             if (agent is ISubagentVisibilitySession &&
-                !string.IsNullOrWhiteSpace(tab.Child) && tab.Child != parent) reopened.Add(tab.Child);
+                !string.IsNullOrWhiteSpace(tab.Child) && tab.Child != parent) reopened.Add((tab, wasRestored));
         }
         RefreshTabs();
         if (agent is ISubagentVisibilitySession visibility)
-            foreach (var child in reopened)
-                _ = PersistTabVisibilityAsync(visibility, parent, child, hide: false, feedToken);
+            foreach (var (tab, wasRestored) in reopened)
+                _ = PersistTabVisibilityAsync(visibility, parent, tab.Child, hide: false, feedToken, () =>
+                {
+                    // Rejected (tab_visibility.go): nothing was saved, so the
+                    // local reopen is undone, unless the tab already changed.
+                    if (tasks.GetValueOrDefault(tab.Id) != tab || closedTabs.Contains((parent, tab.Id))) return;
+                    closedTabs.Add((parent, tab.Id));
+                    tab.Restored = wasRestored;
+                    if (ActiveTask == tab) ShowMain();
+                    RefreshTabs();
+                });
     }
     public void ShowMain() => SwitchTab(null);
     private void SwitchTab(TaskTab? tab)
@@ -107,6 +123,22 @@ public sealed partial class WorkspaceViewModel
         taskRead = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         TaskReader = Follow(feed, selected.Id, taskRead);
     }
+
+    private TaskTab CreateTaskTab(string parent, string id, string child, TranscriptRows rows, bool hasTask)
+    {
+        TaskTab? tab = null;
+        tab = new(++nextTask, id, child, rows, () => Toggle(false), () => Toggle(true)) { HasTask = hasTask };
+        tasks.Add(id, tab);
+        return tab;
+        void Toggle(bool close)
+        {
+            if (selected?.Id != parent || tasks.GetValueOrDefault(id) != tab) return;
+            // Local close stays purely local: the feed keeps running, the
+            // task is never stopped, and the dismissal persists separately.
+            if (close) HideTaskTab(parent, tab!);
+            else if (!closedTabs.Contains((parent, id))) SwitchTab(tab);
+        }
+    }
     internal static bool TerminalTaskStatus(string status) =>
         status is "completed" or "failed" or "interrupted" or "stopped";
 
@@ -126,7 +158,12 @@ public sealed partial class WorkspaceViewModel
         if (firstClose && agent is ISubagentVisibilitySession visibility &&
             !string.IsNullOrWhiteSpace(tab.Child) && tab.Child != parent)
             _ = PersistTabVisibilityAsync(visibility, parent, tab.Child, hide: true,
-                taskRead?.Token ?? CancellationToken.None);
+                taskRead?.Token ?? CancellationToken.None, () =>
+                {
+                    // Rejected (tab_visibility.go): nothing was saved, so the tab
+                    // comes back unless it was reopened or replaced meanwhile.
+                    if (tasks.GetValueOrDefault(tab.Id) == tab && closedTabs.Remove((parent, tab.Id))) RefreshTabs();
+                });
     }
 
     // Auto-retirement (retireFinishedSubAgentTab): restored tabs are spared.
@@ -150,10 +187,18 @@ public sealed partial class WorkspaceViewModel
     {
         try
         {
+            // Saved child tabs come back before the subscription opens, so the live
+            // feed only ever updates them (no duplicate tabs, no stale overwrite).
+            if (feed is ISubagentVisibilitySession visibility && tasks.Count == 0)
+            {
+                await RestoreChildTabsAsync(visibility, parent, request);
+                if (request.IsCancellationRequested || request != taskRead) return;
+            }
             var seen = new HashSet<string>();
             // Terminal tasks this client never had a tab for: replay must not open them.
             var skipped = new HashSet<string>();
-            var cursors = tasks.ToDictionary(pair => pair.Key, pair => pair.Value.Sequence);
+            var cursors = tasks.Where(pair => pair.Value.HasTask)
+                .ToDictionary(pair => pair.Key, pair => pair.Value.Sequence);
             await foreach (var item in feed.FollowTasksAsync(parent, cursors, request.Token))
             {
                 if (request.IsCancellationRequested || request != taskRead) return;
@@ -176,17 +221,11 @@ public sealed partial class WorkspaceViewModel
                         skipped.Remove(id);
                         var rows = new TranscriptRows();
                         rows.Append(new("task", TranscriptKind.Info, snapshot.Task));
-                        tab = new(++nextTask, id, snapshot.ChildId, rows, () => Toggle(false), () => Toggle(true));
-                        tasks.Add(id, tab);
-                        void Toggle(bool close)
-                        {
-                            if (selected?.Id != parent || tasks.GetValueOrDefault(id) != tab) return;
-                            // Local close stays purely local: the feed keeps running, the
-                            // task is never stopped, and the dismissal persists separately.
-                            if (close) HideTaskTab(parent, tab);
-                            else if (!closedTabs.Contains((parent,id))) SwitchTab(tab);
-                        }
+                        tab = CreateTaskTab(parent, id, snapshot.ChildId, rows, hasTask: true);
                     }
+                    else if (!tab.HasTask) throw new InvalidDataException();
+                    else if (tab.Rows.Count == 0 && snapshot.Task.Length != 0)
+                        tab.Rows.Append(new("task", TranscriptKind.Info, snapshot.Task)); // restored tab's kickoff card
                     if (tab.Child != snapshot.ChildId) throw new InvalidDataException();
                     var previous = tab.Status;
                     tab.Status = snapshot.Status;
@@ -229,8 +268,13 @@ public sealed partial class WorkspaceViewModel
                 }
                 else if (item.SnapshotComplete)
                 {
-                    foreach (var id in tasks.Keys.Except(seen).ToArray())
+                    foreach (var id in tasks.Where(pair => pair.Value.HasTask).Select(pair => pair.Key).Except(seen).ToArray())
+                    {
+                        // A saved restored tab absent from the live snapshot stays as
+                        // history, but loses any stop grant from an earlier snapshot.
+                        if (tasks[id] is { Saved: true } kept) { kept.StopParent = null; continue; }
                         if (tasks.Remove(id, out var removed) && removed == ActiveTask) ShowMain();
+                    }
                     liveTaskFeed = feed;
                     TaskFeedLost = false;
                     RefreshTabs();
@@ -252,7 +296,7 @@ public sealed partial class WorkspaceViewModel
         }
     }
     private async Task PersistTabVisibilityAsync(ISubagentVisibilitySession visibility, string parent,
-        string child, bool hide, CancellationToken feedToken)
+        string child, bool hide, CancellationToken feedToken, Action? rejected = null)
     {
         // Fire-and-forget: never rethrow, never block the UI (terminal parity: the CLI
         // persists on close/reopen and, when the write outcome is uncertain, reconciles
@@ -260,20 +304,30 @@ public sealed partial class WorkspaceViewModel
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, feedToken);
         var token = linked.Token;
         var confirmed = false;
+        // Continuations stay on the caller's (UI) context: a rejection edits tab state.
         try
         {
-            confirmed = hide ? await visibility.DismissAsync(child, token).ConfigureAwait(false)
-                             : await visibility.ReopenAsync(child, token).ConfigureAwait(false);
+            confirmed = hide ? await visibility.DismissAsync(child, token)
+                             : await visibility.ReopenAsync(child, token);
         }
         catch (Exception ex) when (ex is OperationCanceledException) { return; }
+        catch (SubagentVisibilityRejectedException)
+        {
+            // Definitive refusal: no reconcile; the local change is undone.
+            if (token.IsCancellationRequested || lifetime.IsCancellationRequested || agent != visibility ||
+                selected?.Id != parent) return;
+            rejected?.Invoke();
+            Status = hide ? "Tab close was rejected." : "Tab reopen was rejected.";
+            return;
+        }
         catch (Exception) { /* Uncertain outcome: reconcile exactly once below. */ }
         if (!confirmed && !token.IsCancellationRequested)
         {
-            try { confirmed = await MatchesPersistedVisibilityAsync(visibility, parent, child, open: !hide, token).ConfigureAwait(false); }
+            try { confirmed = await MatchesPersistedVisibilityAsync(visibility, parent, child, open: !hide, token); }
             catch (Exception ex) when (ex is OperationCanceledException) { return; }
             catch (Exception) { }
         }
-        if (!confirmed) ReportTabVisibilityFailure(hide, visibility, parent);
+        if (!confirmed && !token.IsCancellationRequested) ReportTabVisibilityFailure(hide, visibility, parent);
     }
     private async Task<bool> MatchesPersistedVisibilityAsync(ISubagentVisibilitySession visibility,
         string parent, string child, bool open, CancellationToken token)

@@ -95,27 +95,36 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal ConcurrentQueue<Wire.CompareAndUpdateRoutingRequest> RoutingUpdates { get; } = new();
     private int routingReadCount;
 
+    internal sealed record SubagentScript(Wire.SubAgentConversation[] Children,
+        Wire.ContextTurn[]? Turns = null, StatusCode ListStatus = StatusCode.OK,
+        StatusCode DismissStatus = StatusCode.OK, StatusCode ReopenStatus = StatusCode.OK);
+    internal ConcurrentQueue<string> SubagentLists { get; } = new();
+    internal ConcurrentQueue<string> SubagentDismissals { get; } = new();
+    internal ConcurrentQueue<string> SubagentReopens { get; } = new();
+    internal ConcurrentQueue<string> ChildTurnReads { get; } = new();
+
     // null emulates an older agent that does not implement the policy RPC.
     private LoopbackAgent(bool? credentialsDisabled, Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer,
         McpScript? mcp, RoutingScript? routing, bool runtimeFeed, StatusCode firstSubscribeStatus,
-        ContextEditScript? contextEdit)
+        ContextEditScript? contextEdit, SubagentScript? subagents)
     {
         host = new HostBuilder().ConfigureWebHost(web => web
             .UseKestrel(options => options.Listen(IPAddress.Loopback, 0,
                 listener => listener.Protocols = HttpProtocols.Http2))
             .Configure(app => app.Run(context => HandleAsync(context, credentialsDisabled, keyReply, viewer, mcp,
-                routing, runtimeFeed, firstSubscribeStatus, contextEdit))))
+                routing, runtimeFeed, firstSubscribeStatus, contextEdit, subagents))))
             .Build();
     }
 
     internal static async Task<LoopbackAgent> StartAsync(CancellationToken token,
         bool? credentialsDisabled = false, Wire.SetCloudProfileKeyResponse? keyReply = null, ViewerScript? viewer = null,
         McpScript? mcp = null, RoutingScript? routing = null, bool runtimeFeed = false,
-        StatusCode firstSubscribeStatus = StatusCode.OK, ContextEditScript? contextEdit = null)
+        StatusCode firstSubscribeStatus = StatusCode.OK, ContextEditScript? contextEdit = null,
+        SubagentScript? subagents = null)
     {
         var agent = new LoopbackAgent(credentialsDisabled,
             keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true }, viewer, mcp, routing, runtimeFeed,
-            firstSubscribeStatus, contextEdit);
+            firstSubscribeStatus, contextEdit, subagents);
         try
         {
             await agent.host.StartAsync(token);
@@ -133,7 +142,7 @@ internal sealed class LoopbackAgent : IAsyncDisposable
 
     private async Task HandleAsync(HttpContext context, bool? credentialsDisabled,
         Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer, McpScript? mcp, RoutingScript? routing,
-        bool runtimeFeed, StatusCode firstSubscribeStatus, ContextEditScript? contextEdit)
+        bool runtimeFeed, StatusCode firstSubscribeStatus, ContextEditScript? contextEdit, SubagentScript? subagents)
     {
         var request = context.Request;
         var response = context.Response;
@@ -358,6 +367,41 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                     return;
                 }
                 reply = contextEdit.Delete ?? new Wire.DeleteConversationTurnsResponse();
+                break;
+            case "/agent.Agent/ListSubAgents" when subagents != null:
+                SubagentLists.Enqueue((await ReadUnaryAsync(request, Wire.ListSubAgentsRequest.Parser,
+                    context.RequestAborted)).ParentId);
+                if (subagents.ListStatus != StatusCode.OK)
+                {
+                    response.ContentType = "application/grpc";
+                    response.Headers["grpc-status"] = ((int)subagents.ListStatus).ToString(CultureInfo.InvariantCulture);
+                    response.Headers["grpc-message"] = "fixture-secret";
+                    return;
+                }
+                reply = new Wire.ListSubAgentsResponse { Subagents = { subagents.Children } };
+                break;
+            case "/agent.Agent/DismissSubAgent" when subagents != null:
+            case "/agent.Agent/ReopenSubAgent" when subagents != null:
+                var dismiss = path.EndsWith("/DismissSubAgent", StringComparison.Ordinal);
+                if (dismiss)
+                    SubagentDismissals.Enqueue((await ReadUnaryAsync(request, Wire.DismissSubAgentRequest.Parser,
+                        context.RequestAborted)).ConversationId);
+                else
+                    SubagentReopens.Enqueue((await ReadUnaryAsync(request, Wire.ReopenSubAgentRequest.Parser,
+                        context.RequestAborted)).ConversationId);
+                var writeStatus = dismiss ? subagents.DismissStatus : subagents.ReopenStatus;
+                if (writeStatus != StatusCode.OK)
+                {
+                    response.ContentType = "application/grpc";
+                    response.Headers["grpc-status"] = ((int)writeStatus).ToString(CultureInfo.InvariantCulture);
+                    return;
+                }
+                reply = dismiss ? new Wire.DismissSubAgentResponse() : new Wire.ReopenSubAgentResponse();
+                break;
+            case "/agent.Agent/GetConversationTurns" when subagents != null:
+                ChildTurnReads.Enqueue((await ReadUnaryAsync(request, Wire.GetConversationTurnsRequest.Parser,
+                    context.RequestAborted)).ConversationId);
+                reply = new Wire.GetConversationTurnsResponse { Turns = { subagents.Turns ?? [] } };
                 break;
             default:
                 response.ContentType = "application/grpc";
