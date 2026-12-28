@@ -200,11 +200,115 @@ public sealed class ResumeSendWindowTests(ITestOutputHelper output)
     }
 
     [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DelayedResumeKeepsTypingInTheSavedDraft(bool succeeds)
+    {
+        using var app = new CancellationTokenSource();
+        using var a = new Session("a");
+        using var b = new Session("b");
+        IAgentSession owner = a;
+        // Hold the simulated seven-second ownership check open across input, without a wall-clock sleep.
+        var completion = new TaskCompletionSource<IAgentSession>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var vm = new WorkspaceViewModel();
+        SetInternal(vm, "AdoptChat", new Action<IAgentSession>(session => owner = session));
+        SetInternal(vm, "ResumeOwner", new Func<string, CancellationToken, Task<IAgentSession>>((id, token) =>
+        {
+            Assert.Equal("b", id);
+            return completion.Task.WaitAsync(token);
+        }));
+        await vm.LoadAsync(a, "fixture", app.Token);
+        vm.Draft = "owner draft";
+        vm.Selected = vm.Chats.Single(chat => chat.Id == "b");
+        vm.Draft = "saved draft:";
+        await vm.HistoryLoaded.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var window = new MainWindow { Width = 1200, Height = 800, DataContext = vm };
+        window.Show();
+        try
+        {
+            Settle(window);
+            var resume = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => button.Content is "Resume chat");
+            var field = Assert.IsAssignableFrom<TextBox>(window.FindControl<ChatEditor>("Composer")?.Child);
+            var editor = Assert.IsType<ChatEditor>(window.FindControl<ChatEditor>("Composer"));
+            editor.SendGesture = new KeyGesture(Key.Enter);
+            var send = Assert.Single(window.GetVisualDescendants().OfType<Button>(), IsSend);
+            var ownerRow = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button =>
+                button.Classes.Contains("chat-open") && button.DataContext is SidebarEntry { Chat.Id: "a" });
+            Assert.True(ownerRow.IsEffectivelyVisible && ownerRow.IsEffectivelyEnabled);
+            field.CaretIndex = vm.Draft.Length;
+            Click(window, resume, settle: false);
+            Assert.True(vm.ChangingChat);
+            Assert.False(vm.CanSend);
+            Assert.Same(a, owner);
+            Type(PhysicalKey.A, "a");
+            var disabled = field.GetVisualAncestors().OfType<Control>().Where(control => !control.IsEnabled)
+                .Select(control => $"{control.GetType().Name}#{control.Name}");
+            output.WriteLine($"Pending Resume: locally disabled ancestors=[{string.Join(", ", disabled)}], " +
+                $"field enabled={field.IsEffectivelyEnabled}, readOnly={field.IsReadOnly}, focused={field.IsFocused}, draft='{vm.Draft}'");
+            Assert.Equal("saved draft:a", field.Text);
+            Assert.Equal(field.Text, vm.Draft);
+            Assert.Same(field, window.FocusManager?.GetFocusedElement());
+            Assert.True(field.IsEffectivelyEnabled);
+            Assert.False(field.IsReadOnly);
+
+            Settle(window);
+            Type(PhysicalKey.B, "b");
+            Assert.Equal("saved draft:ab", field.Text);
+            Assert.Equal(field.Text, vm.Draft);
+            Assert.True(vm.ChangingChat);
+            Assert.False(vm.CanSubmit);
+            Assert.False(send.IsEffectivelyEnabled);
+            Assert.False(ownerRow.IsEffectivelyEnabled);
+            Assert.False(window.FindControl<TextBox>("ChatSearch")!.IsEffectivelyEnabled);
+            Click(window, ownerRow, requireEnabled: false);
+            Assert.Equal("b", vm.Selected?.Id);
+            Assert.Same(field, window.FocusManager?.GetFocusedElement());
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.Equal("saved draft:ab", vm.Draft);
+            Assert.Equal("b", vm.Selected?.Id);
+            Assert.Empty(a.Sends);
+            Assert.Empty(b.Sends);
+
+            if (succeeds) completion.SetResult(b);
+            else completion.SetException(new IOException("Ownership refused"));
+            await FinishResume(vm, window);
+            Assert.Same(field, window.FocusManager?.GetFocusedElement());
+            Type(PhysicalKey.C, "c");
+
+            Assert.Same(succeeds ? b : a, owner);
+            Assert.Equal("b", vm.Selected?.Id);
+            Assert.Equal(succeeds, vm.CanSend);
+            Assert.Equal(!succeeds, vm.CanResumeChat);
+            if (succeeds) Assert.Equal("b", Assert.Single(b.HistoryReads));
+            else Assert.Empty(b.HistoryReads);
+            Assert.Equal("saved draft:abc", field.Text);
+            Assert.Equal(field.Text, vm.Draft);
+            Assert.Empty(a.Sends);
+            Assert.Empty(b.Sends);
+
+            vm.Selected = vm.Chats.Single(chat => chat.Id == "a");
+            Assert.Equal("owner draft", vm.Draft);
+            await vm.HistoryLoaded.WaitAsync(TimeSpan.FromSeconds(5));
+
+            void Type(PhysicalKey key, string text)
+            {
+                window.KeyPressQwerty(key, RawInputModifiers.None);
+                window.KeyTextInput(text);
+                window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            }
+        }
+        finally { window.Close(); app.Cancel(); }
+    }
+
+    [AvaloniaTheory]
     [InlineData(true, false, false)]
     [InlineData(true, true, false)]
     [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
     [InlineData(true, false, true)]
-    public async Task PendingResumeOnlyFocusesDraftOnSuccessWithoutLaterInteraction(
+    public async Task PendingResumeKeepsDraftFocusUnlessSuperseded(
         bool succeeds, bool moveFocus, bool switchSelection)
     {
         using var app = new CancellationTokenSource();
@@ -229,6 +333,7 @@ public sealed class ResumeSendWindowTests(ITestOutputHelper output)
             var toggle = Assert.IsType<ToggleButton>(window.FindControl<ToggleButton>("ProjectsToggle"));
             Click(window, resume);
             Assert.True(vm.ChangingChat);
+            Assert.Same(field, window.FocusManager?.GetFocusedElement());
             if (moveFocus)
             {
                 Click(window, toggle);
@@ -239,25 +344,31 @@ public sealed class ResumeSendWindowTests(ITestOutputHelper output)
                 var saved = vm.Selected;
                 vm.Selected = new ChatSummary("a", "Pinned A", "", "");
                 Assert.Equal("a", vm.Selected?.Id);
+                Assert.False(Assert.IsAssignableFrom<TextBox>(window.FindControl<ChatEditor>("Composer")?.Child).IsEffectivelyEnabled);
                 vm.Selected = saved;
             }
 
             if (succeeds) completion.SetResult(b);
             else completion.SetException(new InvalidOperationException());
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            while (vm.ChangingChat) await Task.Delay(10, timeout.Token);
-            await vm.HistoryLoaded.WaitAsync(timeout.Token);
-            Settle(window);
+            await FinishResume(vm, window);
 
             Assert.Equal(!succeeds, vm.CanResumeChat);
             var focused = window.FocusManager?.GetFocusedElement();
             output.WriteLine($"After pending Resume: success={succeeds}, movedFocus={moveFocus}, " +
                 $"switchedSelection={switchSelection}, focus={focused?.GetType().Name}, draftFocused={field.IsFocused}");
             if (moveFocus) Assert.Same(toggle, focused);
-            else if (succeeds && !switchSelection) Assert.Same(field, focused);
+            else if (!switchSelection) Assert.Same(field, focused);
             else Assert.NotSame(field, focused);
         }
         finally { window.Close(); app.Cancel(); }
+    }
+
+    private static async Task FinishResume(WorkspaceViewModel vm, MainWindow window)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (vm.ChangingChat) await Task.Delay(10, timeout.Token);
+        await vm.HistoryLoaded.WaitAsync(timeout.Token);
+        Settle(window);
     }
 
     private static bool IsSend(Button button) => button.Content is string text &&
@@ -272,9 +383,9 @@ public sealed class ResumeSendWindowTests(ITestOutputHelper output)
         window.UpdateLayout();
     }
 
-    private static void Click(MainWindow window, Control button)
+    private static void Click(MainWindow window, Control button, bool requireEnabled = true, bool settle = true)
     {
-        Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled,
+        Assert.True(button.IsEffectivelyVisible && (!requireEnabled || button.IsEffectivelyEnabled),
             $"'{(button as Button)?.Content ?? button.Name}' visible={button.IsEffectivelyVisible}, enabled={button.IsEffectivelyEnabled}");
         Assert.True(button.Bounds.Width > 0 && button.Bounds.Height > 0, $"Click target bounds: {button.Bounds}");
         var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window);
@@ -282,7 +393,7 @@ public sealed class ResumeSendWindowTests(ITestOutputHelper output)
         window.MouseMove(point.Value);
         window.MouseDown(point.Value, MouseButton.Left);
         window.MouseUp(point.Value, MouseButton.Left);
-        Settle(window);
+        if (settle) Settle(window);
     }
 
     private sealed class Session(string pin, bool failDispatch = false) : IAgentSession, ITurnSession

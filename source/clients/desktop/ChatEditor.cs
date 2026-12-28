@@ -83,10 +83,10 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
     public async Task AttachFilesAsync(Func<Task<IReadOnlyList<IStorageItem>>> choose)
     {
         if (Child is not DraftBox box || workspace is not { Viewing: false } model ||
-            !IsCurrent(model, box) || box.IsReadOnly || !IsEffectivelyVisible) return;
+            !IsCurrent(model, box) || box.IsReadOnly || !IsEffectivelyVisible || model.ChangingChat) return;
         using var edit = model.BeginDraftInput();
         var before = (box.Text, box.SelectionStart, box.SelectionEnd);
-        bool Current() => IsCurrent(model, box) && !box.IsReadOnly && IsEffectivelyVisible &&
+        bool Current() => IsCurrent(model, box) && !box.IsReadOnly && IsEffectivelyVisible && !model.ChangingChat &&
             before == (box.Text, box.SelectionStart, box.SelectionEnd);
         try
         {
@@ -176,6 +176,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
         if (sender is not DraftBox box || args is not PastingFromClipboardEventArgs { Clipboard: { } clipboard } ||
             workspace is not { } model || !IsCurrent(model, box) || box.IsReadOnly || model.Viewing) return;
         args.Handled = true;
+        if (model.ChangingChat) return;
         using var edit = model.BeginDraftInput();
         var before = (box.Text, box.SelectionStart, box.SelectionEnd);
         try
@@ -202,7 +203,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
                 images = [new("", "image/png", png.ToArray())];
             }
             else images = await ImagePaste.ReadAsync(text, CancellationToken.None);
-            if (!IsCurrent(model, box) || !IsEffectivelyVisible || box.IsReadOnly ||
+            if (!IsCurrent(model, box) || !IsEffectivelyVisible || box.IsReadOnly || model.ChangingChat ||
                 before != (box.Text, box.SelectionStart, box.SelectionEnd)) return;
             var insertion = images.Count == 0 ? text : model.RegisterImages(images);
             if (insertion != null) box.SelectedText = insertion;
@@ -268,7 +269,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
             !IsCurrent(model, editor)) return;
         // Tab accepts the follow-up prompt exactly as the terminal does: it only
         // fills the draft, it never sends. With a non-empty draft Tab is unchanged.
-        if (e.Key == Key.Tab && editor.CanInterceptSend)
+        if (e.Key == Key.Tab && editor.CanInterceptSend && !model.ChangingChat)
         {
             var suggestion = string.IsNullOrEmpty(editor.Text) ? model.Suggestion : "";
             if (suggestion.Length == 0) return;
@@ -294,7 +295,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
             if (!editor.IsReadOnly && !model.Viewing) editor.SelectedText = "\n";
             return;
         }
-        if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.None && editor.CanInterceptSend &&
+        if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.None && editor.CanInterceptSend && !model.ChangingChat &&
             !editor.IsReadOnly && !model.Viewing && string.IsNullOrEmpty(editor.Text) &&
             firstDown && model.TryUnstageLast())
         {

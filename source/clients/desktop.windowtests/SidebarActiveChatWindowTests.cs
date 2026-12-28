@@ -105,10 +105,37 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
         await model.HistoryLoaded;
     }
 
+    [AvaloniaFact]
+    public async Task ClickingTheSelectedSidebarChatReturnsTypingToItsDraft()
+    {
+        await using var fixture = await Fixture.StartAsync(twoChats: true);
+        var (window, model) = (fixture.Window, fixture.Model);
+        var selected = model.Selected;
+        var history = model.HistoryLoaded;
+        model.Draft = "retained draft";
+        var field = Assert.IsAssignableFrom<TextBox>(Named<ChatEditor>(window, "Composer").Child);
+        field.CaretIndex = 8;
+        field.SelectionStart = 0;
+        field.SelectionEnd = 8;
+
+        Assert.True(Named<TextBox>(window, "ChatSearch").Focus());
+        Click(window, OpenButton(window, "Alpha 1"));
+        var focused = window.FocusManager?.GetFocusedElement();
+        window.KeyTextInput("!");
+        output.WriteLine($"Selected row re-click: focus={focused?.GetType().Name ?? "none"}; draft='{model.Draft}'");
+        Assert.Same(selected, model.Selected);
+        Assert.Same(history, model.HistoryLoaded);
+        Assert.Same(field, focused);
+        Assert.Equal("retained! draft", field.Text);
+        Assert.Equal(field.Text, model.Draft);
+    }
+
     [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SidebarSwitchDoesNotFocusAnUnavailableDraft(bool readOnly)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task SidebarOpenDoesNotFocusAnUnavailableDraft(bool readOnly, bool switching)
     {
         await using var fixture = await Fixture.StartAsync(twoChats: true);
         var (window, model) = (fixture.Window, fixture.Model);
@@ -116,13 +143,15 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
         model.Selected = model.Chats.Single(c => c.Id == "a2");
         model.Draft = "untouched";
         var field = Assert.IsAssignableFrom<TextBox>(Named<ChatEditor>(window, "Composer").Child);
-        if (readOnly) field.IsReadOnly = true;
+        if (readOnly) model.CaptureUpdateDrafts();
         else field.IsEnabled = false;
-        model.Selected = first;
+        if (switching) model.Selected = first;
         Settle(window);
+        Assert.True(Named<TextBox>(window, "ChatSearch").Focus());
 
         Click(window, OpenButton(window, "Alpha 2"));
         Assert.Equal("a2", model.Selected?.Id);
+        if (readOnly) Assert.True(field.IsReadOnly);
         Assert.NotSame(field, window.FocusManager?.GetFocusedElement());
         window.KeyTextInput("!");
         Assert.Equal("untouched", model.Draft);

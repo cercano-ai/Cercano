@@ -123,7 +123,7 @@ public partial class MainWindow : Window
                 model.OpenFind = query =>
                 {
                     // Same guards as the keyboard shortcut in FindKeyDown.
-                    if (HelpOverlay.IsVisible || SettingsRoot.IsVisible || !WorkspaceGrid.IsVisible) return;
+                    if (HelpOverlay.IsVisible || SettingsRoot.IsVisible || !WorkspaceGrid.IsVisible || model.ChangingChat) return;
                     OpenFindBar(query);
                 };
                 model.OpenSettingsPage = page =>
@@ -348,62 +348,22 @@ public partial class MainWindow : Window
         if (sender is not Button { IsEffectivelyEnabled: true, DataContext: SidebarEntry { Chat: { } chat } entry } ||
             !ReferenceEquals(DataContext, entry.Model) || OwnedWindows.Any(w => w.IsDialog)) return;
 
-        var switching = entry.Model.Selected?.Id != chat.Id;
         entry.Open();
-        // Selection swaps the draft synchronously. Do not retry after layout or history
-        // loading: by then the user may have moved focus elsewhere.
-        if (switching && IsActive && entry.Model.Selected?.Id == chat.Id)
+        // An explicit open also returns focus to the current draft on a re-click.
+        // Do not retry after layout/history loading: the user may have moved focus.
+        if (IsActive && entry.Model.Selected?.Id == chat.Id)
             Composer.FocusDraftForSidebarSwitch();
     }
 
     private async void ResumeChat(object? sender, RoutedEventArgs args)
     {
         if (DataContext is not WorkspaceViewModel model) return;
-        if (!IsActive || sender is not Button { IsFocused: true } button ||
-            !model.CanResumeChat || model.Selected is not { Id: var id })
-        {
-            await model.ResumeChat();
-            return;
-        }
-
-        var transcript = model.Transcript;
-        var superseded = false;
-        void LaterInteraction(object? _, EventArgs __) => superseded = true;
-        void SelectionChanged(object? _, System.ComponentModel.PropertyChangedEventArgs __) =>
-            superseded |= model.Selected?.Id != id || !model.MainVisible;
-
-        // The Resume button hides while the request is pending and can leave focus null.
-        // Don't interpret that as permission to override any subsequent interaction.
-        AddHandler(PointerPressedEvent, LaterInteraction, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(PointerWheelChangedEvent, LaterInteraction, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(KeyDownEvent, LaterInteraction, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(TextInputEvent, LaterInteraction, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(GotFocusEvent, LaterInteraction, handledEventsToo: true);
-        Deactivated += LaterInteraction;
-        DataContextChanged += LaterInteraction;
-        model.PropertyChanged += SelectionChanged;
-        try
-        {
-            await model.ResumeChat();
-        }
-        finally
-        {
-            model.PropertyChanged -= SelectionChanged;
-            DataContextChanged -= LaterInteraction;
-            Deactivated -= LaterInteraction;
-            RemoveHandler(GotFocusEvent, LaterInteraction);
-            RemoveHandler(TextInputEvent, LaterInteraction);
-            RemoveHandler(KeyDownEvent, LaterInteraction);
-            RemoveHandler(PointerWheelChangedEvent, LaterInteraction);
-            RemoveHandler(PointerPressedEvent, LaterInteraction);
-        }
-
-        // A successful Resume reloads this chat's transcript; a failed one leaves it alone.
-        if (!superseded && IsActive && !OwnedWindows.Any(w => w.IsDialog) &&
-            ReferenceEquals(DataContext, model) && model.Selected?.Id == id &&
-            !model.CanResumeChat && !ReferenceEquals(model.Transcript, transcript) &&
-            (FocusManager?.GetFocusedElement() is not { } focused || ReferenceEquals(focused, button)))
+        // Move focus before the Resume button is disabled. Never reclaim it on
+        // completion: the user may have deliberately moved it during the wait.
+        if (IsActive && sender is Button { IsFocused: true } &&
+            model.CanResumeChat && !OwnedWindows.Any(w => w.IsDialog))
             Composer.FocusDraftForSidebarSwitch();
+        await model.ResumeChat();
     }
 
     private void ChangeSidebarPage(object? sender, Avalonia.Interactivity.RoutedEventArgs args)

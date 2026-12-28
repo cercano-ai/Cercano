@@ -5,7 +5,7 @@
         ExtendClientAreaTitleBarHeightHint="{OnPlatform macOS=28, Default=-1}"
         Background="{DynamicResource Deep}" Foreground="{DynamicResource Body}">
   <Window.Styles>
-    <Style Selector="TextBlock.label">
+    <Style Selector="TextBlock.label, SelectableTextBlock#ChatTitle.label">
       <Setter Property="FontFamily" Value="Menlo, Consolas, monospace"/>
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
@@ -205,8 +205,9 @@
             <TextBlock Classes="label" Text=" CERCANO   " FontSize="17" Foreground="{DynamicResource Orange}"/>
           </StackPanel>
         </StackPanel>
-        <TextBlock Grid.Column="1" Classes="label" Text="{Binding Title}" TextTrimming="CharacterEllipsis"
-                   IsHitTestVisible="False" IsVisible="{Binding !#SettingsRoot.IsVisible}"/>
+        <SelectableTextBlock Grid.Column="1" x:Name="ChatTitle" Classes="label" Text="{Binding Title}"
+                             TextTrimming="CharacterEllipsis" HorizontalAlignment="Left"
+                             IsVisible="{Binding !#SettingsRoot.IsVisible}"/>
         <TextBlock Grid.Column="1" x:Name="SettingsTitle" Classes="label" Foreground="{DynamicResource Muted}"
                    TextTrimming="CharacterEllipsis" IsHitTestVisible="False" IsVisible="{Binding #SettingsRoot.IsVisible}"/>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="14">
@@ -245,8 +246,10 @@
         </StackPanel>
       </Grid>
     </Grid>
-    <Grid x:Name="WorkspaceGrid" IsEnabled="{Binding !ChangingChat}" Grid.Row="1" RowDefinitions="*,34" ColumnDefinitions="0,0,*,0,0">
-      <Grid x:Name="ProjectsPane" Grid.RowSpan="2" Background="{DynamicResource Sidebar}" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="10">
+    <!-- Keep the workspace locked for other operations. During Resume the draft stays enabled,
+         but its sibling controls still lock on ChangingChat. -->
+    <Grid x:Name="WorkspaceGrid" IsEnabled="{Binding CanEditSelectedDraft}" Grid.Row="1" RowDefinitions="*,34" ColumnDefinitions="0,0,*,0,0">
+      <Grid IsEnabled="{Binding !ChangingChat}" x:Name="ProjectsPane" Grid.RowSpan="2" Background="{DynamicResource Sidebar}" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="10">
         <TextBox IsVisible="{Binding !Viewing}" x:Name="ChatSearch" Margin="12,12,12,0" Text="{Binding Query}"
                  PlaceholderText="Search chats" FontSize="14" Background="{DynamicResource Surface}" Foreground="{DynamicResource Body}" BorderThickness="0">
           <TextBox.Styles>
@@ -508,9 +511,9 @@
           </StackPanel>
         </Button>
       </Grid>
-      <GridSplitter x:Name="ProjectsSplitter" Grid.Column="1" Grid.RowSpan="2" HorizontalAlignment="Stretch"/>
+      <GridSplitter IsEnabled="{Binding !ChangingChat}" x:Name="ProjectsSplitter" Grid.Column="1" Grid.RowSpan="2" HorizontalAlignment="Stretch"/>
       <Grid Grid.Column="2" RowDefinitions="52,Auto,*,Auto,Auto">
-        <Border Background="{DynamicResource Surface}" Padding="8">
+        <Border IsEnabled="{Binding !ChangingChat}" Background="{DynamicResource Surface}" Padding="8">
           <!-- Main + task tabs scroll together; Reopen tabs stays pinned far right. -->
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
           <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
@@ -546,7 +549,7 @@
           <Button Grid.Column="1" IsVisible="{Binding HasClosedTabs}" Content="Reopen tabs" Command="{Binding ReopenTabs}"/>
           </Grid>
         </Border>
-        <Border x:Name="FindBar" Grid.Row="1" IsVisible="False" Background="{DynamicResource Surface}" Padding="12,6">
+        <Border IsEnabled="{Binding !ChangingChat}" x:Name="FindBar" Grid.Row="1" IsVisible="False" Background="{DynamicResource Surface}" Padding="12,6">
           <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
             <TextBox x:Name="FindQuery" PlaceholderText="Find in chat" AutomationProperties.Name="Find in chat"/>
             <TextBlock x:Name="FindCount" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
@@ -555,7 +558,7 @@
             <Button x:Name="FindClose" Grid.Column="4" Content="×" AutomationProperties.Name="Close find" ToolTip.Tip="Close find (Escape)"/>
           </Grid>
         </Border>
-        <Grid Grid.Row="2" IsVisible="{Binding !MainVisible}" RowDefinitions="Auto,*,Auto">
+        <Grid IsEnabled="{Binding !ChangingChat}" Grid.Row="2" IsVisible="{Binding !MainVisible}" RowDefinitions="Auto,*,Auto">
           <StackPanel Margin="12" Spacing="8">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="Progress" Command="{Binding ShowProgress}"/>
@@ -572,7 +575,7 @@
                   IsVisible="{Binding !#TaskHistory.((vm:TranscriptControl)Content).Following, FallbackValue=False}"
                   Click="JumpTranscriptToLatest"><Path Width="14" Height="17"/></Button>
         </Grid>
-        <Grid x:Name="MainTranscriptPane" Grid.Row="2" IsVisible="{Binding MainVisible}">
+        <Grid IsEnabled="{Binding !ChangingChat}" x:Name="MainTranscriptPane" Grid.Row="2" IsVisible="{Binding MainVisible}">
           <vm:MainChatHistoryView x:Name="MainHistory" DataContext="{Binding Transcript}"/>
           <Grid RowDefinitions="Auto,*" IsVisible="{Binding ShowingProjectContext}" Background="{DynamicResource Deep}">
             <DockPanel Margin="16,8">
@@ -582,7 +585,7 @@
             <ScrollViewer Grid.Row="1" Padding="16"><SelectableTextBlock TextWrapping="Wrap" Text="{Binding ProjectContextText}"/></ScrollViewer>
           </Grid>
         </Grid>
-        <StackPanel Grid.Row="3">
+        <StackPanel IsEnabled="{Binding !ChangingChat}" Grid.Row="3">
           <ContentControl Content="{Binding CurrentRollover}" HorizontalContentAlignment="Stretch">
             <ContentControl.ContentTemplate>
               <DataTemplate DataType="vm:RolloverPrompt">
@@ -619,12 +622,12 @@
           </ContentControl>
         </StackPanel>
         <StackPanel Grid.Row="4">
-          <ScrollViewer IsVisible="{Binding ShowComposer}" MaxHeight="240" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <ScrollViewer IsEnabled="{Binding !ChangingChat}" IsVisible="{Binding ShowComposer}" MaxHeight="240" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <vm:AuthPanel DataContext="{Binding CurrentAuth}"/>
           </ScrollViewer>
           <!-- Recap line; its right end hosts Jump to latest, which stays available
                without a recap (and in read-only viewing) while not following. -->
-          <Grid Margin="22,0" ColumnDefinitions="*,Auto">
+          <Grid IsEnabled="{Binding !ChangingChat}" Margin="22,0" ColumnDefinitions="*,Auto">
             <Panel IsVisible="{Binding ShowComposer}">
               <Grid IsVisible="{Binding HasRecap}" Margin="0,10,0,4" ColumnDefinitions="Auto,*">
                 <TextBlock Classes="label" VerticalAlignment="Top" Margin="0,2,12,0" FontSize="14" Foreground="{DynamicResource Lime}" Text="recap"/>
@@ -644,7 +647,7 @@
                   BorderBrush="{DynamicResource Lime}" BorderThickness="0,2,0,0">
             <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
               <StackPanel Spacing="4">
-                <ScrollViewer IsVisible="{Binding HasThumbnails}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <ScrollViewer IsEnabled="{Binding !ChangingChat}" IsVisible="{Binding HasThumbnails}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                   <ItemsControl ItemsSource="{Binding Thumbnails}">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -658,7 +661,7 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                 </ScrollViewer>
-                <StackPanel IsVisible="{Binding HasQueuedPrompts}" Spacing="3">
+                <StackPanel IsEnabled="{Binding !ChangingChat}" IsVisible="{Binding HasQueuedPrompts}" Spacing="3">
                   <TextBlock Text="Queued  ·  ↑ to edit the last prompt" FontSize="12" Foreground="{DynamicResource Cyan}"/>
                   <ScrollViewer MaxHeight="90" HorizontalScrollBarVisibility="Disabled">
                     <ItemsControl ItemsSource="{Binding QueuedPrompts}">
@@ -681,11 +684,11 @@
                   </vm:ChatEditor.Styles>
                 </vm:ChatEditor>
               </StackPanel>
-              <Button Grid.Row="1" IsVisible="{Binding !CanCheckHistory}" Click="ChooseImages"
+              <Button IsEnabled="{Binding !ChangingChat}" Grid.Row="1" IsVisible="{Binding !CanCheckHistory}" Click="ChooseImages"
                       Background="Transparent" Foreground="{DynamicResource Cyan}"
                       FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" MinHeight="32" CornerRadius="5">+ Image</Button>
-              <Button Grid.Row="1" IsVisible="{Binding CanCheckHistory}" Command="{Binding CheckHistory}">Check saved messages</Button>
-              <StackPanel Grid.Row="1" IsVisible="{Binding CanStop}" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+              <Button IsEnabled="{Binding !ChangingChat}" Grid.Row="1" IsVisible="{Binding CanCheckHistory}" Command="{Binding CheckHistory}">Check saved messages</Button>
+              <StackPanel IsEnabled="{Binding !ChangingChat}" Grid.Row="1" IsVisible="{Binding CanStop}" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
                 <Button Command="{Binding Stop}">Stop</Button>
                 <Button Command="{Binding Submit}" Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}"
                         IsEnabled="{Binding CanQueue}" ToolTip.Tip="Add this prompt to the queue" Content="Queue"/>
@@ -698,8 +701,8 @@
           </Border>
         </StackPanel>
       </Grid>
-      <GridSplitter x:Name="PreviewSplitter" Grid.Column="3" HorizontalAlignment="Stretch"/>
-      <Grid x:Name="PreviewPane" Grid.Column="4" Background="{DynamicResource Canvas}" RowDefinitions="52,*">
+      <GridSplitter IsEnabled="{Binding !ChangingChat}" x:Name="PreviewSplitter" Grid.Column="3" HorizontalAlignment="Stretch"/>
+      <Grid IsEnabled="{Binding !ChangingChat}" x:Name="PreviewPane" Grid.Column="4" Background="{DynamicResource Canvas}" RowDefinitions="52,*">
         <!-- Study strip: PREVIEW label, per-image tabs (name + external + close),
              dimensions and the zoom tools on one Surface row. -->
         <Border Background="{DynamicResource Surface}" Padding="8,4">
@@ -771,7 +774,7 @@
           </ItemsControl>
         </ScrollViewer>
       </Grid>
-      <Border Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="7">
+      <Border IsEnabled="{Binding !ChangingChat}" Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="7">
         <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" Margin="0,0,16,0" IsVisible="{Binding HasContextMeter}">
             <TextBlock Classes="label" Text="ctx" VerticalAlignment="Center"/>

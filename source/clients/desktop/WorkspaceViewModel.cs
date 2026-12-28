@@ -232,6 +232,9 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     internal Func<CancellationToken, Task<IAgentSession>>? AcquireChat { get; set; }
     internal Action<IAgentSession>? AdoptChat { get; set; }
     public bool ChangingChat { get; private set; }
+    private string? resumingChatId;
+    public bool CanEditSelectedDraft => !ChangingChat ||
+        (resumingChatId != null && resumingChatId == Selected?.Id && ShowComposer);
     private bool FreshOwner => AcquireChat != null && OwnerId != null && OwnerId == Selected?.Id;
     public string ChatAction => OwnerId == null || FreshOwner ? "＋  New chat" : "Return to my chat";
 
@@ -268,6 +271,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         var previous = agent;
         var generation = inventoryVersion;
         var adopt = AdoptChat!;
+        resumingChatId = resume?.Id;
         ChangingChat = true;
         UpdateActions();
         Status = resume == null ? "Opening a new chat…" : "Checking chat ownership…";
@@ -323,6 +327,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         {
             if (interaction is { } scope) RecordInteraction(InteractionEvent.ResumeOutcome, scope, outcome);
             fresh?.Dispose();
+            resumingChatId = null;
             ChangingChat = false;
             UpdateActions();
         }

@@ -385,6 +385,8 @@ public class DesktopUpdateTests
         button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); // duplicate ignored
         Assert.True(fixture.Control<Avalonia.Controls.Primitives.Popup>("RebuildPopover").IsOpen);
         Assert.True(fixture.Model.Updating);
+        var draft = Assert.IsAssignableFrom<TextBox>(fixture.Control<ChatEditor>("Composer").Child);
+        Assert.False(draft.IsEffectivelyEnabled);
         var status = fixture.Control<TextBlock>("RebuildStatus");
         Assert.Contains("Building the update", status.Text);
         fixture.Model.ReportUpdateStage("Building the desktop app…");
