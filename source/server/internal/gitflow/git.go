@@ -39,6 +39,20 @@ func Open(dir string) (*Repo, error) {
 	return r, nil
 }
 
+// AtWorktreeRoot returns a Repo anchored at the root of the current worktree,
+// not the primary checkout or common Git directory. It does not change r.Dir.
+func (r *Repo) AtWorktreeRoot(ctx context.Context) (*Repo, error) {
+	out, err := r.queryStdout(ctx, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil, err
+	}
+	root, ok := strings.CutSuffix(out, "\n")
+	if !ok || root == "" {
+		return nil, fmt.Errorf("gitflow: could not resolve worktree root for %q", r.Dir)
+	}
+	return &Repo{Dir: root}, nil
+}
+
 // run executes git with args in the repo dir and returns trimmed combined
 // output, bounded by gitQueryTimeout. Use runFor when the operation can
 // legitimately run long.
@@ -48,21 +62,34 @@ func (r *Repo) run(ctx context.Context, args ...string) (string, error) {
 
 // runFor is run with an explicit timeout.
 func (r *Repo) runFor(ctx context.Context, timeout time.Duration, args ...string) (string, error) {
+	res, err := r.git(ctx, timeout, args...)
+	return strings.TrimSpace(string(res.Combined())), err
+}
+
+// queryStdout preserves exact Git filenames and separates diagnostics.
+func (r *Repo) queryStdout(ctx context.Context, args ...string) (string, error) {
+	res, err := r.git(ctx, gitQueryTimeout, args...)
+	if err == nil && res.OutputTruncated {
+		err = fmt.Errorf("git %s: output truncated", strings.Join(args, " "))
+	}
+	return string(res.Stdout), err
+}
+
+func (r *Repo) git(ctx context.Context, timeout time.Duration, args ...string) (procx.Result, error) {
 	res, err := procx.Run(ctx, procx.Options{
 		Args:    append([]string{"git"}, args...),
 		Dir:     r.Dir,
 		Timeout: timeout,
 	})
-	out := strings.TrimSpace(string(res.Combined()))
 	if err != nil {
-		// Timeout/cancel: out still holds whatever git managed to print,
+		// Timeout/cancel: include whatever git managed to print,
 		// which is usually the only clue about where it wedged.
-		return out, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, out)
+		return res, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(res.Combined())))
 	}
 	if res.ExitCode != 0 {
-		return out, fmt.Errorf("git %s: exit status %d: %s", strings.Join(args, " "), res.ExitCode, out)
+		return res, fmt.Errorf("git %s: exit status %d: %s", strings.Join(args, " "), res.ExitCode, strings.TrimSpace(string(res.Combined())))
 	}
-	return out, nil
+	return res, nil
 }
 
 // Clean reports whether the working tree has no staged or unstaged changes.

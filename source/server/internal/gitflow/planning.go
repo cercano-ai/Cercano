@@ -9,9 +9,9 @@ import (
 )
 
 // CommitPlanningDocs commits exactly the given planning-doc paths on the
-// current branch. It exists for the plan-approval handoff: the planning
-// artifacts (spec.md / plan.md) must land in git on the branch the session is
-// on BEFORE the read-only planning profile exits, otherwise they stay
+// current branch. The caller must resolve and validate paths at the worktree
+// root and use a Repo anchored there. In the plan-approval handoff, artifacts
+// (spec.md / plan.md) must land in git on the session branch BEFORE the read-only planning profile exits, otherwise they stay
 // untracked on disk and later worktree/merge flows fail rather than
 // overwriting them.
 //
@@ -77,15 +77,14 @@ func (r *Repo) CommitPlanningDocs(ctx context.Context, paths []string, subject, 
 	}
 	// Stage the declared docs (required so commit's pathspec can pick up
 	// untracked files). This touches the index entries for these paths only.
-	args := append([]string{"add", "--"}, clean...)
+	args := append([]string{"--literal-pathspecs", "add", "--"}, clean...)
 	if _, err := r.run(ctx, args...); err != nil {
 		return "", false, fmt.Errorf("gitflow: commit planning docs: stage: %w", err)
 	}
-	// Commit ONLY the declared pathspecs. git's default with a pathspec is
-	// --only: the commit takes the working-tree contents of these paths and
+	// --only takes the working-tree contents of the declared paths and
 	// disregards anything staged for other paths, which remain staged after
 	// the commit.
-	commitArgs := []string{"commit", "-m", subject}
+	commitArgs := []string{"--literal-pathspecs", "commit", "--only", "-m", subject}
 	if strings.TrimSpace(body) != "" {
 		commitArgs = append(commitArgs, "-m", body)
 	}
@@ -105,7 +104,7 @@ func (r *Repo) CommitPlanningDocs(ctx context.Context, paths []string, subject, 
 // pathspecs (staged, unstaged, or untracked). An empty result means every path
 // is tracked and clean.
 func (r *Repo) statusForPaths(ctx context.Context, paths []string) ([]string, error) {
-	args := append([]string{"status", "--porcelain", "--"}, paths...)
+	args := append([]string{"--literal-pathspecs", "status", "--porcelain", "--"}, paths...)
 	out, err := r.run(ctx, args...)
 	if err != nil {
 		return nil, err
@@ -126,14 +125,14 @@ func (r *Repo) statusForPaths(ctx context.Context, paths []string) ([]string, er
 // honors the pathspec, so this is a cheap targeted query). Paths missing from
 // the map are untracked — possibly brand new, possibly ignored.
 func (r *Repo) trackedPaths(ctx context.Context, paths []string) (map[string]bool, error) {
-	args := append([]string{"ls-files", "--"}, paths...)
-	out, err := r.run(ctx, args...)
+	args := append([]string{"--literal-pathspecs", "ls-files", "-z", "--"}, paths...)
+	out, err := r.queryStdout(ctx, args...)
 	if err != nil {
 		return nil, err
 	}
 	tracked := map[string]bool{}
-	for _, line := range strings.Split(out, "\n") {
-		if p := strings.TrimSpace(line); p != "" {
+	for _, p := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+		if p != "" {
 			tracked[p] = true
 		}
 	}
@@ -146,7 +145,7 @@ func (r *Repo) trackedPaths(ctx context.Context, paths []string) (map[string]boo
 // error here, so this shells procx directly instead of going through run().
 func (r *Repo) isIgnored(ctx context.Context, path string) (bool, error) {
 	res, err := procx.Run(ctx, procx.Options{
-		Args:    []string{"git", "check-ignore", "--", path},
+		Args:    []string{"git", "check-ignore", "--", "./" + path},
 		Dir:     r.Dir,
 		Timeout: gitQueryTimeout,
 	})

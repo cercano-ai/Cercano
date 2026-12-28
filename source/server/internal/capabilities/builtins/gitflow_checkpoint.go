@@ -20,7 +20,7 @@ func (checkpointCap) Surfaces() capabilities.Surface {
 	return capabilities.SurfaceAgent | capabilities.SurfaceMCP
 }
 func (checkpointCap) Description() string {
-	return "Commit a solved unit of work on the current branch (never pushed). By default this refuses trunk and stages all changes; for explicit current-branch work, pass allow_trunk with paths so only those files are saved. Args: {subject: string, body?: string, trunk?: string, cwd?: string, paths?: [string], allow_trunk?: bool}."
+	return "Commit a solved unit of work on the current branch (never pushed). By default this refuses trunk and stages all changes; for explicit current-branch work, pass allow_trunk with paths (files or directories relative to the current worktree root) so only those files are saved. Args: {subject: string, body?: string, trunk?: string, cwd?: string, paths?: [string], allow_trunk?: bool}."
 }
 func (checkpointCap) Schema() capabilities.Schema {
 	return capabilities.Schema(`{

@@ -3,6 +3,7 @@ package gitflow
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -14,8 +15,8 @@ type CheckpointOptions struct {
 	// feature-branch workflow.
 	AllowTrunk bool
 
-	// Paths, when non-empty, stages only these pathspecs. This is the safe mode
-	// for current-branch work because unrelated local edits are left untouched.
+	// Paths limits staging to these worktree-root-relative files or directories.
+	// Unrelated local edits are left untouched.
 	Paths []string
 }
 
@@ -54,6 +55,16 @@ func (r *Repo) CheckpointWithOptions(ctx context.Context, subject, body, trunk s
 			return "", fmt.Errorf("gitflow: checkpoint: stage: %w", err)
 		}
 	} else {
+		for i, p := range paths {
+			if !filepath.IsLocal(p) || filepath.Clean(p) == "." {
+				return "", fmt.Errorf("gitflow: checkpoint: path %q must name a file or directory inside the worktree", p)
+			}
+			paths[i] = filepath.ToSlash(filepath.Clean(p))
+		}
+		r, err = r.AtWorktreeRoot(ctx)
+		if err != nil {
+			return "", fmt.Errorf("gitflow: checkpoint: %w", err)
+		}
 		if err := r.stageExplicitPaths(ctx, paths); err != nil {
 			return "", err
 		}
@@ -95,7 +106,7 @@ func (r *Repo) stageExplicitPaths(ctx context.Context, paths []string) error {
 	if outside := firstOutsidePaths(stagedBefore, paths); outside != "" {
 		return fmt.Errorf("gitflow: checkpoint: refusing to stage explicit paths while unrelated path %q is already staged", outside)
 	}
-	args := append([]string{"add", "--"}, paths...)
+	args := append([]string{"--literal-pathspecs", "add", "--"}, paths...)
 	if _, err := r.run(ctx, args...); err != nil {
 		return fmt.Errorf("gitflow: checkpoint: stage explicit paths: %w", err)
 	}
@@ -103,14 +114,14 @@ func (r *Repo) stageExplicitPaths(ctx context.Context, paths []string) error {
 }
 
 func (r *Repo) stagedFiles(ctx context.Context) ([]string, error) {
-	out, err := r.run(ctx, "diff", "--cached", "--name-only")
+	out, err := r.queryStdout(ctx, "diff", "--cached", "--no-relative", "--no-renames", "--ignore-submodules=none", "--name-only", "-z")
 	if err != nil {
 		return nil, fmt.Errorf("gitflow: checkpoint: list staged files: %w", err)
 	}
 	if out == "" {
 		return nil, nil
 	}
-	return strings.Split(out, "\n"), nil
+	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
 }
 
 func cleanPaths(paths []string) []string {

@@ -148,13 +148,18 @@ func commitPlanningDocs(ctx context.Context, call *capabilities.Call, effort str
 		return "Planning docs were NOT committed to git: the working directory is not a git work tree. Commit spec.md/plan.md by hand before any worktree or landing flow.", nil
 	}
 
+	r, err = r.AtWorktreeRoot(ctx)
+	if err != nil {
+		return "", fmt.Errorf("request_plan_approval: resolving worktree root: %w — the session stays in planning mode", err)
+	}
+
 	// Resolve spec and plan paths. Explicit paths must exist and stay inside
 	// the declared effort directory; omitted paths default under it.
-	specPath, err := resolvePlanningDocPath(workDir, effortDir, strings.TrimSpace(a.SpecPath), "spec.md")
+	specPath, err := resolvePlanningDocPath(r.Dir, effortDir, strings.TrimSpace(a.SpecPath), "spec.md")
 	if err != nil {
 		return "", err
 	}
-	planPath, err := resolvePlanningDocPath(workDir, effortDir, strings.TrimSpace(a.PlanPath), "plan.md")
+	planPath, err := resolvePlanningDocPath(r.Dir, effortDir, strings.TrimSpace(a.PlanPath), "plan.md")
 	if err != nil {
 		return "", err
 	}

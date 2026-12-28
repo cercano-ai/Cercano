@@ -535,3 +535,45 @@ func TestRequestPlanApproval_UncommittedDocsBlockLanding(t *testing.T) {
 		t.Fatalf("refused merge must not clobber the untracked docs; got %q", got)
 	}
 }
+
+func TestRequestPlanApproval_NestedWorkDirCommitsOnlyRootDocs(t *testing.T) {
+	dir := tempGitRepo(t)
+	const spec = "efforts/e1/spec[1].md"
+	const plan = "efforts/e1/plan.md"
+	for _, p := range []string{spec, plan, "nested/" + spec, "nested/" + plan, "efforts/e1/spec1.md", "other.txt"} {
+		full := filepath.Join(dir, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(p), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitOut(t, dir, "add", "other.txt")
+	args, _ := json.Marshal(map[string]string{"effort": "e1", "summary": "s", "spec_path": "./" + spec})
+	entered := false
+	svc := capabilities.Services{EnterProfile: func(_, profile string) error {
+		if profile != "default" {
+			t.Fatalf("profile = %q", profile)
+		}
+		if files := gitOut(t, dir, "show", "--name-only", "--format=", "HEAD"); files != plan+"\n"+spec {
+			t.Fatalf("files committed before leaving planning = %q", files)
+		}
+		entered = true
+		return nil
+	}}
+	if _, err := RequestPlanApproval().Execute(context.Background(), &capabilities.Call{
+		Args: args, WorkDir: filepath.Join(dir, "nested"), Svc: svc,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !entered {
+		t.Fatal("did not leave planning mode")
+	}
+	if untracked := gitOut(t, dir, "ls-files", "--others", "--exclude-standard"); untracked != "efforts/e1/spec1.md\nnested/"+plan+"\nnested/"+spec {
+		t.Fatalf("untracked files = %q", untracked)
+	}
+	if staged := gitOut(t, dir, "diff", "--cached", "--name-only"); staged != "other.txt" {
+		t.Fatalf("unrelated staged files = %q", staged)
+	}
+}

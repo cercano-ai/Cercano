@@ -114,3 +114,96 @@ func TestCheckpointExplicitPathsRejectAlreadyStagedUnrelatedFile(t *testing.T) {
 		t.Fatalf("expected unrelated staged path error, got %v", err)
 	}
 }
+
+func TestCheckpointPathsFromNestedWorktree(t *testing.T) {
+	ctx := context.Background()
+	main := newTestRepo(t)
+	root := filepath.Join(t.TempDir(), "linked")
+	if _, err := main.run(ctx, "worktree", "add", "-b", "feature", root); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(root, "nested")
+	for _, p := range []string{"docs/file.txt", "nested/docs/file.txt", "docs-other/file.txt"} {
+		full := filepath.Join(root, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(p), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := Open(nested)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := main.RevParse(ctx, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A pre-staged sibling must block the checkpoint before the selected directory is staged.
+	rootRepo := &Repo{Dir: root}
+	if _, err := rootRepo.run(ctx, "add", "--", "docs-other"); err != nil {
+		t.Fatal(err)
+	}
+	opts := CheckpointOptions{Paths: []string{"docs/"}}
+	if _, err := r.CheckpointWithOptions(ctx, "docs: checkpoint", "", "main", opts); err == nil || !strings.Contains(err.Error(), "docs-other/file.txt") {
+		t.Fatalf("expected staged sibling rejection, got %v", err)
+	}
+	if staged, err := rootRepo.run(ctx, "diff", "--cached", "--name-only"); err != nil || staged != "docs-other/file.txt" {
+		t.Fatalf("staged = %q, %v", staged, err)
+	}
+	if _, err := rootRepo.run(ctx, "restore", "--staged", "--", "docs-other"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.CheckpointWithOptions(ctx, "docs: checkpoint", "", "main", opts); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := rootRepo.run(ctx, "show", "--name-only", "--format=", "HEAD"); err != nil || files != "docs/file.txt" {
+		t.Fatalf("committed files = %q, %v", files, err)
+	}
+	if status, err := rootRepo.run(ctx, "status", "--porcelain", "--untracked-files=all"); err != nil || status != "?? docs-other/file.txt\n?? nested/docs/file.txt" {
+		t.Fatalf("remaining status = %q, %v", status, err)
+	}
+	if got, err := main.RevParse(ctx, "HEAD"); err != nil || got != head {
+		t.Fatalf("main worktree HEAD changed: %q, %v", got, err)
+	}
+}
+
+func TestCheckpointExplicitPathBoundaries(t *testing.T) {
+	ctx := context.Background()
+	r := newTestRepo(t)
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "file.txt"), []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(r.Dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"choice[1].txt", "choice1.txt"} {
+		if err := os.WriteFile(filepath.Join(r.Dir, name), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ name, path string }{
+		{"absolute", filepath.Join(r.Dir, "choice1.txt")},
+		{"escape", "../choice1.txt"},
+		{"whole-worktree", "."},
+		{"symlink-traversal", "link/file.txt"},
+		{"pathspec-magic", ":(glob)*"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := r.CheckpointWithOptions(ctx, "docs: checkpoint", "", "main", CheckpointOptions{AllowTrunk: true, Paths: []string{tc.path}}); err == nil {
+				t.Fatalf("checkpoint accepted %q", tc.path)
+			}
+			if staged, err := r.stagedFiles(ctx); err != nil || len(staged) != 0 {
+				t.Fatalf("staged = %v, %v", staged, err)
+			}
+		})
+	}
+	if _, err := r.CheckpointWithOptions(ctx, "docs: checkpoint", "", "main", CheckpointOptions{AllowTrunk: true, Paths: []string{"./choice[1].txt"}}); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := r.run(ctx, "show", "--name-only", "--format=", "HEAD"); err != nil || files != "choice[1].txt" {
+		t.Fatalf("committed files = %q, %v", files, err)
+	}
+}
