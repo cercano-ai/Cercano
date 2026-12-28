@@ -88,7 +88,7 @@ public class DesktopUpdateTests
     }
 
     [AvaloniaFact]
-    public async Task RefusesDraftInAnotherChat()
+    public async Task RebuildStartsWithDraftInAnotherChat()
     {
         var calls = 0;
         using var fixture = await Open((_, _) => { calls++; return Task.CompletedTask; });
@@ -99,10 +99,121 @@ public class DesktopUpdateTests
         await fixture.Model.HistoryLoaded;
         Assert.Equal("mine", fixture.Model.Selected?.Id);
         await fixture.Model.RestartWithUpdate();
-        Assert.Equal(0, calls);
-        Assert.Contains("unsent drafts", fixture.Model.UpdateStatus);
-        Assert.Equal("unsent", DraftOf(fixture.Model, "other")); // the draft is kept
+        Assert.Equal("unsent", DraftOf(fixture.Model, "other"));
+        Assert.True(calls == 1, $"Fake launcher calls: {calls}; update status: {fixture.Model.UpdateStatus}");
     }
+
+    [AvaloniaFact]
+    public async Task FakeLaunchHandsOffLatestDraftsAndHoldsQueuedPrompts()
+    {
+        using var launch = new UpdateHandoffTests.LaunchFixture();
+        using var source = await Open(null);
+        var model = source.Model;
+        model.Draft = "in-flight";
+        var turn = model.Submit();
+        Assert.Equal(["in-flight"], source.Session.Sends);
+        model.Draft = "private-queue-first";
+        await model.Submit();
+        var queuedDraft = "private-queue-last " + model.RegisterImages([new("", "image/png", [9, 8])]);
+        model.Draft = queuedDraft;
+        await model.Submit();
+        source.Session.Reply.SetException(new IOException()); // leave staged prompts unsent
+        await turn;
+        Assert.True(model.CanCheckHistory);
+        await model.CheckHistory();
+        Assert.Equal(["in-flight"], source.Session.Sends);
+        Assert.Equal(["private-queue-first", queuedDraft], model.QueuedPrompts);
+        model.Draft = "before build";
+        model.Selected = model.Chats.Single(c => c.Id == "other");
+        await model.HistoryLoaded;
+        var marker = model.RegisterImages([new("", "image/png", [1, 2, 3])]);
+        model.Draft = "private-other " + marker;
+        model.NewChat();
+        await model.HistoryLoaded;
+        bool editedDuringBuild = false;
+        model.StartDesktopUpdate = (chat, token) => UpdateLaunch.StartAsync(launch.Project, launch.Store, chat, false,
+            () => model.CanFinishDesktopUpdate, token, stage =>
+            {
+                model.ReportUpdateStage(stage);
+                if (stage != "Building the desktop app…") return;
+                model.Draft = "private-late-edit";
+                editedDuringBuild = true;
+            }, Stub(launch), model.CaptureUpdateDrafts);
+        await model.RestartWithUpdate();
+        Assert.True(editedDuringBuild);
+        Assert.True(model.DraftHandoffPending);
+        Assert.False(model.CanSubmit);
+        Assert.False(model.CanRestartWithUpdate);
+        Assert.StartsWith("Update started", model.UpdateStatus);
+        var openerArgs = File.ReadAllText(launch.Log);
+        Assert.Contains(launch.Selection, openerArgs);
+        Assert.DoesNotContain("private-", openerArgs);
+        Assert.DoesNotContain("private-", File.ReadAllText(launch.EnvironmentLog));
+        Assert.DoesNotContain("private-", model.UpdateStatus);
+
+        var target = PinnedHost.Load(launch.Selection, installed: true).DesktopDraftTarget;
+        using var replacement = await Open(null);
+        var restored = replacement.Model;
+        var handoffPath = launch.Selection + ".drafts";
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(handoffPath));
+        foreach (var wrong in new[] { target with { Host = "different" }, target with { Epoch = "different" },
+            target with { Store = "/other-store" }, target with { Conversation = "different" } })
+            Assert.Throws<InvalidDataException>(() => UpdateDraftHandoff.Restore(launch.Selection, wrong, "mine", restored.ImportUpdateDrafts));
+        Assert.Throws<InvalidDataException>(() => UpdateDraftHandoff.Restore(launch.Selection, target, "other", restored.ImportUpdateDrafts));
+        restored.Draft = "typed on replacement";
+        Assert.Throws<InvalidDataException>(() => UpdateDraftHandoff.Restore(launch.Selection, target, "mine", restored.ImportUpdateDrafts));
+        Assert.Equal("typed on replacement", restored.Draft);
+        Assert.True(File.Exists(handoffPath));
+        restored.Draft = "";
+        Assert.Equal("mine", UpdateDraftHandoff.Restore(launch.Selection, target, "mine", restored.ImportUpdateDrafts));
+        await restored.RestoreUpdatedChatAsync("mine");
+        Assert.Null(UpdateDraftHandoff.Restore(launch.Selection, target, "mine", _ => throw new InvalidOperationException()));
+        Assert.Equal("private-late-edit", restored.Draft);
+        Assert.Equal(["private-queue-first", queuedDraft], restored.QueuedPrompts);
+        Assert.Empty(replacement.Session.Sends);
+        restored.Selected = restored.Chats.Single(c => c.Id == "other");
+        Assert.Equal("private-other " + marker, restored.Draft);
+        Assert.Equal(new byte[] { 1, 2, 3 }, Assert.Single(restored.Thumbnails).Block.Data);
+        Assert.Empty(restored.QueuedPrompts);
+        restored.NewChat();
+        await restored.HistoryLoaded;
+        replacement.Session.Reply.SetResult();
+        await restored.Submit(); // sending the edited draft must not release the queue
+        Assert.Equal(["private-late-edit"], replacement.Session.Sends);
+        Assert.Equal(2, restored.QueuedPrompts.Count);
+        await restored.Submit(); // an explicit empty submit releases only the next held prompt
+        Assert.Equal(["private-late-edit", "private-queue-first"], replacement.Session.Sends);
+        Assert.True(restored.TryUnstageLast());
+        Assert.Equal(queuedDraft, restored.Draft);
+        Assert.Equal(new byte[] { 9, 8 }, Assert.Single(restored.Thumbnails).Block.Data);
+        Assert.Empty(restored.QueuedPrompts);
+    }
+
+    [AvaloniaFact]
+    public async Task FailedFakeOpenerRetainsDraftsAndUnlocksEditing()
+    {
+        using var launch = new UpdateHandoffTests.LaunchFixture(exitCode: 1);
+        using var source = await Open(null);
+        var model = source.Model;
+        var marker = model.RegisterImages([new("", "image/png", [1])]);
+        model.Draft = "private-failed " + marker;
+        model.StartDesktopUpdate = (chat, token) => UpdateLaunch.StartAsync(launch.Project, launch.Store, chat, false,
+            () => model.CanFinishDesktopUpdate, token, model.ReportUpdateStage, Stub(launch), model.CaptureUpdateDrafts);
+        await model.RestartWithUpdate();
+        Assert.True(File.Exists(launch.Log));
+        Assert.False(model.DraftHandoffPending);
+        Assert.StartsWith("Update did not start", model.UpdateStatus);
+        Assert.Equal("private-failed " + marker, model.Draft);
+        Assert.Single(model.Thumbnails);
+        Assert.Equal([launch.Selection], Directory.GetFiles(Path.GetDirectoryName(launch.Selection)!));
+        model.Draft = "still editable";
+        Assert.Equal("still editable", model.Draft);
+        Assert.Empty(source.Session.Sends);
+    }
+
+    private static UpdateHandoff Stub(UpdateHandoffTests.LaunchFixture launch) => new(
+        () => Task.FromResult(WindowPresence.Active), () => Task.CompletedTask, () => Task.FromResult<string?>(null), launch.Opener);
 
     [AvaloniaFact]
     public async Task RefusesWhenPinnedChatIsNotSelected()
@@ -264,12 +375,13 @@ public class DesktopUpdateTests
         public void Dispose() { window.Close(); session.Dispose(); }
     }
 
-    private sealed class PinnedFixture : IAgentSession, ITurnSession
+    private sealed class PinnedFixture : IAgentSession, IImageTurnSession
     {
         public bool HoldHistory { get; init; }
         public TaskCompletionSource History { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Reply { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string? PinnedConversation => "mine";
+        public List<string> Sends { get; } = [];
 
         public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) =>
             Task.FromResult<IReadOnlyList<ChatSummary>>([new("mine", "Own", "", ""), new("other", "Other", "", "")]);
@@ -283,9 +395,13 @@ public class DesktopUpdateTests
         public async IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
         {
+            Sends.Add(text);
             await Reply.Task.WaitAsync(token);
-            yield break;
+            yield return new() { FinalResponse = new() { Output = "Fake reply" } };
         }
+
+        public IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
+            IReadOnlyList<Agent.InlineImage> images, CancellationToken token) => SendAsync(id, text, token);
 
         public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) =>
             throw new NotSupportedException();

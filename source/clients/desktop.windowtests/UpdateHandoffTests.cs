@@ -197,15 +197,17 @@ public class UpdateHandoffTests
         public void Dispose() { foreach (var (name, value) in saved) Environment.SetEnvironmentVariable(name, value); }
     }
 
-    private sealed class LaunchFixture : IDisposable
+    internal sealed class LaunchFixture : IDisposable
     {
         public string Root { get; } = Directory.CreateTempSubdirectory("cercano-handoff-").FullName;
         public string Project => Path.Combine(Root, "source", "clients", "desktop");
         public string Store => Path.Combine(Root, "state", "conversations.db");
         public string Opener => Path.Combine(Root, "open-stub");
         public string Log => Path.Combine(Root, "open.log");
+        public string EnvironmentLog => Path.Combine(Root, "env.log");
+        public string Selection => Path.Combine(Root, "state", "selections", "s.json");
 
-        public LaunchFixture()
+        public LaunchFixture(int exitCode = 0)
         {
             var state = Path.Combine(Root, "state");
             Directory.CreateDirectory(Project);
@@ -213,7 +215,7 @@ public class UpdateHandoffTests
             var token = Path.Combine(state, "token");
             File.WriteAllText(token, new string('a', 64));
             File.SetUnixFileMode(token, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            var selection = Path.Combine(state, "selections", "s.json");
+            var selection = Selection;
             File.WriteAllText(selection, JsonSerializer.Serialize(new
             {
                 endpoint = "127.0.0.1:9", tokenFile = token, conversation = "mine", epoch = "1",
@@ -221,7 +223,7 @@ public class UpdateHandoffTests
             }));
             File.WriteAllText(Path.Combine(Project, "update-desktop.py"),
                 $"import sys\nprint('cercano-update:desktop', file=sys.stderr)\nprint({JsonSerializer.Serialize(selection)})\n");
-            File.WriteAllText(Opener, $"#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{Log}'\n");
+            File.WriteAllText(Opener, $"#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{Log}'\n/usr/bin/env | /usr/bin/grep -o 'private-' > '{EnvironmentLog}'\nexit {exitCode}\n");
             File.SetUnixFileMode(Opener, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 

@@ -4,6 +4,7 @@ namespace Cercano.Desktop;
 
 public sealed partial class AgentSession
 {
+    internal DraftTarget? DesktopDraftTarget => pin?.DesktopDraftTarget;
     internal string DesktopStore => pin?.StoreIdentity ?? throw new InvalidOperationException();
 }
 
@@ -23,7 +24,8 @@ internal static class UpdateLaunch
     }
 
     internal static async Task StartAsync(string project, string store, string chat, bool daylight,
-        Func<bool> current, CancellationToken token, Action<string> report, UpdateHandoff? handoff = null)
+        Func<bool> current, CancellationToken token, Action<string> report, UpdateHandoff? handoff = null,
+        Func<HandoffChat[]>? captureDrafts = null)
     {
         var state = Path.GetDirectoryName(store);
         if (state == null || !Path.IsPathFullyQualified(state) || Path.GetFileName(store) != "conversations.db")
@@ -44,8 +46,9 @@ internal static class UpdateLaunch
         await process.WaitForExitAsync(token);
         var selection = output.TrimEnd('\r','\n');
         if (process.ExitCode != 0 || !Path.IsPathFullyQualified(selection) ||
-            Path.GetDirectoryName(selection) != Path.Combine(state, "selections") ||
-            PinnedHost.Load(selection, installed: true).StoreIdentity != store || !current()) throw new IOException();
+            Path.GetDirectoryName(selection) != Path.Combine(state, "selections")) throw new IOException();
+        var replacement = PinnedHost.Load(selection, installed: true);
+        if (replacement.StoreIdentity != store || !current()) throw new IOException();
         token.ThrowIfCancellationRequested();
         string? placement = null;
         if (handoff != null)
@@ -77,9 +80,18 @@ internal static class UpdateLaunch
         open.ArgumentList.Add("--dev-host");
         open.ArgumentList.Add(selection);
         if (daylight) open.ArgumentList.Add("--daylight");
+        token.ThrowIfCancellationRequested();
+        if (!current()) throw new IOException();
+        using var drafts = captureDrafts == null ? null :
+            new UpdateDraftHandoff.Pending(selection, replacement.DesktopDraftTarget, chat, captureDrafts());
+        token.ThrowIfCancellationRequested();
+        if (!current()) throw new IOException();
         using var launch = Process.Start(open) ?? throw new IOException();
-        await launch.WaitForExitAsync(token);
+        // Once the opener has started, resolve whether it accepted the launch before
+        // discarding the handoff. The replacement waits for this process to close.
+        await launch.WaitForExitAsync();
         if (launch.ExitCode != 0) throw new IOException();
+        drafts?.Publish();
     }
 
     internal static async Task ReadProgressAsync(TextReader reader, Action<string> report, CancellationToken token)

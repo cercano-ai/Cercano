@@ -25,7 +25,7 @@ public sealed partial class WorkspaceViewModel
 
     internal string? RegisterImages(IReadOnlyList<SavedBlock> images)
     {
-        if (Viewing || images.Count == 0) return null;
+        if (Viewing || DraftHandoffPending || images.Count == 0) return null;
         var id = Selected?.Id ?? "";
         if (!draftImages.TryGetValue(id, out var registry)) draftImages[id] = registry = new();
         if (registry.Count + images.Count > 64 || images.Any(b => b.Data == null) ||

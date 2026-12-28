@@ -48,6 +48,7 @@ internal sealed class PinnedHost
     public string Address { get; }
     internal string StoreIdentity => identity.Store;
     public string Conversation => owner.Conversation;
+    internal DraftTarget DesktopDraftTarget => new(identity.Store, identity.Host, owner.Conversation, owner.Epoch);
 
     // The delivery control uses only the two development authentication headers.
     public Metadata Authentication => new()

@@ -79,6 +79,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         get => drafts.GetValueOrDefault(Selected?.Id ?? "", "");
         set
         {
+            if (DraftHandoffPending) return;
             drafts[Selected?.Id ?? ""] = value ?? "";
             RefreshImages();
             Changed();

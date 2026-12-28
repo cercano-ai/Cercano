@@ -106,11 +106,11 @@ public sealed class DesktopApp : Application
                                 {
                                     var owner = session!;
                                     bool Current() => !releasing && session == owner && !owner.ControlLost.IsCompleted &&
-                                        owner.PinnedConversation == chat && model.Selected?.Id == chat;
+                                        owner.PinnedConversation == chat && model.CanFinishDesktopUpdate;
                                     if (!Current()) throw new InvalidOperationException();
                                     await UpdateLaunch.StartAsync(project, owner.DesktopStore, chat,
                                         desktop.Args?.Contains("--daylight") == true, Current, cancellation, model.ReportUpdateStage,
-                                        HandoffFor(window));
+                                        HandoffFor(window), model.CaptureUpdateDrafts);
                                     Avalonia.Threading.Dispatcher.UIThread.Post(window.Close);
                                 };
                             }
@@ -135,7 +135,24 @@ public sealed class DesktopApp : Application
                         }
                         await model.ConfigureNavigationAsync(connected.NavigationIdentity);
                         if (!token.IsCancellationRequested) await model.LoadAsync(session, connected.Address, token);
-                        if (restartChat != null && !token.IsCancellationRequested)
+                        var draftRestoreFailed = false;
+                        if (!token.IsCancellationRequested && !connected.ControlLost.IsCompleted && target.Host is { } selection &&
+                            connected.DesktopDraftTarget is { } draftTarget)
+                        {
+                            try
+                            {
+                                var restoredChat = UpdateDraftHandoff.Restore(selection, draftTarget, restartChat, model.ImportUpdateDrafts);
+                                restartChat ??= restoredChat;
+                            }
+                            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+                                System.Text.Json.JsonException or NotSupportedException)
+                            {
+                                draftRestoreFailed = true;
+                                model.ReportDraftRestoreFailure();
+                            }
+                        }
+                        // Keep the handoff session available for recovery if draft import failed.
+                        if (!draftRestoreFailed && restartChat != null && !token.IsCancellationRequested)
                         {
                             // The launcher supplied a temporary owner. Release it only once
                             // the replacement has attached, before ChangeOwner disposes it.

@@ -32,7 +32,7 @@ public sealed partial class WorkspaceViewModel
     {
         get
         {
-            if (ChangingChat) return SendDisabled.ChangingChat;
+            if (ChangingChat || DraftHandoffPending) return SendDisabled.ChangingChat;
             if (resolvingRepo) return SendDisabled.ResolvingRepository;
             if (!MainVisible) return SendDisabled.ComposerHidden;
             if (ContextCommand)
@@ -107,7 +107,7 @@ public sealed partial class WorkspaceViewModel
     public void Stop()
     {
         if (!CanStop || selected == null || !active.TryGetValue(selected.Id, out var reply)) return;
-        reply.Advance = QueueCount(selected.Id) != 0;
+        reply.Advance = HasDrainableQueue(selected.Id);
         reply.Stop.Cancel();
     }
 
@@ -332,7 +332,7 @@ public sealed partial class WorkspaceViewModel
                 activity.Sync(output.RunningTools, output.StreamingText, active: true);
                 // A prompt staged during dispatch gets the first-submit treatment once the
                 // foreground is only polling task_wait; durable tasks keep running.
-                if (output.WaitBlockedOnly && !stop.IsCancellationRequested && QueueCount(chat.Id) != 0) Steer(reply);
+                if (output.WaitBlockedOnly && !stop.IsCancellationRequested && HasDrainableQueue(chat.Id)) Steer(reply);
             }
             outcome = stop.IsCancellationRequested ? InteractionOutcome.Cancelled
                 : validationError ? InteractionOutcome.ValidationError

@@ -84,6 +84,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
     {
         if (Child is not DraftBox box || workspace is not { Viewing: false } model ||
             !IsCurrent(model, box) || box.IsReadOnly || !IsEffectivelyVisible) return;
+        using var edit = model.BeginDraftInput();
         var before = (box.Text, box.SelectionStart, box.SelectionEnd);
         bool Current() => IsCurrent(model, box) && !box.IsReadOnly && IsEffectivelyVisible &&
             before == (box.Text, box.SelectionStart, box.SelectionEnd);
@@ -127,7 +128,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
     {
         if (sender is not WorkspaceViewModel model ||
             e.PropertyName is not (null or "" or nameof(WorkspaceViewModel.Selected) or nameof(WorkspaceViewModel.Draft)
-                or nameof(WorkspaceViewModel.Suggestion))) return;
+                or nameof(WorkspaceViewModel.Suggestion) or nameof(WorkspaceViewModel.DraftHandoffPending))) return;
         if (CheckAccess()) RefreshDraft(model);
         else Dispatcher.Post(() => RefreshDraft(model));
     }
@@ -158,6 +159,8 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
         var placeholder = suggestion.Length == 0 ? "Message Cercano…" : suggestion;
         if (editor.PlaceholderText != placeholder) editor.PlaceholderText = placeholder;
 
+        editor.IsReadOnly = model.DraftHandoffPending;
+
         // Avoid resetting native undo/selection by echoing unchanged text when switching chats.
         if (editor.Text != model.Draft) editor.Text = model.Draft;
         if (!IsCurrent(model, editor) && ReferenceEquals(model, workspace) && id == DraftId(model))
@@ -173,6 +176,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
         if (sender is not DraftBox box || args is not PastingFromClipboardEventArgs { Clipboard: { } clipboard } ||
             workspace is not { } model || !IsCurrent(model, box) || box.IsReadOnly || model.Viewing) return;
         args.Handled = true;
+        using var edit = model.BeginDraftInput();
         var before = (box.Text, box.SelectionStart, box.SelectionEnd);
         try
         {

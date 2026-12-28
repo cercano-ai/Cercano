@@ -7,7 +7,8 @@ namespace Cercano.Desktop;
 // send the next now); a turn blocked only on task_wait is steered on first submit.
 public sealed partial class WorkspaceViewModel
 {
-    private sealed record QueuedPrompt(string Text, IReadOnlyDictionary<int, DraftImage> Images, InteractionScope Scope);
+    private sealed record QueuedPrompt(string Text, IReadOnlyDictionary<int, DraftImage> Images, InteractionScope Scope,
+        bool HeldForSubmit = false);
     private readonly Dictionary<string, List<QueuedPrompt>> queues = new();
 
     public bool HasQueuedPrompts => QueuedPrompts.Count != 0;
@@ -18,10 +19,12 @@ public sealed partial class WorkspaceViewModel
 
     public bool CanSubmit => CanSend || CanQueue || CanSteer || CanResumeQueue;
 
-    private int QueueCount(string id) => queues.TryGetValue(id, out var queue) ? queue.Count : 0;
+    // Restored prompts require explicit submission; a later turn must not drain them.
+    private bool HasDrainableQueue(string id) => queues.TryGetValue(id, out var queue) &&
+        queue.Count != 0 && !queue[0].HeldForSubmit;
 
     // The selected chat is ours and its reply is streaming.
-    private Reply? BusyReply => MainVisible && !Viewing && !ChangingChat && !lifetime.IsCancellationRequested &&
+    private Reply? BusyReply => MainVisible && !Viewing && !ChangingChat && !DraftHandoffPending && !lifetime.IsCancellationRequested &&
         selected != null && Owns(selected.Id) && active.TryGetValue(selected.Id, out var reply) ? reply : null;
 
     // Slash commands are never staged: local ones run now (CanSend), the rest are refused by Send.
@@ -29,10 +32,10 @@ public sealed partial class WorkspaceViewModel
         !string.IsNullOrWhiteSpace(Draft) && !Draft.TrimStart().StartsWith('/') &&
         (!HasThumbnails || service is IImageTurnSession && !imagesTooLarge);
 
-    private bool CanSteer => BusyReply != null && string.IsNullOrWhiteSpace(Draft) && QueueCount(selected!.Id) != 0;
+    private bool CanSteer => BusyReply != null && string.IsNullOrWhiteSpace(Draft) && HasDrainableQueue(selected!.Id);
 
     // After history recovery the chat is idle with prompts still staged: an empty submit resumes them.
-    private bool CanResumeQueue => MainVisible && !Viewing && !ChangingChat && !resolvingRepo && reading == null &&
+    private bool CanResumeQueue => MainVisible && !Viewing && !ChangingChat && !DraftHandoffPending && !resolvingRepo && reading == null &&
         sessionModelPicker == null && !lifetime.IsCancellationRequested && string.IsNullOrWhiteSpace(Draft) &&
         selected is { } chat && !active.ContainsKey(chat.Id) && Owns(chat.Id) && !interrupted.Contains(chat.Id) &&
         queues.TryGetValue(chat.Id, out var queue) && queue.Count != 0 && agent is ITurnSession service &&
@@ -56,7 +59,7 @@ public sealed partial class WorkspaceViewModel
             Submitted(InteractionOutcome.Queued);
             Draft = "";
             QueueChanged();
-            if (reply.Output.WaitBlockedOnly) Steer(reply);
+            if (reply.Output.WaitBlockedOnly && HasDrainableQueue(selected.Id)) Steer(reply);
             return;
         }
         if (CanSteer) { Submitted(InteractionOutcome.Steered); Steer(BusyReply!); return; }
@@ -64,7 +67,7 @@ public sealed partial class WorkspaceViewModel
         {
             Submitted(InteractionOutcome.ResumedQueue);
             var next = Dequeue(chat.Id)!;
-            await RunTurns(service, chat, Transcript, next.Text, next.Scope, () => ProjectImages(next.Text, next.Images));
+            await RunTurns(service, chat, Transcript, next.Text, next.HeldForSubmit ? scope : next.Scope, () => ProjectImages(next.Text, next.Images));
             return;
         }
         Submitted(InteractionOutcome.Blocked);
@@ -73,7 +76,7 @@ public sealed partial class WorkspaceViewModel
     /// Restores the newest staged prompt (with its images) into an empty editor.
     public bool TryUnstageLast()
     {
-        if (!MainVisible || Viewing || selected == null || Draft.Length != 0 ||
+        if (!MainVisible || Viewing || DraftHandoffPending || selected == null || Draft.Length != 0 ||
             !queues.TryGetValue(selected.Id, out var queue) || queue.Count == 0) return false;
         var last = queue[^1];
         queue.RemoveAt(queue.Count - 1);
@@ -102,7 +105,7 @@ public sealed partial class WorkspaceViewModel
         reply.Stop.Cancel();
     }
 
-    private bool CanDrain(string id, ITurnSession service) => QueueCount(id) != 0 && ReferenceEquals(agent, service) &&
+    private bool CanDrain(string id, ITurnSession service) => HasDrainableQueue(id) && ReferenceEquals(agent, service) &&
         !lifetime.IsCancellationRequested && Owns(id) && !interrupted.Contains(id);
 
     private void QueueChanged()
