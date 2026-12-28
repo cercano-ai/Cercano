@@ -32,7 +32,6 @@ internal static partial class TranscriptDisplay
     internal static IReadOnlyList<MarkdownBlock>? Blocks(TranscriptRow row) => row.Kind switch
     {
         TranscriptKind.Info => Info(row.Text),
-        TranscriptKind.Tool when row is { Expanded: true, HasDetail: true } => ToolDetail(row),
         _ => null
     };
 
@@ -47,11 +46,6 @@ internal static partial class TranscriptDisplay
             blocks.Add(block is MarkdownParagraph p ? new MarkdownParagraph(CodeIdentifiers(p.Runs)) : block);
         return blocks;
     }
-
-    // Expanded detail (pretty args + result) is one verbatim code block, so a
-    // single selection copies exactly the composed detail text.
-    internal static IReadOnlyList<MarkdownBlock> ToolDetail(TranscriptRow row) =>
-        [new MarkdownCodeBlock("", row.Text)];
 
     // Valid JSON is pretty-printed with a json label; anything else stays verbatim code.
     private static MarkdownCodeBlock Payload(string raw)

@@ -10,7 +10,8 @@ public sealed class ToolPreviewCall : INotifyPropertyChanged
     private const int DetailResultLines = 12;
     private readonly WorkspaceViewModel workspace;
     private bool detailsOpen, rawOpen, loading, loaded, isError;
-    private string? args, result;
+    private string? result;
+    private ToolDetailDisplay? detailDisplay;
 
     internal ToolPreviewCall(WorkspaceViewModel workspace, TranscriptRow row)
     {
@@ -34,19 +35,35 @@ public sealed class ToolPreviewCall : INotifyPropertyChanged
     public string RawToggleText => rawOpen ? "Hide raw output" : "Show raw output";
 
     /// Arguments and a bounded excerpt of the result; the full result is the raw output.
-    public string DetailsText
+    public ToolDetailDisplay? Details => loading ? LoadingDisplay : detailDisplay;
+    private static readonly ToolDetailDisplay LoadingDisplay = new("Loading…");
+
+    private static ToolDetailDisplay Display(string tool, string? args, string? result, bool error)
     {
-        get
+        if (args == null) return new("(no details)");
+        var excerpt = result ?? "";
+        string? suffix = null;
+        int cut = -1;
+        for (int i = 0; i < DetailResultLines; i++)
         {
-            if (loading) return "Loading…";
-            if (!loaded) return "";
-            if (args == null) return "(no details)";
-            if (string.IsNullOrEmpty(result)) return args;
-            var lines = result.Split('\n');
-            var excerpt = lines.Length <= DetailResultLines ? result
-                : string.Join('\n', lines.Take(DetailResultLines)) + $"\n… {lines.Length - DetailResultLines} more lines in raw output";
-            return $"{args}\n{(isError ? "Error: " : "")}{excerpt}";
+            cut = excerpt.IndexOf('\n', cut + 1);
+            if (cut < 0) break;
         }
+        if (cut >= 0)
+        {
+            int remaining = 0;
+            foreach (var c in excerpt.AsSpan(cut)) if (c == '\n') remaining++;
+            suffix = $"\n… {remaining} more lines in raw output";
+            excerpt = excerpt[..cut];
+        }
+        var formatted = ToolDetailText.Format(tool, args, excerpt, error);
+        if (formatted != null)
+        {
+            if (suffix != null) formatted.Add(new(suffix, "Muted"));
+            return new("", formatted);
+        }
+        var separator = error ? "\nError: " : excerpt.Length > 0 ? "\n" : "";
+        return new(args + separator + excerpt + suffix);
     }
 
     public string RawText => result ?? "";
@@ -80,9 +97,10 @@ public sealed class ToolPreviewCall : INotifyPropertyChanged
         Notify();
     }
 
-    internal void Loaded(string? detailArgs, string? detailResult, bool error)
+    internal void Loaded(string? tool, string? detailArgs, string? detailResult, bool error)
     {
-        (args, result, isError, loading, loaded) = (detailArgs, detailResult, error, false, true);
+        detailDisplay = Display(ToolDetailText.Name(tool, Row), detailArgs, detailResult, error);
+        (result, isError, loading, loaded) = (detailResult, error, false, true);
         Notify();
     }
 
@@ -209,7 +227,7 @@ public sealed partial class WorkspaceViewModel
         if (row.HasDetail)
         {
             // The inline chevron already fetched this call; reuse it without touching the row.
-            call.Loaded(row.DetailArgs, row.DetailResult, row.DetailIsError);
+            call.Loaded(row.DetailToolName, row.DetailArgs, row.DetailResult, row.DetailIsError);
             return;
         }
         var chat = Selected;
@@ -231,7 +249,7 @@ public sealed partial class WorkspaceViewModel
         try
         {
             var detail = await session.ReadToolCallAsync(chatId, toolUseId, timeout.Token);
-            call.Loaded(detail == null ? null : PrettyArgs(detail.ArgsJson), detail?.Result, detail?.IsError ?? false);
+            call.Loaded(detail?.ToolName, detail?.ArgsJson, detail?.Result, detail?.IsError ?? false);
         }
         catch (Exception error) when (error is OperationCanceledException or RpcException or InvalidOperationException or IOException)
         {

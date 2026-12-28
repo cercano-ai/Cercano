@@ -725,8 +725,8 @@
                                AutomationProperties.Name="Tool call status"/>
                   </Grid>
                   <StackPanel IsVisible="{Binding DetailsOpen}" Spacing="4" Margin="22,0,0,0">
-                    <SelectableTextBlock Text="{Binding DetailsText}" TextWrapping="Wrap" FontSize="12"
-                                         FontFamily="Menlo, Consolas, monospace" AutomationProperties.Name="Tool call details"/>
+                    <vm:ToolDetailBlock Display="{Binding Details}" TextWrapping="Wrap" FontSize="12"
+                                        FontFamily="Menlo, Consolas, monospace" AutomationProperties.Name="Tool call details"/>
                     <Button Classes="quiet" Click="ToggleToolPreviewRaw" IsVisible="{Binding CanShowRaw}"
                             Content="{Binding RawToggleText}" Foreground="{DynamicResource Cyan}"
                             AutomationProperties.Name="Toggle raw output"/>

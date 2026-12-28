@@ -49,6 +49,7 @@ public sealed class TranscriptRow : INotifyPropertyChanged
     // Tool detail. Null on rows without a tool_use id; toggled by the workspace view model.
     public string? ToolUseId { get; internal set; }
     public bool Expanded { get; internal set; }
+    internal string? DetailToolName { get; set; }
     public string? DetailArgs { get; internal set; }
     public string? DetailResult { get; internal set; }
     public bool DetailIsError { get; internal set; }

@@ -586,20 +586,11 @@ internal sealed class TranscriptTemplate : Border
         }
         var text = new SelectableTextBlock
         {
-            Text = segments == null ? code.Text : null, FontFamily = "Menlo, Consolas, monospace", FontSize = 13, LineHeight = 19,
+            FontFamily = "Menlo, Consolas, monospace", FontSize = 13, LineHeight = 19,
             TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent
         };
         text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("Chat"));
-        if (segments != null)
-        {
-            foreach (var segment in segments)
-            {
-                var run = new Run(segment.Text);
-                if (segment.Role is { } role)
-                    run.Bind(TextElement.ForegroundProperty, new DynamicResourceExtension(role));
-                text.Inlines!.Add(run);
-            }
-        }
+        ToolDetailBlock.SetContent(text, code.Text, segments);
         inner.Children.Add(text);
         var border = new Border { Padding = new(12, 8), CornerRadius = new(6), Child = inner };
         border.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Canvas"));

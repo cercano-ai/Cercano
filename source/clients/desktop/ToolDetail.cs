@@ -1,11 +1,9 @@
 using Grpc.Core;
-using System.Text.Json;
 
 namespace Cercano.Desktop;
 
 public sealed partial class WorkspaceViewModel
 {
-    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
     private readonly HashSet<string> pendingDetail = new(StringComparer.Ordinal);
 
     // Terminal parity for tool-call detail: expand a tool row to fetch the full
@@ -54,7 +52,8 @@ public sealed partial class WorkspaceViewModel
             bool IsCurrent() => ReferenceEquals(agent, session) && Selected?.Id == chatId &&
                 ReferenceEquals(Transcript, rows) && ReferenceEquals(rows.Find(row.Id), row);
             if (!IsCurrent()) return;
-            row.DetailArgs = detail == null ? null : PrettyArgs(detail.ArgsJson);
+            row.DetailToolName = detail?.ToolName;
+            row.DetailArgs = detail?.ArgsJson;
             row.DetailResult = detail?.Result;
             // An absent or in-flight detail snapshot cannot undo a streamed failure.
             row.DetailIsError |= detail?.IsError == true;
@@ -94,18 +93,5 @@ public sealed partial class WorkspaceViewModel
         if (row.DetailArgs == null) return "(no details)";
         var result = row.DetailIsError ? $"Error: {row.DetailResult}" : row.DetailResult;
         return string.IsNullOrEmpty(result) ? row.DetailArgs : $"{row.DetailArgs}\n{result}";
-    }
-
-    private static string PrettyArgs(string argsJson)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(argsJson);
-            return JsonSerializer.Serialize(document.RootElement, IndentedJson);
-        }
-        catch (Exception error) when (error is JsonException or InvalidOperationException)
-        {
-            return argsJson;
-        }
     }
 }

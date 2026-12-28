@@ -42,12 +42,60 @@ public sealed class ToolDetailWindowTests
             Assert.True(model.Transcript[0].Expanded);
             Assert.Contains(RowTexts(transcript), t => t.Contains("\"path\"") && t.Contains("line one"));
 
+            var detail = Assert.Single(transcript.GetVisualDescendants().OfType<SelectableTextBlock>(), t =>
+                t.IsEffectivelyVisible && RenderedText(t)?.Contains("return 42") == true);
+            Assert.Equal(Avalonia.Media.TextWrapping.Wrap, detail.TextWrapping);
+            Assert.Contains(detail.Inlines!.OfType<Run>(), run => run.Text == "return" && run.Foreground != null);
+
             // Collapse: back to the summary without refetching.
             Click(window, toggle);
             Assert.Equal("▸", toggle.Content);
             Assert.False(model.Transcript[0].Expanded);
             Assert.Contains("Read · 3 lines", RowTexts(transcript)); // compact action text; row.Text stays "read: 3 lines"
             Assert.DoesNotContain(RowTexts(transcript), t => t.Contains("\"path\""));
+            Assert.Equal(1, agent.Calls);
+        }
+        finally
+        {
+            timeout.Cancel();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PreviewHighlightsFetchedSourceAndKeepsRawOutput()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var agent = new ToolDetailSession();
+        var model = new WorkspaceViewModel();
+        await model.LoadAsync(agent, "fixture", timeout.Token);
+        var window = new MainWindow { DataContext = model };
+        window.Show();
+        try
+        {
+            await OpenChatAsync(window, model, "Tool chat", timeout.Token);
+            model.Transcript.Append(new("extra", TranscriptKind.Tool, "read: done") { ToolUseId = "extra" });
+            model.ExamineToolGroup(model.Transcript.Display[0]);
+            window.UpdateLayout();
+            var preview = window.FindControl<ScrollViewer>("ToolPreview")!;
+            Assert.True(preview.IsEffectivelyVisible);
+            var toggle = preview.GetVisualDescendants().OfType<Button>().First(b =>
+                AutomationProperties.GetName(b) == "Toggle call details");
+            Click(window, toggle);
+            var details = Assert.Single(preview.GetVisualDescendants().OfType<SelectableTextBlock>(), t =>
+                t.IsEffectivelyVisible && AutomationProperties.GetName(t) == "Tool call details");
+            Assert.Equal(Avalonia.Media.TextWrapping.Wrap, details.TextWrapping);
+            Assert.Contains(details.Inlines!.OfType<Run>(), run => run.Text == "return" && run.Foreground != null);
+            Assert.Contains("more lines in raw output", RenderedText(details));
+            details.SelectionStart = 0;
+            details.SelectionEnd = RenderedText(details)!.Length;
+            Assert.Equal(RenderedText(details), details.SelectedText);
+            Assert.False(model.Transcript[0].Expanded);
+            Click(window, Assert.Single(preview.GetVisualDescendants().OfType<Button>(), b =>
+                b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "Toggle raw output"));
+            var raw = Assert.Single(preview.GetVisualDescendants().OfType<SelectableTextBlock>(), t =>
+                t.IsEffectivelyVisible && AutomationProperties.GetName(t) == "Raw tool output");
+            Assert.Equal(ToolDetailSession.Result, raw.Text);
             Assert.Equal(1, agent.Calls);
         }
         finally
@@ -124,6 +172,7 @@ public sealed class ToolDetailWindowTests
     private sealed class ToolDetailSession : IAgentSession, ITurnSession, IToolDetailSession
     {
         public string? PinnedConversation => "tool";
+        internal static readonly string Result = "line one\nreturn 42\n" + string.Join('\n', Enumerable.Repeat("# fixture", 12));
         public int Calls { get; private set; }
         public string? LastChat { get; private set; }
         public string? LastToolUseId { get; private set; }
@@ -154,7 +203,7 @@ public sealed class ToolDetailWindowTests
             Calls++;
             LastChat = chat;
             LastToolUseId = toolUseId;
-            return Task.FromResult<ToolCallDetail?>(new ToolCallDetail("read", """{"path":"a.txt"}""", "line one", false, 0));
+            return Task.FromResult<ToolCallDetail?>(new ToolCallDetail("read", """{"path":"a.py"}""", Result, false, 0));
         }
 
         public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) => throw new NotSupportedException();

@@ -242,7 +242,9 @@ public sealed class ToolPreviewWindowTests
         root.GetVisualDescendants().OfType<TextBlock>()
             .Where(t => AutomationProperties.GetName(t) == name && t.IsEffectivelyVisible)
             .OrderBy(t => t.TranslatePoint(default, root)?.Y ?? 0)
-            .Select(t => t.Text ?? "").ToList();
+            .Select(t => t.Inlines is { Count: > 0 } runs
+                ? string.Concat(runs.OfType<Avalonia.Controls.Documents.Run>().Select(run => run.Text))
+                : t.Text ?? "").ToList();
 
     private static List<Button> Buttons(Control root, string name) =>
         root.GetVisualDescendants().OfType<Button>()

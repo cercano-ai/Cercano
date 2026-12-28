@@ -213,7 +213,7 @@ public sealed class MarkdownWindowTests
     }
 
     [AvaloniaFact]
-    public void ExpandedToolDetailRendersAsOneLiteralCodeBlock()
+    public void ExpandedToolDetailKeepsPlainResultLiteralInOneCodeBlock()
     {
         var row = new TranscriptRow("t", TranscriptKind.Tool, "bash: Completed") { ToolUseId = "tu" };
         row.DetailArgs = "{\n  \"cmd\": \"ls\"\n}";
@@ -225,7 +225,7 @@ public sealed class MarkdownWindowTests
         var panel = RowPanel(window);
         var code = Assert.IsType<Border>(Assert.Single(panel.Children));
         var text = code.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
-        Assert.Equal($"{row.DetailArgs}\n{row.DetailResult}", text.Text); // literal: no emphasis parsing
+        Assert.Equal($"{row.DetailArgs}\n{row.DetailResult}", Text(text)); // literal: no emphasis parsing
         Assert.Contains("Menlo", text.FontFamily?.ToString());
         Assert.Equal($"{row.DetailArgs}\n{row.DetailResult}", row.Text);
         window.Close();

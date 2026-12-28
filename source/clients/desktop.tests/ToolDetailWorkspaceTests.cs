@@ -47,8 +47,9 @@ public sealed class ToolDetailWorkspaceTests
 
         session.Release.SetResult();
         await WaitUntil(() => row.HasDetail);
-        Assert.Contains("\"path\"", row.Text);
-        Assert.Contains("line one", row.Text);
+        Assert.Equal(DefaultDetail.ArgsJson, row.DetailArgs);
+        Assert.Equal(DefaultDetail.Result, row.DetailResult);
+        Assert.Equal($"{DefaultDetail.ArgsJson}\n{DefaultDetail.Result}", row.Text);
 
         // Collapse: back to the summary without refetching.
         Toggle(row, false);
