@@ -12,7 +12,16 @@ public sealed class DesktopApp : Application
     public static void Main(string[] args)
     {
         CrashReport.Install();
-        AppBuilder.Configure<DesktopApp>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+        BuildAvaloniaApp().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+    }
+
+    internal static AppBuilder BuildAvaloniaApp()
+    {
+        var builder = AppBuilder.Configure<DesktopApp>();
+        // Set the default face, not individual controls, so explicit families and glyph fallback still apply.
+        if (OperatingSystem.IsMacOS())
+            builder.With(new FontManagerOptions { DefaultFamilyName = "Menlo" });
+        return builder;
     }
 
     public override void Initialize()

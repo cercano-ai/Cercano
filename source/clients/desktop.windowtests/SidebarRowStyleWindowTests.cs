@@ -73,7 +73,7 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         if (OperatingSystem.IsMacOS())
             Assert.Equal(28, pitch);
 
-        // Project names retain their emphasis; recap typography stays proportional.
+        // Project names retain their emphasis; recap typography follows the app default.
         var project = Assert.Single(Visible<TextBlock>(window), t => t.Classes.Contains("project-name") && t.Text == "traffic-lab");
         AssertSidebarFont(project, nonMacSize: 13);
         if (OperatingSystem.IsMacOS())
@@ -81,12 +81,12 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         Assert.Equal(FontWeight.SemiBold, project.FontWeight);
         Assert.Equal(Color(window, "Gold"), SolidColor(project.Foreground));
         var recapTitle = Named<TextBlock>(window, "SidebarRecapTitle");
-        Assert.False(Monospace(recapTitle.FontFamily), $"recap title font {recapTitle.FontFamily}");
+        AssertRecapFont(recapTitle);
         var recapLabel = Assert.Single(Named<Border>(window, "SidebarRecap").GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "RECAP");
         Assert.Equal(Color(window, "Orange"), SolidColor(recapLabel.Foreground));
-        Assert.False(Monospace(recapLabel.FontFamily));
+        AssertRecapFont(recapLabel);
         var recapBody = Named<TextBlock>(window, "SidebarRecapText");
-        Assert.False(Monospace(recapBody.FontFamily));
+        AssertRecapFont(recapBody);
         Assert.Equal(13, recapBody.FontSize);
         Assert.Equal(19, recapBody.LineHeight);
 
@@ -289,6 +289,19 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
             Assert.Equal(nonMacSize, text.FontSize);
             Assert.False(Monospace(text.FontFamily), $"{text.Text} font {text.FontFamily} must remain proportional");
         }
+    }
+
+    private static void AssertRecapFont(TextBlock text)
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            Assert.False(Monospace(text.FontFamily));
+            return;
+        }
+
+        var runs = GlyphRuns(text).ToArray();
+        Assert.NotEmpty(runs);
+        Assert.All(runs, run => Assert.Equal("Menlo", run.GlyphTypeface.FamilyName));
     }
 
     private static bool Monospace(FontFamily family) =>

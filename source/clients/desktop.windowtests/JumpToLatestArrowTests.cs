@@ -44,8 +44,13 @@ public sealed class JumpToLatestArrowTests
             Assert.True(jump.IsEffectivelyVisible);
 
             var arrow = InWindow(jump, window);
+            var viewport = transcript.FindAncestorOfType<ScrollContentPresenter>()!;
+            Assert.True(viewport.ClipToBounds);
+            var clip = InWindow(viewport, window);
+            // A wrapped row can extend beyond the viewport without painting over the footer.
             var transcriptTexts = transcript.GetVisualDescendants().OfType<SelectableTextBlock>()
-                .Where(t => t.IsEffectivelyVisible).Select(t => InWindow(t, window)).ToArray();
+                .Where(t => t.IsEffectivelyVisible).Select(t => InWindow(t, window).Intersect(clip))
+                .Where(t => Area(t) > 0).ToArray();
             Assert.NotEmpty(transcriptTexts);
             var textOverlap = transcriptTexts.Sum(t => Area(t.Intersect(arrow)));
             var scrollbar = history.GetVisualDescendants().OfType<ScrollBar>()
