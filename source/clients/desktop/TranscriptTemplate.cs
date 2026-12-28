@@ -37,6 +37,7 @@ internal sealed class TranscriptTemplate : Border
     {
         // Rebuilt content invalidates tracked offsets; never highlight or copy stale ranges.
         selection?.Reset(this);
+        bool expandedTool = row.Kind == TranscriptKind.Tool && row.Expanded && row.HasDetail;
         if (markdown is not { } panel)
         {
             if (row.Kind == TranscriptKind.User) SetPromptText(body, row.Text, ink);
@@ -49,6 +50,12 @@ internal sealed class TranscriptTemplate : Border
             var used = new HashSet<string>(StringComparer.Ordinal);
             BuildMarkdown(panel, parsed, after: block => ReplyImageLinks(row, block, panel, used));
             ReleaseThumbnails(used);
+        }
+        else if (expandedTool)
+        {
+            CrashReport.Mark(CrashStage.Rendering);
+            panel.Children.Clear();
+            panel.Children.Add(CodeBlock(new MarkdownCodeBlock("", row.Text), ToolDetailText.Format(row)));
         }
         else if (TranscriptDisplay.Blocks(row) is { } blocks)
         {
@@ -63,7 +70,7 @@ internal sealed class TranscriptTemplate : Border
             panel.Children.Add(body);
         }
         // Tool lines show a compact action description, never the raw payload.
-        if (row.Kind == TranscriptKind.Tool && body.Parent != null && TranscriptDisplay.Blocks(row) == null)
+        if (row.Kind == TranscriptKind.Tool && body.Parent != null && !expandedTool)
             body.Text = TranscriptPresentation.Describe(row);
         if (toolStatus != null)
         {
@@ -565,7 +572,7 @@ internal sealed class TranscriptTemplate : Border
         return Prose(h.Runs, ink: "Gold", size: size, lineHeight: lineHeight, bold: true);
     }
 
-    private static Border CodeBlock(MarkdownCodeBlock code)
+    private static Border CodeBlock(MarkdownCodeBlock code, IReadOnlyList<ToolDetailText.Segment>? segments = null)
     {
         var inner = new StackPanel();
         if (code.Language.Length != 0)
@@ -579,10 +586,20 @@ internal sealed class TranscriptTemplate : Border
         }
         var text = new SelectableTextBlock
         {
-            Text = code.Text, FontFamily = "Menlo, Consolas, monospace", FontSize = 13, LineHeight = 19,
+            Text = segments == null ? code.Text : null, FontFamily = "Menlo, Consolas, monospace", FontSize = 13, LineHeight = 19,
             TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent
         };
         text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("Chat"));
+        if (segments != null)
+        {
+            foreach (var segment in segments)
+            {
+                var run = new Run(segment.Text);
+                if (segment.Role is { } role)
+                    run.Bind(TextElement.ForegroundProperty, new DynamicResourceExtension(role));
+                text.Inlines!.Add(run);
+            }
+        }
         inner.Children.Add(text);
         var border = new Border { Padding = new(12, 8), CornerRadius = new(6), Child = inner };
         border.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Canvas"));

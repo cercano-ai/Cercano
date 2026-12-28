@@ -1,8 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Controls.Documents;
+using Avalonia.Input.Platform;
+using Avalonia.Threading;
+using System.Runtime.InteropServices;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.VisualTree;
 using Xunit;
 
@@ -21,6 +27,86 @@ public class InlineToolWindowTests
     private static List<string> Texts(Control root) =>
         root.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible)
             .Select(t => t.Text ?? "").ToList();
+
+    [AvaloniaFact]
+    public void ExpandedDispatchFormatsAndColorsBothJsonBodies()
+    {
+        const string args = "{\n  \"task\": \"sample\"\n}";
+        const string result = "{\"items\":[1,true,false,null]}";
+        const string expected = args + "\n{\n  \"items\": [\n    1,\n    true,\n    false,\n    null\n  ]\n}";
+        var rows = new TranscriptRows();
+        var row = new TranscriptRow("dispatch", TranscriptKind.Tool, "dispatch: done")
+        {
+            ToolUseId = "synthetic-call", Expanded = true, HasDetail = true,
+            DetailArgs = args, DetailResult = result
+        };
+        row.ShowDetail(args + "\n" + result);
+        rows.Append(row);
+        var (window, transcript) = Show(rows);
+        try
+        {
+            window.UpdateLayout();
+            var detail = Assert.Single(transcript.GetVisualDescendants().OfType<SelectableTextBlock>());
+            var runs = detail.Inlines!.OfType<Run>().ToArray();
+            Assert.Equal(expected, string.Concat(runs.Select(r => r.Text)));
+            Assert.Equal(TextWrapping.Wrap, detail.TextWrapping);
+
+            foreach (var theme in new[] { "synthwave", "daylight" })
+            {
+                Palette.Apply(window, theme);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var colors = new List<Color>();
+                foreach (var (token, role) in new[]
+                {
+                    ("\"items\"", "Link"), ("\"sample\"", "InlineCode"), ("1", "Gold"),
+                    ("true", "Success"), ("false", "Success"), ("null", "Success"), ("{", "Muted")
+                })
+                {
+                    var color = Assert.IsAssignableFrom<ISolidColorBrush>(window.Resources[role]).Color;
+                    Assert.All(runs.Where(r => r.Text == token).DefaultIfEmpty(), run =>
+                        Assert.Equal(color, Assert.IsAssignableFrom<ISolidColorBrush>(run?.Foreground).Color));
+                    colors.Add(color);
+                }
+                Assert.Equal(5, colors.Distinct().Count());
+                AssertRenderedInk(window, detail, colors.Distinct());
+            }
+
+            detail.SelectionStart = 0;
+            detail.SelectionEnd = expected.Length;
+            Assert.Equal(expected, detail.SelectedText);
+            detail.Copy();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(expected, window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult());
+            Assert.Equal(args + "\n" + result, row.Text);
+            Assert.Equal(result, row.DetailResult);
+        }
+        finally { window.Close(); }
+    }
+
+    private static void AssertRenderedInk(Window window, Control detail, IEnumerable<Color> colors)
+    {
+        using var frame = window.CaptureRenderedFrame()!;
+        using var buffer = frame.Lock();
+        var bytes = new byte[buffer.RowBytes * buffer.Size.Height];
+        Marshal.Copy(buffer.Address, bytes, 0, bytes.Length);
+        var origin = detail.TranslatePoint(default, window)!.Value;
+        double scale = buffer.Size.Width / frame.Size.Width;
+        var ink = new HashSet<Color>();
+        bool rgba = buffer.Format == PixelFormat.Rgba8888;
+        for (int y = (int)(origin.Y * scale); y < (origin.Y + detail.Bounds.Height) * scale && y < buffer.Size.Height; y++)
+            for (int x = (int)(origin.X * scale); x < (origin.X + detail.Bounds.Width) * scale && x < buffer.Size.Width; x++)
+            {
+                int i = y * buffer.RowBytes + x * 4;
+                ink.Add(Color.FromRgb(bytes[i + (rgba ? 0 : 2)], bytes[i + 1], bytes[i + (rgba ? 2 : 0)]));
+            }
+        foreach (var color in colors)
+            {
+            int Distance(Color actual) => Math.Abs(actual.R - color.R) + Math.Abs(actual.G - color.G) +
+                Math.Abs(actual.B - color.B);
+            Assert.True(ink.Min(Distance) <= 15, $"Missing ink {color}; closest {ink.MinBy(Distance)}, format {buffer.Format}");
+        }
+    }
 
     [AvaloniaFact]
     public void ToolLinesHaveNoToolLabelAndContinuationsHaveNoRepeatedHeader()
