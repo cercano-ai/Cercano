@@ -83,6 +83,8 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         Park(window);
         var actions = Actions(window, Inactive);
         var title = InWindow(window, Title(window, Inactive));
+        window.MouseMove(title.Center);
+        Settle(window);
         var button = InWindow(window, actions);
 
         // Sweep from the title over the … and back; the row never loses the highlight.
@@ -102,7 +104,6 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         Settle(window);
         Assert.True(flyout.IsOpen);
         Assert.False(Named<ChatEditor>(window, "Composer").IsKeyboardFocusWithin);
-        Assert.Equal(1, actions.Opacity);
         Assert.Equal(Selected, model.Selected?.Title);
         Assert.Contains("selected", Row(window, Selected).Classes);
         flyout.Hide();
@@ -126,7 +127,7 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         Dump(window, "exit");
         AssertHighlighted(window, Selected);
         AssertPlain(window, Inactive);
-        Assert.Equal(0, Actions(window, Inactive).Opacity);
+        Assert.Equal(0, ActionOpacity(window, Inactive));
         Assert.Single(Highlighted(window));
         Assert.Equal(Selected, Named<TextBlock>(window, "SidebarRecapTitle").Text);
         Assert.False(model.SidebarHovering);
@@ -135,7 +136,7 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         var open = Title(window, Inactive).GetVisualAncestors().OfType<Button>().First();
         Assert.True(open.Focus(NavigationMethod.Tab));
         Settle(window);
-        Assert.Equal(1, Actions(window, Inactive).Opacity);
+        Assert.Equal(1, ActionOpacity(window, Inactive));
         AssertHighlighted(window, Selected);
         Assert.Equal(Selected, model.Selected?.Title);
     }
@@ -153,7 +154,7 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         Assert.Equal(Color(window, "Orange"), SolidColor(Rail(row).Background));
         Assert.True(title.FontWeight >= FontWeight.SemiBold, $"{name} weight {title.FontWeight}");
         Assert.Equal(Color(window, "Strong"), SolidColor(title.Foreground));
-        Assert.Equal(1, Actions(window, name).Opacity);
+        Assert.Equal(row.IsPointerOver ? 1 : 0, ActionOpacity(window, name));
     }
 
     private static void AssertHovered(Window window, string name)
@@ -163,7 +164,7 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         Assert.Equal(Color(window, "SidebarHover"), SolidColor(row.Background));
         Assert.False(Rail(row).IsEffectivelyVisible, $"{name} rail");
         Assert.True(title.FontWeight <= FontWeight.Normal, $"{name} weight {title.FontWeight}");
-        Assert.Equal(1, Actions(window, name).Opacity);
+        Assert.Equal(1, ActionOpacity(window, name));
     }
 
     private static void AssertPlain(Window window, string name)
@@ -174,7 +175,7 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         Assert.False(Rail(row).IsEffectivelyVisible, $"{name} rail");
         Assert.True(title.FontWeight <= FontWeight.Normal, $"{name} weight {title.FontWeight}");
         Assert.Equal(Color(window, "Chat"), SolidColor(title.Foreground));
-        Assert.Equal(0, Actions(window, name).Opacity);
+        Assert.Equal(0, ActionOpacity(window, name));
     }
 
     private static Color SolidColor(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
@@ -191,7 +192,7 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
             var row = Row(window, name);
             var title = Title(window, name);
             output.WriteLine($"[{name}] classes={string.Join(",", row.Classes)} pointerover={row.IsPointerOver} bg={row.Background} " +
-                $"weight={title.FontWeight} fg={title.Foreground} rail={Rail(row).IsVisible} actions={Actions(window, name).Opacity}");
+                $"weight={title.FontWeight} fg={title.Foreground} rail={Rail(row).IsVisible} actions={ActionOpacity(window, name)}");
         }
         output.WriteLine($"recap={Named<TextBlock>(window, "SidebarRecapTitle").Text}");
     }
@@ -214,6 +215,9 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
 
     internal static Button Actions(Window window, string title) =>
         Assert.Single(Row(window, title).GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "Chat actions");
+
+    private static double ActionOpacity(Window window, string title) =>
+        Assert.IsType<Grid>(Actions(window, title).Parent).Opacity;
 
     internal static void Settle(Window window)
     {

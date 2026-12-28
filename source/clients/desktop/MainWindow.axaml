@@ -1,5 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="using:Cercano.Desktop" x:Class="Cercano.Desktop.MainWindow" x:DataType="vm:WorkspaceViewModel"
+        xmlns:vm="using:Cercano.Desktop" xmlns:conv="using:Avalonia.Data.Converters" x:Class="Cercano.Desktop.MainWindow" x:DataType="vm:WorkspaceViewModel"
         Width="1440" Height="860" MinWidth="{x:Static vm:PaneLayout.MinimumWindowWidth}" MinHeight="650" Title="Cercano" Icon="/Icons/Cercano.png"
         ExtendClientAreaToDecorationsHint="{OnPlatform macOS=True, Default=False}"
         ExtendClientAreaTitleBarHeightHint="{OnPlatform macOS=28, Default=-1}"
@@ -261,7 +261,8 @@
                 Background="{DynamicResource Create}" Foreground="{DynamicResource Gold}"
                 FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" CornerRadius="5"
                 Command="{Binding StartChat}" Content="{Binding ChatAction}"/>
-        <ListBox x:Name="ChatList" Grid.Row="2" Background="Transparent" ItemsSource="{Binding Sidebar}" Classes.chat-hovering="{Binding SidebarHovering}">
+        <ListBox x:Name="ChatList" Grid.Row="2" Background="Transparent" ItemsSource="{Binding Sidebar}"
+                 Classes.chat-hovering="{Binding SidebarHovering}" KeyboardNavigation.TabNavigation="Continue">
           <ListBox.Styles>
             <Style Selector="ListBoxItem">
               <Setter Property="Padding" Value="0"/>
@@ -321,22 +322,31 @@
             <Style Selector="Border.chat-row Button:pointerover /template/ ContentPresenter#PART_ContentPresenter, Border.chat-row Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
               <Setter Property="Background" Value="Transparent"/>
             </Style>
-            <!-- The … stays a transparent, focusable click target; inactive rows reveal it only on
-                 hover or keyboard focus within the row (opacity only, so layout never shifts). -->
-            <Style Selector="Button.chat-actions">
+            <!-- Collapse the strip horizontally, not with IsVisible: its buttons remain tab stops
+                 and the strip still contributes its height. It neither paints nor intercepts clicks at rest. -->
+            <Style Selector="Grid.chat-action-strip">
+              <Setter Property="Width" Value="0"/>
               <Setter Property="Opacity" Value="0"/>
+              <Setter Property="IsHitTestVisible" Value="False"/>
+            </Style>
+            <Style Selector="Border.chat-row:pointerover Grid.chat-action-strip, ListBoxItem:focus-visible Grid.chat-action-strip, Grid.chat-action-strip.keyboard-actions">
+              <Setter Property="Width" Value="NaN"/>
+              <Setter Property="Opacity" Value="1"/>
+              <Setter Property="IsHitTestVisible" Value="True"/>
+            </Style>
+            <!-- Tags feed the strip's keyboard-actions class; ordinary mouse focus must not reveal it. -->
+            <Style Selector="Border.chat-row Button">
+              <Setter Property="Tag"><x:Boolean>False</x:Boolean></Setter>
+            </Style>
+            <Style Selector="Border.chat-row Button:focus-visible">
+              <Setter Property="Tag"><x:Boolean>True</x:Boolean></Setter>
+            </Style>
+            <Style Selector="Button.chat-actions">
               <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
             </Style>
-            <Style Selector="Border.chat-row:pointerover Button.chat-actions, Border.chat-row:focus-within Button.chat-actions, Border.chat-row.selected Button.chat-actions, Button.chat-actions:flyout-open">
-              <Setter Property="Opacity" Value="1"/>
-            </Style>
-            <!-- Hover is not selection: a hovered inactive row gets only a lighter fill (its … shows via the
-                 rule above); the active row keeps its rail, fill and bold title. Paint-only setters. -->
+            <!-- Hover is not selection; the active row keeps its rail, fill and bold title. -->
             <Style Selector="Border.chat-row:pointerover:not(.selected)">
               <Setter Property="Background" Value="{DynamicResource SidebarHover}"/>
-            </Style>
-            <Style Selector="Border.chat-row:focus-within Button.chat-actions, Button.chat-actions:flyout-open">
-              <Setter Property="Opacity" Value="1"/>
             </Style>
             <Style Selector="Border.chat-row Button.chat-actions:pointerover /template/ ContentPresenter#PART_ContentPresenter">
               <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
@@ -356,8 +366,8 @@
               <Setter Property="VerticalAlignment" Value="Center"/>
               <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
             </Style>
-            <!-- Bare pin with a full-width hit target and the same slot in both states. -->
-            <Style Selector="Button.pin">
+            <!-- Bare icons with a full-width hit target and a stable slot in both states. -->
+            <Style Selector="Button.pin, Button.chat-archive">
               <Setter Property="Width" Value="24"/>
               <Setter Property="Cursor" Value="Hand"/>
               <Setter Property="FocusAdorner" Value="{x:Null}"/>
@@ -370,7 +380,7 @@
                 </ControlTemplate>
               </Setter>
             </Style>
-            <Style Selector="Button.pin Path">
+            <Style Selector="Button.pin Path, Button.chat-archive Path">
               <Setter Property="Stroke" Value="{DynamicResource Pin}"/>
               <Setter Property="StrokeThickness" Value="1.3"/>
               <Setter Property="StrokeLineCap" Value="Round"/>
@@ -380,10 +390,10 @@
               <Setter Property="Stroke" Value="{DynamicResource Gold}"/>
               <Setter Property="Fill" Value="{DynamicResource Gold}"/>
             </Style>
-            <Style Selector="Button.pin:pointerover Path">
+            <Style Selector="Button.pin:pointerover Path, Button.chat-archive:pointerover Path">
               <Setter Property="Stroke" Value="{DynamicResource Strong}"/>
             </Style>
-            <Style Selector="Button.pin:focus-visible /template/ Border#PART_PinHit">
+            <Style Selector="Button.pin:focus-visible /template/ Border#PART_PinHit, Button.chat-archive:focus-visible /template/ Border#PART_PinHit">
               <Setter Property="BorderBrush" Value="{DynamicResource Gold}"/>
             </Style>
           </ListBox.Styles>
@@ -391,10 +401,10 @@
             <Grid Background="Transparent">
               <TextBlock Classes="label" IsVisible="{Binding SectionHeader}" Text="{Binding Label}"
                          FontSize="11" Foreground="{DynamicResource Muted}" Margin="20,16,0,4"/>
-              <Button IsVisible="{Binding ProjectHeader}" Command="{Binding ToggleProject}"
+              <Button IsVisible="{Binding FoldableHeader}" IsEnabled="{Binding CanToggleFold}" Command="{Binding ToggleFold}"
                       HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,5" Margin="8,8,8,2"
                       Background="Transparent" CornerRadius="6"
-                      AutomationProperties.Name="{Binding ProjectAction}" ToolTip.Tip="{Binding ProjectAction}">
+                      AutomationProperties.Name="{Binding FoldAction}" ToolTip.Tip="{Binding FoldAction}">
                 <Grid ColumnDefinitions="Auto,Auto,*">
                   <!-- Vector chevron: text glyphs (⌄ ›) come from fallback fonts that sit low and
                        enlarge the line box; a symmetric stroked path centers on the name's x-height/cap band. -->
@@ -419,25 +429,46 @@
               <Border Classes="chat-row" Classes.selected="{Binding Selected}" IsVisible="{Binding IsChat}"
                       PointerEntered="SidebarRowEntered" PointerExited="SidebarRowExited"
                       GotFocus="SidebarRowGotFocus" LostFocus="SidebarRowLostFocus">
-                <Grid ColumnDefinitions="*,Auto,Auto">
+                <Grid ColumnDefinitions="*,Auto">
                   <Border Classes="chat-rail"/>
-                  <Button Classes="chat-open" Click="OpenSidebarChat" HorizontalAlignment="Stretch" Padding="12,5" Background="Transparent">
+                  <Button x:Name="ChatOpen" Classes="chat-open" Click="OpenSidebarChat" HorizontalAlignment="Stretch" Padding="12,5" Background="Transparent">
                     <TextBlock Classes="chat-title" Text="{Binding Label}"/>
                   </Button>
-                  <Button Grid.Column="1" Classes="pin" Classes.pinned="{Binding Pinned}" Command="{Binding TogglePin}"
-                          AutomationProperties.Name="{Binding PinName}" ToolTip.Tip="{Binding PinName}">
-                    <Path Data="M8 3H16L15 10L19 14V15H5V14L9 10Z M12 15V22" Width="13" Height="13" Stretch="Uniform"/>
-                  </Button>
-                  <Button Grid.Column="2" Classes="chat-actions" Padding="6,2" Margin="0,0,4,0" Background="Transparent"
-                          AutomationProperties.Name="Chat actions" ToolTip.Tip="Chat actions" Content="…">
-                    <Button.Flyout>
-                      <MenuFlyout>
-                        <MenuItem Header="{Binding PinLabel}" Command="{Binding TogglePin}"/>
-                        <MenuItem Header="{Binding Model.PlanMenuLabel}" Click="TogglePlanMenu"/>
-                        <MenuItem Header="Rename…" Click="RenameChat"/>
-                      </MenuFlyout>
-                    </Button.Flyout>
-                  </Button>
+                  <Grid Grid.Column="1" Classes="chat-action-strip"
+                        Classes.keyboard-actions="{Binding $self.Tag}" ColumnDefinitions="Auto,Auto,Auto" ClipToBounds="True">
+                    <Grid.Tag>
+                      <MultiBinding Converter="{x:Static conv:BoolConverters.Or}">
+                        <Binding Path="#ChatOpen.Tag"/>
+                        <Binding Path="#ChatPin.Tag"/>
+                        <Binding Path="#ChatArchive.Tag"/>
+                        <Binding Path="#ChatActions.Tag"/>
+                      </MultiBinding>
+                    </Grid.Tag>
+                    <Button x:Name="ChatPin" Classes="pin" Classes.pinned="{Binding Pinned}" Command="{Binding TogglePin}"
+                            AutomationProperties.Name="{Binding PinName}" ToolTip.Tip="{Binding PinName}">
+                      <Path Data="M8 3H16L15 10L19 14V15H5V14L9 10Z M12 15V22" Width="13" Height="13" Stretch="Uniform"/>
+                    </Button>
+                    <Button x:Name="ChatArchive" Grid.Column="1" Classes="chat-archive" Command="{Binding ToggleArchive}"
+                            IsEnabled="{Binding !Model.Viewing}"
+                            AutomationProperties.Name="{Binding ArchiveAction}" ToolTip.Tip="{Binding ArchiveAction}">
+                      <Panel>
+                        <Path IsVisible="{Binding !Archived}" Data="M3 8H21V3H3Z M5 8V21H19V8 M9 12H15"
+                              Width="13" Height="13" Stretch="Uniform"/>
+                        <Path IsVisible="{Binding Archived}" Data="M3 8H21V3H3Z M5 8V21H19V8 M12 18V11 M9 14L12 11L15 14"
+                              Width="13" Height="13" Stretch="Uniform"/>
+                      </Panel>
+                    </Button>
+                    <Button x:Name="ChatActions" Grid.Column="2" Classes="chat-actions" Padding="6,2" Margin="0,0,4,0" Background="Transparent"
+                            AutomationProperties.Name="Chat actions" ToolTip.Tip="Chat actions" Content="…">
+                      <Button.Flyout>
+                        <MenuFlyout>
+                          <MenuItem Header="{Binding PinLabel}" Command="{Binding TogglePin}"/>
+                          <MenuItem Header="{Binding Model.PlanMenuLabel}" Click="TogglePlanMenu"/>
+                          <MenuItem Header="Rename…" Click="RenameChat"/>
+                        </MenuFlyout>
+                      </Button.Flyout>
+                    </Button>
+                  </Grid>
                 </Grid>
               </Border>
             </Grid>
@@ -507,7 +538,7 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
               </StackPanel>
-              <Button Content="Resume chat" IsVisible="{Binding CanResumeChat}" Command="{Binding ResumeChat}"/>
+              <Button Content="Resume chat" IsVisible="{Binding CanResumeChat}" Click="ResumeChat"/>
               <Button Content="Chat model…" IsVisible="{Binding CanPickSessionModel}" Click="PickSessionModel"/>
               <Button IsVisible="{Binding TaskFeedLost}" Content="Task status unknown · Retry" Command="{Binding RetryTasks}"/>
             </StackPanel>

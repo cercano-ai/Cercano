@@ -18,7 +18,7 @@ namespace Cercano.Desktop.WindowTests;
 /// Approved design B (docs/features/desktop/transcript/sidebar-options.png, middle panel):
 /// a rounded inset charcoal selected fill with a 3 DIP orange rail, a bold bright selected
 /// title, muted inactive titles, an orange RECAP label and a chat
-/// actions ellipsis that is invisible on inactive rows until hover or keyboard focus.
+/// action strip that is collapsed on all rows until hover or keyboard focus.
 /// Every check reads effective properties or rendered pixels from a real headless window.
 /// </summary>
 public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
@@ -101,51 +101,58 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         Assert.Equal(Color(window, "Sidebar"), pixels.At(new Point(inactiveBox.Left + 1.5, inactiveBox.Center.Y)));
     }
 
-    [AvaloniaFact]
-    public async Task InactiveEllipsisIsHiddenUntilHoverOrFocusWithoutLayoutShift()
+    [AvaloniaTheory]
+    [InlineData(Selected)]
+    [InlineData(Inactive)]
+    public async Task HoverTradesTitleWidthForBothActionsWithoutMovingTheRow(string name)
     {
         await using var fixture = await Fixture.StartAsync();
         var window = fixture.Window;
         Park(window);
+        var title = Title(window, name);
+        var row = Row(window, name);
+        var actions = Actions(window, name);
+        var pin = Pin(window, name);
+        var strip = ActionStrip(actions);
+        var titleAtRest = InWindow(window, title);
+        var rowAtRest = InWindow(window, row);
+        AssertCollapsed(strip);
 
-        var selectedActions = Actions(window, Selected);
-        var inactiveActions = Actions(window, Inactive);
-        var before = InWindow(window, inactiveActions);
-        var titleBefore = InWindow(window, Title(window, Inactive));
-
-        // At rest: selected visible, inactive transparent yet still a hit-testable tab stop.
-        Assert.Equal(1, selectedActions.Opacity);
-        Assert.Equal(0, inactiveActions.Opacity);
-        Assert.True(inactiveActions.IsEffectivelyVisible && inactiveActions.IsHitTestVisible && inactiveActions.IsTabStop);
-        Assert.Equal("Chat actions", AutomationProperties.GetName(inactiveActions));
-        Assert.False(BrightPixels(window, inactiveActions), "inactive ellipsis must not render at rest");
-        Assert.True(BrightPixels(window, selectedActions), "selected ellipsis must render");
-
-        // Pointer hover on the row (not the button) reveals it; nothing moves.
-        window.MouseMove(InWindow(window, Title(window, Inactive)).Center);
+        window.MouseMove(titleAtRest.Center);
         Settle(window);
-        Assert.Equal(1, inactiveActions.Opacity);
-        Assert.True(BrightPixels(window, inactiveActions), "hovered ellipsis must render");
-        Assert.Equal(before, InWindow(window, inactiveActions));
-        Assert.Equal(titleBefore, InWindow(window, Title(window, Inactive)));
-        // Hover gets only the lighter hover fill (SidebarRowHoverWindowTests); it is not selection.
-        Assert.DoesNotContain("selected", Row(window, Inactive).Classes);
-        Assert.Equal(Color(window, "SidebarHover"), SolidColor(Row(window, Inactive).Background));
+        var titleOnHover = InWindow(window, title);
+        var stripOnHover = InWindow(window, strip);
+        var pinSlot = InWindow(window, pin);
+        var menuSlot = InWindow(window, actions);
+        Assert.Equal(1, strip.Opacity);
+        Assert.True(strip.IsHitTestVisible);
+        Assert.True(BrightPixels(window, pin));
+        Assert.True(BrightPixels(window, actions));
+        Assert.True(pinSlot.Width > 0 && menuSlot.Width > 0);
+        Assert.Equal(titleAtRest.Width - titleOnHover.Width, stripOnHover.Width, 1);
+        Assert.Equal(titleAtRest.Position, titleOnHover.Position);
+        Assert.Equal(rowAtRest, InWindow(window, row));
 
         Park(window);
-        Assert.Equal(0, inactiveActions.Opacity);
+        AssertCollapsed(strip);
+        Assert.Equal(titleAtRest, InWindow(window, title));
+        Assert.Equal(rowAtRest, InWindow(window, row));
+        using var frame = window.CaptureRenderedFrame()!;
+        var pixels = Pixels(frame);
+        var background = Color(window, name == Selected ? "SidebarSelected" : "Sidebar");
+        foreach (var slot in new[] { pinSlot, menuSlot })
+            for (var y = slot.Top + 2; y < slot.Bottom - 2; y++)
+                for (var x = slot.Left + 2; x < slot.Right - 2; x++)
+                    Assert.Equal(background, pixels.At(new Point(x, y)));
+        output.WriteLine($"{name}: title {titleAtRest.Width} DIP at rest, {titleOnHover.Width} DIP on hover; " +
+            $"strip {stripOnHover.Width} DIP on hover; both action slots rendered blank after exit.");
+    }
 
-        // Keyboard focus anywhere in the row reveals it.
-        Assert.True(OpenButton(window, Inactive).Focus(NavigationMethod.Tab));
-        Settle(window);
-        Assert.Equal(1, inactiveActions.Opacity);
-        Assert.True(inactiveActions.Focus(NavigationMethod.Tab));
-        Settle(window);
-        Assert.Equal(1, inactiveActions.Opacity);
-        Assert.Equal(before, InWindow(window, inactiveActions));
-        Assert.True(Named<TextBox>(window, "ChatSearch").Focus(NavigationMethod.Tab));
-        Settle(window);
-        Assert.Equal(0, inactiveActions.Opacity);
+    private static void AssertCollapsed(Grid strip)
+    {
+        Assert.Equal(0, strip.Bounds.Width);
+        Assert.Equal(0, strip.Opacity);
+        Assert.False(strip.IsHitTestVisible);
     }
 
     [AvaloniaFact]
@@ -155,25 +162,43 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         var (window, model) = (fixture.Window, fixture.Model);
         Park(window);
 
-        // Pointer: move to the hidden ellipsis on an inactive row and click it for real.
+        // Pointer: reveal the ellipsis by moving over the title, then click it for real.
         var actions = Actions(window, Inactive);
         var flyout = Assert.IsType<MenuFlyout>(actions.Flyout);
+        window.MouseMove(InWindow(window, Title(window, Inactive)).Center);
+        Settle(window);
         var point = InWindow(window, actions).Center;
         window.MouseMove(point);
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
         Settle(window);
         Assert.True(flyout.IsOpen, "a real click on … must open the chat actions menu");
-        Assert.Equal(1, actions.Opacity);
         Assert.Equal(Selected, model.Selected?.Title);
         flyout.Hide();
         Settle(window);
         Assert.False(flyout.IsOpen);
 
-        // Keyboard: focus the ellipsis and press Enter.
+        // Exiting after a mouse click must not keep either action exposed through pointer focus.
         Park(window);
-        Assert.True(actions.Focus(NavigationMethod.Tab));
+        var strip = ActionStrip(actions);
+        AssertCollapsed(strip);
+
+        // Real Tab traversal from the title reaches the pin and ellipsis, then Enter opens it.
+        Assert.True(OpenButton(window, Inactive).Focus(NavigationMethod.Tab), "title accepts keyboard focus");
         Settle(window);
+        Assert.Equal(1, strip.Opacity);
+        Tab(window);
+        Assert.True(Pin(window, Inactive).IsFocused, $"Tab from title went to {FocusTarget(window)}");
+        Assert.Equal(1, strip.Opacity);
+        // The menu must be reachable without leaving this row's action strip.
+        var actionCount = strip.Children.OfType<Button>().Count();
+        for (var i = 1; i < actionCount && !actions.IsFocused; i++)
+        {
+            Tab(window);
+            Assert.Contains(window.FocusManager?.GetFocusedElement(), strip.Children);
+            Assert.Equal(1, strip.Opacity);
+        }
+        Assert.True(actions.IsFocused, $"Tab through the strip went to {FocusTarget(window)}");
         window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
         window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
         Settle(window);
@@ -197,7 +222,7 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         Assert.NotEqual(Avalonia.Media.Color.Parse("#303439"), SolidColor(row.Background));
         Assert.Equal(Color(window, "Orange"), SolidColor(Rail(row).Background));
         Assert.Equal(Color(window, "Strong"), SolidColor(Title(window, Selected).Foreground));
-        Assert.Equal(0, Actions(window, Inactive).Opacity);
+        AssertCollapsed(ActionStrip(Actions(window, Inactive)));
         foreach (var name in Palette.Names)
         {
             Palette.Apply(window, name);
@@ -244,7 +269,7 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
             var actions = Actions(window, name);
             output.WriteLine($"[{name}] row classes={string.Join(",", row.Classes)} bg={row.Background} radius={row.CornerRadius} box={InWindow(window, row)} title box={InWindow(window, Title(window, name))}");
             ProbeFont(title);
-            output.WriteLine($"  actions opacity={actions.Opacity} fg={actions.Foreground} bg={actions.Background} box={InWindow(window, actions)}");
+            output.WriteLine($"  strip opacity={ActionStrip(actions).Opacity} fg={actions.Foreground} bg={actions.Background} box={InWindow(window, actions)}");
         }
         var recapLabel = Named<Border>(window, "SidebarRecap").GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "RECAP");
         foreach (var project in Visible<TextBlock>(window).Where(t => t.Classes.Contains("project-name")))
@@ -378,6 +403,22 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
 
     private static Button Actions(Window window, string title) =>
         Assert.Single(Row(window, title).GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "Chat actions");
+
+    private static Button Pin(Window window, string title) =>
+        Assert.Single(Row(window, title).GetVisualDescendants().OfType<Button>(), b => b.Classes.Contains("pin"));
+
+    private static Grid ActionStrip(Button button) => Assert.IsType<Grid>(button.Parent);
+
+    private static string FocusTarget(Window window) => window.FocusManager?.GetFocusedElement() is Control c
+        ? $"{c.GetType().Name}#{c.Name} [{string.Join(",", c.Classes)}] {c.DataContext}"
+        : "no control";
+
+    private static void Tab(Window window)
+    {
+        window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+        Settle(window);
+    }
 
     private static void Settle(Window window)
     {

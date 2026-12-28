@@ -37,7 +37,7 @@ public sealed class DesktopApp : Application
         {
             RequestedThemeVariant = desktop.Args?.Contains("--daylight") == true
                 ? ThemeVariant.Light : ThemeVariant.Dark;
-            var model = new WorkspaceViewModel();
+            var model = new WorkspaceViewModel { Diagnostics = new(CrashReport.LogRoot) };
             var window = new MainWindow { DataContext = model };
             model.Alerts = MacAlerts.For(window);
             window.LoadAppearance(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

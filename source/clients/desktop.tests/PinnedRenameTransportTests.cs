@@ -24,12 +24,21 @@ public sealed class PinnedRenameTransportTests
     public Task CrossChatRenameFailsClosed(StatusCode acquireStatus, bool attached, bool wrongOwner, StatusCode? renameStatus) =>
         ExerciseAsync(acquireStatus, attached, wrongOwner, renameStatus);
 
-    private static async Task ExerciseAsync(StatusCode acquireStatus, bool attached, bool wrongOwner, StatusCode? renameStatus)
+    [Theory]
+    [InlineData(StatusCode.OK, false, false, StatusCode.OK)]
+    [InlineData(StatusCode.PermissionDenied, false, false, null)]
+    [InlineData(StatusCode.OK, false, true, null)]
+    [InlineData(StatusCode.OK, true, false, StatusCode.AlreadyExists)]
+    public Task CrossChatArchiveUsesAuthorizedTargetOrFailsClosed(StatusCode acquireStatus, bool attached,
+        bool wrongOwner, StatusCode? status) => ExerciseAsync(acquireStatus, attached, wrongOwner, status, archive: true);
+
+    private static async Task ExerciseAsync(StatusCode acquireStatus, bool attached, bool wrongOwner,
+        StatusCode? mutationStatus, bool archive = false)
     {
         using var environment = new AgentSessionTests.CredentialEnvironment("1");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var token = timeout.Token;
-        var root = Directory.CreateTempSubdirectory("pinned-rename-fixture-").FullName;
+        var root = Directory.CreateTempSubdirectory("pinned-mutation-fixture-").FullName;
         try
         {
             var identity = new Wire.LifecycleIdentity
@@ -56,17 +65,21 @@ public sealed class PinnedRenameTransportTests
             Assert.Equal(OriginalTitle, vm.Chats.Single(c => c.Id == Target).Title);
             var activeTerminal = Assert.Single(agent.Terminals);
 
-            bool renamed = await session.RenameAsync(Target, "  " + NewTitle + "  ", token);
+            bool confirmed = archive
+                ? await vm.SetChatArchivedAsync(vm.Chats.Single(c => c.Id == Target), true)
+                : await session.RenameAsync(Target, "  " + NewTitle + "  ", token);
             Assert.Same(selected, vm.Selected);
             Assert.Equal(Active, ((ITurnSession)session).PinnedConversation);
             Assert.Equal(Active, Assert.Single(agent.AttachRequests).ConversationId);
             Assert.Empty(agent.ReleaseCalls);
             Assert.DoesNotContain("/agent.Agent/LifecycleResume", agent.Calls);
-            if (renameStatus is { } expected)
+            var calls = archive
+                ? agent.ArchiveCalls.Select(c => (c.Request.ConversationId, Value: c.Request.Archived.ToString(), c.Headers, c.Status))
+                : agent.RenameCalls.Select(c => (c.Request.ConversationId, Value: c.Request.Title, c.Headers, c.Status));
+            if (mutationStatus is { } expected)
             {
-                var call = Assert.Single(agent.RenameCalls);
-                Assert.Equal((Target, NewTitle), (call.Request.ConversationId, call.Request.Title));
-                // In the original transport this tuple is (A, epoch-a, InvalidArgument).
+                var call = Assert.Single(calls);
+                Assert.Equal((Target, archive ? bool.TrueString : NewTitle), (call.ConversationId, call.Value));
                 Assert.Equal((Target, target.Epoch, expected), (call.Headers["cercano-conversation-id"],
                     call.Headers["cercano-ownership-epoch"], call.Status));
                 Assert.Equal(identity.Host, call.Headers["cercano-host-instance"]);
@@ -74,8 +87,8 @@ public sealed class PinnedRenameTransportTests
                 Assert.NotEqual(activeTerminal, call.Headers["cercano-terminal-attachment"]);
                 Assert.DoesNotContain("cercano-takeover-terminal", call.Headers.Keys);
             }
-            else Assert.Empty(agent.RenameCalls);
-            Assert.Equal(renameStatus == StatusCode.OK, renamed);
+            else Assert.Empty(calls);
+            Assert.Equal(mutationStatus == StatusCode.OK, confirmed);
             var acquire = Assert.Single(agent.AcquireCalls);
             Assert.Equal(identity, acquire.Request.Target);
             Assert.Equal(new Wire.LifecycleOwner { Conversation = Target }, acquire.Request.Owner);
@@ -83,7 +96,17 @@ public sealed class PinnedRenameTransportTests
             Assert.Equal(identity.Host, acquire.Headers["x-cercano-development-host"]);
             Assert.Equal(secret, acquire.Headers["x-cercano-development-token"]);
             var listed = await session.ListAsync(token);
-            Assert.Equal(renamed ? NewTitle : OriginalTitle, listed.Single(c => c.Id == Target).Title);
+            Assert.Equal(!archive && confirmed ? NewTitle : OriginalTitle, listed.Single(c => c.Id == Target).Title);
+            if (archive)
+            {
+                Assert.Equal(confirmed, vm.Chats.Single(c => c.Id == Target).Archived);
+                Assert.Equal(confirmed, listed.Single(c => c.Id == Target).Archived);
+                Assert.Equal(confirmed, (await session.ReadChatAsync(Target, token))!.Archived);
+                Assert.True(await session.SetChatArchivedAsync(Active, false, token));
+                var restore = agent.ArchiveCalls.Last();
+                Assert.Equal((Active, false), (restore.Request.ConversationId, restore.Request.Archived));
+                Assert.Equal(activeTerminal, restore.Headers["cercano-terminal-attachment"]);
+            }
             Assert.Equal("Owner A", listed.Single(c => c.Id == Active).Title);
             // The original transport still has the same valid terminal binding.
             Assert.True(await session.RenameAsync(Active, "Owner A", token));

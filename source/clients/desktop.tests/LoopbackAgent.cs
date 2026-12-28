@@ -34,6 +34,7 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal const string OwnerAttach = "/agent.Agent/AttachConversation";
     internal const string OwnerSend = "/agent.Agent/StreamProcessRequest";
     internal ConcurrentQueue<Wire.ProcessRequestRequest> OwnerSendRequests { get; } = new();
+    internal ConcurrentQueue<IReadOnlyDictionary<string, string>> OwnerSendHeaders { get; } = new();
     internal ConcurrentQueue<string> Terminals { get; } = new();
     internal const string ObservePath = "/agent.Agent/ObserveReply";
     internal const string LifetimeHeader = "cercano-viewer-lifetime";
@@ -113,6 +114,7 @@ internal sealed class LoopbackAgent : IAsyncDisposable
         internal Status TurnStatus { get; init; } = Status.DefaultSuccess;
         internal bool DropTurnTransport { get; init; }
         internal Func<Wire.ResumeConversationResponse>? Resume { get; init; }
+        internal Func<Wire.LifecycleControlRequest, Wire.LifecycleControlResponse>? Reopen { get; init; }
     }
     private int inputAttachCount;
     internal ConcurrentQueue<Wire.AttachConversationRequest> AttachRequests { get; } = new();
@@ -123,6 +125,9 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal const string RenamePath = "/agent.Agent/RenameConversation";
     internal ConcurrentQueue<(Wire.RenameConversationRequest Request, IReadOnlyDictionary<string, string> Headers,
         StatusCode Status)> RenameCalls { get; } = new();
+    internal const string ArchivePath = "/agent.Agent/SetConversationArchived";
+    internal ConcurrentQueue<(Wire.SetConversationArchivedRequest Request, IReadOnlyDictionary<string, string> Headers,
+        StatusCode Status)> ArchiveCalls { get; } = new();
     private readonly RenameScript? rename;
     private readonly InputScript? inputs;
     private readonly Wire.Conversation[]? conversations;
@@ -268,6 +273,18 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 conversations!.Single(c => c.Id == mutation.ConversationId).Title = mutation.Title;
                 reply = new Wire.RenameConversationResponse { Ok = true };
                 break;
+            case ArchivePath when rename is { } archiveAdmission:
+                var archive = await ReadUnaryAsync(request, Wire.SetConversationArchivedRequest.Parser, context.RequestAborted);
+                var archiveStatus = RenameAdmission(request, archiveAdmission, archive.ConversationId);
+                ArchiveCalls.Enqueue((archive, LifecycleHeaders(request), archiveStatus));
+                if (archiveStatus != StatusCode.OK)
+                {
+                    Reject(response, archiveStatus);
+                    return;
+                }
+                conversations!.Single(c => c.Id == archive.ConversationId).Archived = archive.Archived;
+                reply = new Wire.SetConversationArchivedResponse { Ok = true };
+                break;
             case AcquirePath when viewer?.Fresh is { } fresh:
                 var acquisition = await ReadUnaryAsync(request, Wire.LifecycleControlRequest.Parser, context.RequestAborted);
                 AcquireCalls.Enqueue(new(acquisition, LifecycleHeaders(request)));
@@ -296,6 +313,10 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 var state = viewer.Fresh is { Stale: true } stale && retained.OwnershipEpoch == stale.Epoch
                     ? Wire.RetainedSessionState.Stale : Wire.RetainedSessionState.Retained;
                 reply = new Wire.CheckRetainedSessionResponse { State = state };
+                break;
+            case "/agent.Agent/LifecycleResume" when inputs?.Reopen is { } reopen:
+                var opening = await ReadUnaryAsync(request, Wire.LifecycleControlRequest.Parser, context.RequestAborted);
+                reply = reopen(opening);
                 break;
             case "/agent.Agent/ResumeConversation" when viewer != null:
                 await ReadUnaryAsync(request, Wire.ResumeConversationRequest.Parser, context.RequestAborted);
@@ -334,6 +355,7 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 break;
             case OwnerSend when viewer != null || inputs?.Turn != null:
                 var send = await ReadUnaryAsync(request, Wire.ProcessRequestRequest.Parser, context.RequestAborted);
+                OwnerSendHeaders.Enqueue(LifecycleHeaders(request));
                 OwnerSendRequests.Enqueue(send);
                 response.ContentType = "application/grpc";
                 if (inputs?.Turn is { } turn)

@@ -33,6 +33,13 @@ public sealed class SidebarRenameFailureWindowTests(ITestOutputHelper output)
             Settle(window);
             AssertSidebar(window, model, OldTitle, NewTitle);
 
+            var chatButton = window.GetVisualDescendants().OfType<Button>().Single(b =>
+                b.IsEffectivelyVisible && b.Content is TextBlock && b.DataContext is SidebarEntry { Chat.Id: "b" });
+            var point = chatButton.TranslatePoint(new Point(chatButton.Bounds.Width / 2, chatButton.Bounds.Height / 2), window);
+            Assert.NotNull(point);
+            window.MouseMove(point.Value);
+            Settle(window);
+
             var actions = window.GetVisualDescendants().OfType<Button>().Single(b =>
                 b.IsEffectivelyVisible && b.Classes.Contains("chat-actions") &&
                 b.DataContext is SidebarEntry { Chat.Id: "b" });

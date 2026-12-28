@@ -267,6 +267,10 @@ public sealed class SidebarRenameWindowTests(ITestOutputHelper output)
         var row = window.GetVisualDescendants().OfType<Button>()
             .Single(b => b.IsEffectivelyVisible && b.Content is TextBlock t && t.Text == title &&
                 b.DataContext is SidebarEntry entry && entry.HasProjectCopy == recents);
+        var point = row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window);
+        Assert.NotNull(point);
+        window.MouseMove(point.Value);
+        Settle(window);
         return row.GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("chat-row"))
             .GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Chat actions");
     }

@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 
 namespace Cercano.Desktop;
 
-public sealed record ChatSummary(string Id, string Title, string Project, string Recap, DateTimeOffset? LastActivity = null);
+public sealed record ChatSummary(string Id, string Title, string Project, string Recap, DateTimeOffset? LastActivity = null, bool Archived = false);
 
 public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
 {
@@ -97,8 +97,12 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         }
     }
 
-    private void SelectChat(ChatSummary? value, bool reload = false)
+    private void SelectChat(ChatSummary? value, bool reload = false, bool sidebar = false)
     {
+        var switching = selected?.Id != value?.Id;
+        if (switching && Diagnostics != null) selectionScope = Guid.NewGuid();
+        if (sidebar) RecordInteraction(InteractionEvent.SidebarSelection, CurrentInteraction,
+            switching ? InteractionOutcome.Changed : InteractionOutcome.Unchanged);
         if (!reload && selected == value) return;
         if (selected is { } previous)
         {
@@ -159,6 +163,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         reading = request;
         interrupted.Add(id);
+        RecordInteractionState();
         Status = "Loading chat…";
         var remaining = HistoryImageBudget;
         var openImage = CreateImageOpener(this);
@@ -234,7 +239,16 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         ResumeOwner != null && Selected is { } chat && chat.Id != OwnerId && reading == null &&
         active.Count == 0 && !resolvingRepo && sessionModelPicker == null && !lifetime.IsCancellationRequested;
 
-    public Task ResumeChat() => CanResumeChat ? ChangeOwner(Selected!) : Task.CompletedTask;
+    public Task ResumeChat()
+    {
+        var scope = BeginInteraction();
+        var allowed = CanResumeChat;
+        RecordInteraction(InteractionEvent.ResumeAttempt, scope,
+            allowed ? InteractionOutcome.Allowed : InteractionOutcome.Blocked, snapshot: true);
+        if (allowed) return ChangeOwner(Selected!, scope);
+        RecordInteraction(InteractionEvent.ResumeOutcome, scope, InteractionOutcome.Blocked);
+        return Task.CompletedTask;
+    }
 
     public async Task StartChat()
     {
@@ -248,7 +262,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         await ChangeOwner(null);
     }
 
-    private async Task ChangeOwner(ChatSummary? resume)
+    private async Task ChangeOwner(ChatSummary? resume, InteractionScope? interaction = null)
     {
         var previous = agent;
         var generation = inventoryVersion;
@@ -257,12 +271,17 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         UpdateActions();
         Status = resume == null ? "Opening a new chat…" : "Checking chat ownership…";
         IAgentSession? fresh = null;
+        var outcome = InteractionOutcome.Failed;
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
             if (resume == null) timeout.CancelAfter(TimeSpan.FromSeconds(15));
             fresh = resume == null ? await AcquireChat!(timeout.Token) : await ResumeOwner!(resume.Id, timeout.Token);
-            if (lifetime.IsCancellationRequested || agent != previous || generation != inventoryVersion) return;
+            if (lifetime.IsCancellationRequested || agent != previous || generation != inventoryVersion)
+            {
+                outcome = lifetime.IsCancellationRequested ? InteractionOutcome.Cancelled : InteractionOutcome.Superseded;
+                return;
+            }
             if (fresh is not ITurnSession { PinnedConversation: { Length: > 0 } id } || id == OwnerId ||
                 (resume != null && (id != resume.Id || Selected?.Id != id)))
                 throw new InvalidOperationException();
@@ -279,16 +298,20 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             FollowInputQuestions();
             _ = FollowRuntimeAsync();
             _ = FollowProfileAsync();
-            var chat = resume ?? new ChatSummary(id, "New chat", "", "");
+            var chat = resume == null ? new ChatSummary(id, "New chat", "", "") :
+                history.FirstOrDefault(c => c.Id == id) ?? resume;
             if (resume == null) history = [chat, ..history];
             connectedStatus = $"{endpoint}  ·  {history.Count} chats";
             Query = "";
             Changed(nameof(Chats)); Changed(nameof(Sidebar));
             SelectChat(chat, reload: true);
+            outcome = InteractionOutcome.Succeeded;
         }
         catch (Exception e) when (resume != null && e is RpcException or IOException or InvalidOperationException or
             OperationCanceledException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException or NotSupportedException or FormatException)
         {
+            if (e is OperationCanceledException or RpcException { StatusCode: StatusCode.Cancelled })
+                outcome = InteractionOutcome.Cancelled;
             Status = "Chat not resumed. Check ownership before trying again. Nothing was replayed.";
         }
         catch (Exception e) when (e is RpcException or IOException or InvalidOperationException or OperationCanceledException or InvalidDataException)
@@ -297,6 +320,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         }
         finally
         {
+            if (interaction is { } scope) RecordInteraction(InteractionEvent.ResumeOutcome, scope, outcome);
             fresh?.Dispose();
             ChangingChat = false;
             UpdateActions();
@@ -309,6 +333,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     }
     private void Changed([CallerMemberName] string? name = null)
     {
+        if (name == nameof(CanSubmit)) RecordInteractionState();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         // Selection, recap refreshes and renames all republish the sidebar.
         if (name == nameof(Sidebar)) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarRecap)));

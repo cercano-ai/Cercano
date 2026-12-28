@@ -75,6 +75,7 @@ public sealed partial class WorkspaceViewModel
             if (session == null || Viewing || token.IsCancellationRequested) return;
             var titles = history.ToDictionary(c => c.Id, c => TitleEdit(c.Id));
             var writes = history.ToDictionary(c => c.Id, c => metadataWrites.GetValueOrDefault(c.Id));
+            var archives = history.ToDictionary(c => c.Id, c => ArchiveEdit(c.Id));
             IReadOnlyList<ChatSummary> listed;
             try { listed = await session.ListAsync(token); }
             catch (Exception ex) when (ex is Grpc.Core.RpcException or OperationCanceledException or IOException or InvalidOperationException)
@@ -83,12 +84,13 @@ public sealed partial class WorkspaceViewModel
             }
             if (listed == null || token.IsCancellationRequested || !ReferenceEquals(agent, session) ||
                 inventoryVersion != version || Viewing) return;
-            ApplyInventory(listed, titles, writes);
+            ApplyInventory(listed, titles, writes, archives);
         }
     }
 
     private void ApplyInventory(IReadOnlyList<ChatSummary> listed,
-        IReadOnlyDictionary<string, long> titles, IReadOnlyDictionary<string, long> writes)
+        IReadOnlyDictionary<string, long> titles, IReadOnlyDictionary<string, long> writes,
+        IReadOnlyDictionary<string, long> archives)
     {
         var server = new Dictionary<string, ChatSummary>(StringComparer.Ordinal);
         foreach (var chat in listed) server.TryAdd(chat.Id, chat);
@@ -96,6 +98,7 @@ public sealed partial class WorkspaceViewModel
         bool Busy(string id) => active.ContainsKey(id) || recapRequests.ContainsKey(id) ||
             metadataWrites.GetValueOrDefault(id) != writes.GetValueOrDefault(id);
         bool TitleLocked(string id) => RenamePending(id) || TitleEdit(id) != titles.GetValueOrDefault(id) || Busy(id);
+        bool ArchiveIsLocked(string id) => ArchiveLocked(id, archives.GetValueOrDefault(id));
         // Local chats the list can't vouch for yet: the selection, the owned chat, chats
         // started here (no persisted turn yet) and chats with a running turn.
         bool KeepLocal(string id) => selected?.Id == id || OwnerId == id || startedHere.Contains(id) || active.ContainsKey(id);
@@ -108,7 +111,7 @@ public sealed partial class WorkspaceViewModel
             known.Add(local.Id);
             if (!server.TryGetValue(local.Id, out var fresh))
             {
-                if (KeepLocal(local.Id)) merged.Add(local);
+                if (KeepLocal(local.Id) || ArchiveIsLocked(local.Id)) merged.Add(local);
                 else changed = true; // deleted or hidden by the agent
                 continue;
             }
@@ -117,8 +120,10 @@ public sealed partial class WorkspaceViewModel
                 Title = TitleLocked(local.Id) || string.IsNullOrWhiteSpace(fresh.Title) ? local.Title : fresh.Title,
                 Recap = Busy(local.Id) ? local.Recap : fresh.Recap,
                 Project = string.IsNullOrEmpty(fresh.Project) ? local.Project : fresh.Project,
-                LastActivity = ChatActivity.Latest(local.LastActivity, fresh.LastActivity)
+                LastActivity = ChatActivity.Latest(local.LastActivity, fresh.LastActivity),
+                Archived = ArchiveIsLocked(local.Id) ? local.Archived : fresh.Archived
             };
+            if (next.Archived != local.Archived) MarkArchiveEdit(local.Id);
             if (next != local) changed = true;
             merged.Add(next);
         }

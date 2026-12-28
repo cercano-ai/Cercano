@@ -10,11 +10,13 @@ internal static class CrashReport
     private static volatile CrashStage lastStage;
     internal static void Mark(CrashStage stage) => lastStage = stage;
 
-    internal static void Install()
-    {
-        var root = OperatingSystem.IsMacOS()
+    internal static string LogRoot() => OperatingSystem.IsMacOS()
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Logs")
             : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+    internal static void Install()
+    {
+        var root = LogRoot();
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             if (args.ExceptionObject is Exception error)

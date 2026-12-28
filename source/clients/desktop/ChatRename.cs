@@ -21,9 +21,8 @@ public sealed partial class AgentSession : IChatRenameSession
         try
         {
             if (pin != null && id != pin.Conversation)
-                return await RenameOtherPinnedChatAsync(pin, request, deadline, token).ConfigureAwait(false);
-            using var call = client.RenameConversationAsync(request, deadline: deadline, cancellationToken: token);
-            return (await call.ResponseAsync.ConfigureAwait(false)).Ok;
+                return await MutateOtherPinnedChatAsync(pin, id, Rename, token).ConfigureAwait(false);
+            return await Rename(client, token).ConfigureAwait(false);
         }
         catch (RpcException)
         {
@@ -31,10 +30,16 @@ public sealed partial class AgentSession : IChatRenameSession
             // Never expose agent-supplied status details to the UI.
             return false;
         }
+
+        async Task<bool> Rename(global::Agent.Agent.AgentClient target, CancellationToken cancellation)
+        {
+            using var call = target.RenameConversationAsync(request, deadline: deadline, cancellationToken: cancellation);
+            return (await call.ResponseAsync.ConfigureAwait(false)).Ok;
+        }
     }
 
-    private async Task<bool> RenameOtherPinnedChatAsync(PinnedHost owner, global::Agent.RenameConversationRequest request,
-        DateTime deadline, CancellationToken token)
+    private async Task<bool> MutateOtherPinnedChatAsync(PinnedHost owner, string id,
+        Func<global::Agent.Agent.AgentClient, CancellationToken, Task<bool>> mutate, CancellationToken token)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token, closingToken);
         budget.CancelAfter(TimeSpan.FromSeconds(15));
@@ -46,13 +51,12 @@ public sealed partial class AgentSession : IChatRenameSession
             {
                 if (releaseStarted) return false;
                 var control = new global::Agent.Agent.AgentClient(CurrentTransport.Channel.Intercept(_ => owner.Authentication));
-                var target = await owner.AcquireConversationAsync(control, request.ConversationId, budget.Token).ConfigureAwait(false);
-                // Rename admits its own foreground work. No interactive attachment, takeover,
+                var target = await owner.AcquireConversationAsync(control, id, budget.Token).ConfigureAwait(false);
+                // Chat mutations admit their own foreground work. No interactive attachment, takeover,
                 // or release: the broker may have returned an already-retained owner.
                 using var transport = CreateTransport(target.Address, target.Headers, isolated);
                 await CheckCredentialIsolationAsync(transport, isolated, budget.Token).ConfigureAwait(false);
-                using var call = transport.Client.RenameConversationAsync(request, deadline: deadline, cancellationToken: budget.Token);
-                return (await call.ResponseAsync.ConfigureAwait(false)).Ok;
+                return await mutate(transport.Client, budget.Token).ConfigureAwait(false);
             }
             finally { transportGate.Release(); }
         }

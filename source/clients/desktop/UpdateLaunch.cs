@@ -132,6 +132,6 @@ public sealed partial class WorkspaceViewModel
         }
         Selected = target;
         await HistoryLoaded;
-        if (original == agent && Selected?.Id == id) await ResumeChat();
+        if (original == agent && Selected?.Id == id && CanResumeChat) await ChangeOwner(Selected);
     }
 }

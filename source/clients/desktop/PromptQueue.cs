@@ -7,7 +7,7 @@ namespace Cercano.Desktop;
 // send the next now); a turn blocked only on task_wait is steered on first submit.
 public sealed partial class WorkspaceViewModel
 {
-    private sealed record QueuedPrompt(string Text, IReadOnlyDictionary<int, DraftImage> Images);
+    private sealed record QueuedPrompt(string Text, IReadOnlyDictionary<int, DraftImage> Images, InteractionScope Scope);
     private readonly Dictionary<string, List<QueuedPrompt>> queues = new();
 
     public bool HasQueuedPrompts => QueuedPrompts.Count != 0;
@@ -39,27 +39,35 @@ public sealed partial class WorkspaceViewModel
         (queue[0].Images.Count == 0 || service is IImageTurnSession);
 
     /// Idle: the normal Send. Busy: stage the draft, or steer when the editor is empty.
-    public async Task Submit()
+    public Task Submit() => SubmitCore(BeginInteraction());
+    internal Task SubmitFromShortcut(InteractionScope scope) => SubmitCore(scope);
+
+    private async Task SubmitCore(InteractionScope scope)
     {
-        if (CanSend) { await Send(); return; }
+        void Submitted(InteractionOutcome outcome) => RecordInteraction(InteractionEvent.Submit, scope, outcome, snapshot: true);
+        if (CanSend) { await Send(scope); return; }
         if (CanQueue)
         {
             var reply = BusyReply!;
             var images = ReferencedImages();
             draftImages.Remove(selected!.Id);
             if (!queues.TryGetValue(selected.Id, out var queue)) queues[selected.Id] = queue = [];
-            queue.Add(new(Draft, images));
+            queue.Add(new(Draft, images, scope));
+            Submitted(InteractionOutcome.Queued);
             Draft = "";
             QueueChanged();
             if (reply.Output.WaitBlockedOnly) Steer(reply);
             return;
         }
-        if (CanSteer) { Steer(BusyReply!); return; }
+        if (CanSteer) { Submitted(InteractionOutcome.Steered); Steer(BusyReply!); return; }
         if (CanResumeQueue && agent is ITurnSession service && selected is { } chat)
         {
+            Submitted(InteractionOutcome.ResumedQueue);
             var next = Dequeue(chat.Id)!;
-            await RunTurns(service, chat, Transcript, next.Text, () => ProjectImages(next.Text, next.Images));
+            await RunTurns(service, chat, Transcript, next.Text, next.Scope, () => ProjectImages(next.Text, next.Images));
+            return;
         }
+        Submitted(InteractionOutcome.Blocked);
     }
 
     /// Restores the newest staged prompt (with its images) into an empty editor.

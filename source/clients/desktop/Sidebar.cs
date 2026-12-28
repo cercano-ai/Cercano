@@ -15,10 +15,13 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
     public string PagingAction => $"{Label} in {(PagingProject == null ? "Recents" : PagingProject.Length == 0 ? "No project" : PagingProject)}";
     internal void ChangePage() => Model.ChangeSidebarPage(PagingProject, ShowFewer);
     public bool ProjectHeader => ProjectKey != null;
-    public bool SectionHeader => Header && !ProjectHeader;
+    public bool ArchiveHeader { get; init; }
+    public bool FoldableHeader => ProjectHeader || ArchiveHeader;
+    public bool CanToggleFold => !ArchiveHeader || Model.Query.Length == 0;
+    public bool SectionHeader => Header && !FoldableHeader;
     public string ProjectChevron => Collapsed ? "›" : "⌄";
     public string ProjectLabel => $"{(Collapsed ? "›  " : "⌄  ")}{Label}";
-    public string ProjectAction => $"{(Collapsed ? "Expand" : "Collapse")} {Label}";
+    public string FoldAction => CanToggleFold ? $"{(Collapsed ? "Expand" : "Collapse")} {Label}" : Label;
     // Project rows: folder name is primary, the abbreviated path is muted secondary text.
     public string ProjectHeading => $"{ProjectChevron}  {ProjectName}";
     public string ProjectName => ProjectKey is { Length: > 0 } key && Path.GetFileName(key.TrimEnd('/', '\\')) is { Length: > 0 } name
@@ -38,11 +41,19 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
     public bool HasRecap => Recap != null;
     public string PinLabel => Pinned ? "Unpin" : "Pin";
     public string PinName => Pinned ? "Unpin chat" : "Pin chat";
+    public bool Archived => Chat?.Archived == true;
+    public string ArchiveAction => Archived ? "Restore chat" : "Archive chat";
+    public Task ToggleArchive() => Chat is { } chat
+        ? Model.SetChatArchivedAsync(chat, !chat.Archived) : Task.CompletedTask;
     internal bool HasProjectCopy { get; init; } // Prefer the folder copy when scrolling, not when styling.
     public bool Selected => Chat != null && Model.Selected is { } chat && chat.Id == Chat.Id;
     public void Open() { if (Chat != null) Model.OpenChat(Chat); }
     public void TogglePin() { if (Chat != null) Model.TogglePin(Chat); }
-    public void ToggleProject() { if (ProjectKey is { } project) Model.ToggleProject(project); }
+    public void ToggleFold()
+    {
+        if (ArchiveHeader) Model.ToggleArchivedSection();
+        else if (ProjectKey is { } project) Model.ToggleProject(project);
+    }
 }
 
 public sealed partial class WorkspaceViewModel
@@ -56,6 +67,7 @@ public sealed partial class WorkspaceViewModel
     private const int PageSize = 10;
     private readonly Dictionary<string, int> projectExtras = new(StringComparer.Ordinal);
     private int recentsExtra;
+    private bool archivedCollapsed = true;
     private ChatNavigation? navigation;
     private string scope = "";
     private ChatNavigationSnapshot state = new([], []);
@@ -67,6 +79,7 @@ public sealed partial class WorkspaceViewModel
         {
             projectExtras.Clear();
             recentsExtra = 0;
+            archivedCollapsed = true;
             scope = nextScope;
         }
         try
@@ -92,7 +105,8 @@ public sealed partial class WorkspaceViewModel
     {
         get
         {
-            var visible = Chats.ToDictionary(c => c.Id);
+            var matches = Chats.ToArray();
+            var visible = matches.Where(c => !c.Archived).ToDictionary(c => c.Id);
             SidebarEntry Entry(ChatSummary chat, bool pinned = false) =>
                 new(string.IsNullOrWhiteSpace(chat.Title) ? "Untitled chat" : chat.Title, chat, pinned, this);
             var pins = state.Pins.Where(visible.ContainsKey).ToArray();
@@ -137,7 +151,21 @@ public sealed partial class WorkspaceViewModel
                     foreach (var control in PagingRows(project.Key, project.Total - project.Shown.Length, project.Extra))
                         yield return control;
             }
+            var archived = matches.Where(c => c.Archived).OrderByDescending(c => c.LastActivity).ToArray();
+            if (archived.Length == 0) yield break;
+            // Search reveals matching archived chats without changing the ordinary fold.
+            var foldArchive = !searching && archivedCollapsed;
+            yield return new("Archived", null, false, this) { ArchiveHeader = true, Collapsed = foldArchive };
+            if (!foldArchive)
+                foreach (var chat in archived) yield return Entry(chat, state.Pins.Contains(chat.Id));
         }
+    }
+
+    internal void ToggleArchivedSection()
+    {
+        if (Query.Length != 0) return;
+        archivedCollapsed = !archivedCollapsed;
+        Changed(nameof(Sidebar));
     }
 
     private ChatSummary[] ProjectPage(ChatSummary[] ordered, DateTimeOffset cutoff, int extra)
@@ -210,7 +238,7 @@ public sealed partial class WorkspaceViewModel
 
     internal void OpenChat(ChatSummary chat)
     {
-        Selected = chat;
+        SelectChat(history.FirstOrDefault(c => c.Id == chat.Id) ?? chat, sidebar: true);
         SaveNavigation(n => n.RecordExplicitOpen(scope, chat.Id));
     }
 

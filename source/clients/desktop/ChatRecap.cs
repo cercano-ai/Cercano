@@ -8,7 +8,7 @@ public interface IChatRecapSession
 }
 
 /// <summary>Recap, current saved title and activity from one conversation read.</summary>
-public sealed record ChatRefresh(string Recap, string Title, DateTimeOffset? LastActivity = null);
+public sealed record ChatRefresh(string Recap, string Title, DateTimeOffset? LastActivity = null, bool Archived = false);
 
 public interface IChatRefreshSession
 {
@@ -22,7 +22,7 @@ public sealed partial class AgentSession : IChatRecapSession, IChatRefreshSessio
         using var call = client.GetConversationAsync(new() { ConversationId = id },
             deadline: DateTime.UtcNow.AddSeconds(10), cancellationToken: token);
         var conversation = await call.ResponseAsync.ConfigureAwait(false);
-        return conversation.Id == id ? new(conversation.Recap, conversation.Title, ChatActivity.FromWire(conversation.LastTurnAt)) : null;
+        return conversation.Id == id ? new(conversation.Recap, conversation.Title, ChatActivity.FromWire(conversation.LastTurnAt), conversation.Archived) : null;
     }
 
     public async Task<string?> ReadRecapAsync(string id, CancellationToken token)
@@ -64,14 +64,16 @@ public sealed partial class WorkspaceViewModel
             if (service is not (IChatRefreshSession or IChatRecapSession) || !IsCurrent()) return;
             // A manual rename that starts or finishes after this read was issued wins over its title.
             var edit = TitleEdit(id);
+            var archiveEdit = ArchiveEdit(id);
             string? recap, title = null;
+            bool? archived = null;
             DateTimeOffset? lastActivity = null;
             try
             {
                 if (service is IChatRefreshSession refresh)
                 {
                     var read = await refresh.ReadChatAsync(id, token);
-                    (recap, title, lastActivity) = (read?.Recap, read?.Title, read?.LastActivity);
+                    (recap, title, lastActivity, archived) = (read?.Recap, read?.Title, read?.LastActivity, read?.Archived);
                 }
                 else recap = await ((IChatRecapSession)service).ReadRecapAsync(id, token);
             }
@@ -90,9 +92,11 @@ public sealed partial class WorkspaceViewModel
                 ? title : current.Title;
             var updated = current with
             {
-                Recap = recap, Title = newTitle, LastActivity = ChatActivity.Latest(current.LastActivity, lastActivity)
+                Recap = recap, Title = newTitle, LastActivity = ChatActivity.Latest(current.LastActivity, lastActivity),
+                Archived = !ArchiveLocked(id, archiveEdit) ? archived ?? current.Archived : current.Archived
             };
             if (updated == current) return;
+            if (updated.Archived != current.Archived) MarkArchiveEdit(id);
             MarkMetadataWrite(id);
             var titleChanged = current.Title != newTitle;
             history = history.Select(c => c.Id == id ? updated : c).ToArray();

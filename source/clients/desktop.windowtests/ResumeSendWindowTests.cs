@@ -1,0 +1,319 @@
+using System.Text.Json;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Xunit;
+
+namespace Cercano.Desktop.WindowTests;
+
+public sealed class ResumeSendWindowTests(ITestOutputHelper output)
+{
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendingAfterSidebarSwitchAndResumeUsesOnlyTheResumedSession(bool failDispatch)
+    {
+        const string prompt = "Continue with the saved chat";
+        using var app = new CancellationTokenSource();
+        using var a = new Session("a");
+        using var b = new Session("b", failDispatch);
+        IAgentSession current = a;
+        var resumes = new List<string>();
+        var root = Directory.CreateTempSubdirectory("desktop-interactions-");
+        var diagnostics = new InteractionDiagnostics(() => root.FullName);
+        var vm = new WorkspaceViewModel { Diagnostics = diagnostics };
+        SetInternal(vm, "AdoptChat", new Action<IAgentSession>(session => current = session));
+        SetInternal(vm, "ResumeOwner", new Func<string, CancellationToken, Task<IAgentSession>>((id, _) =>
+        {
+            resumes.Add(id);
+            if (resumes.Count == 1) throw new IOException("private-resume-token");
+            return Task.FromResult<IAgentSession>(b);
+        }));
+        await vm.LoadAsync(a, "fixture", app.Token);
+        await vm.HistoryLoaded.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var window = new MainWindow { Width = 1200, Height = 800, DataContext = vm };
+        window.Show();
+        try
+        {
+            Settle(window);
+            Assert.Equal("a", vm.Selected?.Id);
+            var savedRow = Assert.Single(Buttons(), button => button.Classes.Contains("chat-open") &&
+                button.DataContext is SidebarEntry { Chat.Id: "b" } && button.IsEffectivelyVisible);
+            Click(window, savedRow);
+            await vm.HistoryLoaded.WaitAsync(TimeSpan.FromSeconds(5));
+            Settle(window);
+            Probe("after sidebar click");
+            Assert.Equal("b", vm.Selected?.Id);
+            Assert.Same(a, current);
+            Assert.True(vm.CanResumeChat);
+            Assert.Empty(resumes);
+
+            var resume = Assert.Single(Buttons(), button => button.Content is "Resume chat");
+            Click(window, resume);
+            Settle(window);
+            Assert.Same(a, current);
+            Assert.True(vm.CanResumeChat);
+            Click(window, resume);
+            await vm.HistoryLoaded.WaitAsync(TimeSpan.FromSeconds(5));
+            Settle(window);
+            Probe("after Resume chat click");
+            Assert.Equal(new[] { "b", "b" }, resumes);
+            Assert.Same(b, current);
+            Assert.Equal("b", vm.Selected?.Id);
+            Assert.False(vm.CanResumeChat);
+            Assert.Equal("b", Assert.Single(b.HistoryReads));
+
+            var field = Assert.IsAssignableFrom<TextBox>(window.FindControl<ChatEditor>("Composer")?.Child);
+            window.KeyTextInput(prompt);
+            Settle(window);
+            Probe("after typing without refocusing");
+            Assert.Equal(prompt, field.Text);
+            Assert.Same(field, window.FocusManager?.GetFocusedElement());
+            Assert.Equal(prompt, vm.Draft);
+            Assert.Empty(a.Sends);
+            Assert.Empty(b.Sends);
+
+            var editor = window.FindControl<ChatEditor>("Composer")!;
+            editor.SendGesture = new KeyGesture(Key.Enter);
+            vm.Draft = "";
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.Empty(b.Sends);
+            window.KeyTextInput(prompt);
+            Settle(window);
+
+            var send = Assert.Single(Buttons(), IsSend);
+            Assert.True(vm.CanSend);
+            var clicks = 0;
+            send.Click += (_, _) => clicks++;
+            if (failDispatch)
+            {
+                window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            }
+            else Click(window, send);
+            // The fake returns a final response; wait for the turn to leave the busy state.
+            for (var i = 0; i < 150 && vm.CanStop; i++)
+            {
+                await Task.Delay(20);
+                Settle(window);
+            }
+            Probe($"after Send click (routed clicks={clicks})");
+            Assert.Equal(failDispatch ? 0 : 1, clicks);
+            Assert.False(vm.CanStop);
+            Assert.Empty(a.Sends);
+            Assert.Equal(("b", prompt), Assert.Single(b.Sends));
+            await diagnostics.CompleteAsync();
+            var jsonl = await File.ReadAllTextAsync(Path.Combine(root.FullName, "Cercano", "Diagnostics", InteractionDiagnostics.FileName));
+            foreach (var secret in new[] { prompt, "Earlier prompt", "Saved B", "fixture", "private-error-token", "private-resume-token", root.FullName })
+                Assert.DoesNotContain(secret, jsonl, StringComparison.Ordinal);
+            var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+            options.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+            var records = jsonl.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line =>
+                {
+                    using var json = JsonDocument.Parse(line);
+                    var record = json.RootElement;
+                    Assert.All(record.EnumerateObject(), property =>
+                        Assert.Contains(property.Name, new[] { "utc", "event", "scope", "outcome", "state" }));
+                    Assert.All(record.GetProperty("scope").EnumerateObject(), property =>
+                    {
+                        Assert.Contains(property.Name, new[] { "selection", "action" });
+                        Assert.NotEqual(Guid.Empty, property.Value.GetGuid());
+                    });
+                    if (record.TryGetProperty("state", out var state))
+                        Assert.Equal(new[] { "canSubmit", "history", "ownership", "sendDisabled" },
+                            state.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+                    return JsonSerializer.Deserialize<InteractionRecord>(line, options);
+                }).ToArray();
+            InteractionRecord Event(InteractionEvent kind, InteractionOutcome? outcome = null) =>
+                Assert.Single(records, r => r.Event == kind && (outcome == null || r.Outcome == outcome));
+            Assert.All(records, r => Assert.Equal(TimeSpan.Zero, r.Utc.Offset));
+            var selection = Event(InteractionEvent.SidebarSelection, InteractionOutcome.Changed).Scope.Selection;
+            Assert.NotEqual(Guid.Empty, selection);
+            var attempts = records.Where(r => r.Event == InteractionEvent.ResumeAttempt).ToArray();
+            Assert.Equal(2, attempts.Length);
+            Assert.All(attempts, r => Assert.Equal(InteractionOutcome.Allowed, r.Outcome));
+            Assert.Equal(attempts[0].Scope, Event(InteractionEvent.ResumeOutcome, InteractionOutcome.Failed).Scope);
+            Assert.NotEqual(attempts[0].Scope.Action, attempts[1].Scope.Action);
+            var resumeAttempt = attempts[1];
+            Assert.Equal(ChatOwnership.ReadOnly, resumeAttempt.State?.Ownership);
+            Assert.Equal(ChatHistoryReadiness.Ready, resumeAttempt.State?.History);
+            Assert.Equal(selection, resumeAttempt.Scope.Selection);
+            Assert.NotNull(resumeAttempt.Scope.Action);
+            Assert.Equal(resumeAttempt.Scope, Event(InteractionEvent.ResumeOutcome, InteractionOutcome.Succeeded).Scope);
+            var blocked = Event(InteractionEvent.ShortcutAttempt, InteractionOutcome.Blocked);
+            Assert.Equal(SendDisabled.EmptyDraft, blocked.State?.SendDisabled);
+            var submitted = Event(InteractionEvent.Submit, InteractionOutcome.Sending);
+            Assert.NotNull(submitted.Scope.Action);
+            Assert.NotEqual(blocked.Scope, submitted.Scope);
+            Assert.Equal(selection, submitted.Scope.Selection);
+            if (failDispatch) Assert.Equal(submitted.Scope, Event(InteractionEvent.ShortcutAttempt, InteractionOutcome.Allowed).Scope);
+            Assert.Equal(submitted.Scope, Event(InteractionEvent.Dispatch).Scope);
+            Assert.Equal(submitted.Scope, Event(InteractionEvent.DispatchOutcome,
+                failDispatch ? InteractionOutcome.Failed : InteractionOutcome.Completed).Scope);
+            var states = records.Where(r => r.Event == InteractionEvent.ComposerState).ToArray();
+            Assert.Contains(states, r => r.Scope.Selection == selection && r.State?.History == ChatHistoryReadiness.Loading);
+            Assert.Contains(states, r => r.Scope.Selection == selection && r.State is { Ownership: ChatOwnership.Owned, History: ChatHistoryReadiness.Ready });
+            Assert.DoesNotContain(states.Zip(states.Skip(1)), pair => pair.First.Scope == pair.Second.Scope && pair.First.State == pair.Second.State);
+        }
+        catch
+        {
+            Probe("failure");
+            throw;
+        }
+        finally
+        {
+            window.Close();
+            app.Cancel();
+            await diagnostics.CompleteAsync();
+            root.Delete(recursive: true);
+        }
+
+        IEnumerable<Button> Buttons() => window.GetVisualDescendants().OfType<Button>();
+
+        void Probe(string phase)
+        {
+            var focused = window.FocusManager?.GetFocusedElement();
+            var field = window.FindControl<ChatEditor>("Composer")?.Child as TextBox;
+            var buttons = Buttons().Where(button => button.Content is "Resume chat" || IsSend(button))
+                .Select(button => $"{button.Content}: visible={button.IsEffectivelyVisible}, " +
+                    $"enabled={button.IsEffectivelyEnabled}, bounds={button.Bounds}");
+            output.WriteLine($"{phase}: selected={vm.Selected?.Id}, owner={((Session)current).PinnedConversation}, " +
+                $"history={vm.HistoryLoaded.Status}, status='{vm.Status}', changing={vm.ChangingChat}, " +
+                $"resume={vm.CanResumeChat}, composer={vm.ShowComposer}, send={vm.CanSend}, " +
+                $"submit={vm.CanSubmit}, stop={vm.CanStop}, draft='{vm.Draft}', " +
+                $"field visible={field?.IsEffectivelyVisible}, enabled={field?.IsEffectivelyEnabled}, " +
+                $"readOnly={field?.IsReadOnly}, text='{field?.Text}', focus={focused?.GetType().Name}, " +
+                $"field focused={field?.IsFocused}, resumes=[{string.Join(", ", resumes)}], " +
+                $"A sends=[{string.Join(", ", a.Sends)}], B sends=[{string.Join(", ", b.Sends)}]; " +
+                string.Join("; ", buttons));
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    public async Task PendingResumeOnlyFocusesDraftOnSuccessWithoutLaterInteraction(
+        bool succeeds, bool moveFocus, bool switchSelection)
+    {
+        using var app = new CancellationTokenSource();
+        using var a = new Session("a");
+        using var b = new Session("b");
+        var completion = new TaskCompletionSource<IAgentSession>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var vm = new WorkspaceViewModel();
+        SetInternal(vm, "AdoptChat", new Action<IAgentSession>(_ => { }));
+        SetInternal(vm, "ResumeOwner", new Func<string, CancellationToken, Task<IAgentSession>>(
+            (_, token) => completion.Task.WaitAsync(token)));
+        await vm.LoadAsync(a, "fixture", app.Token);
+        vm.Selected = new ChatSummary("b", "Saved B", "", "");
+        await vm.HistoryLoaded.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var window = new MainWindow { Width = 1200, Height = 800, DataContext = vm };
+        window.Show();
+        try
+        {
+            Settle(window);
+            var resume = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => button.Content is "Resume chat");
+            var field = Assert.IsAssignableFrom<TextBox>(window.FindControl<ChatEditor>("Composer")?.Child);
+            var toggle = Assert.IsType<ToggleButton>(window.FindControl<ToggleButton>("ProjectsToggle"));
+            Click(window, resume);
+            Assert.True(vm.ChangingChat);
+            if (moveFocus)
+            {
+                Click(window, toggle);
+                Assert.Same(toggle, window.FocusManager?.GetFocusedElement());
+            }
+            if (switchSelection)
+            {
+                var saved = vm.Selected;
+                vm.Selected = new ChatSummary("a", "Pinned A", "", "");
+                Assert.Equal("a", vm.Selected?.Id);
+                vm.Selected = saved;
+            }
+
+            if (succeeds) completion.SetResult(b);
+            else completion.SetException(new InvalidOperationException());
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (vm.ChangingChat) await Task.Delay(10, timeout.Token);
+            await vm.HistoryLoaded.WaitAsync(timeout.Token);
+            Settle(window);
+
+            Assert.Equal(!succeeds, vm.CanResumeChat);
+            var focused = window.FocusManager?.GetFocusedElement();
+            output.WriteLine($"After pending Resume: success={succeeds}, movedFocus={moveFocus}, " +
+                $"switchedSelection={switchSelection}, focus={focused?.GetType().Name}, draftFocused={field.IsFocused}");
+            if (moveFocus) Assert.Same(toggle, focused);
+            else if (succeeds && !switchSelection) Assert.Same(field, focused);
+            else Assert.NotSame(field, focused);
+        }
+        finally { window.Close(); app.Cancel(); }
+    }
+
+    private static bool IsSend(Button button) => button.Content is string text &&
+        text.StartsWith("Send  ", StringComparison.Ordinal);
+
+    private static void SetInternal(WorkspaceViewModel vm, string name, object value) =>
+        typeof(WorkspaceViewModel).GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(vm, value);
+
+    private static void Settle(MainWindow window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+    }
+
+    private static void Click(MainWindow window, Control button)
+    {
+        Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled,
+            $"'{(button as Button)?.Content ?? button.Name}' visible={button.IsEffectivelyVisible}, enabled={button.IsEffectivelyEnabled}");
+        Assert.True(button.Bounds.Width > 0 && button.Bounds.Height > 0, $"Click target bounds: {button.Bounds}");
+        var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window);
+        Assert.NotNull(point);
+        window.MouseMove(point.Value);
+        window.MouseDown(point.Value, MouseButton.Left);
+        window.MouseUp(point.Value, MouseButton.Left);
+        Settle(window);
+    }
+
+    private sealed class Session(string pin, bool failDispatch = false) : IAgentSession, ITurnSession
+    {
+        public string? PinnedConversation => pin;
+        public List<string> HistoryReads { get; } = [];
+        public List<(string ChatId, string Text)> Sends { get; } = [];
+
+        public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<ChatSummary>>([new("a", "Pinned A", "", ""), new("b", "Saved B", "", "")]);
+
+        public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id,
+            [EnumeratorCancellation] CancellationToken token)
+        {
+            HistoryReads.Add(id);
+            await Task.Yield();
+            if (id == "b")
+                yield return new HistoryPage(false, [new() { Id = "b1", Role = "user", Content = "Earlier prompt" }]);
+        }
+
+        public IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text, CancellationToken token)
+        {
+            Sends.Add((id, text));
+            if (failDispatch) throw new IOException("private-error-token");
+            return AsyncEnumerable.Repeat(new Agent.StreamProcessResponse
+            {
+                FinalResponse = new Agent.ProcessRequestResponse { Output = "Done" }
+            }, 1);
+        }
+
+        public Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token) => throw new NotSupportedException();
+        public void Dispose() { }
+    }
+}

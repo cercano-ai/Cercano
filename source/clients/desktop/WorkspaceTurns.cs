@@ -25,14 +25,43 @@ public sealed partial class WorkspaceViewModel
         }
     }
     private bool resolvingRepo;
-    public bool CanSend => !ChangingChat && !resolvingRepo && (ContextCommand
-        ? MainVisible && !Viewing && !openingContext && !CanStop && !lifetime.IsCancellationRequested && PickProjectContext != null
-        : LocalCommand ? MainVisible && !Viewing && !lifetime.IsCancellationRequested
-        : MainVisible && agent is ITurnSession service && !lifetime.IsCancellationRequested &&
-        (!HasThumbnails || service is IImageTurnSession && !imagesTooLarge) &&
-        !string.IsNullOrWhiteSpace(Draft) && !CanStop && reading == null &&
-        (selected == null ? service.PinnedConversation == null :
-            Owns(selected.Id) && !interrupted.Contains(selected.Id)));
+    public bool CanSend => SendBlock == SendDisabled.None;
+
+    // One source of truth for the Send guard and its safe diagnostic reason.
+    private SendDisabled SendBlock
+    {
+        get
+        {
+            if (ChangingChat) return SendDisabled.ChangingChat;
+            if (resolvingRepo) return SendDisabled.ResolvingRepository;
+            if (!MainVisible) return SendDisabled.ComposerHidden;
+            if (ContextCommand)
+            {
+                if (Viewing) return SendDisabled.Viewing;
+                if (openingContext || CanStop) return SendDisabled.ContextBusy;
+                if (lifetime.IsCancellationRequested) return SendDisabled.SessionEnded;
+                return PickProjectContext == null ? SendDisabled.ContextUnavailable : SendDisabled.None;
+            }
+            if (LocalCommand)
+            {
+                if (Viewing) return SendDisabled.Viewing;
+                return lifetime.IsCancellationRequested ? SendDisabled.SessionEnded : SendDisabled.None;
+            }
+            if (agent is not ITurnSession service) return SendDisabled.NoTurnSession;
+            if (lifetime.IsCancellationRequested) return SendDisabled.SessionEnded;
+            if (CanStop) return SendDisabled.TurnActive;
+            if (reading != null) return SendDisabled.HistoryLoading;
+            if (selected == null ? service.PinnedConversation != null : !Owns(selected.Id))
+                return LostControl && selected?.Id == OwnerId ? SendDisabled.OwnershipLost : SendDisabled.NoOwnership;
+            if (selected != null && interrupted.Contains(selected.Id)) return SendDisabled.HistoryNeedsCheck;
+            if (HasThumbnails)
+            {
+                if (service is not IImageTurnSession) return SendDisabled.UnsupportedAttachments;
+                if (imagesTooLarge) return SendDisabled.AttachmentsTooLarge;
+            }
+            return string.IsNullOrWhiteSpace(Draft) ? SendDisabled.EmptyDraft : SendDisabled.None;
+        }
+    }
 
     public bool CanCheckHistory => MainVisible && selected != null && interrupted.Contains(selected.Id) &&
         !CanStop && reading == null && agent != null && !lifetime.IsCancellationRequested;
@@ -82,18 +111,22 @@ public sealed partial class WorkspaceViewModel
         reply.Stop.Cancel();
     }
 
-    public async Task Send()
+    public Task Send() => Send(BeginInteraction());
+
+    private async Task Send(InteractionScope scope)
     {
-        if (!CanSend) return;
-        if (LocalCommand) { await RunLocalCommand(); return; }
+        void Submitted(InteractionOutcome outcome) => RecordInteraction(InteractionEvent.Submit, scope, outcome, snapshot: true);
+        if (!CanSend) { Submitted(InteractionOutcome.Blocked); return; }
+        if (LocalCommand) { Submitted(InteractionOutcome.Local); await RunLocalCommand(); return; }
         if (Draft.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() == "/c")
         {
             if (!HasThumbnails && OpenContextSettings != null && Draft.Trim() == "/c")
             {
                 Draft = "";
+                Submitted(InteractionOutcome.Local);
                 OpenContextSettings();
             }
-            else Status = "Use /c without arguments to open Context settings.";
+            else { Submitted(InteractionOutcome.Rejected); Status = "Use /c without arguments to open Context settings."; }
             return;
         }
         if (string.Equals(Draft.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(), "/setup", StringComparison.OrdinalIgnoreCase))
@@ -101,13 +134,14 @@ public sealed partial class WorkspaceViewModel
             if (!HasThumbnails && OpenSetup != null && Draft.Trim().Equals("/setup", StringComparison.OrdinalIgnoreCase))
             {
                 Draft = "";
+                Submitted(InteractionOutcome.Local);
                 OpenSetup();
             }
-            else Status = "Use /setup without arguments to review processing settings.";
+            else { Submitted(InteractionOutcome.Rejected); Status = "Use /setup without arguments to review processing settings."; }
             return;
         }
-        if (ContextCommand) { await OpenProjectContext(); return; }
-        if (agent is not ITurnSession service) return;
+        if (ContextCommand) { Submitted(InteractionOutcome.Local); await OpenProjectContext(); return; }
+        if (agent is not ITurnSession service) { Submitted(InteractionOutcome.Blocked); return; }
         // These terminal commands can carry credentials. Never put their arguments
         // in the transcript, new chat title, or inference request.
         var input = Draft;
@@ -115,17 +149,20 @@ public sealed partial class WorkspaceViewModel
         if (string.Equals(command, "/cloud", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(command, "/config", StringComparison.OrdinalIgnoreCase))
         {
+            Submitted(InteractionOutcome.Rejected);
             Status = "Not sent. Use Settings for account and configuration changes.";
             return;
         }
         if (string.Equals(command, "/debug", StringComparison.OrdinalIgnoreCase))
         {
+            Submitted(InteractionOutcome.Rejected);
             Status = "Not sent. Task pane simulations are available only in the terminal.";
             return;
         }
         // Variants the older branches miss ("/C", "/context extra", "/D") never reach the model.
         if (command is { } c0 && c0.StartsWith('/') && c0 is not ("/d" or "/dev"))
         {
+            Submitted(InteractionOutcome.Rejected);
             Status = "Not sent. Check the command and try again.";
             return;
         }
@@ -133,6 +170,7 @@ public sealed partial class WorkspaceViewModel
         {
             if (HasThumbnails || service is not IWorkspaceTurnSession)
             {
+                Submitted(InteractionOutcome.Rejected);
                 Status = "Development mode requires a text command without attachments.";
                 return;
             }
@@ -147,18 +185,24 @@ public sealed partial class WorkspaceViewModel
                 or System.ComponentModel.Win32Exception or System.Text.Json.JsonException or KeyNotFoundException
                 or InvalidDataException or ArgumentException)
             {
+                Submitted(error is OperationCanceledException ? InteractionOutcome.Cancelled : InteractionOutcome.Failed);
                 if (original == Transcript && generation == inventoryVersion)
                     Status = "Cannot find a Cercano checkout. Try /d followed by its local folder.";
                 return;
             }
             finally { resolvingRepo = false; UpdateActions(); }
-            if (!CanSend || original != Transcript || generation != inventoryVersion || Draft != input || !ReferenceEquals(service, agent)) return;
+            if (!CanSend || original != Transcript || generation != inventoryVersion || Draft != input || !ReferenceEquals(service, agent))
+            {
+                Submitted(InteractionOutcome.Superseded);
+                return;
+            }
             original.DevWorkDir = dev.Repo;
             input = dev.Prompt;
         }
         CloseProjectContext();
         var chat = selected ?? new ChatSummary(Guid.NewGuid().ToString(), input.Split('\n', 2)[0].Trim(), "", "");
-        await RunTurns(service, chat, Transcript, input, () =>
+        Submitted(InteractionOutcome.Sending);
+        await RunTurns(service, chat, Transcript, input, scope, () =>
         {
             var taken = TakeImages();
             Draft = "";
@@ -190,7 +234,7 @@ public sealed partial class WorkspaceViewModel
 
     // Runs one turn, then each staged prompt for the chat in order. The chat stays
     // in `active` across the hand-off so nothing else can start a concurrent send.
-    private async Task RunTurns(ITurnSession service, ChatSummary chat, TranscriptRows rows, string input,
+    private async Task RunTurns(ITurnSession service, ChatSummary chat, TranscriptRows rows, string input, InteractionScope scope,
         Func<(List<Agent.InlineImage> Images, List<SavedBlock>? Blocks)> take)
     {
         var reply = new Reply(rows, CancellationTokenSource.CreateLinkedTokenSource(lifetime), new TurnOutput(rows));
@@ -199,7 +243,7 @@ public sealed partial class WorkspaceViewModel
         {
             while (true)
             {
-                var (advance, tail) = await RunTurn(service, chat, reply, input, take);
+                var (advance, tail) = await RunTurn(service, chat, reply, input, scope, take);
                 var next = advance && CanDrain(chat.Id, service) ? Dequeue(chat.Id) : null;
                 var finished = reply;
                 if (next == null)
@@ -215,6 +259,7 @@ public sealed partial class WorkspaceViewModel
                 finished.Stop.Dispose();
                 _ = tail(false);
                 input = next.Text;
+                scope = next.Scope;
                 take = () => ProjectImages(next.Text, next.Images);
             }
         }
@@ -230,7 +275,7 @@ public sealed partial class WorkspaceViewModel
     }
 
     private async Task<(bool Advance, Func<bool, Task> Tail)> RunTurn(ITurnSession service, ChatSummary chat, Reply reply,
-        string input, Func<(List<Agent.InlineImage> Images, List<SavedBlock>? Blocks)> take)
+        string input, InteractionScope scope, Func<(List<Agent.InlineImage> Images, List<SavedBlock>? Blocks)> take)
     {
         var rows = reply.Rows;
         var token = lifetime;
@@ -248,6 +293,8 @@ public sealed partial class WorkspaceViewModel
         var autoPreview = new AutoPreviewTurn(DateTime.UtcNow, activePreview);
         void AutoOpen(TranscriptRow row) => _ = AutoOpenReplyImages(chat, rows, row, autoPreview);
         output.AssistantCompleted += AutoOpen;
+        var outcome = InteractionOutcome.Failed;
+        var validationError = false;
         try
         {
             // Terminal parity: a genuine new turn sweeps finished task tabs first.
@@ -257,6 +304,7 @@ public sealed partial class WorkspaceViewModel
             rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.User, input, blocks, CreateImageOpener(this)));
             RecordLocalActivity(chat.Id, TurnClock?.Invoke() ?? DateTimeOffset.UtcNow);
             CrashReport.Mark(CrashStage.Sending);
+            RecordInteraction(InteractionEvent.Dispatch, scope);
             var stream = service is IWorkspaceTurnSession workspace
                 ? workspace.SendAsync(chat.Id, input, images, rows.DevWorkDir, stop.Token)
                 : images.Count == 0 ? service.SendAsync(chat.Id, input, stop.Token)
@@ -278,6 +326,7 @@ public sealed partial class WorkspaceViewModel
                     UpdateAuth(chat.Id, auth, challenge, stop.Token);
                     continue;
                 }
+                if (message.FinalResponse is { ValidationErrors.Length: > 0 }) validationError = true;
                 output.Apply(message);
                 activity.Observe(message);
                 activity.Sync(output.RunningTools, output.StreamingText, active: true);
@@ -285,6 +334,9 @@ public sealed partial class WorkspaceViewModel
                 // foreground is only polling task_wait; durable tasks keep running.
                 if (output.WaitBlockedOnly && !stop.IsCancellationRequested && QueueCount(chat.Id) != 0) Steer(reply);
             }
+            outcome = stop.IsCancellationRequested ? InteractionOutcome.Cancelled
+                : validationError ? InteractionOutcome.ValidationError
+                : output.Completed ? InteractionOutcome.Completed : InteractionOutcome.Interrupted;
             if (!output.Completed) Interrupted();
             else
             {
@@ -295,10 +347,13 @@ public sealed partial class WorkspaceViewModel
         }
         catch (Exception ex) when (ex is RpcException or OperationCanceledException or IOException or InvalidOperationException)
         {
+            if (stop.IsCancellationRequested || ex is OperationCanceledException or RpcException { StatusCode: StatusCode.Cancelled })
+                outcome = InteractionOutcome.Cancelled;
             Interrupted(ex);
         }
         finally
         {
+            RecordInteraction(InteractionEvent.DispatchOutcome, scope, outcome);
             output.Finish();
             activity.End();
             if (ReferenceEquals(rows.Activity, activity)) rows.Activity = null;
