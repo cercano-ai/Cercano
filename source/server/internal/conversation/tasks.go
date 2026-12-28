@@ -79,9 +79,8 @@ func (s *sqliteStore) InitTasks(ctx context.Context) error {
 
 const taskPauseMigrationSQL = `ALTER TABLE delegated_tasks ADD COLUMN pause_json TEXT NOT NULL DEFAULT ''`
 
-// migrateTaskPause is the only schema change permitted during a declared-store
-// reopen. It is additive and does not reconcile tasks or touch ownership. The
-// startup callers hold SQLite writer admission; InitTasks also tolerates a
+// migrateTaskPause is additive and does not reconcile tasks or touch ownership.
+// The startup callers hold SQLite writer admission; InitTasks also tolerates a
 // duplicate column when another initializer has already added it.
 func migrateTaskPause(ctx context.Context, db *sql.DB) error {
 	exists, err := tableExists(db, "delegated_tasks")

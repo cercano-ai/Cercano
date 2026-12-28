@@ -127,6 +127,7 @@ type Service interface {
 	StreamResumeConversationViewportFirst(req *proto.ResumeConversationViewportFirstRequest, stream proto.Agent_StreamResumeConversationViewportFirstServer) error
 	DeleteConversation(ctx context.Context, req *proto.DeleteConversationRequest) (*proto.DeleteConversationResponse, error)
 	RenameConversation(ctx context.Context, req *proto.RenameConversationRequest) (*proto.RenameConversationResponse, error)
+	SetConversationArchived(ctx context.Context, req *proto.SetConversationArchivedRequest) (*proto.SetConversationArchivedResponse, error)
 	GetConversationTurns(ctx context.Context, req *proto.GetConversationTurnsRequest) (*proto.GetConversationTurnsResponse, error)
 	ListSubAgents(ctx context.Context, req *proto.ListSubAgentsRequest) (*proto.ListSubAgentsResponse, error)
 	DismissSubAgent(ctx context.Context, req *proto.DismissSubAgentRequest) (*proto.DismissSubAgentResponse, error)
@@ -731,6 +732,7 @@ func (x *svc) ListConversations(ctx context.Context, req *proto.ListConversation
 			TurnCount:      int32(i.TurnCount),
 			Recap:          i.Recap,
 			RecapUpdatedAt: i.RecapUpdatedAt.Unix(),
+			Archived:       i.Archived,
 		})
 	}
 	return out, nil
@@ -757,6 +759,7 @@ func (x *svc) GetConversation(ctx context.Context, req *proto.GetConversationReq
 		TurnCount:      int32(i.TurnCount),
 		Recap:          i.Recap,
 		RecapUpdatedAt: i.RecapUpdatedAt.Unix(),
+		Archived:       i.Archived,
 	}, nil
 }
 
@@ -1001,6 +1004,18 @@ func (x *svc) RenameConversation(ctx context.Context, req *proto.RenameConversat
 		return nil, err
 	}
 	return &proto.RenameConversationResponse{Ok: true}, nil
+}
+
+// SetConversationArchived persists the requested state, or fails if it cannot be stored.
+func (x *svc) SetConversationArchived(ctx context.Context, req *proto.SetConversationArchivedRequest) (*proto.SetConversationArchivedResponse, error) {
+	store := x.Store()
+	if store == nil {
+		return nil, status.Error(codes.FailedPrecondition, "set conversation archived: no persistent conversation store configured")
+	}
+	if err := store.SetConversationArchived(ctx, req.GetConversationId(), req.GetArchived()); err != nil {
+		return nil, err
+	}
+	return &proto.SetConversationArchivedResponse{Ok: true}, nil
 }
 
 // GetConversationTurns returns display-ready summaries of a conversation's turns

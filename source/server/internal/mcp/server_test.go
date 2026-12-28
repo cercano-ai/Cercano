@@ -179,6 +179,10 @@ func (m *mockAgentClient) RenameConversation(ctx context.Context, in *proto.Rena
 	return &proto.RenameConversationResponse{Ok: true}, nil
 }
 
+func (m *mockAgentClient) SetConversationArchived(ctx context.Context, in *proto.SetConversationArchivedRequest, opts ...grpc.CallOption) (*proto.SetConversationArchivedResponse, error) {
+	return &proto.SetConversationArchivedResponse{Ok: true}, nil
+}
+
 func (m *mockAgentClient) GetConversation(ctx context.Context, in *proto.GetConversationRequest, opts ...grpc.CallOption) (*proto.Conversation, error) {
 	return &proto.Conversation{}, nil
 }

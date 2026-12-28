@@ -2726,6 +2726,24 @@ func (s *Server) RenameConversation(ctx context.Context, req *proto.RenameConver
 	return resp, nil
 }
 
+// SetConversationArchived updates the target conversation under foreground admission.
+func (s *Server) SetConversationArchived(ctx context.Context, req *proto.SetConversationArchivedRequest) (*proto.SetConversationArchivedResponse, error) {
+	ctx, work, err := s.beginForeground(ctx, req.GetConversationId())
+	if err != nil {
+		return nil, err
+	}
+	defer work.finish()
+	resp, err := s.persistSvc.SetConversationArchived(ctx, req)
+	persistsvc.ReportWriteFailure(ctx, err)
+	if err != nil {
+		return nil, err
+	}
+	if err := work.check(); err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
 // ListSubAgents implements proto.AgentServer — delegates to persistSvc. It
 // returns the persisted sub-agent (dispatch) conversations spawned under a
 // parent conversation so a resumed CLI can reopen each sub-agent tab.

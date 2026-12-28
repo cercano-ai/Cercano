@@ -53,6 +53,7 @@ const (
 	Agent_StreamResumeConversationViewportFirst_FullMethodName = "/agent.Agent/StreamResumeConversationViewportFirst"
 	Agent_DeleteConversation_FullMethodName                    = "/agent.Agent/DeleteConversation"
 	Agent_RenameConversation_FullMethodName                    = "/agent.Agent/RenameConversation"
+	Agent_SetConversationArchived_FullMethodName               = "/agent.Agent/SetConversationArchived"
 	Agent_GetConversation_FullMethodName                       = "/agent.Agent/GetConversation"
 	Agent_ListSubAgents_FullMethodName                         = "/agent.Agent/ListSubAgents"
 	Agent_DismissSubAgent_FullMethodName                       = "/agent.Agent/DismissSubAgent"
@@ -208,6 +209,7 @@ type AgentClient interface {
 	StreamResumeConversationViewportFirst(ctx context.Context, in *ResumeConversationViewportFirstRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ResumeConversationViewportFirstEvent], error)
 	DeleteConversation(ctx context.Context, in *DeleteConversationRequest, opts ...grpc.CallOption) (*DeleteConversationResponse, error)
 	RenameConversation(ctx context.Context, in *RenameConversationRequest, opts ...grpc.CallOption) (*RenameConversationResponse, error)
+	SetConversationArchived(ctx context.Context, in *SetConversationArchivedRequest, opts ...grpc.CallOption) (*SetConversationArchivedResponse, error)
 	GetConversation(ctx context.Context, in *GetConversationRequest, opts ...grpc.CallOption) (*Conversation, error)
 	// ListSubAgents returns the persisted sub-agent (dispatch) conversations
 	// spawned under a parent conversation, in spawn order. The CLI calls this on
@@ -801,6 +803,16 @@ func (c *agentClient) RenameConversation(ctx context.Context, in *RenameConversa
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RenameConversationResponse)
 	err := c.cc.Invoke(ctx, Agent_RenameConversation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentClient) SetConversationArchived(ctx context.Context, in *SetConversationArchivedRequest, opts ...grpc.CallOption) (*SetConversationArchivedResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetConversationArchivedResponse)
+	err := c.cc.Invoke(ctx, Agent_SetConversationArchived_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1680,6 +1692,7 @@ type AgentServer interface {
 	StreamResumeConversationViewportFirst(*ResumeConversationViewportFirstRequest, grpc.ServerStreamingServer[ResumeConversationViewportFirstEvent]) error
 	DeleteConversation(context.Context, *DeleteConversationRequest) (*DeleteConversationResponse, error)
 	RenameConversation(context.Context, *RenameConversationRequest) (*RenameConversationResponse, error)
+	SetConversationArchived(context.Context, *SetConversationArchivedRequest) (*SetConversationArchivedResponse, error)
 	GetConversation(context.Context, *GetConversationRequest) (*Conversation, error)
 	// ListSubAgents returns the persisted sub-agent (dispatch) conversations
 	// spawned under a parent conversation, in spawn order. The CLI calls this on
@@ -1995,6 +2008,9 @@ func (UnimplementedAgentServer) DeleteConversation(context.Context, *DeleteConve
 }
 func (UnimplementedAgentServer) RenameConversation(context.Context, *RenameConversationRequest) (*RenameConversationResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RenameConversation not implemented")
+}
+func (UnimplementedAgentServer) SetConversationArchived(context.Context, *SetConversationArchivedRequest) (*SetConversationArchivedResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetConversationArchived not implemented")
 }
 func (UnimplementedAgentServer) GetConversation(context.Context, *GetConversationRequest) (*Conversation, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetConversation not implemented")
@@ -2803,6 +2819,24 @@ func _Agent_RenameConversation_Handler(srv interface{}, ctx context.Context, dec
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AgentServer).RenameConversation(ctx, req.(*RenameConversationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Agent_SetConversationArchived_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetConversationArchivedRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).SetConversationArchived(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_SetConversationArchived_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).SetConversationArchived(ctx, req.(*SetConversationArchivedRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -4144,6 +4178,10 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RenameConversation",
 			Handler:    _Agent_RenameConversation_Handler,
+		},
+		{
+			MethodName: "SetConversationArchived",
+			Handler:    _Agent_SetConversationArchived_Handler,
 		},
 		{
 			MethodName: "GetConversation",

@@ -27,7 +27,7 @@ import (
 //go:embed schema.sql
 var schemaSQL string
 
-// Info is the lightweight conversation summary returned by List.
+// Info is the lightweight conversation summary returned by List and Get.
 type Info struct {
 	ID    string
 	Title string
@@ -41,6 +41,7 @@ type Info struct {
 	StartedAt   time.Time
 	LastTurnAt  time.Time
 	TurnCount   int
+	Archived    bool // Metadata only; archived conversations remain visible.
 
 	Recap          string
 	RecapUpdatedAt time.Time
@@ -270,6 +271,11 @@ type Store interface {
 	// limit (<= 0 = no cap). Empty turn content still counts as a persisted turn.
 	List(ctx context.Context, projectDir string, limit int) ([]Info, error)
 
+	// SetConversationArchived sets only the archive flag on an existing main
+	// conversation. Declared stores require an explicit ownership capability
+	// before resolving the ID. It returns sql.ErrNoRows for an absent or non-main ID.
+	SetConversationArchived(ctx context.Context, id string, archived bool) error
+
 	// GetTurns returns all turns for a conversation, ordered by created_at.
 	GetTurns(ctx context.Context, conversationID string) ([]Turn, error)
 
@@ -464,6 +470,9 @@ func initializeConversationSchema(db *sql.DB) error {
 	if _, err := db.Exec(schemaSQL); err != nil {
 		return fmt.Errorf("apply schema: %w", err)
 	}
+	if err := migrateConversationArchive(context.Background(), db); err != nil {
+		return err
+	}
 	if err := migrateContentJSON(db); err != nil {
 		return fmt.Errorf("migrate content_json: %w", err)
 	}
@@ -492,6 +501,15 @@ func initializeConversationSchema(db *sql.DB) error {
 	if _, err := db.Exec(`INSERT OR IGNORE INTO conversation_request_usage (conversation_id, tokens_used, raw_tokens, message_tokens, system_tokens, tool_schema_tokens, output_reserve, estimated_request, context_window, window_known, model, source, computed_at, provider, runtime_instance_id)
 		SELECT conversation_id, tokens_used, raw_tokens, message_tokens, system_tokens, tool_schema_tokens, output_reserve, estimated_request, context_window, window_known, model, source, computed_at, provider, runtime_instance_id FROM conversation_context_usage WHERE source = 'turn'`); err != nil {
 		return fmt.Errorf("migrate request usage: %w", err)
+	}
+	return nil
+}
+
+// migrateConversationArchive adds the flag under startup's SQLite writer admission.
+func migrateConversationArchive(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, `ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0`)
+	if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+		return fmt.Errorf("migrate conversation archive: %w", err)
 	}
 	return nil
 }
@@ -771,7 +789,7 @@ func (s *sqliteStore) List(ctx context.Context, projectDir string, limit int) ([
 	// via Get/GetTurns. Filter before LIMIT so empty records don't consume slots.
 	query := `
 		SELECT c.id, c.title, c.project_dir, c.model, c.started_at, c.last_turn_at,
-		       c.recap, c.recap_updated_at, c.dev_work_dir,
+		       c.recap, c.recap_updated_at, c.dev_work_dir, c.archived,
 		       (SELECT COUNT(*) FROM turns t WHERE t.conversation_id = c.id) AS turn_count
 		FROM conversations c
 		WHERE (? = '' OR c.project_dir = ?) AND c.kind = 'main'
@@ -794,7 +812,7 @@ func (s *sqliteStore) List(ctx context.Context, projectDir string, limit int) ([
 		var info Info
 		var startedAt, lastTurnAt, recapAt int64
 		if err := rows.Scan(&info.ID, &info.Title, &info.ProjectDir, &info.Model,
-			&startedAt, &lastTurnAt, &info.Recap, &recapAt, &info.DevWorkDir, &info.TurnCount); err != nil {
+			&startedAt, &lastTurnAt, &info.Recap, &recapAt, &info.DevWorkDir, &info.Archived, &info.TurnCount); err != nil {
 			return nil, err
 		}
 		info.StartedAt = time.Unix(startedAt, 0)
@@ -1085,6 +1103,26 @@ func (s *sqliteStore) SetGeneratedTitleResult(ctx context.Context, conversationI
 	return write
 }
 
+func (s *sqliteStore) SetConversationArchived(ctx context.Context, id string, archived bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	res, err := s.execResolvedTarget(ctx, id,
+		`SELECT id FROM conversations WHERE id = ? AND kind = 'main'`, id,
+		`UPDATE conversations SET archived = ? WHERE id = ? AND kind = 'main'`, archived, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
 // MarkSubagentDismissed sets dismissed = 1 on a sub-agent conversation so
 // ListChildren no longer returns it. Guarded to kind = 'subagent' so it can
 // never hide a main conversation. Idempotent.
@@ -1151,11 +1189,11 @@ func (s *sqliteStore) Get(ctx context.Context, conversationID string) (Info, err
 	var startedAt, lastTurnAt, recapAt int64
 	err := s.db.QueryRowContext(ctx, `
 		SELECT c.id, c.title, c.title_source, c.project_dir, c.model, c.started_at, c.last_turn_at,
-		       c.recap, c.recap_updated_at, c.kind, c.parent_id, c.precursor_id, c.dev_work_dir,
+		       c.recap, c.recap_updated_at, c.kind, c.parent_id, c.precursor_id, c.dev_work_dir, c.archived,
 		       (SELECT COUNT(*) FROM turns t WHERE t.conversation_id = c.id) AS turn_count
 		FROM conversations c WHERE c.id = ?`, conversationID).
 		Scan(&info.ID, &info.Title, &info.TitleSource, &info.ProjectDir, &info.Model,
-			&startedAt, &lastTurnAt, &info.Recap, &recapAt, &info.Kind, &info.ParentID, &info.PrecursorID, &info.DevWorkDir, &info.TurnCount)
+			&startedAt, &lastTurnAt, &info.Recap, &recapAt, &info.Kind, &info.ParentID, &info.PrecursorID, &info.DevWorkDir, &info.Archived, &info.TurnCount)
 	if err != nil {
 		return Info{}, err
 	}

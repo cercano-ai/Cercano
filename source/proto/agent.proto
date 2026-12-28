@@ -97,6 +97,7 @@ service Agent {
   rpc StreamResumeConversationViewportFirst (ResumeConversationViewportFirstRequest) returns (stream ResumeConversationViewportFirstEvent) {}
   rpc DeleteConversation (DeleteConversationRequest) returns (DeleteConversationResponse) {}
   rpc RenameConversation (RenameConversationRequest) returns (RenameConversationResponse) {}
+  rpc SetConversationArchived (SetConversationArchivedRequest) returns (SetConversationArchivedResponse) {}
   rpc GetConversation (GetConversationRequest) returns (Conversation) {}
 
   // ListSubAgents returns the persisted sub-agent (dispatch) conversations
@@ -996,6 +997,7 @@ message Conversation {
   string recap = 8;
   int64  recap_updated_at = 9;
   string dev_work_dir = 10; // explicit persisted development-mode repository
+  bool archived = 11;
 }
 
 // PersistedTurn is one stored role-emission returned by Resume.
@@ -1054,6 +1056,9 @@ message DeleteConversationResponse { bool ok = 1; }
 
 message RenameConversationRequest  { string conversation_id = 1; string title = 2; }
 message RenameConversationResponse { bool ok = 1; }
+
+message SetConversationArchivedRequest { string conversation_id = 1; bool archived = 2; }
+message SetConversationArchivedResponse { bool ok = 1; }
 
 message GetConversationRequest { string conversation_id = 1; }
 
