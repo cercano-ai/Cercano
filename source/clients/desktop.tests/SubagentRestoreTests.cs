@@ -139,8 +139,77 @@ public sealed class SubagentRestoreTests
         Assert.DoesNotContain("secret", vm.Status);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AutomaticallyRestoredTasksRetireOnCompletion(bool completedInFirstSnapshot)
+    {
+        // A fresh workspace resumes two children whose saved list still says running.
+        using var session = new Session
+        {
+            Children = [Child("child-a", "a", "running"), Child("child-b", "b", "running")],
+            Messages = [new() { Role = "assistant", Text = "Saved work" }]
+        };
+        var vm = await Load(session);
+        var reader = vm.TaskReader;
+        var tabs = vm.TaskTabs;
+        Assert.Equal(["a", "b"], tabs.Select(tab => tab.Id));
+        var a = tabs[0];
+        var b = tabs[1];
+        Assert.True(vm.MainVisible);
+        Assert.All(tabs, tab =>
+        {
+            Assert.True(tab.Saved);
+            Assert.False(tab.Restored);
+            Assert.False(tab.Live);
+            Assert.Null(tab.StopParent);
+        });
+        b.Open();
+        Assert.Same(b, vm.ActiveTask);
+
+        var running = Snap("a", "child-a", "running");
+        running.Task.SupportsOwnedStop = true;
+        await session.PublishAsync(running);
+        Assert.Equal("parent", a.StopParent);
+        if (!completedInFirstSnapshot)
+        {
+            running = Snap("b", "child-b", "running");
+            running.Task.SupportsOwnedStop = true;
+            await session.PublishAsync(running);
+            Assert.Equal("parent", b.StopParent);
+            await session.PublishAsync(Done);
+        }
+        await session.PublishAsync(Snap("b", "child-b", "completed"));
+        var afterFirst = vm.TaskTabs;
+        var firstFallback = vm.ActiveTask;
+        if (completedInFirstSnapshot) await session.PublishAsync(Done);
+        await session.PublishAsync(Snap("a", "child-a", "completed"));
+        await session.PublishAsync(Snap("b", "child-b", "completed")); // replay must not reopen it.
+
+        Assert.True(vm.TaskTabs.Length == 0,
+            $"Visible={vm.TaskTabs.Length}; closed={vm.HasClosedTabs}; active={vm.ActiveTask?.Id}; " +
+            string.Join("; ", tabs.Select(t => $"{t.Id}: status={t.Status}, saved={t.Saved}, restored={t.Restored}, " +
+                $"live={t.Live}, done={t.Done}, postMortem={t.PostMortem}, stop={t.StopParent ?? "none"}")));
+        Assert.Same(a, Assert.Single(afterFirst));
+        Assert.Same(a, firstFallback);
+        Assert.True(vm.MainVisible);
+        Assert.False(b.IsActive);
+        Assert.True(vm.HasClosedTabs);
+        Assert.Equal(["child-b", "child-a"], session.Dismissed);
+        Assert.False(reader.IsCompleted); // closing never cancels observation.
+        Assert.False(vm.TaskFeedLost);
+        Assert.Equal(["child-a", "child-b"], session.MessageReads);
+        Assert.All(tabs, tab =>
+        {
+            Assert.True(tab.Done);
+            Assert.Null(tab.StopParent);
+            Assert.Equal(1, tab.Rows.Count);
+            Assert.Equal("Saved work", tab.Rows[0].Text);
+        });
+    }
+
     [Fact]
-    public async Task RestoredTabMergesLiveFeedWithoutDuplicatesAndSurvivesCompletion()
+    public async Task ExplicitlyReopenedRestoredTaskMergesLiveFeedAndSurvivesCompletion()
     {
         using var session = new Session(Snap("t", "child", "running"),
             new() { Progress = new() { TaskId = "t", ChildId = "child", Sequence = 1, Kind = "note", PayloadJson = """{"note_kind":"degraded","text":"Result degraded."}""" } }, Done)
@@ -157,20 +226,41 @@ public sealed class SubagentRestoreTests
         await session.PublishAsync(new() { Progress = new() { TaskId = "t", ChildId = "child", Sequence = 1, Kind = "note", PayloadJson = """{"note_kind":"degraded","text":"Result degraded."}""" } });
         Assert.Equal(rows, tab.Rows.Count);
 
+        tab.Close();
+        vm.ReopenTabs();
+        tab.Open();
+        Assert.True(tab.Restored);
+        Assert.Equal(["child"], session.Reopened);
+
         await session.PublishAsync(Snap("t", "child", "completed"));
-        Assert.Same(tab, Assert.Single(vm.TaskTabs)); // restored tabs are never auto-retired.
+        await session.PublishAsync(Snap("t", "child", "completed"));
+        Assert.Same(tab, Assert.Single(vm.TaskTabs));
+        Assert.Same(tab, vm.ActiveTask);
         Assert.Equal("Task 1 · completed", tab.Label);
-        Assert.Empty(session.Dismissed);
+        Assert.Equal(["child"], session.Dismissed); // only the explicit close.
+        Assert.Equal(["child"], session.MessageReads);
+        Assert.Equal(rows, tab.Rows.Count);
     }
 
-    [Fact]
-    public async Task SnapshotStatusWinsOverOlderListStatus()
+    [Theory]
+    [InlineData("failed", false)]
+    [InlineData("failed", true)]
+    [InlineData("stopped", false)]
+    [InlineData("interrupted", false)]
+    public async Task AutomaticallyRestoredTaskKeepsExistingNonCompletionBehavior(string status, bool budgetDenied)
     {
-        // The list said running, the authoritative snapshot says interrupted.
-        using var session = new Session(Snap("t", "child", "interrupted"), Done) { Children = [Child("child", "t", "running")] };
+        // The authoritative snapshot beats the older list, without dismissing saved history.
+        var snapshot = Snap("t", "child", status);
+        snapshot.Task.BudgetDenied = budgetDenied;
+        using var session = new Session(snapshot, Done) { Children = [Child("child", "t", "running")] };
         var vm = await Load(session);
         await Until(() => session.Delivered);
-        Assert.Equal("Task 1 · interrupted", Assert.Single(vm.TaskTabs).Label);
+        var tab = Assert.Single(vm.TaskTabs);
+        Assert.Equal($"Task 1 · {status}", tab.Label);
+        Assert.True(tab.Done);
+        Assert.False(tab.PostMortem);
+        Assert.Null(tab.StopParent);
+        Assert.Empty(session.Dismissed);
     }
 
     [Fact]
@@ -223,7 +313,8 @@ public sealed class SubagentRestoreTests
         await Until(() => session.Delivered);
         var tab = Assert.Single(vm.TaskTabs);
         Assert.Equal("t", tab.Id);
-        Assert.Equal(failure == "turns", tab.Restored);
+        Assert.Equal(failure == "turns", tab.Saved);
+        Assert.False(tab.Restored);
         Assert.False(vm.TaskFeedLost);
         Assert.DoesNotContain("secret", vm.Status);
     }

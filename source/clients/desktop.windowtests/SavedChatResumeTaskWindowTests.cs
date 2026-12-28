@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -127,12 +128,76 @@ public class SavedChatResumeTaskWindowTests
         finally { window.Close(); app.Cancel(); }
     }
 
+    [AvaloniaFact]
+    public async Task AutomaticallyRestoredRunningTabsRetireOnFeedCompletionAndReturnToMainWithoutStop()
+    {
+        using var app = new CancellationTokenSource();
+        using var mine = new Session("mine");
+        using var saved = new Session("saved")
+        {
+            Children = [Child("child-first", "first", "running"), Child("child-second", "second", "running")],
+            Replay =
+            [
+                Snapshot("first", "child-first", "running", supportsOwnedStop: true),
+                Snapshot("second", "child-second", "running", supportsOwnedStop: true),
+                new() { SnapshotComplete = true }
+            ]
+        };
+        var vm = new WorkspaceViewModel();
+        SetInternal(vm, "AdoptChat", new Action<IAgentSession>(_ => { }));
+        SetInternal(vm, "ResumeOwner", new Func<string, CancellationToken, Task<IAgentSession>>((id, _) =>
+        {
+            Assert.Equal("saved", id);
+            return Task.FromResult<IAgentSession>(saved);
+        }));
+        await vm.LoadAsync(mine, "fixture", app.Token);
+        await vm.HistoryLoaded;
+        var window = new MainWindow { Width = 1200, Height = 800, DataContext = vm };
+        window.Show();
+        try
+        {
+            vm.Selected = vm.Chats.Single(c => c.Id == "saved");
+            await vm.HistoryLoaded;
+            await Until(() => vm.CanResumeChat);
+            Assert.Empty(TaskTabButtons(window));
+            Click(window, ButtonWithText(window, "Resume chat"));
+            await Until(() => saved.ReplayDelivered && TaskTabButtons(window).Count == 2);
+            Assert.Equal([("saved", "first", "child-first"), ("saved", "second", "child-second")], saved.MessageReads);
+            Assert.True(vm.MainVisible);
+
+            var selected = vm.TaskTabs.Single(t => t.Id == "second");
+            var button = TaskTabButtons(window).Single(b => ReferenceEquals(b.DataContext, selected));
+            Click(window, button);
+            Assert.Same(selected, vm.ActiveTask);
+            Assert.Contains("active", button.Classes);
+            Assert.True(vm.CanStopTask); // The live feed granted stop; completing must not use it.
+
+            // One inactive and one selected tab finish on the same live subscription.
+            await saved.PublishAsync(Snapshot("first", "child-first", "completed"));
+            await saved.PublishAsync(Snapshot("second", "child-second", "completed"));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Empty(saved.StopRequests);
+            Assert.False(vm.TaskFeedLost);
+            Assert.Empty(TaskTabButtons(window));
+            Assert.Null(vm.ActiveTask);
+            Assert.Contains("active", ButtonWithText(window, "Main").Classes);
+            Assert.True(window.FindControl<Grid>("MainTranscriptPane")!.IsEffectivelyVisible);
+            Assert.False(vm.CanStopTask);
+        }
+        finally { window.Close(); app.Cancel(); }
+    }
+
     private static void SetInternal(WorkspaceViewModel vm, string name, object value) =>
         typeof(WorkspaceViewModel).GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(vm, value);
 
-    private static Agent.TaskSubscriptionEvent Snapshot(string task, string child, string status) => new()
+    private static Agent.TaskSubscriptionEvent Snapshot(string task, string child, string status, bool supportsOwnedStop = false) => new()
     {
-        Task = new() { ParentId = "saved", TaskId = task, ChildId = child, Status = status, Task = "Review the layout" }
+        Task = new()
+        {
+            ParentId = "saved", TaskId = task, ChildId = child, Status = status, Task = "Review the layout",
+            SupportsOwnedStop = supportsOwnedStop
+        }
     };
 
     private static Agent.SubAgentConversation Child(string id, string task, string status) => new()
@@ -181,8 +246,11 @@ public class SavedChatResumeTaskWindowTests
     }
 
     private sealed class Session(string pin)
-        : IAgentSession, ITurnSession, ITaskFeed, ITaskMessages, ISubagentVisibilitySession
+        : IAgentSession, ITurnSession, ITaskFeed, ITaskMessages, ISubagentVisibilitySession, IOwnedTaskStop
     {
+        private readonly Channel<(Agent.TaskSubscriptionEvent Event, TaskCompletionSource Seen)> updates =
+            Channel.CreateUnbounded<(Agent.TaskSubscriptionEvent, TaskCompletionSource)>();
+
         public string? PinnedConversation => pin;
         public Agent.TaskSubscriptionEvent[] Replay { get; init; } = [];
         public Agent.SubAgentConversation[] Children { get; init; } = [];
@@ -191,6 +259,7 @@ public class SavedChatResumeTaskWindowTests
         public List<string> Follows { get; } = [];
         public List<string> Dismissed { get; } = [];
         public List<string> Reopened { get; } = [];
+        public List<Agent.StopOwnedTaskRequest> StopRequests { get; } = [];
         public List<(string Parent, string Task, string Child)> MessageReads { get; } = [];
 
         public async IAsyncEnumerable<Agent.TaskSubscriptionEvent> FollowTasksAsync(string parent,
@@ -200,7 +269,24 @@ public class SavedChatResumeTaskWindowTests
             await Task.Yield();
             foreach (var item in Replay) yield return item;
             ReplayDelivered = true;
-            await Task.Delay(Timeout.Infinite, token); // keep the subscription live
+            await foreach (var (item, seen) in updates.Reader.ReadAllAsync(token))
+            {
+                yield return item;
+                seen.TrySetResult(); // The workspace has handled the event before asking for the next one.
+            }
+        }
+
+        public async Task PublishAsync(Agent.TaskSubscriptionEvent item)
+        {
+            var seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await updates.Writer.WriteAsync((item, seen));
+            await seen.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+
+        public Task<Agent.StopOwnedTaskResponse> StopOwnedTaskAsync(Agent.StopOwnedTaskRequest request, CancellationToken token)
+        {
+            StopRequests.Add(request);
+            return Task.FromResult(new Agent.StopOwnedTaskResponse { Requested = true });
         }
 
         public Task<Agent.GetTaskMessagesResponse> ReadTaskMessagesAsync(string parent, string task, string child,

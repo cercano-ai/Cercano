@@ -17,7 +17,8 @@ public sealed partial class TaskTab(int number, string id, string child, Transcr
     public long Sequence { get; internal set; }
     // Authoritative host task status (terminal parity: chatTab.taskStatus).
     internal string Status { get; set; } = "";
-    // Explicitly reopened by the user (chatTab.restored): never auto-retired.
+    // Explicitly reopened task history, or a restored legacy non-task tab:
+    // never auto-retired. Automatic task hydration only sets Saved.
     internal bool Restored { get; set; }
     // A failure the user was watching (chatTab.postMortem): explicit close only.
     internal bool PostMortem { get; set; }
@@ -173,20 +174,13 @@ public sealed partial class WorkspaceViewModel
                 });
     }
 
-    // Auto-retirement (retireFinishedSubAgentTab): restored tabs are spared.
-    private void RetireTaskTab(string parent, TaskTab tab)
-    {
-        if (!tab.Restored) HideTaskTab(parent, tab);
-    }
-
-    // Terminal parity (cleanupFinishedSubAgentTabs at turn start and turn end):
-    // finished tabs leave the strip unless restored, kept for post-mortem, or
-    // currently being read. Only the selected chat's own tabs are touched.
+    // Preserve the turn-boundary behavior for saved or explicitly reopened tabs,
+    // post-mortems, and the tab being read. Completion is handled by the feed.
     private void SweepFinishedTaskTabs(string parent)
     {
         if (selected?.Id != parent) return;
         foreach (var tab in TaskTabs)
-            if (tab.Done && !tab.Restored && !tab.PostMortem && tab != ActiveTask)
+            if (tab.Done && !tab.Saved && !tab.Restored && !tab.PostMortem && tab != ActiveTask)
                 HideTaskTab(parent, tab);
     }
 
@@ -248,20 +242,18 @@ public sealed partial class WorkspaceViewModel
                         TerminalTaskStatus(snapshot.Status))
                         tab.Rows.Append(new($"status:{tab.Rows.Count}", TranscriptKind.Info,
                             $"Task {snapshot.Status}: {snapshot.Error}"));
-                    // Terminal parity (applyTaskSubscription). A budget-denied child closes
-                    // through the normal dismissal; a completion retires immediately even
-                    // when selected; a failure retires off screen but lingers for
-                    // post-mortem when watched. Restored tabs are spared. Stopped and
-                    // interrupted tabs wait for the turn-boundary sweep. Tabs the user
-                    // already closed stay closed.
+                    // Completion retires even the selected tab, including when the
+                    // first snapshot completes an automatically hydrated task. Explicitly
+                    // reopened history and tabs already closed keep their visibility.
                     if (!closedTabs.Contains((parent, id)) && !tab.Restored)
                     {
-                        if (snapshot.Status == "failed" && snapshot.BudgetDenied) HideTaskTab(parent, tab);
-                        else if (snapshot.Status == "completed" && previous != "completed") RetireTaskTab(parent, tab);
-                        else if (snapshot.Status == "failed")
+                        if (snapshot.Status == "completed" && previous != "completed") HideTaskTab(parent, tab);
+                        // Preserve failure handling: saved history stays; a fresh live
+                        // failure stays only when watched and not budget-denied.
+                        else if (snapshot.Status == "failed" && !tab.Saved)
                         {
-                            if (ActiveTask == tab) tab.PostMortem = true;
-                            else RetireTaskTab(parent, tab);
+                            if (snapshot.BudgetDenied || ActiveTask != tab) HideTaskTab(parent, tab);
+                            else tab.PostMortem = true;
                         }
                     }
                     RefreshTabs();

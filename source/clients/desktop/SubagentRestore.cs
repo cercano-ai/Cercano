@@ -79,7 +79,7 @@ public sealed partial class WorkspaceViewModel
                 }
                 var tab = CreateTaskTab(parent, child.TaskId, child.Id, saved, hasTask: true);
                 tab.Status = child.TaskStatus;
-                tab.Restored = true;
+                // Hydration keeps the saved transcript, not the explicit reopen exemption.
                 tab.Saved = true;
                 tab.StopParent = null; // only an authoritative live snapshot grants stop.
                 tab.Label = $"Task {tab.Number} · {(child.TaskStatus.Length != 0 ? child.TaskStatus : "restored")}";
