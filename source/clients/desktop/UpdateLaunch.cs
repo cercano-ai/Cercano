@@ -25,7 +25,7 @@ internal static class UpdateLaunch
 
     internal static async Task StartAsync(string project, string store, string chat, bool daylight,
         Func<bool> current, CancellationToken token, Action<string> report, UpdateHandoff? handoff = null,
-        Func<HandoffChat[]>? captureDrafts = null)
+        Func<HandoffChat[]>? captureDrafts = null, string? viewedChat = null)
     {
         var state = Path.GetDirectoryName(store);
         if (state == null || !Path.IsPathFullyQualified(state) || Path.GetFileName(store) != "conversations.db")
@@ -83,7 +83,7 @@ internal static class UpdateLaunch
         token.ThrowIfCancellationRequested();
         if (!current()) throw new IOException();
         using var drafts = captureDrafts == null ? null :
-            new UpdateDraftHandoff.Pending(selection, replacement.DesktopDraftTarget, chat, captureDrafts());
+            new UpdateDraftHandoff.Pending(selection, replacement.DesktopDraftTarget, chat, captureDrafts(), viewedChat);
         token.ThrowIfCancellationRequested();
         if (!current()) throw new IOException();
         using var launch = Process.Start(open) ?? throw new IOException();
@@ -130,6 +130,22 @@ internal static class UpdateLaunch
 
 public sealed partial class WorkspaceViewModel
 {
+    internal async Task RestoreUpdatedWorkspaceAsync(string owner, string? viewedChat)
+    {
+        // Only the pre-update owner may replace the launcher's temporary session.
+        await RestoreUpdatedChatAsync(owner);
+        if (viewedChat == null || viewedChat == owner) return;
+        // Let A finish loading before switching away so its read is not interrupted.
+        await HistoryLoaded;
+        if (OwnerId != owner || Selected?.Id != owner ||
+            Viewing || LostControl || ChangingChat || lifetime.IsCancellationRequested) return;
+
+        // A viewed chat must already exist. Selection is read-only, never a resume.
+        if (history.FirstOrDefault(chat => chat.Id == viewedChat) is not { } saved) return;
+        Selected = saved;
+        await HistoryLoaded;
+    }
+
     internal async Task RestoreUpdatedChatAsync(string id)
     {
         var original = agent;

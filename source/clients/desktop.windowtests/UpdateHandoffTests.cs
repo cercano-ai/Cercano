@@ -207,7 +207,7 @@ public class UpdateHandoffTests
         public string EnvironmentLog => Path.Combine(Root, "env.log");
         public string Selection => Path.Combine(Root, "state", "selections", "s.json");
 
-        public LaunchFixture(int exitCode = 0)
+        public LaunchFixture(int exitCode = 0, string conversation = "mine")
         {
             var state = Path.Combine(Root, "state");
             Directory.CreateDirectory(Project);
@@ -218,7 +218,7 @@ public class UpdateHandoffTests
             var selection = Selection;
             File.WriteAllText(selection, JsonSerializer.Serialize(new
             {
-                endpoint = "127.0.0.1:9", tokenFile = token, conversation = "mine", epoch = "1",
+                endpoint = "127.0.0.1:9", tokenFile = token, conversation, epoch = "1",
                 identity = new { host = "h", build = "b", contract = "c", schema = 1, store = Store }
             }));
             File.WriteAllText(Path.Combine(Project, "update-desktop.py"),

@@ -45,7 +45,7 @@ public sealed partial class WorkspaceViewModel
     private string? UpdateBlocker(bool duringUpdate = false)
     {
         if (lifetime.IsCancellationRequested || agent == null) return "Restart with Update is unavailable. Connect to your chat first.";
-        if (OwnerId is not { } owner || Selected?.Id != owner) return "Restart with Update needs your own chat selected. Return to your chat first.";
+        if (OwnerId is not { } owner) return "Restart with Update needs a pinned chat.";
         if (LostControl) return "Restart with Update is unavailable. This client lost control of the chat.";
         if (!duringUpdate && ChangingChat) return "Finish changing chats before restarting with the update.";
         if (active.Count > 0 || prompts.Count > 0) return "Wait for the current reply to finish before restarting with the update.";

@@ -6,6 +6,7 @@ internal sealed record DraftTarget(string Store, string Host, string Conversatio
 internal sealed record HandoffImage(int Index, SavedBlock Block);
 internal sealed record HandoffPrompt(string Text, HandoffImage[] Images);
 internal sealed record HandoffChat(string Id, string Text, HandoffImage[] Images, HandoffPrompt[] Queue);
+internal sealed record UpdateChatSelection(string Owner, string? Viewed);
 
 // The existing, per-launch --dev-host selection locates the handoff. No new
 // arguments or environment values are needed, and ordinary launches do not scan
@@ -13,7 +14,8 @@ internal sealed record HandoffChat(string Id, string Text, HandoffImage[] Images
 internal static class UpdateDraftHandoff
 {
     private const UnixFileMode Private = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-    private sealed record Envelope(int Version, DraftTarget Target, string Chat, HandoffChat[] Drafts);
+    // Chat remains the owner ID for compatibility with existing handoffs.
+    private sealed record Envelope(int Version, DraftTarget Target, string Chat, HandoffChat[] Drafts, string? ViewedChat);
     private static string PathFor(string selection) => selection + ".drafts";
 
     internal sealed class Pending : IDisposable
@@ -21,10 +23,11 @@ internal static class UpdateDraftHandoff
         private readonly string path;
         private string? temporary;
 
-        internal Pending(string selection, DraftTarget target, string chat, HandoffChat[] drafts)
+        internal Pending(string selection, DraftTarget target, string chat, HandoffChat[] drafts, string? viewedChat)
         {
             path = PathFor(selection);
-            if (drafts.Length == 0) return;
+            if (viewedChat == chat) viewedChat = null;
+            if (drafts.Length == 0 && viewedChat == null) return;
             if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
             var staging = path + "." + Guid.NewGuid().ToString("N");
             try
@@ -34,7 +37,7 @@ internal static class UpdateDraftHandoff
                     Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, UnixCreateMode = Private
                 });
                 temporary = staging;
-                JsonSerializer.Serialize(stream, new Envelope(1, target, chat, drafts));
+                JsonSerializer.Serialize(stream, new Envelope(1, target, chat, drafts, viewedChat));
                 stream.Flush(flushToDisk: true);
             }
             catch
@@ -61,7 +64,7 @@ internal static class UpdateDraftHandoff
 
     // Keep the file on read, scope or import failure. An explicit re-launch with
     // the same selection can retry even if the restart environment was cleared.
-    internal static string? Restore(string selection, DraftTarget target, string? expectedChat,
+    internal static UpdateChatSelection? Restore(string selection, DraftTarget target, string? expectedChat,
         Func<HandoffChat[], bool> import)
     {
         if (OperatingSystem.IsWindows()) return null;
@@ -82,7 +85,7 @@ internal static class UpdateDraftHandoff
                 (expectedChat != null && expectedChat != envelope.Chat) || !import(drafts))
                 throw new InvalidDataException();
             File.Delete(path);
-            return envelope.Chat;
+            return new(envelope.Chat, envelope.ViewedChat);
         }
     }
 }

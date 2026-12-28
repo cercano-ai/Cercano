@@ -110,7 +110,7 @@ public sealed class DesktopApp : Application
                                     if (!Current()) throw new InvalidOperationException();
                                     await UpdateLaunch.StartAsync(project, owner.DesktopStore, chat,
                                         desktop.Args?.Contains("--daylight") == true, Current, cancellation, model.ReportUpdateStage,
-                                        HandoffFor(window), model.CaptureUpdateDrafts);
+                                        HandoffFor(window), model.CaptureUpdateDrafts, model.Selected?.Id);
                                     Avalonia.Threading.Dispatcher.UIThread.Post(window.Close);
                                 };
                             }
@@ -135,14 +135,16 @@ public sealed class DesktopApp : Application
                         }
                         await model.ConfigureNavigationAsync(connected.NavigationIdentity);
                         if (!token.IsCancellationRequested) await model.LoadAsync(session, connected.Address, token);
+                        string? viewedChat = null;
                         var draftRestoreFailed = false;
                         if (!token.IsCancellationRequested && !connected.ControlLost.IsCompleted && target.Host is { } selection &&
                             connected.DesktopDraftTarget is { } draftTarget)
                         {
                             try
                             {
-                                var restoredChat = UpdateDraftHandoff.Restore(selection, draftTarget, restartChat, model.ImportUpdateDrafts);
-                                restartChat ??= restoredChat;
+                                var restored = UpdateDraftHandoff.Restore(selection, draftTarget, restartChat, model.ImportUpdateDrafts);
+                                restartChat ??= restored?.Owner;
+                                viewedChat = restored?.Viewed;
                             }
                             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
                                 System.Text.Json.JsonException or NotSupportedException)
@@ -167,7 +169,7 @@ public sealed class DesktopApp : Application
                                 { Console.Error.WriteLine("Could not confirm temporary session release."); }
                                 return replacement;
                             };
-                            try { await model.RestoreUpdatedChatAsync(restartChat); }
+                            try { await model.RestoreUpdatedWorkspaceAsync(restartChat, viewedChat); }
                             finally { model.ResumeOwner = resume; }
                         }
                     }

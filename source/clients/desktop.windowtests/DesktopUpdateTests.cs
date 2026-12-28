@@ -9,9 +9,11 @@ namespace Cercano.Desktop.WindowTests;
 
 // Restart with Update in the Help overlay: shown only when the host provides the
 // callback, never started without an explicit click, refused while the pinned
-// chat is busy or has drafts, and failure text is fixed.
+// chat is busy, with a private handoff for unsent state.
 public class DesktopUpdateTests
 {
+    private const string RestartKey = "CERCANO_DESKTOP_RESTART";
+
     [AvaloniaFact]
     public async Task HiddenWithoutCallbackAndNeverStartedOnLoad()
     {
@@ -104,9 +106,9 @@ public class DesktopUpdateTests
     }
 
     [AvaloniaFact]
-    public async Task FakeLaunchHandsOffLatestDraftsAndHoldsQueuedPrompts()
+    public async Task FakeLaunchRestoresViewedChatAndHoldsQueuedPrompts()
     {
-        using var launch = new UpdateHandoffTests.LaunchFixture();
+        using var launch = new UpdateHandoffTests.LaunchFixture(conversation: "temporary");
         using var source = await Open(null);
         var model = source.Model;
         model.Draft = "in-flight";
@@ -123,22 +125,20 @@ public class DesktopUpdateTests
         await model.CheckHistory();
         Assert.Equal(["in-flight"], source.Session.Sends);
         Assert.Equal(["private-queue-first", queuedDraft], model.QueuedPrompts);
-        model.Draft = "before build";
+        model.Draft = "private-owner";
         model.Selected = model.Chats.Single(c => c.Id == "other");
         await model.HistoryLoaded;
         var marker = model.RegisterImages([new("", "image/png", [1, 2, 3])]);
         model.Draft = "private-other " + marker;
-        model.NewChat();
-        await model.HistoryLoaded;
         bool editedDuringBuild = false;
         model.StartDesktopUpdate = (chat, token) => UpdateLaunch.StartAsync(launch.Project, launch.Store, chat, false,
             () => model.CanFinishDesktopUpdate, token, stage =>
             {
                 model.ReportUpdateStage(stage);
                 if (stage != "Building the desktop app…") return;
-                model.Draft = "private-late-edit";
+                model.Draft = "private-late-edit " + marker;
                 editedDuringBuild = true;
-            }, Stub(launch), model.CaptureUpdateDrafts);
+            }, Stub(launch), model.CaptureUpdateDrafts, model.Selected?.Id);
         await model.RestartWithUpdate();
         Assert.True(editedDuringBuild);
         Assert.True(model.DraftHandoffPending);
@@ -147,12 +147,16 @@ public class DesktopUpdateTests
         Assert.StartsWith("Update started", model.UpdateStatus);
         var openerArgs = File.ReadAllText(launch.Log);
         Assert.Contains(launch.Selection, openerArgs);
+        Assert.Equal($"{RestartKey}={Environment.ProcessId}:mine",
+            Assert.Single(File.ReadAllLines(launch.Log), arg => arg.StartsWith(RestartKey + "=")));
         Assert.DoesNotContain("private-", openerArgs);
         Assert.DoesNotContain("private-", File.ReadAllText(launch.EnvironmentLog));
         Assert.DoesNotContain("private-", model.UpdateStatus);
 
         var target = PinnedHost.Load(launch.Selection, installed: true).DesktopDraftTarget;
-        using var replacement = await Open(null);
+        using var replacement = await Open(null, session: new PinnedFixture { PinnedConversation = "temporary" });
+        using var owner = new PinnedFixture();
+        var resumed = TrackResume(replacement.Model, owner);
         var restored = replacement.Model;
         var handoffPath = launch.Selection + ".drafts";
         if (!OperatingSystem.IsWindows())
@@ -161,33 +165,101 @@ public class DesktopUpdateTests
             target with { Store = "/other-store" }, target with { Conversation = "different" } })
             Assert.Throws<InvalidDataException>(() => UpdateDraftHandoff.Restore(launch.Selection, wrong, "mine", restored.ImportUpdateDrafts));
         Assert.Throws<InvalidDataException>(() => UpdateDraftHandoff.Restore(launch.Selection, target, "other", restored.ImportUpdateDrafts));
+        var temporary = restored.Selected;
+        restored.Selected = restored.Chats.Single(chat => chat.Id == "other");
+        await restored.HistoryLoaded;
         restored.Draft = "typed on replacement";
         Assert.Throws<InvalidDataException>(() => UpdateDraftHandoff.Restore(launch.Selection, target, "mine", restored.ImportUpdateDrafts));
         Assert.Equal("typed on replacement", restored.Draft);
         Assert.True(File.Exists(handoffPath));
         restored.Draft = "";
-        Assert.Equal("mine", UpdateDraftHandoff.Restore(launch.Selection, target, "mine", restored.ImportUpdateDrafts));
-        await restored.RestoreUpdatedChatAsync("mine");
+        restored.Selected = temporary;
+        var handoff = UpdateDraftHandoff.Restore(launch.Selection, target, "mine", restored.ImportUpdateDrafts);
+        Assert.Equal(new UpdateChatSelection("mine", "other"), handoff);
+        await restored.RestoreUpdatedWorkspaceAsync(handoff!.Owner, handoff.Viewed);
         Assert.Null(UpdateDraftHandoff.Restore(launch.Selection, target, "mine", _ => throw new InvalidOperationException()));
-        Assert.Equal("private-late-edit", restored.Draft);
-        Assert.Equal(["private-queue-first", queuedDraft], restored.QueuedPrompts);
-        Assert.Empty(replacement.Session.Sends);
-        restored.Selected = restored.Chats.Single(c => c.Id == "other");
-        Assert.Equal("private-other " + marker, restored.Draft);
+        Assert.Equal(["mine"], resumed);
+        Assert.Equal("other", restored.Selected?.Id);
+        Assert.False(restored.CanSubmit);
+        Assert.Equal("private-late-edit " + marker, restored.Draft);
         Assert.Equal(new byte[] { 1, 2, 3 }, Assert.Single(restored.Thumbnails).Block.Data);
         Assert.Empty(restored.QueuedPrompts);
+        Assert.Empty(replacement.Session.Sends);
+        Assert.Empty(owner.Sends);
         restored.NewChat();
         await restored.HistoryLoaded;
-        replacement.Session.Reply.SetResult();
+        Assert.Equal("private-owner", restored.Draft);
+        Assert.Equal(["private-queue-first", queuedDraft], restored.QueuedPrompts);
+        Assert.Empty(owner.Sends);
+        owner.Reply.SetResult();
         await restored.Submit(); // sending the edited draft must not release the queue
-        Assert.Equal(["private-late-edit"], replacement.Session.Sends);
+        Assert.Equal(["private-owner"], owner.Sends);
         Assert.Equal(2, restored.QueuedPrompts.Count);
         await restored.Submit(); // an explicit empty submit releases only the next held prompt
-        Assert.Equal(["private-late-edit", "private-queue-first"], replacement.Session.Sends);
+        Assert.Equal(["private-owner", "private-queue-first"], owner.Sends);
         Assert.True(restored.TryUnstageLast());
         Assert.Equal(queuedDraft, restored.Draft);
         Assert.Equal(new byte[] { 9, 8 }, Assert.Single(restored.Thumbnails).Block.Data);
         Assert.Empty(restored.QueuedPrompts);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("other", true, "other")]
+    [InlineData("other", false, "mine")]
+    [InlineData(null, true, "mine")]
+    [InlineData("mine", true, "mine")]
+    public async Task FakeLaunchWithNoDraftsRestoresOnlySavedSelection(string? viewed, bool saved, string expected)
+    {
+        using var launch = new UpdateHandoffTests.LaunchFixture(conversation: "temporary");
+        using var source = await Open(null);
+        var model = source.Model;
+        model.Selected = model.Chats.SingleOrDefault(chat => chat.Id == viewed);
+        await model.HistoryLoaded;
+        model.StartDesktopUpdate = (chat, token) => UpdateLaunch.StartAsync(launch.Project, launch.Store, chat, false,
+            () => source.Session.PinnedConversation == chat && model.CanFinishDesktopUpdate,
+            token, model.ReportUpdateStage, Stub(launch), model.CaptureUpdateDrafts, model.Selected?.Id);
+        await model.RestartWithUpdate();
+        Assert.StartsWith("Update started", model.UpdateStatus);
+        Assert.Equal(viewed, model.Selected?.Id);
+        var restart = Assert.Single(File.ReadAllLines(launch.Log), arg => arg.StartsWith(RestartKey + "="));
+        Assert.Equal($"{RestartKey}={Environment.ProcessId}:mine", restart);
+        var restartOwner = restart.Split(':', 2)[1];
+
+        using var replacement = await Open(null, session: new PinnedFixture { PinnedConversation = "temporary", IncludeOther = saved });
+        using var owner = new PinnedFixture();
+        var restored = replacement.Model;
+        var resumed = TrackResume(restored, owner);
+        var target = PinnedHost.Load(launch.Selection, installed: true).DesktopDraftTarget;
+        var handoff = UpdateDraftHandoff.Restore(launch.Selection, target, restartOwner, drafts =>
+        {
+            Assert.Empty(drafts);
+            return restored.ImportUpdateDrafts(drafts);
+        });
+        Assert.Equal(viewed == "other" ? new UpdateChatSelection("mine", "other") : null, handoff);
+        await restored.RestoreUpdatedWorkspaceAsync(restartOwner, handoff?.Viewed);
+        Assert.False(File.Exists(launch.Selection + ".drafts"));
+        Assert.Equal(["mine"], resumed);
+        Assert.Equal(expected, restored.Selected?.Id);
+        Assert.Equal(saved, restored.Chats.Any(chat => chat.Id == "other"));
+        Assert.Empty(restored.Draft);
+        Assert.Empty(owner.Sends);
+        Assert.Empty(replacement.Session.Sends);
+        Assert.Empty(source.Session.Sends);
+    }
+
+    private static List<string> TrackResume(WorkspaceViewModel model, PinnedFixture owner)
+    {
+        var resumed = new List<string>();
+        model.AcquireChat = _ => throw new InvalidOperationException("Restart must not acquire a fresh chat.");
+        model.AdoptChat = adopted => Assert.Same(owner, adopted);
+        model.ResumeOwner = (id, _) =>
+        {
+            resumed.Add(id);
+            Assert.Equal(owner.PinnedConversation, id);
+            Assert.Equal(id, model.Selected?.Id); // the production resume callback requires this
+            return Task.FromResult<IAgentSession>(owner);
+        };
+        return resumed;
     }
 
     [AvaloniaFact]
@@ -215,16 +287,19 @@ public class DesktopUpdateTests
     private static UpdateHandoff Stub(UpdateHandoffTests.LaunchFixture launch) => new(
         () => Task.FromResult(WindowPresence.Active), () => Task.CompletedTask, () => Task.FromResult<string?>(null), launch.Opener);
 
-    [AvaloniaFact]
-    public async Task RefusesWhenPinnedChatIsNotSelected()
+    [AvaloniaTheory]
+    [InlineData("other")]
+    [InlineData(null)]
+    public async Task RestartsPinnedOwnerRegardlessOfSelection(string? selected)
     {
-        var calls = 0;
-        using var fixture = await Open((_, _) => { calls++; return Task.CompletedTask; });
-        fixture.Model.Selected = fixture.Model.Chats.First(c => c.Id == "other");
+        var calls = new List<string>();
+        using var fixture = await Open((id, _) => { calls.Add(id); return Task.CompletedTask; });
+        fixture.Model.Selected = fixture.Model.Chats.SingleOrDefault(c => c.Id == selected);
         await fixture.Model.HistoryLoaded;
         await fixture.Model.RestartWithUpdate();
-        Assert.Equal(0, calls);
-        Assert.Contains("own chat selected", fixture.Model.UpdateStatus);
+        Assert.True(calls.SequenceEqual(["mine"]), $"Launcher calls: {calls.Count}; status: {fixture.Model.UpdateStatus}");
+        Assert.Equal(selected, fixture.Model.Selected?.Id);
+        Assert.Empty(fixture.Session.Sends);
     }
 
     [AvaloniaFact]
@@ -336,12 +411,14 @@ public class DesktopUpdateTests
 
         var calls = 0;
         using var busy = await Open((_, _) => { calls++; return Task.CompletedTask; });
-        busy.Model.Selected = busy.Model.Chats.First(c => c.Id == "other");
-        await busy.Model.HistoryLoaded;
+        busy.Model.Draft = "active turn";
+        var turn = busy.Model.Submit();
         busy.Control<Button>("RebuildButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(0, calls);
         Assert.True(busy.Control<Avalonia.Controls.Primitives.Popup>("RebuildPopover").IsOpen);
-        Assert.Contains("own chat selected", busy.Control<TextBlock>("RebuildStatus").Text);
+        Assert.Contains("current reply", busy.Control<TextBlock>("RebuildStatus").Text);
+        busy.Session.Reply.SetResult();
+        await turn;
     }
 
     private static string DraftOf(WorkspaceViewModel model, string id)
@@ -380,11 +457,14 @@ public class DesktopUpdateTests
         public bool HoldHistory { get; init; }
         public TaskCompletionSource History { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Reply { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public string? PinnedConversation => "mine";
+        public string PinnedConversation { get; init; } = "mine";
+        public bool IncludeOther { get; init; } = true;
         public List<string> Sends { get; } = [];
 
         public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) =>
-            Task.FromResult<IReadOnlyList<ChatSummary>>([new("mine", "Own", "", ""), new("other", "Other", "", "")]);
+            Task.FromResult<IReadOnlyList<ChatSummary>>(IncludeOther
+                ? [new("mine", "Own", "", ""), new("other", "Other", "", "")]
+                : [new("mine", "Own", "", "")]);
 
         public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
         {
