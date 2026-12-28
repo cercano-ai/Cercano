@@ -38,8 +38,8 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
     public bool HasRecap => Recap != null;
     public string PinLabel => Pinned ? "Unpin" : "Pin";
     public string PinName => Pinned ? "Unpin chat" : "Pin chat";
-    internal bool HasProjectCopy { get; init; }
-    public bool Selected => !HasProjectCopy && Chat != null && Model.Selected is { } chat && chat.Id == Chat.Id;
+    internal bool HasProjectCopy { get; init; } // Prefer the folder copy when scrolling, not when styling.
+    public bool Selected => Chat != null && Model.Selected is { } chat && chat.Id == Chat.Id;
     public void Open() { if (Chat != null) Model.OpenChat(Chat); }
     public void TogglePin() { if (Chat != null) Model.TogglePin(Chat); }
     public void ToggleProject() { if (ProjectKey is { } project) Model.ToggleProject(project); }

@@ -57,6 +57,54 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
     }
 
     [AvaloniaFact]
+    public async Task BothSidebarCopiesShowSelectedStylingWhenSwitchingChats()
+    {
+        await using var fixture = await Fixture.StartAsync(twoChats: true);
+        var (window, model) = (fixture.Window, fixture.Model);
+        await Open("a2", recents: false);
+        await Open("a1", recents: false);
+        AssertSelection("a1");
+
+        await Open("a2", recents: true);
+        AssertSelection("a2");
+
+        async Task Open(string id, bool recents)
+        {
+            var row = Assert.Single(Rows(), r => r.DataContext is SidebarEntry e && e.Chat?.Id == id && e.HasProjectCopy == recents);
+            var button = Assert.Single(row.GetVisualDescendants().OfType<Button>(), b => b.Classes.Contains("chat-open"));
+            var point = InWindow(window, button).Center;
+            window.MouseDown(point, Avalonia.Input.MouseButton.Left);
+            window.MouseUp(point, Avalonia.Input.MouseButton.Left);
+            await model.HistoryLoaded;
+            Settle(window);
+            Park(window);
+            Assert.Equal(id, model.Selected?.Id);
+        }
+
+        void AssertSelection(string id)
+        {
+            var rows = Rows().ToArray();
+            Assert.Equal(4, rows.Length);
+            foreach (var row in rows)
+            {
+                var entry = Assert.IsType<SidebarEntry>(row.DataContext);
+                output.WriteLine($"{entry.Label}/{(entry.HasProjectCopy ? "Recents" : "folder")}: Selected={entry.Selected}, " +
+                    $"HasProjectCopy={entry.HasProjectCopy}, classes={string.Join(",", row.Classes)}, fill={row.Background}, rail={Rail(row).IsEffectivelyVisible}");
+            }
+            foreach (var row in rows)
+            {
+                var active = ((SidebarEntry)row.DataContext!).Chat?.Id == id;
+                Assert.Equal(active, row.Classes.Contains("selected"));
+                Assert.Equal(active, Rail(row).IsEffectivelyVisible);
+                if (active) Assert.Equal(Color(window, "SidebarSelected"), SolidColor(row.Background));
+            }
+        }
+
+        IEnumerable<Border> Rows() => Named<ListBox>(window, "ChatList").GetVisualDescendants().OfType<Border>()
+            .Where(r => r.Classes.Contains("chat-row") && r.IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
     public async Task PagingButtonsAcceptKeyboardActivationWithoutSelectingOrJumpingToTheTop()
     {
         await using var fixture = await Fixture.StartAsync();
@@ -262,7 +310,7 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
         public IReadOnlyList<string> Resumes => track ?? [];
         private DirectoryInfo? root;
 
-        public static async Task<Fixture> StartAsync(bool resumable = false)
+        public static async Task<Fixture> StartAsync(bool resumable = false, bool twoChats = false)
         {
             var parent = System.IO.Path.GetDirectoryName(Gamma)!;
             var activity = DateTimeOffset.UtcNow;
@@ -282,7 +330,8 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
                     return Task.FromResult<IAgentSession>(new Session(chats, id));
                 }));
             }
-            await model.LoadAsync(new Session(chats, resumable ? "mine" : null), "fixture", CancellationToken.None);
+            await model.LoadAsync(new Session(twoChats ? chats.Take(2).ToArray() : chats, resumable ? "mine" : null),
+                "fixture", CancellationToken.None);
             await model.ConfigureNavigationAsync("fixture", new ChatNavigation(System.IO.Path.Combine(root.FullName, "navigation.json")));
             model.Selected = model.Chats.Single(c => c.Id == "a1");
             await model.HistoryLoaded;

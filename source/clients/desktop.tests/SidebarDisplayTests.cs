@@ -9,6 +9,34 @@ public sealed class SidebarDisplayTests : IDisposable
     private const string Beta = "/synthetic/beta";
     private readonly string root = Path.Combine(Path.GetTempPath(), $"cercano-sidebar-display-{Guid.NewGuid():N}");
 
+    [Fact]
+    public async Task BothSidebarCopiesFollowTheActiveChatWhenSwitching()
+    {
+        var first = Chat("first", Alpha);
+        var second = Chat("second", Alpha);
+        var vm = await Start([first, second]);
+        vm.OpenChat(second);
+        await vm.HistoryLoaded;
+        vm.OpenChat(first);
+        await vm.HistoryLoaded;
+
+        AssertSelection(first.Id);
+        vm.Selected = second;
+        await vm.HistoryLoaded;
+        AssertSelection(second.Id);
+
+        void AssertSelection(string activeId)
+        {
+            var copies = vm.Sidebar.Where(r => r.IsChat).ToArray();
+            Assert.Equal(4, copies.Length);
+            foreach (var chat in new[] { first, second })
+                Assert.Equal(new[] { true, false }, copies.Where(r => r.Chat?.Id == chat.Id).Select(r => r.HasProjectCopy));
+            var flags = string.Join(", ", copies.Select(r =>
+                $"{r.Chat!.Id}/{(r.HasProjectCopy ? "Recents" : "folder")}: Selected={r.Selected}, HasProjectCopy={r.HasProjectCopy}"));
+            Assert.True(copies.All(r => r.Selected == (r.Chat!.Id == activeId)), flags);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -30,12 +58,12 @@ public sealed class SidebarDisplayTests : IDisposable
         vm.OpenChat(active);
         await vm.HistoryLoaded;
         Assert.Equal(sorted.Take(9).Append(active.Id), Rows(vm, Alpha));
-        Assert.Single(vm.Sidebar, r => r.Selected);
-        Assert.True(vm.Sidebar.Single(r => r.Chat?.Id == active.Id && r.HasProjectCopy).HasProjectCopy);
+        Assert.Equal(new[] { (active.Id, true), (active.Id, false) },
+            vm.Sidebar.Where(r => r.Selected).Select(r => (r.Chat!.Id, r.HasProjectCopy)));
 
         Page(vm, Alpha).ChangePage();
         Assert.Equal(sorted.Concat(dated ? ["active", "old", "unknown"] : new[] { "old", "unknown", "active" }), Rows(vm, Alpha));
-        Assert.Single(vm.Sidebar, r => r.Selected);
+        Assert.Equal(new[] { active.Id, active.Id }, vm.Sidebar.Where(r => r.Selected).Select(r => r.Chat?.Id));
         Page(vm, Alpha, fewer: true).ChangePage();
         Assert.Equal(sorted.Take(9).Append(active.Id), Rows(vm, Alpha));
         Assert.Equal(active.Id, vm.Selected?.Id);
@@ -112,7 +140,7 @@ public sealed class SidebarDisplayTests : IDisposable
         Page(vm, null).ChangePage();
         Assert.Equal(expected, Rows(vm, "RECENTS"));
         Assert.Equal(10, Rows(vm, Alpha).Length);
-        Assert.Single(vm.Sidebar, r => r.Selected);
+        Assert.Equal(new[] { "a24", "a24" }, vm.Sidebar.Where(r => r.Selected).Select(r => r.Chat?.Id));
         vm.Query = "Fixture";
         Assert.DoesNotContain(vm.Sidebar, r => r.Label == "RECENTS");
         vm.Query = "";

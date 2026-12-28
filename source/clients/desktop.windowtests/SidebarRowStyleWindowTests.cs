@@ -7,6 +7,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Xunit;
@@ -15,8 +16,8 @@ namespace Cercano.Desktop.WindowTests;
 
 /// <summary>
 /// Approved design B (docs/features/desktop/transcript/sidebar-options.png, middle panel):
-/// proportional titles, a rounded inset charcoal selected fill with a 3 DIP orange rail,
-/// bold bright selected title, muted inactive titles, an orange RECAP label and a chat
+/// a rounded inset charcoal selected fill with a 3 DIP orange rail, a bold bright selected
+/// title, muted inactive titles, an orange RECAP label and a chat
 /// actions ellipsis that is invisible on inactive rows until hover or keyboard focus.
 /// Every check reads effective properties or rendered pixels from a real headless window.
 /// </summary>
@@ -38,9 +39,9 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         var selectedTitle = Title(window, Selected);
         var inactiveTitle = Title(window, Inactive);
 
-        // Proportional UI font, original case, bold bright selected title and muted others.
-        foreach (var title in new[] { selectedTitle, inactiveTitle })
-            Assert.False(Monospace(title.FontFamily), $"chat title font {title.FontFamily} must be proportional");
+        // Original case, bold bright selected title and muted others.
+        AssertSidebarFont(selectedTitle, nonMacSize: 13.5);
+        AssertSidebarFont(inactiveTitle, nonMacSize: 13.5);
         Assert.Equal(Selected, selectedTitle.Text);
         Assert.Equal(Inactive, inactiveTitle.Text);
         Assert.True(selectedTitle.FontWeight >= FontWeight.SemiBold, $"selected weight {selectedTitle.FontWeight}");
@@ -69,15 +70,25 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         // Compact but comfortable rows.
         var pitch = InWindow(window, Title(window, "Motile Unit Routing")).Top - InWindow(window, inactiveTitle).Top;
         Assert.InRange(pitch, 26, 34);
+        if (OperatingSystem.IsMacOS())
+            Assert.Equal(28, pitch);
 
-        // Project name and recap header use the UI font; RECAP is orange.
+        // Project names retain their emphasis; recap typography stays proportional.
         var project = Assert.Single(Visible<TextBlock>(window), t => t.Classes.Contains("project-name") && t.Text == "traffic-lab");
-        Assert.False(Monospace(project.FontFamily), $"project font {project.FontFamily}");
+        AssertSidebarFont(project, nonMacSize: 13);
+        if (OperatingSystem.IsMacOS())
+            Assert.Equal(13, project.Bounds.Height);
+        Assert.Equal(FontWeight.SemiBold, project.FontWeight);
+        Assert.Equal(Color(window, "Gold"), SolidColor(project.Foreground));
         var recapTitle = Named<TextBlock>(window, "SidebarRecapTitle");
         Assert.False(Monospace(recapTitle.FontFamily), $"recap title font {recapTitle.FontFamily}");
         var recapLabel = Assert.Single(Named<Border>(window, "SidebarRecap").GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "RECAP");
         Assert.Equal(Color(window, "Orange"), SolidColor(recapLabel.Foreground));
         Assert.False(Monospace(recapLabel.FontFamily));
+        var recapBody = Named<TextBlock>(window, "SidebarRecapText");
+        Assert.False(Monospace(recapBody.FontFamily));
+        Assert.Equal(13, recapBody.FontSize);
+        Assert.Equal(19, recapBody.LineHeight);
 
         // Rendered pixels: rail orange, selected fill charcoal, inactive row shows sidebar color.
         using var frame = window.CaptureRenderedFrame()!;
@@ -231,20 +242,53 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
             var row = Row(window, name);
             var title = Title(window, name);
             var actions = Actions(window, name);
-            output.WriteLine($"[{name}] row classes={string.Join(",", row.Classes)} bg={row.Background} radius={row.CornerRadius} box={InWindow(window, row)}");
-            output.WriteLine($"  title font={title.FontFamily} weight={title.FontWeight} size={title.FontSize} fg={title.Foreground} text={title.Text}");
+            output.WriteLine($"[{name}] row classes={string.Join(",", row.Classes)} bg={row.Background} radius={row.CornerRadius} box={InWindow(window, row)} title box={InWindow(window, Title(window, name))}");
+            ProbeFont(title);
             output.WriteLine($"  actions opacity={actions.Opacity} fg={actions.Foreground} bg={actions.Background} box={InWindow(window, actions)}");
         }
         var recapLabel = Named<Border>(window, "SidebarRecap").GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "RECAP");
-        output.WriteLine($"RECAP fg={recapLabel.Foreground} font={recapLabel.FontFamily}; title font={Named<TextBlock>(window, "SidebarRecapTitle").FontFamily}");
+        foreach (var project in Visible<TextBlock>(window).Where(t => t.Classes.Contains("project-name")))
+            ProbeFont(project);
+        ProbeFont(recapLabel);
+        ProbeFont(Named<TextBlock>(window, "SidebarRecapTitle"));
+        ProbeFont(Named<TextBlock>(window, "SidebarRecapText"));
         output.WriteLine($"pitch={InWindow(window, Title(window, "Motile Unit Routing")).Top - InWindow(window, Title(window, Inactive)).Top}");
     }
+
+    private void ProbeFont(TextBlock text)
+    {
+        var faces = GlyphRuns(text).Select(run => $"{run.GlyphTypeface.FamilyName} ({run.GlyphTypeface.Weight}, {run.FontRenderingEmSize} DIP)").Distinct();
+        output.WriteLine($"  '{text.Text}' faces={string.Join(", ", faces)} font={text.FontFamily} weight={text.FontWeight} size={text.FontSize} fg={text.Foreground}");
+    }
+
+    private static IEnumerable<GlyphRun> GlyphRuns(TextBlock text) =>
+        text.TextLayout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>().Select(run => run.GlyphRun);
 
     private static string RepoRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
             if (Directory.Exists(System.IO.Path.Combine(dir.FullName, "docs", "features", "desktop", "transcript"))) return dir.FullName;
         throw new DirectoryNotFoundException("repository root");
+    }
+
+    private static void AssertSidebarFont(TextBlock text, double nonMacSize)
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            Assert.Equal(13, text.FontSize);
+            var runs = GlyphRuns(text).ToArray();
+            Assert.NotEmpty(runs);
+            Assert.All(runs, run =>
+            {
+                Assert.Equal("Menlo", run.GlyphTypeface.FamilyName);
+                Assert.Equal(13, run.FontRenderingEmSize);
+            });
+        }
+        else
+        {
+            Assert.Equal(nonMacSize, text.FontSize);
+            Assert.False(Monospace(text.FontFamily), $"{text.Text} font {text.FontFamily} must remain proportional");
+        }
     }
 
     private static bool Monospace(FontFamily family) =>

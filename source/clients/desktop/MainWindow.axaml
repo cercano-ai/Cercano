@@ -276,7 +276,7 @@
               <Setter Property="Background" Value="Transparent"/>
             </Style>
             <!-- Design B: rounded inset charcoal fill plus a 3 DIP orange rail mark the selected
-                 chat; titles use the proportional UI font and keep their original case. -->
+                 chat; titles keep their original case. -->
             <Style Selector="Border.chat-row">
               <Setter Property="CornerRadius" Value="6"/>
               <Setter Property="Margin" Value="8,0,8,2"/>
@@ -298,7 +298,18 @@
               <Setter Property="IsVisible" Value="True"/>
             </Style>
             <Style Selector="TextBlock.chat-title">
-              <Setter Property="FontSize" Value="13.5"/>
+              <Setter Property="FontSize">
+                <OnPlatform x:TypeArguments="x:Double" macOS="13" Default="13.5"/>
+              </Setter>
+              <!-- Keep the original row pitch with Menlo's taller metrics. -->
+              <Setter Property="LineHeight">
+                <OnPlatform x:TypeArguments="x:Double" macOS="14" Default="NaN"/>
+              </Setter>
+              <Setter Property="FontFamily">
+                <OnPlatform Default="{x:Static AvaloniaProperty.UnsetValue}">
+                  <OnPlatform.macOS><FontFamily>Menlo</FontFamily></OnPlatform.macOS>
+                </OnPlatform>
+              </Setter>
               <Setter Property="Foreground" Value="{DynamicResource Chat}"/>
               <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
             </Style>
@@ -331,6 +342,15 @@
               <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
             </Style>
             <Style Selector="TextBlock.project-name">
+              <!-- Keep the original project header height with Menlo's taller metrics. -->
+              <Setter Property="LineHeight">
+                <OnPlatform x:TypeArguments="x:Double" macOS="13" Default="NaN"/>
+              </Setter>
+              <Setter Property="FontFamily">
+                <OnPlatform Default="{x:Static AvaloniaProperty.UnsetValue}">
+                  <OnPlatform.macOS><FontFamily>Menlo</FontFamily></OnPlatform.macOS>
+                </OnPlatform>
+              </Setter>
               <Setter Property="FontSize" Value="13"/>
               <Setter Property="FontWeight" Value="SemiBold"/>
               <Setter Property="VerticalAlignment" Value="Center"/>

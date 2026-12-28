@@ -123,7 +123,7 @@ public sealed class SidebarRecapPaneWindowTests
     }
 
     [AvaloniaFact]
-    public async Task RowsAreCompactWithOneHighlightPinInMenuAndProjectPathSecondary()
+    public async Task RowsAreCompactWithActiveChatHighlightsPinInMenuAndProjectPathSecondary()
     {
         await using var fixture = await Fixture.StartAsync();
         var (window, model) = (fixture.Window, fixture.Model);
@@ -137,13 +137,15 @@ public sealed class SidebarRecapPaneWindowTests
         var routing = InWindow(window, ChatButton(window, "Motile Unit Routing"));
         Assert.InRange(routing.Top - general.Top, 18, 30);
 
-        // Clicking a row leaves exactly one highlighted row, and the list adds no second fill.
+        // Both copies of the clicked chat highlight; the list adds no selection fill of its own.
         Click(window, ChatButton(window, "General"));
         await model.HistoryLoaded;
         Settle(window);
         Assert.Equal("General", model.Selected?.Title);
-        var row = Assert.Single(SelectedRows(window));
-        Assert.Contains(row.GetVisualDescendants().OfType<Button>(), b => b.Content is TextBlock { Text: "General" });
+        var rows = SelectedRows(window).ToArray();
+        Assert.Equal(2, rows.Length);
+        Assert.All(rows, row => Assert.Contains(row.GetVisualDescendants().OfType<Button>(),
+            b => b.Content is TextBlock { Text: "General" }));
         foreach (var item in pane.GetVisualDescendants().OfType<ListBoxItem>())
         {
             var presenter = item.GetVisualDescendants().OfType<ContentPresenter>().First(p => p.Name == "PART_ContentPresenter");
