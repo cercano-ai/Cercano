@@ -1,57 +1,145 @@
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Input;
 using System.Runtime.CompilerServices;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Xunit;
 
 namespace Cercano.Desktop.WindowTests;
 
-/// <summary>The sidebar … → Rename… dialog on a row that is not the selected chat. Synthetic fixtures only.</summary>
-public sealed class SidebarRenameWindowTests
+/// <summary>Exercises the sidebar … → Rename… dialog with synthetic sessions.</summary>
+public sealed class SidebarRenameWindowTests(ITestOutputHelper output)
 {
     private const string SelfHost = "CERCANO - AVALONIA SELF HOST";
 
-    [AvaloniaFact]
-    public async Task UnselectedRowRenameSavesUpdatesEveryCopyAndSurvivesReload()
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnselectedDuplicateRenameSurvivesBackgroundRefresh(bool recents)
     {
         await using var fixture = await Fixture.StartAsync();
         var (window, model, session) = (fixture.Window, fixture.Model, fixture.Session);
         var selected = model.Selected;
         var transcript = model.Transcript;
+        var history = model.HistoryLoaded;
+        Assert.Equal(2, VisibleRows(window).Count(t => t == SelfHost));
 
-        var dialog = OpenRename(window, SelfHost);
+        var dialog = OpenRename(window, SelfHost, recents);
         var box = Box(dialog);
         Assert.Equal(SelfHost, box.Text);
         Assert.False(Save(dialog).IsEnabled);
-        box.Text = "  Renamed Self Host  ";
-        Settle(window);
+        const string refreshed = "A longer title returned by the background refresh";
+        session.SetTitle("self", refreshed);
+        await model.RefreshMetadataAsync();
+        Settle(dialog);
+        Assert.Equal(refreshed, box.Text);
+        Assert.False(Save(dialog).IsEnabled);
+        output.WriteLine($"Refreshed dialog: text={box.Text}; selected={box.SelectedText}; focused={box.IsFocused}; enabled={Save(dialog).IsEnabled}");
+        dialog.KeyTextInput("  Renamed Self Host  ");
+        Settle(dialog);
+        session.SetTitle("self", "Newer remote title");
+        await model.RefreshMetadataAsync();
+        Settle(dialog);
         Assert.True(Save(dialog).IsEnabled);
-        Save(dialog).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await Drain(window);
 
+        session.RenameGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closed = false;
+        dialog.Closed += (_, _) => closed = true;
+        Click(Save(dialog));
+        await Drain(window);
+        output.WriteLine($"Save: requests={string.Join(", ", session.Requests)}; selected={model.Selected?.Id}; draft={model.Draft}; closed={closed}; visible={dialog.IsVisible}; owned={window.OwnedWindows.Contains(dialog)}");
         Assert.Equal(["self=Renamed Self Host"], session.Requests);
+        Assert.Equal("  Renamed Self Host  ", box.Text);
+        Assert.False(closed);
+        Assert.Contains(dialog, window.OwnedWindows);
+        session.SetTitle("self", "Stale while saving");
+        session.SetTitle("other", "Other refreshed");
+        await model.RefreshMetadataAsync();
+        Settle(window);
+        Assert.Equal(2, VisibleRows(window).Count(t => t == "Newer remote title"));
+        Assert.Contains("Other refreshed", VisibleRows(window));
+        session.RenameGate.SetResult();
+        await Drain(window);
+        Assert.True(closed);
+        Assert.DoesNotContain(dialog, window.OwnedWindows);
+
         Assert.Equal("Renamed Self Host", model.Chats.Single(c => c.Id == "self").Title);
-        Assert.Equal(["Synthetic Selected", "Renamed Self Host", "Synthetic Other"], VisibleRows(window));
-        // Selection, its title, recap pane, draft and transcript are untouched; unrelated titles too.
+        Assert.Equal(2, VisibleRows(window).Count(t => t == "Renamed Self Host"));
         Assert.Same(selected, model.Selected);
         Assert.Same(transcript, model.Transcript);
+        Assert.Same(history, model.HistoryLoaded);
         Assert.Equal("Synthetic Selected", model.Title);
-        Assert.Equal("Synthetic Selected", Named<TextBlock>(window, "SidebarRecapTitle").Text);
         Assert.Equal("selected draft", model.Draft);
-        Assert.Equal("Synthetic Other", model.Chats.Single(c => c.Id == "other").Title);
-        // The previewed recap pane shows the new title for the renamed chat.
-        model.HoverSidebarChat(model.Chats.Single(c => c.Id == "self"));
-        Settle(window);
-        Assert.Equal("Renamed Self Host", Named<TextBlock>(window, "SidebarRecapTitle").Text);
-        model.EndSidebarHover(model.Chats.Single(c => c.Id == "self"));
+        Assert.Contains("Other refreshed", VisibleRows(window));
 
-        await model.LoadAsync(session, "fixture", default);
+        await model.RefreshMetadataAsync();
         Settle(window);
-        Assert.Equal(["Synthetic Selected", "Renamed Self Host", "Synthetic Other"], VisibleRows(window));
-        Assert.Equal("Synthetic Selected", model.Title);
+        Assert.Equal(2, VisibleRows(window).Count(t => t == "Renamed Self Host"));
+    }
+
+    [AvaloniaFact]
+    public async Task RefreshAsUserTypesDoesNotDiscardTheNewTitle()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var (window, model, session) = (fixture.Window, fixture.Model, fixture.Session);
+        var dialog = OpenRename(window, SelfHost, recents: true);
+        var box = Box(dialog);
+        dialog.KeyTextInput("Typed before refresh");
+        output.WriteLine($"Before refresh: text={box.Text}; enabled={Save(dialog).IsEnabled}");
+        session.SetTitle("self", "Refreshed before next input");
+        await model.RefreshMetadataAsync();
+        Settle(dialog);
+        output.WriteLine($"After refresh: live={model.Chats.Single(c => c.Id == "self").Title}; text={box.Text}; enabled={Save(dialog).IsEnabled}");
+        Assert.Equal("Typed before refresh", box.Text);
+        Assert.True(Save(dialog).IsEnabled);
+        Click(Save(dialog));
+        await Drain(window);
+        Assert.Equal(["self=Typed before refresh"], session.Requests);
+    }
+
+    [AvaloniaFact]
+    public async Task ActiveRowRenamePreservesTheRunningTurnAndDraft()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var (window, model, session) = (fixture.Window, fixture.Model, fixture.Session);
+        model.Draft = "Synthetic running prompt";
+        var turn = model.Send();
+        try
+        {
+            Assert.True(model.CanStop);
+            Assert.Equal("sel", session.SendingId);
+            model.Draft = "next draft";
+            var transcript = model.Transcript;
+            var history = model.HistoryLoaded;
+            Settle(window);
+
+            var dialog = OpenRename(window, "Synthetic Selected");
+            dialog.KeyTextInput("Active renamed");
+            Settle(dialog);
+            Assert.Equal("Active renamed", Box(dialog).Text);
+            Assert.True(Save(dialog).IsEnabled);
+            Click(Save(dialog));
+            await Drain(window);
+            output.WriteLine($"Active save: requests={string.Join(", ", session.Requests)}; selected={model.Selected?.Id}; running={model.CanStop}; draft={model.Draft}");
+            Assert.Equal(["sel=Active renamed"], session.Requests);
+            Assert.Equal("sel", model.Selected?.Id);
+            Assert.Equal("Active renamed", model.Title);
+            Assert.Contains("Active renamed", VisibleRows(window));
+            Assert.True(model.CanStop);
+            Assert.False(turn.IsCompleted);
+            Assert.Same(transcript, model.Transcript);
+            Assert.Same(history, model.HistoryLoaded);
+            Assert.Equal("next draft", model.Draft);
+        }
+        finally
+        {
+            session.TurnGate.TrySetResult();
+            await turn;
+        }
     }
 
     [AvaloniaFact]
@@ -60,9 +148,14 @@ public sealed class SidebarRenameWindowTests
         await using var fixture = await Fixture.StartAsync();
         var (window, model) = (fixture.Window, fixture.Model);
         var dialog = OpenRename(window, "Synthetic Selected");
-        Box(dialog).Text = "Selected Renamed";
-        Settle(window);
-        Save(dialog).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(Box(dialog).IsFocused);
+        dialog.KeyTextInput("Selected Renamed");
+        Settle(dialog);
+        output.WriteLine($"Enter preflight: text={Box(dialog).Text}; enabled={Save(dialog).IsEnabled}; focused={Box(dialog).IsFocused}");
+        Assert.Equal("Selected Renamed", Box(dialog).Text);
+        Assert.True(Save(dialog).IsEnabled);
+        dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        if (dialog.IsVisible) dialog.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
         await Drain(window);
         Assert.Equal("Selected Renamed", model.Title);
         Assert.Equal("Selected Renamed", Named<TextBlock>(window, "SidebarRecapTitle").Text);
@@ -91,7 +184,7 @@ public sealed class SidebarRenameWindowTests
         Assert.True(await model.RenameAsync(model.Chats.Single(c => c.Id == "other"), "Third"));
         Settle(window);
         Assert.Equal("Synthetic Other", box.Text);
-        Save(dialog).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click(Save(dialog));
         await Drain(window);
         Assert.Equal("Synthetic Other", model.Chats.Single(c => c.Id == "other").Title);
         Assert.Equal("other=Synthetic Other", session.Requests[^1]);
@@ -115,18 +208,35 @@ public sealed class SidebarRenameWindowTests
         Assert.Empty(session.Requests);
     }
 
-    private static Window OpenRename(Window window, string title)
+    private Window OpenRename(Window window, string title, bool recents = false)
     {
-        var actions = ActionsButton(window, title);
+        var actions = ActionsButton(window, title, recents);
         var flyout = Assert.IsType<MenuFlyout>(actions.Flyout);
-        flyout.ShowAt(actions);
+        Click(actions);
         Settle(window);
-        flyout.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "Rename…")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        flyout.Hide();
+        Assert.True(flyout.IsOpen, "Clicking … opens the menu");
+        var rename = flyout.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "Rename…"));
+        var context = Assert.IsType<SidebarEntry>(rename.DataContext);
+        var clicks = 0;
+        rename.Click += (_, _) => clicks++;
+        output.WriteLine($"Rename target: id={context.Chat?.Id}; title={context.Chat?.Title}; recents copy={context.HasProjectCopy}; root={TopLevel.GetTopLevel(rename)?.GetType().Name}");
+        Click(rename);
         Settle(window);
+        Assert.Equal(1, clicks);
+        Assert.False(flyout.IsOpen);
         var dialog = Assert.Single(window.OwnedWindows);
         Assert.Equal("Rename chat", dialog.Title);
         return dialog;
+    }
+
+    private static void Click(Control control)
+    {
+        var root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(control));
+        var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), root);
+        Assert.NotNull(point);
+        root.MouseMove(point.Value);
+        root.MouseDown(point.Value, MouseButton.Left);
+        root.MouseUp(point.Value, MouseButton.Left);
     }
 
     private static TextBox Box(Window dialog) => dialog.GetVisualDescendants().OfType<TextBox>().Single();
@@ -151,17 +261,19 @@ public sealed class SidebarRenameWindowTests
     private static T Named<T>(Window window, string name) where T : Control =>
         Assert.IsAssignableFrom<T>(window.FindControl<T>(name));
 
-    private static Button ActionsButton(Window window, string title)
+    private static Button ActionsButton(Window window, string title, bool recents)
     {
         window.UpdateLayout();
         var row = window.GetVisualDescendants().OfType<Button>()
-            .Single(b => b.IsEffectivelyVisible && b.Content is TextBlock t && t.Text == title);
+            .Single(b => b.IsEffectivelyVisible && b.Content is TextBlock t && t.Text == title &&
+                b.DataContext is SidebarEntry entry && entry.HasProjectCopy == recents);
         return row.GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("chat-row"))
             .GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Chat actions");
     }
 
     private sealed class Fixture : IAsyncDisposable
     {
+        public required string DirectoryPath { get; init; }
         public required MainWindow Window { get; init; }
         public required WorkspaceViewModel Model { get; init; }
         public required Session Session { get; init; }
@@ -171,38 +283,61 @@ public sealed class SidebarRenameWindowTests
             var session = new Session();
             var model = new WorkspaceViewModel();
             await model.LoadAsync(session, "fixture", default);
+            var directory = Directory.CreateTempSubdirectory("sidebar-rename-");
+            await model.ConfigureNavigationAsync("fixture", new ChatNavigation(Path.Combine(directory.FullName, "nav.json")));
+            model.OpenChat(model.Chats.Single(c => c.Id == "self"));
+            await model.HistoryLoaded;
+            model.Draft = "unselected draft";
             model.Selected = model.Chats.Single(c => c.Id == "sel");
             await model.HistoryLoaded;
             model.Draft = "selected draft";
             var window = new MainWindow { DataContext = model, Width = 1440, Height = 860 };
             window.Show();
             Settle(window);
-            return new() { Window = window, Model = model, Session = session };
+            return new() { DirectoryPath = directory.FullName, Window = window, Model = model, Session = session };
         }
 
         public ValueTask DisposeAsync()
         {
             foreach (var owned in Window.OwnedWindows.ToArray()) owned.Close();
             Window.Close();
+            Session.Dispose();
+            Directory.Delete(DirectoryPath, recursive: true);
             return ValueTask.CompletedTask;
         }
     }
 
-    private sealed class Session : IAgentSession, IChatRenameSession
+    private sealed class Session : IAgentSession, IChatRenameSession, ITurnSession
     {
+        public string? PinnedConversation => "sel";
+        public string? SendingId { get; private set; }
+        public TaskCompletionSource TurnGate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
+            [EnumeratorCancellation] CancellationToken token)
+        {
+            SendingId = id;
+            await TurnGate.Task.WaitAsync(token);
+            yield break;
+        }
+
         private readonly DateTimeOffset activity = DateTimeOffset.UtcNow;
         private readonly List<(string Id, string Title)> titles =
             [("sel", "Synthetic Selected"), ("self", SelfHost), ("other", "Synthetic Other")];
         public List<string> Requests { get; } = [];
         public void Remove(string id) => titles.RemoveAll(t => t.Id == id);
 
-        public Task<bool> RenameAsync(string id, string title, CancellationToken token)
+        public TaskCompletionSource? RenameGate { get; set; }
+
+        public void SetTitle(string id, string title) => titles[titles.FindIndex(t => t.Id == id)] = (id, title);
+
+        public async Task<bool> RenameAsync(string id, string title, CancellationToken token)
         {
             Requests.Add($"{id}={title}");
-            var index = titles.FindIndex(t => t.Id == id);
-            if (index < 0) return Task.FromResult(false);
-            titles[index] = (id, title);
-            return Task.FromResult(true);
+            if (RenameGate is { } gate) await gate.Task.WaitAsync(token);
+            if (!titles.Any(t => t.Id == id)) return false;
+            SetTitle(id, title);
+            return true;
         }
 
         public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) =>

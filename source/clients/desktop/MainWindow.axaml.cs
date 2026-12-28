@@ -419,6 +419,8 @@ public partial class MainWindow : Window
         var title = new TextBox { Text = chat.Title, PlaceholderText = "Chat title" };
         var save = new Button { Content = "Rename", IsDefault = true, IsEnabled = false };
         var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var saving = false;
+        var feedback = new TextBlock { IsVisible = false, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         var dialog = new Window
         {
             Title = "Rename chat", Width = 380, SizeToContent = SizeToContent.Height,
@@ -426,7 +428,7 @@ public partial class MainWindow : Window
             Content = new StackPanel
             {
                 Margin = new Avalonia.Thickness(18), Spacing = 14,
-                Children = { title, new StackPanel
+                Children = { title, feedback, new StackPanel
                 {
                     Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
                     HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
@@ -444,11 +446,14 @@ public partial class MainWindow : Window
             var live = model.CurrentTitle(chat.Id);
             if (!edited && live != null && live != shown)
             {
+                // Avalonia retains the old selection indices when Text changes.
+                var wasAllSelected = shown.Length > 0 && title.SelectedText == shown;
                 shown = live;
                 title.Text = live;
+                if (wasAllSelected) title.SelectAll();
                 edited = false;
             }
-            save.IsEnabled = live != null && !string.IsNullOrWhiteSpace(title.Text) && title.Text.Trim() != live;
+            save.IsEnabled = !saving && live != null && !string.IsNullOrWhiteSpace(title.Text) && title.Text.Trim() != live;
         }
         title.TextChanged += (_, _) =>
         {
@@ -461,11 +466,29 @@ public partial class MainWindow : Window
         }
         model.PropertyChanged += Inventory;
         cancel.Click += (_, _) => dialog.Close();
-        save.Click += (_, _) => dialog.Close(title.Text?.Trim());
-        string? name;
-        try { name = await dialog.ShowDialog<string?>(this); }
+        save.Click += async (_, _) =>
+        {
+            if (saving || !save.IsEnabled || title.Text?.Trim() is not { Length: > 0 } name) return;
+            saving = true;
+            title.IsReadOnly = true;
+            cancel.IsEnabled = save.IsEnabled = false;
+            feedback.Text = "Saving…";
+            feedback.IsVisible = true;
+            var confirmed = await model.RenameAsync(chat, name);
+            if (!dialog.IsVisible) return;
+            if (confirmed)
+            {
+                dialog.Close();
+                return;
+            }
+            saving = false;
+            title.IsReadOnly = false;
+            cancel.IsEnabled = true;
+            feedback.Text = model.Status;
+            Refresh();
+            title.Focus();
+        };
+        try { await dialog.ShowDialog(this); }
         finally { model.PropertyChanged -= Inventory; }
-        if (name is { Length: > 0 })
-            await model.RenameAsync(chat, name);
     }
 }

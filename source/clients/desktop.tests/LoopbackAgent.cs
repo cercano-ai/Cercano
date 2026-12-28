@@ -117,6 +117,13 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     private int inputAttachCount;
     internal ConcurrentQueue<Wire.AttachConversationRequest> AttachRequests { get; } = new();
 
+    internal sealed record RenameScript(Wire.LifecycleIdentity Identity, string Token,
+        Wire.LifecycleOwner Active, Wire.LifecycleOwner Target,
+        StatusCode AcquireStatus = StatusCode.OK, bool TargetAttached = false, bool WrongOwner = false);
+    internal const string RenamePath = "/agent.Agent/RenameConversation";
+    internal ConcurrentQueue<(Wire.RenameConversationRequest Request, IReadOnlyDictionary<string, string> Headers,
+        StatusCode Status)> RenameCalls { get; } = new();
+    private readonly RenameScript? rename;
     private readonly InputScript? inputs;
     private readonly Wire.Conversation[]? conversations;
 
@@ -124,8 +131,9 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     private LoopbackAgent(bool? credentialsDisabled, Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer,
         McpScript? mcp, RoutingScript? routing, bool runtimeFeed, StatusCode firstSubscribeStatus,
         ContextEditScript? contextEdit, SubagentScript? subagents, InputScript? inputs,
-        Wire.Conversation[]? conversations)
+        Wire.Conversation[]? conversations, RenameScript? rename)
     {
+        this.rename = rename;
         this.inputs = inputs;
         this.conversations = conversations;
         host = new HostBuilder().ConfigureWebHost(web => web
@@ -141,11 +149,11 @@ internal sealed class LoopbackAgent : IAsyncDisposable
         McpScript? mcp = null, RoutingScript? routing = null, bool runtimeFeed = false,
         StatusCode firstSubscribeStatus = StatusCode.OK, ContextEditScript? contextEdit = null,
         SubagentScript? subagents = null, InputScript? inputs = null,
-        Wire.Conversation[]? conversations = null)
+        Wire.Conversation[]? conversations = null, RenameScript? rename = null)
     {
         var agent = new LoopbackAgent(credentialsDisabled,
             keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true }, viewer, mcp, routing, runtimeFeed,
-            firstSubscribeStatus, contextEdit, subagents, inputs, conversations);
+            firstSubscribeStatus, contextEdit, subagents, inputs, conversations, rename);
         try
         {
             await agent.host.StartAsync(token);
@@ -225,6 +233,40 @@ internal sealed class LoopbackAgent : IAsyncDisposable
             case IdentityPath when viewer != null:
                 await ReadUnaryAsync(request, Wire.GetDevelopmentHostIdentityRequest.Parser, context.RequestAborted);
                 reply = viewer.Identity;
+                break;
+            case AcquirePath when rename is { } broker:
+                var targetRequest = await ReadUnaryAsync(request, Wire.LifecycleControlRequest.Parser, context.RequestAborted);
+                AcquireCalls.Enqueue(new(targetRequest, LifecycleHeaders(request)));
+                if (!RenameAuthenticated(request, broker) || !broker.Identity.Equals(targetRequest.Target))
+                {
+                    Reject(response, StatusCode.PermissionDenied);
+                    return;
+                }
+                if (!new Wire.LifecycleOwner { Conversation = broker.Target.Conversation }.Equals(targetRequest.Owner) ||
+                    targetRequest.LaunchAction != "" || targetRequest.LaunchOperation != "")
+                {
+                    Reject(response, StatusCode.InvalidArgument);
+                    return;
+                }
+                if (broker.AcquireStatus != StatusCode.OK)
+                {
+                    Reject(response, broker.AcquireStatus);
+                    return;
+                }
+                reply = new Wire.LifecycleControlResponse { Identity = broker.Identity,
+                    Owner = broker.WrongOwner ? broker.Active : broker.Target };
+                break;
+            case RenamePath when rename is { } admission:
+                var mutation = await ReadUnaryAsync(request, Wire.RenameConversationRequest.Parser, context.RequestAborted);
+                var status = RenameAdmission(request, admission, mutation.ConversationId);
+                RenameCalls.Enqueue((mutation, LifecycleHeaders(request), status));
+                if (status != StatusCode.OK)
+                {
+                    Reject(response, status);
+                    return;
+                }
+                conversations!.Single(c => c.Id == mutation.ConversationId).Title = mutation.Title;
+                reply = new Wire.RenameConversationResponse { Ok = true };
                 break;
             case AcquirePath when viewer?.Fresh is { } fresh:
                 var acquisition = await ReadUnaryAsync(request, Wire.LifecycleControlRequest.Parser, context.RequestAborted);
@@ -477,6 +519,37 @@ internal sealed class LoopbackAgent : IAsyncDisposable
         response.ContentType = "application/grpc";
         await WriteMessageAsync(response, reply, context.RequestAborted);
         response.AppendTrailer("grpc-status", "0");
+    }
+
+    private static void Reject(HttpResponse response, StatusCode status)
+    {
+        response.ContentType = "application/grpc";
+        response.Headers["grpc-status"] = ((int)status).ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static string? SingleHeader(HttpRequest request, string key) =>
+        request.Headers.TryGetValue(key, out var values) && values.Count == 1 &&
+        values[0] is { Length: > 0 } value && !value.Contains(',') ? value : null;
+
+    private static bool RenameAuthenticated(HttpRequest request, RenameScript script) =>
+        SingleHeader(request, "x-cercano-development-host") == script.Identity.Host &&
+        SingleHeader(request, "x-cercano-development-token") == script.Token;
+
+    // Mirrors terminal_attachment.go and the broker's exact-owner/active-terminal admission.
+    private StatusCode RenameAdmission(HttpRequest request, RenameScript script, string id)
+    {
+        if (!RenameAuthenticated(request, script)) return StatusCode.PermissionDenied;
+        var host = SingleHeader(request, "cercano-host-instance");
+        var epoch = SingleHeader(request, "cercano-ownership-epoch");
+        var terminal = SingleHeader(request, "cercano-terminal-attachment");
+        if (id.Length == 0 || SingleHeader(request, "cercano-conversation-id") != id || host == null ||
+            epoch == null || terminal == null || request.Headers.ContainsKey("cercano-takeover-terminal"))
+            return StatusCode.InvalidArgument;
+        var owner = id == script.Active.Conversation ? script.Active : script.Target;
+        if (owner.Conversation != id || owner.Host != host || owner.Epoch != epoch) return StatusCode.FailedPrecondition;
+        if (owner == script.Target && script.TargetAttached || owner == script.Active && terminal != Terminals.FirstOrDefault())
+            return StatusCode.AlreadyExists;
+        return StatusCode.OK;
     }
 
     private static IReadOnlyDictionary<string, string> LifecycleHeaders(HttpRequest request) => request.Headers

@@ -233,10 +233,14 @@ internal sealed class PinnedHost
         finally { deliveryGate.Release(); }
     }
 
-    public async Task<PinnedHost> AcquireFreshAsync(Agent.Agent.AgentClient control, CancellationToken token)
+    public Task<PinnedHost> AcquireFreshAsync(Agent.Agent.AgentClient control, CancellationToken token) =>
+        AcquireConversationAsync(control, Guid.NewGuid().ToString(), token);
+
+    // Ordinary acquisition on this exact host; no resume, transfer, or recovery.
+    internal async Task<PinnedHost> AcquireConversationAsync(Agent.Agent.AgentClient control, string conversation,
+        CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var conversation = Guid.NewGuid().ToString();
         using var call = control.LifecycleAcquireAsync(new()
         {
             Target = identity.Clone(), Owner = new() { Conversation = conversation }

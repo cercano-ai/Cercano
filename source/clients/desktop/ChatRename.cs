@@ -1,4 +1,5 @@
 using Grpc.Core;
+using Grpc.Core.Interceptors;
 
 namespace Cercano.Desktop;
 
@@ -15,16 +16,51 @@ public sealed partial class AgentSession : IChatRenameSession
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         token.ThrowIfCancellationRequested();
+        var request = new global::Agent.RenameConversationRequest { ConversationId = id, Title = title.Trim() };
+        var deadline = DateTime.UtcNow.AddSeconds(15);
         try
         {
-            using var call = client.RenameConversationAsync(new() { ConversationId = id, Title = title.Trim() },
-                deadline: DateTime.UtcNow.AddSeconds(15), cancellationToken: token);
+            if (pin != null && id != pin.Conversation)
+                return await RenameOtherPinnedChatAsync(pin, request, deadline, token).ConfigureAwait(false);
+            using var call = client.RenameConversationAsync(request, deadline: deadline, cancellationToken: token);
             return (await call.ResponseAsync.ConfigureAwait(false)).Ok;
         }
         catch (RpcException)
         {
             token.ThrowIfCancellationRequested();
             // Never expose agent-supplied status details to the UI.
+            return false;
+        }
+    }
+
+    private async Task<bool> RenameOtherPinnedChatAsync(PinnedHost owner, global::Agent.RenameConversationRequest request,
+        DateTime deadline, CancellationToken token)
+    {
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token, closingToken);
+        budget.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            // Dispose can synchronously wait for this gate on the UI thread.
+            await transportGate.WaitAsync(budget.Token).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            try
+            {
+                if (releaseStarted) return false;
+                var control = new global::Agent.Agent.AgentClient(CurrentTransport.Channel.Intercept(_ => owner.Authentication));
+                var target = await owner.AcquireConversationAsync(control, request.ConversationId, budget.Token).ConfigureAwait(false);
+                // Rename admits its own foreground work. No interactive attachment, takeover,
+                // or release: the broker may have returned an already-retained owner.
+                using var transport = CreateTransport(target.Address, target.Headers, isolated);
+                await CheckCredentialIsolationAsync(transport, isolated, budget.Token).ConfigureAwait(false);
+                using var call = transport.Client.RenameConversationAsync(request, deadline: deadline, cancellationToken: budget.Token);
+                return (await call.ResponseAsync.ConfigureAwait(false)).Ok;
+            }
+            finally { transportGate.Release(); }
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !token.IsCancellationRequested) { return false; }
+        catch (InvalidOperationException)
+        {
+            token.ThrowIfCancellationRequested();
+            // Invalid broker receipt, credential policy, or a closing transport.
             return false;
         }
     }
