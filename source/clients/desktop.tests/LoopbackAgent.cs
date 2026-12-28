@@ -110,6 +110,9 @@ internal sealed class LoopbackAgent : IAsyncDisposable
         internal Wire.InputRequestState[]? ReattachFrames { get; init; }
         internal Channel<Wire.InputRequestState>? Changes { get; init; }
         internal Func<HttpResponse, Wire.ProcessRequestRequest, CancellationToken, Task>? Turn { get; init; }
+        internal Status TurnStatus { get; init; } = Status.DefaultSuccess;
+        internal bool DropTurnTransport { get; init; }
+        internal Func<Wire.ResumeConversationResponse>? Resume { get; init; }
     }
     private int inputAttachCount;
     internal ConcurrentQueue<Wire.AttachConversationRequest> AttachRequests { get; } = new();
@@ -272,14 +275,25 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 await Revoke.Task.WaitAsync(context.RequestAborted);
                 response.AppendTrailer("grpc-status", "7");
                 return;
-            case OwnerSend when viewer != null:
+            case "/agent.Agent/ResumeConversation" when inputs?.Resume is { } resume:
+                await ReadUnaryAsync(request, Wire.ResumeConversationRequest.Parser, context.RequestAborted);
+                reply = resume();
+                break;
+            case OwnerSend when viewer != null || inputs?.Turn != null:
                 var send = await ReadUnaryAsync(request, Wire.ProcessRequestRequest.Parser, context.RequestAborted);
                 OwnerSendRequests.Enqueue(send);
                 response.ContentType = "application/grpc";
                 if (inputs?.Turn is { } turn)
                 {
                     await turn(response, send, context.RequestAborted);
-                    response.AppendTrailer("grpc-status", "0");
+                    if (inputs.DropTurnTransport)
+                    {
+                        context.Abort();
+                        return;
+                    }
+                    response.AppendTrailer("grpc-status", ((int)inputs.TurnStatus.StatusCode).ToString(CultureInfo.InvariantCulture));
+                    if (inputs.TurnStatus.Detail.Length != 0)
+                        response.AppendTrailer("grpc-message", Uri.EscapeDataString(inputs.TurnStatus.Detail));
                     return;
                 }
                 await WriteMessageAsync(response, new Wire.StreamProcessResponse { TokenDelta = new() { Content = "partial" } }, context.RequestAborted);

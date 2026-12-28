@@ -280,7 +280,7 @@ public sealed partial class WorkspaceViewModel
         }
         catch (Exception ex) when (ex is RpcException or OperationCanceledException or IOException or InvalidOperationException)
         {
-            Interrupted();
+            Interrupted(ex);
         }
         finally
         {
@@ -307,7 +307,7 @@ public sealed partial class WorkspaceViewModel
             if (refreshRecap && ReferenceEquals(agent, service)) _ = RefreshFooterAsync();
         }
 
-        void Interrupted()
+        void Interrupted(Exception? error = null)
         {
             // Stop or steer with a staged prompt: the user chose to move on, so the
             // next prompt follows (terminal parity) instead of the recovery gate.
@@ -321,7 +321,26 @@ public sealed partial class WorkspaceViewModel
             interrupted.Add(chat.Id);
             rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.Warning, stop.IsCancellationRequested
                 ? "Stop requested. Reopen the chat to check saved messages."
-                : "Reply interrupted. Check saved messages before retrying. Nothing was resent."));
+                : InterruptionNotice(error) + " Check saved messages before retrying. Nothing was resent."));
         }
+    }
+
+    private static string InterruptionNotice(Exception? error)
+    {
+        if (error is RpcException rpc)
+        {
+            // The Go runner currently returns this wrapper as Unknown. The suffix
+            // can contain provider diagnostics and does not identify a safe cause.
+            if (rpc.StatusCode == StatusCode.Unknown &&
+                rpc.Status.Detail.StartsWith("tool loop error: ", StringComparison.Ordinal))
+                return "The server's tool loop ended with an error.";
+
+            // Hard shutdown can yield Unavailable; a trailerless HTTP/2 reset can
+            // instead surface as Internal with a client-side protocol exception.
+            if (rpc.StatusCode == StatusCode.Unavailable ||
+                rpc.Status.DebugException is System.Net.Http.HttpProtocolException)
+                return "Connection to the agent was interrupted.";
+        }
+        return "Reply interrupted.";
     }
 }
