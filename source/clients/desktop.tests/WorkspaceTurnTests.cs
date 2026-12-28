@@ -98,7 +98,7 @@ public sealed class WorkspaceTurnTests
     [Fact]
     public async Task SidebarOpensOnlyExplicitlyAndPreservesDraftDuringSearch()
     {
-        using var session = new Controlled { PinnedConversation = "mine", Listed = true };
+        using var session = new Controlled { PinnedConversation = "mine", Listed = true, ListedActivity = DateTimeOffset.UtcNow };
         var vm = new WorkspaceViewModel();
         var path = Path.GetTempFileName();
         try
@@ -336,8 +336,9 @@ public sealed class WorkspaceTurnTests
             if (Prompt != null) yield return new() { PermissionRequired = Prompt };
             await End.Task.WaitAsync(token); // EOF without a final response is ambiguous.
         }
+        public DateTimeOffset? ListedActivity { get; init; }
         public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummary>>(
-            PinnedConversation == null ? [] : Listed ? [new("mine", "Own", "", ""), new("other", "Other", "", "")] : [new("other", "Other", "", "")]);
+            PinnedConversation == null ? [] : Listed ? [new("mine", "Own", "", "", ListedActivity), new("other", "Other", "", "", ListedActivity)] : [new("other", "Other", "", "")]);
         public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [EnumeratorCancellation] CancellationToken token)
         {
             await Task.Yield();

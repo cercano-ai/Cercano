@@ -116,7 +116,8 @@ public sealed partial class WorkspaceViewModel
             {
                 Title = TitleLocked(local.Id) || string.IsNullOrWhiteSpace(fresh.Title) ? local.Title : fresh.Title,
                 Recap = Busy(local.Id) ? local.Recap : fresh.Recap,
-                Project = string.IsNullOrEmpty(fresh.Project) ? local.Project : fresh.Project
+                Project = string.IsNullOrEmpty(fresh.Project) ? local.Project : fresh.Project,
+                LastActivity = ChatActivity.Latest(local.LastActivity, fresh.LastActivity)
             };
             if (next != local) changed = true;
             merged.Add(next);

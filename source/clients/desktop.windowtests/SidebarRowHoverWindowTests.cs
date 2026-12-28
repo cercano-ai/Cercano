@@ -240,12 +240,13 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         {
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var traffic = System.IO.Path.Combine(home, "git_repos", "traffic-lab");
+            var activity = DateTimeOffset.UtcNow;
             List<ChatSummary> chats =
             [
-                new("traffic", Selected, traffic, "Collision checks started."),
-                new("general", Inactive, traffic, ""),
-                new("routing", "Motile Unit Routing", traffic, "Adjusted routes around obstacles."),
-                new("terrain", "Terrain", traffic, "Compared two height maps.")
+                new("traffic", Selected, traffic, "Collision checks started.", activity),
+                new("general", Inactive, traffic, "", activity),
+                new("routing", "Motile Unit Routing", traffic, "Adjusted routes around obstacles.", activity),
+                new("terrain", "Terrain", traffic, "Compared two height maps.", activity)
             ];
             var root = Directory.CreateTempSubdirectory("desktop-sidebar-hover-");
             var model = new WorkspaceViewModel();

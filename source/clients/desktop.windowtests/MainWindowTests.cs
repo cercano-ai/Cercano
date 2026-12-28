@@ -107,12 +107,13 @@ public sealed class MainWindowTests
     public async Task ProjectHeadersCollapseOnlyTheirGroupAndSearchTemporarilyRevealsMatches()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var activity = DateTimeOffset.UtcNow;
         using var agent = new HistorySession(chats:
         [
-            new("image", "Image chat", "Project A", ""),
-            new("other", "Other chat", "Project A", ""),
-            new("pin", "Pinned chat", "Project A", ""),
-            new("unassigned", "Unassigned chat", "", "")
+            new("image", "Image chat", "Project A", "", activity),
+            new("other", "Other chat", "Project A", "", activity),
+            new("pin", "Pinned chat", "Project A", "", activity),
+            new("unassigned", "Unassigned chat", "", "", activity)
         ]);
         var root = Directory.CreateTempSubdirectory("desktop-sidebar-");
         var path = Path.Combine(root.FullName, "navigation.json");

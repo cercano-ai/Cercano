@@ -190,6 +190,7 @@ public sealed class SidebarRenameWindowTests
 
     private sealed class Session : IAgentSession, IChatRenameSession
     {
+        private readonly DateTimeOffset activity = DateTimeOffset.UtcNow;
         private readonly List<(string Id, string Title)> titles =
             [("sel", "Synthetic Selected"), ("self", SelfHost), ("other", "Synthetic Other")];
         public List<string> Requests { get; } = [];
@@ -206,7 +207,7 @@ public sealed class SidebarRenameWindowTests
 
         public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) =>
             Task.FromResult<IReadOnlyList<ChatSummary>>(titles
-                .Select(t => new ChatSummary(t.Id, t.Title, "/synthetic/project", $"Synthetic recap {t.Id}")).ToArray());
+                .Select(t => new ChatSummary(t.Id, t.Title, "/synthetic/project", $"Synthetic recap {t.Id}", activity)).ToArray());
 
         public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [EnumeratorCancellation] CancellationToken token)
         {

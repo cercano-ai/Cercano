@@ -15,10 +15,11 @@ public sealed class SidebarProjectCollapseTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), $"cercano-collapse-{Guid.NewGuid():N}");
     private string StorePath => Path.Combine(root, "chat-navigation.json");
 
+    private static readonly DateTimeOffset Activity = DateTimeOffset.UtcNow;
     private static readonly ChatSummary[] Chats =
     [
-        new("a1", "Alpha 1", Alpha, ""), new("a2", "Alpha 2", Alpha, ""),
-        new("b1", "Beta 1", Beta, ""), new("b2", "Beta 2", Beta, "")
+        new("a1", "Alpha 1", Alpha, "", Activity), new("a2", "Alpha 2", Alpha, "", Activity),
+        new("b1", "Beta 1", Beta, "", Activity), new("b2", "Beta 2", Beta, "", Activity)
     ];
 
     [Theory]

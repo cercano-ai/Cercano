@@ -57,6 +57,49 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
     }
 
     [AvaloniaFact]
+    public async Task PagingButtonsAcceptKeyboardActivationWithoutSelectingOrJumpingToTheTop()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var (window, model) = (fixture.Window, fixture.Model);
+        var list = Named<ListBox>(window, "ChatList");
+        var scroll = List(window);
+        Button Pager(bool fewer)
+        {
+            var entry = model.Sidebar.Single(e => e.PagingProject == Gamma && e.Paging && e.ShowFewer == fewer);
+            list.ScrollIntoView(list.Items.IndexOf(entry));
+            Settle(window);
+            return Assert.Single(list.GetVisualDescendants().OfType<Button>(), b =>
+                b.IsEffectivelyVisible && b.Classes.Contains("sidebar-page") && Equals(b.DataContext, entry));
+        }
+        void Activate(Button button)
+        {
+            Assert.True(button.Focus(Avalonia.Input.NavigationMethod.Tab));
+            Settle(window);
+            window.KeyPressQwerty(Avalonia.Input.PhysicalKey.Enter, Avalonia.Input.RawInputModifiers.None);
+            window.KeyReleaseQwerty(Avalonia.Input.PhysicalKey.Enter, Avalonia.Input.RawInputModifiers.None);
+            Settle(window);
+        }
+
+        var more = Pager(fewer: false);
+        Assert.Equal($"Show 2 more · 2 hidden in {Gamma}", Avalonia.Automation.AutomationProperties.GetName(more));
+        var offset = scroll.Offset.Y;
+        Assert.True(offset > 0);
+        Activate(more);
+        Assert.Contains(model.Sidebar, e => e.Chat?.Id == "g12");
+        Assert.InRange(scroll.Offset.Y, offset - 1, offset + 32);
+        Assert.True(list.IsKeyboardFocusWithin);
+        Assert.Equal("a1", model.Selected?.Id);
+        Assert.Single(model.Sidebar, e => e.Selected);
+
+        Activate(Pager(fewer: true));
+        Assert.DoesNotContain(model.Sidebar, e => e.Chat?.Id == "g12");
+        Assert.True(scroll.Offset.Y > 0);
+        Assert.True(list.IsKeyboardFocusWithin);
+        Assert.Equal("a1", model.Selected?.Id);
+        Assert.Single(model.Sidebar, e => e.Selected);
+    }
+
+    [AvaloniaFact]
     public async Task ResumingAChatThroughTheModelRevealsItAgainAfterAnExplicitCollapse()
     {
         await using var fixture = await Fixture.StartAsync(resumable: true);
@@ -222,10 +265,11 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
         public static async Task<Fixture> StartAsync(bool resumable = false)
         {
             var parent = System.IO.Path.GetDirectoryName(Gamma)!;
+            var activity = DateTimeOffset.UtcNow;
             List<ChatSummary> chats = [];
             foreach (var (project, label) in new[] { ("alpha", "Alpha"), ("beta", "Beta"), ("gamma", "Gamma") })
                 for (var i = 1; i <= 12; i++)
-                    chats.Add(new($"{label[0]}{i}".ToLowerInvariant(), $"{label} {i}", System.IO.Path.Combine(parent, project), $"Recap {label} {i}."));
+                    chats.Add(new($"{label[0]}{i}".ToLowerInvariant(), $"{label} {i}", System.IO.Path.Combine(parent, project), $"Recap {label} {i}.", i == 12 ? activity.AddDays(-45) : activity));
             var root = Directory.CreateTempSubdirectory("desktop-sidebar-active-");
             var model = new WorkspaceViewModel();
             var resumes = new List<string>();

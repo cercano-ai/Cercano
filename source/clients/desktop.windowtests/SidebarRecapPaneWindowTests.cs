@@ -261,16 +261,17 @@ public sealed class SidebarRecapPaneWindowTests
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var lunie = System.IO.Path.Combine(home, "git_repos", "lunie");
             var traffic = System.IO.Path.Combine(home, "git_repos", "traffic-lab");
+            var activity = DateTimeOffset.UtcNow;
             List<ChatSummary> chats =
             [
-                new("model", "Model + Animation", lunie, "Updated the animation timing."),
-                new("traffic", "Traffic Lab", traffic, LongRecap),
-                new("general", "General", traffic, ""),
-                new("routing", "Motile Unit Routing", traffic, "Adjusted routes around obstacles."),
-                new("shadows", "Shadows + Lighting", traffic, "Checked shadows at low light."),
-                new("terrain", "Terrain", traffic, "Compared two height maps."),
-                new("camera", "Camera Controls", traffic, "Changed the zoom limits."),
-                new("path", "Pathfinding", traffic, "Reviewed the latest project changes.")
+                new("model", "Model + Animation", lunie, "Updated the animation timing.", activity),
+                new("traffic", "Traffic Lab", traffic, LongRecap, activity),
+                new("general", "General", traffic, "", activity),
+                new("routing", "Motile Unit Routing", traffic, "Adjusted routes around obstacles.", activity),
+                new("shadows", "Shadows + Lighting", traffic, "Checked shadows at low light.", activity),
+                new("terrain", "Terrain", traffic, "Compared two height maps.", activity),
+                new("camera", "Camera Controls", traffic, "Changed the zoom limits.", activity),
+                new("path", "Pathfinding", traffic, "Reviewed the latest project changes.", activity)
             ];
             for (var i = 0; i < 24; i++) chats.Add(new($"extra-{i}", $"Extra chat {i}", traffic, $"Extra recap {i}."));
             var session = new Session(chats);
@@ -281,6 +282,7 @@ public sealed class SidebarRecapPaneWindowTests
             model.Selected = model.Chats.Single(c => c.Id == "traffic");
             await model.HistoryLoaded;
             var window = new MainWindow { DataContext = model, Width = 1440, Height = 860 };
+            model.Sidebar.First(e => e.Paging && e.PagingProject == traffic).ChangePage();
             window.Show();
             Settle(window);
             return new() { Window = window, Model = model, Lunie = lunie, root = root, session = session };

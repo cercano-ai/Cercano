@@ -118,13 +118,16 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal ConcurrentQueue<Wire.AttachConversationRequest> AttachRequests { get; } = new();
 
     private readonly InputScript? inputs;
+    private readonly Wire.Conversation[]? conversations;
 
     // null emulates an older agent that does not implement the policy RPC.
     private LoopbackAgent(bool? credentialsDisabled, Wire.SetCloudProfileKeyResponse keyReply, ViewerScript? viewer,
         McpScript? mcp, RoutingScript? routing, bool runtimeFeed, StatusCode firstSubscribeStatus,
-        ContextEditScript? contextEdit, SubagentScript? subagents, InputScript? inputs)
+        ContextEditScript? contextEdit, SubagentScript? subagents, InputScript? inputs,
+        Wire.Conversation[]? conversations)
     {
         this.inputs = inputs;
+        this.conversations = conversations;
         host = new HostBuilder().ConfigureWebHost(web => web
             .UseKestrel(options => options.Listen(IPAddress.Loopback, 0,
                 listener => listener.Protocols = HttpProtocols.Http2))
@@ -137,11 +140,12 @@ internal sealed class LoopbackAgent : IAsyncDisposable
         bool? credentialsDisabled = false, Wire.SetCloudProfileKeyResponse? keyReply = null, ViewerScript? viewer = null,
         McpScript? mcp = null, RoutingScript? routing = null, bool runtimeFeed = false,
         StatusCode firstSubscribeStatus = StatusCode.OK, ContextEditScript? contextEdit = null,
-        SubagentScript? subagents = null, InputScript? inputs = null)
+        SubagentScript? subagents = null, InputScript? inputs = null,
+        Wire.Conversation[]? conversations = null)
     {
         var agent = new LoopbackAgent(credentialsDisabled,
             keyReply ?? new Wire.SetCloudProfileKeyResponse { Ok = true }, viewer, mcp, routing, runtimeFeed,
-            firstSubscribeStatus, contextEdit, subagents, inputs);
+            firstSubscribeStatus, contextEdit, subagents, inputs, conversations);
         try
         {
             await agent.host.StartAsync(token);
@@ -179,6 +183,11 @@ internal sealed class LoopbackAgent : IAsyncDisposable
         {
             case ListPath:
                 await ReadUnaryAsync(request, Wire.ListConversationsRequest.Parser, context.RequestAborted);
+                if (conversations != null)
+                {
+                    reply = new Wire.ListConversationsResponse { Conversations = { conversations } };
+                    break;
+                }
                 reply = new Wire.ListConversationsResponse
                 {
                     Conversations =
@@ -196,7 +205,9 @@ internal sealed class LoopbackAgent : IAsyncDisposable
             case GetConversationPath:
                 var conversationRequest = await ReadUnaryAsync(request, Wire.GetConversationRequest.Parser, context.RequestAborted);
                 ConversationReads.Enqueue(conversationRequest.ConversationId);
-                reply = new Wire.Conversation { Id = "fixture-chat", Title = "Server title", Recap = "Refreshed recap" };
+                reply = conversations == null
+                    ? new Wire.Conversation { Id = "fixture-chat", Title = "Server title", Recap = "Refreshed recap" }
+                    : conversations.FirstOrDefault(c => c.Id == conversationRequest.ConversationId) ?? new();
                 break;
             case "/agent.Agent/DecideToolPrompt":
                 Decisions.Enqueue(await ReadUnaryAsync(request, Wire.DecideToolPromptRequest.Parser, context.RequestAborted));

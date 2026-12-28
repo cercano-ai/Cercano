@@ -174,6 +174,20 @@ public sealed partial class WorkspaceViewModel
         });
     }
 
+    private void RecordLocalActivity(string id, DateTimeOffset sentAt)
+    {
+        var current = history.FirstOrDefault(c => c.Id == id);
+        if (current == null) return;
+        var updated = current with { LastActivity = ChatActivity.Latest(current.LastActivity, sentAt) };
+        if (updated == current) return;
+        history = history.Select(c => c.Id == id ? updated : c).ToArray();
+        var selectionUpdated = selected?.Id == id;
+        if (selectionUpdated) selected = updated; // do not reload the transcript
+        Changed(nameof(Chats));
+        Changed(nameof(Sidebar));
+        if (selectionUpdated) Changed(nameof(Selected));
+    }
+
     // Runs one turn, then each staged prompt for the chat in order. The chat stays
     // in `active` across the hand-off so nothing else can start a concurrent send.
     private async Task RunTurns(ITurnSession service, ChatSummary chat, TranscriptRows rows, string input,
@@ -241,6 +255,7 @@ public sealed partial class WorkspaceViewModel
             var (images, blocks) = take();
             UpdateActions();
             rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.User, input, blocks, CreateImageOpener(this)));
+            RecordLocalActivity(chat.Id, TurnClock?.Invoke() ?? DateTimeOffset.UtcNow);
             CrashReport.Mark(CrashStage.Sending);
             var stream = service is IWorkspaceTurnSession workspace
                 ? workspace.SendAsync(chat.Id, input, images, rows.DevWorkDir, stop.Token)

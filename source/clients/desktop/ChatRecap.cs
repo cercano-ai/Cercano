@@ -7,8 +7,8 @@ public interface IChatRecapSession
     Task<string?> ReadRecapAsync(string id, CancellationToken token);
 }
 
-/// <summary>Recap and current saved title from one conversation read.</summary>
-public sealed record ChatRefresh(string Recap, string Title);
+/// <summary>Recap, current saved title and activity from one conversation read.</summary>
+public sealed record ChatRefresh(string Recap, string Title, DateTimeOffset? LastActivity = null);
 
 public interface IChatRefreshSession
 {
@@ -22,7 +22,7 @@ public sealed partial class AgentSession : IChatRecapSession, IChatRefreshSessio
         using var call = client.GetConversationAsync(new() { ConversationId = id },
             deadline: DateTime.UtcNow.AddSeconds(10), cancellationToken: token);
         var conversation = await call.ResponseAsync.ConfigureAwait(false);
-        return conversation.Id == id ? new(conversation.Recap, conversation.Title) : null;
+        return conversation.Id == id ? new(conversation.Recap, conversation.Title, ChatActivity.FromWire(conversation.LastTurnAt)) : null;
     }
 
     public async Task<string?> ReadRecapAsync(string id, CancellationToken token)
@@ -65,12 +65,13 @@ public sealed partial class WorkspaceViewModel
             // A manual rename that starts or finishes after this read was issued wins over its title.
             var edit = TitleEdit(id);
             string? recap, title = null;
+            DateTimeOffset? lastActivity = null;
             try
             {
                 if (service is IChatRefreshSession refresh)
                 {
                     var read = await refresh.ReadChatAsync(id, token);
-                    (recap, title) = (read?.Recap, read?.Title);
+                    (recap, title, lastActivity) = (read?.Recap, read?.Title, read?.LastActivity);
                 }
                 else recap = await ((IChatRecapSession)service).ReadRecapAsync(id, token);
             }
@@ -87,13 +88,17 @@ public sealed partial class WorkspaceViewModel
             // generated) title; a blank title or one older than a manual rename never applies.
             var newTitle = !string.IsNullOrWhiteSpace(title) && TitleEdit(id) == edit && !RenamePending(id)
                 ? title : current.Title;
-            if (current.Recap == recap && current.Title == newTitle) return;
+            var updated = current with
+            {
+                Recap = recap, Title = newTitle, LastActivity = ChatActivity.Latest(current.LastActivity, lastActivity)
+            };
+            if (updated == current) return;
             MarkMetadataWrite(id);
             var titleChanged = current.Title != newTitle;
-            history = history.Select(c => c.Id == id ? c with { Recap = recap, Title = newTitle } : c).ToArray();
+            history = history.Select(c => c.Id == id ? updated : c).ToArray();
             // A recap refresh must not go through the selection setter or reload the transcript.
             var selectionUpdated = selected?.Id == id;
-            if (selectionUpdated) selected = selected! with { Recap = recap, Title = newTitle };
+            if (selectionUpdated) selected = updated;
             Changed(nameof(Chats));
             Changed(nameof(Sidebar));
             if (selectionUpdated)

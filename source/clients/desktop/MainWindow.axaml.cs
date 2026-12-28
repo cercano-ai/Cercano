@@ -334,6 +334,37 @@ public partial class MainWindow : Window
         }
     }, DispatcherPriority.Background);
 
+    private void ChangeSidebarPage(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (sender is not Button { DataContext: SidebarEntry { Paging: true } page } button ||
+            this.FindControl<ListBox>("ChatList") is not { } list) return;
+
+        var index = list.Items.IndexOf(page);
+        var restoreFocus = button.IsFocused;
+        var scroll = list.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        var offset = scroll?.Offset;
+        page.ChangePage();
+        list.UpdateLayout();
+        if (scroll != null && offset.HasValue) scroll.Offset = offset.Value;
+        if (!restoreFocus) return;
+
+        // Replace keyboard focus at the paging boundary, not on the active chat or at the list top.
+        var target = page.ShowFewer
+            ? list.Items.OfType<SidebarEntry>().FirstOrDefault(e => e.Paging && !e.ShowFewer && e.PagingProject == page.PagingProject)
+                ?? list.Items.OfType<SidebarEntry>().FirstOrDefault(e => page.PagingProject != null
+                    ? e.ProjectKey == page.PagingProject : e.SectionHeader && e.Label == "RECENTS")
+            : index >= 0 && index < list.Items.Count ? list.Items[index] as SidebarEntry : null;
+        if (target == null) return;
+        list.ScrollIntoView(target);
+        list.UpdateLayout();
+        if (list.ContainerFromItem(target) is { } container)
+        {
+            var focus = container.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible);
+            if (focus?.Focus(Avalonia.Input.NavigationMethod.Tab) != true)
+                container.Focus(Avalonia.Input.NavigationMethod.Tab);
+        }
+    }
+
     // Design B recap preview: hover and keyboard focus only change what the fixed
     // recap pane shows; they never select, navigate or touch the list.
     private void SidebarRowEntered(object? sender, Avalonia.Input.PointerEventArgs args)

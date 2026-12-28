@@ -369,12 +369,16 @@
                              TextTrimming="CharacterEllipsis" HorizontalAlignment="Right"/>
                 </Grid>
               </Button>
-              <Border Classes="chat-row" Classes.selected="{Binding Selected}" IsVisible="{Binding !Header}"
+              <Button Classes="sidebar-page" IsVisible="{Binding Paging}" Click="ChangeSidebarPage"
+                      Content="{Binding Label}" AutomationProperties.Name="{Binding PagingAction}"
+                      HorizontalAlignment="Left" Margin="14,0,8,2" Padding="6,4"
+                      Background="Transparent" Foreground="{DynamicResource Muted}" FontSize="12"/>
+              <Border Classes="chat-row" Classes.selected="{Binding Selected}" IsVisible="{Binding IsChat}"
                       PointerEntered="SidebarRowEntered" PointerExited="SidebarRowExited"
                       GotFocus="SidebarRowGotFocus" LostFocus="SidebarRowLostFocus">
                 <Grid ColumnDefinitions="*,Auto,Auto">
                   <Border Classes="chat-rail"/>
-                  <Button Command="{Binding Open}" HorizontalAlignment="Stretch" Padding="12,5" Background="Transparent">
+                  <Button Classes="chat-open" Command="{Binding Open}" HorizontalAlignment="Stretch" Padding="12,5" Background="Transparent">
                     <TextBlock Classes="chat-title" Text="{Binding Label}"/>
                   </Button>
                   <!-- Only pinned chats show a pin; pinning lives in the … menu. -->

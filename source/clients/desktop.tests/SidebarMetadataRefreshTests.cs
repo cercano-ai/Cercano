@@ -57,7 +57,7 @@ public sealed class SidebarMetadataRefreshTests : IDisposable
     {
         var session = new Session();
         var model = await Load(session);
-        model.Sidebar.First(e => e.Chat?.Id == "other").Open();
+        model.OpenChat(model.Chats.Single(c => c.Id == "other"));
         await model.HistoryLoaded;
         var rows = model.Transcript;
         var load = model.HistoryLoaded;
@@ -66,7 +66,7 @@ public sealed class SidebarMetadataRefreshTests : IDisposable
         rows.ScrollBookmark = bookmark;
 
         session.Titles["other"] = "Renamed elsewhere";
-        session.Extra = [new("new", "Created elsewhere", "/p", "")];
+        session.Extra = [new("new", "Created elsewhere", "/p", "", FirstActivity)];
         model.MetadataRefreshInterval = TimeSpan.Zero;
         await model.RefreshOnActivationAsync();
 
@@ -121,15 +121,15 @@ public sealed class SidebarMetadataRefreshTests : IDisposable
         var session = new Session();
         var navigation = new ChatNavigation(Path.Combine(directory, "nav.json"));
         var model = await Load(session, navigation);
-        model.Sidebar.First(e => e.Chat?.Id == "other").Open();
-        model.TogglePin(model.Sidebar.First(e => e.Chat?.Id == "other").Chat!);
+        model.OpenChat(model.Chats.Single(c => c.Id == "other"));
+        model.TogglePin(model.Chats.Single(c => c.Id == "other"));
         await model.HistoryLoaded;
-        model.Selected = model.Sidebar.First(e => e.Chat?.Id == "mine").Chat; // owner stays selected
+        model.Selected = model.Chats.Single(c => c.Id == "mine"); // owner stays selected
 
         session.Hidden.Add("other"); // deleted by another client
         await model.RefreshMetadataAsync();
 
-        Assert.DoesNotContain(model.Sidebar, e => e.Chat?.Id == "other");
+        Assert.DoesNotContain(model.Chats, c => c.Id == "other");
         var saved = navigation.Get(Scope(model));
         Assert.DoesNotContain("other", saved.Pins);
         Assert.DoesNotContain("other", saved.Recents);
@@ -143,7 +143,7 @@ public sealed class SidebarMetadataRefreshTests : IDisposable
         var session = new Session();
         var navigation = new ChatNavigation(Path.Combine(directory, "nav.json"));
         var model = await Load(session, navigation);
-        var other = model.Sidebar.First(e => e.Chat?.Id == "other").Chat!;
+        var other = model.Chats.Single(c => c.Id == "other");
         model.OpenChat(other);
         model.TogglePin(other);
         await model.HistoryLoaded;
@@ -157,7 +157,7 @@ public sealed class SidebarMetadataRefreshTests : IDisposable
         Assert.Contains("other", saved.Pins);
         Assert.Contains("other", saved.Recents);
         Assert.Equal(status, model.Status);
-        if (mode == "error") Assert.Contains(model.Sidebar, e => e.Chat?.Id == "other");
+        if (mode == "error") Assert.Contains(model.Chats, c => c.Id == "other");
     }
 
     [Fact]
@@ -198,10 +198,101 @@ public sealed class SidebarMetadataRefreshTests : IDisposable
         Assert.Equal("Generated title", Label(model, "mine"));
     }
 
+    private static readonly DateTimeOffset FirstActivity = DateTimeOffset.FromUnixTimeSeconds(1_710_000_000);
+
+    [Fact]
+    public async Task ActivityOnlyListRefreshNotifiesWithoutReloadAndNeverRegresses()
+    {
+        var session = new Session { ListedActivity = FirstActivity };
+        var model = await Load(session);
+        var load = model.HistoryLoaded;
+        var changes = new List<string?>();
+        model.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
+        var newer = FirstActivity.AddMinutes(1);
+        session.ListedActivity = newer;
+        await model.RefreshMetadataAsync();
+        Assert.Contains(nameof(model.Selected), changes);
+        Assert.Contains(nameof(model.Chats), changes);
+        Assert.Contains(nameof(model.Sidebar), changes);
+        Assert.Equal(newer, model.Selected!.LastActivity);
+        Assert.Same(load, model.HistoryLoaded);
+
+        changes.Clear();
+        session.ListedActivity = FirstActivity;
+        await model.RefreshMetadataAsync();
+        session.ListedActivity = null;
+        await model.RefreshMetadataAsync();
+        Assert.Equal(newer, model.Chats.Single(c => c.Id == "mine").LastActivity);
+        Assert.DoesNotContain(nameof(model.Chats), changes);
+    }
+
+    [Fact]
+    public async Task OpeningAndRenamingDoNotTouchActivity()
+    {
+        var session = new Session { ListedActivity = FirstActivity };
+        var model = await Load(session);
+        var chat = model.Chats.Single(c => c.Id == "other");
+        model.OpenChat(chat);
+        await model.HistoryLoaded;
+        Assert.Equal(FirstActivity, model.Selected!.LastActivity);
+        Assert.True(await model.RenameAsync(model.Selected, "Renamed"));
+        Assert.Equal(FirstActivity, model.Selected!.LastActivity);
+        Assert.Equal(FirstActivity, model.Chats.Single(c => c.Id == "other").LastActivity);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DispatchStampsExistingOrNewChatBeforeRecapAndRejectsStaleSnapshots(bool existing)
+    {
+        var session = new Session { PinnedConversation = existing ? "mine" : null, ListedActivity = FirstActivity };
+        var model = await Load(session);
+        var sentAt = FirstActivity.AddMinutes(2);
+        model.TurnClock = () => sentAt.ToOffset(TimeSpan.FromHours(3));
+        var listGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.ListGate = listGate.Task;
+        var staleList = model.RefreshMetadataAsync();
+        var turnGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.TurnGate = turnGate.Task;
+        session.ReadActivity = FirstActivity;
+
+        var sending = Send(model);
+        var id = model.Selected!.Id;
+        Assert.Equal(sentAt, model.Selected.LastActivity);
+        Assert.Equal(TimeSpan.Zero, model.Selected.LastActivity?.Offset);
+        listGate.SetResult();
+        await staleList;
+        turnGate.SetResult();
+        await sending;
+        Assert.Equal(sentAt, model.Chats.Single(c => c.Id == id).LastActivity);
+        Assert.Equal(sentAt, model.Selected!.LastActivity);
+    }
+
+    [Fact]
+    public async Task DateOnlyRecapReadAppliesAndSurvivesInFlightList()
+    {
+        var session = new Session { ListedActivity = FirstActivity };
+        var (model, gates) = await LoadWithGatedDelays(session);
+        model.TurnClock = () => FirstActivity;
+        await Send(model); // populate the recap; the follow-up changes only activity
+        var load = model.HistoryLoaded;
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.ListGate = gate.Task;
+        var staleList = model.RefreshMetadataAsync();
+        var newer = FirstActivity.AddMinutes(1);
+        session.ReadActivity = newer;
+        await Release(gates, 0);
+        Assert.Equal(newer, model.Selected!.LastActivity);
+        Assert.Same(load, model.HistoryLoaded);
+        gate.SetResult();
+        await staleList;
+        Assert.Equal(newer, model.Chats.Single(c => c.Id == "mine").LastActivity);
+    }
+
     private static string Scope(WorkspaceViewModel model) =>
         (string)typeof(WorkspaceViewModel).GetField("scope", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(model)!;
 
-    private static string Label(WorkspaceViewModel model, string id) => model.Sidebar.First(e => e.Chat?.Id == id).Label;
+    private static string Label(WorkspaceViewModel model, string id) => model.Chats.Single(c => c.Id == id).Title;
 
     private static async Task<WorkspaceViewModel> Load(Session session, ChatNavigation? navigation = null)
     {
@@ -255,23 +346,27 @@ public sealed class SidebarMetadataRefreshTests : IDisposable
         public string? ListTitleOverride { get; set; }
         public Task<bool> RenameResult { get; set; } = Task.FromResult(true);
         public int Reads, Lists;
-        public string? PinnedConversation => "mine";
+        public string? PinnedConversation { get; init; } = "mine";
+        public DateTimeOffset? ListedActivity { get; set; }
+        public DateTimeOffset? ReadActivity { get; set; }
+        public Task TurnGate { get; set; } = Task.CompletedTask;
 
         public Task<ChatRefresh?> ReadChatAsync(string id, CancellationToken token)
         {
             Reads++;
-            return Task.FromResult<ChatRefresh?>(new("Recap", Titles[id]));
+            return Task.FromResult<ChatRefresh?>(new("Recap", Titles.GetValueOrDefault(id, "Message"), ReadActivity));
         }
 
         public async Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token)
         {
             Lists++;
             var snapshot = new Dictionary<string, string>(Titles);
+            var activity = ListedActivity;
             await ListGate;
             if (ListError != null) throw ListError;
             if (Empty) return [];
             return [..Extra, ..snapshot.Where(t => !Hidden.Contains(t.Key))
-                .Select(t => new ChatSummary(t.Key, ListTitleOverride != null && t.Key == "mine" ? ListTitleOverride : t.Value, "", ""))];
+                .Select(t => new ChatSummary(t.Key, ListTitleOverride != null && t.Key == "mine" ? ListTitleOverride : t.Value, "", "", activity))];
         }
 
         public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [EnumeratorCancellation] CancellationToken token)
@@ -284,7 +379,7 @@ public sealed class SidebarMetadataRefreshTests : IDisposable
         public async IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
             [EnumeratorCancellation] CancellationToken token)
         {
-            await Task.CompletedTask;
+            await TurnGate;
             yield return new() { FinalResponse = new() { Output = "Reply" } };
         }
 

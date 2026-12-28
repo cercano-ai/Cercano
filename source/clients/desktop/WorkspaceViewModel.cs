@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 
 namespace Cercano.Desktop;
 
-public sealed record ChatSummary(string Id, string Title, string Project, string Recap);
+public sealed record ChatSummary(string Id, string Title, string Project, string Recap, DateTimeOffset? LastActivity = null);
 
 public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
 {

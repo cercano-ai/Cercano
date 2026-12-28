@@ -217,7 +217,8 @@ public sealed partial class AgentSession : IAgentSession
     {
         if (viewer) throw new InvalidOperationException();
         using var call = client.ListConversationsAsync(new(), deadline: DateTime.UtcNow.AddSeconds(15), cancellationToken: token);
-        return (await call.ResponseAsync).Conversations.Select(c => new ChatSummary(c.Id, c.Title, c.ProjectDir, c.Recap)).ToArray();
+        return (await call.ResponseAsync).Conversations.Select(c =>
+            new ChatSummary(c.Id, c.Title, c.ProjectDir, c.Recap, ChatActivity.FromWire(c.LastTurnAt))).ToArray();
     }
 
     public async Task SetCloudProfileKeyAsync(string name, string key, CancellationToken token)
