@@ -65,7 +65,7 @@ type Manager struct {
 	// offerAttempts tracks bounded re-offers per child task id (guarded by mu).
 	offerAttempts map[string]int
 	closed        atomic.Bool
-	wg       sync.WaitGroup
+	wg            sync.WaitGroup
 	// Notify is nonblocking host scheduling, not a turn-scoped progress callback.
 	notify      func(string)
 	notifyOwned OwnedCompletion
@@ -449,6 +449,23 @@ func (m *Manager) Inspect(ctx context.Context, parent, id string) (conversation.
 func (m *Manager) List(ctx context.Context, parent string, limit int) ([]conversation.TaskRecord, error) {
 	return m.store.ListTasks(ctx, parent, limit)
 }
+
+// PendingBudgetRequestID returns only the currently reviewable request for
+// one parent-scoped task. Unlike the review batch, this lookup is not capped.
+func (m *Manager) PendingBudgetRequestID(parent, id string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e := m.active[id]
+	if parent == "" || id == parent || m.closed.Load() || e == nil || e.parent != parent || e.stop || e.budgetFenced {
+		return ""
+	}
+	w := e.extension
+	if w == nil || w.ledger.Pending == nil || (w.ctx != nil && w.ctx.Err() != nil) {
+		return ""
+	}
+	return w.ledger.Pending.ID
+}
+
 func (m *Manager) Stop(ctx context.Context, parent, id string) (conversation.TaskRecord, error) {
 	// A recovered safe pause has no execution entry. Acquire current host
 	// authority, not the saved claim nonce, before changing its durable state.

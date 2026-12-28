@@ -13,6 +13,41 @@ import (
 
 type taskControl struct{ op string }
 
+// This projection is for task-control output, not durable task state.
+type taskControlRecord struct {
+	conversation.TaskRecord
+	RequestID string `json:"request_id,omitempty"`
+}
+
+func taskControlOutput(call *capabilities.Call, value any) any {
+	pending, ok := call.Svc.Tasks.(interface {
+		PendingBudgetRequestID(parent, id string) string
+	})
+	if !ok {
+		return value
+	}
+	project := func(rec conversation.TaskRecord) taskControlRecord {
+		out := taskControlRecord{TaskRecord: rec}
+		if rec.Status == "safe_paused" && rec.ParentID == call.ConversationID {
+			out.RequestID = pending.PendingBudgetRequestID(call.ConversationID, rec.ID)
+		}
+		return out
+	}
+	switch records := value.(type) {
+	case conversation.TaskRecord:
+		return project(records)
+	case []conversation.TaskRecord:
+		if records != nil {
+			out := make([]taskControlRecord, len(records))
+			for i, rec := range records {
+				out[i] = project(rec)
+			}
+			return out
+		}
+	}
+	return value
+}
+
 func TaskControl(op string) capabilities.Capability { return taskControl{op} }
 func (c taskControl) Name() string                  { return "task_" + c.op }
 func (c taskControl) Tier() capabilities.Tier {
@@ -104,11 +139,7 @@ func (c taskControl) Execute(ctx context.Context, call *capabilities.Call) (*cap
 				if err == nil {
 					if rec, ok := value.(conversation.TaskRecord); ok && !rec.Terminal() {
 						note := fmt.Sprintf("\n(wait interrupted: another task in this chat finished while this turn was waiting; task still %s and running independently — end this reply so the finished task's outcome can be delivered, then wait again if needed)", rec.Status)
-						data, mErr := json.Marshal(value)
-						if mErr != nil {
-							return nil, mErr
-						}
-						return capabilities.NewTextResult(string(data) + note), nil
+						return taskControlText(taskControlOutput(call, value), note)
 					}
 				}
 			}
@@ -123,11 +154,7 @@ func (c taskControl) Execute(ctx context.Context, call *capabilities.Call) (*cap
 				if err == nil {
 					if rec, ok := value.(conversation.TaskRecord); ok && !rec.Terminal() {
 						note := fmt.Sprintf("\n(wait stopped after %ds: task still %s; the task keeps running independently — wait again or inspect for the outcome)", args.Timeout, rec.Status)
-						data, mErr := json.Marshal(value)
-						if mErr != nil {
-							return nil, mErr
-						}
-						return capabilities.NewTextResult(string(data) + note), nil
+						return taskControlText(taskControlOutput(call, value), note)
 					}
 				}
 			}
@@ -138,9 +165,16 @@ func (c taskControl) Execute(ctx context.Context, call *capabilities.Call) (*cap
 	if err != nil {
 		return nil, err
 	}
+	if c.op != "stop" {
+		value = taskControlOutput(call, value)
+	}
+	return taskControlText(value, "")
+}
+
+func taskControlText(value any, note string) (*capabilities.Result, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return nil, err
 	}
-	return capabilities.NewTextResult(string(data)), nil
+	return capabilities.NewTextResult(string(data) + note), nil
 }

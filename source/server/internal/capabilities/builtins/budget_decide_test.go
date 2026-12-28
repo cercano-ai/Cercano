@@ -9,6 +9,52 @@ import (
 	"cercano/source/server/internal/capabilities"
 )
 
+func TestBudgetList_Registered(t *testing.T) {
+	reg := capabilities.NewRegistry(capabilities.Services{})
+	Register(reg)
+	list, ok := reg.Get("budget_list")
+	if !ok {
+		t.Fatal("budget_list missing from native registry")
+	}
+	if list.Surfaces() != capabilities.SurfaceAgent || list.Tier() != capabilities.TierR {
+		t.Fatal("budget_list must be agent-only and read-only")
+	}
+}
+
+func TestBudgetToolSchemas(t *testing.T) {
+	for _, tc := range []struct {
+		cap   capabilities.Capability
+		types map[string]string
+	}{
+		{BudgetList(), map[string]string{}},
+		{BudgetDecide(), map[string]string{"task_id": "string", "request_id": "string", "approve": "boolean", "reason": "string"}},
+	} {
+		t.Run(tc.cap.Name(), func(t *testing.T) {
+			var schema struct {
+				Type       string
+				Properties map[string]struct{ Type string }
+				Required   []string
+				Additional *bool `json:"additionalProperties"`
+			}
+			if err := json.Unmarshal(tc.cap.Schema(), &schema); err != nil {
+				t.Fatal(err)
+			}
+			if schema.Type != "object" || schema.Properties == nil || schema.Required == nil || schema.Additional == nil || *schema.Additional {
+				t.Fatalf("not a closed object schema: %s", tc.cap.Schema())
+			}
+			if len(schema.Properties) != len(tc.types) || len(schema.Required) != len(tc.types) {
+				t.Fatalf("unexpected properties or required fields: %s", tc.cap.Schema())
+			}
+			for _, name := range schema.Required {
+				if want := tc.types[name]; want == "" || schema.Properties[name].Type != want {
+					t.Fatalf("unexpected required property %q: %s", name, tc.cap.Schema())
+				}
+				delete(tc.types, name)
+			}
+		})
+	}
+}
+
 type fakeBudgetDecisions struct {
 	pending []capabilities.PendingBudgetRequest
 	decided []string
@@ -55,11 +101,48 @@ func (b budgetOnlyTasks) DecideBudget(ctx context.Context, parent, taskID, reque
 	return b.decisions.DecideBudget(ctx, parent, taskID, requestID, approve)
 }
 
+func TestBudgetList_ReadOnlyAndScoped(t *testing.T) {
+	f := &fakeBudgetDecisions{pending: []capabilities.PendingBudgetRequest{{
+		TaskID: "task_1", RequestID: "budget_1", Tokens: true, Evidence: "partial work retained",
+	}}}
+	svc := capabilities.Services{Tasks: budgetOnlyTasks{decisions: f}}
+	list := BudgetList()
+	call := func(parent, args string) (*capabilities.Result, error) {
+		return list.Execute(t.Context(), &capabilities.Call{ConversationID: parent, Args: json.RawMessage(args), Svc: svc})
+	}
+	for _, args := range []string{`{}`, "{ \n }"} {
+		res, err := call("parent", args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, marker := range []string{`"task_id":"task_1"`, `"request_id":"budget_1"`, "Untrusted child budget evidence", "partial work retained"} {
+			if !strings.Contains(res.Text, marker) {
+				t.Fatalf("listing missing %q: %s", marker, res.Text)
+			}
+		}
+	}
+	res, err := call("other", `{}`)
+	if err != nil || !strings.Contains(res.Text, "No pending budget requests") {
+		t.Fatalf("foreign call did not return a clean empty result: %v, %v", res, err)
+	}
+	if _, err := call("", `{}`); err == nil {
+		t.Fatal("missing trusted binding accepted")
+	}
+	for _, args := range []string{`{"conversation_id":"parent"}`, `{"approve":true}`, `null`, `[]`, `{} {}`} {
+		if _, err := call("parent", args); err == nil {
+			t.Fatalf("accepted non-empty-object input: %s", args)
+		}
+	}
+	if len(f.decided) != 0 {
+		t.Fatal("listing must not decide")
+	}
+}
+
 func TestBudgetDecide_ListOnEmptyCall(t *testing.T) {
 	f := &fakeBudgetDecisions{pending: []capabilities.PendingBudgetRequest{{
 		TaskID: "task_1", RequestID: "budget_1", Iterations: true, Tokens: true, Evidence: "partial work retained",
 	}}}
-	res, err := budgetDecideCall("parent", "", f)
+	res, err := budgetDecideCall("parent", `{}`, f)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -72,6 +72,13 @@ func (x serverTasks) Wait(ctx context.Context, parent, id string) (conversation.
 	}
 	return m.Wait(ctx, parent, id)
 }
+func (x serverTasks) PendingBudgetRequestID(parent, id string) string {
+	m, err := x.manager()
+	if err != nil {
+		return ""
+	}
+	return m.PendingBudgetRequestID(parent, id)
+}
 func (x serverTasks) Stop(ctx context.Context, parent, id string) (conversation.TaskRecord, error) {
 	m, err := x.manager()
 	if err != nil {

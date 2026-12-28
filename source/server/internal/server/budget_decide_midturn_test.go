@@ -25,9 +25,9 @@ import (
 	"cercano/source/server/pkg/config"
 )
 
-// The standing budget_decide capability must let a BUSY parent decide a paused
-// child mid-turn: presence appears when the child pauses, an empty call lists
-// the request, a full-arguments call approves it and the child resumes without
+// The standing budget tools must let a BUSY parent decide a paused child
+// mid-turn: both tools appear when the child pauses, budget_list lists the
+// request and budget_decide approves it. The child resumes without
 // waiting for the turn to end, the ledger applies exactly once, and no wake
 // review turn runs afterwards.
 func TestBudgetDecideMidTurnResumesChild(t *testing.T) {
@@ -37,17 +37,22 @@ func TestBudgetDecideMidTurnResumesChild(t *testing.T) {
 	// Wire the standing capability exactly as production does: the adapter
 	// over the capability with the host's trusted per-chat task service.
 	reg := agenttools.NewRegistry()
-	if err := reg.Register(agentadapter.AsTool(builtins.BudgetDecide(), "budget_decide", capabilities.Services{Tasks: serverTasks{s}})); err != nil {
-		t.Fatal(err)
-	}
+	svc := capabilities.Services{Tasks: serverTasks{s}}
+	list := agentadapter.AsTool(builtins.BudgetList(), "", svc)
+	decide := agentadapter.AsTool(builtins.BudgetDecide(), "", svc)
+	reg.MustRegister(list)
+	reg.MustRegister(decide)
 	s.SetToolRegistry(reg)
 	if err := store.EnsureConversation(ctx, "owner", t.TempDir(), "fixture"); err != nil {
 		t.Fatal(err)
 	}
-	svc := capabilities.Services{Tasks: serverTasks{s}}
-	capability := builtins.BudgetDecide()
-	present := func() bool {
-		return capability.(capabilities.ConvoPresence).Present(svc, "owner")
+	assertPresence := func(parent string, want bool) {
+		t.Helper()
+		for _, tool := range []agenttools.Tool{list, decide} {
+			if got := tool.(agenttools.ConvoConditional).AvailableFor(parent); got != want {
+				t.Fatalf("%s presence for %q = %t, want %t", tool.Name(), parent, got, want)
+			}
+		}
 	}
 	resumed := make(chan dispatch.BudgetContinuation, 1)
 	m, err := taskrun.New(store.(conversation.TaskStore), func(ctx context.Context, spec dispatch.Spec) (dispatch.Result, error) {
@@ -67,9 +72,8 @@ func TestBudgetDecideMidTurnResumesChild(t *testing.T) {
 	if err := s.EnableBudgetReviews(); err != nil {
 		t.Fatal(err)
 	}
-	if present() {
-		t.Fatal("tool present before any pause")
-	}
+	assertPresence("owner", false)
+	ownerCtx := agenttools.WithConversationID(ctx, "owner")
 	// The parent's live turn: hold the lease for the whole test.
 	_, _, release := s.beginTurn(ctx, "owner")
 	defer release()
@@ -84,11 +88,10 @@ func TestBudgetDecideMidTurnResumesChild(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if !present() {
-		t.Fatal("tool absent mid-turn while a request is pending")
-	}
-	// Empty call: list the pending request with untrusted evidence.
-	listing, err := capability.Execute(ctx, &capabilities.Call{ConversationID: "owner", Svc: svc})
+	assertPresence("owner", true)
+	assertPresence("foreign", false)
+	// The adapter takes the listing's parent from the trusted context.
+	listing, err := list.Execute(ownerCtx, json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +100,7 @@ func TestBudgetDecideMidTurnResumesChild(t *testing.T) {
 	}
 	// Full-arguments call: approve mid-turn; the child must resume now.
 	args, _ := json.Marshal(map[string]any{"task_id": accepted.ID, "request_id": "budget_1", "approve": true, "reason": "useful elimination justifies one more allowance"})
-	decision, err := capability.Execute(ctx, &capabilities.Call{ConversationID: "owner", Args: args, Svc: svc})
+	decision, err := decide.Execute(ownerCtx, args)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,11 +115,9 @@ func TestBudgetDecideMidTurnResumesChild(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("child did not resume mid-turn")
 	}
-	if present() {
-		t.Fatal("tool present after the decision")
-	}
+	assertPresence("owner", false)
 	// Ledger idempotence: the same request cannot be decided twice.
-	if _, err := capability.Execute(ctx, &capabilities.Call{ConversationID: "owner", Args: args, Svc: svc}); err == nil {
+	if _, err := decide.Execute(ownerCtx, args); err == nil {
 		t.Fatal("duplicate decision accepted")
 	}
 	// No wake review turn may run afterwards: the wake finds nothing pending.

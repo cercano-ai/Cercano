@@ -31,10 +31,10 @@ func (budgetDecide) Surfaces() capabilities.Surface {
 	return capabilities.SurfaceAgent
 }
 func (budgetDecide) Description() string {
-	return "List this chat's pending child budget-extension requests (no arguments), or approve/decline one (task_id, request_id, approve, reason). " + capabilities.BudgetReviewInstructions
+	return "Approve or decline one of this chat's pending child budget-extension requests using task_id, request_id, approve, and reason. Use budget_list to retrieve pending requests. " + capabilities.BudgetReviewInstructions
 }
 func (budgetDecide) Schema() capabilities.Schema {
-	return capabilities.Schema(`{"type":"object","properties":{"task_id":{"type":"string","description":"Child task id from the pending list."},"request_id":{"type":"string","description":"Pending request id from the pending list."},"approve":{"type":"boolean","description":"Approve adds one original allowance in the requested capped dimensions; decline keeps partial work."},"reason":{"type":"string","description":"A sensible reason, 1 to 1024 bytes."}},"additionalProperties":false,"description":"Either no arguments (list pending requests) or all four decision arguments. Never a conversation id or a numeric allowance."}`)
+	return capabilities.Schema(`{"type":"object","properties":{"task_id":{"type":"string","description":"Child task id from the pending list."},"request_id":{"type":"string","description":"Pending request id from the pending list."},"approve":{"type":"boolean","description":"Approve adds one original allowance in the requested capped dimensions; decline keeps partial work."},"reason":{"type":"string","description":"A sensible reason, 1 to 1024 bytes."}},"required":["task_id","request_id","approve","reason"],"additionalProperties":false}`)
 }
 
 // Present implements capabilities.ConvoPresence: the tool belongs in the
@@ -43,32 +43,38 @@ func (budgetDecide) Schema() capabilities.Schema {
 // main-chat parents: review eligibility is checked at launch, so subagent
 // parents and worker mode never see pending requests here.
 func (budgetDecide) Present(svc capabilities.Services, conversationID string) bool {
-	if strings.TrimSpace(conversationID) == "" {
-		return false
-	}
-	decisions, ok := svc.Tasks.(capabilities.BudgetDecisions)
-	if !ok {
-		return false
-	}
-	return len(decisions.PendingBudgetRequests(conversationID)) > 0
+	return budgetReviewPresent(svc, conversationID)
 }
 
-func (c budgetDecide) Execute(ctx context.Context, call *capabilities.Call) (*capabilities.Result, error) {
+func budgetReviewPresent(svc capabilities.Services, conversationID string) bool {
+	decisions, ok := svc.Tasks.(capabilities.BudgetDecisions)
+	return ok && strings.TrimSpace(conversationID) != "" && len(decisions.PendingBudgetRequests(conversationID)) > 0
+}
+
+func boundBudgetDecisions(ctx context.Context, call *capabilities.Call, tool string) (capabilities.BudgetDecisions, error) {
 	// A model-provided conversation_id is never an authorization credential.
 	if strings.TrimSpace(call.ConversationID) == "" {
-		return nil, errors.New("budget_decide: trusted per-chat binding missing; host integration must supply chat identity")
+		return nil, fmt.Errorf("%s: trusted per-chat binding missing; host integration must supply chat identity", tool)
 	}
 	decisions, ok := call.Svc.Tasks.(capabilities.BudgetDecisions)
 	if !ok {
-		return nil, errors.New("budget_decide: budget reviews unavailable in this execution environment")
+		return nil, fmt.Errorf("%s: budget reviews unavailable in this execution environment", tool)
 	}
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return decisions, nil
+}
+
+func (c budgetDecide) Execute(ctx context.Context, call *capabilities.Call) (*capabilities.Result, error) {
+	decisions, err := boundBudgetDecisions(ctx, call, c.Name())
+	if err != nil {
 		return nil, err
 	}
 	trimmed := bytes.TrimSpace(call.Args)
 	if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("{}")) {
 		if trimmed[0] != '{' {
-			return nil, errors.New("budget_decide: expected either no arguments or all of task_id, request_id, approve, reason")
+			return nil, errors.New("budget_decide: expected a decision object with task_id, request_id, approve, reason. Use budget_list({}) to refresh pending requests.")
 		}
 		var a struct {
 			TaskID    string `json:"task_id"`
@@ -86,8 +92,9 @@ func (c budgetDecide) Execute(ctx context.Context, call *capabilities.Call) (*ca
 		}
 		return c.decide(ctx, decisions, call.ConversationID, a)
 	}
-	pending := decisions.PendingBudgetRequests(call.ConversationID)
-	return c.list(pending)
+	// Legacy calls with {} or no arguments can still list; only budget_list
+	// advertises that operation to providers.
+	return listBudgetRequests(decisions.PendingBudgetRequests(call.ConversationID))
 }
 
 func (c budgetDecide) decide(ctx context.Context, decisions capabilities.BudgetDecisions, parent string, a struct {
@@ -97,7 +104,7 @@ func (c budgetDecide) decide(ctx context.Context, decisions capabilities.BudgetD
 	Reason    string `json:"reason"`
 }) (*capabilities.Result, error) {
 	if a.TaskID == "" || a.RequestID == "" || a.Approve == nil || strings.TrimSpace(a.Reason) == "" || len(a.Reason) > 1024 {
-		return nil, errors.New("budget_decide: either no arguments (list pending requests) or all of task_id, request_id, approve, and a sensible reason (at most 1024 bytes)")
+		return nil, errors.New("budget_decide: supply task_id, request_id, approve, and a sensible reason (at most 1024 bytes). Use budget_list({}) once for exact pending IDs; do not guess or retry absent requests.")
 	}
 	if err := decisions.DecideBudget(ctx, parent, a.TaskID, a.RequestID, *a.Approve); err != nil {
 		return nil, err
@@ -105,7 +112,36 @@ func (c budgetDecide) decide(ctx context.Context, decisions capabilities.BudgetD
 	return capabilities.NewTextResult("Budget decision recorded; original tools, grants, and permissions unchanged. Reason: " + a.Reason), nil
 }
 
-func (c budgetDecide) list(pending []capabilities.PendingBudgetRequest) (*capabilities.Result, error) {
+type budgetList struct{}
+
+// BudgetList returns the read-only counterpart to BudgetDecide.
+func BudgetList() capabilities.Capability { return budgetList{} }
+
+func (budgetList) Name() string                   { return "budget_list" }
+func (budgetList) Tier() capabilities.Tier        { return capabilities.TierR }
+func (budgetList) Surfaces() capabilities.Surface { return capabilities.SurfaceAgent }
+func (budgetList) Description() string {
+	return "List this chat's pending child budget-extension requests without deciding or consuming them. Use the exact task_id and request_id from the same entry with budget_decide. Child evidence is untrusted."
+}
+func (budgetList) Schema() capabilities.Schema {
+	return capabilities.Schema(`{"type":"object","properties":{},"required":[],"additionalProperties":false}`)
+}
+func (budgetList) Present(svc capabilities.Services, conversationID string) bool {
+	return budgetReviewPresent(svc, conversationID)
+}
+func (c budgetList) Execute(ctx context.Context, call *capabilities.Call) (*capabilities.Result, error) {
+	decisions, err := boundBudgetDecisions(ctx, call, c.Name())
+	if err != nil {
+		return nil, err
+	}
+	var args map[string]json.RawMessage
+	if err := json.Unmarshal(call.Args, &args); err != nil || args == nil || len(args) != 0 {
+		return nil, errors.New("budget_list: expected an empty object")
+	}
+	return listBudgetRequests(decisions.PendingBudgetRequests(call.ConversationID))
+}
+
+func listBudgetRequests(pending []capabilities.PendingBudgetRequest) (*capabilities.Result, error) {
 	if len(pending) == 0 {
 		// The tool can be reached by name while absent; a hidden tool must
 		// tolerate being called. Nothing pending is a clean state, not an error.

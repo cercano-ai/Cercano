@@ -87,6 +87,7 @@ func Register(reg *capabilities.Registry) {
 	reg.MustRegister(GitLand())
 	// Standing, per-conversation presence: appears only while the calling
 	// conversation has undecided child budget requests (see ConvoPresence).
+	reg.MustRegister(BudgetList())
 	reg.MustRegister(BudgetDecide())
 	reg.MustRegister(SessionModel())
 	reg.MustRegister(RestartAgent())

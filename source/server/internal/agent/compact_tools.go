@@ -31,10 +31,9 @@ var compactFallbackTools = map[string]bool{
 	"dispatch": true, "workflow": true, "local": true, "classify": true,
 	"explain": true, "extract": true, "summarize": true, "review": true,
 	"session_model": true, "get_protocol": true, "get_shared_skill": true, "restart_runtime": true, "reasoning_diagnostic": true,
-	// The standing budget review tool stays in the fallback catalog whenever
-	// its per-conversation presence holds: a paused child must not become
-	// undecidable just because the parent's context overflowed.
-	"budget_decide": true,
+	// Standing budget review tools stay in the fallback catalog whenever
+	// their per-conversation presence holds, even after context overflow.
+	"budget_list": true, "budget_decide": true,
 	// Planning/autonomous handoff and status tools that the active profile may
 	// require even in a narrowed catalog.
 	"suggest_plan": true, "request_plan_approval": true, "plan_exit": true,
