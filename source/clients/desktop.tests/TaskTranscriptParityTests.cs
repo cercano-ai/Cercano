@@ -134,15 +134,21 @@ public sealed class TaskTranscriptParityTests
         Assert.All(tools, t => Assert.Null(t.ToolUseId)); // child ids never drive a parent-chat detail lookup
         AssertNoLeak(rows);
 
-        // The two-call run folds under the shared group summary and expands in place.
+        // The failed call stays visible while its successful sibling folds under the summary.
         var display = rows.Display;
         var group = Enumerable.Range(0, display.Count).Select(i => display[i]).Single(r => r.IsToolGroup);
         Assert.Equal("2 tool calls (Terminal, Read_file)", group.Text);
         Assert.Equal("1 failed", TranscriptPresentation.Status(group));
         Assert.False(group.Expanded);
+        Assert.False(group.ToolGroup!.Previewable);
+        Assert.Equal(display.IndexFor(group) + 1, display.IndexFor(tools[0]));
+        Assert.Equal(display.IndexFor(group), display.IndexFor(tools[1]));
+        Assert.True(display.IndexFor(tools[2]) > display.IndexFor(tools[0]));
         vm.ToggleToolGroup(group);
         Assert.True(group.Expanded);
-        Assert.Equal(2, rows.ToolGroupMembers(group).Count);
+        Assert.Equal([tools[0], tools[1]], rows.ToolGroupMembers(group));
+        vm.ToggleToolGroup(group);
+        Assert.Same(tools[0], display[display.IndexFor(group) + 1]);
         await DisposeAsync(vm);
     }
 

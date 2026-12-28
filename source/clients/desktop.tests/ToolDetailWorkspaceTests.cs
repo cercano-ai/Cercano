@@ -144,6 +144,26 @@ public sealed class ToolDetailWorkspaceTests
     }
 
     [Fact]
+    public async Task MissingDetailDoesNotClearFailureReportedWhileLookupWasInFlight()
+    {
+        using var session = new DetailSession(new HistoryPage(false, [])) { Hang = true, Script = _ => null };
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "local", default).WaitAsync(WaitLimit);
+        await vm.HistoryLoaded.WaitAsync(WaitLimit);
+
+        var turn = new TurnOutput(vm.Transcript);
+        turn.Apply(new() { ToolUseStart = new() { ToolUseId = "call-1", ToolName = "read" } });
+        var row = SingleRow(vm.Transcript);
+        vm.RequestToolDetail(row, true);
+        Assert.Equal(1, session.Calls);
+        turn.Apply(new() { ToolExecComplete = new() { ToolUseId = "call-1", IsError = true } });
+        session.Release.SetResult();
+        await WaitUntil(() => row.HasDetail);
+        Assert.True(row.DetailIsError);
+        Assert.StartsWith("failed", TranscriptPresentation.Status(row));
+    }
+
+    [Fact]
     public async Task RpcFailureCollapsesRowAndShowsFixedStatusWithoutAgentText()
     {
         using var session = new DetailSession(

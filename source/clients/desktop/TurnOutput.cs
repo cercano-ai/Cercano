@@ -115,17 +115,31 @@ public sealed class TurnOutput(TranscriptRows rows)
     private void CompleteTool(Wire.ToolExecComplete result)
     {
         Completed = false;
-        var summary = result.Summary.Length == 0 ? result.Detail : result.Summary;
-        if (summary.Length == 0)
-            summary = result.IsError ? "Failed" : "Completed";
         tools.Remove(result.ToolUseId, out var tool);
         if (result.IsError)
         {
+            // Summary can contain raw result text. Keep the outcome on its call;
+            // full details remain behind the existing owner-only tool detail action.
             if (tool is not null)
+            {
+                tool.DetailIsError = true;
                 rows.Complete(tool.Id);
-            Append(TranscriptKind.Error, $"{tool?.Text ?? "Tool"}: {summary}");
+            }
+            else
+            {
+                SealAssistant();
+                rows.Append(new($"live:{Guid.NewGuid():N}", TranscriptKind.Tool, "Tool")
+                {
+                    DetailIsError = true,
+                    ToolUseId = result.ToolUseId.Length == 0 ? null : result.ToolUseId
+                });
+            }
+            return;
         }
-        else if (tool is not null)
+
+        var summary = result.Summary.Length == 0 ? result.Detail : result.Summary;
+        if (summary.Length == 0) summary = "Completed";
+        if (tool is not null)
         {
             rows.AppendDelta(tool.Id, $": {summary}", complete: true);
         }

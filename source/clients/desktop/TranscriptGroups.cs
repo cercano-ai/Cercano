@@ -3,8 +3,8 @@ namespace Cercano.Desktop;
 /// <summary>
 /// Display projection over <see cref="TranscriptRows"/>: each contiguous run of two or more
 /// Tool rows gets a synthesized summary row ("3 tool calls (2 Read, Edit)"). A collapsed run
-/// shows only the summary; an expanded run shows the summary and then the original rows,
-/// which keep their own per-call detail state. Any non-tool row (prose) splits a run.
+/// keeps failed calls visible below the summary, along with running calls unless explicitly folded.
+/// An expanded run shows all original rows with their per-call detail state. Any non-tool row splits a run.
 /// The source rows are never modified, reordered or removed.
 /// </summary>
 internal sealed class TranscriptPresentation
@@ -154,11 +154,13 @@ internal sealed class TranscriptPresentation
     // calls still running (in order), so each call folds into the summary as it finishes.
     private bool IsOpen(TranscriptRow[] run) => run.Any(member => source.ExpandedToolGroups.Contains(member.Id));
 
-    // The user folded this run while a call was running: summary only.
+    // The user folded this run while a call was running: hide running rows, not failures.
     private bool IsFolded(TranscriptRow[] run) => run.Any(member => source.CollapsedToolGroups.Contains(member.Id));
 
+    // Call IDs correlate outcomes to calls, not retries to failed calls. Never fold
+    // away a failure based on the outcomes of other members of the run.
     private bool IsShown(TranscriptRow[] run, TranscriptRow member, bool expanded) =>
-        expanded || (member.IsStreaming && !IsFolded(run));
+        expanded || member.DetailIsError || (member.IsStreaming && !IsFolded(run));
 
     // True when the shown members no longer match the fold state (a call started or finished).
     private bool ShapeChanged(TranscriptRow[] run, TranscriptRow group)

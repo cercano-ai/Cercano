@@ -50,8 +50,36 @@ public sealed class TurnOutputTests
             row => Check(row, TranscriptKind.Assistant, "Checking"),
             row => Check(row, TranscriptKind.Tool, "search"),
             row => Check(row, TranscriptKind.Tool, "read: 20 lines"),
-            row => Check(row, TranscriptKind.Error, "search: No access"),
             row => Check(row, TranscriptKind.Assistant, "Done"));
+        Assert.True(rows[1].DetailIsError);
+        Assert.Equal("a", rows[1].ToolUseId);
+        Assert.False(rows[2].DetailIsError);
+        Assert.Equal([rows[1], rows[2]], rows.Display.Members(rows.Display[1]));
+        Assert.Same(rows[1], rows.Display[2]);
+    }
+
+    [Fact]
+    public void LateFailureStaysBeforeProseAndMissingStartStillShowsFailure()
+    {
+        var rows = new TranscriptRows();
+        var turn = new TurnOutput(rows);
+        turn.Apply(Tool("a", "read"));
+        turn.Apply(Token("Intervening prose"));
+        turn.Apply(Tool("b", "read"));
+        turn.Apply(new() { ToolExecComplete = new() { ToolUseId = "a", IsError = true, Summary = "raw-a" } });
+        turn.Apply(new() { ToolExecComplete = new() { ToolUseId = "b", Detail = "1 line" } });
+        turn.Apply(new() { ToolExecComplete = new() { ToolUseId = "missing", IsError = true, Summary = "raw-b" } });
+        turn.Finish();
+
+        Assert.Same(rows[0], rows.Display[0]);
+        Assert.True(rows[0].DetailIsError);
+        Assert.Equal("read", rows[0].Text);
+        Assert.Same(rows[1], rows.Display[1]);
+        Assert.Equal([rows[2], rows[3]], rows.Display.Members(rows.Display[2]));
+        Assert.Same(rows[3], rows.Display[3]);
+        Assert.True(rows[3].DetailIsError);
+        Assert.Equal("Tool", rows[3].Text);
+        Assert.Equal("missing", rows[3].ToolUseId);
     }
 
     [Fact]

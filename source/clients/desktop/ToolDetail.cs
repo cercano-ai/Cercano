@@ -56,7 +56,8 @@ public sealed partial class WorkspaceViewModel
             if (!IsCurrent()) return;
             row.DetailArgs = detail == null ? null : PrettyArgs(detail.ArgsJson);
             row.DetailResult = detail?.Result;
-            row.DetailIsError = detail?.IsError ?? false;
+            // An absent or in-flight detail snapshot cannot undo a streamed failure.
+            row.DetailIsError |= detail?.IsError == true;
             row.HasDetail = true;
             if (row.Expanded) row.ShowDetail(ComposeDetail(row));
             rows.Refresh(row);
