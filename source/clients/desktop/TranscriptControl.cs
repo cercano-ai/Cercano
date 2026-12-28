@@ -10,6 +10,7 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
 {
     private readonly Dictionary<TranscriptRow, TranscriptTemplate> realized = new();
     private readonly List<Control> layout = new();
+    private readonly bool mainChat;
     private readonly Heights heights = new();
     private int first;
     private TranscriptRow? anchorRow; // identity of Shown[first], kept across regrouping
@@ -38,8 +39,11 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
 
     public TranscriptControl() : this(new TranscriptRows()) { }
 
-    public TranscriptControl(TranscriptRows rows)
+    public TranscriptControl(TranscriptRows rows) : this(rows, false) { }
+
+    internal TranscriptControl(TranscriptRows rows, bool mainChat)
     {
+        this.mainChat = mainChat;
         Rows = rows;
         ClipToBounds = true;
         SyncTrailer();
@@ -188,7 +192,7 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
             stale.Remove(row);
             if (!realized.TryGetValue(row, out var view))
             {
-                view = new TranscriptTemplate(row);
+                view = new TranscriptTemplate(row, mainChat);
                 realized.Add(row, view);
                 Children.Add(view);
                 ViewsCreated++;

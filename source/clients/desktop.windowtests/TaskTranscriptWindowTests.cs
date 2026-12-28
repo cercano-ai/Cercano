@@ -8,6 +8,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Xunit;
@@ -72,6 +73,15 @@ public class TaskTranscriptWindowTests
             foreach (var generic in new[] { "Task started.", "Model responded.", "Tool called.", "Tool completed.", "Tool failed." })
                 Assert.DoesNotContain(generic, texts);
             foreach (var secret in Secrets) Assert.DoesNotContain(secret, all);
+
+            if (OperatingSystem.IsMacOS())
+            {
+                var prose = Assert.Single(history.GetVisualDescendants().OfType<SelectableTextBlock>(), t =>
+                    t.Inlines?.OfType<Avalonia.Controls.Documents.Run>().Any(run => run.Text == "One test fails in the parser.") == true);
+                Assert.Equal(16, prose.FontSize);
+                var glyph = Assert.Single(prose.TextLayout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>());
+                Assert.Equal("Menlo", glyph.GlyphRun.GlyphTypeface.FamilyName);
+            }
 
             // Completed run folds to its summary with the failure count; no preview hand-off here.
             Assert.Contains(texts, t => t.StartsWith("1 failed · ") && t.EndsWith("ms") || t.StartsWith("1 failed · ") && t.EndsWith("s")); // live-observed duration

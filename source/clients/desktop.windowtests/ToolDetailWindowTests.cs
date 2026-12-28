@@ -8,6 +8,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media.TextFormatting;
 using Avalonia.VisualTree;
 using Wire = global::Agent;
 using Xunit;
@@ -46,6 +47,17 @@ public sealed class ToolDetailWindowTests
                 t.IsEffectivelyVisible && RenderedText(t)?.Contains("return 42") == true);
             Assert.Equal(Avalonia.Media.TextWrapping.Wrap, detail.TextWrapping);
             Assert.Contains(detail.Inlines!.OfType<Run>(), run => run.Text == "return" && run.Foreground != null);
+
+            if (OperatingSystem.IsMacOS())
+            {
+                var glyphs = detail.TextLayout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>().ToArray();
+                Assert.NotEmpty(glyphs);
+                Assert.All(glyphs, run =>
+                {
+                    Assert.Equal("Menlo", run.GlyphRun.GlyphTypeface.FamilyName);
+                    Assert.Equal(13, run.GlyphRun.FontRenderingEmSize);
+                });
+            }
 
             // Collapse: back to the summary without refetching.
             Click(window, toggle);

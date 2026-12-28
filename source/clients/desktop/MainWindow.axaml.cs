@@ -5,15 +5,22 @@ using Avalonia.VisualTree;
 
 namespace Cercano.Desktop;
 
-public sealed class HistoryView : ScrollViewer
+public class HistoryView : ScrollViewer
 {
     protected override Type StyleKeyOverride => typeof(ScrollViewer);
 
-    public HistoryView()
+    public HistoryView() : this(false) { }
+
+    private protected HistoryView(bool mainChat)
     {
         HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
-        DataContextChanged += (_, _) => Content = DataContext is TranscriptRows rows ? new TranscriptControl(rows) : null;
+        DataContextChanged += (_, _) => Content = DataContext is TranscriptRows rows ? new TranscriptControl(rows, mainChat) : null;
     }
+}
+
+public sealed class MainChatHistoryView : HistoryView
+{
+    public MainChatHistoryView() : base(true) { }
 }
 
 public partial class MainWindow : Window

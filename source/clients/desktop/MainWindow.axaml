@@ -542,7 +542,7 @@
                   Click="JumpTranscriptToLatest"><Path Width="14" Height="17"/></Button>
         </Grid>
         <Grid x:Name="MainTranscriptPane" Grid.Row="2" IsVisible="{Binding MainVisible}">
-          <vm:HistoryView x:Name="MainHistory" DataContext="{Binding Transcript}"/>
+          <vm:MainChatHistoryView x:Name="MainHistory" DataContext="{Binding Transcript}"/>
           <Grid RowDefinitions="Auto,*" IsVisible="{Binding ShowingProjectContext}" Background="{DynamicResource Deep}">
             <DockPanel Margin="16,8">
               <Button DockPanel.Dock="Right" Content="Close" Command="{Binding CloseProjectContext}"/>

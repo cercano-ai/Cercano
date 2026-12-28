@@ -10,6 +10,13 @@ namespace Cercano.Desktop;
 
 internal sealed class TranscriptTemplate : Border
 {
+    // Avalonia/Skia on macOS resolves this family to the OS's proportional SF face.
+    // Browser aliases and "SF Pro" can resolve to the app's Menlo default instead.
+    private static readonly FontFamily MacChatProse = new(".SF NS");
+    // Skia resolves the variable face at regular weight even when Bold is requested.
+    private static readonly FontVariationSettings MacChatBold = FontVariationSettings.Parse("wght=700");
+    private readonly bool useMacChatProse;
+
     private readonly SelectableTextBlock body = new()
     {
         FontSize = 16, LineHeight = 25, TextWrapping = TextWrapping.Wrap,
@@ -103,8 +110,11 @@ internal sealed class TranscriptTemplate : Border
         base.OnDetachedFromVisualTree(e);
     }
 
-    public TranscriptTemplate(TranscriptRow row)
+    public TranscriptTemplate(TranscriptRow row, bool mainChat = false)
     {
+        useMacChatProse = mainChat && OperatingSystem.IsMacOS() &&
+            row.Kind is TranscriptKind.User or TranscriptKind.Assistant;
+        if (useMacChatProse && row.Kind == TranscriptKind.User) body.FontFamily = MacChatProse;
         Margin = new(24, 9);
         MinHeight = 25;
         var (heading, accent) = row.Kind switch
@@ -223,7 +233,10 @@ internal sealed class TranscriptTemplate : Border
                 };
                 text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
                 if (row.Kind == TranscriptKind.User && !SavedBlocks.IsImagePlaceholder(block))
+                {
+                    if (useMacChatProse) text.FontFamily = MacChatProse;
                     SetPromptText(text, block.Text, ink);
+                }
                 else text.Text = block.Text;
                 host.Children.Add(text);
                 if (SavedBlocks.NeedsReplacement(block))
@@ -490,7 +503,7 @@ internal sealed class TranscriptTemplate : Border
     // without markers, strong Bright/bold, emphasis italic, inline code in the
     // buffer code color, fenced code on the code-block canvas, links in the
     // buffer link color underlined, quotes on a lifted canvas, rules muted.
-    private static void BuildMarkdown(StackPanel panel, IReadOnlyList<MarkdownBlock> blocks,
+    private void BuildMarkdown(StackPanel panel, IReadOnlyList<MarkdownBlock> blocks,
         string ink = "Body", double size = 16, double lineHeight = 25, Action<MarkdownBlock>? after = null)
     {
         panel.Children.Clear();
@@ -512,7 +525,7 @@ internal sealed class TranscriptTemplate : Border
         }
     }
 
-    private static SelectableTextBlock Prose(IReadOnlyList<MarkdownRun> runs,
+    private SelectableTextBlock Prose(IReadOnlyList<MarkdownRun> runs,
         string ink = "Body", double size = 16, double lineHeight = 25, bool bold = false)
     {
         var text = new SelectableTextBlock
@@ -520,13 +533,14 @@ internal sealed class TranscriptTemplate : Border
             FontSize = size, LineHeight = lineHeight, TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent
         };
         text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
+        if (useMacChatProse) text.FontFamily = MacChatProse;
         AddRuns(text, runs, ink, bold);
         return text;
     }
 
     // User prompts stay literal text; only closed `code` spans become inline code
     // runs in the same block (same code font and color as assistant Markdown).
-    private static void SetPromptText(SelectableTextBlock text, string value, string ink)
+    private void SetPromptText(SelectableTextBlock text, string value, string ink)
     {
         if (MarkdownText.ParseCodeSpans(value) is not { } runs)
         {
@@ -540,7 +554,7 @@ internal sealed class TranscriptTemplate : Border
         AddRuns(text, runs, ink, bold: false);
     }
 
-    private static void AddRuns(SelectableTextBlock text, IReadOnlyList<MarkdownRun> runs, string ink, bool bold)
+    private void AddRuns(SelectableTextBlock text, IReadOnlyList<MarkdownRun> runs, string ink, bool bold)
     {
         foreach (var run in runs)
         {
@@ -560,13 +574,17 @@ internal sealed class TranscriptTemplate : Border
                 inline.Bind(TextElement.ForegroundProperty,
                     new DynamicResourceExtension(run.Style.HasFlag(MarkdownStyle.Strong) ? "Strong" : ink));
             }
-            if (bold || run.Style.HasFlag(MarkdownStyle.Strong)) inline.FontWeight = FontWeight.Bold;
+            if (bold || run.Style.HasFlag(MarkdownStyle.Strong))
+            {
+                inline.FontWeight = FontWeight.Bold;
+                if (useMacChatProse && !run.Code) inline.FontVariations = MacChatBold;
+            }
             if (run.Style.HasFlag(MarkdownStyle.Emphasis)) inline.FontStyle = FontStyle.Italic;
             text.Inlines!.Add(inline);
         }
     }
 
-    private static SelectableTextBlock Heading(MarkdownHeading h)
+    private SelectableTextBlock Heading(MarkdownHeading h)
     {
         var (size, lineHeight) = h.Level switch { 1 => (20d, 27d), 2 => (18d, 25d), _ => (17d, 24d) };
         return Prose(h.Runs, ink: "Gold", size: size, lineHeight: lineHeight, bold: true);
@@ -599,7 +617,7 @@ internal sealed class TranscriptTemplate : Border
         return border;
     }
 
-    private static Border Quote(IReadOnlyList<MarkdownRun> runs, string ink, double size, double lineHeight)
+    private Border Quote(IReadOnlyList<MarkdownRun> runs, string ink, double size, double lineHeight)
     {
         var border = new Border
         {
@@ -612,7 +630,7 @@ internal sealed class TranscriptTemplate : Border
         return border;
     }
 
-    private static SelectableTextBlock Item(MarkdownItem item, string ink, double size, double lineHeight)
+    private SelectableTextBlock Item(MarkdownItem item, string ink, double size, double lineHeight)
     {
         var marker = item.Ordered ? $"{item.Marker}.  " : "•  ";
         var runs = new List<MarkdownRun> { new(marker) };
@@ -628,7 +646,7 @@ internal sealed class TranscriptTemplate : Border
     // Pipe tables: Auto-width grid columns align headers and cells; each cell
     // wraps at TableCellMaxWidth. The grid sits in a horizontal-only scroller,
     // so a wide table scrolls in place instead of widening the transcript row.
-    private static ScrollViewer Table(MarkdownTable table, string ink, double size, double lineHeight)
+    private ScrollViewer Table(MarkdownTable table, string ink, double size, double lineHeight)
     {
         var grid = new Grid { Name = "MarkdownTable" };
         int columns = table.Aligns.Count;
