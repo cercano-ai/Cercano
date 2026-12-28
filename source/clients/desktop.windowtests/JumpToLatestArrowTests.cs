@@ -87,14 +87,61 @@ public sealed class JumpToLatestArrowTests
             Assert.True(transcript.Following);
             Assert.Null(vm.Transcript.ScrollBookmark);
             Assert.False(jump.IsEffectivelyVisible);
+            Assert.False(jump.Focus());
+            window.MouseMove(center);
+            Assert.False(jump.IsPointerOver);
         }
         finally { window.Close(); }
     }
 
-    [AvaloniaFact]
-    public void ArrowStillAppearsWithoutARecap()
+    [AvaloniaTheory]
+    [InlineData("Short recap")]
+    [InlineData("A recap with enough words to wrap over several lines in the main chat footer, even while idle.")]
+    public void RecapBoundsStayFixedWhenScrollingRevealsArrow(string text)
+    {
+        var vm = new WorkspaceViewModel { Selected = new("one", "One", "", text) };
+        for (int i = 0; i < 100; i++)
+            vm.Transcript.Append(new($"row-{i}", TranscriptKind.Assistant, $"Synthetic message {i}"));
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            Settle(window);
+            var history = window.FindControl<HistoryView>("MainHistory")!;
+            var transcript = Assert.IsType<TranscriptControl>(history.Content);
+            var jump = window.FindControl<Button>("MainJumpToLatest")!;
+            var recap = window.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Single(t => t.Text == vm.Recap && t.IsEffectivelyVisible);
+            var line = jump.FindAncestorOfType<Grid>()!;
+            Assert.True(transcript.Following);
+            Assert.False(jump.IsEffectivelyVisible);
+            var recapHidden = InWindow(recap, window);
+            var lineHidden = InWindow(line, window);
+
+            var center = InWindow(history, window).Center;
+            window.MouseMove(center);
+            window.MouseWheel(center, new Vector(0, 1));
+            Settle(window);
+            Assert.False(transcript.Following);
+            Assert.True(jump.IsEffectivelyVisible);
+            var recapShown = InWindow(recap, window);
+            var lineShown = InWindow(line, window);
+
+            var bounds = $"Recap (x,y,w,h): hidden {recapHidden}, shown {recapShown}; " +
+                $"line: hidden {lineHidden}, shown {lineShown}; shown button: {InWindow(jump, window)}";
+            TestContext.Current.TestOutputHelper?.WriteLine(bounds);
+            Assert.True(recapHidden == recapShown && lineHidden == lineShown, bounds);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ArrowStillAppearsWithoutARecap(bool readOnly)
     {
         var vm = new WorkspaceViewModel { Selected = new("one", "One", "", "") };
+        if (readOnly) await vm.WatchAsync(new EmptyViewer(), default);
         for (int i = 0; i < 100; i++)
             vm.Transcript.Append(new($"row-{i}", TranscriptKind.Assistant, $"Synthetic message {i}"));
         var window = new MainWindow { DataContext = vm };
@@ -105,13 +152,27 @@ public sealed class JumpToLatestArrowTests
             var transcript = Assert.IsType<TranscriptControl>(window.FindControl<HistoryView>("MainHistory")!.Content);
             var jump = window.FindControl<Button>("MainJumpToLatest")!;
             Assert.False(vm.HasRecap);
+            Assert.Equal(!readOnly, vm.ShowComposer);
+            Assert.False(jump.IsEffectivelyVisible);
+            var line = jump.FindAncestorOfType<Grid>()!;
+            var hiddenHeight = line.Bounds.Height;
             transcript.ScrollToRow(10);
             Settle(window);
             Assert.True(jump.IsEffectivelyVisible);
+            Assert.True(line.Bounds.Height > 0);
+            Assert.Equal(readOnly ? 0 : line.Bounds.Height, hiddenHeight);
             var history = InWindow(window.FindControl<HistoryView>("MainHistory")!, window);
             Assert.True(InWindow(jump, window).Top >= history.Bottom - 0.5, "arrow must sit below the transcript, not over it");
         }
         finally { window.Close(); }
+    }
+
+    private sealed class EmptyViewer : IReplyViewer
+    {
+        public IAsyncEnumerable<Agent.StreamProcessResponse> Replies(CancellationToken token) =>
+            AsyncEnumerable.Empty<Agent.StreamProcessResponse>();
+        public Task<Agent.GetConversationTurnsResponse> Snapshot(CancellationToken token) =>
+            throw new NotSupportedException();
     }
 
     private static void AssertBare(Button button)

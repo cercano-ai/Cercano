@@ -558,8 +558,10 @@
                 <SelectableTextBlock Grid.Column="1" Foreground="{DynamicResource Gold}" FontSize="15" LineHeight="21" FontStyle="Italic" Text="{Binding Recap}" TextWrapping="Wrap"/>
               </Grid>
             </Panel>
-            <Panel Grid.Column="1" IsVisible="{Binding MainVisible}">
-              <Button x:Name="MainJumpToLatest" Classes="jump-to-latest" Margin="12,8,0,0"
+            <Panel Grid.Column="1" Width="40" IsVisible="{Binding MainVisible}">
+              <!-- Reserve the button plus its margins without creating a blank row in read-only viewing. -->
+              <Border Height="33" IsVisible="{Binding ShowComposer}" IsHitTestVisible="False"/>
+              <Button x:Name="MainJumpToLatest" Classes="jump-to-latest" Width="28" Height="25" Margin="12,8,0,0"
                       AutomationProperties.Name="Jump to latest" ToolTip.Tip="Jump to latest"
                       IsVisible="{Binding !#MainHistory.((vm:TranscriptControl)Content).Following, FallbackValue=False}"
                       Click="JumpTranscriptToLatest"><Path Width="14" Height="17"/></Button>
