@@ -103,6 +103,11 @@ internal sealed class TranscriptSelection
 
     private void OnPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (e.Source is Visual source && (source is CodeCopyButton || source.FindAncestorOfType<CodeCopyButton>() != null))
+        {
+            return; // The code action is independent of the user's text selection.
+        }
+
         if (e.Source is not SelectableTextBlock)
         {
             // Presses elsewhere in the transcript (toggles, buttons) collapse the selection, as usual.

@@ -13,7 +13,7 @@ internal abstract record MarkdownBlock;
 
 internal sealed record MarkdownParagraph(IReadOnlyList<MarkdownRun> Runs) : MarkdownBlock;
 internal sealed record MarkdownHeading(int Level, IReadOnlyList<MarkdownRun> Runs) : MarkdownBlock;
-internal sealed record MarkdownCodeBlock(string Language, string Text) : MarkdownBlock;
+internal sealed record MarkdownCodeBlock(string Language, string Text, bool Fenced = false) : MarkdownBlock;
 internal sealed record MarkdownQuote(IReadOnlyList<MarkdownRun> Runs) : MarkdownBlock;
 internal sealed record MarkdownItem(int Indent, bool Ordered, string Marker, IReadOnlyList<MarkdownRun> Runs) : MarkdownBlock;
 internal sealed record MarkdownRule() : MarkdownBlock;
@@ -74,7 +74,7 @@ internal static class MarkdownText
                 i++;
                 while (i < lines.Length && !IsFenceClose(lines[i], open.Mark)) { body.Add(lines[i]); i++; }
                 i++; // past the closing fence (or past the end)
-                blocks.Add(new MarkdownCodeBlock(open.Info, string.Join("\n", body)));
+                blocks.Add(new MarkdownCodeBlock(open.Info, string.Join("\n", body), Fenced: true));
                 continue;
             }
 

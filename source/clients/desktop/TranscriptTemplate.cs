@@ -593,6 +593,7 @@ internal sealed class TranscriptTemplate : Border
     private static Border CodeBlock(MarkdownCodeBlock code, IReadOnlyList<ToolDetailText.Segment>? segments = null)
     {
         var inner = new StackPanel();
+        var header = code.Fenced ? new Grid { ColumnDefinitions = new("*,Auto") } : null;
         if (code.Language.Length != 0)
         {
             var label = new TextBlock
@@ -600,7 +601,21 @@ internal sealed class TranscriptTemplate : Border
                 Text = code.Language, FontFamily = new FontFamily("Menlo, Consolas, monospace"), FontSize = 12
             };
             label.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("InlineCode"));
-            inner.Children.Add(label);
+            if (header is null) inner.Children.Add(label);
+            else
+            {
+                label.TextTrimming = TextTrimming.CharacterEllipsis;
+                label.Margin = new(0, 0, 6, 0);
+                label.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+                header.Children.Add(label);
+            }
+        }
+        if (header is not null)
+        {
+            var copy = new CodeCopyButton(code.Text);
+            Grid.SetColumn(copy, 1);
+            header.Children.Add(copy);
+            inner.Children.Add(header);
         }
         var text = new SelectableTextBlock
         {
