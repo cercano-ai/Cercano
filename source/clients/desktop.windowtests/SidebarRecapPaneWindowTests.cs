@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -153,8 +155,8 @@ public sealed class SidebarRecapPaneWindowTests
                 $"list item [{string.Join(",", item.Classes)}] paints {presenter.Background}");
         }
 
-        // A visible pin only on pinned chats; Pin lives in the … menu.
-        Assert.Empty(VisiblePins(window));
+        // The … menu still supports pinning alongside the direct row button.
+        Assert.DoesNotContain(VisiblePins(window), b => b.Classes.Contains("pinned"));
         var actions = ActionsButton(window, "Terrain");
         var flyout = Assert.IsType<MenuFlyout>(actions.Flyout);
         flyout.ShowAt(actions);
@@ -167,7 +169,7 @@ public sealed class SidebarRecapPaneWindowTests
         flyout.Hide();
         Settle(window);
         Assert.Contains(model.Sidebar, e => e.Pinned && e.Chat?.Title == "Terrain");
-        var visiblePin = Assert.Single(VisiblePins(window));
+        var visiblePin = Assert.Single(VisiblePins(window), b => b.Classes.Contains("pinned"));
         Assert.Equal("Unpin chat", AutomationProperties.GetName(visiblePin));
         var pinnedActions = ActionsButton(window, "Terrain");
         ((MenuFlyout)pinnedActions.Flyout!).ShowAt(pinnedActions);
@@ -177,7 +179,7 @@ public sealed class SidebarRecapPaneWindowTests
         Settle(window);
         Click(window, visiblePin);
         Settle(window);
-        Assert.Empty(VisiblePins(window));
+        Assert.DoesNotContain(VisiblePins(window), b => b.Classes.Contains("pinned"));
 
         // Project name is primary (Gold); its path is muted secondary text.
         var header = Assert.Single(VisibleButtons(window), b => AutomationProperties.GetName(b) == $"Collapse {fixture.Lunie}");
@@ -187,6 +189,155 @@ public sealed class SidebarRecapPaneWindowTests
         Assert.Equal(Brush(window, "Gold"), name.Foreground);
         Assert.Equal(Brush(window, "Muted"), path.Foreground);
         Assert.True(InWindow(window, path).Left > InWindow(window, name).Left);
+    }
+
+    [AvaloniaFact]
+    public async Task UnpinnedChatHasAnAlwaysVisibleDirectPinButton()
+    {
+        using var session = new Session([new("target", "Target", "fixture-project", "Target recap")]);
+        var model = new WorkspaceViewModel();
+        await model.LoadAsync(session, "fixture", CancellationToken.None);
+        var window = new MainWindow { DataContext = model };
+        window.Show();
+        try
+        {
+            Settle(window);
+            var row = ChatButton(window, "Target").GetVisualAncestors().OfType<Border>()
+                .First(b => b.Classes.Contains("chat-row"));
+            var pin = Assert.Single(row.GetVisualDescendants().OfType<Button>(), b => b.Classes.Contains("pin"));
+            Assert.True(pin.IsEffectivelyVisible,
+                $"Target pin: visible={pin.IsVisible}, bounds={pin.Bounds}, opacity={pin.Opacity}, " +
+                $"name={AutomationProperties.GetName(pin)}, command={pin.Command is not null}");
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DirectPinClicksRoundTripFromRecentsAndFolderWithoutNavigating(bool fromRecents)
+    {
+        const string identity = "pin-fixture";
+        var scope = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
+        var root = Directory.CreateTempSubdirectory("desktop-sidebar-pin-");
+        using var session = new Session([
+            new("active", "Active", "fixture-project", "Active recap"),
+            new("target", "Target", "fixture-project", "Target recap")
+        ]);
+        var model = new WorkspaceViewModel();
+        var window = new MainWindow { DataContext = model,
+            RequestedThemeVariant = fromRecents ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light };
+        try
+        {
+            var file = System.IO.Path.Combine(root.FullName, "navigation.json");
+            var navigation = new ChatNavigation(file);
+            navigation.RecordExplicitOpen(scope, "target");
+            await model.LoadAsync(session, "fixture", CancellationToken.None);
+            await model.ConfigureNavigationAsync(identity, navigation);
+            model.Selected = model.Chats.Single(c => c.Id == "active");
+            await model.HistoryLoaded;
+            model.Draft = "Unsent draft";
+            var selected = model.Selected;
+            var transcript = model.Transcript;
+            var changes = new List<string?>();
+            model.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+            window.Show();
+            Settle(window);
+            var outside = InWindow(window, Named<Grid>(window, "ProjectsPane")).TopRight + new Vector(40, 160);
+            window.MouseMove(outside);
+            Settle(window);
+
+            Button[] TargetPins() => VisiblePins(window).Where(b => b.DataContext is SidebarEntry { Chat.Id: "target" })
+                .OrderBy(b => InWindow(window, b).Top).ToArray();
+            void AssertNoNavigation(bool pinned)
+            {
+                Assert.Same(selected, model.Selected);
+                Assert.Same(transcript, model.Transcript);
+                Assert.Equal("Unsent draft", model.Draft);
+                Assert.DoesNotContain(nameof(model.Selected), changes);
+                Assert.Single(SelectedRows(window));
+                var saved = new ChatNavigation(file).Get(scope);
+                Assert.Equal(new[] { "target" }, saved.Recents);
+                Assert.Equal(pinned ? new[] { "target" } : Array.Empty<string>(), saved.Pins);
+            }
+
+            var copies = TargetPins();
+            Assert.Equal(2, copies.Length);
+            Assert.True(Assert.IsType<SidebarEntry>(copies[0].DataContext).HasProjectCopy);
+            Assert.False(Assert.IsType<SidebarEntry>(copies[1].DataContext).HasProjectCopy);
+            Assert.All(copies, b => AssertPin(window, b, pinned: false));
+            var outline = Assert.IsType<Path>(copies[0].Content);
+            var geometry = outline.Data!.Bounds;
+            var slot = InWindow(window, copies[0]).Width;
+            var pin = copies[fromRecents ? 0 : 1];
+            var hit = PinHit(pin);
+            Assert.True(pin.Focus(NavigationMethod.Tab));
+            Settle(window);
+            Assert.Equal(Brush(window, "Gold"), hit.BorderBrush);
+            Assert.Equal("Target", Named<TextBlock>(window, "SidebarRecapTitle").Text);
+            Hover(window, pin);
+            Assert.True(pin.IsPointerOver);
+            Assert.Equal(Brush(window, "Strong"), Assert.IsType<Path>(pin.Content).Stroke);
+            Assert.True(hit.Background is ISolidColorBrush { Color.A: 0 });
+
+            ClickPinSlot(window, pin);
+            Settle(window);
+            window.MouseMove(outside);
+            Settle(window);
+            var filled = Assert.Single(TargetPins());
+            AssertPin(window, filled, pinned: true);
+            Assert.Equal(geometry, Assert.IsType<Path>(filled.Content).Data!.Bounds);
+            Assert.Equal(slot, InWindow(window, filled).Width);
+            AssertNoNavigation(pinned: true);
+
+            ClickPinSlot(window, filled);
+            Settle(window);
+            window.MouseMove(outside);
+            Settle(window);
+            copies = TargetPins();
+            Assert.Equal(2, copies.Length);
+            Assert.All(copies, b =>
+            {
+                AssertPin(window, b, pinned: false);
+                Assert.Equal(slot, InWindow(window, b).Width);
+            });
+            AssertNoNavigation(pinned: false);
+            Assert.Equal("Active", Named<TextBlock>(window, "SidebarRecapTitle").Text);
+        }
+        finally
+        {
+            window.Close();
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static void AssertPin(Window window, Button button, bool pinned)
+    {
+        Assert.True(button.IsEnabled && button.Focusable);
+        Assert.Equal(1, button.Opacity);
+        Assert.Equal(pinned ? "Unpin chat" : "Pin chat", AutomationProperties.GetName(button));
+        Assert.Equal(AutomationProperties.GetName(button), ToolTip.GetTip(button));
+        var icon = Assert.IsType<Path>(button.Content);
+        Assert.Equal(Brush(window, pinned ? "Gold" : "Pin"), icon.Stroke);
+        if (pinned) Assert.Equal(Brush(window, "Gold"), icon.Fill);
+        else Assert.Null(icon.Fill);
+        var hit = PinHit(button);
+        Assert.True(hit.Background is ISolidColorBrush { Color.A: 0 });
+        Assert.True(hit.BorderBrush is ISolidColorBrush { Color.A: 0 });
+    }
+
+    private static Border PinHit(Button button) =>
+        Assert.Single(button.GetVisualDescendants().OfType<Border>(), b => b.Name == "PART_PinHit");
+
+    private static void ClickPinSlot(Window window, Button button)
+    {
+        // Hit the transparent edge of the slot, not the painted pushpin.
+        var bounds = InWindow(window, button);
+        var point = new Point(bounds.Left + 3, bounds.Center.Y);
+        Assert.True(point.X < InWindow(window, Assert.IsType<Path>(button.Content)).Left);
+        window.MouseMove(point);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
     }
 
     private static IEnumerable<Button> VisiblePins(Window window) =>
