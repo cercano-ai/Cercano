@@ -32,7 +32,8 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
     public bool HasRecap => Recap != null;
     public string PinLabel => Pinned ? "Unpin" : "Pin";
     public string PinName => Pinned ? "Unpin chat" : "Pin chat";
-    public bool Selected => Chat != null && Model.Selected is { } chat && chat.Id == Chat.Id;
+    internal bool HasProjectCopy { get; init; }
+    public bool Selected => !HasProjectCopy && Chat != null && Model.Selected is { } chat && chat.Id == Chat.Id;
     public void Open() { if (Chat != null) Model.OpenChat(Chat); }
     public void TogglePin() { if (Chat != null) Model.TogglePin(Chat); }
     public void ToggleProject() { if (ProjectKey is { } project) Model.ToggleProject(project); }
@@ -84,8 +85,19 @@ public sealed partial class WorkspaceViewModel
                 yield return Entry(visible[id], true);
                 visible.Remove(id);
             }
-            // Search reveals matching project rows without resetting the window's folds.
             var searching = Query.Length != 0;
+            if (!searching)
+            {
+                var recent = state.Recents.Where(visible.ContainsKey).Take(8).ToArray();
+                if (recent.Length != 0) yield return new("RECENTS", null, false, this);
+                foreach (var id in recent)
+                {
+                    var chat = visible[id];
+                    // Keep a single highlight on the project row, or on this copy if folded.
+                    yield return Entry(chat) with { HasProjectCopy = !ProjectFolded(chat.Project) };
+                }
+            }
+            // Search reveals matching project rows without resetting the window's folds.
             foreach (var project in visible.Values.GroupBy(c => c.Project))
             {
                 var collapsed = !searching && ProjectFolded(project.Key);
@@ -97,10 +109,6 @@ public sealed partial class WorkspaceViewModel
                 if (!collapsed)
                     foreach (var chat in project) yield return Entry(chat);
             }
-            if (searching) yield break;
-            var recent = state.Recents.Where(visible.ContainsKey).Take(8).ToArray();
-            if (recent.Length != 0) yield return new("RECENTS", null, false, this);
-            foreach (var id in recent) yield return Entry(visible[id]);
         }
     }
 

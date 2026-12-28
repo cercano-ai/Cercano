@@ -143,7 +143,7 @@ public sealed class SidebarRecapPaneWindowTests
         Settle(window);
         Assert.Equal("General", model.Selected?.Title);
         var row = Assert.Single(SelectedRows(window));
-        Assert.Same(row, ChatButton(window, "General").GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("chat-row")));
+        Assert.Contains(row.GetVisualDescendants().OfType<Button>(), b => b.Content is TextBlock { Text: "General" });
         foreach (var item in pane.GetVisualDescendants().OfType<ListBoxItem>())
         {
             var presenter = item.GetVisualDescendants().OfType<ContentPresenter>().First(p => p.Name == "PART_ContentPresenter");

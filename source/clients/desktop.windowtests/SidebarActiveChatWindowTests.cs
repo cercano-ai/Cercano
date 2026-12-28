@@ -40,6 +40,23 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
     }
 
     [AvaloniaFact]
+    public async Task OpeningAChatRevealsItsProjectRowEvenWhenItAppearsInRecents()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var (window, model) = (fixture.Window, fixture.Model);
+        Assert.Equal(0, List(window).Offset.Y);
+
+        model.Sidebar.Single(e => e.Chat?.Id == "g7").Open();
+        await model.HistoryLoaded;
+        Settle(window);
+
+        Assert.Equal(2, model.Sidebar.Count(e => e.Chat?.Id == "g7"));
+        Assert.True(List(window).Offset.Y > 0); // The Recents copy is already near the top.
+        AssertInView(window, "Gamma 7");
+        Assert.Contains("selected", Row(window, "Gamma 7").Classes);
+    }
+
+    [AvaloniaFact]
     public async Task ResumingAChatThroughTheModelRevealsItAgainAfterAnExplicitCollapse()
     {
         await using var fixture = await Fixture.StartAsync(resumable: true);

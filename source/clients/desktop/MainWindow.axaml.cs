@@ -323,11 +323,15 @@ public partial class MainWindow : Window
     }
 
     // Called only for an actual selection or resume; runs after the rebuilt list is laid out.
+    // Prefer the project row to its earlier Recents copy; a pinned row has no duplicate.
     private void RevealSidebarChat(string id) => Dispatcher.UIThread.Post(() =>
     {
         if (this.FindControl<ListBox>("ChatList") is { IsEffectivelyVisible: true } list &&
-            list.Items.OfType<SidebarEntry>().FirstOrDefault(e => e.Chat?.Id == id) is { } entry)
+            list.Items.OfType<SidebarEntry>().FirstOrDefault(e => e.Chat?.Id == id && !e.HasProjectCopy) is { } entry)
+        {
+            list.UpdateLayout();
             list.ScrollIntoView(entry);
+        }
     }, DispatcherPriority.Background);
 
     // Design B recap preview: hover and keyboard focus only change what the fixed

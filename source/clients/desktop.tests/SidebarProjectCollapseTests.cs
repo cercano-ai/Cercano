@@ -21,6 +21,23 @@ public sealed class SidebarProjectCollapseTests : IDisposable
         new("b1", "Beta 1", Beta, ""), new("b2", "Beta 2", Beta, "")
     ];
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecentsPrecedeProjectGroupsAndFollowPinnedWhenPresent(bool pinLatest)
+    {
+        var vm = await Start();
+        foreach (var id in new[] { "a2", "b2", "b1" })
+            vm.OpenChat(vm.Chats.Single(c => c.Id == id));
+        await vm.HistoryLoaded;
+        if (pinLatest) vm.TogglePin(vm.Chats.Single(c => c.Id == "b1"));
+
+        string[] expected = pinLatest
+            ? ["PINNED", "b1", "RECENTS", "b2", "a2", Alpha, "a1", "a2", Beta, "b2"]
+            : ["RECENTS", "b1", "b2", "a2", Alpha, "a1", "a2", Beta, "b1", "b2"];
+        Assert.Equal(expected, vm.Sidebar.Select(row => row.Chat?.Id ?? row.Label));
+    }
+
     [Fact]
     public async Task ExplicitCollapseSurvivesRestart()
     {
