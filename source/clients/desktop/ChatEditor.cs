@@ -70,6 +70,16 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
         });
     }
 
+    internal void FocusDraftForSidebarSwitch()
+    {
+        if (workspace is not { ShowComposer: true } model ||
+            Child is not DraftBox { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, IsReadOnly: false } box ||
+            !IsCurrent(model, box) || !box.Focus()) return;
+
+        // Keep the saved caret but don't let immediate typing replace a retained selection.
+        box.SelectionStart = box.SelectionEnd = box.CaretIndex;
+    }
+
     public async Task AttachFilesAsync(Func<Task<IReadOnlyList<IStorageItem>>> choose)
     {
         if (Child is not DraftBox box || workspace is not { Viewing: false } model ||

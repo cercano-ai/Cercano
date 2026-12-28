@@ -101,6 +101,7 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         window.MouseUp(button.Center, MouseButton.Left);
         Settle(window);
         Assert.True(flyout.IsOpen);
+        Assert.False(Named<ChatEditor>(window, "Composer").IsKeyboardFocusWithin);
         Assert.Equal(1, actions.Opacity);
         Assert.Equal(Selected, model.Selected?.Title);
         Assert.Contains("selected", Row(window, Selected).Classes);

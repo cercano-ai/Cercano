@@ -341,6 +341,19 @@ public partial class MainWindow : Window
         }
     }, DispatcherPriority.Background);
 
+    private void OpenSidebarChat(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (sender is not Button { IsEffectivelyEnabled: true, DataContext: SidebarEntry { Chat: { } chat } entry } ||
+            !ReferenceEquals(DataContext, entry.Model) || OwnedWindows.Any(w => w.IsDialog)) return;
+
+        var switching = entry.Model.Selected?.Id != chat.Id;
+        entry.Open();
+        // Selection swaps the draft synchronously. Do not retry after layout or history
+        // loading: by then the user may have moved focus elsewhere.
+        if (switching && IsActive && entry.Model.Selected?.Id == chat.Id)
+            Composer.FocusDraftForSidebarSwitch();
+    }
+
     private void ChangeSidebarPage(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
     {
         if (sender is not Button { DataContext: SidebarEntry { Paging: true } page } button ||

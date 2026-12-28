@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -54,6 +55,147 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
         Assert.True(List(window).Offset.Y > 0); // The Recents copy is already near the top.
         AssertInView(window, "Gamma 7");
         Assert.Contains("selected", Row(window, "Gamma 7").Classes);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SwitchingChatsFromSidebarLetsTypingContinueInTheDestinationDraft(bool keyboard)
+    {
+        await using var fixture = await Fixture.StartAsync(twoChats: true);
+        var (window, model) = (fixture.Window, fixture.Model);
+        var first = model.Selected;
+        model.Draft = "first draft";
+        model.Selected = model.Chats.Single(c => c.Id == "a2");
+        model.Draft = "second draft";
+        var destination = Assert.IsAssignableFrom<TextBox>(Named<ChatEditor>(window, "Composer").Child);
+        destination.CaretIndex = 6;
+        destination.SelectionStart = 0;
+        destination.SelectionEnd = 6;
+        model.Selected = first;
+        Settle(window);
+
+        var open = OpenButton(window, "Alpha 2");
+        if (keyboard)
+        {
+            Assert.True(open.Focus(NavigationMethod.Tab));
+            ActivateWithEnter(window);
+        }
+        else
+        {
+            Assert.True(Named<TextBox>(window, "ChatSearch").Focus());
+            Click(window, open);
+        }
+
+        // Type without waiting for history or manually focusing the destination.
+        var focused = window.FocusManager?.GetFocusedElement();
+        var before = destination.Text;
+        window.KeyTextInput("!");
+        output.WriteLine($"{(keyboard ? "Enter" : "pointer")}: selected={model.Selected?.Id}; " +
+            $"focused={focused?.GetType().Name ?? "<none>"}; destination={ReferenceEquals(focused, destination)}; " +
+            $"text before='{before}', after='{destination.Text}', model='{model.Draft}'");
+        Assert.Equal("a2", model.Selected?.Id);
+        Assert.Equal("second draft", before);
+        Assert.Same(destination, focused);
+        Assert.Equal("second! draft", destination.Text);
+        Assert.Equal(destination.Text, model.Draft);
+
+        model.Selected = first;
+        Assert.Equal("first draft", model.Draft);
+        await model.HistoryLoaded;
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SidebarSwitchDoesNotFocusAnUnavailableDraft(bool readOnly)
+    {
+        await using var fixture = await Fixture.StartAsync(twoChats: true);
+        var (window, model) = (fixture.Window, fixture.Model);
+        var first = model.Selected;
+        model.Selected = model.Chats.Single(c => c.Id == "a2");
+        model.Draft = "untouched";
+        var field = Assert.IsAssignableFrom<TextBox>(Named<ChatEditor>(window, "Composer").Child);
+        if (readOnly) field.IsReadOnly = true;
+        else field.IsEnabled = false;
+        model.Selected = first;
+        Settle(window);
+
+        Click(window, OpenButton(window, "Alpha 2"));
+        Assert.Equal("a2", model.Selected?.Id);
+        Assert.NotSame(field, window.FocusManager?.GetFocusedElement());
+        window.KeyTextInput("!");
+        Assert.Equal("untouched", model.Draft);
+        await model.HistoryLoaded;
+    }
+
+    [AvaloniaFact]
+    public async Task LateHistoryAndSidebarRefreshDoNotReclaimFocus()
+    {
+        var history = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var fixture = await Fixture.StartAsync(twoChats: true, secondHistoryGate: history.Task);
+        var (window, model) = (fixture.Window, fixture.Model);
+        var search = Named<TextBox>(window, "ChatSearch");
+        Task loading;
+        try
+        {
+            Click(window, OpenButton(window, "Alpha 2"));
+            loading = model.HistoryLoaded;
+            Assert.Equal("a2", model.Selected?.Id);
+            Assert.False(loading.IsCompleted);
+            Assert.Same(Named<ChatEditor>(window, "Composer").Child, window.FocusManager?.GetFocusedElement());
+            Assert.True(search.Focus());
+        }
+        finally { history.SetResult(); }
+
+        await loading;
+        Settle(window);
+        Assert.Same(search, window.FocusManager?.GetFocusedElement());
+        model.Query = "Alpha";
+        Settle(window);
+        Assert.Same(search, window.FocusManager?.GetFocusedElement());
+    }
+
+    [AvaloniaFact]
+    public async Task SidebarDoesNotTakeFocusFromAnOwnedModalDialog()
+    {
+        await using var fixture = await Fixture.StartAsync(twoChats: true);
+        var window = fixture.Window;
+        var open = OpenButton(window, "Alpha 2");
+        var field = new TextBox();
+        var dialog = new Window { Content = field };
+        var closed = dialog.ShowDialog(window);
+        try
+        {
+            Settle(dialog);
+            Assert.True(field.Focus());
+            // Headless pointer injection bypasses native owner input blocking. Exercise
+            // the routed activation guard without moving focus on pointer-down.
+            open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("a1", fixture.Model.Selected?.Id);
+            Assert.False(Named<ChatEditor>(window, "Composer").IsKeyboardFocusWithin);
+            Assert.Same(field, dialog.FocusManager?.GetFocusedElement());
+            dialog.KeyTextInput("dialog text");
+            Assert.Equal("dialog text", field.Text);
+        }
+        finally { dialog.Close(); }
+        await closed;
+    }
+
+    private static Button OpenButton(Window window, string title) =>
+        Title(window, title).GetVisualAncestors().OfType<Button>().First();
+
+    private static void Click(Window window, Button button)
+    {
+        var point = InWindow(window, button).Center;
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+    }
+
+    private static void ActivateWithEnter(Window window)
+    {
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
     }
 
     [AvaloniaFact]
@@ -310,7 +452,7 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
         public IReadOnlyList<string> Resumes => track ?? [];
         private DirectoryInfo? root;
 
-        public static async Task<Fixture> StartAsync(bool resumable = false, bool twoChats = false)
+        public static async Task<Fixture> StartAsync(bool resumable = false, bool twoChats = false, Task? secondHistoryGate = null)
         {
             var parent = System.IO.Path.GetDirectoryName(Gamma)!;
             var activity = DateTimeOffset.UtcNow;
@@ -330,7 +472,7 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
                     return Task.FromResult<IAgentSession>(new Session(chats, id));
                 }));
             }
-            await model.LoadAsync(new Session(twoChats ? chats.Take(2).ToArray() : chats, resumable ? "mine" : null),
+            await model.LoadAsync(new Session(twoChats ? chats.Take(2).ToArray() : chats, resumable ? "mine" : null, secondHistoryGate),
                 "fixture", CancellationToken.None);
             await model.ConfigureNavigationAsync("fixture", new ChatNavigation(System.IO.Path.Combine(root.FullName, "navigation.json")));
             model.Selected = model.Chats.Single(c => c.Id == "a1");
@@ -357,7 +499,7 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
         }
     }
 
-    private sealed class Session(IReadOnlyList<ChatSummary> chats, string? pin) : IAgentSession, ITurnSession
+    private sealed class Session(IReadOnlyList<ChatSummary> chats, string? pin, Task? secondHistoryGate = null) : IAgentSession, ITurnSession
     {
         public string? PinnedConversation => pin;
         public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult(chats);
@@ -365,6 +507,7 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
         public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [EnumeratorCancellation] CancellationToken token)
         {
             await Task.Yield();
+            if (id == "a2" && secondHistoryGate is not null) await secondHistoryGate.WaitAsync(token);
             token.ThrowIfCancellationRequested();
             yield return new(false, [new() { Id = $"{id}-turn", Role = "assistant", Content = $"History for {id}" }]);
         }

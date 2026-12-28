@@ -421,7 +421,7 @@
                       GotFocus="SidebarRowGotFocus" LostFocus="SidebarRowLostFocus">
                 <Grid ColumnDefinitions="*,Auto,Auto">
                   <Border Classes="chat-rail"/>
-                  <Button Classes="chat-open" Command="{Binding Open}" HorizontalAlignment="Stretch" Padding="12,5" Background="Transparent">
+                  <Button Classes="chat-open" Click="OpenSidebarChat" HorizontalAlignment="Stretch" Padding="12,5" Background="Transparent">
                     <TextBlock Classes="chat-title" Text="{Binding Label}"/>
                   </Button>
                   <Button Grid.Column="1" Classes="pin" Classes.pinned="{Binding Pinned}" Command="{Binding TogglePin}"
