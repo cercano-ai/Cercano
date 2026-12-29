@@ -53,8 +53,8 @@ const valueBlocks = [
   {
     label: "Token efficiency",
     title: "Make your tokens go further.",
-    body: "Smart routing sends difficult work to powerful models and bounded work to cheaper or local ones.",
-    link: `${docsUrl}/cercano/routing/`,
+    body: "Balance work across subscriptions, API providers, and local models by choosing a route for each task.",
+    link: "#routing",
     linkLabel: "Model routing",
     visual: "routing",
   },
@@ -75,6 +75,10 @@ const valueBlocks = [
     visual: "multimodal",
   },
 ];
+
+function RouteIcon({ icon }: { icon: string }) {
+  return <span className="route-icon" aria-hidden="true" style={{ maskImage: `url("${assetUrl(`/providers/${icon}.svg`)}")` }} />;
+}
 
 export default function Home() {
   const [theme, setTheme] = useState<"day" | "night">("day");
@@ -281,6 +285,57 @@ export default function Home() {
               </article>
             ))}
           </div>
+        </section>
+
+        <section className="control routing" id="routing" aria-labelledby="routing-title">
+          <div>
+            <p className="section-label">Smart model routing</p>
+            <h2 id="routing-title">One chat. You choose which models do the work.</h2>
+            <p>Keep your favorite model in the main chat. Have a local model explore the codebase, send reviews to a second provider, and let a lightweight model handle background compaction.</p>
+            <p>Choose where each type of work runs and how much reasoning power it needs. Cercano applies your choices automatically, spreading the load across your accounts and hardware so your tokens go further.</p>
+            <p>Hit your primary account’s quota? Cercano switches to the next backup account you’ve configured.</p>
+            <div className="routing-links">
+              <a className="text-link" href={`${docsUrl}/cercano/routing/`}>Explore model routing</a>
+              <a className="text-link" href={`${docsUrl}/cercano/metrics/`}>Token metrics</a>
+            </div>
+          </div>
+          <figure className="route-example">
+            <figcaption>Example routing configuration</figcaption>
+            <div className="route-map">
+              <div className="route-chat">
+                <div className="chat-bar"><img src={assetUrl("/icon.svg")} alt="" />Main chat</div>
+                <div className="chat-turn">
+                  <strong>You</strong>
+                  <p>Add dark mode to the dashboard.</p>
+                </div>
+                <div className="chat-turn">
+                  <strong><RouteIcon icon="claude" />Claude Opus</strong>
+                  <p>On it!</p>
+                </div>
+                <div className="chat-prompt" aria-hidden="true">❯ <span /></div>
+              </div>
+              <svg aria-hidden="true" viewBox="0 0 100 500" preserveAspectRatio="none">
+                {[50, 150, 250, 350, 450].map(y => (
+                  <path key={y} d={`M0 250 C60 250 40 ${y} 100 ${y}`} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+                ))}
+              </svg>
+              <ul>
+                {[
+                  ["Explore codebase", "qwen", "Qwen4", "ollama", "Ollama · Local"],
+                  ["Refactor code", "qwen", "Qwen4 Coder", "ollama", "Ollama · Local"],
+                  ["Implement changes", "claude", "Claude Opus", "anthropic", "Anthropic"],
+                  ["Review code", "zai", "GLM-5.3", "deepinfra", "DeepInfra"],
+                  ["Compact context", "deepseek", "DeepSeek V4 Flash", "deepinfra", "DeepInfra"],
+                ].map(([task, logo, model, icon, provider]) => (
+                  <li key={task}>
+                    <strong>{task}</strong>
+                    <span><RouteIcon icon={logo} />{model}</span>
+                    <small><RouteIcon icon={icon} />{provider}</small>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </figure>
         </section>
 
         <section className="control" aria-labelledby="control-title">
