@@ -45,25 +45,57 @@ public static class ImagePaste
             foreach (var path in fullPaths)
             {
                 token.ThrowIfCancellationRequested();
-                var data = ReadFile(path, Math.Min(MaxFileBytes, remaining), token);
-                if (data is null || Sniff(data) is not { } mediaType)
+                if (remaining <= 0)
                     return [];
-
-                using var thumbnail = await ImageDecoder.DecodeAsync(data, mediaType, thumbnail: true, token)
+                var block = await ReadImageCoreAsync(OpenRegularFile(path), Math.Min(MaxFileBytes, remaining), token)
                     .ConfigureAwait(false);
-                blocks.Add(new("", mediaType, data));
-                remaining -= data.Length;
+                if (block is null)
+                    return [];
+                blocks.Add(block);
+                remaining -= block.Data!.Length;
             }
             token.ThrowIfCancellationRequested();
             return blocks.AsReadOnly();
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
-            ArgumentException or NotSupportedException or System.Security.SecurityException or
-            DllNotFoundException or EntryPointNotFoundException or InvalidOperationException)
+        catch (Exception ex) when (IsImageReadError(ex))
         {
             token.ThrowIfCancellationRequested();
             return [];
         }
+    }
+
+    // The caller supplies a regular-file opener; validate and decode from that handle,
+    // never by reopening its path after the caller's traversal.
+    internal static Task<SavedBlock?> ReadImageAsync(Func<SafeFileHandle?> open, CancellationToken token) =>
+        Task.Run(async () =>
+        {
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                var block = await ReadImageCoreAsync(open(), MaxFileBytes, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return block;
+            }
+            catch (Exception ex) when (IsImageReadError(ex))
+            {
+                token.ThrowIfCancellationRequested();
+                return null;
+            }
+        }, token);
+
+    private static bool IsImageReadError(Exception ex) => ex is IOException or InvalidDataException or
+        UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException or
+        DllNotFoundException or EntryPointNotFoundException or InvalidOperationException;
+
+    private static async Task<SavedBlock?> ReadImageCoreAsync(SafeFileHandle? handle, int limit, CancellationToken token)
+    {
+        var data = ReadFile(handle, limit, token);
+        if (data is null || Sniff(data) is not { } mediaType)
+            return null;
+
+        using var thumbnail = await ImageDecoder.DecodeAsync(data, mediaType, thumbnail: true, token)
+            .ConfigureAwait(false);
+        return new("", mediaType, data);
     }
 
     private static List<string>? ParsePaths(string text, CancellationToken token)
@@ -144,11 +176,9 @@ public static class ImagePaste
         return false;
     }
 
-    private static byte[]? ReadFile(string path, int limit, CancellationToken token)
+    private static byte[]? ReadFile(SafeFileHandle? opened, int limit, CancellationToken token)
     {
-        if (limit <= 0)
-            return null;
-        using var handle = OpenRegularFile(path);
+        using var handle = opened;
         if (handle is null)
             return null;
         using var stream = new FileStream(handle, FileAccess.Read, bufferSize: 1);

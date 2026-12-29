@@ -55,7 +55,7 @@ internal sealed class TranscriptTemplate : Border
             CrashReport.Mark(CrashStage.Rendering);
             var parsed = MarkdownText.Parse(row.Text);
             var used = new HashSet<string>(StringComparer.Ordinal);
-            BuildMarkdown(panel, parsed, after: block => ReplyImageLinks(row, block, panel, used));
+            BuildMarkdown(panel, parsed, new(useMacChatProse, row), after: block => ReplyImageLinks(row, block, panel, used));
             ReleaseThumbnails(used);
         }
         else if (expandedTool)
@@ -67,7 +67,7 @@ internal sealed class TranscriptTemplate : Border
         else if (TranscriptDisplay.Blocks(row) is { } blocks)
         {
             CrashReport.Mark(CrashStage.Rendering);
-            BuildMarkdown(panel, blocks, ink, proseSize, proseLine);
+            BuildMarkdown(panel, blocks, default, ink, proseSize, proseLine);
         }
         else
         {
@@ -503,7 +503,17 @@ internal sealed class TranscriptTemplate : Border
     // without markers, strong Bright/bold, emphasis italic, inline code in the
     // buffer code color, fenced code on the code-block canvas, links in the
     // buffer link color underlined, quotes on a lifted canvas, rules muted.
-    private void BuildMarkdown(StackPanel panel, IReadOnlyList<MarkdownBlock> blocks,
+    private readonly record struct MarkdownRendering(bool MacProse = false, TranscriptRow? LinkRow = null,
+        bool DisplayOnly = false);
+
+    internal static Control RenderDocument(string markdown)
+    {
+        var panel = new StackPanel { Spacing = 8 };
+        BuildMarkdown(panel, MarkdownText.Parse(markdown), new(DisplayOnly: true));
+        return panel;
+    }
+
+    private static void BuildMarkdown(StackPanel panel, IReadOnlyList<MarkdownBlock> blocks, MarkdownRendering rendering,
         string ink = "Body", double size = 16, double lineHeight = 25, Action<MarkdownBlock>? after = null)
     {
         panel.Children.Clear();
@@ -511,13 +521,13 @@ internal sealed class TranscriptTemplate : Border
         {
             var control = block switch
             {
-                MarkdownParagraph p => (Control?)Prose(p.Runs, ink, size, lineHeight),
-                MarkdownHeading h => (Control?)Heading(h),
-                MarkdownCodeBlock c => (Control?)CodeBlock(c),
-                MarkdownQuote q => (Control?)Quote(q.Runs, ink, size, lineHeight),
-                MarkdownItem it => (Control?)Item(it, ink, size, lineHeight),
+                MarkdownParagraph p => (Control?)Prose(rendering, p.Runs, ink, size, lineHeight),
+                MarkdownHeading h => (Control?)Heading(rendering, h),
+                MarkdownCodeBlock c => (Control?)CodeBlock(c, displayOnly: rendering.DisplayOnly),
+                MarkdownQuote q => (Control?)Quote(rendering, q.Runs, ink, size, lineHeight),
+                MarkdownItem it => (Control?)Item(rendering, it, ink, size, lineHeight),
                 MarkdownRule => (Control?)Rule(),
-                MarkdownTable t => (Control?)Table(t, ink, size, lineHeight),
+                MarkdownTable t => (Control?)Table(rendering, t, ink, size, lineHeight),
                 _ => null,
             };
             if (control != null) panel.Children.Add(control);
@@ -525,16 +535,19 @@ internal sealed class TranscriptTemplate : Border
         }
     }
 
-    private SelectableTextBlock Prose(IReadOnlyList<MarkdownRun> runs,
+    private static SelectableTextBlock Prose(MarkdownRendering rendering, IReadOnlyList<MarkdownRun> runs,
         string ink = "Body", double size = 16, double lineHeight = 25, bool bold = false)
     {
-        var text = new SelectableTextBlock
-        {
-            FontSize = size, LineHeight = lineHeight, TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent
-        };
+        var text = new SelectableTextBlock();
+        text.FontSize = size;
+        text.LineHeight = lineHeight;
+        text.TextWrapping = TextWrapping.Wrap;
+        text.Background = Brushes.Transparent;
         text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
-        if (useMacChatProse) text.FontFamily = MacChatProse;
-        AddRuns(text, runs, ink, bold);
+        if (rendering.MacProse) text.FontFamily = MacChatProse;
+        AddRuns(text, runs, ink, bold, rendering.MacProse);
+        if (rendering.LinkRow is { } row && runs.Any(r => r.InteractiveLink != null))
+            _ = new MarkdownLinkInteraction(text, row, runs);
         return text;
     }
 
@@ -551,10 +564,10 @@ internal sealed class TranscriptTemplate : Border
         text.Text = null;
         text.Inlines ??= new InlineCollection();
         text.Inlines.Clear();
-        AddRuns(text, runs, ink, bold: false);
+        AddRuns(text, runs, ink, bold: false, useMacChatProse);
     }
 
-    private void AddRuns(SelectableTextBlock text, IReadOnlyList<MarkdownRun> runs, string ink, bool bold)
+    private static void AddRuns(SelectableTextBlock text, IReadOnlyList<MarkdownRun> runs, string ink, bool bold, bool macProse)
     {
         foreach (var run in runs)
         {
@@ -577,23 +590,24 @@ internal sealed class TranscriptTemplate : Border
             if (bold || run.Style.HasFlag(MarkdownStyle.Strong))
             {
                 inline.FontWeight = FontWeight.Bold;
-                if (useMacChatProse && !run.Code) inline.FontVariations = MacChatBold;
+                if (macProse && !run.Code) inline.FontVariations = MacChatBold;
             }
             if (run.Style.HasFlag(MarkdownStyle.Emphasis)) inline.FontStyle = FontStyle.Italic;
             text.Inlines!.Add(inline);
         }
     }
 
-    private SelectableTextBlock Heading(MarkdownHeading h)
+    private static SelectableTextBlock Heading(MarkdownRendering rendering, MarkdownHeading h)
     {
         var (size, lineHeight) = h.Level switch { 1 => (20d, 27d), 2 => (18d, 25d), _ => (17d, 24d) };
-        return Prose(h.Runs, ink: "Gold", size: size, lineHeight: lineHeight, bold: true);
+        return Prose(rendering, h.Runs, ink: "Gold", size: size, lineHeight: lineHeight, bold: true);
     }
 
-    private static Border CodeBlock(MarkdownCodeBlock code, IReadOnlyList<ToolDetailText.Segment>? segments = null)
+    private static Border CodeBlock(MarkdownCodeBlock code, IReadOnlyList<ToolDetailText.Segment>? segments = null,
+        bool displayOnly = false)
     {
         var inner = new StackPanel();
-        var header = code.Fenced ? new Grid { ColumnDefinitions = new("*,Auto") } : null;
+        var header = code.Fenced && !displayOnly ? new Grid { ColumnDefinitions = new("*,Auto") } : null;
         if (code.Language.Length != 0)
         {
             var label = new TextBlock
@@ -632,12 +646,12 @@ internal sealed class TranscriptTemplate : Border
         return border;
     }
 
-    private Border Quote(IReadOnlyList<MarkdownRun> runs, string ink, double size, double lineHeight)
+    private static Border Quote(MarkdownRendering rendering, IReadOnlyList<MarkdownRun> runs, string ink, double size, double lineHeight)
     {
         var border = new Border
         {
             Padding = new(12, 6, 12, 6), CornerRadius = new(0, 4, 4, 0),
-            Child = Prose(runs, ink, size, lineHeight)
+            Child = Prose(rendering, runs, ink, size, lineHeight)
         };
         border.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Surface"));
         border.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Orange"));
@@ -645,12 +659,12 @@ internal sealed class TranscriptTemplate : Border
         return border;
     }
 
-    private SelectableTextBlock Item(MarkdownItem item, string ink, double size, double lineHeight)
+    private static SelectableTextBlock Item(MarkdownRendering rendering, MarkdownItem item, string ink, double size, double lineHeight)
     {
         var marker = item.Ordered ? $"{item.Marker}.  " : "•  ";
         var runs = new List<MarkdownRun> { new(marker) };
         runs.AddRange(item.Runs);
-        var text = Prose(runs, ink, size, lineHeight);
+        var text = Prose(rendering, runs, ink, size, lineHeight);
         text.Margin = new(item.Indent * 16, 0, 0, 0);
         return text;
     }
@@ -661,7 +675,7 @@ internal sealed class TranscriptTemplate : Border
     // Pipe tables: Auto-width grid columns align headers and cells; each cell
     // wraps at TableCellMaxWidth. The grid sits in a horizontal-only scroller,
     // so a wide table scrolls in place instead of widening the transcript row.
-    private ScrollViewer Table(MarkdownTable table, string ink, double size, double lineHeight)
+    private static ScrollViewer Table(MarkdownRendering rendering, MarkdownTable table, string ink, double size, double lineHeight)
     {
         var grid = new Grid { Name = "MarkdownTable" };
         int columns = table.Aligns.Count;
@@ -674,7 +688,7 @@ internal sealed class TranscriptTemplate : Border
             for (int c = 0; c < columns; c++)
             {
                 var header = r == 0;
-                var text = Prose(rows[r][c], ink, size, lineHeight, bold: header);
+                var text = Prose(rendering, rows[r][c], ink, size, lineHeight, bold: header);
                 text.MaxWidth = TableCellMaxWidth;
                 text.TextAlignment = table.Aligns[c] switch
                 {

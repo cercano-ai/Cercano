@@ -1,3 +1,4 @@
+using Cercano.Desktop.TestFixtures;
 using Xunit;
 
 namespace Cercano.Desktop.Tests;
@@ -67,7 +68,7 @@ public sealed class ReplyImageTests
     [Fact]
     public async Task ReplyImageReferencesSwitchPreviewInPlaceForLiveAndSavedRows()
     {
-        var folder = Directory.CreateTempSubdirectory("cercano-reply-").FullName;
+        var folder = WorkspaceTestFolder.Create("cercano-reply-").FullName;
         try
         {
             Directory.CreateDirectory(Path.Combine(folder, "docs/features/desktop/transcript"));
@@ -110,7 +111,7 @@ public sealed class ReplyImageTests
     public async Task SymlinkedFolderCannotEscapeWorkingFolder()
     {
         if (OperatingSystem.IsWindows()) return;
-        var folder = Directory.CreateTempSubdirectory("cercano-reply-").FullName;
+        var folder = WorkspaceTestFolder.Create("cercano-reply-").FullName;
         var outside = Directory.CreateTempSubdirectory("cercano-outside-").FullName;
         try
         {
@@ -118,7 +119,9 @@ public sealed class ReplyImageTests
             Directory.CreateSymbolicLink(Path.Combine(folder, "link"), outside);
             Assert.Null(await ReplyImages.ReadAsync(folder, "link/x.png", default));
             File.WriteAllBytes(Path.Combine(folder, "x.png"), Png);
-            Assert.Equal(Png, (await ReplyImages.ReadAsync(folder, "x.png", default))!.Data);
+            var image = await ReplyImages.ReadAsync(folder, "x.png", default);
+            Assert.NotNull(image);
+            Assert.Equal(Png, image.Data);
         }
         finally { Directory.Delete(folder, true); Directory.Delete(outside, true); }
     }

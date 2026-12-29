@@ -1,14 +1,32 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+
 namespace Cercano.Desktop;
 
-/// One open preview item (study Preview tab): which saved block it shows.
-/// Reference is set for an image referenced by an assistant reply (ReplyImages).
-public sealed record PreviewTab(string Name, string TurnId, int BlockIndex, bool Active, string? Reference = null)
+/// One open item in the per-chat preview strip.
+public sealed class PreviewTab(string name, string turnId, int blockIndex, bool active, string? reference = null)
+    : INotifyPropertyChanged
 {
-    /// A tool-calls tab (not an image): no external open, tool-specific close label.
+    public string Name { get; } = name;
+    public string TurnId { get; } = turnId;
+    public int BlockIndex { get; } = blockIndex;
+    public string? Reference { get; } = reference;
+    private bool isActive = active;
+    public bool Active
+    {
+        get => isActive;
+        internal set
+        {
+            if (isActive == value) return;
+            isActive = value;
+            PropertyChanged?.Invoke(this, new(nameof(Active)));
+        }
+    }
     public bool IsTool => BlockIndex == WorkspaceViewModel.ToolPreviewBlock;
-
-    internal bool SameItem(PreviewTab other) =>
-        TurnId == other.TurnId && BlockIndex == other.BlockIndex && Reference == other.Reference;
+    public bool IsDocument => Document != null;
+    public bool IsImage => !IsTool && !IsDocument;
+    internal DocumentPreview? Document { get; set; }
+    public event PropertyChangedEventHandler? PropertyChanged;
 }
 
 /// A reply image an inline thumbnail read (validated by ReplyImages) for one transcript and folder.
@@ -20,23 +38,36 @@ public sealed partial class WorkspaceViewModel
     private static readonly SavedBlock HistoryImageLimit = new("[Image exceeds saved history limit]", "text/plain", null);
     // Preview tabs per chat (study PreviewState): every opened image stays in
     // a tab; the active tab feeds the preview surface.
-    private readonly Dictionary<string, List<PreviewTab>> previewItems = new();
+    private readonly Dictionary<string, ObservableCollection<PreviewTab>> previewItems = new();
+    private readonly Dictionary<string, PreviewTab> activePreviews = new();
     private readonly Dictionary<string, int> previewCounters = new();
     private SavedBlock? previewImage;
-    private PreviewTab? activePreview;
+    private PreviewTab? activePreview
+    {
+        get => Selected is { } chat ? activePreviews.GetValueOrDefault(chat.Id) : null;
+        set
+        {
+            if (Selected is not { } chat || ReferenceEquals(activePreview, value)) return;
+            var previous = activePreview;
+            if (value == null) activePreviews.Remove(chat.Id);
+            else activePreviews[chat.Id] = value;
+            if (previous != null) previous.Active = false;
+            if (value != null) value.Active = true;
+        }
+    }
     private string dimensionsText = "";
 
     public SavedBlock? PreviewImage => previewImage;
 
     public IReadOnlyList<PreviewTab> PreviewTabs =>
         Selected is { } chat && previewItems.TryGetValue(chat.Id, out var items)
-            ? items.Select(t => t with { Active = ReferenceEquals(t, activePreview) }).ToArray()
+            ? items
             : Array.Empty<PreviewTab>();
     public string DimensionsText => dimensionsText;
 
     /// The bytes of the previewed image, for open-externally.
     internal SavedBlock? PreviewTabBlock(PreviewTab tab) =>
-        Transcript.Find(tab.TurnId) is { } row
+        tab.IsImage && Transcript.Find(tab.TurnId) is { } row
             ? tab.Reference is { } reference ? replyImages.GetValueOrDefault((row.Id, reference)) : ImageAt(row, tab.BlockIndex)
             : null;
 
@@ -55,12 +86,12 @@ public sealed partial class WorkspaceViewModel
     public void ClosePreviewTab(PreviewTab tab)
     {
         if (Selected is not { } chat || !previewItems.TryGetValue(chat.Id, out var items)) return;
-        // The bound tab may be a projection copy; identity is (turn, block).
-        var index = items.FindIndex(t => t.SameItem(tab));
+        var index = items.IndexOf(tab);
         if (index < 0) return;
+        CancelMarkdownLinkRequest();
         var stored = items[index];
         items.RemoveAt(index);
-        if (stored.Reference is { } reference) replyImages.Remove((stored.TurnId, reference));
+        if (stored.IsImage && stored.Reference is { } reference) replyImages.Remove((stored.TurnId, reference));
         if (stored.BlockIndex == ToolPreviewBlock && toolPreviews.TryGetValue(chat.Id, out var groups)) groups.Remove(stored.TurnId);
         // The study hands focus to the previous tab when the active one closes.
         if (ReferenceEquals(activePreview, stored))
@@ -74,16 +105,19 @@ public sealed partial class WorkspaceViewModel
     public void ActivatePreviewTab(PreviewTab tab)
     {
         if (Selected is not { } chat || !previewItems.TryGetValue(chat.Id, out var items)) return;
-        var stored = items.FirstOrDefault(t => t.SameItem(tab));
-        if (stored == null || ReferenceEquals(activePreview, stored)) return;
-        activePreview = stored;
+        if (!items.Contains(tab)) return;
+        CancelMarkdownLinkRequest();
+        if (ReferenceEquals(activePreview, tab)) return;
+        activePreview = tab;
         PublishActiveBlock();
         Changed(nameof(PreviewTabs));
     }
 
     private void SetPreviewImage(SavedBlock? image)
     {
-        PublishToolPreview(); // ToolPreview.cs: the active tab may now be (or no longer be) a tool group
+        PublishToolPreview();
+        PublishDocumentPreview();
+        Changed(nameof(PreviewTabs));
         if (ReferenceEquals(previewImage, image)) return;
         previewImage = image;
         SetPreviewDimensions("");
@@ -102,6 +136,7 @@ public sealed partial class WorkspaceViewModel
     {
         if (Selected is not { } chat || !ReferenceEquals(Transcript.Find(row.Id), row) ||
             ImageAt(row, blockIndex) is not { } image) return;
+        CancelMarkdownLinkRequest();
         ShowPreviewItem(chat, row.Id, blockIndex, null, image);
     }
 
@@ -114,12 +149,17 @@ public sealed partial class WorkspaceViewModel
         foreach (var existing in items)
             if (existing.TurnId == turnId && existing.BlockIndex == blockIndex && existing.Reference == reference)
             {
-                if (activate) ActivatePreviewTab(existing);
+                if (activate && !ReferenceEquals(activePreview, existing))
+                {
+                    activePreview = existing;
+                    SetPreviewImage(image);
+                }
+                else if (activate) SetPreviewImage(image);
                 return;
             }
         previewCounters.TryGetValue(chat.Id, out var count);
         previewCounters[chat.Id] = count + 1;
-        var tab = new PreviewTab($"Image {count + 1}", turnId, blockIndex, Active: false, reference);
+        var tab = new PreviewTab($"Image {count + 1}", turnId, blockIndex, active: false, reference);
         items.Add(tab);
         if (activate)
         {
@@ -196,10 +236,6 @@ public sealed partial class WorkspaceViewModel
 
     private void RestorePreview()
     {
-        // Only a tab of the selected chat can stay active across switches.
-        var belongsToChat = Selected is { } chat && previewItems.TryGetValue(chat.Id, out var owned) &&
-                            owned.Any(t => ReferenceEquals(t, activePreview));
-        if (!belongsToChat) activePreview = null;
         if (activePreview != null)
         {
             PublishActiveBlock();
@@ -207,7 +243,7 @@ public sealed partial class WorkspaceViewModel
         }
         if (Selected is { } selected && previewItems.TryGetValue(selected.Id, out var items))
             foreach (var tab in items)
-                if (PreviewTabBlock(tab) is { Data: not null })
+                if (tab.IsDocument || tab.IsTool || PreviewTabBlock(tab) is { Data: not null })
                 {
                     activePreview = tab;
                     PublishActiveBlock();

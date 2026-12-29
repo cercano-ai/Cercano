@@ -3,11 +3,20 @@ namespace Cercano.Desktop;
 [Flags]
 internal enum MarkdownStyle { None = 0, Strong = 1, Emphasis = 2 }
 
-// One styled span of text inside a paragraph. Links carry the target URL for
-// tooltips; code spans are monospace with the buffer code color.
+// A single link can yield several styled runs. Reference identity distinguishes it
+// from neighboring links even when they have the same destination.
+internal sealed class MarkdownLink(string target)
+{
+    public string Target { get; } = target;
+}
+
+// One styled span of text inside a paragraph. Code spans are monospace.
 internal sealed record MarkdownRun(
     string Text, MarkdownStyle Style = MarkdownStyle.None, bool Code = false, bool Link = false, string? Url = null,
-    bool Image = false); // Image: a local reply image reference (ReplyImages); Url is the relative path
+    bool Image = false) // Image: a local reply image reference (ReplyImages); Url is the relative path
+{
+    public MarkdownLink? InteractiveLink { get; init; }
+}
 
 internal abstract record MarkdownBlock;
 
@@ -379,24 +388,33 @@ internal static class MarkdownText
                 continue;
             }
 
-            if (c == '!' && i + 1 < text.Length && text[i + 1] == '[' && Link(text, i + 1) is { } image)
+            if (c == '!' && i + 1 < text.Length && text[i + 1] == '[')
             {
-                // Local workspace images become clickable image runs; anything
-                // else (URLs, rooted paths) renders as literal source, never fetched.
-                if (ReplyImages.IsLocalReference(image.Url))
+                if (Link(text, i + 1, isImage: true) is { } image)
                 {
-                    Flush();
-                    runs.Add(new(image.Text.Length == 0 ? image.Url : image.Text, Link: true, Url: image.Url, Image: true));
+                    // Local workspace images become clickable image runs; anything
+                    // else (URLs, rooted paths) renders as literal source, never fetched.
+                    if (ReplyImages.IsLocalReference(image.Url))
+                    {
+                        Flush();
+                        runs.Add(new(image.Text.Length == 0 ? image.Url : image.Text, Link: true, Url: image.Url, Image: true));
+                    }
+                    else literal.Append(text[i..image.End]);
+                    i = image.End;
                 }
-                else literal.Append(text[i..image.End]);
-                i = image.End;
+                else
+                {
+                    // Don't retry an image opener as a regular link.
+                    literal.Append("![");
+                    i += 2;
+                }
                 continue;
             }
 
             if (c == '[' && Link(text, i) is { } link)
             {
                 Flush();
-                runs.AddRange(Nest(link.Text, MarkdownStyle.None, link.Url));
+                runs.AddRange(Nest(link.Text, MarkdownStyle.None, new MarkdownLink(link.Url)));
                 i = link.End;
                 continue;
             }
@@ -465,7 +483,7 @@ internal static class MarkdownText
 
     private sealed record LinkSpan(string Text, string Url, int End);
 
-    private static LinkSpan? Link(string text, int i)
+    private static LinkSpan? Link(string text, int i, bool isImage = false)
     {
         int depth = 1, at = i + 1;
         while (at < text.Length && depth > 0)
@@ -478,24 +496,50 @@ internal static class MarkdownText
         if (depth != 0 || at >= text.Length || text[at] != ']') return null;
         var label = text[(i + 1)..at];
         if (at + 1 >= text.Length || text[at + 1] != '(') return null;
-        int url = at + 2;
-        while (url < text.Length && text[url] != ')' && !char.IsWhiteSpace(text[url])) url++;
-        if (url >= text.Length || text[url] != ')') return null;
-        var target = text[(at + 2)..url];
-        if (target.Length == 0) return null;
-        return new LinkSpan(label, target, url + 1);
+        int start = at + 2, end = start, parens = 0;
+        while (end < text.Length && !char.IsWhiteSpace(text[end]))
+        {
+            if (text[end] == ')')
+            {
+                if (parens == 0) break;
+                parens--;
+            }
+            // Image references keep their existing destination syntax.
+            else if (!isImage && text[end] == '(') parens++;
+            end++;
+        }
+        if (end == start || end == text.Length || parens != 0) return null;
+
+        at = end;
+        if (!isImage && char.IsWhiteSpace(text[at]))
+        {
+            while (at < text.Length && char.IsWhiteSpace(text[at])) at++;
+            if (at == text.Length || text[at] is not ('\'' or '"')) return null;
+            var quote = text[at++];
+            while (at < text.Length && text[at] != quote)
+            {
+                if (text[at] == '\\' && at + 1 < text.Length && (text[at + 1] == quote || text[at + 1] == '\\')) at++;
+                at++;
+            }
+            if (at == text.Length) return null;
+            at++;
+            while (at < text.Length && char.IsWhiteSpace(text[at])) at++;
+        }
+        if (at == text.Length || text[at] != ')') return null;
+        return new LinkSpan(label, text[start..end], at + 1);
     }
 
     // Parses emphasized/link content, carrying the surrounding style and the
     // link target onto every nested run.
-    private static IEnumerable<MarkdownRun> Nest(string text, MarkdownStyle style, string? url)
+    private static IEnumerable<MarkdownRun> Nest(string text, MarkdownStyle style, MarkdownLink? link)
     {
         foreach (var run in ParseInlines(text))
             yield return run with
             {
                 Style = run.Style | style,
-                Link = run.Link || url != null,
-                Url = run.Url ?? url,
+                Link = run.Link || link != null,
+                Url = run.Url ?? link?.Target,
+                InteractiveLink = run.Image ? null : run.InteractiveLink ?? link,
             };
     }
 }

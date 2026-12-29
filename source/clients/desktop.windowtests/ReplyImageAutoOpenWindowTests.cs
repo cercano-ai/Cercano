@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SkiaSharp;
+using Cercano.Desktop.TestFixtures;
 using Xunit;
 
 namespace Cercano.Desktop.WindowTests;
@@ -19,7 +20,7 @@ public sealed class ReplyImageAutoOpenWindowTests
     public async Task CreatedReplyImageOpensInPreviewPaneWithoutTouchingFocusSelectionOrScroll()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var folder = Directory.CreateTempSubdirectory("cercano-autoopen-window-").FullName;
+        var folder = WorkspaceTestFolder.Create("cercano-autoopen-window-").FullName;
         var png = Png(48, 24, SKColors.Purple);
         var gate = new TaskCompletionSource();
         using var agent = new Scripted(() => Write(folder, Reference, png), gate.Task,
@@ -45,12 +46,13 @@ public sealed class ReplyImageAutoOpenWindowTests
             composer.Focus();
             composer.Text = "next question";
             composer.CaretIndex = 4;
-            var prompt = Assert.Single(window.GetVisualDescendants().OfType<SelectableTextBlock>(),
+            var transcript = Assert.Single(window.GetVisualDescendants().OfType<TranscriptControl>(), t => t.IsEffectivelyVisible);
+            // The chat title can show the same text; select the prompt in the transcript.
+            var prompt = Assert.Single(transcript.GetVisualDescendants().OfType<SelectableTextBlock>(),
                 t => (t.Text ?? "").StartsWith("Draw three", StringComparison.Ordinal) ||
                      t.Inlines?.OfType<Avalonia.Controls.Documents.Run>().FirstOrDefault()?.Text?.StartsWith("Draw three") == true);
             prompt.SelectionStart = 0;
             prompt.SelectionEnd = 4;
-            var transcript = Assert.Single(window.GetVisualDescendants().OfType<TranscriptControl>(), t => t.IsEffectivelyVisible);
             var following = transcript.Following;
             var anchor = transcript.Anchor;
 
@@ -98,7 +100,7 @@ public sealed class ReplyImageAutoOpenWindowTests
     public async Task UserHiddenPreviewPaneStaysHiddenButTabIsReady()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var folder = Directory.CreateTempSubdirectory("cercano-autoopen-hidden-").FullName;
+        var folder = WorkspaceTestFolder.Create("cercano-autoopen-hidden-").FullName;
         var png = Png(20, 20, SKColors.Teal);
         using var agent = new Scripted(() => Write(folder, "out.png", png), Task.CompletedTask, Delta("![out](out.png)"));
         var model = new WorkspaceViewModel();

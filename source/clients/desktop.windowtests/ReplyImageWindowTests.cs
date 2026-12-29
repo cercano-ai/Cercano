@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SkiaSharp;
+using Cercano.Desktop.TestFixtures;
 using Xunit;
 
 namespace Cercano.Desktop.WindowTests;
@@ -23,7 +24,7 @@ public sealed class ReplyImageWindowTests
     public async Task ReplyImageClicksSwitchPreviewInPlaceAndKeepScrollAndSelection()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var folder = Directory.CreateTempSubdirectory("cercano-reply-window-").FullName;
+        var folder = WorkspaceTestFolder.Create("cercano-reply-window-").FullName;
         var first = Png(64, 32, SKColors.Orange);
         var second = Png(40, 40, SKColors.Blue);
         var saved = Png(30, 20, SKColors.Green);

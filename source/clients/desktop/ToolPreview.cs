@@ -138,6 +138,7 @@ public sealed partial class WorkspaceViewModel
         if (Selected is not { } chat || !row.IsToolGroup) return;
         var members = Transcript.ToolGroupMembers(row);
         if (members.Count == 0) return;
+        CancelMarkdownLinkRequest();
         var firstId = members[0].Id;
         var groups = toolPreviews.TryGetValue(chat.Id, out var owned) ? owned : toolPreviews[chat.Id] = new();
         if (!groups.ContainsKey(firstId)) groups[firstId] = new(StringComparer.Ordinal);
@@ -147,7 +148,7 @@ public sealed partial class WorkspaceViewModel
         {
             toolPreviewCounters.TryGetValue(chat.Id, out var count);
             toolPreviewCounters[chat.Id] = count + 1;
-            tab = new PreviewTab($"Tool calls {count + 1}", firstId, ToolPreviewBlock, Active: false);
+            tab = new PreviewTab($"Tool calls {count + 1}", firstId, ToolPreviewBlock, active: false);
             items.Add(tab);
         }
         activePreview = tab;

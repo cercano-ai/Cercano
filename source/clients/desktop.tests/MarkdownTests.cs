@@ -162,8 +162,11 @@ public sealed class MarkdownTests
     {
         var runs = Assert.IsType<MarkdownParagraph>(Assert.Single(Parse("see [the *docs*](https://example.com) now"))).Runs;
         Assert.Equal(new MarkdownRun("see "), runs[0]);
-        Assert.Equal(new MarkdownRun("the ", Link: true, Url: "https://example.com"), runs[1]);
-        Assert.Equal(new MarkdownRun("docs", MarkdownStyle.Emphasis, Link: true, Url: "https://example.com"), runs[2]);
+        var link = Assert.IsType<MarkdownLink>(runs[1].InteractiveLink);
+        Assert.Equal("https://example.com", link.Target);
+        Assert.Same(link, runs[2].InteractiveLink);
+        Assert.Equal(new MarkdownRun("the ", Link: true, Url: "https://example.com") { InteractiveLink = link }, runs[1]);
+        Assert.Equal(new MarkdownRun("docs", MarkdownStyle.Emphasis, Link: true, Url: "https://example.com") { InteractiveLink = link }, runs[2]);
         Assert.Equal(new MarkdownRun(" now"), runs[^1]);
     }
 

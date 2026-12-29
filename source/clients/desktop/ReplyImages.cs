@@ -22,29 +22,8 @@ internal static class ReplyImages
 
     /// Resolves a reference inside <paramref name="folder"/> and reads it with the
     /// same validated local reader used for attached images.
-    internal static async Task<SavedBlock?> ReadAsync(string folder, string reference, CancellationToken token)
-    {
-        if (!IsLocalReference(reference) || !Path.IsPathFullyQualified(folder)) return null;
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        var full = Path.GetFullPath(Path.Combine(root, reference));
-        if (!full.StartsWith(root + Path.DirectorySeparatorChar, OperatingSystem.IsWindows()
-                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            return null;
-        // The attachment reader refuses a symlinked file; also refuse symlinked
-        // folders between the working folder and the file so nothing escapes it.
-        if (await Task.Run(() => HasLinkedFolder(root, full), token).ConfigureAwait(false)) return null;
-        var blocks = await ImagePaste.ReadFilesAsync([full], token).ConfigureAwait(false);
-        return blocks.Count == 1 ? blocks[0] : null;
-    }
-
-    private static bool HasLinkedFolder(string root, string full)
-    {
-        try
-        {
-            for (var dir = Path.GetDirectoryName(full); dir != null && dir.Length > root.Length; dir = Path.GetDirectoryName(dir))
-                if (new DirectoryInfo(dir).LinkTarget != null) return true;
-            return false;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return true; }
-    }
+    internal static Task<SavedBlock?> ReadAsync(string folder, string reference, CancellationToken token) =>
+        IsLocalReference(reference) && Path.IsPathFullyQualified(folder)
+            ? ImagePaste.ReadImageAsync(() => WorkspaceDocument.OpenRegularFile(folder, reference, token), token)
+            : Task.FromResult<SavedBlock?>(null);
 }

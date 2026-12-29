@@ -10,6 +10,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SkiaSharp;
+using Cercano.Desktop.TestFixtures;
 using Xunit;
 
 namespace Cercano.Desktop.WindowTests;
@@ -36,7 +37,7 @@ public sealed class InlineThumbnailWindowTests
     public async Task ReplyScreenshotsShowBoundedThumbnailsThatOpenInPreviewPane()
     {
         using var app = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var workspace = Directory.CreateTempSubdirectory("cercano-inline-thumbnails-");
+        var workspace = WorkspaceTestFolder.Create("cercano-inline-thumbnails-");
         var b = WritePng(workspace.FullName, "B.png", BWidth, BHeight, BColor);
         var c = WritePng(workspace.FullName, "C.png", CWidth, CHeight, CColor);
         var vm = new WorkspaceViewModel();

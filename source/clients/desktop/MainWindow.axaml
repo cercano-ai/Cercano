@@ -182,6 +182,13 @@
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
     </Style>
+    <Style Selector="Border.preview-tab">
+      <Setter Property="BorderThickness" Value="0,0,0,2"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+    <Style Selector="Border.preview-tab.active">
+      <Setter Property="BorderBrush" Value="{DynamicResource Orange}"/>
+    </Style>
     <Style Selector="Button.quiet.tab-name.selected">
       <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
     </Style>
@@ -742,16 +749,20 @@
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:PreviewTab">
-                    <Border BorderBrush="{DynamicResource Orange}" BorderThickness="0,0,0,2" IsVisible="{Binding Active}">
+                    <Border Classes="preview-tab" Classes.active="{Binding Active}">
                       <StackPanel Orientation="Horizontal" Spacing="0">
                         <Button Classes="quiet tab-name" Classes.selected="{Binding Active}" Click="ActivatePreviewTab"
                                 Content="{Binding Name}" MaxWidth="155" ToolTip.Tip="{Binding Name}"/>
-                        <Button Classes="quiet" Click="OpenPreviewExternally" AutomationProperties.Name="Open externally"
-                                IsVisible="{Binding !IsTool}" ToolTip.Tip="Open externally">↗</Button>
-                        <Button Classes="quiet" Click="ClosePreviewTabButton" AutomationProperties.Name="Close image tab"
-                                IsVisible="{Binding !IsTool}" ToolTip.Tip="Close image tab">×</Button>
-                        <Button Classes="quiet" Click="ClosePreviewTabButton" AutomationProperties.Name="Close tool tab"
-                                IsVisible="{Binding IsTool}" ToolTip.Tip="Close tool tab">×</Button>
+                        <StackPanel Orientation="Horizontal" IsVisible="{Binding Active}">
+                          <Button Classes="quiet" Click="OpenPreviewExternally" AutomationProperties.Name="Open externally"
+                                  IsVisible="{Binding IsImage}" ToolTip.Tip="Open externally">↗</Button>
+                          <Button Classes="quiet" Click="ClosePreviewTabButton" AutomationProperties.Name="Close image tab"
+                                  IsVisible="{Binding IsImage}" ToolTip.Tip="Close image tab">×</Button>
+                          <Button Classes="quiet" Click="ClosePreviewTabButton" AutomationProperties.Name="Close tool tab"
+                                  IsVisible="{Binding IsTool}" ToolTip.Tip="Close tool tab">×</Button>
+                        </StackPanel>
+                        <Button Classes="quiet" Click="ClosePreviewTabButton" AutomationProperties.Name="Close document tab"
+                                IsVisible="{Binding IsDocument}" ToolTip.Tip="Close document tab">×</Button>
                       </StackPanel>
                     </Border>
                   </DataTemplate>
@@ -759,7 +770,7 @@
               </ItemsControl>
             </ScrollViewer>
             <TextBlock Grid.Column="2" Classes="label" Text="{Binding DimensionsText}" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
-            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="3">
+            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="3" IsVisible="{Binding ShowingImagePreview}">
               <Button Classes="quiet" Click="FitImage" AutomationProperties.Name="Fit preview">Fit</Button>
               <Button Classes="quiet" Click="ActualSize" AutomationProperties.Name="Preview at 100%">100%</Button>
               <Button Classes="quiet" Click="ZoomOutImage" AutomationProperties.Name="Zoom out preview">−</Button>
@@ -767,9 +778,11 @@
             </StackPanel>
           </Grid>
         </Border>
-        <Border Grid.Row="1" Background="{DynamicResource Canvas}" Padding="14" IsVisible="{Binding !ShowingToolPreview}">
+        <Border Grid.Row="1" Background="{DynamicResource Canvas}" Padding="14" IsVisible="{Binding ShowingImagePreview}">
           <vm:ImageSurface x:Name="PreviewSurface" Block="{Binding PreviewImage}"/>
         </Border>
+        <vm:DocumentPreviewSurface x:Name="DocumentPreview" Grid.Row="1" Document="{Binding PreviewDocument}"
+                                   IsVisible="{Binding ShowingDocumentPreview}" AutomationProperties.Name="Workspace document"/>
         <!-- Examined tool group: ordered calls, status, details and raw output on demand. -->
         <ScrollViewer x:Name="ToolPreview" Grid.Row="1" IsVisible="{Binding ShowingToolPreview}"
                       HorizontalScrollBarVisibility="Disabled" Padding="10">
