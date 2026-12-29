@@ -187,6 +187,7 @@ public sealed partial class WorkspaceViewModel
         if (replyImages.TryGetValue((row.Id, reference), out var cached))
         {
             ShowPreviewItem(chat, row.Id, -1, reference, cached);
+            RevealPreview?.Invoke();
             return;
         }
         var transcript = Transcript;
@@ -202,28 +203,39 @@ public sealed partial class WorkspaceViewModel
         }
         replyImages[(row.Id, reference)] = image;
         ShowPreviewItem(chat, row.Id, -1, reference, image);
+        RevealPreview?.Invoke();
     }
+
+    // Laid-out source sizes of inline reply images, so a reloaded row keeps its height and scroll place.
+    internal Dictionary<(string TurnId, string Folder, string Reference), Avalonia.Size> ReplyImageSizes { get; } = new();
+
+    /// True when this chat still has the image open in a preview tab: its bytes are already held.
+    internal bool HasOpenReplyImage(TranscriptRow row, string reference) =>
+        replyImages.ContainsKey((row.Id, reference)) &&
+        PreviewTabs.Any(t => t.IsImage && t.TurnId == row.Id && t.Reference == reference);
 
     /// Decodes a bounded thumbnail for an inline reply image. Same validation as
     /// <see cref="OpenReplyImage"/> (local reference, chat working folder, validated
     /// reader); returns null when unsafe, unreadable, or the transcript changed.
     /// The caller owns the bitmap and the validated source for later activation.
     internal async Task<(Avalonia.Media.Imaging.Bitmap Bitmap, ReplyThumbnailSource Source)?> LoadReplyThumbnailAsync(
-        TranscriptRow row, string reference, CancellationToken token, bool explicitClick = false)
+        TranscriptRow row, string reference, Avalonia.PixelSize bound, CancellationToken token, bool explicitClick = false)
     {
         if (row.Kind != TranscriptKind.Assistant || !ReplyImages.IsImageReference(reference) ||
             !ReferenceEquals(Transcript.Find(row.Id), row)) return null;
         var transcript = Transcript;
         var folder = ReplyImageFolder;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime);
-        if (!explicitClick && ReplyImages.WorkspacePath(folder, reference) == null) return null;
+        // Outside files need a click; bytes still held for an open tab of this chat need no new read.
+        if (!explicitClick && ReplyImages.WorkspacePath(folder, reference) == null &&
+            !HasOpenReplyImage(row, reference)) return null;
         var image = replyImages.GetValueOrDefault((row.Id, reference)) ??
                     await ReplyImages.ReadAsync(folder, reference, linked.Token, explicitClick);
         if (image is not { Data: { } data } || !ReferenceEquals(Transcript, transcript) ||
             !ReferenceEquals(Transcript.Find(row.Id), row)) return null;
         try
         {
-            var bitmap = await ImageDecoder.DecodeAsync(data, image.MediaType, thumbnail: true, linked.Token);
+            var bitmap = await ImageDecoder.DecodeWithinAsync(data, image.MediaType, bound, linked.Token);
             if (ReferenceEquals(Transcript, transcript) && ReplyImageFolder == folder &&
                 ReferenceEquals(Transcript.Find(row.Id), row) && !linked.IsCancellationRequested)
                 return (bitmap, new ReplyThumbnailSource(transcript, folder, image));

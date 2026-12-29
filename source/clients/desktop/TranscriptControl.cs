@@ -209,6 +209,21 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         }
     }
 
+    /// <summary>Applies a change that resizes content inside a row. When that content starts above the
+    /// viewport, the scroll place moves by the same amount so the text being read stays still.</summary>
+    internal void ResizeInPlace(Control content, Action change)
+    {
+        var above = !Following && tailInset == null && content.TranslatePoint(default, this) is { Y: < 0 };
+        var row = anchorRow;
+        var before = content.Bounds.Height;
+        change();
+        if (!above || row == null) return;
+        UpdateLayout();
+        var delta = content.Bounds.Height - before;
+        if (delta == 0 || Following || !ReferenceEquals(row, anchorRow)) return;
+        ScrollToRow(first, inset + delta);
+    }
+
     private void SetTailAnchor(double offset)
     {
         tailInset = offset;

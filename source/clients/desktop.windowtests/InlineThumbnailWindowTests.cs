@@ -31,7 +31,7 @@ public sealed class InlineThumbnailWindowTests
     private static readonly SKColor BColor = new(0xD0, 0x20, 0x20);
     private static readonly SKColor CColor = new(0x20, 0x40, 0xD0);
     private const int BWidth = 640, BHeight = 400, CWidth = 480, CHeight = 720;
-    private const double ThumbnailBound = 200;
+    private const double ThumbnailBoundWidth = 480, ThumbnailBoundHeight = 300;
 
     [AvaloniaFact]
     public async Task ReplyScreenshotsShowBoundedThumbnailsThatOpenInPreviewPane()
@@ -130,7 +130,7 @@ public sealed class InlineThumbnailWindowTests
         Assert.True(pixels.Width < width && pixels.Height < height, $"{name} thumbnail decoded at full size {pixels}.");
         Assert.InRange(pixels.Width * (double)height / (pixels.Height * (double)width), 0.95, 1.05);
         Assert.True(image.Bounds.Width > 8 && image.Bounds.Height > 8, $"{name} thumbnail not arranged: {image.Bounds}.");
-        Assert.True(image.Bounds.Width <= ThumbnailBound && image.Bounds.Height <= ThumbnailBound,
+        Assert.True(image.Bounds.Width <= ThumbnailBoundWidth && image.Bounds.Height <= ThumbnailBoundHeight,
             $"{name} thumbnail is not bounded: {image.Bounds}.");
         Assert.Equal(color, RenderedPixel(window, image));
     }

@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using SkiaSharp;
@@ -17,7 +18,15 @@ public static class ImageDecoder
     /// Decodes a still image (the first frame for animated inputs). The caller owns the
     /// returned bitmap and must not modify <paramref name="data"/> until the task completes.
     /// </summary>
-    public static async Task<Bitmap> DecodeAsync(byte[] data, string mediaType, bool thumbnail, CancellationToken token)
+    public static Task<Bitmap> DecodeAsync(byte[] data, string mediaType, bool thumbnail, CancellationToken token) =>
+        DecodeAsync(data, mediaType, thumbnail ? new PixelSize(ThumbnailSide, ThumbnailSide) : null, SKMipmapMode.None, token);
+
+    /// Same limits and ownership, scaled down (never up) to fit <paramref name="bound"/> with the aspect kept.
+    internal static Task<Bitmap> DecodeWithinAsync(byte[] data, string mediaType, PixelSize bound, CancellationToken token) =>
+        DecodeAsync(data, mediaType, bound, SKMipmapMode.Linear, token);
+
+    private static async Task<Bitmap> DecodeAsync(byte[] data, string mediaType, PixelSize? bound, SKMipmapMode mipmap,
+        CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (data is null || data.Length == 0 || data.Length > MaxEncodedBytes)
@@ -35,7 +44,7 @@ public static class ImageDecoder
         await DecodeSlot.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            return await Task.Run(() => Decode(data, format, thumbnail, token), token).ConfigureAwait(false);
+            return await Task.Run(() => Decode(data, format, bound, mipmap, token), token).ConfigureAwait(false);
         }
         finally
         {
@@ -43,7 +52,8 @@ public static class ImageDecoder
         }
     }
 
-    private static Bitmap Decode(byte[] data, SKEncodedImageFormat format, bool thumbnail, CancellationToken token)
+    private static Bitmap Decode(byte[] data, SKEncodedImageFormat format, PixelSize? bound, SKMipmapMode mipmap,
+        CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         using var stream = new MemoryStream(data, writable: false);
@@ -66,15 +76,16 @@ public static class ImageDecoder
             throw InvalidImage();
 
         token.ThrowIfCancellationRequested();
-        var longest = Math.Max(info.Width, info.Height);
-        if (!thumbnail || longest <= ThumbnailSide)
+        if (bound is not { } box || info.Width <= box.Width && info.Height <= box.Height)
             return CopyToAvalonia(decoded, opaque, token);
 
-        var width = Math.Max(1, info.Width * ThumbnailSide / longest);
-        var height = Math.Max(1, info.Height * ThumbnailSide / longest);
+        // Integer math on the limiting side; sides are capped at 16,384 so the products fit.
+        var byWidth = (long)info.Width * box.Height >= (long)info.Height * box.Width;
+        var width = byWidth ? box.Width : Math.Max(1, info.Width * box.Height / info.Height);
+        var height = byWidth ? Math.Max(1, info.Height * box.Width / info.Width) : box.Height;
         using var resized = new SKBitmap();
         if (!resized.TryAllocPixels(new SKImageInfo(width, height, info.ColorType, alpha)) ||
-            !decoded.ScalePixels(resized, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None)))
+            !decoded.ScalePixels(resized, new SKSamplingOptions(SKFilterMode.Linear, mipmap)))
             throw InvalidImage();
 
         return CopyToAvalonia(resized, opaque, token);

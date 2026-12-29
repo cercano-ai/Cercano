@@ -28,7 +28,9 @@ internal static class ReplyImages
         if (!Path.IsPathFullyQualified(folder)) return null;
         if (IsLocalReference(reference)) return reference;
         if (LocalFileLink.PathFromUri(reference) is not { } path || !IsImagePath(path)) return null;
-        var root = Path.TrimEndingDirectorySeparator(folder);
+        // Compare both sides through the fixed macOS /tmp alias, so either spelling matches.
+        path = LocalFileLink.ExplicitPath(path);
+        var root = LocalFileLink.ExplicitPath(Path.TrimEndingDirectorySeparator(folder));
         if (root == Path.GetPathRoot(root)) return null;
         // Do not normalize the folder before the no-follow walk checks it.
         var prefix = root + Path.DirectorySeparatorChar;
@@ -43,7 +45,7 @@ internal static class ReplyImages
         var relative = WorkspacePath(folder, reference);
         var absolute = relative == null && explicitClick ? LocalFileLink.PathFromUri(reference) : null;
         if (relative == null && (absolute == null || !IsImagePath(absolute))) return Task.FromResult<SavedBlock?>(null);
-        SafeFileHandle? Open() => relative != null ? WorkspaceDocument.OpenRegularFile(folder, relative, token) :
+        SafeFileHandle? Open() => relative != null ? WorkspaceDocument.OpenRegularFile(LocalFileLink.ExplicitPath(folder), relative, token) :
             WorkspaceDocument.OpenAbsoluteFile(LocalFileLink.ExplicitPath(absolute!), token);
         return (relative ?? absolute!).EndsWith(".svg", StringComparison.OrdinalIgnoreCase) ?
             ReplySvg.ReadAsync(Open, token) : ImagePaste.ReadImageAsync(Open, token);

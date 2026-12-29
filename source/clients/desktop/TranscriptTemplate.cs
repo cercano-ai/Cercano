@@ -55,7 +55,7 @@ internal sealed class TranscriptTemplate : Border
             CrashReport.Mark(CrashStage.Rendering);
             var parsed = MarkdownText.Parse(row.Text);
             var used = new HashSet<string>(StringComparer.Ordinal);
-            BuildMarkdown(panel, parsed, new(useMacChatProse, row), after: block => ReplyImageLinks(row, block, panel, used));
+            BuildMarkdown(panel, parsed, new(useMacChatProse, row), after: (block, control) => ReplyImageLinks(row, block, control, panel, used));
             ReleaseThumbnails(used);
         }
         else if (expandedTool)
@@ -269,8 +269,13 @@ internal sealed class TranscriptTemplate : Border
     // re-read or re-decode on every token.
     private readonly Dictionary<string, ReplyThumbnail> thumbnails = new(StringComparer.Ordinal);
 
-    private void ReplyImageLinks(TranscriptRow row, MarkdownBlock block, StackPanel panel, HashSet<string> used)
+    private void ReplyImageLinks(TranscriptRow row, MarkdownBlock block, Control? prose, StackPanel panel, HashSet<string> used)
     {
+        // A paragraph holding only images is replaced by their embeds, whose captions and
+        // accessible names carry the alt text; prose around an image keeps it inline.
+        var standalone = block is MarkdownParagraph { Runs: var only } &&
+                         only.All(r => r.Image || string.IsNullOrWhiteSpace(r.Text)) && only.Any(r => r.Image);
+        var embedded = 0;
         var runs = block switch
         {
             MarkdownParagraph p => p.Runs, MarkdownHeading h => h.Runs, MarkdownQuote q => q.Runs,
@@ -291,8 +296,12 @@ internal sealed class TranscriptTemplate : Border
             (thumb.Parent as Panel)?.Children.Remove(thumb);
             strip ??= new WrapPanel { Name = "ReplyImages" };
             strip.Children.Add(thumb);
+            embedded++;
         }
         if (strip != null) panel.Children.Add(strip);
+        // Only when every image got its own embed here; otherwise the text is the only place it shows.
+        if (standalone && prose != null && embedded == block switch { MarkdownParagraph p => p.Runs.Count(r => r.Image), _ => -1 })
+            panel.Children.Remove(prose);
     }
 
     private void ReleaseThumbnails(HashSet<string> used)
@@ -542,7 +551,7 @@ internal sealed class TranscriptTemplate : Border
     }
 
     private static void BuildMarkdown(StackPanel panel, IReadOnlyList<MarkdownBlock> blocks, MarkdownRendering rendering,
-        string ink = "Body", double size = 16, double lineHeight = 25, Action<MarkdownBlock>? after = null)
+        string ink = "Body", double size = 16, double lineHeight = 25, Action<MarkdownBlock, Control?>? after = null)
     {
         panel.Children.Clear();
         foreach (var block in blocks)
@@ -559,7 +568,7 @@ internal sealed class TranscriptTemplate : Border
                 _ => null,
             };
             if (control != null) panel.Children.Add(control);
-            after?.Invoke(block);
+            after?.Invoke(block, control);
         }
     }
 

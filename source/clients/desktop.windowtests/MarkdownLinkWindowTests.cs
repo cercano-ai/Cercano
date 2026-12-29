@@ -49,7 +49,7 @@ public sealed class MarkdownLinkWindowTests
     }, uri => $"[Open]({uri})");
 
     [AvaloniaFact]
-    public Task FileUriMarkdownImageCanLoadInline() => WithFileFixture(async (window, model, _, token) =>
+    public Task FileUriMarkdownImageLoadsInlineAndOpensPreviewOnFirstClick() => WithFileFixture(async (window, model, _, token) =>
     {
         var button = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
             b => AutomationProperties.GetName(b) == $"Load local image {Alt}");
@@ -58,7 +58,8 @@ public sealed class MarkdownLinkWindowTests
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
         await WaitForInlineImage(window, button, token);
-        Assert.Empty(model.PreviewTabs);
+        Assert.Equal("image/png", await WaitForPreview(model, token));
+        Assert.Single(model.PreviewTabs);
     }, uri => $"![{Alt}]({uri})");
 
     [AvaloniaFact]

@@ -108,6 +108,16 @@ public sealed class ReplyImageTests
     }
 
     [Fact]
+    public void WorkspacePathMatchesOnlyTheFixedMacTempAlias()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        Assert.Equal("a.png", ReplyImages.WorkspacePath("/private/tmp/ws", "file:///tmp/ws/a.png"));
+        Assert.Equal("a.png", ReplyImages.WorkspacePath("/tmp/ws", "file:///private/tmp/ws/a.png"));
+        Assert.Null(ReplyImages.WorkspacePath("/tmp/ws", "file:///tmp/ws-other/a.png"));
+        Assert.Null(ReplyImages.WorkspacePath("/tmp/ws", "file:///tmp/a.png"));
+    }
+
+    [Fact]
     public async Task SymlinkedFolderCannotEscapeWorkingFolder()
     {
         if (OperatingSystem.IsWindows()) return;

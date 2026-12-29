@@ -64,6 +64,17 @@ public sealed class ImageDecoderTests
         Assert.Equal(SKColors.Red, ReadPixel(bitmap));
     }
 
+    [Theory]
+    [InlineData(2048, 1240, 480, 290)]
+    [InlineData(400, 1600, 75, 300)]
+    [InlineData(480, 300, 480, 300)]
+    [InlineData(24, 12, 24, 12)]
+    public async Task DecodeWithinFitsBothSidesWithoutUpscaling(int width, int height, int expectedWidth, int expectedHeight)
+    {
+        using var bitmap = await ImageDecoder.DecodeWithinAsync(Encode(width, height), "image/png", new(480, 300), default);
+        Assert.Equal(new PixelSize(expectedWidth, expectedHeight), bitmap.PixelSize);
+    }
+
     [Fact]
     public async Task RejectsEmptyMalformedTruncatedMismatchedAndUnsupportedImages()
     {
