@@ -88,10 +88,14 @@ public sealed class ChatTitleWindowTests
             var settingsTitle = window.FindControl<TextBlock>("SettingsTitle")!;
             Assert.Equal(longTitle, header.Text);
             Assert.Contains("label", header.Classes);
-            Assert.Equal(13, header.FontSize);
+            var wordmark = window.GetVisualDescendants().OfType<TextBlock>().Single(text =>
+                text.Classes.Contains("wordmark") && text.Text?.Trim() == "CERCANO");
+            Assert.Equal(17, header.FontSize);
+            Assert.Equal(wordmark.FontSize, header.FontSize);
+            Assert.Equal(window.Resources["Orange"], wordmark.Foreground);
             Assert.Equal("Menlo", header.FontFamily.Name);
             Assert.Equal(Avalonia.Layout.VerticalAlignment.Center, header.VerticalAlignment);
-            Assert.Equal(window.Resources["Body"], header.Foreground);
+            Assert.Equal(window.Resources["Cyan"], header.Foreground);
             Assert.Same(TextTrimming.CharacterEllipsis, header.TextTrimming);
             Assert.Equal(TextWrapping.NoWrap, header.TextWrapping);
             Assert.True(Assert.Single(header.TextLayout.TextLines).HasCollapsed);
@@ -99,6 +103,7 @@ public sealed class ChatTitleWindowTests
             Assert.Equal(window.Resources["TextControlSelectionHighlightColor"], header.SelectionBrush);
             var oldBrush = header.SelectionBrush;
             Palette.Apply(window, "daylight");
+            Assert.Equal(window.Resources["Cyan"], header.Foreground);
             Assert.Equal(window.Resources["TextControlSelectionHighlightColor"], header.SelectionBrush);
             Assert.NotEqual(oldBrush, header.SelectionBrush);
 

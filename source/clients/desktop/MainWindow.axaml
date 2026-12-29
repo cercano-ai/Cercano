@@ -199,6 +199,7 @@
     <Grid x:Name="AppHeader">
       <Grid.Styles>
         <Style Selector="TextBlock.wordmark"><Setter Property="Foreground" Value="{DynamicResource Orange}"/></Style>
+        <Style Selector="SelectableTextBlock#ChatTitle"><Setter Property="Foreground" Value="{DynamicResource Cyan}"/></Style>
         <Style Selector="TextBlock#SettingsTitle"><Setter Property="Foreground" Value="{DynamicResource Muted}"/></Style>
         <Style Selector="Button#HelpButton"><Setter Property="Foreground" Value="{DynamicResource Muted}"/></Style>
         <Style Selector="Button#BackButton"><Setter Property="Foreground" Value="{DynamicResource Gold}"/></Style>
@@ -226,7 +227,7 @@
             <TextBlock Classes="label wordmark" Text=" CERCANO   " FontSize="17"/>
           </StackPanel>
         </StackPanel>
-        <SelectableTextBlock Grid.Column="1" x:Name="ChatTitle" Classes="label" Text="{Binding Title}"
+        <SelectableTextBlock Grid.Column="1" x:Name="ChatTitle" Classes="label" Text="{Binding Title}" FontSize="17"
                              TextTrimming="CharacterEllipsis" HorizontalAlignment="Left"
                              IsVisible="{Binding !#SettingsRoot.IsVisible}"/>
         <TextBlock Grid.Column="1" x:Name="SettingsTitle" Classes="label"
