@@ -66,6 +66,7 @@ a:focus-visible, button:focus-visible, video:focus-visible { outline: 2px solid 
 .primary-nav { display: flex; align-items: center; gap: 26px; }
 .primary-nav > a { color: var(--muted); font: 500 12px/1 var(--font-mono); transition: color 160ms ease; }
 .primary-nav > a:hover { color: var(--ink); }
+.primary-nav > a[aria-current] { color: var(--primary); }
 .theme-toggle {
   display: inline-flex;
   align-items: center;
@@ -322,7 +323,6 @@ footer a:hover { color: var(--ink); }
 
 @media (max-width: 1080px) {
   .page-shell { width: min(100% - 48px, 860px); }
-  .primary-nav > a { display: none; }
   .hero { padding: 66px 0 58px; }
   .hero-bottom { grid-template-columns: 1fr; gap: 40px; }
   .hero-bottom { margin-top: 40px; }
@@ -342,8 +342,11 @@ footer a:hover { color: var(--ink); }
 
 @media (max-width: 620px) {
   .page-shell { width: min(100% - 32px, 760px); }
-  .site-header { min-height: 72px; }
-  .brand { font-size: 13px; }
+  .site-header { position:relative; flex-direction:column; align-items:stretch; gap:8px; padding:16px 0 4px; }
+  .brand { align-self:flex-start; font-size:13px; }
+  .primary-nav { justify-content:space-between; gap:12px; }
+  .primary-nav > a { padding:15px 0; }
+  .theme-toggle { position:absolute; top:13px; right:0; }
   h1 { font-size: clamp(50px, 15vw, 70px); }
   .hero-command { grid-template-columns: 1fr; }
   .hero-command button { min-height: 48px; border-left: 0; border-top: 1px solid var(--line); }

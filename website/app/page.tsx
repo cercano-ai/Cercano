@@ -135,10 +135,9 @@ export default function Home() {
           <span>cercano</span>
         </a>
         <nav className="primary-nav" aria-label="Primary navigation">
-          <a href="#features">Features</a>
-          <a href="#value">Benefits</a>
-          <a href="#install">Install</a>
+          <a href="#top" aria-current="page">About</a>
           <a href={docsUrl}>Docs</a>
+          <a href="https://cercano-ai.github.io/cercano-blog/">Blog</a>
           <a href={projectUrl}>GitHub</a>
           <button
             className="theme-toggle"
