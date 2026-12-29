@@ -31,6 +31,10 @@ public partial class MainWindow
         public CancellationTokenSource Dismissed { get; } = new();
         public TaskCompletionSource<SessionModelChoice?>? Choice { get; set; }
         public TaskCompletionSource<bool>? Retry { get; set; }
+        // Set while choices are shown: (all models, move focus) and the search filter.
+        public Action<bool, bool>? ShowTab { get; set; }
+        public Action? Filter { get; set; }
+        public TextBlock NoMatch { get; } = ModelGroup.Note();
     }
 
     private void InitializeModelPopover()
@@ -46,6 +50,9 @@ public partial class MainWindow
         }, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(KeyDownEvent, ModelPopoverKeyDown, RoutingStrategies.Tunnel);
         ModelRetry.Click += (_, _) => modelPopover?.Retry?.TrySetResult(true);
+        ModelTiersTab.Click += (_, _) => modelPopover?.ShowTab?.Invoke(false, false);
+        ModelAllTab.Click += (_, _) => modelPopover?.ShowTab?.Invoke(true, true);
+        ModelSearch.TextChanged += (_, _) => modelPopover?.Filter?.Invoke();
         Deactivated += (_, _) => CloseModelPopover(restoreFocus: true);
         Closed += (_, _) => CloseModelPopover(restoreFocus: false);
     }
@@ -121,9 +128,25 @@ public partial class MainWindow
             e.Handled = true;
             return;
         }
-        var rows = ModelChoices.Children.OfType<Button>().Where(b => b.IsEffectivelyEnabled).ToList();
+        if (e.Key is (Key.Left or Key.Right) && (ModelTiersTab.IsFocused || ModelAllTab.IsFocused))
+        {
+            var all = e.Key == Key.Right;
+            modelPopover.ShowTab?.Invoke(all, false);
+            (all ? ModelAllTab : ModelTiersTab).Focus(NavigationMethod.Directional);
+            e.Handled = true;
+            return;
+        }
+        // Home and End move the caret while searching.
+        if (ModelSearch.IsKeyboardFocusWithin && e.Key is (Key.Home or Key.End)) return;
+        var rows = ModelRows();
         if (rows.Count == 0 || e.Key is not (Key.Up or Key.Down or Key.Home or Key.End)) return;
         var at = rows.FindIndex(b => b.IsFocused);
+        if (e.Key == Key.Up && at == 0 && ModelSearch.IsVisible)
+        {
+            ModelSearch.Focus(NavigationMethod.Directional);
+            e.Handled = true;
+            return;
+        }
         var next = e.Key switch
         {
             Key.Home => 0,
@@ -139,6 +162,8 @@ public partial class MainWindow
     {
         if (message != null) ModelChoices.Children.Clear();
         ModelChoices.IsVisible = ModelChoices.Children.Count != 0;
+        ModelTabs.IsVisible = message == null;
+        ModelSearch.IsVisible = false;
         ModelPopoverStatus.Text = message;
         ModelPopoverStatus.IsVisible = message != null;
         ModelPopoverStatus.Margin = new Thickness(16, 12);
@@ -152,40 +177,95 @@ public partial class MainWindow
         if (modelPopover != view || token.IsCancellationRequested) return null;
         var picked = view.Choice = new();
         using var cancel = token.Register(() => Dispatcher.UIThread.Post(() => picked.TrySetResult(null)));
-
+        // Unfinished model lists stop when a choice is made or the popover closes.
+        using var lists = CancellationTokenSource.CreateLinkedTokenSource(token);
+        List<ModelGroup>? groups = null;
         var status = offer.Status;
-        var tiers = offer.Choices.Where(c => c.Tier != null)
-            .Select(c => (Choice: c, status.Tiers!.First(t => t?.Tier == c.Tier)!.Model)).ToList();
-        // The agent saves a profile and model, not a tier. Name a tier only when exactly one matches.
-        var matches = status.Override is { } saved && saved.Profile == status.Effective?.Profile
-            ? tiers.Where(t => t.Model == saved.Model).ToList() : [];
-        var current = matches.Count == 1 ? matches[0].Choice : null;
+        var follows = status.ConfiguredTiers != null;
 
-        ModelChoices.Children.Clear();
-        Add("Automatic", "Default routing", AutomaticGlyph(), offer.Choices.FirstOrDefault(c => c.Tier == null), status.Override == null);
-        foreach (var (choice, model) in tiers)
-            Add(char.ToUpperInvariant(choice.Tier![0]) + choice.Tier[1..], model, TierGlyph(choice.Tier), choice, choice == current);
-        if (status.Override is { } route && current == null)
-            Add("Current choice", $"{route.Profile} / {route.Model}", TierGlyph(""), null, true);
+        view.ShowTab = ShowTab;
+        view.Filter = Filter;
+        ModelSearch.Text = "";
         ShowModelMessage(null);
-        if (!offer.SupportsOwnedChange)
-            ModelPopoverNote.Text = "Read only: this agent does not support changing the model from this window.";
-        else if (tiers.Count == 0)
-            ModelPopoverNote.Text = "The agent reported no other choices for this chat.";
-
-        var rows = ModelChoices.Children.OfType<Button>().ToList();
-        for (var i = 0; i < rows.Count; i++)
+        // An exact pin is not one of the tiers, so open where it is listed.
+        ShowTab(follows && status.Override is { } exact && string.IsNullOrEmpty(exact.Tier), true);
+        try { return await picked.Task; }
+        finally
         {
-            AutomationProperties.SetPositionInSet(rows[i], i + 1);
-            AutomationProperties.SetSizeOfSet(rows[i], rows.Count);
+            view.ShowTab = null;
+            view.Filter = null;
+            lists.Cancel();
         }
-        ModelPopoverCard.UpdateLayout();
-        rows.First(r => r.Classes.Contains("selected")).Focus(FocusBy(view));
-        return await picked.Task;
 
-        void Add(string label, string detail, Control glyph, SessionModelChoice? choice, bool selected)
+        void ShowTab(bool all, bool focus)
         {
-            var row = ModelRow(label, detail, glyph, selected);
+            if (picked.Task.IsCompleted) return;
+            foreach (var (tab, active, name) in new[] { (ModelTiersTab, !all, "Tiers"), (ModelAllTab, all, "All models") })
+            {
+                tab.Classes.Set("active", active);
+                AutomationProperties.SetName(tab, active ? name + ", selected" : name);
+            }
+            ModelSearch.IsVisible = all;
+            ModelChoices.Children.Clear();
+            ModelChoices.IsVisible = true;
+            ModelScroll.Offset = default;
+            if (all) ShowAll();
+            else ShowTiers();
+            if (!offer.SupportsOwnedChange)
+                ModelPopoverNote.Text = "Read only: this agent does not support changing the model from this window.";
+            ModelPopoverCard.UpdateLayout();
+            if (!focus) return;
+            if (all) ModelSearch.Focus(FocusBy(view));
+            else (ModelRows().FirstOrDefault(r => r.Classes.Contains("selected")) ?? ModelRows().FirstOrDefault())?.Focus(FocusBy(view));
+        }
+
+        void ShowTiers()
+        {
+            var tiers = offer.Choices.Where(c => c.Tier != null).Select(c => (Choice: c, Detail: TierDetail(c.Tier!))).ToList();
+            SessionModelChoice? current;
+            if (follows) current = tiers.FirstOrDefault(t => t.Choice.Tier == status.Override?.Tier).Choice;
+            else
+            {
+                // An older agent saves a profile and model, not a tier. Name a tier only when exactly one matches.
+                var matches = status.Override is { } saved && saved.Profile == status.Effective?.Profile
+                    ? tiers.Where(t => t.Detail == saved.Model).ToList() : [];
+                current = matches.Count == 1 ? matches[0].Choice : null;
+            }
+
+            Add("Automatic", status.Default is { } normal && normal.Model.Length != 0
+                    ? $"Default • {status.AccountLabel(normal.Profile)} / {normal.Model}" : "Default routing",
+                AutomaticGlyph(), offer.Choices.FirstOrDefault(c => c.Tier == null), status.Override == null);
+            foreach (var (choice, detail) in tiers)
+                Add(TierName(choice.Tier!), detail, TierGlyph(choice.Tier!), choice, choice == current);
+            if (status.Override is { } route && current == null)
+            {
+                if (!follows) Add("Current choice", $"{route.Profile} / {route.Model}", TierGlyph(""), null, true);
+                else if (!string.IsNullOrEmpty(route.Tier))
+                    Add(TierName(route.Tier), "Not configured in the tier settings", TierGlyph(route.Tier), null, true);
+            }
+            ModelPopoverNote.Text = tiers.Count == 0
+                ? follows ? "No cloud tiers are configured for Main." : "The agent reported no other choices for this chat."
+                : follows ? "Uses the tier settings from your next turn." : ModelNextTurnNote;
+            var rows = ModelChoices.Children.OfType<Button>().ToList();
+            for (var i = 0; i < rows.Count; i++)
+            {
+                AutomationProperties.SetPositionInSet(rows[i], i + 1);
+                AutomationProperties.SetSizeOfSet(rows[i], rows.Count);
+            }
+        }
+
+        string TierDetail(string tier)
+        {
+            if (!follows) return status.Tiers!.First(t => t?.Tier == tier)!.Model;
+            var route = status.ConfiguredTiers!.First(t => t.Tier == tier);
+            return $"{status.AccountLabel(route.Profile)} / {route.Model}";
+        }
+
+        void Add(string label, string detail, Control glyph, SessionModelChoice? choice, bool selected) =>
+            ModelChoices.Children.Add(Choosable(ModelRow(label, detail, glyph, selected), choice, selected));
+
+        Button Choosable(Button row, SessionModelChoice? choice, bool selected)
+        {
             row.IsEnabled = offer.SupportsOwnedChange;
             row.Click += (_, _) =>
             {
@@ -198,8 +278,177 @@ public partial class MainWindow
                 ModelPopoverNote.Text = "Saving…";
                 picked.TrySetResult(choice);
             };
-            ModelChoices.Children.Add(row);
+            return row;
         }
+
+        void ShowAll()
+        {
+            ModelPopoverNote.Text = "Pins this model from the next turn.";
+            if (groups == null)
+            {
+                // Lists are read only once this tab is opened, and kept until the popover closes.
+                groups = (status.Accounts ?? []).DistinctBy(a => a.Name)
+                    .Select(a => new ModelGroup(a.Name, status.AccountLabel(a.Name)))
+                    .OrderBy(g => g.Label, StringComparer.OrdinalIgnoreCase).ToList();
+                foreach (var group in groups) Load(group);
+            }
+            foreach (var group in groups) ModelChoices.Children.Add(group.Panel);
+            ModelChoices.Children.Add(view.NoMatch);
+            Filter();
+        }
+
+        async void Load(ModelGroup group)
+        {
+            group.Show(null);
+            CloudModelCatalogResult result;
+            try { result = await offer.ModelsAsync(group.Account, lists.Token); }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex) when (ex is InvalidOperationException or Grpc.Core.RpcException or System.IO.IOException)
+            {
+                result = CloudModelCatalogResult.Unavailable;
+            }
+            if (modelPopover != view || picked.Task.IsCompleted) return;
+            if (group.Panel.IsKeyboardFocusWithin) ModelSearch.Focus(); // Its rows are about to be replaced.
+            group.Show(result);
+            var pinned = status.Override is { } o && string.IsNullOrEmpty(o.Tier) && o.Profile == group.Account ? o.Model : null;
+            // Leave out only what the account's own list says cannot run a chat with tools.
+            var models = result.Models.Where(m => m.Id == pinned || !m.Deprecated &&
+                    m.Chat != CloudModelCapability.Unsupported && m.Tools != CloudModelCapability.Unsupported)
+                .DistinctBy(m => m.Id)
+                .Select(m => (m.Id, Name: string.IsNullOrWhiteSpace(m.DisplayName) ? m.Id : m.DisplayName)).ToList();
+            // The saved pin stays visible even if the list lacks it or could not be read.
+            if (pinned != null && models.All(m => m.Id != pinned)) models.Insert(0, (pinned, pinned));
+            var repeated = models.GroupBy(m => m.Name).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+            foreach (var (id, name) in models)
+            {
+                var row = ExactModelRow(repeated.Contains(name) ? $"{name} ({id})" : name, id, group.Label, id == pinned);
+                group.Add(Choosable(row, SessionModelOffer.Pin(group.Account, id), id == pinned), $"{group.Label} {group.Account} {name} {id}");
+            }
+            if (result.Failed)
+            {
+                group.Retry.Click += (_, _) =>
+                {
+                    ModelSearch.Focus();
+                    Load(group);
+                    Filter();
+                };
+                group.Panel.Children.Add(group.Retry);
+            }
+            else if (models.Count == 0) group.Say("This account lists no chat models.");
+            Filter();
+        }
+
+        void Filter()
+        {
+            if (groups == null) return;
+            var words = (ModelSearch.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            var any = false;
+            foreach (var group in groups) any |= group.Filter(words);
+            view.NoMatch.IsVisible = !any;
+            view.NoMatch.Text = groups.Count == 0 ? "No cloud accounts are configured."
+                : groups.Any(g => g.Loading) ? "Loading models…"
+                : groups.Any(g => g.Failed) ? "No matching models. Some accounts could not be read." : "No matching models.";
+        }
+    }
+
+    // Choices that can take focus now, in display order. Excludes "Check again".
+    private List<Button> ModelRows() => ModelChoices.GetVisualDescendants().OfType<Button>()
+        .Where(b => b.Classes.Contains("model-choice") && b.IsEffectivelyEnabled && b.IsEffectivelyVisible).ToList();
+
+    private static string TierName(string tier) => char.ToUpperInvariant(tier[0]) + tier[1..];
+
+    // One configured account and the models it reported.
+    private sealed class ModelGroup
+    {
+        private readonly TextBlock header;
+        private readonly TextBlock message = Note();
+        private readonly List<(Button Row, string Text)> rows = [];
+
+        public ModelGroup(string account, string label)
+        {
+            (Account, Label) = (account, label);
+            header = new() { Text = label, FontSize = 12, FontWeight = FontWeight.SemiBold, Margin = new Thickness(16, 6, 16, 2) };
+            Themed(header, TextBlock.ForegroundProperty, "Cyan");
+        }
+
+        public string Account { get; }
+        public string Label { get; }
+        public StackPanel Panel { get; } = new() { Spacing = 2 };
+        public Button Retry { get; private set; } = new();
+        public bool Loading { get; private set; }
+        public bool Failed { get; private set; }
+
+        public static TextBlock Note()
+        {
+            var note = new TextBlock { FontSize = 12, Margin = new Thickness(36, 4, 16, 6), TextWrapping = TextWrapping.Wrap };
+            Themed(note, TextBlock.ForegroundProperty, "Muted");
+            return note;
+        }
+
+        /// Null shows that the list is being read.
+        public void Show(CloudModelCatalogResult? result)
+        {
+            Loading = result == null;
+            Failed = result?.Failed == true;
+            rows.Clear();
+            Panel.Children.Clear();
+            Panel.Children.Add(header);
+            Panel.Children.Add(message);
+            message.IsVisible = false;
+            if (Loading) Say("Loading models…");
+            if (!Failed) return;
+            Say("Could not read this account’s models.");
+            Retry = new() { Content = "Check again", FontSize = 12, Margin = new Thickness(36, 0, 0, 6) };
+            AutomationProperties.SetName(Retry, $"Check {Label} models again");
+        }
+
+        public void Say(string text) => (message.Text, message.IsVisible) = (text, true);
+
+        public void Add(Button row, string text)
+        {
+            rows.Add((row, text));
+            Panel.Children.Add(row);
+        }
+
+        public bool Filter(string[] words)
+        {
+            bool Has(string text) => words.All(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));
+            var shown = message.IsVisible && Has($"{Label} {Account}");
+            foreach (var (row, text) in rows) shown |= row.IsVisible = Has(text);
+            return Panel.IsVisible = shown;
+        }
+    }
+
+    private static Button ExactModelRow(string name, string id, string account, bool selected)
+    {
+        var text = new TextBlock { Text = name, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        Themed(text, TextBlock.ForegroundProperty, "Strong");
+        Grid.SetColumn(text, 1);
+        var row = SelectableRow(new Grid { ColumnDefinitions = new("36,*,36"), Children = { text } }, selected);
+        row.MinHeight = 36;
+        AutomationProperties.SetName(row, $"{name}, {account}{(selected ? ", selected" : "")}");
+        ToolTip.SetTip(row, id); // The exact id that is saved.
+        return row;
+    }
+
+    private static Button SelectableRow(Grid content, bool selected)
+    {
+        if (selected)
+        {
+            var tint = new Border { Opacity = 0.16, CornerRadius = new CornerRadius(5) };
+            Themed(tint, Border.BackgroundProperty, "Orange");
+            Grid.SetColumnSpan(tint, 3);
+            var check = Glyph(CheckIcon, "Orange", 13);
+            check.HorizontalAlignment = HorizontalAlignment.Center;
+            check.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(check, 2);
+            content.Children.Insert(0, tint);
+            content.Children.Add(check);
+        }
+        var row = new Button { Content = content };
+        row.Classes.Add("model-choice");
+        row.Classes.Set("selected", selected);
+        return row;
     }
 
     private static Button ModelRow(string label, string detail, Control glyph, bool selected)
@@ -212,24 +461,7 @@ public partial class MainWindow
         glyph.HorizontalAlignment = HorizontalAlignment.Center;
         glyph.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(text, 1);
-        var content = new Grid { ColumnDefinitions = new("44,*,36") };
-        if (selected)
-        {
-            var tint = new Border { Opacity = 0.16, CornerRadius = new CornerRadius(5) };
-            Themed(tint, Border.BackgroundProperty, "Orange");
-            Grid.SetColumnSpan(tint, 3);
-            var check = Glyph(CheckIcon, "Orange", 13);
-            check.HorizontalAlignment = HorizontalAlignment.Center;
-            check.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(check, 2);
-            content.Children.Add(tint);
-            content.Children.Add(check);
-        }
-        content.Children.Add(glyph);
-        content.Children.Add(text);
-        var row = new Button { Content = content };
-        row.Classes.Add("model-choice");
-        row.Classes.Set("selected", selected);
+        var row = SelectableRow(new Grid { ColumnDefinitions = new("44,*,36"), Children = { glyph, text } }, selected);
         AutomationProperties.SetName(row, $"{label}, {detail}{(selected ? ", selected" : "")}");
         ToolTip.SetTip(row, detail); // A long model name is trimmed in the row.
         return row;

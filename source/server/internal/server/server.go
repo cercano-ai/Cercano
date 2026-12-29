@@ -4445,6 +4445,9 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			if store, ok := s.persistSvc.Store().(chatroute.Store); ok {
 				var err error
 				runReq.ChatRoute, err = store.ChatRoute(ctx, convID)
+				if err == nil {
+					runReq.ChatRoute, err = s.resolveFollowedTier(runReq.ChatRoute)
+				}
 				if err != nil {
 					doneCh <- turnResult{err: fmt.Errorf("load session model: %w", err)}
 					return

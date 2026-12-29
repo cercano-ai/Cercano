@@ -11,10 +11,12 @@ import (
 
 	"cercano/source/server/internal/agenttools"
 	"cercano/source/server/internal/chatroute"
+	cfgsvc "cercano/source/server/internal/hostsvc/config"
 	"cercano/source/server/internal/hostsvc/providers"
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
 	"cercano/source/server/internal/runner"
+	"cercano/source/server/internal/secrets"
 	"cercano/source/server/pkg/config"
 	pb "cercano/source/server/pkg/proto"
 	"google.golang.org/grpc/metadata"
@@ -76,6 +78,7 @@ func TestOwnedSessionModelChangeDuringActiveTurn(t *testing.T) {
 	}{
 		{"set", nil, &chatroute.Route{Profile: "saved", Model: "picked"}, []string{"normal", "normal", "picked"}},
 		{"replace", &chatroute.Route{Profile: "saved", Model: "first"}, &chatroute.Route{Profile: "saved", Model: "picked"}, []string{"first", "first", "picked"}},
+		{"follow", nil, &chatroute.Route{Tier: "premium"}, []string{"normal", "normal", "edited later"}},
 		{"clear", &chatroute.Route{Profile: "saved", Model: "first"}, nil, []string{"first", "first", "normal"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -96,6 +99,10 @@ func TestOwnedSessionModelChangeDuringActiveTurn(t *testing.T) {
 				t.Fatal(err)
 			}
 			s.toolSvc.SetRegistry(tools)
+			if tc.name == "follow" {
+				// This fixture freezes its settings. Production does not.
+				s.cfgSvc = cfgsvc.New("", config.Config{OpenRuntime: "synthetic"}, secrets.NewMemory())
+			}
 			s.inProcessRunner = runner.New(s.runnerDeps())
 
 			client, _ := terminalTestClients(t, s, o.Host)
@@ -114,6 +121,9 @@ func TestOwnedSessionModelChangeDuringActiveTurn(t *testing.T) {
 				req := &pb.SessionModelRequest{ConversationId: o.Conversation, Action: "clear"}
 				if route != nil {
 					req.Action, req.Profile, req.Model = "set", route.Profile, route.Model
+					if route.Tier != "" {
+						req.Action, req.Model = "follow", route.Tier
+					}
 				}
 				if _, err := client.ChangeOwnedSessionModel(owner, req); err != nil {
 					t.Fatal(err)
@@ -141,7 +151,21 @@ func TestOwnedSessionModelChangeDuringActiveTurn(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
+			premium := func(model string) {
+				cfg := s.cfgSvc.Get()
+				cfg.ActiveCloudProfile = "saved"
+				cfg.CloudProfiles = []config.CloudProfile{{Name: "saved", Flavor: "chat_completions", TierOverrides: map[config.CostTier]string{config.CostPremium: model}}}
+				if err := s.cfgSvc.Set(cfg); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.name == "follow" {
+				premium("at choice")
+			}
 			change(tc.after)
+			if tc.name == "follow" {
+				premium("edited later")
+			}
 			select {
 			case err := <-done:
 				t.Fatalf("model change ended the active turn: %v", err)

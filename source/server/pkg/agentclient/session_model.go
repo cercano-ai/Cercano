@@ -11,6 +11,7 @@ import (
 type SessionModelRoute struct {
 	Profile string `json:"profile"`
 	Model   string `json:"model"`
+	Tier    string `json:"tier"` // set when the session follows this tier
 }
 type SessionModelProfile struct {
 	Name     string `json:"name"`

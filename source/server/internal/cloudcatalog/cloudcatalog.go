@@ -206,3 +206,33 @@ func providerIDByHost(baseURL string) string {
 	}
 	return ""
 }
+
+// DisplayName is the vendor name for a provider id, without its sign-in method.
+// An unknown id is returned unchanged.
+func DisplayName(id string) string {
+	switch id {
+	case "anthropic", "anthropic-subscription":
+		return "Anthropic"
+	case "openai", "openai-responses":
+		return "OpenAI"
+	case "gemini", "google":
+		return "Google"
+	case "groq":
+		return "Groq"
+	case "deepinfra":
+		return "DeepInfra"
+	case "together":
+		return "Together"
+	case "openrouter":
+		return "OpenRouter"
+	case "deepseek":
+		return "DeepSeek"
+	case "mistral":
+		return "Mistral"
+	case "cerebras":
+		return "Cerebras"
+	case "bedrock":
+		return "Bedrock"
+	}
+	return id
+}

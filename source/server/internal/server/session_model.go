@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"cercano/source/server/internal/chatroute"
+	"cercano/source/server/internal/cloudcatalog"
 	"cercano/source/server/internal/conversation"
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
 	"cercano/source/server/pkg/config"
@@ -39,6 +40,10 @@ func (s *Server) sessionModelWithWriter(ctx context.Context, convID string, req 
 		current, err := store.ChatRoute(ctx, convID)
 		if err != nil {
 			return chatroute.Status{}, err
+		}
+		if current != nil && current.Tier != "" {
+			// An unresolvable followed tier must not block choosing another one.
+			current, _ = s.resolveFollowedTier(current)
 		}
 		route := sessionTierRoute(s.cfgSvc.Get(), s.openModels.Model, current)
 		if req.Profile != "" {
@@ -90,6 +95,28 @@ func (s *Server) sessionModelWithWriter(ctx context.Context, convID string, req 
 		if err := write(ctx, store, convID, &route); err != nil {
 			return chatroute.Status{}, err
 		}
+	case "follow":
+		if req.Profile != "" {
+			return chatroute.Status{}, fmt.Errorf("follow takes a tier and no profile")
+		}
+		followed := &chatroute.Route{Tier: req.Model}
+		route, err := s.resolveFollowedTier(followed)
+		if err != nil {
+			return chatroute.Status{}, err
+		}
+		resolver, ok := s.providerSvc.(chatroute.Resolver)
+		if !ok {
+			return chatroute.Status{}, fmt.Errorf("session model routing unavailable")
+		}
+		if err := s.validateMistralSelection(ctx, route.Profile, route.Model); err != nil {
+			return chatroute.Status{}, err
+		}
+		if _, err := resolver.ResolveChatRoute(ctx, *route); err != nil {
+			return chatroute.Status{}, err
+		}
+		if err := write(ctx, store, convID, followed); err != nil {
+			return chatroute.Status{}, err
+		}
 	case "clear", "status":
 		if req.Profile != "" || req.Model != "" {
 			return chatroute.Status{}, fmt.Errorf("profile/model are only valid for set")
@@ -100,17 +127,34 @@ func (s *Server) sessionModelWithWriter(ctx context.Context, convID string, req 
 			}
 		}
 	default:
-		return chatroute.Status{}, fmt.Errorf("unknown session model action %q (want status, models, set, tier, clear)", req.Action)
+		return chatroute.Status{}, fmt.Errorf("unknown session model action %q (want status, models, set, tier, follow, clear)", req.Action)
 	}
 	route, err := store.ChatRoute(ctx, convID)
 	if err != nil {
 		return chatroute.Status{}, err
 	}
+	var unresolved error
+	following := ""
+	if route != nil && route.Tier != "" {
+		following = route.Tier
+		resolved, err := s.resolveFollowedTier(route)
+		if unresolved = err; err == nil {
+			resolved.Tier = following
+			route = resolved
+		}
+	}
 	result := chatroute.Status{Override: route, Note: "Normal main-chat routing. Changes apply to the next message; delegation and background routing are unchanged."}
 	if route != nil {
 		result.Note = "Session main-chat override; applies to the next message and persists on resume. No fallback. Delegation and background routing are unchanged. Model availability is checked by the provider on the next request."
 	}
+	if following != "" {
+		result.Note = "Main chat follows the " + following + " tier settings, starting with the next message. No fallback. Delegation and background routing are unchanged."
+	}
+	if unresolved != nil {
+		result.Note = unresolved.Error()
+	}
 	cfg := s.cfgSvc.Get()
+	result.Default, result.ConfiguredTiers = configuredChatRoutes(cfg, s.openModels.Model)
 	effective := sessionTierRoute(cfg, s.openModels.Model, route)
 	if effective.Profile == config.ProfileNameLocal {
 		result.Effective = &effective
@@ -120,8 +164,11 @@ func (s *Server) sessionModelWithWriter(ctx context.Context, convID string, req 
 			result.Tiers = append(result.Tiers, chatroute.TierChoice{Tier: string(q), Model: cfg.ModelProfiles.ResolveCloudModelForTier(p, q.CapabilityTier())})
 		}
 	}
+	if result.Effective != nil {
+		result.Effective.Tier = "" // The tier belongs to the override.
+	}
 	for _, p := range cfg.CloudProfiles {
-		result.Profiles = append(result.Profiles, chatroute.Profile{Name: p.Name, Provider: p.Provider, Model: cfg.ModelProfiles.ResolveCloudModelForTier(p, cfg.TaskAssignment(config.TaskChat).Quality.CapabilityTier())})
+		result.Profiles = append(result.Profiles, chatroute.Profile{Name: p.Name, Provider: p.Provider, Label: providerLabel(p), Model: cfg.ModelProfiles.ResolveCloudModelForTier(p, cfg.TaskAssignment(config.TaskChat).Quality.CapabilityTier())})
 	}
 	return result, nil
 }
@@ -182,7 +229,7 @@ func (s *Server) SessionModel(ctx context.Context, req *proto.SessionModelReques
 	if req.GetConversationId() == "" {
 		return nil, fmt.Errorf("conversation id required")
 	}
-	if req.GetAction() == "set" || req.GetAction() == "tier" {
+	if req.GetAction() == "set" || req.GetAction() == "tier" || req.GetAction() == "follow" {
 		if err := s.persistSvc.Store().EnsureConversation(ctx, req.GetConversationId(), req.GetWorkDir(), ""); err != nil {
 			return nil, err
 		}
@@ -196,6 +243,63 @@ func (s *Server) SessionModel(ctx context.Context, req *proto.SessionModelReques
 		return nil, err
 	}
 	return &proto.SessionModelResponse{ResultJson: data, SupportsOwnedChange: s.coexistence != nil}, nil
+}
+
+// resolveFollowedTier turns a followed tier into an exact route using the
+// current settings. Other routes pass through. There is no fallback: a tier
+// that no longer resolves is an error the user can act on.
+func (s *Server) resolveFollowedTier(route *chatroute.Route) (*chatroute.Route, error) {
+	if route == nil || route.Tier == "" {
+		return route, nil
+	}
+	_, tiers := configuredChatRoutes(s.cfgSvc.Get(), s.openModels.Model)
+	for _, t := range tiers {
+		if t.Tier == route.Tier {
+			return &chatroute.Route{Profile: t.Profile, Model: t.Model}, nil
+		}
+	}
+	return nil, fmt.Errorf("the %s tier has no cloud model configured for main chat; choose another chat model", route.Tier)
+}
+
+// configuredChatRoutes reports what the settings select for main chat, following
+// destination redirects as the router does. The local runtime cannot be a
+// session override, so it yields a default but no tiers.
+func configuredChatRoutes(cfg config.Config, openModelFor func(config.Tier) string) (*chatroute.ConfiguredRoute, []chatroute.ConfiguredRoute) {
+	tiers := []chatroute.ConfiguredRoute{}
+	assignment := cfg.TaskAssignment(config.TaskChat)
+	destination, err := cfg.ResolveDestination(assignment.Destination)
+	if err != nil {
+		return nil, tiers
+	}
+	name, _ := cfg.DestinationProfiles(destination)
+	if destination == config.DestinationLocal || name == config.ProfileNameLocal || (name == "" && destination == config.DestinationPrimary) {
+		return &chatroute.ConfiguredRoute{Profile: config.ProfileNameLocal, Provider: "Local", Model: openModelFor(assignment.Quality.CapabilityTier())}, tiers
+	}
+	p, ok := cfg.Profile(name)
+	if !ok {
+		return nil, tiers
+	}
+	route := chatroute.ConfiguredRoute{Profile: p.Name, Provider: providerLabel(p)}
+	for _, q := range []config.CostTier{config.CostPremium, config.CostStandard, config.CostEconomy} {
+		if model := cfg.ModelProfiles.ResolveCloudModelForTier(p, q.CapabilityTier()); model != "" {
+			tier := route
+			tier.Tier, tier.Model = string(q), model
+			tiers = append(tiers, tier)
+		}
+	}
+	route.Model = cfg.ModelProfiles.ResolveCloudModelForTier(p, assignment.Quality.CapabilityTier())
+	return &route, tiers
+}
+
+func providerLabel(p config.CloudProfile) string {
+	id := cloudcatalog.ProviderIDFor(cloudcatalog.ProfileRef{Name: p.Name, Flavor: p.Flavor, Backend: p.Backend, BaseURL: p.BaseURL, Route: p.Route})
+	if id == "" {
+		id = p.Provider
+	}
+	if id == "" {
+		return p.Name
+	}
+	return cloudcatalog.DisplayName(id)
 }
 
 func sessionTierRoute(cfg config.Config, openModelFor func(config.Tier) string, override *chatroute.Route) chatroute.Route {

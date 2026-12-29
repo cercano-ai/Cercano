@@ -35,7 +35,7 @@ public class ModelPopoverWindowTests
             Assert.True(box.Top >= chip.Bottom, $"card {box} chip {chip}");
             Assert.InRange(box.Top - chip.Bottom, 0, 16);
             Assert.InRange(chip.Center.X, box.Left, box.Right);
-            Assert.InRange(box.Width, 340, 380);
+            Assert.InRange(box.Width, 400, 410);
 
             var text = Text(card);
             Assert.Contains("Chat model", text);

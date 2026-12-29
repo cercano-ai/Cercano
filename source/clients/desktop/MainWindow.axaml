@@ -204,7 +204,7 @@
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="CornerRadius" Value="6"/>
       <Setter Property="Padding" Value="0"/>
-      <Setter Property="MinHeight" Value="52"/>
+      <Setter Property="MinHeight" Value="54"/>
       <Setter Property="HorizontalAlignment" Value="Stretch"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
       <Setter Property="VerticalContentAlignment" Value="Stretch"/>
@@ -217,6 +217,29 @@
     </Style>
     <Style Selector="Button.model-choice:disabled /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="Button.model-tab">
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="VerticalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button.model-tab /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+    </Style>
+    <Style Selector="Button.model-tab.active /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Line}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
+    </Style>
+    <Style Selector="Button.model-tab:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource Strong}"/>
     </Style>
     <!-- Task tab accessory (terminal chatTabItems): fixed-width cell so the
          spinner frames never shift the close × or later tabs. -->
@@ -396,7 +419,7 @@
         </TextBox>
         <StackPanel Grid.Row="1" Margin="8,0" IsVisible="{Binding !Viewing}">
           <Button x:Name="SidebarNewChat" Click="StartSidebarChat" IsEnabled="{Binding CanStartSidebarChat}"
-                  AutomationProperties.Name="{Binding ChatAction}" AutomationProperties.HelpText="{Binding SidebarNewChatFeedback}"
+                  AutomationProperties.Name="{Binding ChatAction}" AutomationProperties.HelpText="{Binding SidebarNewChatHelp}"
                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="0"
                   Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
                   Foreground="{DynamicResource Chat}" Padding="12,4,11,4" CornerRadius="6" FontSize="13">
@@ -742,7 +765,7 @@
                   <Popup x:Name="ModelPopover" PlacementTarget="{Binding #ChatModelButton}" Placement="BottomEdgeAlignedLeft"
                          HorizontalOffset="-17" VerticalOffset="8" PlacementConstraintAdjustment="SlideX,SlideY"
                          ShouldUseOverlayLayer="True">
-                    <Border x:Name="ModelPopoverCard" Width="368" Focusable="True" Background="{DynamicResource Surface}"
+                    <Border x:Name="ModelPopoverCard" Width="406" Focusable="True" Background="{DynamicResource Surface}"
                             BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" BoxShadow="0 8 24 0 #60000000"
                             AutomationProperties.Name="Chat model, Main only" KeyboardNavigation.TabNavigation="Cycle">
                       <StackPanel>
@@ -750,9 +773,33 @@
                           <TextBlock Text="Chat model" FontWeight="SemiBold" Foreground="{DynamicResource Strong}"/>
                           <TextBlock Grid.Column="1" Text="Main only" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
                         </Grid>
-                        <Border Height="1" Background="{DynamicResource Line}"/>
-                        <ScrollViewer MaxHeight="300" HorizontalScrollBarVisibility="Disabled">
-                          <StackPanel x:Name="ModelChoices" Spacing="4" Margin="6"/>
+                        <Border x:Name="ModelTabs" Height="36" Margin="16,0,16,12" CornerRadius="6" Background="{DynamicResource Deep}">
+                          <Grid ColumnDefinitions="*,*">
+                            <Button x:Name="ModelTiersTab" Classes="model-tab" Content="Tiers"/>
+                            <Button x:Name="ModelAllTab" Grid.Column="1" Classes="model-tab" Content="All models"/>
+                          </Grid>
+                        </Border>
+                        <TextBox x:Name="ModelSearch" Height="36" Margin="16,0,16,6" PlaceholderText="Search provider or model" FontSize="13"
+                                 VerticalContentAlignment="Center" CornerRadius="6" Background="{DynamicResource Deep}" Foreground="{DynamicResource Body}"
+                                 BorderBrush="{DynamicResource Line}" BorderThickness="1" AutomationProperties.Name="Search provider or model">
+                          <TextBox.InnerLeftContent>
+                            <Path Data="M10 4A6 6 0 1 1 9.99 4Z M14.5 14.5L20 20" Width="14" Height="14" Stretch="Uniform" Margin="10,0,0,0"
+                                  StrokeThickness="1.5" StrokeLineCap="Round" Stroke="{DynamicResource Muted}"/>
+                          </TextBox.InnerLeftContent>
+                          <TextBox.Styles>
+                            <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
+                              <Setter Property="Background" Value="{DynamicResource Deep}"/>
+                              <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+                            </Style>
+                            <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+                              <Setter Property="Background" Value="{DynamicResource Deep}"/>
+                              <Setter Property="BorderBrush" Value="{DynamicResource Muted}"/>
+                              <Setter Property="BorderThickness" Value="1"/>
+                            </Style>
+                          </TextBox.Styles>
+                        </TextBox>
+                        <ScrollViewer x:Name="ModelScroll" MaxHeight="350" HorizontalScrollBarVisibility="Disabled">
+                          <StackPanel x:Name="ModelChoices" Spacing="6" Margin="8,0,8,8"/>
                         </ScrollViewer>
                         <TextBlock x:Name="ModelPopoverStatus" Margin="16,6,16,12" TextWrapping="Wrap" FontSize="12"
                                    AutomationProperties.LiveSetting="Polite"/>

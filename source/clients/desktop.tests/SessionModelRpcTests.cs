@@ -25,6 +25,9 @@ public sealed class SessionModelRpcTests
     [InlineData("clear", StatusCode.OK)]
     [InlineData("tier", StatusCode.Unimplemented)]
     [InlineData("tier", StatusCode.Unavailable)]
+    [InlineData("follow", StatusCode.OK)]
+    [InlineData("set", StatusCode.OK)]
+    [InlineData("unconfirmed", StatusCode.OK)]
     [InlineData("older", StatusCode.OK)]
     [InlineData("viewer", StatusCode.OK)]
     public async Task UsesOnlyTheAdvertisedOwnedRpc(string action, StatusCode changeStatus)
@@ -32,7 +35,8 @@ public sealed class SessionModelRpcTests
         if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux()) return;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var token = timeout.Token;
-        const string statusJson = """{"effective":{"profile":"local-profile","model":"current"},"override":{"profile":"local-profile","model":"current"},"tiers":[{"tier":"economy","model":"small"}]}""";
+        var current = action is "follow" or "set" or "unconfirmed";
+        var statusJson = current ? """{"effective":{"profile":"local-profile","model":"current"},"override":{"profile":"local-profile","model":"current"},"default":{"profile":"local-profile","provider":"OpenAI","model":"normal"},"configured_tiers":[{"tier":"economy","profile":"local-profile","provider":"OpenAI","model":"small"}],"profiles":[{"name":"local-profile","provider":"openai","provider_label":"OpenAI"}]}""" : """{"effective":{"profile":"local-profile","model":"current"},"override":{"profile":"local-profile","model":"current"},"tiers":[{"tier":"economy","model":"small"}]}""";
         var calls = new ConcurrentQueue<(Wire.SessionModelRequest Request, string Epoch, string Terminal)>();
         var operations = new ConcurrentQueue<string>();
         using var host = new HostBuilder().ConfigureWebHost(web => web
@@ -80,6 +84,8 @@ public sealed class SessionModelRpcTests
                     }
                     var json = rpc != "ChangeOwnedSessionModel" ? statusJson : action == "clear"
                         ? """{"override":null}"""
+                        : action == "follow" ? """{"override":{"profile":"local-profile","model":"small","tier":"economy"}}"""
+                        : action == "set" ? """{"override":{"profile":"local-profile","model":"exact/id"}}"""
                         : """{"effective":{"profile":"local-profile","model":"small"},"override":{"profile":"local-profile","model":"small"}}""";
                     reply = new Wire.SessionModelResponse
                     {
@@ -120,13 +126,17 @@ public sealed class SessionModelRpcTests
             }
             var offer = await session.ReadSessionModelAsync("mine", "/workspace", token);
             Assert.Equal("local-profile / current", offer.Status.EffectiveLabel);
-            Assert.Equal("economy — small", offer.Choices[0].Label);
-            var choice = offer.Choices.Single(c => action == "clear" ? c.Tier == null : c.Tier == "economy");
+            Assert.Equal(current ? "economy — OpenAI / small" : "economy — small", offer.Choices[0].Label);
+            // An account the agent did not report cannot be pinned.
+            Assert.Throws<InvalidOperationException>(() => { _ = offer.ApplyAsync(SessionModelOffer.Pin("invented", "model"), token); });
+            var choice = action == "set" ? SessionModelOffer.Pin("local-profile", "exact/id") : offer.Choices.Single(c => action == "clear" ? c.Tier == null : c.Tier == "economy");
             if (action == "older")
             {
                 Assert.False(offer.SupportsOwnedChange);
                 Assert.Throws<InvalidOperationException>(() => { _ = offer.ApplyAsync(choice, token); });
             }
+            else if (action == "unconfirmed") // The agent saved an exact model, not the tier.
+                await Assert.ThrowsAsync<InvalidDataException>(() => offer.ApplyAsync(choice, token));
             else if (changeStatus != StatusCode.OK)
             {
                 var error = await Assert.ThrowsAsync<RpcException>(() => offer.ApplyAsync(choice, token));
@@ -136,7 +146,7 @@ public sealed class SessionModelRpcTests
             else
             {
                 var result = await offer.ApplyAsync(choice, token);
-                Assert.Equal(action == "clear" ? null : "small", result.Override?.Model);
+                Assert.Equal(action == "clear" ? null : action == "set" ? "exact/id" : "small", result.Override?.Model);
             }
             Assert.Equal(action == "older" ? ["SessionModel"] : new[] { "SessionModel", "ChangeOwnedSessionModel" }, operations);
             Assert.All(calls, c =>
@@ -150,9 +160,9 @@ public sealed class SessionModelRpcTests
             Assert.Equal("status", requests[0].Action);
             if (action != "older")
             {
-                Assert.Equal(action, requests[1].Action);
-                Assert.Equal(action == "clear" ? "" : "local-profile", requests[1].Profile);
-                Assert.Equal(action == "clear" ? "" : "economy", requests[1].Model);
+                Assert.Equal(action == "unconfirmed" ? "follow" : action, requests[1].Action);
+                Assert.Equal(action is "tier" or "set" ? "local-profile" : "", requests[1].Profile);
+                Assert.Equal(action == "clear" ? "" : action == "set" ? "exact/id" : "economy", requests[1].Model);
             }
         }
         finally { root.Delete(recursive: true); }

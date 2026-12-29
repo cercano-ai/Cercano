@@ -160,6 +160,52 @@ public sealed class WorkspaceSessionModelTests
         await send;
     }
 
+    [Theory]
+    [InlineData("picker", "Close the chat model picker before starting a new chat.")]
+    [InlineData("repo", "Wait for the development checkout to be found before starting a new chat.")]
+    public async Task TransientBlockersOnlyDisableNewChatAndNameTheirOwnReason(string blocker, string reason)
+    {
+        using var agent = new ModelSession();
+        var acquisitions = 0;
+        var vm = new WorkspaceViewModel
+        {
+            AcquireChat = _ => { acquisitions++; return Task.FromException<IAgentSession>(new IOException()); },
+            AdoptChat = _ => { }
+        };
+        await vm.LoadAsync(agent, "test", default);
+        await vm.HistoryLoaded;
+        var connected = vm.Status;
+        var release = Gate();
+        Task? picker = null;
+        var repo = typeof(WorkspaceViewModel).GetField("resolvingRepo",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var update = typeof(WorkspaceViewModel).GetMethod("UpdateActions",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        if (blocker == "picker") picker = vm.PickSessionModelAsync(async (_, _) => { await release.Task; return null; });
+        else { repo.SetValue(vm, true); update.Invoke(vm, null); }
+
+        Assert.False(vm.CanStartSidebarChat);
+        Assert.Null(vm.SidebarNewChatFeedback); // Nothing unsolicited in the sidebar.
+        Assert.Equal(reason, vm.SidebarNewChatHelp);
+        Assert.Equal(connected, vm.Status);
+        Assert.False(await vm.StartChat());
+        Assert.Equal(reason, vm.Status); // Direct attempt: specific reason only.
+        Assert.Null(vm.SidebarNewChatFeedback);
+        Assert.Equal(0, acquisitions);
+
+        if (picker != null) { release.SetResult(); await picker; }
+        else { repo.SetValue(vm, false); update.Invoke(vm, null); }
+        Assert.True(vm.CanStartSidebarChat);
+        Assert.Null(vm.SidebarNewChatFeedback);
+        Assert.Null(vm.SidebarNewChatHelp);
+        Assert.Equal(connected, vm.Status); // The stale refusal is cleared on dismissal.
+
+        // A real failed start still reports in the sidebar.
+        Assert.False(await vm.StartChat());
+        Assert.Equal(1, acquisitions);
+        Assert.Equal("Could not confirm a new chat. Check the agent before trying again.", vm.SidebarNewChatFeedback);
+    }
+
     private static TaskCompletionSource Gate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private static async Task<WorkspaceViewModel> LoadAsync(ModelSession agent, CancellationToken token = default)

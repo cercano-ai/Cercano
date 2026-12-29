@@ -38,6 +38,9 @@ func sessionModelText(status agentclient.SessionModelStatus, profiles bool) stri
 	text := "Session main chat: normal routing (no override)."
 	if r := status.Override; r != nil {
 		text = fmt.Sprintf("Session main chat: %s / %s (no fallback).", r.Profile, r.Model)
+		if r.Model == "" {
+			text = fmt.Sprintf("Session main chat: %s tier (not configured).", r.Tier)
+		}
 	}
 	text += "\n" + status.Note
 	if profiles && len(status.Profiles) > 0 {

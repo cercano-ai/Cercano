@@ -12,9 +12,13 @@ import (
 	"cercano/source/server/pkg/config"
 )
 
+// Route is an exact profile and model, or a followed quality tier. A stored
+// followed tier has only Tier: the server resolves its profile and model from
+// the current settings when each turn starts.
 type Route struct {
 	Profile string `json:"profile"`
 	Model   string `json:"model"`
+	Tier    string `json:"tier,omitempty"`
 }
 
 type Request struct {
@@ -27,6 +31,15 @@ type Profile struct {
 	Name     string `json:"name"`
 	Provider string `json:"provider"`
 	Model    string `json:"configured_model"`
+	Label    string `json:"provider_label"`
+}
+
+// ConfiguredRoute is what the saved settings select, ignoring any override.
+type ConfiguredRoute struct {
+	Tier     string `json:"tier,omitempty"`
+	Profile  string `json:"profile"`
+	Provider string `json:"provider"` // display label
+	Model    string `json:"model"`
 }
 
 type Model struct {
@@ -46,6 +59,11 @@ type Status struct {
 	Override  *Route       `json:"override"`
 	Profiles  []Profile    `json:"profiles,omitempty"`
 	Note      string       `json:"note"`
+	// Default is the route used with no override.
+	Default *ConfiguredRoute `json:"default,omitempty"`
+	// ConfiguredTiers are the tiers "follow" accepts. Its presence, even when
+	// empty, tells a client that this agent supports following a tier.
+	ConfiguredTiers []ConfiguredRoute `json:"configured_tiers"`
 }
 
 type Control func(context.Context, string, Request) (Status, error)

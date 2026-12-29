@@ -48,6 +48,9 @@ public sealed partial class WorkspaceViewModel
     public bool HasSessionModelOverride => KnownSessionModel?.Override != null;
 
     public string SessionModelTip => KnownSessionModel is not { } known ? "Main chat model"
+        : known.Override is { Tier: { Length: > 0 } tier } followed
+            ? followed.Model.Length == 0 ? $"Main chat model: {tier} tier (not configured)"
+                : $"Main chat model: {tier} tier, now {followed.Profile} / {followed.Model}"
         : known.Override is { } route ? $"Main chat model: {route.Profile} / {route.Model} (set for this chat)"
         : "Main chat model: Automatic (default routing)";
 

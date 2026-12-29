@@ -16,7 +16,7 @@ import (
 // ChangeOwnedSessionModel never enrolls a terminal or takes over a conversation.
 func (s *Server) ChangeOwnedSessionModel(ctx context.Context, req *proto.SessionModelRequest) (*proto.SessionModelResponse, error) {
 	switch req.GetAction() {
-	case "set", "tier", "clear":
+	case "set", "tier", "follow", "clear":
 	default:
 		return nil, status.Error(codes.InvalidArgument, "expected a session model change")
 	}

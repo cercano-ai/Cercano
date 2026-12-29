@@ -18,6 +18,10 @@ func (s *sqliteStore) ChatRoute(ctx context.Context, id string) (*chatroute.Rout
 	if err != nil {
 		return nil, err
 	}
+	if route.Profile == "" {
+		// An exact route always names a profile, so this row is a followed tier.
+		return &chatroute.Route{Tier: route.Model}, nil
+	}
 	return &route, nil
 }
 
@@ -38,10 +42,18 @@ func (s *sqliteStore) SetChatRouteResult(ctx context.Context, id string, route *
 	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM conversations WHERE id=?`, id).Scan(&exists); err != nil {
 		return notEntered(fmt.Errorf("conversation %q: %w", id, err))
 	}
-	if route.Profile == "" || route.Model == "" {
+	profile, model := route.Profile, route.Model
+	if route.Tier != "" {
+		if profile != "" || model != "" {
+			return notEntered(fmt.Errorf("a followed tier cannot name a profile or model"))
+		}
+		// Stored with no profile. An older agent rejects that row instead of
+		// sending the tier name as a model.
+		model = route.Tier
+	} else if profile == "" || model == "" {
 		return notEntered(fmt.Errorf("profile and model required"))
 	}
-	_, write := s.execTargetResult(ctx, id, `INSERT INTO conversation_chat_routes (conversation_id, profile, model) VALUES (?, ?, ?) ON CONFLICT(conversation_id) DO UPDATE SET profile=excluded.profile, model=excluded.model`, id, route.Profile, route.Model)
+	_, write := s.execTargetResult(ctx, id, `INSERT INTO conversation_chat_routes (conversation_id, profile, model) VALUES (?, ?, ?) ON CONFLICT(conversation_id) DO UPDATE SET profile=excluded.profile, model=excluded.model`, id, profile, model)
 	return write
 }
 

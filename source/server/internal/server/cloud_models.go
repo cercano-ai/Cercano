@@ -66,15 +66,15 @@ func (s *Server) ListCloudProfileModels(ctx context.Context, req *proto.ListClou
 		}
 		return out, nil
 	}
-	// Cerebras serves an OpenAI-shaped /models catalog on its own base URL.
-	// It needs the profile's key and there is no public registry source for
-	// it, so the list comes straight from the authenticated endpoint.
-	if p.Provider == "cerebras" || (endpoint != nil && strings.EqualFold(endpoint.Hostname(), "api.cerebras.ai")) {
-		if p.Flavor == "chat_completions" {
-			return s.listCerebrasModels(ctx, name, p.BaseURL)
+	// OpenAI-compatible endpoints serve GET <base>/models. It needs the profile's
+	// key, so the list comes straight from the authenticated endpoint. An empty
+	// base uses the same default as inference.
+	if p.Flavor == "chat_completions" || p.Flavor == "responses" {
+		base := p.BaseURL
+		if strings.TrimSpace(base) == "" {
+			base = "https://api.openai.com/v1"
 		}
-		// Fall through: a cerebras profile on another flavor keeps the
-		// standard flavor-gated error below.
+		return s.listOpenAIModels(ctx, name, base)
 	}
 
 	base := strings.TrimRight(p.BaseURL, "/")
@@ -85,15 +85,12 @@ func (s *Server) ListCloudProfileModels(ctx context.Context, req *proto.ListClou
 	if base == "" {
 		return &proto.ListCloudProfileModelsResponse{Error: "profile has no base_url"}, nil
 	}
-	// Only Anthropic-style profiles surface a useful /v1/models list today.
-	// chat_completions profiles use OpenAI-shape catalogs which the settings
-	// UI doesn't consume yet — return an empty list so the client falls
-	// back cleanly.
+	// The remaining flavors (Bedrock) have no model list here.
 	if p.Flavor != "messages" {
 		return &proto.ListCloudProfileModelsResponse{Error: fmt.Sprintf("flavor %q not supported for model catalog", p.Flavor)}, nil
 	}
 
-	url := base + "/v1/models"
+	url := base + "/v1/models?limit=1000" // The default page has only 20 models.
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return &proto.ListCloudProfileModelsResponse{Error: err.Error()}, nil
@@ -168,13 +165,13 @@ func newHexID(nBytes int) string {
 	return hex.EncodeToString(b)
 }
 
-// listCerebrasModels fetches GET <base>/models with the profile's keychain API
+// listOpenAIModels fetches GET <base>/models with the profile's keychain API
 // key as a bearer token and parses the OpenAI shape { "data": [ {"id": ...},
 // ... ] }. Only ids the endpoint itself returned are surfaced — no capability,
-// pricing, or lineup metadata is invented on Cerebras's behalf. The request is
+// pricing, or lineup metadata is invented on the provider's behalf. The request is
 // bounded (6s timeout, 16 MiB body cap, 500-model cap) and redirects are
 // refused outright so the bearer token can never follow a redirect off-host.
-func (s *Server) listCerebrasModels(ctx context.Context, profileName, baseURL string) (*proto.ListCloudProfileModelsResponse, error) {
+func (s *Server) listOpenAIModels(ctx context.Context, profileName, baseURL string) (*proto.ListCloudProfileModelsResponse, error) {
 	base := strings.TrimRight(baseURL, "/")
 	if base == "" {
 		return &proto.ListCloudProfileModelsResponse{Error: "profile has no base_url"}, nil
@@ -192,7 +189,7 @@ func (s *Server) listCerebrasModels(ctx context.Context, profileName, baseURL st
 	client := &http.Client{
 		Timeout: 6 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			return fmt.Errorf("cerebras /models refused redirect (bearer token must not follow off-host)")
+			return fmt.Errorf("/models refused redirect (bearer token must not follow off-host)")
 		},
 	}
 	resp, err := client.Do(httpReq)
@@ -225,7 +222,8 @@ func (s *Server) listCerebrasModels(ctx context.Context, profileName, baseURL st
 		if m.ID == "" {
 			continue
 		}
-		out.Models = append(out.Models, &proto.CloudModelInfo{Id: m.ID, DisplayName: m.ID})
+		// Gemini returns ids as "models/<name>". The id stays exact.
+		out.Models = append(out.Models, &proto.CloudModelInfo{Id: m.ID, DisplayName: strings.TrimPrefix(m.ID, "models/")})
 	}
 	return out, nil
 }

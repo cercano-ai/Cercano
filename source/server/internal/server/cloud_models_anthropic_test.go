@@ -41,7 +41,7 @@ func TestListCloudProfileModels_AnthropicDefaultsAndAuth(t *testing.T) {
 					if wantBase == "" {
 						wantBase = "https://api.anthropic.com"
 					}
-					if r.URL.String() != wantBase+"/v1/models" {
+					if r.URL.String() != wantBase+"/v1/models?limit=1000" {
 						t.Errorf("URL = %s", r.URL)
 					}
 					if r.Header.Get("anthropic-version") != "2023-06-01" {

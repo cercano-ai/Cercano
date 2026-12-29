@@ -24,7 +24,11 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             var showRefusal = status == NewChatRefusal;
             status = value;
             Changed();
-            if (showRefusal != (status == NewChatRefusal)) Changed(nameof(SidebarNewChatFeedback));
+            if (showRefusal != (status == NewChatRefusal))
+            {
+                Changed(nameof(SidebarNewChatFeedback));
+                Changed(nameof(SidebarNewChatHelp));
+            }
         }
     }
 
@@ -252,20 +256,35 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     public string ChatAction => IsNewChatAction ? "New chat" : "Return to my chat";
     private const string ResumeRefusal = "Chat not resumed. Check ownership before trying again. Nothing was replayed.";
     private const string NewChatRefusal = "Could not confirm a new chat. Check the agent before trying again.";
+    private const string LoadingBlock = "Wait for the chat to finish loading.";
+    // Each guard names its own reason; there is no catch-all message.
     private string? NewChatBlockReason => !FreshOwner ? null :
-        reading != null ? "Wait for the chat to finish loading." :
-        resolvingRepo || sessionModelPicker != null
-            ? "Finish the current action before starting a new chat." : null;
+        reading != null ? LoadingBlock :
+        resolvingRepo ? "Wait for the development checkout to be found before starting a new chat." :
+        sessionModelPicker != null ? "Close the chat model picker before starting a new chat." : null;
+    // Temporary blockers the user opened elsewhere (picker, /d lookup) only disable the
+    // button; they never add sidebar text. Loading the chat is the one shown inline.
+    private string? VisibleNewChatBlock => NewChatBlockReason == LoadingBlock ? LoadingBlock : null;
     public bool CanStartSidebarChat => !Viewing && !ChangingChat && !lifetime.IsCancellationRequested && NewChatBlockReason == null;
     public string? SidebarNewChatFeedback => !IsNewChatAction ? null :
         ChangingChat && resumingChatId == null ? "Opening a new chat…" :
-        NewChatBlockReason ?? (status == NewChatRefusal ? NewChatRefusal : null);
+        VisibleNewChatBlock ?? (status == NewChatRefusal ? NewChatRefusal : null);
+    /// Accessible help for the button: visible feedback, else why it is disabled.
+    public string? SidebarNewChatHelp => SidebarNewChatFeedback ?? (IsNewChatAction ? NewChatBlockReason : null);
+    private string? blockedNewChatStatus;
     private void UpdateSidebarNewChat()
     {
+        // A refused direct attempt stops being true once its blocker ends.
+        if (blockedNewChatStatus != null && blockedNewChatStatus != NewChatBlockReason)
+        {
+            if (status == blockedNewChatStatus) Status = connectedStatus;
+            blockedNewChatStatus = null;
+        }
         Changed(nameof(IsNewChatAction));
         Changed(nameof(ChatAction));
         Changed(nameof(CanStartSidebarChat));
         Changed(nameof(SidebarNewChatFeedback));
+        Changed(nameof(SidebarNewChatHelp));
     }
 
     internal Func<string, CancellationToken, Task<IAgentSession>>? ResumeOwner { get; set; }
@@ -300,10 +319,10 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             NewChat();
             return startingNew;
         }
-        if (NewChatBlockReason != null)
+        if (NewChatBlockReason is { } reason)
         {
             RecordNewChat(InteractionEvent.NewChatBlocked);
-            Status = "Finish the current action before starting a new chat.";
+            Status = blockedNewChatStatus = reason;
             return false;
         }
         RecordNewChat(InteractionEvent.NewChatStart);
