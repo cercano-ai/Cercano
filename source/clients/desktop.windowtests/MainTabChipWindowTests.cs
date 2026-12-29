@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -78,10 +79,11 @@ public class MainTabChipWindowTests
             // Clicking the chip opens the picker once and never toggles Main/tab state.
             Click(window, chip);
             await Until(() => feed.Reads.Count == 1);
-            await Until(() => window.OwnedWindows.Count == 1);
+            await Until(() => ModelPopover(window).IsOpen);
             Assert.True(vm.MainVisible);
             Assert.False(vm.CanPickSessionModel); // in-flight picker guard
-            window.OwnedWindows[0].Close();
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Assert.False(ModelPopover(window).IsOpen);
             await Until(() => vm.CanPickSessionModel);
             Assert.Single(feed.Reads);
             Assert.Equal(0, feed.Writes);
@@ -160,9 +162,10 @@ public class MainTabChipWindowTests
             Dispatcher.UIThread.RunJobs();
             Assert.True(chip.IsFocused, $"Tab from Main focused {FocusManager(window)}");
             window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
-            await Until(() => feed.Reads.Count == 1 && window.OwnedWindows.Count == 1);
+            await Until(() => feed.Reads.Count == 1 && ModelPopover(window).IsOpen);
             Assert.True(vm.MainVisible);
-            window.OwnedWindows[0].Close();
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Assert.False(ModelPopover(window).IsOpen);
             await Until(() => vm.CanPickSessionModel);
 
             // Keyboard activation of Reopen restores and hides it again.
@@ -247,6 +250,7 @@ public class MainTabChipWindowTests
 
     private static Button MainButton(MainWindow window) => Buttons(window).Single(b => b.Content as string == "Main");
     private static Button Chip(MainWindow window) => window.FindControl<Button>("ChatModelButton")!;
+    private static Popup ModelPopover(MainWindow window) => window.FindControl<Popup>("ModelPopover")!;
     private static Border Underline(MainWindow window) => window.FindControl<Border>("MainUnderline")!;
     private static Button Reopen(MainWindow window) =>
         Buttons(window).Single(b => AutomationProperties.GetName(b) == "Reopen closed task tabs");

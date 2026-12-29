@@ -111,6 +111,55 @@ public sealed class WorkspaceSessionModelTests
         Assert.True(vm.CanPickSessionModel);
     }
 
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)] // Once submitted, dismissing does not abandon the change.
+    public async Task DismissalAbandonsOnlyAnUnsubmittedChoice(bool submitted, int writes)
+    {
+        var gate = Gate();
+        using var dismissed = new CancellationTokenSource();
+        using var agent = new ModelSession { WriteGate = submitted ? gate : null };
+        var vm = await LoadAsync(agent);
+        var picker = vm.PickSessionModelAsync(async (offer, _) =>
+        {
+            if (!submitted) await gate.Task;
+            return offer.Choices[0];
+        }, dismissed.Token);
+        dismissed.Cancel();
+        gate.SetResult();
+        var outcome = await picker;
+        Assert.Equal(writes, agent.Writes);
+        Assert.Null(outcome.Error);
+        Assert.Equal(submitted, outcome.Saved != null);
+        Assert.Equal(submitted, vm.HasSessionModelOverride);
+        Assert.True(vm.CanPickSessionModel);
+    }
+
+    [Fact]
+    public async Task OverrideIsShownOnlyWhileKnownAndOnlyInItsChat()
+    {
+        using var agent = new ModelSession { ModelTool = true };
+        var vm = await LoadAsync(agent);
+        Assert.Equal("Main chat model", vm.SessionModelTip);
+        await vm.PickSessionModelAsync((offer, _) => Task.FromResult<SessionModelChoice?>(offer.Choices[0]));
+        Assert.True(vm.HasSessionModelOverride);
+        Assert.Equal("Main chat model: profile / new (set for this chat)", vm.SessionModelTip);
+        vm.Selected = vm.Chats.Single(c => c.Id == "other");
+        await vm.HistoryLoaded;
+        Assert.False(vm.HasSessionModelOverride);
+        Assert.Equal("Main chat model", vm.SessionModelTip);
+        vm.NewChat();
+        await vm.HistoryLoaded;
+        Assert.True(vm.HasSessionModelOverride);
+        // The agent's own session_model tool can change it, so the last read no longer counts.
+        vm.Draft = "switch model";
+        var send = vm.Send();
+        Assert.False(vm.HasSessionModelOverride);
+        Assert.Equal("Main chat model", vm.SessionModelTip);
+        vm.Stop();
+        await send;
+    }
+
     private static TaskCompletionSource Gate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private static async Task<WorkspaceViewModel> LoadAsync(ModelSession agent, CancellationToken token = default)
@@ -128,6 +177,7 @@ public sealed class WorkspaceSessionModelTests
         public TaskCompletionSource? Hydrate { get; init; }
         public TaskCompletionSource? ReadGate { get; init; }
         public TaskCompletionSource? WriteGate { get; init; }
+        public bool ModelTool { get; init; }
         public bool FailRead { get; init; }
         public bool FailWrite { get; init; }
         public int Writes { get; private set; }
@@ -157,6 +207,7 @@ public sealed class WorkspaceSessionModelTests
         public async IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
             [EnumeratorCancellation] CancellationToken token)
         {
+            if (ModelTool) yield return new() { ToolUseStart = new() { ToolUseId = "t", ToolName = "session_model" } };
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             yield break;
         }

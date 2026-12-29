@@ -202,6 +202,7 @@ public partial class MainWindow : Window
         InitializeFind();
         InitializeTaskTabTicker();
         InitializeInputPulse();
+        InitializeModelPopover();
     }
 
     private TranscriptControl? VisibleTranscript =>

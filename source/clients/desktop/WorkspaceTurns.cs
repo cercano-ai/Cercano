@@ -309,6 +309,7 @@ public sealed partial class WorkspaceViewModel
         output.AssistantCompleted += AutoOpen;
         var outcome = InteractionOutcome.Failed;
         var validationError = false;
+        var modelTool = false;
         try
         {
             // Terminal parity: a genuine new turn sweeps finished task tabs first.
@@ -326,6 +327,7 @@ public sealed partial class WorkspaceViewModel
             await foreach (var message in stream)
             {
                 restoreUnanswered = null;
+                if (IsSessionModelTool(message)) { modelTool = true; ForgetSessionModel(chat.Id); }
                 var nativeApproval = message.PermissionRequired is { } prompt &&
                     RequestPermission(chat.Id, service, prompt, rows, stop.Token);
                 if (message.RolloverOffered is { } offer)
@@ -369,6 +371,7 @@ public sealed partial class WorkspaceViewModel
         finally
         {
             RecordInteraction(InteractionEvent.DispatchOutcome, scope, outcome);
+            if (modelTool) ForgetSessionModel(chat.Id);
             output.Finish();
             activity.End();
             if (ReferenceEquals(rows.Activity, activity)) rows.Activity = null;

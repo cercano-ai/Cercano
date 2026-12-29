@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -28,6 +29,7 @@ public class ActiveChatModelWindowTests
         try
         {
             var chip = window.FindControl<Button>("ChatModelButton")!;
+            var popover = window.FindControl<Popup>("ModelPopover")!;
             vm.Draft = "work";
             running = vm.Submit();
             await Until(() => vm.CurrentPrompt != null);
@@ -37,36 +39,40 @@ public class ActiveChatModelWindowTests
 
             // Apply a choice while the reply runs.
             Click(window, chip);
-            await Until(() => window.OwnedWindows.Count == 1);
+            await Until(() => popover.IsOpen && Choices(window).Count == 2);
             Assert.True(chip.IsEffectivelyVisible);
-            Click(window, chip); // Returns to the open picker instead of adding one.
-            Assert.Single(window.OwnedWindows);
-            var dialog = (Window)window.OwnedWindows[0];
-            dialog.GetVisualDescendants().OfType<ListBox>().Single().SelectedIndex = 0;
-            Click(dialog, Button(dialog, "Apply to this chat"));
-            await Until(() => agent.Writes == 1 && window.OwnedWindows.Count == 0 && vm.CanPickSessionModel);
+            Click(window, Choices(window)[1]);
+            await Until(() => agent.Writes == 1 && !popover.IsOpen && vm.CanPickSessionModel);
             Assert.Contains("next message", vm.Status);
             Assert.True(vm.CanStop);
             Assert.False(agent.Token.IsCancellationRequested);
 
             // With the picker open, the approval and Stop still take real clicks.
             Click(window, chip);
-            await Until(() => window.OwnedWindows.Count == 1);
+            await Until(() => popover.IsOpen && Choices(window).Count == 2);
             Click(window, Button(window, "Approve plan"));
             await Until(() => agent.Decisions.Count == 1);
             Assert.True(agent.Decisions[0]);
+            Click(window, chip);
+            await Until(() => popover.IsOpen && Choices(window).Count == 2);
             Click(window, Button(window, "Stop"));
-            await Until(() => running.IsCompleted && window.OwnedWindows.Count == 0);
+            await Until(() => running.IsCompleted && !popover.IsOpen);
             Assert.True(agent.Token.IsCancellationRequested);
             Assert.Equal(1, agent.Writes); // The abandoned picker changed nothing.
         }
         finally
         {
             vm.Stop();
-            foreach (var owned in window.OwnedWindows.ToList()) owned.Close();
             window.Close();
             if (running != null) await running;
         }
+    }
+
+    private static List<Button> Choices(MainWindow window)
+    {
+        window.UpdateLayout();
+        return window.FindControl<Border>("ModelPopoverCard")!.GetVisualDescendants().OfType<Button>()
+            .Where(b => b.Classes.Contains("model-choice") && b.IsEffectivelyVisible).ToList();
     }
 
     private static Button Button(Window window, string content)

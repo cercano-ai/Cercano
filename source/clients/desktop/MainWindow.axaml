@@ -198,6 +198,26 @@
     <Style Selector="Button.tab-icon:pointerover Path, Button.tab-icon:focus-visible Path">
       <Setter Property="Stroke" Value="{DynamicResource Strong}"/>
     </Style>
+    <Style Selector="Button.model-choice">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="MinHeight" Value="52"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+    </Style>
+    <Style Selector="Button.model-choice:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SidebarHover}"/>
+    </Style>
+    <Style Selector="Button.model-choice:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource Strong}"/>
+    </Style>
+    <Style Selector="Button.model-choice:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
     <!-- Task tab accessory (terminal chatTabItems): fixed-width cell so the
          spinner frames never shift the close × or later tabs. -->
     <Style Selector="TextBlock.tab-accessory">
@@ -702,10 +722,46 @@
                     <Button Classes="tab main" Classes.active="{Binding MainVisible}" Content="Main" Command="{Binding ShowMain}"/>
                     <Button x:Name="ChatModelButton" Classes="tab-icon" Classes.active="{Binding MainVisible}"
                             IsVisible="{Binding ShowSessionModel}" Click="PickSessionModel"
-                            AutomationProperties.Name="Main chat model" ToolTip.Tip="Main chat model">
-                      <Path Data="M7 7H17V17H7Z M10 10H14V14H10Z M9.5 3V7 M14.5 3V7 M9.5 17V21 M14.5 17V21 M3 9.5H7 M3 14.5H7 M17 9.5H21 M17 14.5H21"/>
+                            AutomationProperties.Name="{Binding SessionModelTip}" ToolTip.Tip="{Binding SessionModelTip}"
+                            ToolTip.ServiceEnabled="{Binding !#ModelPopover.IsOpen}">
+                      <Panel>
+                        <Path Data="M7 7H17V17H7Z M10 10H14V14H10Z M9.5 3V7 M14.5 3V7 M9.5 17V21 M14.5 17V21 M3 9.5H7 M3 14.5H7 M17 9.5H21 M17 14.5H21"/>
+                        <!-- Known override. The negative margin keeps the chip the same size. -->
+                        <Ellipse x:Name="ModelOverrideDot" Width="7" Height="7" Margin="0,-3,-5,0" IsHitTestVisible="False"
+                                 HorizontalAlignment="Right" VerticalAlignment="Top" Fill="{DynamicResource Orange}"
+                                 IsVisible="{Binding HasSessionModelOverride}"/>
+                      </Panel>
                     </Button>
                   </StackPanel>
+                  <!-- Dismissal is handled in MainWindowSessionModel.cs so that one click still reaches Stop and approvals. -->
+                  <Popup x:Name="ModelPopover" PlacementTarget="{Binding #ChatModelButton}" Placement="BottomEdgeAlignedLeft"
+                         HorizontalOffset="-17" VerticalOffset="8" PlacementConstraintAdjustment="SlideX,SlideY"
+                         ShouldUseOverlayLayer="True">
+                    <Border x:Name="ModelPopoverCard" Width="368" Focusable="True" Background="{DynamicResource Surface}"
+                            BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" BoxShadow="0 8 24 0 #60000000"
+                            AutomationProperties.Name="Chat model, Main only" KeyboardNavigation.TabNavigation="Cycle">
+                      <StackPanel>
+                        <Grid ColumnDefinitions="*,Auto" Margin="16,14">
+                          <TextBlock Text="Chat model" FontWeight="SemiBold" Foreground="{DynamicResource Strong}"/>
+                          <TextBlock Grid.Column="1" Text="Main only" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                        </Grid>
+                        <Border Height="1" Background="{DynamicResource Line}"/>
+                        <ScrollViewer MaxHeight="300" HorizontalScrollBarVisibility="Disabled">
+                          <StackPanel x:Name="ModelChoices" Spacing="4" Margin="6"/>
+                        </ScrollViewer>
+                        <TextBlock x:Name="ModelPopoverStatus" Margin="16,6,16,12" TextWrapping="Wrap" FontSize="12"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                        <Button x:Name="ModelRetry" Content="Check again" Margin="16,0,16,14" IsVisible="False"/>
+                        <Border Height="1" Background="{DynamicResource Line}"/>
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="16,14">
+                          <Path Data="M12 3A9 9 0 1 1 11.99 3Z M12 11V16.5 M12 7.5V7.6" Width="14" Height="14" Stretch="Uniform"
+                                StrokeThickness="1.3" StrokeLineCap="Round" Stroke="{DynamicResource Muted}" VerticalAlignment="Top" Margin="0,1,0,0"/>
+                          <TextBlock x:Name="ModelPopoverNote" Grid.Column="1" FontSize="12" TextWrapping="Wrap"
+                                     Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                        </Grid>
+                      </StackPanel>
+                    </Border>
+                  </Popup>
                   <Border x:Name="MainUnderline" Classes="tab-underline" Classes.active="{Binding MainVisible}"/>
                 </Grid>
                 <ItemsControl ItemsSource="{Binding TaskTabs}">
