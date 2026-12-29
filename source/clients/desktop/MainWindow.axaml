@@ -155,6 +155,49 @@
       <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource Orange}"/>
     </Style>
+    <!-- Main + its chat-model chip share one underline drawn by the group, so
+         Main reserves the same 2 DIP as padding and keeps the tab baseline. -->
+    <Style Selector="Button.tab.main">
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="8,6,8,6"/>
+    </Style>
+    <Style Selector="Border.tab-underline">
+      <Setter Property="Height" Value="2"/>
+      <Setter Property="VerticalAlignment" Value="Bottom"/>
+      <Setter Property="IsHitTestVisible" Value="False"/>
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="Border.tab-underline.active">
+      <Setter Property="Background" Value="{DynamicResource Orange}"/>
+    </Style>
+    <!-- Icon button inside a tab: transparent at rest, full tab height hit area. -->
+    <Style Selector="Button.tab-icon">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <!-- No vertical padding: the chip stretches to Main's height so the group never grows. -->
+      <Setter Property="Padding" Value="4,0,6,0"/>
+      <Setter Property="MinWidth" Value="24"/>
+      <Setter Property="MinHeight" Value="0"/>
+      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="VerticalAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button.tab-icon Path">
+      <Setter Property="Width" Value="14"/>
+      <Setter Property="Height" Value="14"/>
+      <Setter Property="Stretch" Value="Uniform"/>
+      <Setter Property="Stroke" Value="{DynamicResource Muted}"/>
+      <Setter Property="StrokeThickness" Value="1.4"/>
+      <Setter Property="StrokeLineCap" Value="Round"/>
+      <Setter Property="StrokeJoin" Value="Round"/>
+    </Style>
+    <Style Selector="Button.tab-icon.active Path">
+      <Setter Property="Stroke" Value="{DynamicResource Gold}"/>
+    </Style>
+    <Style Selector="Button.tab-icon:pointerover Path, Button.tab-icon:focus-visible Path">
+      <Setter Property="Stroke" Value="{DynamicResource Strong}"/>
+    </Style>
     <!-- Task tab accessory (terminal chatTabItems): fixed-width cell so the
          spinner frames never shift the close × or later tabs. -->
     <Style Selector="TextBlock.tab-accessory">
@@ -653,7 +696,18 @@
           <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
             <StackPanel Orientation="Horizontal" Spacing="4">
               <StackPanel Orientation="Horizontal">
-                <Button Classes="tab" Classes.active="{Binding MainVisible}" Content="Main" Command="{Binding ShowMain}"/>
+                <!-- Main label + chat-model chip: two targets, one shared active underline. -->
+                <Grid x:Name="MainTab" VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="tab main" Classes.active="{Binding MainVisible}" Content="Main" Command="{Binding ShowMain}"/>
+                    <Button x:Name="ChatModelButton" Classes="tab-icon" Classes.active="{Binding MainVisible}"
+                            IsVisible="{Binding CanPickSessionModel}" Click="PickSessionModel"
+                            AutomationProperties.Name="Main chat model" ToolTip.Tip="Main chat model">
+                      <Path Data="M7 7H17V17H7Z M10 10H14V14H10Z M9.5 3V7 M14.5 3V7 M9.5 17V21 M14.5 17V21 M3 9.5H7 M3 14.5H7 M17 9.5H21 M17 14.5H21"/>
+                    </Button>
+                  </StackPanel>
+                  <Border x:Name="MainUnderline" Classes="tab-underline" Classes.active="{Binding MainVisible}"/>
+                </Grid>
                 <ItemsControl ItemsSource="{Binding TaskTabs}">
                   <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
@@ -676,12 +730,14 @@
                 </ItemsControl>
               </StackPanel>
               <Button Content="Resume chat" IsVisible="{Binding CanResumeChat}" Click="ResumeChat"/>
-              <Button Content="Chat model…" IsVisible="{Binding CanPickSessionModel}" Click="PickSessionModel"/>
               <Button IsVisible="{Binding TaskFeedLost}" Content="Task status unknown · Retry" Command="{Binding RetryTasks}"/>
             </StackPanel>
           </ScrollViewer>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-            <Button IsVisible="{Binding HasClosedTabs}" Content="Reopen tabs" Command="{Binding ReopenTabs}"/>
+            <Button x:Name="ReopenTabsButton" Classes="icon" IsVisible="{Binding HasClosedTabs}" Command="{Binding ReopenTabs}"
+                    AutomationProperties.Name="Reopen closed task tabs" ToolTip.Tip="Reopen closed task tabs">
+              <Path Data="M3 20V5H10V8H21V20Z M16 11.5V15.5H9 M11 13.5L9 15.5L11 17.5"/>
+            </Button>
             <!-- Shown only while the chat floats over the expanded preview. -->
             <Button x:Name="ChatMove" Classes="icon" IsVisible="False"><Path Data="M3 12H21 M7 8L3 12L7 16 M17 8L21 12L17 16"/></Button>
             <Button x:Name="ChatMinimize" Classes="icon" IsVisible="False" AutomationProperties.Name="Minimize chat"
@@ -1075,7 +1131,7 @@
             <TextBlock x:Name="HelpSend" TextWrapping="Wrap"/>
             <TextBlock x:Name="HelpFind" TextWrapping="Wrap"/>
             <TextBlock x:Name="HelpSettings" TextWrapping="Wrap"/>
-            <TextBlock TextWrapping="Wrap" Text="Close task tab (×) hides the tab in this window without stopping the task. Use Reopen tabs to bring it back."/>
+            <TextBlock TextWrapping="Wrap" Text="Close task tab (×) hides the tab in this window without stopping the task. Use Reopen closed task tabs (far right of the tab strip) to bring it back."/>
             <TextBlock TextWrapping="Wrap" Text="Stop… on a task asks for confirmation before requesting a stop. It appears only when stopping is available to you, and does not close the tab."/>
             <TextBlock x:Name="HelpVersion" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
             <StackPanel x:Name="HelpUpdate" Spacing="6" IsVisible="{Binding ShowRestartWithUpdate}">

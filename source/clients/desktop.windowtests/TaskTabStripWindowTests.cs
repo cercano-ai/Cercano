@@ -318,7 +318,8 @@ public class TaskTabStripWindowTests
     private static Button ReopenButton(MainWindow window)
     {
         window.UpdateLayout();
-        return window.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Reopen tabs");
+        return window.GetVisualDescendants().OfType<Button>()
+            .Single(b => AutomationProperties.GetName(b) == "Reopen closed task tabs");
     }
 
     private static void Click(MainWindow window, Button button)
