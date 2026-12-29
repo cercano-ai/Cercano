@@ -775,19 +775,25 @@
                   </vm:ChatEditor.Styles>
                 </vm:ChatEditor>
               </StackPanel>
-              <Button IsEnabled="{Binding !ChangingChat}" Grid.Row="1" IsVisible="{Binding !CanCheckHistory}" Click="ChooseImages"
-                      Background="Transparent" Foreground="{DynamicResource Cyan}"
-                      FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" MinHeight="32" CornerRadius="5">+ Image</Button>
-              <Button IsEnabled="{Binding !ChangingChat}" Grid.Row="1" IsVisible="{Binding CanCheckHistory}" Command="{Binding CheckHistory}">Check saved messages</Button>
-              <StackPanel IsEnabled="{Binding !ChangingChat}" Grid.Row="1" IsVisible="{Binding CanStop}" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
-                <Button Command="{Binding Stop}">Stop</Button>
-                <Button Command="{Binding Submit}" Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}"
-                        IsEnabled="{Binding CanQueue}" ToolTip.Tip="Add this prompt to the queue" Content="Queue"/>
-              </StackPanel>
-              <Button Grid.Row="1" IsVisible="{Binding !CanStop}" IsEnabled="{Binding CanSubmit}" Command="{Binding Submit}" HorizontalAlignment="Right"
-                      Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}"
-                      FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" MinHeight="32" CornerRadius="5"
-                      Content="{OnPlatform macOS='Send  ⌘↵', Default='Send  Ctrl ↵'}"/>
+              <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <TextBlock x:Name="ComposerAccess" Grid.Column="1" Text="{Binding ComposerAccessStatus}"
+                           IsVisible="{Binding ComposerAccessStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                           VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"
+                           FontSize="12" Foreground="{DynamicResource Cyan}" AutomationProperties.LiveSetting="Polite"/>
+                <Button IsEnabled="{Binding !ChangingChat}" IsVisible="{Binding !CanCheckHistory}" Click="ChooseImages"
+                        Background="Transparent" Foreground="{DynamicResource Cyan}"
+                        FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" MinHeight="32" CornerRadius="5">+ Image</Button>
+                <Button IsEnabled="{Binding !ChangingChat}" IsVisible="{Binding CanCheckHistory}" Command="{Binding CheckHistory}">Check saved messages</Button>
+                <StackPanel Grid.Column="2" IsEnabled="{Binding !ChangingChat}" IsVisible="{Binding CanStop}" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                  <Button Command="{Binding Stop}">Stop</Button>
+                  <Button Command="{Binding Submit}" Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}"
+                          IsEnabled="{Binding CanQueue}" ToolTip.Tip="Add this prompt to the queue" Content="Queue"/>
+                </StackPanel>
+                <Button Grid.Column="2" IsVisible="{Binding !CanStop}" IsEnabled="{Binding CanSubmit}" Command="{Binding Submit}" HorizontalAlignment="Right"
+                        Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}"
+                        FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" MinHeight="32" CornerRadius="5"
+                        Content="{OnPlatform macOS='Send  ⌘↵', Default='Send  Ctrl ↵'}"/>
+              </Grid>
             </Grid>
           </Border>
         </StackPanel>

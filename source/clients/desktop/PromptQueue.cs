@@ -17,7 +17,32 @@ public sealed partial class WorkspaceViewModel
     public IReadOnlyList<string> QueuedPrompts => selected != null && queues.TryGetValue(selected.Id, out var queue)
         ? queue.Select(p => p.Text).ToArray() : [];
 
-    public bool CanSubmit => CanSend || CanQueue || CanSteer || CanResumeQueue;
+    public bool CanSubmit => CanSend || CanResumeAndSend || CanQueue || CanSteer || CanResumeQueue;
+
+    private bool ResumeOnSend => CanResumeChat && AdoptChat != null && !LostControl && !DraftHandoffPending &&
+        !interrupted.Contains(selected!.Id);
+    private bool CanResumeAndSend => ResumeOnSend && !string.IsNullOrWhiteSpace(Draft) &&
+        !Draft.TrimStart().StartsWith('/') && (!HasThumbnails || agent is IImageTurnSession && !imagesTooLarge);
+
+    public string? ComposerAccessStatus
+    {
+        get
+        {
+            if (selected == null) return null;
+            if (Viewing) return "Read-only · viewing a terminal reply";
+            if (lifetime.IsCancellationRequested) return "Read-only · session ended";
+            if (LostControl) return "Read-only · chat control lost";
+            if (resumingChatId == selected.Id) return "Resuming chat…";
+            if (reading != null) return "Loading saved messages…";
+            if (interrupted.Contains(selected.Id)) return "Read-only · check saved messages first";
+            if (Owns(selected.Id)) return null;
+            if (!ResumeOnSend) return ResumeOwner == null || OwnerId == null || AdoptChat == null
+                ? "Read-only · this session cannot resume saved chats"
+                : "Read-only · finish the current action first";
+            if (!CanSend && Draft.TrimStart().StartsWith('/')) return "Resume chat before sending commands";
+            return status == ResumeRefusal ? "Not sent · check ownership before retrying" : "Will resume on Send";
+        }
+    }
 
     // Restored prompts require explicit submission; a later turn must not drain them.
     private bool HasDrainableQueue(string id) => queues.TryGetValue(id, out var queue) &&
@@ -49,6 +74,33 @@ public sealed partial class WorkspaceViewModel
     {
         void Submitted(InteractionOutcome outcome) => RecordInteraction(InteractionEvent.Submit, scope, outcome, snapshot: true);
         if (CanSend) { await Send(scope); return; }
+        if (CanResumeAndSend)
+        {
+            var target = selected!.Id;
+            var input = Draft;
+            var attachments = Thumbnails;
+            if (!await ResumeChat(scope, forSubmit: true)) { Submitted(InteractionOutcome.Blocked); return; }
+            // The editor remains live during acquisition. Never send intervening edits,
+            // retry a failed history read, or fall through to another chat's queue.
+            if (selected?.Id != target || !Owns(target) || !CanSend || Draft != input ||
+                !attachments.SequenceEqual(Thumbnails) || Viewing || sessionModelPicker != null)
+            {
+                Submitted(InteractionOutcome.Superseded);
+                return;
+            }
+            var images = ReferencedImages();
+            await Send(scope, restoreUnanswered: () =>
+            {
+                // Dispatch may have reached the server. Keep the history gate and
+                // never overwrite a newer draft, even if B is now in the background.
+                if (DraftHandoffPending || !string.IsNullOrEmpty(drafts.GetValueOrDefault(target)) ||
+                    draftImages.ContainsKey(target)) return;
+                if (images.Count != 0) draftImages[target] = images;
+                if (selected?.Id == target) Draft = input;
+                else drafts[target] = input;
+            });
+            return;
+        }
         if (CanQueue)
         {
             var reply = BusyReply!;

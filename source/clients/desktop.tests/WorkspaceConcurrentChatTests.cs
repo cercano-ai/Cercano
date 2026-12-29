@@ -17,7 +17,7 @@ public sealed class WorkspaceConcurrentChatTests(ITestOutputHelper output)
     public Task NewChatCanSendWhileChatAStreams() => SendWhileAStreams(create: true);
 
     [Fact]
-    public Task ExistingChatCanSendAfterExplicitResumeWhileChatAStreams() => SendWhileAStreams(create: false);
+    public Task ExistingChatResumesOnSubmitWhileChatAStreams() => SendWhileAStreams(create: false);
 
     [Theory]
     [InlineData(true)]
@@ -85,6 +85,52 @@ public sealed class WorkspaceConcurrentChatTests(ITestOutputHelper output)
         Assert.Empty(vm.RetainedSessions);
     }
 
+    [Theory]
+    [InlineData("refused")]
+    [InlineData("wrong pin")]
+    [InlineData("selection changed")]
+    [InlineData("draft edited")]
+    [InlineData("history failed")]
+    [InlineData("dispatch failed")]
+    public async Task FailedOrStaleResumeNeverConsumesDraft(string scenario)
+    {
+        using var a = new DelayedSession(A.Id, [A, B]);
+        using var b = new DelayedSession(scenario == "wrong pin" ? "other" : B.Id, [A, B])
+            { FailHistory = scenario == "history failed", FailDispatch = scenario == "dispatch failed" };
+        var acquisition = new TaskCompletionSource<IAgentSession>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var vm = new WorkspaceViewModel { ResumeOwner = (_, _) => acquisition.Task, AdoptChat = _ => { } };
+        await vm.LoadAsync(a, "test", default);
+        await vm.HistoryLoaded.WaitAsync(Timeout);
+        a.BHistory.SetResult();
+        vm.Selected = B;
+        await vm.HistoryLoaded.WaitAsync(Timeout);
+        var draft = PromptB + vm.RegisterImages([new SavedBlock("", "image/png", [1, 2, 3])]);
+        vm.Draft = draft;
+        var image = Assert.Single(vm.Thumbnails);
+        Assert.True(vm.CanSubmit);
+        var pending = vm.Submit();
+        if (scenario == "selection changed") { vm.Selected = A; vm.Selected = B; }
+        if (scenario == "draft edited")
+        {
+            draft += " edited";
+            vm.Draft = draft;
+        }
+        if (scenario == "refused") acquisition.SetException(new IOException("private"));
+        else acquisition.SetResult(b);
+        await pending.WaitAsync(Timeout);
+        Assert.Empty(a.Requests);
+        if (scenario == "dispatch failed") Assert.Equal((B.Id, draft), (Assert.Single(b.Requests).Chat, b.Requests[0].Prompt));
+        else Assert.Empty(b.Requests);
+        Assert.Equal(draft, vm.Draft);
+        Assert.Same(image, Assert.Single(vm.Thumbnails));
+        if (scenario == "selection changed" || scenario == "wrong pin") Assert.True(b.Disposed);
+        if (scenario is "history failed" or "dispatch failed")
+        {
+            Assert.False(vm.CanSubmit);
+            Assert.Equal("Read-only · check saved messages first", vm.ComposerAccessStatus);
+        }
+    }
+
     private async Task SendWhileAStreams(bool create)
     {
         using var a = new DelayedSession(A.Id, create ? [A] : [A, B]);
@@ -133,19 +179,25 @@ public sealed class WorkspaceConcurrentChatTests(ITestOutputHelper output)
                 a.BHistory.SetResult();
                 await vm.HistoryLoaded.WaitAsync(Timeout);
                 Assert.True(vm.CanResumeChat);
-                vm.Draft = PromptB;
-                Assert.False(vm.CanSend);
-                var resume = vm.ResumeChat();
-                acquisition.SetResult(b);
-                await resume.WaitAsync(Timeout);
+                Assert.Empty(resumeRequests);
             }
 
             await vm.HistoryLoaded.WaitAsync(Timeout);
-            Assert.Same(b, adopted);
             vm.Draft = PromptB;
+            Assert.True(vm.CanSubmit);
             var selectedAtSubmit = vm.Selected?.Id;
             var beforeSubmit = Probe();
             sendB = vm.Submit();
+            if (!create)
+            {
+                Assert.False(vm.CanSubmit);
+                Assert.Equal("Resuming chat…", vm.ComposerAccessStatus);
+                await vm.Submit().WaitAsync(Timeout);
+                Assert.Empty(b.Requests);
+                acquisition.SetResult(b);
+                await b.Streaming.Task.WaitAsync(Timeout);
+            }
+            Assert.Same(b, adopted);
             var afterSubmit = Probe();
 
             var rowsB = vm.Transcript;
@@ -224,8 +276,13 @@ public sealed class WorkspaceConcurrentChatTests(ITestOutputHelper output)
     private static string Describe(DelayedSession session) =>
         string.Join(", ", session.Requests.Select(request => $"{request.Chat}: {request.Prompt}"));
 
-    private sealed class DelayedSession(string pinned, IReadOnlyList<ChatSummary> chats) : IAgentSession, ITurnSession, IPromptSession
+    private sealed class DelayedSession(string pinned, IReadOnlyList<ChatSummary> chats) : IAgentSession, IImageTurnSession, IPromptSession
     {
+        public bool FailDispatch { get; init; }
+        public bool FailHistory { get; init; }
+        public TaskCompletionSource Streaming { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
+            IReadOnlyList<Agent.InlineImage> images, CancellationToken token) => SendAsync(id, text, token);
         public bool Ask { get; init; }
         public List<string> Decisions { get; } = [];
         public Task<bool> DecideAsync(string chat, string tool, string prompt, bool allow,
@@ -245,17 +302,20 @@ public sealed class WorkspaceConcurrentChatTests(ITestOutputHelper output)
             [EnumeratorCancellation] CancellationToken token)
         {
             Requests.Add((id, text, token));
+            if (FailDispatch) throw new IOException();
             if (id != pinned) throw new InvalidOperationException("Wrong pinned conversation.");
             yield return new() { TokenDelta = new() { Content = $"partial {pinned}" } };
             if (Ask && Requests.Count == 1)
                 yield return new() { PermissionRequired = new() { ToolName = "test", ToolUseId = "tool",
                     InputRequestId = "request", SupportsExactDecision = true } };
+            Streaming.TrySetResult();
             await Finish.Task.WaitAsync(token);
             yield return new() { FinalResponse = new() { Output = $"partial {pinned} done" } };
         }
 
         public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [EnumeratorCancellation] CancellationToken token)
         {
+            if (FailHistory) throw new IOException();
             if (pinned == A.Id && id == B.Id) await BHistory.Task.WaitAsync(token);
             yield break;
         }

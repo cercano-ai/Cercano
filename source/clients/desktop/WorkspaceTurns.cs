@@ -115,7 +115,7 @@ public sealed partial class WorkspaceViewModel
 
     public Task Send() => Send(BeginInteraction());
 
-    private async Task Send(InteractionScope scope)
+    private async Task Send(InteractionScope scope, Action? restoreUnanswered = null)
     {
         void Submitted(InteractionOutcome outcome) => RecordInteraction(InteractionEvent.Submit, scope, outcome, snapshot: true);
         if (!CanSend) { Submitted(InteractionOutcome.Blocked); return; }
@@ -217,7 +217,7 @@ public sealed partial class WorkspaceViewModel
                 Selected = chat;
             }
             return taken;
-        });
+        }, restoreUnanswered);
     }
 
     private void RecordLocalActivity(string id, DateTimeOffset sentAt)
@@ -237,7 +237,7 @@ public sealed partial class WorkspaceViewModel
     // Runs one turn, then each staged prompt for the chat in order. The chat stays
     // in `active` across the hand-off so nothing else can start a concurrent send.
     private async Task RunTurns(ITurnSession service, ChatSummary chat, TranscriptRows rows, string input, InteractionScope scope,
-        Func<(List<Agent.InlineImage> Images, List<SavedBlock>? Blocks)> take)
+        Func<(List<Agent.InlineImage> Images, List<SavedBlock>? Blocks)> take, Action? restoreUnanswered = null)
     {
         var reply = new Reply(rows, CancellationTokenSource.CreateLinkedTokenSource(lifetime), new TurnOutput(rows));
         active.Add(chat.Id, reply);
@@ -245,7 +245,8 @@ public sealed partial class WorkspaceViewModel
         {
             while (true)
             {
-                var (advance, tail) = await RunTurn(service, chat, reply, input, scope, take);
+                var (advance, tail) = await RunTurn(service, chat, reply, input, scope, take, restoreUnanswered);
+                restoreUnanswered = null;
                 var next = advance && CanDrain(chat.Id, service) ? Dequeue(chat.Id) : null;
                 var finished = reply;
                 if (next == null)
@@ -279,7 +280,7 @@ public sealed partial class WorkspaceViewModel
     }
 
     private async Task<(bool Advance, Func<bool, Task> Tail)> RunTurn(ITurnSession service, ChatSummary chat, Reply reply,
-        string input, InteractionScope scope, Func<(List<Agent.InlineImage> Images, List<SavedBlock>? Blocks)> take)
+        string input, InteractionScope scope, Func<(List<Agent.InlineImage> Images, List<SavedBlock>? Blocks)> take, Action? restoreUnanswered)
     {
         var rows = reply.Rows;
         var token = lifetime;
@@ -315,6 +316,7 @@ public sealed partial class WorkspaceViewModel
                 : ((IImageTurnSession)service).SendAsync(chat.Id, input, images, stop.Token);
             await foreach (var message in stream)
             {
+                restoreUnanswered = null;
                 if (message.PermissionRequired is { } prompt)
                     RequestPermission(chat.Id, service, prompt, rows, stop.Token);
                 else if (message.RolloverOffered is { } offer)
@@ -393,6 +395,7 @@ public sealed partial class WorkspaceViewModel
                 return;
             }
             interrupted.Add(chat.Id);
+            if (!stop.IsCancellationRequested) restoreUnanswered?.Invoke();
             rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.Warning, stop.IsCancellationRequested
                 ? "Stop requested. Reopen the chat to check saved messages."
                 : InterruptionNotice(error) + " Check saved messages before retrying. Nothing was resent."));

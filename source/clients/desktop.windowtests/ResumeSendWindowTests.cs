@@ -16,6 +16,81 @@ namespace Cercano.Desktop.WindowTests;
 public sealed class ResumeSendWindowTests(ITestOutputHelper output)
 {
     [AvaloniaTheory]
+    [InlineData("button")]
+    [InlineData("enter")]
+    [InlineData("refused")]
+    [InlineData("unavailable")]
+    public async Task SavedComposerShowsAccessAndResumesOnlyOnSubmit(string scenario)
+    {
+        using var a = new Session("a");
+        using var b = new Session("b");
+        var pending = new TaskCompletionSource<IAgentSession>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = new List<string>();
+        var vm = new WorkspaceViewModel();
+        SetInternal(vm, "AdoptChat", new Action<IAgentSession>(_ => { }));
+        if (scenario != "unavailable")
+            SetInternal(vm, "ResumeOwner", new Func<string, CancellationToken, Task<IAgentSession>>((id, _) =>
+            {
+                requests.Add(id);
+                return pending.Task;
+            }));
+        await vm.LoadAsync(a, "fixture", default);
+        await vm.HistoryLoaded;
+        vm.Selected = vm.Chats.Single(c => c.Id == "b");
+        await vm.HistoryLoaded;
+        vm.Draft = "continue";
+        var window = new MainWindow { Width = 1200, Height = 800, DataContext = vm };
+        window.Show();
+        try
+        {
+            Settle(window);
+            var access = window.FindControl<TextBlock>("ComposerAccess")!;
+            var send = Assert.Single(window.GetVisualDescendants().OfType<Button>(), IsSend);
+            Assert.True(access.IsEffectivelyVisible);
+            Assert.Empty(requests);
+            if (scenario == "unavailable")
+            {
+                Assert.Equal("Read-only · this session cannot resume saved chats", access.Text);
+                Assert.False(send.IsEffectivelyEnabled);
+                return;
+            }
+            Assert.Equal("Will resume on Send", access.Text);
+            Assert.True(send.IsEffectivelyEnabled);
+            var editor = window.FindControl<ChatEditor>("Composer")!;
+            editor.SendGesture = new KeyGesture(Key.Enter);
+            if (scenario == "button") Click(window, send);
+            else
+            {
+                Assert.IsAssignableFrom<TextBox>(editor.Child).Focus();
+                window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                Settle(window);
+            }
+            Assert.Equal("b", Assert.Single(requests));
+            Assert.Equal("Resuming chat…", access.Text);
+            Assert.False(send.IsEffectivelyEnabled);
+            Assert.Empty(b.Sends);
+            if (scenario == "refused") pending.SetException(new IOException("private"));
+            else pending.SetResult(b);
+            await FinishResume(vm, window);
+            Assert.Empty(a.Sends);
+            if (scenario == "refused")
+            {
+                Assert.Equal("Not sent · check ownership before retrying", access.Text);
+                Assert.Equal("continue", vm.Draft);
+                Assert.Empty(b.Sends);
+            }
+            else
+            {
+                Assert.False(access.IsEffectivelyVisible);
+                Assert.Equal(("b", "continue"), Assert.Single(b.Sends));
+                Assert.Empty(vm.Draft);
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SendingAfterSidebarSwitchAndResumeUsesOnlyTheResumedSession(bool failDispatch)

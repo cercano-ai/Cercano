@@ -180,7 +180,8 @@ public class DesktopUpdateTests
         Assert.Null(UpdateDraftHandoff.Restore(launch.Selection, target, "mine", _ => throw new InvalidOperationException()));
         Assert.Equal(["mine"], resumed);
         Assert.Equal("other", restored.Selected?.Id);
-        Assert.False(restored.CanSubmit);
+        Assert.False(restored.CanSend);
+        Assert.True(restored.CanSubmit); // Only a new submit may resume the viewed chat.
         Assert.Equal("private-late-edit " + marker, restored.Draft);
         Assert.Equal(new byte[] { 1, 2, 3 }, Assert.Single(restored.Thumbnails).Block.Data);
         Assert.Empty(restored.QueuedPrompts);
