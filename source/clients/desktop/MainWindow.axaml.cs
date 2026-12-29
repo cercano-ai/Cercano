@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -96,6 +97,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AddHandler(PointerPressedEvent, RenameSidebarChat, RoutingStrategies.Tunnel);
+        AddHandler(PointerReleasedEvent, (_, _) => sidebarTitlePress = null, RoutingStrategies.Bubble, handledEventsToo: true);
         // These overlays cover the transcript without changing its layout or scroll state.
         void UpdateBannerOcclusion() => (MainHistory.Content as TranscriptControl)?.Banner?.SetObscured(
             HelpOverlay.IsVisible || ProjectContextOverlay.IsVisible);
@@ -360,6 +363,9 @@ public partial class MainWindow : Window
         if (sender is not Button { IsEffectivelyEnabled: true, DataContext: SidebarEntry { Chat: { } chat } entry } ||
             !ReferenceEquals(DataContext, entry.Model) || OwnedWindows.Any(w => w.IsDialog)) return;
 
+        if (sidebarTitlePress is { } press && ReferenceEquals(sender, press.Button))
+            sidebarRenameClick = (press.Pointer, entry.Model, chat.Id, press.Bounds);
+
         entry.Open();
         // An explicit open also returns focus to the current draft on a re-click.
         // Do not retry after layout/history loading: the user may have moved focus.
@@ -483,6 +489,36 @@ public partial class MainWindow : Window
         if (sender is not MenuItem { DataContext: SidebarEntry { Chat: { } chat, Model: var model } }
             || model.Viewing) return;
         await RenameChatAsync(chat, model);
+    }
+
+    private (Button Button, IPointer Pointer, Rect Bounds)? sidebarTitlePress;
+    private (IPointer Pointer, WorkspaceViewModel Model, string ChatId, Rect Bounds)? sidebarRenameClick;
+
+    private async void RenameSidebarChat(object? sender, PointerPressedEventArgs args)
+    {
+        var firstClick = sidebarRenameClick;
+        sidebarTitlePress = null;
+        sidebarRenameClick = null;
+        if (args.Pointer.Type != PointerType.Mouse ||
+            args.GetCurrentPoint(null).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed ||
+            args.Source is not Visual source || !ChatList.IsVisualAncestorOf(source)) return;
+
+        var path = source.GetSelfAndVisualAncestors().TakeWhile(v => v != ChatList).OfType<Control>();
+        if (path.Any(c => c.Classes.Contains("chat-action-strip"))) return;
+
+        if (args.ClickCount == 1 && path.OfType<Button>().FirstOrDefault() is { IsEffectivelyEnabled: true } button &&
+            button.Classes.Contains("chat-open") && button.TranslatePoint(default, this) is { } origin)
+            sidebarTitlePress = (button, args.Pointer, new Rect(origin, button.Bounds.Size));
+
+        // The completed first click navigates immediately, which can rebuild or scroll the list.
+        // Keep its target if the second press still lands in the original title area.
+        if (args.ClickCount != 2 || firstClick is not { } click || click.Pointer != args.Pointer ||
+            !click.Bounds.Contains(args.GetPosition(this)) || !ReferenceEquals(DataContext, click.Model) ||
+            click.Model.Viewing || click.Model.Selected is not { } chat || chat.Id != click.ChatId ||
+            OwnedWindows.Any(w => w.IsDialog)) return;
+
+        args.Handled = true;
+        await RenameChatAsync(chat, click.Model);
     }
 
     private async Task RenameChatAsync(ChatSummary chat, WorkspaceViewModel model)

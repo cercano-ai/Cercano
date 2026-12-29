@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Cercano.Desktop.WindowTests;
 
-/// <summary>Exercises the sidebar … → Rename… dialog with synthetic sessions.</summary>
+/// <summary>Exercises the sidebar rename dialog with synthetic sessions.</summary>
 public sealed class SidebarRenameWindowTests(ITestOutputHelper output)
 {
     private const string SelfHost = "CERCANO - AVALONIA SELF HOST";
@@ -208,6 +208,75 @@ public sealed class SidebarRenameWindowTests(ITestOutputHelper output)
         Assert.Empty(session.Requests);
     }
 
+    [AvaloniaTheory]
+    [InlineData("Synthetic Selected", "sel")]
+    [InlineData("Synthetic Other", "other")]
+    public async Task DoubleLeftClickOpensRenameWithTheTitleSelected(string title, string id)
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var (window, model, session) = (fixture.Window, fixture.Model, fixture.Session);
+        var row = ChatButton(window, title, recents: false);
+        var point = Center(row, window);
+        window.MouseMove(point);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Assert.Equal(id, model.Selected?.Id);
+        Assert.Empty(window.OwnedWindows);
+
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Settle(window);
+        var dialog = Assert.Single(window.OwnedWindows);
+        Assert.Equal("Rename chat", dialog.Title);
+        var box = Box(dialog);
+        Assert.True(box.IsFocused);
+        Assert.Equal(title, box.SelectedText);
+
+        dialog.KeyTextInput("Discard this title");
+        dialog.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        if (dialog.IsVisible) dialog.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        await Drain(window);
+        Assert.Empty(window.OwnedWindows);
+        Assert.Empty(session.Requests);
+        Assert.Equal(title, model.Chats.Single(c => c.Id == id).Title);
+    }
+
+    [AvaloniaFact]
+    public async Task DoubleRightClickDoesNotOpenRenameOrSelectTheChat()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var window = fixture.Window;
+        var point = Center(ChatButton(window, "Synthetic Other", recents: false), window);
+        window.MouseMove(point);
+        for (var i = 0; i < 2; i++)
+        {
+            window.MouseDown(point, MouseButton.Right);
+            window.MouseUp(point, MouseButton.Right);
+        }
+        Settle(window);
+        Assert.Empty(window.OwnedWindows);
+        Assert.Equal("sel", fixture.Model.Selected?.Id);
+    }
+
+    [AvaloniaFact]
+    public async Task DoubleClickOnChatActionsDoesNotOpenRename()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var window = fixture.Window;
+        var actions = ActionsButton(window, "Synthetic Other", recents: false);
+        var flyout = Assert.IsType<MenuFlyout>(actions.Flyout);
+        var point = Center(actions, window);
+        window.MouseMove(point);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Assert.True(flyout.IsOpen);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Settle(window);
+        Assert.Empty(window.OwnedWindows);
+        Assert.Equal("sel", fixture.Model.Selected?.Id);
+    }
+
     private Window OpenRename(Window window, string title, bool recents = false)
     {
         var actions = ActionsButton(window, title, recents);
@@ -232,12 +301,14 @@ public sealed class SidebarRenameWindowTests(ITestOutputHelper output)
     private static void Click(Control control)
     {
         var root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(control));
-        var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), root);
-        Assert.NotNull(point);
-        root.MouseMove(point.Value);
-        root.MouseDown(point.Value, MouseButton.Left);
-        root.MouseUp(point.Value, MouseButton.Left);
+        var point = Center(control, root);
+        root.MouseMove(point);
+        root.MouseDown(point, MouseButton.Left);
+        root.MouseUp(point, MouseButton.Left);
     }
+
+    private static Point Center(Control control, TopLevel root) =>
+        Assert.IsType<Point>(control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), root));
 
     private static TextBox Box(Window dialog) => dialog.GetVisualDescendants().OfType<TextBox>().Single();
 
@@ -261,15 +332,18 @@ public sealed class SidebarRenameWindowTests(ITestOutputHelper output)
     private static T Named<T>(Window window, string name) where T : Control =>
         Assert.IsAssignableFrom<T>(window.FindControl<T>(name));
 
-    private static Button ActionsButton(Window window, string title, bool recents)
+    private static Button ChatButton(Window window, string title, bool recents)
     {
         window.UpdateLayout();
-        var row = window.GetVisualDescendants().OfType<Button>()
+        return window.GetVisualDescendants().OfType<Button>()
             .Single(b => b.IsEffectivelyVisible && b.Content is TextBlock t && t.Text == title &&
                 b.DataContext is SidebarEntry entry && entry.HasProjectCopy == recents);
-        var point = row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window);
-        Assert.NotNull(point);
-        window.MouseMove(point.Value);
+    }
+
+    private static Button ActionsButton(Window window, string title, bool recents)
+    {
+        var row = ChatButton(window, title, recents);
+        window.MouseMove(Center(row, window));
         Settle(window);
         return row.GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("chat-row"))
             .GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Chat actions");
