@@ -2,7 +2,7 @@
         xmlns:vm="using:Cercano.Desktop" xmlns:conv="using:Avalonia.Data.Converters" x:Class="Cercano.Desktop.MainWindow" x:DataType="vm:WorkspaceViewModel"
         Width="1440" Height="860" MinWidth="{x:Static vm:PaneLayout.MinimumWindowWidth}" MinHeight="650" Title="Cercano" Icon="/Icons/Cercano.png"
         ExtendClientAreaToDecorationsHint="{OnPlatform macOS=True, Default=False}"
-        ExtendClientAreaTitleBarHeightHint="{OnPlatform macOS=28, Default=-1}"
+        ExtendClientAreaTitleBarHeightHint="{OnPlatform macOS=34, Default=-1}"
         Background="{DynamicResource Deep}" Foreground="{DynamicResource Body}">
   <Window.Styles>
     <Style Selector="TextBlock.label, SelectableTextBlock#ChatTitle.label">
@@ -194,8 +194,8 @@
     </Style>
   </Window.Styles>
   <Panel>
-  <Grid x:Name="MainSurface" RowDefinitions="28,*">
-    <!-- Keep the native macOS traffic lights in the same 28 DIP row as the app header. -->
+  <Grid x:Name="MainSurface" RowDefinitions="34,*">
+    <!-- Keep the native macOS traffic lights in the same 34 DIP row as the app header. -->
     <Grid x:Name="AppHeader">
       <Grid.Styles>
         <Style Selector="TextBlock.wordmark"><Setter Property="Foreground" Value="{DynamicResource Orange}"/></Style>

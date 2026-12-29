@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -118,6 +119,36 @@ public sealed class ChatTitleWindowTests
             Click(window, window.FindControl<Button>("BackButton")!);
             Assert.True(header.IsVisible);
             Assert.False(settingsTitle.IsVisible);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void TitleBarIs34DipWithContentsVerticallyCentered()
+    {
+        var window = Show(new WorkspaceViewModel());
+        try
+        {
+            var surface = window.FindControl<Grid>("MainSurface")!;
+            Assert.Equal(new GridLength(34), surface.RowDefinitions[0].Height);
+            Assert.Equal(OperatingSystem.IsMacOS() ? 34 : -1, window.ExtendClientAreaTitleBarHeightHint);
+            var header = window.FindControl<Grid>("AppHeader")!;
+            Assert.Equal(34, header.Bounds.Height);
+            Assert.Equal(34, window.FindControl<Border>("HeaderDragSurface")!.Bounds.Height);
+
+            foreach (var name in new[] { "ProjectsToggle", "ChatTitle", "HelpButton", "PreviewToggle" })
+            {
+                var control = window.FindControl<Control>(name)!;
+                var top = control.TranslatePoint(default, header)!.Value.Y;
+                // Odd-height controls snap to whole DIPs, so allow half a DIP from the 17 DIP center line.
+                var center = top + control.Bounds.Height / 2;
+                Assert.True(Math.Abs(center - 17) <= 0.5, $"{name} center {center} is not on the 34 DIP bar's center line.");
+            }
+            var toggle = window.FindControl<ToggleButton>("ProjectsToggle")!;
+            Assert.Equal(28, toggle.Bounds.Height);
+            Assert.Equal(3, toggle.TranslatePoint(default, header)!.Value.Y, 1);
+            Assert.Equal(32, toggle.Bounds.Width);
+            Assert.Equal(17, HeaderTitle(window).FontSize);
         }
         finally { window.Close(); }
     }
