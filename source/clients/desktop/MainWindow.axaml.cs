@@ -160,6 +160,7 @@ public partial class MainWindow : Window
         InitializeSettings();
         InitializeFind();
         InitializeTaskTabTicker();
+        InitializeInputPulse();
     }
 
     private TranscriptControl? VisibleTranscript =>

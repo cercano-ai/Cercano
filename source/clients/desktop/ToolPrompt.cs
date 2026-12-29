@@ -38,8 +38,9 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
 
 public sealed partial class WorkspaceViewModel
 {
-    private readonly Dictionary<string, ToolPrompt> prompts = new();
-    public ToolPrompt? CurrentPrompt => !MainVisible || selected == null ? null : prompts.GetValueOrDefault(selected.Id);
+    private sealed record PendingApproval(ToolPrompt Prompt, ITurnSession Sender, CancellationToken Stop);
+    private readonly Dictionary<string, PendingApproval> prompts = new();
+    public ToolPrompt? CurrentPrompt => !MainVisible || selected == null ? null : prompts.GetValueOrDefault(selected.Id)?.Prompt;
 
     private void RequestPermission(string chat, ITurnSession sender, Agent.PermissionRequired request,
         TranscriptRows rows, CancellationToken token)
@@ -59,7 +60,8 @@ public sealed partial class WorkspaceViewModel
         }
         var risk = request.Destructive ? "Destructive action · " : "";
         var details = string.IsNullOrEmpty(request.Disclosure) ? request.ArgsJson : request.Disclosure + "\n" + request.ArgsJson;
-        prompts[chat] = new($"{risk}Allow {request.ToolName} once?", details, Decide);
+        prompts[chat] = new(new($"{risk}Allow {request.ToolName} once?", details, Decide), sender, token);
+        RefreshInputAttention();
         UpdateActions();
         Alerts?.Pending();
 
@@ -68,6 +70,7 @@ public sealed partial class WorkspaceViewModel
             if (Viewing || !ReferenceEquals(sender, agent) || !ReferenceEquals(CurrentPrompt, shown) ||
                 token.IsCancellationRequested || !Owns(chat)) return;
             prompts.Remove(chat);
+            RefreshInputAttention();
             UpdateActions();
             string outcome;
             try

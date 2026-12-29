@@ -91,6 +91,7 @@ public sealed partial class WorkspaceViewModel
         try { await session.ControlLost.WaitAsync(stop.Token); }
         catch (OperationCanceledException) { return; }
         if (agent != session || stop.IsCancellationRequested) return;
+        RefreshInputAttention();
         Changed(nameof(Status));
         UpdateActions();
     }

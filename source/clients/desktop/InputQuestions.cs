@@ -4,15 +4,18 @@ public sealed partial class AgentSession
 {
     private readonly object questionGate = new();
     private readonly Dictionary<string, Agent.InputRequest> openQuestions = new(StringComparer.Ordinal);
+    private readonly HashSet<string> openInputIds = new(StringComparer.Ordinal);
     private Transport? questionTransport;
     private TaskCompletionSource questionsChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    internal (Agent.InputRequest[] Open, bool HasSnapshot, Task Changed) InputQuestions()
+    internal (Agent.InputRequest[] Open, bool HasSnapshot, Task Changed, string[] RequestIds) InputQuestions()
     {
         lock (questionGate)
-            return (ReferenceEquals(questionTransport, transport) && questionTransport != null
-                    ? openQuestions.Values.ToArray() : [],
-                questionTransport != null && ReferenceEquals(questionTransport, transport), questionsChanged.Task);
+        {
+            var hasSnapshot = questionTransport != null && ReferenceEquals(questionTransport, transport);
+            return (hasSnapshot ? openQuestions.Values.ToArray() : [], hasSnapshot, questionsChanged.Task,
+                hasSnapshot ? openInputIds.ToArray() : []);
+        }
     }
 
     private void ObserveInputRequests(Transport source, Agent.InputRequestState state)
@@ -24,13 +27,21 @@ public sealed partial class AgentSession
             if (state.Snapshot)
             {
                 openQuestions.Clear();
+                openInputIds.Clear();
                 questionTransport = source;
             }
             if (questionTransport != source) return; // Every attachment starts with a snapshot.
             foreach (var request in state.Opened)
+            {
+                if (request.Id.Length != 0) openInputIds.Add(request.Id);
                 if (request.Kind == "prose" && request.Id.Length != 0 && !string.IsNullOrWhiteSpace(request.Question))
                     openQuestions[request.Id] = request;
-            if (state.ClosedId.Length != 0) openQuestions.Remove(state.ClosedId);
+            }
+            if (state.ClosedId.Length != 0)
+            {
+                openQuestions.Remove(state.ClosedId);
+                openInputIds.Remove(state.ClosedId);
+            }
             SignalQuestionChange();
         }
     }
@@ -42,6 +53,7 @@ public sealed partial class AgentSession
             if (questionTransport != source) return;
             questionTransport = null;
             openQuestions.Clear();
+            openInputIds.Clear();
             SignalQuestionChange();
         }
     }
@@ -60,12 +72,14 @@ public sealed partial class WorkspaceViewModel
 
     private void FollowInputQuestions()
     {
-        questionReader?.Cancel();
-        if (agent is AgentSession { PinnedConversation: { } chat } session)
-            _ = WatchQuestionsAsync(session, chat);
+        var previous = questionReader;
+        questionReader = null;
+        previous?.Cancel();
+        if (agent is AgentSession session) _ = WatchQuestionsAsync(session);
+        else RefreshInputAttention();
     }
 
-    private async Task WatchQuestionsAsync(AgentSession session, string chat)
+    private async Task WatchQuestionsAsync(AgentSession session)
     {
         using var read = CancellationTokenSource.CreateLinkedTokenSource(lifetime, session.Closing);
         questionReader = read;
@@ -76,12 +90,21 @@ public sealed partial class WorkspaceViewModel
             while (!read.IsCancellationRequested && ReferenceEquals(agent, session))
             {
                 var state = session.InputQuestions();
-                ApplyInputQuestions(chat, state.Open, state.HasSnapshot);
+                RefreshInputAttention(state.RequestIds);
+                if (session.PinnedConversation is { } chat)
+                    ApplyInputQuestions(chat, state.Open, state.HasSnapshot);
                 await state.Changed.WaitAsync(read.Token);
             }
         }
         catch (OperationCanceledException) when (read.IsCancellationRequested) { }
-        finally { if (questionReader == read) questionReader = null; }
+        finally
+        {
+            if (questionReader == read)
+            {
+                questionReader = null;
+                RefreshInputAttention();
+            }
+        }
     }
 
     private void RefreshInputQuestions()

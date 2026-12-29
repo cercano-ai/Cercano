@@ -296,6 +296,37 @@ public sealed class WorkspaceTurnTests
         Assert.Equal(0, first.Calls + next.Calls);
     }
 
+    [Fact]
+    public async Task InputAttentionNotifiesWhenOneOfTwoLiveApprovalsClears()
+    {
+        using var session = new Controlled { Prompt = new()
+        {
+            ToolName = "Write", ToolUseId = "tool", InputRequestId = "approval",
+            DecisionProof = ByteString.CopyFrom(new byte[32]), SupportsExactDecision = true
+        }};
+        var vm = new WorkspaceViewModel();
+        await vm.LoadAsync(session, "fixture", default);
+        var notifications = new List<bool>();
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(WorkspaceViewModel.HasPendingInput)) notifications.Add(vm.HasPendingInput); };
+        vm.Draft = "first";
+        var first = vm.Send();
+        var firstChat = vm.Selected!;
+        vm.NewChat();
+        vm.Draft = "second";
+        var second = vm.Send();
+        var secondChat = vm.Selected!;
+        Assert.True(vm.NeedsInput(firstChat.Id));
+        Assert.True(vm.NeedsInput(secondChat.Id));
+        await vm.CurrentPrompt!.Deny();
+        Assert.True(vm.NeedsInput(firstChat.Id));
+        Assert.False(vm.NeedsInput(secondChat.Id));
+        Assert.Equal(new[] { true, true, true }, notifications);
+        session.End.SetResult();
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(vm.HasPendingInput);
+        Assert.Equal(new[] { true, true, true, false }, notifications);
+    }
+
     private sealed class Controlled : IAgentSession, IWorkspaceTurnSession, IPromptSession, IChatRecapSession
     {
         public int RecapReads { get; private set; }

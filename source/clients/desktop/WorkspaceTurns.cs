@@ -110,6 +110,7 @@ public sealed partial class WorkspaceViewModel
         if (!CanStop || selected == null || !active.TryGetValue(selected.Id, out var reply)) return;
         reply.Advance = HasDrainableQueue(selected.Id);
         reply.Stop.Cancel();
+        RefreshInputAttention();
     }
 
     public Task Send() => Send(BeginInteraction());
@@ -362,7 +363,7 @@ public sealed partial class WorkspaceViewModel
             // Terminal parity (chatDoneMsg / chatErrorMsg): the turn boundary also sweeps.
             SweepFinishedTaskTabs(chat.Id);
             ClearAuth(chat.Id);
-            prompts.Remove(chat.Id);
+            if (prompts.Remove(chat.Id)) RefreshInputAttention();
             if (!refreshRecap) ForgetRecapRequest(chat.Id, recapRequest);
         }
         return (advance, Tail);

@@ -72,6 +72,34 @@ public sealed class AskUserSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task InputAttentionFollowsStructuredMembershipOffSelectionAndClearsOnDetach()
+    {
+        var changes = Channel.CreateUnbounded<Wire.InputRequestState>();
+        await StartAsync(new(State(false, new Wire.InputRequest { Id = "before-snapshot" }),
+            State(true, new Wire.InputRequest { Id = "auth", Kind = "authentication", Question = "Sign in" },
+                new Wire.InputRequest { Id = "future", Kind = "future-kind", Question = "More input" })) { Changes = changes });
+        var vm = await LoadAsync();
+        await UntilAsync(() => vm.HasPendingInput);
+        Assert.Equal(0, vm.Transcript.Count);
+        vm.Selected = vm.Chats.Single(c => c.Id == "other-chat");
+        await vm.HistoryLoaded;
+        Assert.True(vm.NeedsInput(Chat));
+        Assert.False(vm.NeedsInput("other-chat"));
+        await changes.Writer.WriteAsync(new() { ConversationId = Chat, ClosedId = "auth" }, timeout.Token);
+        await UntilAsync(() => session.InputQuestions().RequestIds.SequenceEqual(new[] { "future" }));
+        Assert.True(vm.NeedsInput(Chat));
+        await changes.Writer.WriteAsync(new() { ConversationId = Chat, ClosedId = "future" }, timeout.Token);
+        await UntilAsync(() => !vm.HasPendingInput);
+        await changes.Writer.WriteAsync(State(false, new Wire.InputRequest
+            { Id = "background", Kind = "permission", Question = "Allow Write?", Permission = new() { BackgroundTurn = true } }), timeout.Token);
+        await UntilAsync(() => vm.HasPendingInput);
+        agent.Revoke.SetResult();
+        await UntilAsync(() => !vm.HasPendingInput);
+        Assert.False(vm.NeedsInput(Chat));
+        Assert.Equal(0, vm.Transcript.Count);
+    }
+
+    [Fact]
     public async Task SnapshotReceivedBeforeWorkspaceLoadRendersOnceAndOnlyInOwnerChat()
     {
         var bogus = State(true, Prose("foreign", "Foreign question"));
@@ -107,6 +135,11 @@ public sealed class AskUserSessionTests : IAsyncLifetime
         {
             if (send.Input == "Review setup")
             {
+                await changes.Writer.WriteAsync(State(false, new Wire.InputRequest
+                {
+                    Id = "approval", Kind = "permission", Question = "Allow Write?",
+                    Permission = new() { ToolName = "Write", ToolUseId = "tool", InputRequestId = "approval" }
+                }), token);
                 await LoopbackAgent.WriteMessageAsync(response, new Wire.StreamProcessResponse
                 {
                     PermissionRequired = new() { ToolName = "Write", ToolUseId = "tool", InputRequestId = "approval",
@@ -123,6 +156,7 @@ public sealed class AskUserSessionTests : IAsyncLifetime
         var turn = vm.Send();
         await UntilAsync(() => vm.CurrentPrompt != null);
         var approval = vm.CurrentPrompt!;
+        await UntilAsync(() => vm.NeedsInput(Chat));
         await changes.Writer.WriteAsync(State(false, Prose(), Prose()), timeout.Token);
         await UntilAsync(() => vm.Transcript.Find("q:" + Id) != null);
         var row = vm.Transcript.Find("q:" + Id)!;
@@ -131,20 +165,69 @@ public sealed class AskUserSessionTests : IAsyncLifetime
         Assert.Same(approval, vm.CurrentPrompt);
         Assert.Empty(agent.Decisions);
         await approval.AllowOnce();
+        Assert.Null(vm.CurrentPrompt);
         var decision = Assert.Single(agent.Decisions);
         Assert.Equal((Chat, "tool", "approval", true, proof),
             (decision.ConversationId, decision.ToolUseId, decision.InputRequestId, decision.Allow, decision.DecisionProof));
+        Assert.True(vm.NeedsInput(Chat));
+        Assert.Contains("approval", session.InputQuestions().RequestIds); // The decision RPC is not a close frame.
+        await changes.Writer.WriteAsync(new() { ConversationId = Chat, ClosedId = "approval" }, timeout.Token);
         finish.SetResult();
         await turn.WaitAsync(timeout.Token);
         vm.Draft = "Keep the default";
         Assert.True(vm.CanSend);
         await vm.Send().WaitAsync(timeout.Token);
         await UntilAsync(() => row.Text.Contains("Question no longer pending", StringComparison.Ordinal));
+        Assert.False(vm.HasPendingInput);
         Assert.Same(row, vm.Transcript.Find("q:" + Id));
         Assert.Contains(Tail, row.Text);
         Assert.Equal(new[] { "Review setup", "Keep the default" }, agent.OwnerSendRequests.Select(r => r.Input));
         Assert.All(agent.OwnerSendRequests, r => Assert.Equal(Chat, r.ConversationId));
         Assert.Single(agent.Decisions);
+    }
+
+    [Fact]
+    public async Task InputAttentionIgnoresTurnApprovalArrivingAfterAttachmentClose()
+    {
+        const string approval = "permission-1-fixture";
+        var changes = Channel.CreateUnbounded<Wire.InputRequestState>();
+        var sendPrompt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await StartAsync(new(State(true, new Wire.InputRequest
+        {
+            Id = approval, Kind = "permission", Question = "Allow Write?",
+            Permission = new() { ToolName = "Write", ToolUseId = "tool", InputRequestId = approval }
+        })) { Changes = changes, Turn = async (response, _, token) =>
+        {
+            await sendPrompt.Task.WaitAsync(token);
+            await LoopbackAgent.WriteMessageAsync(response, new Wire.StreamProcessResponse
+            {
+                PermissionRequired = new() { ToolName = "Write", ToolUseId = "tool", InputRequestId = approval,
+                    SupportsExactDecision = true }
+            }, token);
+            await response.Body.FlushAsync(token);
+            await finish.Task.WaitAsync(token);
+            await LoopbackAgent.WriteMessageAsync(response, new Wire.StreamProcessResponse { FinalResponse = new() }, token);
+        } });
+        var vm = await LoadAsync();
+        await UntilAsync(() => vm.NeedsInput(Chat));
+        vm.Draft = "Review setup";
+        var turn = vm.Send();
+        await changes.Writer.WriteAsync(new() { ConversationId = Chat, ClosedId = approval }, timeout.Token);
+        await UntilAsync(() => !vm.HasPendingInput);
+        sendPrompt.SetResult();
+        try
+        {
+            // The existing prompt path is unchanged. Only attention must ignore the late copy.
+            await UntilAsync(() => vm.CurrentPrompt != null);
+            Assert.False(vm.NeedsInput(Chat));
+            Assert.False(vm.HasPendingInput);
+        }
+        finally
+        {
+            finish.SetResult();
+            await turn.WaitAsync(timeout.Token);
+        }
     }
 
     [Fact]
@@ -154,6 +237,7 @@ public sealed class AskUserSessionTests : IAsyncLifetime
         { ReattachFrames = [State(true, Prose())] });
         var vm = await LoadAsync();
         await UntilAsync(() => vm.Transcript.Find("q:withdrawn") != null);
+        Assert.True(vm.NeedsInput(Chat));
         var original = vm.Transcript.Find("q:" + Id);
         vm.Draft = "Keep the default";
         await vm.Send().WaitAsync(timeout.Token); // fixture returns UNAVAILABLE; recovery reattaches
@@ -167,16 +251,36 @@ public sealed class AskUserSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task InputAttentionClearsWhenReplacementSnapshotIsEmpty()
+    {
+        await StartAsync(new(State(true, new Wire.InputRequest
+        {
+            Id = "auth", Kind = "authentication", Question = "Sign in"
+        })) { ReattachFrames = [State(true)] });
+        var vm = await LoadAsync();
+        await UntilAsync(() => vm.NeedsInput(Chat));
+        vm.Draft = "Continue";
+        await vm.Send().WaitAsync(timeout.Token); // fixture drops the send and reattaches
+        await UntilAsync(() => session.InputQuestions() is { HasSnapshot: true, RequestIds.Length: 0 } && !vm.HasPendingInput);
+        Assert.False(vm.NeedsInput(Chat));
+        Assert.Equal(2, agent.AttachRequests.Count);
+        Assert.Single(agent.OwnerSendRequests);
+    }
+
+    [Fact]
     public async Task FreshOwnerAttachmentRehydratesOnlyPendingQuestions()
     {
         await StartAsync(new(State(true, Prose("old", "Old question")))
         { ReattachFrames = [State(true, Prose())] });
         var vm = await LoadAsync();
         await UntilAsync(() => vm.Transcript.Find("q:old") != null);
+        Assert.True(vm.NeedsInput(Chat));
         session.Dispose();
+        await UntilAsync(() => !vm.HasPendingInput);
         session = await AgentSession.AttachPinnedAsync(selection, timeout.Token);
         var resumed = await LoadAsync();
         await UntilAsync(() => resumed.Transcript.Find("q:" + Id) != null);
+        Assert.True(resumed.NeedsInput(Chat));
         Assert.Equal(2, agent.AttachRequests.Count);
         Assert.Equal(1, resumed.Transcript.Count);
         Assert.Contains(Tail, resumed.Transcript[0].Text);
