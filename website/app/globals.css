@@ -142,6 +142,18 @@ h1 {
 .hero-product-shot { width: 92%; margin: 0; justify-self: end; }
 .hero-product-shot img { display: block; width: 100%; max-height: 440px; object-fit: contain; filter: drop-shadow(0 18px 26px rgb(0 0 0 / 24%)); }
 
+.providers { text-align: center; padding: 2rem 0; }
+.providers h2 { margin: 0; font: 400 clamp(2rem, 3.5vw, 3.25rem)/1.1 var(--font-serif); letter-spacing: -.04em; }
+.providers ul { display: flex; justify-content: center; list-style: none; padding: 0; margin: 2.25rem auto; max-width: 70rem; }
+.providers li { flex: 1; }
+.providers li span { display: block; width: min(72%, clamp(2.5rem, 4.2vw, 3.75rem)); aspect-ratio: 1; margin: auto; background: currentColor; mask: center / contain no-repeat; }
+.providers p { margin: auto; max-width: 76ch; color: var(--muted); font: 400 1rem/1.65 var(--font-mono); text-wrap: balance; }
+.providers a { color: var(--primary); text-decoration: underline; text-underline-offset: .2em; }
+@media (max-width: 760px) {
+  .providers ul { flex-wrap: wrap; row-gap: 1.5rem; max-width: 30rem; }
+  .providers li { flex: 0 0 calc(100% / 6); }
+}
+
 .capabilities { padding: 70px 0 112px; }
 .capabilities-intro { display: grid; grid-template-columns: 1fr 3fr; gap: 64px; align-items: start; }
 .capabilities h2 { margin: 0 0 22px; font: 400 clamp(44px, 4.5vw, 68px)/1 var(--font-serif); letter-spacing: -.048em; }

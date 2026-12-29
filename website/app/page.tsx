@@ -173,6 +173,23 @@ export default function Home() {
           </div>
         </section>
 
+        <section className="providers" id="providers" aria-labelledby="providers-title">
+          <h2 id="providers-title">Use your existing accounts.</h2>
+          <ul>
+            {[
+              ["openai", "OpenAI"], ["anthropic", "Anthropic"], ["gemini", "Google Gemini"],
+              ["bedrock", "Amazon Bedrock"], ["deepinfra", "DeepInfra"],
+              ["openrouter", "OpenRouter"], ["deepseek", "DeepSeek"], ["mistral", "Mistral"],
+              ["groq", "Groq"], ["together", "Together AI"], ["cerebras", "Cerebras"],
+            ].map(([icon, name]) => (
+              <li key={name} title={name}>
+                <span role="img" aria-label={name} style={{ maskImage: `url("${assetUrl(`/providers/${icon}.svg`)}")` }} />
+              </li>
+            ))}
+          </ul>
+          <p>Bring your subscriptions, API keys, or AWS credentials. Cercano works with major AI providers and connects to <a href={`${docsUrl}/cercano/models/`}>any OpenAI-compatible endpoint</a>, including self-hosted models.</p>
+        </section>
+
         <section className="capabilities" id="features" aria-labelledby="capabilities-title">
           <div className="capabilities-intro">
             <p className="section-label">What is Cercano?</p>
