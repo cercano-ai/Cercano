@@ -8,7 +8,9 @@ folder path, so a feature's folder never moves when it ships. Reorg history is i
 
 ## Start here
 
-- [Install and launch](../README.md#get-started) — packaged client versus development launcher.
+- [Installation](../README.md#installation) — packaged agent and terminal client.
+- [Desktop internal beta guide](features/desktop/README.md) — setup, testing, and troubleshooting.
+- [macOS desktop build and launch](features/desktop/launch.md) — build from a checkout and generate `cercano_d`.
 - [Agent setup and commands](agent/README.md) and [feature guide](agent/features/README.md).
 - [Routing, profiles and account failover](cloud-routing.md).
 - [Local runtimes](agent/features/integrated-local-runtime.md).

@@ -1,7 +1,9 @@
 # Installing Cercano on macOS
 
-Cercano is distributed for **Apple Silicon Macs running macOS 12 (Monterey) or
-later**. Intel Macs are not supported by this release.
+The packaged Cercano agent and terminal client require **Apple Silicon Macs
+running macOS 12 (Monterey) or later**. Intel Macs are not supported by this
+release. The Homebrew formulas below do not install the Avalonia desktop client;
+see the [local macOS desktop build and launcher](features/desktop/launch.md) instead.
 
 The formulas are published in the official dedicated
 [`cercano-ai/homebrew-cercano`](https://github.com/cercano-ai/homebrew-cercano)

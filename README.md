@@ -1,7 +1,8 @@
 # Cercano
 
-Cercano is a free, open-source AI coding agent and harness with a terminal
-interface, built-in delegation, and configurable cloud and local inference.
+Cercano is a free, open-source AI coding agent and harness with built-in delegation
+and configurable cloud and local inference. It has a packaged terminal client
+and an Avalonia desktop client in [internal beta](docs/features/desktop/README.md).
 
 **[Visit the Cercano website](https://cercano-ai.github.io/Cercano/)** for the
 product overview and links to [installation](https://developer.cercloud.ai/getting-started/install/),
@@ -54,10 +55,11 @@ before running a development host against real conversations.
 ## Architecture and repository map
 
 The shared Go agent owns execution, model routing, permissions, and conversation
-storage; the terminal UI is a separate Go module and gRPC client.
+storage. The terminal and desktop clients both connect over gRPC.
 
 - **[Agent server](source/server/)** - Agent, gRPC server, MCP handlers, and shared packages.
-- **[Terminal client](source/clients/cli/)** - Bubble Tea terminal UI and gRPC client.
+- **[Terminal client](source/clients/cli/)** - Bubble Tea terminal UI in a separate Go module.
+- **[Desktop client](source/clients/desktop/)** - Avalonia UI in a .NET 10 project; see the [macOS build and `cercano_d` launcher](docs/features/desktop/launch.md).
 - **[Inference interfaces](source/server/internal/engine/)** - Pluggable inference and embedding services.
 - **[MCP tools](source/server/internal/mcp/)** - Cercano tool handlers; [web pipelines](source/server/internal/web/) handle fetching, search, and research.
 - **[Tool skills](source/server/internal/skills/catalog/)** - Canonical skill instructions; see [contributor instructions](AGENTS.md) for generated mirrors and distribution copies.
@@ -102,17 +104,13 @@ These are roadmap goals, not a list of currently available features.
 
 ### Integrations
 
-- **Computer use — Planned** - Shared desktop control for the CLI and future
-  desktop client. See the [approved spec](efforts/cua-computer-use-integration/spec.md).
+- **Computer use — Planned** - Shared desktop control for the CLI and
+  Avalonia desktop client. See the [approved spec](efforts/cua-computer-use-integration/spec.md).
 - **Remote control** - Remote access and control, including a mobile app.
 - **Google apps** - Integration with Google's productivity apps.
 - **Microsoft Office 365** - Integration with Microsoft's productivity suite.
 - **Slack** - Messaging and workspace integration.
 - **Texting** - Explore computer use and/or Twilio as possible integration paths.
-
-### Desktop Client
-
-- **Desktop client** - A ChatGPT-style desktop client written in Avalonia.
 
 ## Planning and contributing
 

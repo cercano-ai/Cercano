@@ -11,7 +11,8 @@ tarballs produced by the same manual release pipeline. The tarballs are
 unsigned, and there is **no claim of full Linux support yet**. To install with
 a package manager, see [Install with apt](#install-with-apt). A supported Linux release
 is a possible future deliverable; this artifact is its first
-build-and-smoke-test milestone, not a support commitment.
+build-and-smoke-test milestone, not a support commitment. The Linux packages
+contain the agent and terminal client, not the Avalonia desktop client.
 
 ## Install with apt
 

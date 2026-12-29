@@ -1,4 +1,6 @@
-# Cercano Desktop · workspace study 02
+# Cercano Desktop · workspace study 02 (historical)
+
+> Design archive, not beta instructions. The launch commands, sample controls, Avalonia version, keyboard defaults and proposed work below describe the study checkout. In the live client, Send uses the agent, Enter sends by default, appearance preferences can be saved, and tasks and previews are not fixtures. See the [internal beta guide](README.md) for current behavior and [launch](launch.md) for current commands.
 
 ![Avalonia workspace in cr4k3r_j4x](workspace.png)
 

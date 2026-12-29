@@ -1,17 +1,26 @@
 # Desktop settings
 
-Open Settings from the sidebar or press Cmd+, on macOS or Ctrl+, elsewhere. Escape and Back to chat return to the existing workspace. Pages retain their controls and scroll position while the window is open.
+Open Settings from the sidebar or press **Cmd+,** on macOS or **Ctrl+,** elsewhere. **Escape** or **Back to chat** returns to the workspace. Settings is unavailable in the read-only reply viewer. These pages are live: agent settings can change the connected agent. Use a disposable target for beta checks and verify the reported result before retrying an unconfirmed change.
 
-The prototype uses example data and makes no agent calls. Appearance changes the workspace immediately. The other pages demonstrate interactions without storing credentials, starting runtimes, launching MCP servers or changing real permissions.
+## Current pages
 
-## Walkthrough
+| Page | What to use it for |
+| --- | --- |
+| General | Open **Processing setup…** to discover resources, review and explicitly apply a plan. From chat, submit `/setup` without arguments or attachments to open the same wizard. Both entry points fall back to **Routing** if the session does not support the wizard. On supported macOS builds, opt in to background approval alerts. |
+| Cloud accounts | Manage profiles and connect providers. Canceling the setup wizard does not undo accounts already connected. |
+| Routing | Review task tiers and quality, backup accounts and redirects. |
+| Runtime | Review or change the agent runtime where allowed. Pinned sessions are read-only here. Saving does not restart the agent; restart separately for changes to take effect. |
+| Local models | Review inventory and catalog, and manage models and tiers where supported by the agent. Refresh before retrying if a change was not confirmed. |
+| MCP | Review and configure tool servers. Confirm only trusted commands: saved commands and arguments are plain text, and the agent can start them now and on future launches. Do not enter secrets. |
+| Appearance | Save theme, composer font size and send shortcut preferences (Enter, Cmd/Ctrl+Enter, or Button only). |
+| Token metrics | Review token usage available from the connected agent. |
+| Context | Review the available context composition and estimates. Use `/c` without arguments to open this page from chat. |
 
-- Open Cloud accounts and switch between profiles to review the model choices for each quality level.
-- In Routing, change a task’s tier and quality. Reset task defaults restores the defaults from [model routing](../../cloud-routing.md). Scroll down for backup accounts and redirects. Try redirecting Secondary to Local and then Local to Secondary to see the cycle check.
-- Follow the Local tier’s Runtime link. Switch to Ollama, return to Routing and check the new runtime label.
-- In Appearance, switch themes and adjust the composer font. Return to chat to see the change with your draft and previews intact.
+For onboarding and troubleshooting, see the [internal beta guide](README.md).
 
-## Page gallery
+## Historical prototype gallery
+
+These screenshots use example data and show the study, not the live pages. The prototype made no agent calls.
 
 ### General
 

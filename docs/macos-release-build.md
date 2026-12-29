@@ -25,6 +25,9 @@ cercano-<version>-darwin-arm64/
   runtime-inventory.json
 ```
 
+This archive does not contain `Cercano.app`. The [local macOS desktop build and launcher](features/desktop/launch.md)
+produce a separate, unsigned app for development.
+
 ## Usage
 
 ```bash

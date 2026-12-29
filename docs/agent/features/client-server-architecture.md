@@ -3,8 +3,9 @@
 ## What it is
 
 An independent agent server owns execution, providers, permissions, and
-conversation persistence. Thin clients connect over gRPC: the interactive
-terminal UI and headless commands use the same agent infrastructure.
+conversation persistence. The terminal UI and Avalonia desktop client connect
+over gRPC, and headless commands use the same agent infrastructure. See the
+[local macOS desktop build and launcher](../../features/desktop/launch.md).
 Multiple conversations have their own execution state, including working
 directory and turn state, instead of sharing one mutable chat session.
 

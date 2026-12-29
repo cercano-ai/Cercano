@@ -1,7 +1,10 @@
 # Cercano Agent
 
 Cercano is a standalone AI coding agent with a terminal interface, built-in
-delegation, configurable inference routes, and persistent conversations.
+delegation, configurable inference routes, and persistent conversations. The
+setup below uses the terminal client. To try the Avalonia desktop client with
+the shared agent, start with the [macOS build and launcher](../features/desktop/launch.md)
+and the [internal beta guide](../features/desktop/README.md).
 
 Start with the **[feature guide](features/README.md)** for what makes Cercano
 different and why each capability matters. This page covers setup, commands,

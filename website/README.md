@@ -13,6 +13,12 @@ npm run test:pages
 The page source lives in `app/`. Theme colors mirror the CLI's `cr4k3r_j4x`
 and `daylight` palettes.
 
+The site's package-manager commands install the agent and terminal client.
+The Avalonia desktop client is a separate internal beta. See the repository's
+[beta guide](../docs/features/desktop/README.md) and
+[macOS source build and launcher](../docs/features/desktop/launch.md), not the
+website's install options.
+
 ## GitHub Pages
 
 `npm run build:pages` generates a static export in `out/`, configured for the

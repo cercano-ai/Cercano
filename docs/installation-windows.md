@@ -5,7 +5,9 @@ Windows may show SmartScreen/unknown-publisher warnings. Package submission
 is not code signing or a claim of full Windows support. No local llama/model
 runtime is bundled. See the [artifact and testing guide](windows-artifact.md)
 for limitations and the ZIP download, an alternative without package-manager
-installation.
+installation. These packages install the agent and terminal client, not the
+Avalonia desktop client. The [desktop source build instructions](features/desktop/launch.md)
+are for macOS, not a Windows installation route.
 
 ## Chocolatey availability
 

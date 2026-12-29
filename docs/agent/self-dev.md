@@ -109,6 +109,14 @@ and hardened runtime through `scripts/sign-macos-release.sh`.
 The launcher uses the same version/signing convention. Bare `go build` without
 version ldflags reports `dev` and does not run this signing helper.
 
+### macOS desktop build and launch
+
+The Avalonia desktop client in [`source/clients/desktop`](../../source/clients/desktop/)
+uses the shared agent's gRPC API. Its local macOS build is separate from the
+agent and CLI release packages. Follow [Launch Cercano Desktop](../features/desktop/launch.md)
+to build the app, generate `cercano_d`, and select an agent. Use the
+[internal desktop beta guide](../features/desktop/README.md) for testing and troubleshooting.
+
 ### Local landing gate
 
 Cercano opts into two-phase local verification. Before `git_land` moves trunk,

@@ -8,6 +8,9 @@ Chocolatey. Platform details: [macOS signing](macos-release-build.md),
 Commands below are templates for an authorized operator, **not authorization to
 release**. Updating these docs does not authorize a tag, dispatch or publication.
 
+The artifacts covered here package the agent and terminal client, not the
+Avalonia desktop client. See the separate [local macOS desktop build and launcher](features/desktop/launch.md).
+
 ## Publication gate: enabled 2026-12-03
 
 **Read this before creating/pushing a version tag or dispatching a workflow.**
