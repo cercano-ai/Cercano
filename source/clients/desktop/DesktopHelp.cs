@@ -75,7 +75,7 @@ public partial class MainWindow
 
     private void CloseHelp()
     {
-        MainSurface.IsEnabled = true;
+        MainSurface.IsEnabled = !PreviewOverlay.IsVisible;
         HelpOverlay.IsVisible = false;
         if (helpReturnFocus is not Control { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } control || !control.Focus())
             HelpButton.Focus();

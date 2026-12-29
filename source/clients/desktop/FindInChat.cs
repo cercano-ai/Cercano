@@ -43,7 +43,7 @@ public partial class MainWindow
 
     private void FindKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || HelpOverlay.IsVisible || !WorkspaceGrid.IsVisible || SettingsRoot.IsVisible || DataContext is not WorkspaceViewModel { ChangingChat: false }) return;
+        if (e.Handled || HelpOverlay.IsVisible || PreviewOverlay.IsVisible || !WorkspaceGrid.IsVisible || SettingsRoot.IsVisible || DataContext is not WorkspaceViewModel { ChangingChat: false }) return;
         if (DesktopShortcuts.Find.Matches(e))
         {
             OpenFindBar("");
@@ -61,6 +61,7 @@ public partial class MainWindow
     // Help/Settings/WorkspaceGrid guards; query may be "" to keep the previous text.
     private void OpenFindBar(string query)
     {
+        OpenExpandedChat(focus: false); // The bar is part of the chat pane.
         if (!FindBar.IsVisible)
         {
             findReturnFocus = FocusManager?.GetFocusedElement();

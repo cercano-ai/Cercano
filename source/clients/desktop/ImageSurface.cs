@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 
@@ -23,6 +24,8 @@ public sealed class ImageSurface : Grid
     private bool attached;
     private double scale = 1;
     private (double Width, double Height) pixels;
+    private bool fit = true;
+    private (IPointer Pointer, Point Position, Vector Offset)? pan;
 
     public ImageSurface()
     {
@@ -35,28 +38,78 @@ public sealed class ImageSurface : Grid
 
     public void Zoom(bool actual)
     {
-        image.Stretch = actual ? Stretch.None : Stretch.Uniform;
-        scroll.HorizontalScrollBarVisibility = scroll.VerticalScrollBarVisibility =
-            actual ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        fit = !actual;
         scroll.Offset = default;
-        image.Width = image.Height = double.NaN;
         scale = 1;
         ApplyScale();
     }
 
-    /// Multiplies the zoom by factor (the study's −/+ stepper); Fit resets it.
-    /// Sizing the Image explicitly keeps the scroll viewport in sync.
+    /// Multiplies the zoom by factor (the study's −/+ stepper), starting from the
+    /// displayed size, and keeps the center of the view in place. Fit resets it.
     public void Scale(double factor)
     {
-        if (image.Stretch != Stretch.None) return;
-        scale = Math.Clamp(scale * factor, .2, 8);
+        if (image.Source == null || image.Bounds.Width <= 0) return;
+        var current = fit ? image.Bounds.Width / pixels.Width : scale;
+        var center = scroll.Offset + new Vector(scroll.Viewport.Width, scroll.Viewport.Height) / 2;
+        var (x, y) = (center.X / scroll.Extent.Width, center.Y / scroll.Extent.Height);
+        fit = false;
+        // Fit can already be outside the stepper's range for very small or large images.
+        scale = Math.Clamp(current * factor, Math.Min(.2, current), Math.Max(8, current));
         ApplyScale();
+        scroll.UpdateLayout();
+        scroll.Offset = new Vector(x * scroll.Extent.Width - scroll.Viewport.Width / 2,
+            y * scroll.Extent.Height - scroll.Viewport.Height / 2);
     }
 
-    private void ApplyScale() =>
+    /// Zoom and scroll position, so a layout change can be undone.
+    internal (bool Fit, double Scale, Vector Offset) View => (fit, scale, scroll.Offset);
+
+    internal void RestoreOffset(Vector offset)
+    {
+        scroll.UpdateLayout();
+        scroll.Offset = offset;
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (e.Handled || Thumbnail || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed ||
+            (scroll.Extent.Width <= scroll.Viewport.Width && scroll.Extent.Height <= scroll.Viewport.Height)) return;
+        pan = (e.Pointer, e.GetPosition(this), scroll.Offset);
+        e.Pointer.Capture(this);
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (pan is { } start && start.Pointer == e.Pointer)
+            scroll.Offset = start.Offset - (e.GetPosition(this) - start.Position);
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if (pan?.Pointer != e.Pointer) return;
+        pan = null;
+        e.Pointer.Capture(null);
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        pan = null;
+    }
+
+    private void ApplyScale()
+    {
+        // Stretch.None paints at the source size whatever the bounds are.
+        image.Stretch = !fit && scale == 1 ? Stretch.None : Stretch.Uniform;
+        scroll.HorizontalScrollBarVisibility = scroll.VerticalScrollBarVisibility =
+            fit ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         (image.Width, image.Height) = scale == 1
             ? (double.NaN, double.NaN)
             : (pixels.Width * scale, pixels.Height * scale);
+    }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {

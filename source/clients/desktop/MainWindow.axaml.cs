@@ -125,8 +125,9 @@ public partial class MainWindow : Window
         AddHandler(PointerReleasedEvent, (_, _) => sidebarTitlePress = null, RoutingStrategies.Bubble, handledEventsToo: true);
         // These overlays cover the transcript without changing its layout or scroll state.
         void UpdateBannerOcclusion() => (MainHistory.Content as TranscriptControl)?.Banner?.SetObscured(
-            HelpOverlay.IsVisible || ProjectContextOverlay.IsVisible);
+            HelpOverlay.IsVisible || PreviewOverlay.IsVisible || ProjectContextOverlay.IsVisible);
         HelpOverlay.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateBannerOcclusion(); };
+        PreviewOverlay.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateBannerOcclusion(); };
         ProjectContextOverlay.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateBannerOcclusion(); };
         MainHistory.PropertyChanged += (_, e) => { if (e.Property == ContentControl.ContentProperty) UpdateBannerOcclusion(); };
         UpdateBannerOcclusion();
@@ -194,8 +195,10 @@ public partial class MainWindow : Window
         // named this one, while the window was in the background.
         Activated += (_, _) => { if (DataContext is WorkspaceViewModel model) _ = model.RefreshOnActivationAsync(); };
         InitializePaneLayout();
+        InitializePreviewModes();
         InitializeHelp();
         InitializeSettings();
+        InitializePreviewEscape();
         InitializeFind();
         InitializeTaskTabTicker();
         InitializeInputPulse();
@@ -285,6 +288,7 @@ public partial class MainWindow : Window
         var previewToggle = this.FindControl<ToggleButton>("PreviewToggle")!;
         var width = Width;
         var applyingLayout = false;
+        applyPaneLayout = ApplyLayout;
 
         WirePane(SidePane.Projects, columns[0], projectsToggle);
         WirePane(SidePane.Preview, columns[4], previewToggle);
@@ -329,6 +333,12 @@ public partial class MainWindow : Window
         {
             toggle.Click += (_, _) =>
             {
+                if (pane == SidePane.Preview && previewExpanded)
+                {
+                    CollapsePreview();
+                    // Too narrow for the split: leaving the workspace already hid the preview.
+                    if (!preview.IsVisible) return;
+                }
                 layout.Toggle(pane, width);
                 ApplyLayout();
             };
@@ -350,7 +360,18 @@ public partial class MainWindow : Window
                 columns[2].MinWidth = sizes.EditorMinimum;
                 ApplyPane(projects, projectsSplitter, projectsToggle, columns[0], columns[1],
                     sizes.ProjectsWidth, PaneLayout.ProjectsMinimum, sizes.ProjectsSplitterWidth);
-                ApplyPane(preview, previewSplitter, previewToggle, columns[4], columns[3],
+                Grid.SetColumn(preview, previewExpanded ? 2 : 4);
+                Grid.SetColumnSpan(preview, previewExpanded ? 3 : 1);
+                if (previewExpanded)
+                {
+                    // The preview takes the whole area beside the sidebar; its split width is kept.
+                    previewSplitter.IsVisible = false;
+                    preview.IsVisible = true;
+                    columns[4].MinWidth = 0;
+                    columns[3].Width = columns[4].Width = new GridLength(0);
+                    previewToggle.IsChecked = true;
+                }
+                else ApplyPane(preview, previewSplitter, previewToggle, columns[4], columns[3],
                     sizes.PreviewWidth, PaneLayout.PreviewMinimum, sizes.PreviewSplitterWidth);
             }
             finally { applyingLayout = false; }

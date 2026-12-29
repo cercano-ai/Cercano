@@ -64,7 +64,7 @@ public sealed class MainWindowTests
             AssertRenderedPixel(window, previewImage);
             AssertFit(previewImage, scroll);
 
-            Click(window, ButtonWithText(window, "100%"));
+            Click(window, ButtonNamed(window, "Preview at 100%"));
             Assert.Equal(Stretch.None, previewImage.Stretch);
             Assert.Equal(ScrollBarVisibility.Auto, scroll.HorizontalScrollBarVisibility);
             Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
@@ -73,7 +73,7 @@ public sealed class MainWindowTests
             scroll.Offset = new Vector(50, 0);
             Assert.True(scroll.Offset.X > 0);
 
-            Click(window, ButtonWithText(window, "Fit"));
+            Click(window, ButtonNamed(window, "Fit preview"));
             AssertFit(previewImage, scroll);
             Assert.Same(full, previewImage.Source);
 
@@ -368,6 +368,10 @@ public sealed class MainWindowTests
         text.Inlines is { Count: > 0 } inlines
             ? string.Concat(inlines.OfType<Run>().Select(run => run.Text))
             : text.Text;
+
+    private static Button ButtonNamed(MainWindow window, string name) =>
+        Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+            b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == name);
 
     private static Button ButtonWithText(MainWindow window, string text) =>
         Assert.Single(window.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, text));
