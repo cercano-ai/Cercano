@@ -90,6 +90,50 @@ public sealed class ResumeSendWindowTests(ITestOutputHelper output)
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public async Task ReturningToAnAcquiredChatSendsWithoutResume()
+    {
+        using var app = new CancellationTokenSource();
+        using var a = new Session("a");
+        using var fresh = new Session("fresh");
+        var resumes = new List<string>();
+        var vm = new WorkspaceViewModel
+        {
+            AcquireChat = _ => Task.FromResult<IAgentSession>(fresh),
+            AdoptChat = _ => { },
+            ResumeOwner = (id, _) => { resumes.Add(id); throw new InvalidOperationException(); }
+        };
+        await vm.LoadAsync(a, "fixture", app.Token);
+        await vm.HistoryLoaded.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(await vm.StartChat());
+        await vm.HistoryLoaded.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("fresh", vm.Selected?.Id);
+
+        var window = new MainWindow { Width = 1200, Height = 800, DataContext = vm };
+        window.Show();
+        try
+        {
+            Settle(window);
+            var row = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button =>
+                button.Classes.Contains("chat-open") && button.DataContext is SidebarEntry { Chat.Id: "a" } &&
+                button.IsEffectivelyVisible);
+            Click(window, row);
+            await vm.HistoryLoaded.WaitAsync(TimeSpan.FromSeconds(5));
+            Settle(window);
+            Assert.Equal("a", vm.Selected?.Id);
+            Assert.False(window.FindControl<TextBlock>("ComposerAccess")!.IsEffectivelyVisible);
+            vm.Draft = "continue A";
+            Settle(window);
+            var send = Assert.Single(window.GetVisualDescendants().OfType<Button>(), IsSend);
+            Assert.True(send.IsEffectivelyEnabled);
+            Click(window, send);
+            Assert.Equal(("a", "continue A"), Assert.Single(a.Sends));
+            Assert.Empty(fresh.Sends);
+            Assert.Empty(resumes);
+        }
+        finally { window.Close(); app.Cancel(); vm.DisposeRetainedSessions(); }
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]

@@ -22,7 +22,6 @@ public sealed partial class WorkspaceViewModel
         active.Remove(id);
         reply.Stop.Dispose();
         WorkingChatChanged?.Invoke(id);
-        DetachFinishedOwner(id);
         UpdateActions();
     }
     public bool CanStop => MainVisible && selected != null && active.ContainsKey(selected.Id);

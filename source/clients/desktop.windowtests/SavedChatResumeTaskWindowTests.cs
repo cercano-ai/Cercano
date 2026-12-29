@@ -120,12 +120,12 @@ public class SavedChatResumeTaskWindowTests
             Assert.Empty(saved.Dismissed);
             Assert.Empty(saved.Reopened);
             Assert.Empty(mine.Dismissed);
-            Assert.True(mine.Disposed); // detached on adoption, like the terminal reopen path.
+            Assert.False(mine.Disposed); // Switching owners does not close the previous chat.
             Assert.All(mine.Follows, parent => Assert.Equal("mine", parent));
             Assert.Equal(1, saved.Subscriptions);
             Assert.All(saved.Follows, parent => Assert.Equal("saved", parent));
         }
-        finally { window.Close(); app.Cancel(); }
+        finally { window.Close(); app.Cancel(); vm.DisposeRetainedSessions(); }
     }
 
     [AvaloniaFact]

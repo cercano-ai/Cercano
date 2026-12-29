@@ -123,8 +123,11 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         reading?.Cancel();
         reading = null;
         CloseProjectContext();
-        if (value != null && retained.TryGetValue(value.Id, out var running))
-            ActivateOwner(running, value.Id);
+        if (value != null && retained.TryGetValue(value.Id, out var owner))
+        {
+            if (IsLiveOwner(owner)) ActivateOwner(owner, value.Id);
+            else if (ForgetRetainedOwner(owner)) owner.Dispose();
+        }
         selected = value;
         ClearSuggestion();
         ResetTasks();
@@ -235,7 +238,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         c.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
         c.Project.Contains(query, StringComparison.OrdinalIgnoreCase));
     private string? OwnerId => (agent as ITurnSession)?.PinnedConversation;
-    private bool Owns(string id) => OwnerId is { } pin ? !LostControl && pin == id : startedHere.Contains(id);
+    private bool Owns(string id) => OwnerId is { } pin ? pin == id && IsLiveOwner(agent!) : startedHere.Contains(id);
     internal Func<CancellationToken, Task<IAgentSession>>? AcquireChat { get; set; }
     internal Action<IAgentSession>? AdoptChat { get; set; }
     public bool ChangingChat { get; private set; }
@@ -305,17 +308,19 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         return await ChangeOwner(null);
     }
 
-    // Only running pinned owners survive a foreground switch. The foreground
-    // session stays owned by the window; retained sessions end with their queue.
+    // The window holds the foreground transport. All other live pinned owners
+    // stay attached here, independently of whether they have an active turn.
     private readonly Dictionary<string, IAgentSession> retained = new();
+
+    private static bool IsLiveOwner(IAgentSession session) =>
+        session is not AgentSession { ControlLost.IsCompletedSuccessfully: true } &&
+        session is not AgentSession { Closing.IsCancellationRequested: true };
 
     private bool OwnsTurn(string id, object sender)
     {
         if (ReferenceEquals(agent, sender)) return Owns(id);
         return retained.TryGetValue(id, out var session) && ReferenceEquals(session, sender) &&
-            session is ITurnSession turn && turn.PinnedConversation == id &&
-            session is not AgentSession { ControlLost.IsCompletedSuccessfully: true } &&
-            session is not AgentSession { Closing.IsCancellationRequested: true };
+            session is ITurnSession turn && turn.PinnedConversation == id && IsLiveOwner(session);
     }
 
     private void ActivateOwner(IAgentSession next, string id)
@@ -327,7 +332,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         if (next is AgentSession connected) endpoint = connected.Address;
         agent = next;
         inventoryVersion++;
-        if (previousId != null && active.ContainsKey(previousId)) retained.Add(previousId, previous!);
+        if (previousId != null && IsLiveOwner(previous!)) retained.Add(previousId, previous!);
         else previous?.Dispose();
         recapRequests.Clear();
         rollovers.Clear();
@@ -340,18 +345,23 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         _ = FollowRuntimeAsync();
     }
 
-    private void DetachFinishedOwner(string id)
+    internal bool ForgetRetainedOwner(IAgentSession session)
     {
-        if (!retained.Remove(id, out var session)) return;
-        session.Dispose();
+        if (session is not ITurnSession { PinnedConversation: { } id } ||
+            !ReferenceEquals(retained.GetValueOrDefault(id), session)) return false;
+        retained.Remove(id);
         RefreshInputAttention();
+        return true;
     }
 
     internal IAgentSession[] RetainedSessions => retained.Values.ToArray();
 
     internal void DisposeRetainedSessions()
     {
-        foreach (var id in retained.Keys.ToArray()) DetachFinishedOwner(id);
+        var sessions = RetainedSessions;
+        retained.Clear();
+        foreach (var session in sessions) session.Dispose();
+        RefreshInputAttention();
     }
 
     private async Task<bool> ChangeOwner(ChatSummary? resume, InteractionScope? interaction = null, bool forSubmit = false)
@@ -383,7 +393,8 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
                 outcome = lifetime.IsCancellationRequested ? InteractionOutcome.Cancelled : InteractionOutcome.Superseded;
                 return false;
             }
-            if (fresh is not ITurnSession { PinnedConversation: { Length: > 0 } id } || id == OwnerId || active.ContainsKey(id) ||
+            if (fresh is not ITurnSession { PinnedConversation: { Length: > 0 } id } || id == OwnerId ||
+                retained.ContainsKey(id) || active.ContainsKey(id) || !IsLiveOwner(fresh) ||
                 (resume != null && (id != resume.Id || Selected?.Id != id)))
                 throw new InvalidOperationException();
             if (resume == null)

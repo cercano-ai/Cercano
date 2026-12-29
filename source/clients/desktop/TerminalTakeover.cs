@@ -95,6 +95,9 @@ public sealed partial class WorkspaceViewModel
         prompts.Remove(id);
         ClearAuth(id);
         ApplyInputQuestions(id, [], false);
+        // A revoked background owner can no longer be selected as an owned chat.
+        // Keep the foreground connection available for the existing recovery UI.
+        if (ForgetRetainedOwner(session)) session.Dispose();
         RefreshInputAttention();
         Changed(nameof(Status));
         UpdateActions();

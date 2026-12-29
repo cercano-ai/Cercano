@@ -301,10 +301,14 @@ public sealed class WorkspaceTurnTests
         vm.Selected = vm.Chats.Single(c => c.Id == "mine");
         await vm.HistoryLoaded;
         Assert.Equal("keep", vm.Draft);
-        Assert.False(vm.CanSend);
-        await vm.StartChat();
-        Assert.Equal("new", vm.Selected?.Id);
-        Assert.Equal(1, calls);
+        Assert.True(vm.CanSend);
+        Assert.Same(first, current);
+        // An acquisition returning the already-retained second transport is rejected.
+        Assert.False(await vm.StartChat());
+        Assert.Equal("mine", vm.Selected?.Id);
+        Assert.Same(first, current);
+        Assert.Same(next, Assert.Single(vm.RetainedSessions));
+        Assert.Equal(2, calls);
     }
 
     [Fact]

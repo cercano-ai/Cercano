@@ -14,6 +14,45 @@ public sealed class WorkspaceConcurrentChatTests(ITestOutputHelper output)
     private const string PromptB = "prompt for B";
 
     [Fact]
+    public async Task IdleOwnerSurvivesOpeningAnotherChat()
+    {
+        using var a = new DelayedSession(A.Id, [A]);
+        using var b = new DelayedSession(B.Id, [A, B]);
+        IAgentSession adopted = a;
+        var resumeRequests = new List<string>();
+        var vm = new WorkspaceViewModel
+        {
+            AcquireChat = _ => Task.FromResult<IAgentSession>(b),
+            ResumeOwner = (id, _) => { resumeRequests.Add(id); throw new InvalidOperationException(); },
+            AdoptChat = session => adopted = session
+        };
+        await vm.LoadAsync(a, "test", default);
+        await vm.HistoryLoaded.WaitAsync(Timeout);
+        Assert.True(await vm.StartChat().WaitAsync(Timeout));
+        Assert.False(a.Disposed);
+        Assert.Same(a, Assert.Single(vm.RetainedSessions));
+        Assert.Same(b, adopted);
+
+        vm.Selected = A;
+        await vm.HistoryLoaded.WaitAsync(Timeout);
+        Assert.Same(a, adopted);
+        Assert.Null(vm.ComposerAccessStatus);
+        Assert.False(vm.CanResumeChat);
+        a.Finish.SetResult();
+        vm.Draft = PromptA;
+        await vm.Submit().WaitAsync(Timeout);
+        Assert.Equal((A.Id, PromptA), (Assert.Single(a.Requests).Chat, a.Requests[0].Prompt));
+        Assert.Empty(b.Requests);
+        Assert.Empty(resumeRequests);
+
+        Assert.Same(b, Assert.Single(vm.RetainedSessions));
+        vm.DisposeRetainedSessions();
+        Assert.True(b.Disposed);
+        Assert.False(a.Disposed); // The window disposes its foreground session separately.
+        Assert.Empty(vm.RetainedSessions);
+    }
+
+    [Fact]
     public Task NewChatCanSendWhileChatAStreams() => SendWhileAStreams(create: true);
 
     [Fact]
@@ -55,12 +94,21 @@ public sealed class WorkspaceConcurrentChatTests(ITestOutputHelper output)
             a.Finish.SetResult();
             await sendA.WaitAsync(Timeout);
             Assert.Equal(new[] { PromptA, "follow up" }, a.Requests.Select(r => r.Prompt));
-            Assert.True(a.Disposed);
-            Assert.Empty(vm.RetainedSessions);
+            Assert.False(a.Disposed);
+            Assert.Same(a, Assert.Single(vm.RetainedSessions));
             Assert.Same(rowsB, vm.Transcript);
             Assert.Equal("partial chat-b", rowsB[1].Text);
             Assert.False(vm.HasPendingInput);
             Assert.False(sendB.IsCompleted);
+            vm.Selected = A;
+            await vm.HistoryLoaded.WaitAsync(Timeout);
+            Assert.Null(vm.ComposerAccessStatus);
+            vm.Draft = "after background completion";
+            await vm.Submit().WaitAsync(Timeout);
+            Assert.Equal((A.Id, "after background completion"), (a.Requests.Last().Chat, a.Requests.Last().Prompt));
+            Assert.False(Assert.Single(b.Requests).Token.IsCancellationRequested);
+            vm.Selected = B;
+            Assert.Same(rowsB, vm.Transcript);
             vm.Stop();
         }
         else
@@ -77,11 +125,24 @@ public sealed class WorkspaceConcurrentChatTests(ITestOutputHelper output)
             Assert.True(a.Requests[0].Token.IsCancellationRequested);
             Assert.Equal(2, a.Requests.Count);
             Assert.False(Assert.Single(b.Requests).Token.IsCancellationRequested);
-            vm.DisposeRetainedSessions();
-            Assert.True(b.Disposed);
-            Assert.False(a.Disposed);
+            b.Finish.SetCanceled();
         }
         await sendB.WaitAsync(Timeout);
+        var background = drainInBackground ? a : b;
+        Assert.Same(background, Assert.Single(vm.RetainedSessions));
+        Assert.False(background.Disposed);
+        if (!drainInBackground)
+        {
+            // Cancellation still requires the saved-history check, but not a resume.
+            vm.Selected = B;
+            await vm.HistoryLoaded.WaitAsync(Timeout);
+            Assert.Null(vm.ComposerAccessStatus);
+            Assert.False(vm.CanResumeChat);
+            vm.Selected = A;
+        }
+        vm.DisposeRetainedSessions();
+        Assert.True(background.Disposed);
+        Assert.False((drainInBackground ? b : a).Disposed);
         Assert.Empty(vm.RetainedSessions);
     }
 
@@ -223,8 +284,8 @@ public sealed class WorkspaceConcurrentChatTests(ITestOutputHelper output)
             // Reopen A while its transport is still held and B's submit has ended.
             vm.Selected = vm.Chats.Single(chat => chat.Id == A.Id);
             Assert.Same(a, adopted);
-            Assert.True(b.Disposed);
-            Assert.Empty(vm.RetainedSessions);
+            Assert.False(b.Disposed);
+            Assert.Same(b, Assert.Single(vm.RetainedSessions));
             var aStillRunning = vm.CanStop && !sendA.IsCompleted && !requestA.Token.IsCancellationRequested && !a.Disposed;
             var queueA = vm.QueuedPrompts.ToArray();
 
@@ -263,7 +324,7 @@ public sealed class WorkspaceConcurrentChatTests(ITestOutputHelper output)
             a.Finish.TrySetResult();
             b.Finish.TrySetResult();
             try { await Task.WhenAll(sendA, sendB, vm.HistoryLoaded, diagnostics.CompleteAsync()).WaitAsync(Timeout); }
-            finally { root.Delete(recursive: true); }
+            finally { vm.DisposeRetainedSessions(); root.Delete(recursive: true); }
         }
 
         string Probe() => $"selected={vm.Selected?.Id}; pinned transport={(adopted as ITurnSession)?.PinnedConversation}; " +

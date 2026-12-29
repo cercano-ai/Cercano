@@ -157,21 +157,19 @@ public sealed class DesktopApp : Application
                         // Keep the handoff session available for recovery if draft import failed.
                         if (!draftRestoreFailed && restartChat != null && !token.IsCancellationRequested)
                         {
-                            // The launcher supplied a temporary owner. Release it only once
-                            // the replacement has attached, before ChangeOwner disposes it.
-                            var resume = model.ResumeOwner!;
-                            model.ResumeOwner = async (id, cancellation) =>
+                            await model.RestoreUpdatedWorkspaceAsync(restartChat, viewedChat);
+                            // The launcher's temporary owner is deliberately closed only after
+                            // the replacement has been adopted. It is not a reusable chat.
+                            if (model.ForgetRetainedOwner(connected))
                             {
-                                var replacement = await resume(id, cancellation);
-                                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                                deadline.CancelAfter(TimeSpan.FromSeconds(3));
                                 try { await connected.ReleaseAsync(deadline.Token); }
                                 catch (Exception error) when (error is Grpc.Core.RpcException or IOException or
                                     InvalidOperationException or OperationCanceledException)
                                 { Console.Error.WriteLine("Could not confirm temporary session release."); }
-                                return replacement;
-                            };
-                            try { await model.RestoreUpdatedWorkspaceAsync(restartChat, viewedChat); }
-                            finally { model.ResumeOwner = resume; }
+                                finally { connected.Dispose(); }
+                            }
                         }
                     }
                 }
