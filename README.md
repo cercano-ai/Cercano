@@ -75,6 +75,7 @@ goals are available features.
 
 - **Supervisory threads** - Real-workflow feedback is welcome, especially reproducible examples of unnecessary challenges or escalation.
 - **Task pane** - Report reproducible bookkeeping inconsistencies between the task pane, plans, and conversation.
+- **Desktop HTTPS links** - Links open in the system browser today. An embedded Chromium preview is planned but has not shipped. See the [spec](efforts/desktop-embedded-chromium/spec.md) and [plan](efforts/desktop-embedded-chromium/plan.md). Contributors should first verify native Chromium sandbox compatibility with Avalonia 12 on Apple Silicon.
 - **Platform validation** - Linux and Windows remain experimental; Windows artifacts are unsigned and native test coverage and real-workflow validation remain incomplete. See the [Linux artifact guide](docs/linux-artifact.md) and [Windows testing checklist](docs/windows-artifact.md); see the [Windows installation guide](docs/installation-windows.md) for package details.
 - **Package migration** - Split Homebrew packages do not automatically restart agents, and migration from older monolithic installs needs care. See the [macOS installation guide](docs/installation-macos.md) before upgrading.
 - **IDE integration** - ACP v1 stdio is implemented, but editor-specific UI validation remains. Session-history loading, editor-provided MCP servers, and ACP v2 are unsupported; see [ACP limitations](docs/acp.md).
