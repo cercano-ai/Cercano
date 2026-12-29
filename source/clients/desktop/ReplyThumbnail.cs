@@ -46,7 +46,11 @@ internal sealed class ReplyThumbnail : Button
         ShowLabel();
         Click += (_, _) =>
         {
-            if (TopLevel.GetTopLevel(this) is { DataContext: WorkspaceViewModel vm })
+            if (TopLevel.GetTopLevel(this) is not { DataContext: WorkspaceViewModel vm }) return;
+            if (ReplyImages.WorkspacePath(vm.ReplyImageFolder, reference) == null &&
+                LocalFileLink.PathFromUri(reference) != null && (source == null || folder != vm.ReplyImageFolder))
+                Load(explicitClick: true);
+            else
                 _ = vm.OpenReplyImage(row, reference, source);
         };
         AttachedToVisualTree += (_, _) => Load();
@@ -62,16 +66,24 @@ internal sealed class ReplyThumbnail : Button
 
     private void ShowLabel() => Content = "🖼  " + alt;
 
-    private async void Load()
+    private async void Load(bool explicitClick = false)
     {
         if (released || TopLevel.GetTopLevel(this) is not { DataContext: WorkspaceViewModel vm }) return;
         var target = vm.ReplyImageFolder;
-        if (target == folder) return; // loaded, loading or failed for this folder already
+        if (target == folder && (!explicitClick || pending != null)) return;
         Cancel();
         folder = target;
+        var outside = ReplyImages.WorkspacePath(target, reference) == null && LocalFileLink.PathFromUri(reference) != null;
+        var name = outside ? "Load local image " : "Preview reply image ";
+        Avalonia.Automation.AutomationProperties.SetName(this, name + alt);
+        if (outside && !explicitClick)
+        {
+            Content = "Load local image: " + alt;
+            return;
+        }
         using var request = pending = new CancellationTokenSource();
         (Bitmap Bitmap, ReplyThumbnailSource Source)? result = null;
-        try { result = await vm.LoadReplyThumbnailAsync(row, reference, request.Token); }
+        try { result = await vm.LoadReplyThumbnailAsync(row, reference, request.Token, explicitClick); }
         catch (OperationCanceledException) { }
         finally { if (pending == request) pending = null; }
         // A newer load, a release or a folder change wins over this late result.
@@ -82,9 +94,11 @@ internal sealed class ReplyThumbnail : Button
         }
         if (result is not { } loaded)
         {
-            ShowLabel();
+            if (outside) Content = "Image unavailable: " + alt;
+            else ShowLabel();
             return;
         }
+        Avalonia.Automation.AutomationProperties.SetName(this, "Preview reply image " + alt);
         image.Source = bitmap = loaded.Bitmap;
         source = loaded.Source;
         var caption = new TextBlock

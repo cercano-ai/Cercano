@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Controls.Documents;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -10,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Xunit;
+using Cercano.Desktop.TestFixtures;
 
 namespace Cercano.Desktop.WindowTests;
 
@@ -21,6 +23,93 @@ public sealed class MarkdownLinkWindowTests
     private const string LaunchPath = "docs/features/desktop/launch.md";
     private static readonly string Table = $"| Topic | Document |\n| --- | --- |\n| Beta | [{Guide}]({GuidePath}) |";
     private static readonly string Prose = $"Read [{Launch}]({LaunchPath}) for next steps.";
+
+    // Same SVG features as the reported artifact: CSS, text spans and local reuse.
+    private const string Svg = """
+        <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+             width="136" height="124" viewBox="0 0 136 124">
+          <defs><style>.title{font:14px Menlo,monospace}.title{fill:#ffb329}</style>
+            <g id="panel"><rect width="120" height="80" rx="5" fill="#1a1a1a"/>
+              <text class="title" x="5" y="25">Plan <tspan>approval</tspan></text></g></defs>
+          <g transform="translate(5 7)"><use xlink:href="#panel"/></g>
+        </svg>
+        """;
+    private const string Alt = "Approval prompt design comparison";
+
+    [AvaloniaFact]
+    public Task FileUriLinkOpensSvgOnlyOnClick() => WithFileFixture(async (window, model, uri, token) =>
+    {
+        var block = Text(window, "Open");
+        var point = Glyph(window, block, 1);
+        window.MouseMove(point);
+        Assert.Empty(model.PreviewTabs);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Assert.Equal("image/png", model.PreviewImage?.MediaType ?? await WaitForPreview(model, token));
+    }, uri => $"[Open]({uri})");
+
+    [AvaloniaFact]
+    public Task FileUriMarkdownImageCanLoadInline() => WithFileFixture(async (window, model, _, token) =>
+    {
+        var button = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+            b => AutomationProperties.GetName(b) == $"Load local image {Alt}");
+        var point = button.TranslatePoint(new Rect(button.Bounds.Size).Center, window)!.Value;
+        window.MouseMove(point);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        await WaitForInlineImage(window, button, token);
+        Assert.Empty(model.PreviewTabs);
+    }, uri => $"![{Alt}]({uri})");
+
+    [AvaloniaFact]
+    public Task WorkspaceFileUriMarkdownImageLoadsInlineWithoutClick() => WithTranscript(async (window, model, token) =>
+    {
+        var path = Path.Combine(model.Transcript.DevWorkDir, "cercano-plan-disclosures.svg");
+        File.WriteAllText(path, Svg);
+        model.Transcript.Append(new TranscriptRow("workspace-image", TranscriptKind.Assistant,
+            $"![{Alt}]({new Uri(path).AbsoluteUri})"));
+        Settle(window);
+        var button = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+            b => AutomationProperties.GetName(b) == $"Preview reply image {Alt}");
+        await WaitForInlineImage(window, button, token);
+        Assert.Empty(model.PreviewTabs);
+    });
+
+    private static async Task WaitForInlineImage(MainWindow window, Button button, CancellationToken token)
+    {
+        while (!button.GetVisualDescendants().OfType<Image>().Any(i => i.Source != null))
+        {
+            await Task.Delay(10, token);
+            Settle(window);
+        }
+        var image = Assert.Single(button.GetVisualDescendants().OfType<Image>(), i => i.Source != null);
+        Assert.Equal(Alt, AutomationProperties.GetName(image));
+    }
+
+    private static async Task<string?> WaitForPreview(WorkspaceViewModel model, CancellationToken token)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
+        wait.CancelAfter(TimeSpan.FromSeconds(2));
+        try { while (model.PreviewImage == null) await Task.Delay(10, wait.Token); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+        return model.PreviewImage?.MediaType;
+    }
+
+    private static Task WithFileFixture(Func<MainWindow, WorkspaceViewModel, string, CancellationToken, Task> test,
+        Func<string, string> markdown) => WithTranscript(async (window, model, token) =>
+    {
+        var artifacts = WorkspaceTestFolder.Create("cercano-file-uri-").FullName;
+        try
+        {
+            var path = Path.Combine(artifacts, "cercano-plan-disclosures.svg");
+            File.WriteAllText(path, Svg);
+            var uri = new Uri(path).AbsoluteUri;
+            model.Transcript.Append(new TranscriptRow("file-uri", TranscriptKind.Assistant, markdown(uri)));
+            Settle(window);
+            await test(window, model, uri, token);
+        }
+        finally { Directory.Delete(artifacts, recursive: true); }
+    });
 
     [AvaloniaFact]
     public Task TableLinkOpensDocumentOnRelease() => WithTranscript(async (window, model, token) =>

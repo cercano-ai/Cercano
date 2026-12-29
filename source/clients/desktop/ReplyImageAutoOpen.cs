@@ -47,9 +47,10 @@ public sealed partial class WorkspaceViewModel
         if (row.Kind != TranscriptKind.Assistant) return;
         var references = PresentedImages(row.Text);
         if (references.Count == 0) return;
-        var (folder, _) = AgentSession.ResolveFolder(rows.DevWorkDir);
+        var folder = rows.DevWorkDir;
+        if (!Path.IsPathFullyQualified(folder)) return;
         var first = true;
-        foreach (var reference in references)
+        foreach (var reference in references.Take(16))
         {
             SavedBlock? image;
             try { image = await ReplyImages.ReadAsync(folder, reference, lifetime); }

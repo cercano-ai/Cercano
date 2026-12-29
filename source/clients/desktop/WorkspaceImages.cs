@@ -173,12 +173,12 @@ public sealed partial class WorkspaceViewModel
     private readonly Dictionary<(string TurnId, string Reference), SavedBlock> replyImages = new();
 
     /// Opens a local image referenced by an assistant reply in the preview pane.
-    /// The path resolves inside the chat's working folder only (the folder the
-    /// turn ran in); it is read with the validated attachment reader.
+    /// On explicit activation only, also accepts a hostless file URI outside
+    /// the working folder. Both paths use the validated attachment reader.
     internal async Task OpenReplyImage(TranscriptRow row, string reference, ReplyThumbnailSource? loaded = null)
     {
         if (Selected is not { } chat || row.Kind != TranscriptKind.Assistant ||
-            !ReferenceEquals(Transcript.Find(row.Id), row) || !ReplyImages.IsLocalReference(reference)) return;
+            !ReferenceEquals(Transcript.Find(row.Id), row) || !ReplyImages.IsImageReference(reference)) return;
         // An inline thumbnail already read this file through ReplyImages for this
         // transcript and folder: open it now instead of re-reading.
         if (!replyImages.ContainsKey((row.Id, reference)) && loaded is { } source &&
@@ -190,11 +190,11 @@ public sealed partial class WorkspaceViewModel
             return;
         }
         var transcript = Transcript;
-        var (folder, _) = AgentSession.ResolveFolder(transcript.DevWorkDir);
-        var image = await ReplyImages.ReadAsync(folder, reference, lifetime);
+        var folder = transcript.DevWorkDir;
+        var image = await ReplyImages.ReadAsync(folder, reference, lifetime, explicitClick: true);
         // The chat or transcript may have changed while the file was read.
         if (Selected?.Id != chat.Id || !ReferenceEquals(Transcript, transcript) ||
-            !ReferenceEquals(Transcript.Find(row.Id), row)) return;
+            Transcript.DevWorkDir != folder || !ReferenceEquals(Transcript.Find(row.Id), row)) return;
         if (image == null)
         {
             ReportStatus($"Image not available: {reference}");
@@ -207,23 +207,25 @@ public sealed partial class WorkspaceViewModel
     /// Decodes a bounded thumbnail for an inline reply image. Same validation as
     /// <see cref="OpenReplyImage"/> (local reference, chat working folder, validated
     /// reader); returns null when unsafe, unreadable, or the transcript changed.
-    /// The caller owns the returned bitmap; the encoded bytes are not retained.
+    /// The caller owns the bitmap and the validated source for later activation.
     internal async Task<(Avalonia.Media.Imaging.Bitmap Bitmap, ReplyThumbnailSource Source)?> LoadReplyThumbnailAsync(
-        TranscriptRow row, string reference, CancellationToken token)
+        TranscriptRow row, string reference, CancellationToken token, bool explicitClick = false)
     {
-        if (row.Kind != TranscriptKind.Assistant || !ReplyImages.IsLocalReference(reference) ||
+        if (row.Kind != TranscriptKind.Assistant || !ReplyImages.IsImageReference(reference) ||
             !ReferenceEquals(Transcript.Find(row.Id), row)) return null;
         var transcript = Transcript;
         var folder = ReplyImageFolder;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime);
+        if (!explicitClick && ReplyImages.WorkspacePath(folder, reference) == null) return null;
         var image = replyImages.GetValueOrDefault((row.Id, reference)) ??
-                    await ReplyImages.ReadAsync(folder, reference, linked.Token);
+                    await ReplyImages.ReadAsync(folder, reference, linked.Token, explicitClick);
         if (image is not { Data: { } data } || !ReferenceEquals(Transcript, transcript) ||
             !ReferenceEquals(Transcript.Find(row.Id), row)) return null;
         try
         {
             var bitmap = await ImageDecoder.DecodeAsync(data, image.MediaType, thumbnail: true, linked.Token);
-            if (ReferenceEquals(Transcript, transcript) && !linked.IsCancellationRequested)
+            if (ReferenceEquals(Transcript, transcript) && ReplyImageFolder == folder &&
+                ReferenceEquals(Transcript.Find(row.Id), row) && !linked.IsCancellationRequested)
                 return (bitmap, new ReplyThumbnailSource(transcript, folder, image));
             bitmap.Dispose();
             return null;
@@ -232,7 +234,7 @@ public sealed partial class WorkspaceViewModel
     }
 
     /// Folder the reply thumbnails of the current transcript resolve against.
-    internal string ReplyImageFolder => AgentSession.ResolveFolder(Transcript.DevWorkDir).Folder;
+    internal string ReplyImageFolder => Transcript.DevWorkDir;
 
     private void RestorePreview()
     {

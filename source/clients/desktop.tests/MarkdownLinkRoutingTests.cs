@@ -5,6 +5,17 @@ namespace Cercano.Desktop.Tests;
 public sealed class MarkdownLinkRoutingTests
 {
     [Fact]
+    public void ReportedFileUriImageKeepsAltAndDestination()
+    {
+        const string uri = "file:///tmp/cercano-plan-disclosures.svg";
+        const string alt = "Approval prompt design comparison";
+        var run = Assert.Single(MarkdownText.ParseInlines($"![{alt}]({uri})"));
+        Assert.True(run.Image);
+        Assert.Equal(alt, run.Text);
+        Assert.Equal(uri, run.Url);
+    }
+
+    [Fact]
     public async Task ExplicitHttpsUsesInjectedOpenerOnlyOnClick()
     {
         var (vm, row) = Workspace();
@@ -22,7 +33,12 @@ public sealed class MarkdownLinkRoutingTests
     [InlineData("https://user@example.invalid")]
     [InlineData("https://example.invalid\\path")]
     [InlineData("//example.invalid/x.md")]
-    [InlineData("file:///tmp/x.md")]
+    [InlineData("file://server/share/x.md")]
+    [InlineData("file:////server/share/x.md")]
+    [InlineData("file:///tmp/%2e%2e/x.md")]
+    [InlineData("file:///tmp/a%2fx.md")]
+    [InlineData("file:///tmp/a%00.md")]
+    [InlineData("file:///tmp/x.md?query")]
     [InlineData("javascript:alert(1)")]
     public async Task UnsafeTargetsNeverLaunch(string target)
     {

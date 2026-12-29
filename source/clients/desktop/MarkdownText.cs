@@ -392,9 +392,9 @@ internal static class MarkdownText
             {
                 if (Link(text, i + 1, isImage: true) is { } image)
                 {
-                    // Local workspace images become clickable image runs; anything
-                    // else (URLs, rooted paths) renders as literal source, never fetched.
-                    if (ReplyImages.IsLocalReference(image.Url))
+                    // Recognize local images without reading them. The renderer requires
+                    // a user action before loading files outside the workspace.
+                    if (ReplyImages.IsImageReference(image.Url))
                     {
                         Flush();
                         runs.Add(new(image.Text.Length == 0 ? image.Url : image.Text, Link: true, Url: image.Url, Image: true));

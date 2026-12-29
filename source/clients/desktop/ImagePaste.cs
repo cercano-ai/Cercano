@@ -176,7 +176,7 @@ public static class ImagePaste
         return false;
     }
 
-    private static byte[]? ReadFile(SafeFileHandle? opened, int limit, CancellationToken token)
+    internal static byte[]? ReadFile(SafeFileHandle? opened, int limit, CancellationToken token)
     {
         using var handle = opened;
         if (handle is null)

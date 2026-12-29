@@ -39,15 +39,17 @@ public sealed partial class WorkspaceViewModel
                 return;
             }
 
-            if (!IsRelativeLink(target) || !Path.IsPathFullyQualified(folder))
+            var absolute = LocalFileLink.PathFromUri(target);
+            if (absolute != null) absolute = LocalFileLink.ExplicitPath(absolute);
+            if (absolute == null && (!IsRelativeLink(target) || !Path.IsPathFullyQualified(folder)))
             {
-                ReportStatus("Could not open link. Use an HTTPS URL or a relative file in this chat’s workspace.");
+                ReportStatus("Could not open link. Use an HTTPS URL or a supported local file.");
                 return;
             }
 
-            if (ReplyImages.IsLocalReference(target))
+            if (ReplyImages.IsImageReference(target))
             {
-                var image = await ReplyImages.ReadAsync(folder, target, request.Token);
+                var image = await ReplyImages.ReadAsync(folder, target, request.Token, explicitClick: true);
                 if (!IsCurrent()) return;
                 if (image != null)
                 {
@@ -56,16 +58,18 @@ public sealed partial class WorkspaceViewModel
                     RevealPreview?.Invoke();
                 }
                 else
-                    ReportStatus("Could not open workspace image.");
+                    ReportStatus(absolute == null ? "Could not open workspace image." : "Could not open local image.");
                 return;
             }
 
-            var document = await MarkdownDocumentReader(folder, target, request.Token);
+            var document = absolute == null ? await MarkdownDocumentReader(folder, target, request.Token) :
+                await WorkspaceDocument.ReadExplicitAsync(absolute, request.Token);
             if (!IsCurrent()) return;
             if (document != null)
-                ShowDocument(chat, folder, document);
+                ShowDocument(chat, absolute == null ? folder : Path.GetDirectoryName(absolute)!, document);
             else
-                ReportStatus("Could not open workspace document. The file may be missing, unsafe, or unsupported.");
+                ReportStatus(absolute == null ? "Could not open workspace document. The file may be missing, unsafe, or unsupported." :
+                    "Could not open local document. The file may be missing, unsafe, or unsupported.");
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or

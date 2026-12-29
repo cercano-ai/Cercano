@@ -26,12 +26,15 @@ internal sealed record WorkspaceDocument(string Path, string Text, int? Line, bo
     internal static Task<WorkspaceDocument?> ReadAsync(string folder, string reference, CancellationToken token) =>
         Task.Run(() => Read(folder, reference, token), token);
 
-    private static WorkspaceDocument? Read(string folder, string reference, CancellationToken token)
+    internal static Task<WorkspaceDocument?> ReadExplicitAsync(string path, CancellationToken token) =>
+        Task.Run(() => Read("", System.IO.Path.GetFileName(path), token, path), token);
+
+    private static WorkspaceDocument? Read(string folder, string reference, CancellationToken token, string? path = null)
     {
         if (!TryParse(reference, out var relative, out var line, out var markdown)) return null;
         try
         {
-            using var handle = OpenRegularFile(folder, relative, token);
+            using var handle = path == null ? OpenRegularFile(folder, relative, token) : OpenAbsoluteFile(path, token);
             if (handle is null) return null;
 
             using var stream = new FileStream(handle, FileAccess.Read, bufferSize: 1);
@@ -80,8 +83,24 @@ internal sealed record WorkspaceDocument(string Path, string Text, int? Line, bo
         if (root.Length <= volume.Length) return null; // A filesystem root isn't a workspace.
         var rootParts = root[volume.Length..].Split(System.IO.Path.DirectorySeparatorChar);
         var pathParts = rootParts.Concat(parts).ToArray();
+        return OpenParts(volume, pathParts, token);
+    }
+
+    // Only for an explicit click, after LocalFileLink validated each URI component.
+    internal static SafeFileHandle? OpenAbsoluteFile(string path, CancellationToken token)
+    {
+        var volume = System.IO.Path.GetPathRoot(path);
+        if (!System.IO.Path.IsPathFullyQualified(path) || string.IsNullOrEmpty(volume) || path.Length <= volume.Length)
+            return null;
+        var parts = path[volume.Length..].Split(System.IO.Path.DirectorySeparatorChar);
+        if (parts.Any(p => p is "" or "." or ".." || p.Any(char.IsControl))) return null;
+        return OpenParts(volume, parts, token);
+    }
+
+    private static SafeFileHandle? OpenParts(string volume, string[] parts, CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
-        return windows ? OpenWindows(volume, pathParts) : OpenUnix(pathParts, token);
+        return OperatingSystem.IsWindows() ? OpenWindows(volume, parts) : OpenUnix(parts, token);
     }
 
     private static bool TryParse(string reference, out string relative, out int? line, out bool markdown)

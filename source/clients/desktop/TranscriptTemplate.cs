@@ -272,11 +272,14 @@ internal sealed class TranscriptTemplate : Border
         var runs = block switch
         {
             MarkdownParagraph p => p.Runs, MarkdownHeading h => h.Runs, MarkdownQuote q => q.Runs,
-            MarkdownItem it => it.Runs, _ => []
+            MarkdownItem it => it.Runs,
+            MarkdownTable t => t.Header.SelectMany(c => c).Concat(t.Rows.SelectMany(r => r.SelectMany(c => c))),
+            _ => []
         };
         WrapPanel? strip = null;
         foreach (var run in runs)
         {
+            if (used.Count >= 16) break; // Bound work and retained thumbnails per transcript row.
             if (run is not { Image: true, Url: { } reference } || !used.Add(reference)) continue;
             if (!thumbnails.TryGetValue(reference, out var thumb) || thumb.Alt != run.Text)
             {
