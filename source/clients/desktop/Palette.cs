@@ -58,7 +58,7 @@ internal static class Palette
 
         // Trailing working line colors (CLI activity_* / spinner_* roles).
         var roles = ThemeRoles.Builtin(Names.Contains(name) ? name : Names[0]);
-        foreach (var (role, key) in ActivityRoles)
+        foreach (var (role, key) in ActivityRoles.Concat(ChatBanner.Roles))
             palette[key] = Brush(custom?.GetValueOrDefault(role) ?? roles[role]);
 
         // All palettes supply the same keys, so switching replaces every override.
@@ -154,7 +154,7 @@ internal static class Palette
             ["SidebarHover"] = Brush(daylight ? "#F0E5C9" : "#282A2C"),
             ["Canvas"] = Brush(daylight ? "#F8EFD9" : "#121212"),
         };
-        foreach (var (role, key) in ActivityRoles) dictionary[key] = Brush(roles[role]);
+        foreach (var (role, key) in ActivityRoles.Concat(ChatBanner.Roles)) dictionary[key] = Brush(roles[role]);
         return dictionary;
     }
 }

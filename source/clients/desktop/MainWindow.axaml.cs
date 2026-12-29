@@ -13,10 +13,14 @@ public class HistoryView : ScrollViewer
 
     public HistoryView() : this(false) { }
 
+    internal Func<TimeSpan>? BannerElapsed { get; set; }
+
     private protected HistoryView(bool mainChat)
     {
         HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
-        DataContextChanged += (_, _) => Content = DataContext is TranscriptRows rows ? new TranscriptControl(rows, mainChat) : null;
+        var epoch = System.Diagnostics.Stopwatch.GetTimestamp();
+        DataContextChanged += (_, _) => Content = DataContext is TranscriptRows rows
+            ? new TranscriptControl(rows, mainChat, () => BannerElapsed?.Invoke() ?? System.Diagnostics.Stopwatch.GetElapsedTime(epoch)) : null;
     }
 }
 
@@ -92,6 +96,13 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // These overlays cover the transcript without changing its layout or scroll state.
+        void UpdateBannerOcclusion() => (MainHistory.Content as TranscriptControl)?.Banner?.SetObscured(
+            HelpOverlay.IsVisible || ProjectContextOverlay.IsVisible);
+        HelpOverlay.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateBannerOcclusion(); };
+        ProjectContextOverlay.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateBannerOcclusion(); };
+        MainHistory.PropertyChanged += (_, e) => { if (e.Property == ContentControl.ContentProperty) UpdateBannerOcclusion(); };
+        UpdateBannerOcclusion();
         Closed += (_, _) =>
         {
             var opening = setupOpening;

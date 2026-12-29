@@ -12,6 +12,10 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     private readonly List<Control> layout = new();
     private readonly bool mainChat;
     private readonly Heights heights = new();
+    internal ChatBannerView? Banner { get; }
+    private double bannerHeight;
+    // Only row zero can have a negative inset: its top is below the viewport
+    // origin while part or all of the visual header is showing.
     private int first;
     private TranscriptRow? anchorRow; // identity of Shown[first], kept across regrouping
     private double inset;
@@ -41,11 +45,18 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
 
     public TranscriptControl(TranscriptRows rows) : this(rows, false) { }
 
-    internal TranscriptControl(TranscriptRows rows, bool mainChat)
+    internal TranscriptControl(TranscriptRows rows, bool mainChat, Func<TimeSpan>? bannerElapsed = null)
     {
         this.mainChat = mainChat;
         Rows = rows;
         ClipToBounds = true;
+        if (mainChat)
+        {
+            var epoch = System.Diagnostics.Stopwatch.GetTimestamp();
+            Banner = new ChatBannerView(bannerElapsed ?? (() => System.Diagnostics.Stopwatch.GetElapsedTime(epoch)),
+                ChatBanner.BuildVersion);
+            Children.Add(Banner);
+        }
         SyncTrailer();
         Rows.ActivityChanged += () =>
         {
@@ -93,6 +104,7 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         if (index >= 0) first = index;
         else first = Math.Clamp(first, 0, Math.Max(0, Shown.Count - 1));
         anchorRow = Shown.Count == 0 ? null : Shown[first];
+        if (first > 0) inset = Math.Max(0, inset);
     }
 
     private void TryRestoreBookmark()
@@ -131,7 +143,7 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     {
         first = index;
         anchorRow = Shown[index];
-        inset = rowInset;
+        inset = index == 0 && Banner != null ? rowInset : Math.Max(0, rowInset);
         SetAndRaise(FollowingProperty, ref following, false);
     }
 
@@ -151,14 +163,18 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
             if (y >= Extent.Height - Viewport.Height) JumpToLatest();
             else
             {
+                var rowY = y - bannerHeight;
                 int lo = 0, hi = Shown.Count;
                 while (hi - lo > 1)
                 {
                     int mid = (lo + hi) / 2;
-                    if (heights.Top(mid) <= y) lo = mid;
+                    if (heights.Top(mid) <= rowY) lo = mid;
                     else hi = mid;
                 }
-                ScrollToRow(lo, y - heights.Top(lo));
+                var rowInset = rowY - heights.Top(lo);
+                Rows.ScrollBookmark = (Shown[lo].Id, rowInset);
+                SetAnchor(lo, rowInset);
+                InvalidateMeasure();
             }
         }
     }
@@ -182,6 +198,11 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
             heights.Clear();
             width = availableSize.Width;
         }
+        var previousBannerHeight = bannerHeight;
+        Banner?.Measure(new(width, double.PositiveInfinity));
+        bannerHeight = Banner?.DesiredSize.Height ?? 0;
+        if (!Following && first == 0 && inset < 0 && previousBannerHeight > 0)
+            inset = Math.Clamp(inset + previousBannerHeight - bannerHeight, -bannerHeight, 0);
         var stale = realized.Keys.ToHashSet();
         layout.Clear();
         var shown = Shown;
@@ -216,12 +237,12 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         if (shown.Count > 0 && height > 0)
         {
             if (Following) first = shown.Count;
-            double start = Following ? 0 : -inset;
+            double start = Following ? 0 : -Math.Max(-bannerHeight, inset);
             double bottom = start;
             for (int i = first; i < shown.Count && bottom < height; i++)
             {
                 var view = MeasureRow(i);
-                if (i == first) start = bottom = -Math.Min(inset, Math.Max(0, view.DesiredSize.Height - 1));
+                if (i == first) start = bottom = -Math.Clamp(inset, -bannerHeight, Math.Max(0, view.DesiredSize.Height - 1));
                 layout.Add(view);
                 bottom += view.DesiredSize.Height;
             }
@@ -239,8 +260,9 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
                 top -= view.DesiredSize.Height;
                 layout.Insert(0, view);
             }
-            inset = Math.Max(0, -top);
+            inset = first == 0 ? Math.Max(-bannerHeight, -top) : Math.Max(0, -top);
         }
+        else if (shown.Count == 0) inset = -bannerHeight;
         anchorRow = first < shown.Count ? shown[first] : null;
         foreach (var row in stale)
         {
@@ -249,8 +271,8 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         }
         Viewport = availableSize;
         if (tail > 0) trailer.Measure(new(width, tail));
-        Extent = new(width, Math.Max(height, heights.Top(shown.Count) + tail));
-        published = new(0, heights.Top(first) + inset);
+        Extent = new(width, Math.Max(height, bannerHeight + heights.Top(shown.Count) + tail));
+        published = new(0, shown.Count == 0 ? 0 : bannerHeight + heights.Top(first) + inset);
         publishing = true;
         try { RaiseScrollInvalidated(EventArgs.Empty); }
         finally { publishing = false; }
@@ -260,6 +282,12 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     protected override Size ArrangeOverride(Size finalSize)
     {
         double y = -inset;
+        if (Banner is { } banner)
+        {
+            var visible = first == 0 && y > 0 && y - bannerHeight < finalSize.Height && finalSize.Height > 0;
+            banner.Arrange(visible ? new Rect(0, y - bannerHeight, finalSize.Width, bannerHeight) : default);
+            banner.SetInViewport(visible);
+        }
         foreach (var view in layout)
         {
             view.Arrange(new(0, y, finalSize.Width, view.DesiredSize.Height));
