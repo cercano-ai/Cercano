@@ -103,6 +103,35 @@ public sealed class SavedBlocksTests
             block => AssertText(block, "after"));
     }
 
+    [Fact]
+    public void ToolResultImagesGoToTheirCallAndNeverIntoTheTurn()
+    {
+        const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1uoAAAAASUVORK5CYII=";
+        var image = $$"""{"type":"image","media_type":"image/png","image_data":"{{png}}"}""";
+        var turn = new Wire.PersistedTurn
+        {
+            ContentJson = $$"""
+                [
+                  {"type":"tool_result","tool_use_id":"a","content":"x"},{{image}},
+                  {"type":"tool_result","tool_use_id":"b","content":"y"},{{image}},{{image}},
+                  {"type":"tool_result","content":"no id"},{{image}},
+                  {"type":"text","text":"caption"},{{image}}
+                ]
+                """
+        };
+        var tools = new Dictionary<string, List<SavedBlock>>();
+        var blocks = SavedBlocks.Read(turn, out var hasImages, tools);
+
+        Assert.True(hasImages); // only the image after the text block stays in the turn
+        Assert.Collection(blocks, block => AssertText(block, "caption"), block => Assert.NotNull(block.Data));
+        Assert.Equal(["a", "b"], tools.Keys.Order());
+        Assert.Single(tools["a"]);
+        Assert.Equal(2, tools["b"].Count);
+
+        // Without a sink the existing reader is unchanged: every image stays in order.
+        Assert.Equal(5, SavedBlocks.Read(turn, out _).Count(b => b.Data != null));
+    }
+
     private static void AssertText(SavedBlock block, string text) =>
         Assert.Equal(new SavedBlock(text, "text/plain", null), block);
 }

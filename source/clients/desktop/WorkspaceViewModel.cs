@@ -179,6 +179,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         var remaining = HistoryImageBudget;
         var openImage = CreateImageOpener(this);
         var toggleDetail = CreateDetailToggle(this);
+        var toolImages = new ToolImageMatch(); // scoped to this chat load
         bool IsCurrent() => !request.IsCancellationRequested && reading == request &&
             ReferenceEquals(Transcript, displayed) && ReferenceEquals(agent, session) && Selected?.Id == id;
         try
@@ -199,6 +200,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
                     rows.Append(row);
                 }
                 if (!IsCurrent()) return;
+                toolImages.Apply(rows, projected.Rows, projected.ToolImages, openImage);
                 if (!stage) RestorePreview();
             }
             if (IsCurrent())

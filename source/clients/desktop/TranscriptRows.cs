@@ -58,6 +58,26 @@ public sealed class TranscriptRow : INotifyPropertyChanged
     public bool HasDetail { get; internal set; }
     public Action<TranscriptRow, bool>? ToggleDetail { get; internal set; }
 
+    // Saved images a tool call returned (matched by tool_use_id within the chat), shown
+    // only inside the call's expanded detail. Preview indexes are ToolImageBase - i.
+    internal const int ToolImageBase = -3;
+    private Action<TranscriptRow, int>? openToolImage;
+    public IReadOnlyList<SavedBlock>? ToolImages { get; private set; }
+
+    internal void SetToolImages(IReadOnlyList<SavedBlock> images, Action<TranscriptRow, int> open)
+    {
+        ToolImages = images;
+        openToolImage = open;
+    }
+
+    internal void ClearToolImages()
+    {
+        ToolImages = null;
+        openToolImage = null;
+    }
+
+    public void OpenToolImage(int index) => openToolImage?.Invoke(this, ToolImageBase - index);
+
     // Presentation-only summary row for a contiguous run of tool rows. Text holds the
     // summary ("3 tool calls (2 Read, Edit)") and Expanded the group's fold state.
     public bool IsToolGroup { get; internal init; }

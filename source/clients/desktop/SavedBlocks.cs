@@ -21,7 +21,18 @@ public static class SavedBlocks
 
     public static IReadOnlyList<SavedBlock> Read(global::Agent.PersistedTurn turn) => Read(turn, out _);
 
-    internal static IReadOnlyList<SavedBlock> Read(global::Agent.PersistedTurn turn, out bool hasImageBlocks)
+    internal static IReadOnlyList<SavedBlock> Read(global::Agent.PersistedTurn turn, out bool hasImageBlocks) =>
+        Read(turn, out hasImageBlocks, null);
+
+    /// <summary>
+    /// Like <see cref="Read(global::Agent.PersistedTurn, out bool)"/>, but images that follow a
+    /// tool_result block (the server's [tool_result{tool_use_id}, image…] shape) are tool output,
+    /// not part of the turn: they go to <paramref name="toolImages"/> under that tool_use_id and
+    /// never into the returned blocks. Images after a tool_result without an id are dropped.
+    /// A text block ends the run. <paramref name="hasImageBlocks"/> counts only kept images.
+    /// </summary>
+    internal static IReadOnlyList<SavedBlock> Read(global::Agent.PersistedTurn turn, out bool hasImageBlocks,
+        Dictionary<string, List<SavedBlock>>? toolImages)
     {
         ArgumentNullException.ThrowIfNull(turn);
         hasImageBlocks = false;
@@ -34,12 +45,24 @@ public static class SavedBlocks
                 {
                     var blocks = new List<SavedBlock>();
                     var remaining = ImageBudget;
+                    // Inside a tool result run: the owning tool_use_id ("" when absent).
+                    string? result = null;
                     foreach (var block in document.RootElement.EnumerateArray())
                     {
                         switch (StringProperty(block, "type"))
                         {
                             case "text" when StringProperty(block, "text") is { Length: > 0 } text:
+                                result = null;
                                 blocks.Add(new(text, "text/plain", null));
+                                break;
+                            case "tool_result" when toolImages != null:
+                                result = StringProperty(block, "tool_use_id") ?? "";
+                                break;
+                            case "image" when result != null:
+                                var image = ReadImage(block, ref remaining);
+                                if (result.Length == 0) break;
+                                if (!toolImages!.TryGetValue(result, out var list)) toolImages[result] = list = [];
+                                list.Add(image);
                                 break;
                             case "image":
                                 hasImageBlocks = true;

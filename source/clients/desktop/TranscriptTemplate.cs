@@ -63,6 +63,8 @@ internal sealed class TranscriptTemplate : Border
             CrashReport.Mark(CrashStage.Rendering);
             panel.Children.Clear();
             panel.Children.Add(CodeBlock(new MarkdownCodeBlock("", row.Text), ToolDetailText.Format(row)));
+            // Images the call returned: only inside its expanded detail, never under YOU.
+            if (row.ToolImages is { Count: > 0 } images) ToolImageButtons(row, images, panel);
         }
         else if (TranscriptDisplay.Blocks(row) is { } blocks)
         {
@@ -322,6 +324,29 @@ internal sealed class TranscriptTemplate : Border
             button.Click += (_, _) => row.OpenImage(index);
             host.Children.Add(button);
         }
+    }
+
+    // Saved tool-result images as thumbnails in an expanded tool call; same preview route.
+    private static void ToolImageButtons(TranscriptRow row, IReadOnlyList<SavedBlock> blocks, StackPanel host)
+    {
+        var strip = new WrapPanel { Name = "ToolImages" };
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            var block = blocks[i];
+            if (block.Data == null)
+            {
+                var note = new SelectableTextBlock { Text = block.Text, TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent };
+                note.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("Muted"));
+                strip.Children.Add(note);
+                continue;
+            }
+            var index = i;
+            var button = new Button { Content = new ImageSurface { Thumbnail = true, Block = block, Width = 156, Height = 104, IsHitTestVisible = false } };
+            Avalonia.Automation.AutomationProperties.SetName(button, "Preview tool image");
+            button.Click += (_, _) => row.OpenToolImage(index);
+            strip.Children.Add(button);
+        }
+        host.Children.Add(strip);
     }
 
     internal const double GroupIndent = 12;

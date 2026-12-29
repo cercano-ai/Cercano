@@ -253,9 +253,65 @@ public sealed partial class WorkspaceViewModel
                 }
     }
 
-    private static SavedBlock? ImageAt(TranscriptRow row, int index) =>
-        row.Blocks is { } blocks && (uint)index < (uint)blocks.Count && blocks[index].Data != null
+    private static SavedBlock? ImageAt(TranscriptRow row, int index)
+    {
+        if (index <= TranscriptRow.ToolImageBase)
+            return row.ToolImages is { } tool && TranscriptRow.ToolImageBase - index is var i && i < tool.Count &&
+                tool[i].Data != null ? tool[i] : null;
+        return row.Blocks is { } blocks && (uint)index < (uint)blocks.Count && blocks[index].Data != null
             ? blocks[index] : null;
+    }
+
+    // Tool call rows of one chat load and the tool-result images seen so far, by tool_use_id.
+    // Pages can arrive newest first, so a result may be read before its call.
+    private sealed class ToolImageMatch
+    {
+        private readonly Dictionary<string, TranscriptRow> calls = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, IReadOnlyList<SavedBlock>> pending = new(StringComparer.Ordinal);
+        private readonly HashSet<string> ambiguous = new(StringComparer.Ordinal);
+
+        private static void Detach(TranscriptRows rows, TranscriptRow row)
+        {
+            row.ClearToolImages();
+            if (row.Expanded && ReferenceEquals(rows.Find(row.Id), row)) rows.Refresh(row);
+        }
+
+        // UI thread only, after the page's rows are in the transcript.
+        internal void Apply(TranscriptRows rows, IEnumerable<TranscriptRow> page,
+            IReadOnlyDictionary<string, IReadOnlyList<SavedBlock>> images, Action<TranscriptRow, int> open)
+        {
+            foreach (var row in page)
+            {
+                // Only expandable calls. An id on two call rows is ambiguous: neither gets images.
+                if (row is not { Kind: TranscriptKind.Tool, ToolUseId: { Length: > 0 } id } || ambiguous.Contains(id)) continue;
+                if (calls.Remove(id, out var other))
+                {
+                    ambiguous.Add(id);
+                    pending.Remove(id);
+                    if (other.ToolImages != null) Detach(rows, other);
+                    continue;
+                }
+                calls.Add(id, row);
+                if (pending.Remove(id, out var early)) Attach(rows, row, early, open);
+            }
+            foreach (var (id, list) in images)
+            {
+                if (ambiguous.Contains(id)) continue;
+                if (calls.TryGetValue(id, out var row))
+                {
+                    if (row.ToolImages == null) Attach(rows, row, list, open);
+                }
+                else pending.TryAdd(id, list);
+            }
+        }
+
+        private static void Attach(TranscriptRows rows, TranscriptRow row, IReadOnlyList<SavedBlock> images,
+            Action<TranscriptRow, int> open)
+        {
+            row.SetToolImages(images, open);
+            if (row.Expanded && ReferenceEquals(rows.Find(row.Id), row)) rows.Refresh(row);
+        }
+    }
 
     private static Action<TranscriptRow, int> CreateImageOpener(WorkspaceViewModel workspace)
     {
@@ -277,10 +333,12 @@ public sealed partial class WorkspaceViewModel
         };
     }
 
-    private static (List<TranscriptRow> Rows, int Remaining) ProjectHistoryPage(HistoryPage page, int remaining,
+    private static (List<TranscriptRow> Rows, int Remaining, Dictionary<string, IReadOnlyList<SavedBlock>> ToolImages)
+        ProjectHistoryPage(HistoryPage page, int remaining,
         Action<TranscriptRow, int> openImage, Action<TranscriptRow, bool>? toggleDetail, CancellationToken token)
     {
         var rows = new List<TranscriptRow>(page.Turns.Count);
+        var toolImages = new Dictionary<string, IReadOnlyList<SavedBlock>>(StringComparer.Ordinal);
         foreach (var turn in page.Turns)
         {
             token.ThrowIfCancellationRequested();
@@ -301,7 +359,12 @@ public sealed partial class WorkspaceViewModel
             IReadOnlyList<SavedBlock>? blocks = null;
             if (kind == TranscriptKind.User)
             {
-                var saved = SavedBlocks.Read(turn, out var hasImages);
+                // Tool-result images belong to their call, never to this (YOU) row.
+                var results = new Dictionary<string, List<SavedBlock>>(StringComparer.Ordinal);
+                var saved = SavedBlocks.Read(turn, out var hasImages, results);
+                foreach (var (id, images) in results)
+                    if (!toolImages.ContainsKey(id)) // duplicate ids within a chat: keep the first only
+                        toolImages[id] = LimitUserImages(images, ref remaining);
                 if (hasImages)
                     blocks = LimitUserImages(saved, ref remaining);
                 else if (string.IsNullOrWhiteSpace(text))
@@ -321,32 +384,55 @@ public sealed partial class WorkspaceViewModel
                     .Where(b => b.Data != null || SavedBlocks.IsImagePlaceholder(b) || ReferenceEquals(b, HistoryImageLimit))
                     .ToArray();
             }
+            if (kind == TranscriptKind.Assistant && ToolUses(turn) is { Count: > 0 } calls)
+            {
+                // A saved assistant turn holds its prose plus each tool_use block. Show the prose
+                // (and reply images) once, then every call as its own expandable tool row in block
+                // order. Only the tool name is shown: arguments stay behind the owner-only detail
+                // fetch, and no duration is recorded for a call that was not observed live.
+                var prose = !string.IsNullOrWhiteSpace(text) || blocks != null;
+                if (prose) rows.Add(new TranscriptRow(turn.Id, kind, text, blocks, openImage));
+                for (int i = 0; i < calls.Count; i++)
+                    rows.Add(new TranscriptRow(!prose && i == 0 ? turn.Id : $"{turn.Id}#tool{i}",
+                        TranscriptKind.Tool, TaskTranscript.ToolName(calls[i].Name))
+                    {
+                        ToolUseId = calls[i].Id, ToggleDetail = toggleDetail, Untimed = true
+                    });
+                continue;
+            }
             var row = new TranscriptRow(turn.Id, kind, text, blocks, openImage);
-            // Attach the first tool_use id of the turn, matching only rows within one turn.
-            if (kind is TranscriptKind.Assistant or TranscriptKind.Tool &&
-                FirstToolUseId(turn) is { } toolUseId)
+            // A tool turn carries one call: attach its tool_use id.
+            if (kind == TranscriptKind.Tool && FirstToolUseId(turn) is { } toolUseId)
             {
                 row.ToolUseId = toolUseId;
                 row.ToggleDetail = toggleDetail;
             }
             rows.Add(row);
         }
-        return (rows, remaining);
+        return (rows, remaining, toolImages);
     }
 
-    private static string? FirstToolUseId(global::Agent.PersistedTurn turn)
+    private static string? FirstToolUseId(global::Agent.PersistedTurn turn) =>
+        ToolUses(turn) is { Count: > 0 } calls ? calls[0].Id : null;
+
+    // tool_use blocks with a non-empty string id, in order; nothing for malformed JSON.
+    private static List<(string Id, string? Name)>? ToolUses(global::Agent.PersistedTurn turn)
     {
         if (string.IsNullOrWhiteSpace(turn.ContentJson)) return null;
         try
         {
             using var document = System.Text.Json.JsonDocument.Parse(turn.ContentJson);
             if (document.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array) return null;
+            var calls = new List<(string, string?)>();
             foreach (var block in document.RootElement.EnumerateArray())
                 if (block.ValueKind == System.Text.Json.JsonValueKind.Object &&
                     block.TryGetProperty("type", out var type) &&
                     type.ValueKind == System.Text.Json.JsonValueKind.String && type.GetString() == "tool_use" &&
-                    block.TryGetProperty("id", out var id) && id.ValueKind == System.Text.Json.JsonValueKind.String)
-                    return id.GetString();
+                    block.TryGetProperty("id", out var id) && id.ValueKind == System.Text.Json.JsonValueKind.String &&
+                    id.GetString() is { Length: > 0 } value)
+                    calls.Add((value, block.TryGetProperty("name", out var name) &&
+                        name.ValueKind == System.Text.Json.JsonValueKind.String ? name.GetString() : null));
+            return calls;
         }
         catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException) { }
         return null;

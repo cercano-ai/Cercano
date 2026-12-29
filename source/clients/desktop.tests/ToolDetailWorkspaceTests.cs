@@ -64,7 +64,7 @@ public sealed class ToolDetailWorkspaceTests
     }
 
     [Fact]
-    public async Task AssistantHistoryTurnAttachesFirstToolUseId()
+    public async Task AssistantHistoryTurnProjectsEachToolUseAsAnExpandableCall()
     {
         using var session = new DetailSession(
             new HistoryPage(false, [
@@ -78,9 +78,25 @@ public sealed class ToolDetailWorkspaceTests
         await vm.LoadAsync(session, "local", default).WaitAsync(WaitLimit);
         await vm.HistoryLoaded.WaitAsync(WaitLimit);
 
-        var row = SingleRow(vm.Transcript);
-        Assert.Equal(TranscriptKind.Assistant, row.Kind);
-        Assert.Equal("call-9", row.ToolUseId);
+        Assert.Equal(3, vm.Transcript.Count);
+        var prose = vm.Transcript[0];
+        Assert.Equal(TranscriptKind.Assistant, prose.Kind);
+        Assert.Equal("Ran two tools", prose.Text);
+        Assert.Null(prose.ToolUseId);
+        Assert.Equal(new[] { ("call-9", "ls"), ("call-10", "cd") },
+            new[] { vm.Transcript[1], vm.Transcript[2] }.Select(r => (r.ToolUseId!, r.Text)));
+        Assert.All(new[] { vm.Transcript[1], vm.Transcript[2] }, r =>
+        {
+            Assert.Equal(TranscriptKind.Tool, r.Kind);
+            Assert.NotNull(r.ToggleDetail);
+            Assert.Null(r.Duration);
+        });
+
+        // Expanding a projected call fetches its own id, scoped to this chat.
+        Toggle(vm.Transcript[2], true);
+        await WaitUntil(() => vm.Transcript[2].HasDetail);
+        Assert.Equal("call-10", session.LastToolUseId);
+        Assert.Equal("tool", session.LastChat);
     }
 
     [Fact]
