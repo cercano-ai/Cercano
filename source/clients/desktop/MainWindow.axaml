@@ -182,6 +182,50 @@
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
     </Style>
+    <!-- One stroke, size and hit area for every preview and compact-chat icon. -->
+    <Style Selector="Button.icon">
+      <Setter Property="Width" Value="28"/>
+      <Setter Property="Height" Value="28"/>
+      <Setter Property="MinHeight" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button.icon Path">
+      <Setter Property="Width" Value="16"/>
+      <Setter Property="Height" Value="16"/>
+      <Setter Property="Stretch" Value="Uniform"/>
+      <Setter Property="Stroke" Value="{DynamicResource Muted}"/>
+      <Setter Property="StrokeThickness" Value="1.5"/>
+      <Setter Property="StrokeLineCap" Value="Round"/>
+      <Setter Property="StrokeJoin" Value="Round"/>
+    </Style>
+    <Style Selector="Button.icon.small"><Setter Property="Width" Value="22"/></Style>
+    <Style Selector="Button.icon.small Path">
+      <Setter Property="Width" Value="10"/>
+      <Setter Property="Height" Value="10"/>
+    </Style>
+    <Style Selector="Button.icon:pointerover Path, Button.icon:focus-visible Path">
+      <Setter Property="Stroke" Value="{DynamicResource Strong}"/>
+    </Style>
+    <Style Selector="Button.icon:disabled"><Setter Property="Opacity" Value="0.4"/></Style>
+    <Style Selector="Button.icon:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="Border#ChatPane.floating">
+      <Setter Property="Background" Value="{DynamicResource Deep}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Muted}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="ClipToBounds" Value="True"/>
+      <Setter Property="BoxShadow" Value="0 8 30 0 #60000000"/>
+    </Style>
+    <Style Selector="Border.composer-card"><Setter Property="Margin" Value="20,8,20,18"/></Style>
+    <Style Selector="Border#ChatPane.floating Border.composer-card"><Setter Property="Margin" Value="8,4,8,8"/></Style>
     <Style Selector="Border.preview-tab">
       <Setter Property="BorderThickness" Value="0,0,0,2"/>
       <Setter Property="BorderBrush" Value="Transparent"/>
@@ -302,15 +346,20 @@
                 <Setter Property="BorderBrush" Value="Transparent"/>
                 <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
               </Style>
-              <Style Selector="TextBlock#NewChatPlus">
-                <Setter Property="Foreground" Value="{DynamicResource Orange}"/>
+              <!-- Vector plus with the header preview icons' stroke treatment; theme brushes keep it legible in light and dark. -->
+              <Style Selector="Path#NewChatPlus">
+                <Setter Property="Stroke" Value="{DynamicResource Orange}"/>
+                <Setter Property="StrokeThickness" Value="1.3"/>
+                <Setter Property="StrokeLineCap" Value="Round"/>
+                <Setter Property="Stretch" Value="Uniform"/>
               </Style>
-              <Style Selector="Button#SidebarNewChat:disabled TextBlock#NewChatPlus">
-                <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+              <Style Selector="Button#SidebarNewChat:disabled Path#NewChatPlus">
+                <Setter Property="Stroke" Value="{DynamicResource Muted}"/>
               </Style>
             </Button.Styles>
             <StackPanel Orientation="Horizontal" Spacing="6">
-              <TextBlock x:Name="NewChatPlus" Text="+" IsVisible="{Binding IsNewChatAction}" VerticalAlignment="Center"/>
+              <Path x:Name="NewChatPlus" Data="M12 4V20 M4 12H20" Width="10" Height="10" IsVisible="{Binding IsNewChatAction}"
+                    VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"/>
               <TextBlock Text="{Binding ChatAction}" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
@@ -594,7 +643,10 @@
         </Button>
       </Grid>
       <GridSplitter IsEnabled="{Binding !ChangingChat}" x:Name="ProjectsSplitter" Grid.Column="1" Grid.RowSpan="2" HorizontalAlignment="Stretch"/>
-      <Grid Grid.Column="2" RowDefinitions="52,Auto,*,Auto,Auto">
+      <!-- The expanded preview floats this same pane, so draft, owner and approvals never move. -->
+      <Border x:Name="ChatPane" Grid.Column="2">
+      <Panel>
+      <Grid x:Name="ChatContent" RowDefinitions="52,Auto,*,Auto,Auto">
         <Border IsEnabled="{Binding !ChangingChat}" Background="{DynamicResource Surface}" Padding="8">
           <!-- Main + task tabs scroll together; Reopen tabs stays pinned far right. -->
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
@@ -628,7 +680,13 @@
               <Button IsVisible="{Binding TaskFeedLost}" Content="Task status unknown · Retry" Command="{Binding RetryTasks}"/>
             </StackPanel>
           </ScrollViewer>
-          <Button Grid.Column="1" IsVisible="{Binding HasClosedTabs}" Content="Reopen tabs" Command="{Binding ReopenTabs}"/>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+            <Button IsVisible="{Binding HasClosedTabs}" Content="Reopen tabs" Command="{Binding ReopenTabs}"/>
+            <!-- Shown only while the chat floats over the expanded preview. -->
+            <Button x:Name="ChatMove" Classes="icon" IsVisible="False"><Path Data="M3 12H21 M7 8L3 12L7 16 M17 8L21 12L17 16"/></Button>
+            <Button x:Name="ChatMinimize" Classes="icon" IsVisible="False" AutomationProperties.Name="Minimize chat"
+                    ToolTip.Tip="Minimize chat (Escape)"><Path Data="M5 9L12 16L19 9"/></Button>
+          </StackPanel>
           </Grid>
         </Border>
         <Border IsEnabled="{Binding !ChangingChat}" x:Name="FindBar" Grid.Row="1" IsVisible="False" Background="{DynamicResource Surface}" Padding="12,6">
@@ -667,7 +725,8 @@
             <ScrollViewer Grid.Row="1" Padding="16"><SelectableTextBlock TextWrapping="Wrap" Text="{Binding ProjectContextText}"/></ScrollViewer>
           </Grid>
         </Grid>
-        <StackPanel IsEnabled="{Binding !ChangingChat}" Grid.Row="3">
+        <ScrollViewer x:Name="ChatPrompts" Grid.Row="3" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
+        <StackPanel IsEnabled="{Binding !ChangingChat}">
           <ContentControl Content="{Binding CurrentRollover}" HorizontalContentAlignment="Stretch">
             <ContentControl.ContentTemplate>
               <DataTemplate DataType="vm:RolloverPrompt">
@@ -733,7 +792,9 @@
             </ContentControl.ContentTemplate>
           </ContentControl>
         </StackPanel>
-        <StackPanel Grid.Row="4">
+        </ScrollViewer>
+        <ScrollViewer x:Name="ChatInput" Grid.Row="4" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
+        <StackPanel>
           <ScrollViewer IsEnabled="{Binding !ChangingChat}" IsVisible="{Binding ShowComposer}" MaxHeight="240" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <vm:AuthPanel DataContext="{Binding CurrentAuth}"/>
           </ScrollViewer>
@@ -755,7 +816,7 @@
                       Click="JumpTranscriptToLatest"><Path Width="14" Height="17"/></Button>
             </Panel>
           </Grid>
-          <Border IsVisible="{Binding ShowComposer}" Background="{DynamicResource Surface}" Margin="20,8,20,18" Padding="12"
+          <Border Classes="composer-card" IsVisible="{Binding ShowComposer}" Background="{DynamicResource Surface}" Padding="12"
                   BorderBrush="{DynamicResource Lime}" BorderThickness="0,2,0,0">
             <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
               <StackPanel Spacing="4">
@@ -818,7 +879,25 @@
             </Grid>
           </Border>
         </StackPanel>
+        </ScrollViewer>
       </Grid>
+      <Button x:Name="ChatPill" IsVisible="False" Background="Transparent" BorderThickness="0" Padding="15,0"
+              HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+              VerticalContentAlignment="Center" AutomationProperties.Name="Open chat" ToolTip.Tip="Open chat">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+          <TextBlock Classes="label" Text="▸ Chat" Foreground="{DynamicResource Lime}"/>
+          <Panel Grid.Column="1">
+            <TextBlock Classes="label" Text="Message Cercano…" Foreground="{DynamicResource Muted}"
+                       TextTrimming="CharacterEllipsis"
+                       IsVisible="{Binding CurrentPrompt, Converter={x:Static ObjectConverters.IsNull}}"/>
+            <TextBlock x:Name="ChatPillApproval" Classes="label" Text="Needs approval" Foreground="{DynamicResource Warning}"
+                       TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"
+                       IsVisible="{Binding CurrentPrompt, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+          </Panel>
+        </Grid>
+      </Button>
+      </Panel>
+      </Border>
       <GridSplitter IsEnabled="{Binding !ChangingChat}" x:Name="PreviewSplitter" Grid.Column="3" HorizontalAlignment="Stretch"/>
       <Grid IsEnabled="{Binding !ChangingChat}" x:Name="PreviewPane" Grid.Column="4" Background="{DynamicResource Canvas}" RowDefinitions="52,*">
         <!-- Study strip: PREVIEW label, per-image tabs (name + external + close),
@@ -836,15 +915,15 @@
                         <Button Classes="quiet tab-name" Classes.selected="{Binding Active}" Click="ActivatePreviewTab"
                                 Content="{Binding Name}" MaxWidth="155" ToolTip.Tip="{Binding Name}"/>
                         <StackPanel Orientation="Horizontal" IsVisible="{Binding Active}">
-                          <Button Classes="quiet" Click="OpenPreviewExternally" AutomationProperties.Name="Open externally"
-                                  IsVisible="{Binding IsImage}" ToolTip.Tip="Open externally">↗</Button>
-                          <Button Classes="quiet" Click="ClosePreviewTabButton" AutomationProperties.Name="Close image tab"
-                                  IsVisible="{Binding IsImage}" ToolTip.Tip="Close image tab">×</Button>
-                          <Button Classes="quiet" Click="ClosePreviewTabButton" AutomationProperties.Name="Close tool tab"
-                                  IsVisible="{Binding IsTool}" ToolTip.Tip="Close tool tab">×</Button>
+                          <Button Classes="icon small" Click="OpenPreviewExternally" AutomationProperties.Name="Open externally"
+                                  IsVisible="{Binding IsImage}" ToolTip.Tip="Open externally"><Path Data="M13 4H20V11 M20 4L10 14 M17 14V20H4V7H10"/></Button>
+                          <Button Classes="icon small" Click="ClosePreviewTabButton" AutomationProperties.Name="Close image tab"
+                                  IsVisible="{Binding IsImage}" ToolTip.Tip="Close image tab"><Path Data="M5 5L19 19 M19 5L5 19"/></Button>
+                          <Button Classes="icon small" Click="ClosePreviewTabButton" AutomationProperties.Name="Close tool tab"
+                                  IsVisible="{Binding IsTool}" ToolTip.Tip="Close tool tab"><Path Data="M5 5L19 19 M19 5L5 19"/></Button>
                         </StackPanel>
-                        <Button Classes="quiet" Click="ClosePreviewTabButton" AutomationProperties.Name="Close document tab"
-                                IsVisible="{Binding IsDocument}" ToolTip.Tip="Close document tab">×</Button>
+                        <Button Classes="icon small" Click="ClosePreviewTabButton" AutomationProperties.Name="Close document tab"
+                                IsVisible="{Binding IsDocument}" ToolTip.Tip="Close document tab"><Path Data="M5 5L19 19 M19 5L5 19"/></Button>
                       </StackPanel>
                     </Border>
                   </DataTemplate>
@@ -852,19 +931,29 @@
               </ItemsControl>
             </ScrollViewer>
             <TextBlock Grid.Column="2" Classes="label" Text="{Binding DimensionsText}" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
-            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="3" IsVisible="{Binding ShowingImagePreview}">
-              <Button Classes="quiet" Click="FitImage" AutomationProperties.Name="Fit preview">Fit</Button>
-              <Button Classes="quiet" Click="ActualSize" AutomationProperties.Name="Preview at 100%">100%</Button>
-              <Button Classes="quiet" Click="ZoomOutImage" AutomationProperties.Name="Zoom out preview">−</Button>
-              <Button Classes="quiet" Click="ZoomInImage" AutomationProperties.Name="Zoom in preview">+</Button>
+            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2">
+              <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding ShowingImagePreview}">
+                <Button Classes="icon" Click="FitImage" AutomationProperties.Name="Fit preview" ToolTip.Tip="Fit to view"><Path Data="M3 8V3H8 M16 3H21V8 M21 16V21H16 M8 21H3V16"/></Button>
+                <Button Classes="icon" Click="ActualSize" AutomationProperties.Name="Preview at 100%" ToolTip.Tip="Actual size (100%)"><Path Data="M2 8L5 6V18 M17 8L20 6V18 M11.5 9.5V10.5 M11.5 14.5V15.5"/></Button>
+                <Button Classes="icon" Click="ZoomOutImage" AutomationProperties.Name="Zoom out preview" ToolTip.Tip="Zoom out"><Path Data="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3 M15 15L21 21 M7 10H13"/></Button>
+                <Button Classes="icon" Click="ZoomInImage" AutomationProperties.Name="Zoom in preview" ToolTip.Tip="Zoom in"><Path Data="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3 M15 15L21 21 M7 10H13 M10 7V13"/></Button>
+              </StackPanel>
+              <Button x:Name="PreviewExpand" Classes="icon">
+                <Panel>
+                  <Path x:Name="ExpandIcon" Data="M14 4H20V10 M20 4L13 11 M10 20H4V14 M4 20L11 13"/>
+                  <Path x:Name="CollapseIcon" IsVisible="False" Data="M20 10H14V4 M14 10L21 3 M4 14H10V20 M10 14L3 21"/>
+                </Panel>
+              </Button>
             </StackPanel>
           </Grid>
         </Border>
-        <Border Grid.Row="1" Background="{DynamicResource Canvas}" Padding="14" IsVisible="{Binding ShowingImagePreview}">
-          <vm:ImageSurface x:Name="PreviewSurface" Block="{Binding PreviewImage}"/>
+        <Border x:Name="PreviewImageArea" Grid.Row="1" Background="{DynamicResource Canvas}" Padding="14" IsVisible="{Binding ShowingImagePreview}">
+          <vm:ImageSurface x:Name="PreviewSurface" Block="{Binding PreviewImage}" Focusable="True"
+                           AutomationProperties.Name="Image preview" AutomationProperties.HelpText="Press Enter to open larger"/>
         </Border>
         <vm:DocumentPreviewSurface x:Name="DocumentPreview" Grid.Row="1" Document="{Binding PreviewDocument}"
-                                   IsVisible="{Binding ShowingDocumentPreview}" AutomationProperties.Name="Workspace document"/>
+                                   IsVisible="{Binding ShowingDocumentPreview}" Focusable="True" AutomationProperties.Name="Workspace document"
+                                   AutomationProperties.HelpText="Press Enter to open larger"/>
         <!-- Examined tool group: ordered calls, status, details and raw output on demand. -->
         <ScrollViewer x:Name="ToolPreview" Grid.Row="1" IsVisible="{Binding ShowingToolPreview}"
                       HorizontalScrollBarVisibility="Disabled" Padding="10">
@@ -944,6 +1033,30 @@
       <Grid Grid.Column="2" x:Name="PageHost"/>
     </Grid>
   </Grid>
+  <!-- A second view above the untouched workspace; it dims the header and sidebar too. -->
+  <Panel x:Name="PreviewOverlay" IsVisible="False" KeyboardNavigation.TabNavigation="Cycle">
+    <Border x:Name="PreviewBackdrop" Background="#99000000"/>
+    <Border x:Name="PreviewOverlayCard" Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}"
+            BorderThickness="1" CornerRadius="10" ClipToBounds="True" Margin="72,44" AutomationProperties.Name="Large preview">
+      <Grid RowDefinitions="44,*">
+        <Border Background="{DynamicResource Surface}" Padding="14,0,8,0">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="2">
+            <TextBlock x:Name="PreviewOverlayTitle" Classes="label" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Cyan}"/>
+            <StackPanel x:Name="OverlayTools" Grid.Column="1" Orientation="Horizontal" Spacing="2">
+              <Button x:Name="OverlayFit" Classes="icon" AutomationProperties.Name="Fit preview" ToolTip.Tip="Fit to view"><Path Data="M3 8V3H8 M16 3H21V8 M21 16V21H16 M8 21H3V16"/></Button>
+              <Button x:Name="OverlayActualSize" Classes="icon" AutomationProperties.Name="Preview at 100%" ToolTip.Tip="Actual size (100%)"><Path Data="M2 8L5 6V18 M17 8L20 6V18 M11.5 9.5V10.5 M11.5 14.5V15.5"/></Button>
+              <Button x:Name="OverlayZoomOut" Classes="icon" AutomationProperties.Name="Zoom out preview" ToolTip.Tip="Zoom out"><Path Data="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3 M15 15L21 21 M7 10H13"/></Button>
+              <Button x:Name="OverlayZoomIn" Classes="icon" AutomationProperties.Name="Zoom in preview" ToolTip.Tip="Zoom in"><Path Data="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3 M15 15L21 21 M7 10H13 M10 7V13"/></Button>
+            </StackPanel>
+            <Button x:Name="PreviewOverlayClose" Grid.Column="2" Classes="icon" AutomationProperties.Name="Close large preview"
+                    ToolTip.Tip="Close (Escape)"><Path Data="M5 5L19 19 M19 5L5 19"/></Button>
+          </Grid>
+        </Border>
+        <vm:ImageSurface x:Name="OverlayImage" Grid.Row="1" Margin="14" AutomationProperties.Name="Large image preview"/>
+        <vm:DocumentPreviewSurface x:Name="OverlayDocument" Grid.Row="1" TracksPosition="False" AutomationProperties.Name="Large document preview"/>
+      </Grid>
+    </Border>
+  </Panel>
   <Panel x:Name="HelpOverlay" IsVisible="False" KeyboardNavigation.TabNavigation="Cycle">
     <Border Background="{DynamicResource Deep}" Opacity="0.7"/>
     <Border x:Name="HelpCard" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"

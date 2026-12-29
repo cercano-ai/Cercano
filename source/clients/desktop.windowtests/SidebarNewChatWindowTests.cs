@@ -55,11 +55,16 @@ public sealed class SidebarNewChatWindowTests(ITestOutputHelper output)
             {
                 Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(create.Background).Color);
                 Assert.Equal("New chat", AutomationProperties.GetName(create));
-                var plus = window.FindControl<TextBlock>("NewChatPlus")!;
-                Assert.Equal("+", plus.Text);
+                var plus = Assert.IsType<Avalonia.Controls.Shapes.Path>(window.FindControl<Control>("NewChatPlus"));
+                Assert.NotNull(plus.Data);
+                Assert.Equal(1.3, plus.StrokeThickness);
                 Assert.True(window.TryFindResource("Orange", window.ActualThemeVariant, out var orange));
                 Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(orange).Color,
-                    Assert.IsAssignableFrom<ISolidColorBrush>(plus.Foreground).Color);
+                    Assert.IsAssignableFrom<ISolidColorBrush>(plus.Stroke).Color);
+                var label = Assert.Single(create.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "New chat");
+                var plusMid = plus.TranslatePoint(new Point(0, plus.Bounds.Height / 2), window)!.Value.Y;
+                var labelMid = label.TranslatePoint(new Point(0, label.Bounds.Height / 2), window)!.Value.Y;
+                Assert.InRange(Math.Abs(labelMid - plusMid), 0, 0.5);
                 var title = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(),
                     t => t.Text == "Old chat" && t.Classes.Contains("chat-title"));
                 Assert.Equal(title.TranslatePoint(default, window)!.Value.X,
