@@ -102,7 +102,7 @@ public sealed partial class WorkspaceViewModel
     {
         var tool = request.ToolUseId;
         var id = request.InputRequestId;
-        if (Viewing || request.BackgroundTurn || !request.SupportsExactDecision ||
+        if (Viewing || !OwnsTurn(chat, sender) || request.BackgroundTurn || !request.SupportsExactDecision ||
             sender is not IPromptSession session || string.IsNullOrWhiteSpace(tool) ||
             string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(request.ToolName)) return;
         // Capture the immutable value, not the mutable wire message. Never display or save it.

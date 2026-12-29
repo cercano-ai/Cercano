@@ -90,7 +90,11 @@ public sealed partial class WorkspaceViewModel
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime, session.Closing);
         try { await session.ControlLost.WaitAsync(stop.Token); }
         catch (OperationCanceledException) { return; }
-        if (agent != session || stop.IsCancellationRequested) return;
+        if (stop.IsCancellationRequested || session.PinnedConversation is not { } id ||
+            (agent != session && retained.GetValueOrDefault(id) != session)) return;
+        prompts.Remove(id);
+        ClearAuth(id);
+        ApplyInputQuestions(id, [], false);
         RefreshInputAttention();
         Changed(nameof(Status));
         UpdateActions();

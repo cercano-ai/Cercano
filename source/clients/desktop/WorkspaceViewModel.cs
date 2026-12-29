@@ -123,6 +123,8 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         reading?.Cancel();
         reading = null;
         CloseProjectContext();
+        if (value != null && retained.TryGetValue(value.Id, out var running))
+            ActivateOwner(running, value.Id);
         selected = value;
         ClearSuggestion();
         ResetTasks();
@@ -246,7 +248,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     private const string NewChatRefusal = "Could not confirm a new chat. Check the agent before trying again.";
     private string? NewChatBlockReason => !FreshOwner ? null :
         reading != null ? "Wait for the chat to finish loading." :
-        active.Count > 0 || resolvingRepo || sessionModelPicker != null
+        resolvingRepo || sessionModelPicker != null
             ? "Finish the current action before starting a new chat." : null;
     public bool CanStartSidebarChat => !Viewing && !ChangingChat && !lifetime.IsCancellationRequested && NewChatBlockReason == null;
     public string? SidebarNewChatFeedback => !IsNewChatAction ? null :
@@ -263,7 +265,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     internal Func<string, CancellationToken, Task<IAgentSession>>? ResumeOwner { get; set; }
     public bool CanResumeChat => !Viewing && !ChangingChat && MainVisible && OwnerId != null &&
         ResumeOwner != null && Selected is { } chat && chat.Id != OwnerId && reading == null &&
-        active.Count == 0 && !resolvingRepo && sessionModelPicker == null && !lifetime.IsCancellationRequested;
+        !active.ContainsKey(chat.Id) && !resolvingRepo && sessionModelPicker == null && !lifetime.IsCancellationRequested;
 
     public Task ResumeChat()
     {
@@ -301,11 +303,59 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         return await ChangeOwner(null);
     }
 
+    // Only running pinned owners survive a foreground switch. The foreground
+    // session stays owned by the window; retained sessions end with their queue.
+    private readonly Dictionary<string, IAgentSession> retained = new();
+
+    private bool OwnsTurn(string id, object sender)
+    {
+        if (ReferenceEquals(agent, sender)) return Owns(id);
+        return retained.TryGetValue(id, out var session) && ReferenceEquals(session, sender) &&
+            session is ITurnSession turn && turn.PinnedConversation == id &&
+            session is not AgentSession { ControlLost.IsCompletedSuccessfully: true } &&
+            session is not AgentSession { Closing.IsCancellationRequested: true };
+    }
+
+    private void ActivateOwner(IAgentSession next, string id)
+    {
+        var previous = agent;
+        var previousId = OwnerId;
+        AdoptChat!(next);
+        var returning = retained.Remove(id);
+        if (next is AgentSession connected) endpoint = connected.Address;
+        agent = next;
+        inventoryVersion++;
+        if (previousId != null && active.ContainsKey(previousId)) retained.Add(previousId, previous!);
+        else previous?.Dispose();
+        recapRequests.Clear();
+        rollovers.Clear();
+        if (!returning)
+        {
+            _ = WatchControlAsync();
+            FollowInputQuestions();
+        }
+        RefreshInputAttention();
+        _ = FollowRuntimeAsync();
+    }
+
+    private void DetachFinishedOwner(string id)
+    {
+        if (!retained.Remove(id, out var session)) return;
+        session.Dispose();
+        RefreshInputAttention();
+    }
+
+    internal IAgentSession[] RetainedSessions => retained.Values.ToArray();
+
+    internal void DisposeRetainedSessions()
+    {
+        foreach (var id in retained.Keys.ToArray()) DetachFinishedOwner(id);
+    }
+
     private async Task<bool> ChangeOwner(ChatSummary? resume, InteractionScope? interaction = null)
     {
         var previous = agent;
         var generation = inventoryVersion;
-        var adopt = AdoptChat!;
         resumingChatId = resume?.Id;
         ChangingChat = true;
         UpdateActions();
@@ -318,12 +368,18 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
             if (resume == null) timeout.CancelAfter(TimeSpan.FromSeconds(15));
             fresh = resume == null ? await AcquireChat!(timeout.Token) : await ResumeOwner!(resume.Id, timeout.Token);
+            // A failed acquisition must never dispose a transport already in use.
+            if (ReferenceEquals(fresh, agent) || retained.Values.Any(s => ReferenceEquals(s, fresh)))
+            {
+                fresh = null;
+                throw new InvalidOperationException();
+            }
             if (lifetime.IsCancellationRequested || agent != previous || generation != inventoryVersion)
             {
                 outcome = lifetime.IsCancellationRequested ? InteractionOutcome.Cancelled : InteractionOutcome.Superseded;
                 return false;
             }
-            if (fresh is not ITurnSession { PinnedConversation: { Length: > 0 } id } || id == OwnerId ||
+            if (fresh is not ITurnSession { PinnedConversation: { Length: > 0 } id } || id == OwnerId || active.ContainsKey(id) ||
                 (resume != null && (id != resume.Id || Selected?.Id != id)))
                 throw new InvalidOperationException();
             if (resume == null)
@@ -331,19 +387,8 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
                 acquiredNewChat = true;
                 RecordNewChat(InteractionEvent.NewChatAcquisition, InteractionOutcome.Succeeded);
             }
-            adopt(fresh);
-            if (fresh is AgentSession connected) endpoint = connected.Address;
-            agent = fresh;
+            ActivateOwner(fresh, id);
             fresh = null;
-            inventoryVersion++;
-            previous?.Dispose(); // detach only, as in the terminal's reopen path
-            recapRequests.Clear();
-            rollovers.Clear();
-            ClearSuggestion(); // the adopted session is a different conversation
-            _ = WatchControlAsync();
-            FollowInputQuestions();
-            _ = FollowRuntimeAsync();
-            _ = FollowProfileAsync();
             var chat = resume == null ? new ChatSummary(id, "New chat", "", "") :
                 history.FirstOrDefault(c => c.Id == id) ?? resume;
             if (resume == null) history = [chat, ..history];

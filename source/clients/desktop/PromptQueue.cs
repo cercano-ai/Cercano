@@ -105,8 +105,8 @@ public sealed partial class WorkspaceViewModel
         reply.Stop.Cancel();
     }
 
-    private bool CanDrain(string id, ITurnSession service) => HasDrainableQueue(id) && ReferenceEquals(agent, service) &&
-        !lifetime.IsCancellationRequested && Owns(id) && !interrupted.Contains(id);
+    private bool CanDrain(string id, ITurnSession service) => HasDrainableQueue(id) && OwnsTurn(id, service) &&
+        !lifetime.IsCancellationRequested && !interrupted.Contains(id);
 
     private void QueueChanged()
     {

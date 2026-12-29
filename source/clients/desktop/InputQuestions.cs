@@ -68,13 +68,8 @@ public sealed partial class AgentSession
 
 public sealed partial class WorkspaceViewModel
 {
-    private CancellationTokenSource? questionReader;
-
     private void FollowInputQuestions()
     {
-        var previous = questionReader;
-        questionReader = null;
-        previous?.Cancel();
         if (agent is AgentSession session) _ = WatchQuestionsAsync(session);
         else RefreshInputAttention();
     }
@@ -82,15 +77,15 @@ public sealed partial class WorkspaceViewModel
     private async Task WatchQuestionsAsync(AgentSession session)
     {
         using var read = CancellationTokenSource.CreateLinkedTokenSource(lifetime, session.Closing);
-        questionReader = read;
         try
         {
             // Read the cache and the *next* change signal together. This covers a
             // snapshot received before adoption without a subscribe/read race.
-            while (!read.IsCancellationRequested && ReferenceEquals(agent, session))
+            while (!read.IsCancellationRequested && (ReferenceEquals(agent, session) ||
+                session.PinnedConversation is { } id && ReferenceEquals(retained.GetValueOrDefault(id), session)))
             {
                 var state = session.InputQuestions();
-                RefreshInputAttention(state.RequestIds);
+                RefreshInputAttention();
                 if (session.PinnedConversation is { } chat)
                     ApplyInputQuestions(chat, state.Open, state.HasSnapshot);
                 await state.Changed.WaitAsync(read.Token);
@@ -99,11 +94,7 @@ public sealed partial class WorkspaceViewModel
         catch (OperationCanceledException) when (read.IsCancellationRequested) { }
         finally
         {
-            if (questionReader == read)
-            {
-                questionReader = null;
-                RefreshInputAttention();
-            }
+            RefreshInputAttention();
         }
     }
 
@@ -120,7 +111,7 @@ public sealed partial class WorkspaceViewModel
         // background turn still owns its own rows when the user changes tabs.
         var rows = selected?.Id == chat && reading == null ? Transcript : active.GetValueOrDefault(chat)?.Rows;
         if (rows == null) return;
-        if (!Owns(chat)) { open = []; hasSnapshot = false; }
+        if (!Owns(chat) && !(retained.TryGetValue(chat, out var owner) && OwnsTurn(chat, owner))) { open = []; hasSnapshot = false; }
         ShowInputQuestions(rows, open, hasSnapshot);
     }
 

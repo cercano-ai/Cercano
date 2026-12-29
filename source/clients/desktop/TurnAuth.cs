@@ -18,7 +18,7 @@ public sealed partial class WorkspaceViewModel
 
     private void UpdateAuth(string chat, ITurnAuthSession session, Agent.AuthenticationRequired request, CancellationToken token)
     {
-        if (Viewing || session != agent || token.IsCancellationRequested) return;
+        if (Viewing || !OwnsTurn(chat, session) || token.IsCancellationRequested) return;
         var same = challenges.GetValueOrDefault(chat)?.Request.RequestId == request.RequestId;
         if (request.Resolved)
         {

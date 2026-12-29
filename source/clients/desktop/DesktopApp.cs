@@ -58,7 +58,8 @@ public sealed class DesktopApp : Application
                 try
                 {
                     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-                    await session.ReleaseAsync(timeout.Token);
+                    var owners = model.RetainedSessions.OfType<AgentSession>().Append(session).ToArray();
+                    await Task.WhenAll(owners.Select(owner => owner.ReleaseAsync(timeout.Token)));
                 }
                 catch (Exception ex) when (ex is Grpc.Core.RpcException or OperationCanceledException or InvalidOperationException or IOException)
                 {
@@ -70,7 +71,7 @@ public sealed class DesktopApp : Application
             window.Closed += (_, _) =>
             {
                 try { lifetime.Cancel(); }
-                finally { session?.Dispose(); }
+                finally { model.DisposeRetainedSessions(); session?.Dispose(); }
                 lifetime.Dispose();
                 // Exit with the main window. Without an explicit shutdown the
                 // process can linger and keep the development terminal

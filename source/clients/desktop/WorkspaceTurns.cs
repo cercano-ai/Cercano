@@ -252,6 +252,7 @@ public sealed partial class WorkspaceViewModel
                 {
                     active.Remove(chat.Id);
                     finished.Stop.Dispose();
+                    DetachFinishedOwner(chat.Id);
                     UpdateActions();
                     await tail(true);
                     return;
@@ -271,6 +272,7 @@ public sealed partial class WorkspaceViewModel
             {
                 active.Remove(chat.Id);
                 reply.Stop.Dispose();
+                DetachFinishedOwner(chat.Id);
                 UpdateActions();
             }
         }
