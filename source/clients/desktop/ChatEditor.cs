@@ -269,7 +269,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
             !IsCurrent(model, editor)) return;
         // Tab accepts the follow-up prompt exactly as the terminal does: it only
         // fills the draft, it never sends. With a non-empty draft Tab is unchanged.
-        if (e.Key == Key.Tab && editor.CanInterceptSend && !model.ChangingChat)
+        if (e.Key == Key.Tab && e.KeyModifiers == KeyModifiers.None && editor.CanInterceptSend && !model.ChangingChat)
         {
             var suggestion = string.IsNullOrEmpty(editor.Text) ? model.Suggestion : "";
             if (suggestion.Length == 0) return;

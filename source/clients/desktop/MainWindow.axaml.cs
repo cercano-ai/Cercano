@@ -48,6 +48,14 @@ public partial class MainWindow : Window
             FileTypeFilter = [new("Images") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif"] }]
         }));
 
+    internal void ReturnSendFocusToComposer(object? sender, RoutedEventArgs args)
+    {
+        // Click runs before the command, which can hide or disable the focused Send button.
+        if (sender is Button { IsFocused: true } &&
+            Composer.Child is TextBox { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, IsReadOnly: false } draft)
+            draft.Focus();
+    }
+
     // One dedicated setup wizard window per owner; both /setup and the
     // "Processing setup…" button route here. Routing settings remain
     // independently available in Settings.

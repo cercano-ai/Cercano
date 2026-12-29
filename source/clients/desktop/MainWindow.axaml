@@ -809,7 +809,7 @@
                   <Button Command="{Binding Submit}" Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}"
                           IsEnabled="{Binding CanQueue}" ToolTip.Tip="Add this prompt to the queue" Content="Queue"/>
                 </StackPanel>
-                <Button Grid.Column="2" IsVisible="{Binding !CanStop}" IsEnabled="{Binding CanSubmit}" Command="{Binding Submit}" HorizontalAlignment="Right"
+                <Button Grid.Column="2" IsVisible="{Binding !CanStop}" IsEnabled="{Binding CanSubmit}" Click="ReturnSendFocusToComposer" Command="{Binding Submit}" HorizontalAlignment="Right"
                         Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}"
                         FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" MinHeight="32" CornerRadius="5"
                         Content="{OnPlatform macOS='Send  ⌘↵', Default='Send  Ctrl ↵'}"/>
