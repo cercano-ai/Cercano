@@ -28,6 +28,9 @@ service Agent {
   // Read-only development identity checks; never attach or acquire ownership.
   rpc GetDevelopmentHostIdentity (GetDevelopmentHostIdentityRequest) returns (GetDevelopmentHostIdentityResponse) {}
   rpc CheckRetainedSession (CheckRetainedSessionRequest) returns (CheckRetainedSessionResponse) {}
+  // Read-only durable owner and its trusted host record. Never contacts, inspects,
+  // transfers from or stops the owner, and never offers recovery.
+  rpc LookupConversationOwner (LookupConversationOwnerRequest) returns (LookupConversationOwnerResponse) {}
 
   // Credential policy only: no readiness, lifecycle, or credential access.
   rpc GetCredentialPolicy (GetCredentialPolicyRequest) returns (GetCredentialPolicyResponse) {}
@@ -2979,6 +2982,27 @@ enum TerminalCloseState {
 message ObserveTerminalCloseResponse {
   TerminalCloseState state = 1;
   bool can_cancel_tasks = 2;
+}
+
+message LookupConversationOwnerRequest {
+  LifecycleIdentity target = 1; // exact host answering the lookup
+  string conversation_id = 2;
+}
+
+enum ConversationOwnerState {
+  CONVERSATION_OWNER_STATE_UNSPECIFIED = 0;
+  CONVERSATION_OWNER_STATE_UNOWNED = 1;
+  CONVERSATION_OWNER_STATE_OWNED = 2;
+  CONVERSATION_OWNER_STATE_RESERVED = 3; // transfer already committed by the owner
+}
+
+// Point-in-time routing information, not liveness proof, attachment permission or
+// stop authority. Callers must authenticate the owner and check its exact epoch.
+message LookupConversationOwnerResponse {
+  LifecycleIdentity identity = 1; // answering host
+  ConversationOwnerState state = 2;
+  LifecycleOwner owner = 3; // OWNED and RESERVED only
+  LifecycleIdentity owner_identity = 4; // OWNED only; from private host records
 }
 
 // Live state only; never part of turn replay or persisted history.

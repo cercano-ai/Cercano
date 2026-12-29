@@ -88,6 +88,14 @@ public sealed partial class WorkspaceViewModel
                 Submitted(InteractionOutcome.Superseded);
                 return;
             }
+            if (agent is AgentSession { ReconnectedToLiveOwner: true })
+            {
+                // A new turn would supersede a reply still running there. Leave the
+                // draft for an explicit second Send; never send it automatically.
+                Status = "Reconnected. Not sent · a reply may still be running, and sending now would interrupt it. Send again to continue.";
+                Submitted(InteractionOutcome.Blocked);
+                return;
+            }
             var images = ReferencedImages();
             await Send(scope, restoreUnanswered: () =>
             {

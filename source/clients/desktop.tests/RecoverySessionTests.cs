@@ -33,6 +33,14 @@ public sealed class RecoverySessionTests : IAsyncLifetime
     const string Takeover = "cercano-takeover-terminal";
     private string? conflict;
     private bool policy = true, unavailable;
+    private Wire.RetainedSessionState oldState = Wire.RetainedSessionState.Retained;
+    private StatusCode discovery = StatusCode.OK, oldIdentity = StatusCode.OK;
+    private string oldBuild = "a";
+    private Action? probed;
+    private const string Lookup = "/agent.Agent/LookupConversationOwner";
+    private Wire.LookupConversationOwnerResponse? lookup; // null: coordinator predates the lookup
+    private StatusCode lookupStatus = StatusCode.Unimplemented;
+    private int lookups;
 
     public async Task InitializeAsync()
     {
@@ -43,7 +51,8 @@ public sealed class RecoverySessionTests : IAsyncLifetime
         destination.Run(HandleAsync);
         await destination.StartAsync(timeout.Token);
         source = await LoopbackAgent.StartAsync(timeout.Token, true, viewer: new(new()
-            { HostInstance = requester.Host, Contract = requester.Contract, SchemaVersion = requester.Schema }));
+            { HostInstance = requester.Host, Build = requester.Build, Contract = requester.Contract, SchemaVersion = requester.Schema })
+            { Fresh = new("own-epoch") });
         requester.Store = Path.Combine(root, "store");
         var selection = Path.Combine(root, "owner.json");
         File.WriteAllText(selection, JsonSerializer.Serialize(new { Identity = requester, Endpoint = source.Address,
@@ -103,13 +112,26 @@ public sealed class RecoverySessionTests : IAsyncLifetime
         var token = context.RequestAborted;
         using var body = new MemoryStream();
         await request.Body.CopyToAsync(body, token);
-        calls.Enqueue((request.Path.Value!, context.Connection.Id, new HeaderDictionary(request.Headers.ToDictionary())));
         response.ContentType = "application/grpc";
+        calls.Enqueue((request.Path.Value!, context.Connection.Id, new HeaderDictionary(request.Headers.ToDictionary())));
+        if (request.Path.Value == Lookup && lookup == null)
+        {
+            Interlocked.Increment(ref lookups);
+            response.Headers["grpc-status"] = ((int)lookupStatus).ToString();
+            return;
+        }
         IMessage reply;
+        var old = request.Headers["x-cercano-development-host"] == "old";
         switch (request.Path.Value)
         {
             case LoopbackAgent.PolicyPath:
                 reply = new Wire.GetCredentialPolicyResponse { CredentialsDisabled = policy };
+                break;
+            case Lookup:
+                Interlocked.Increment(ref lookups);
+                var asked = Wire.LookupConversationOwnerRequest.Parser.ParseFrom(body.ToArray()[5..]);
+                Assert.Equal(new() { Target = target.Identity, ConversationId = "chat" }, asked);
+                reply = lookup!;
                 break;
             case Resume:
                 var control = Wire.LifecycleControlRequest.Parser.ParseFrom(body.ToArray()[5..]);
@@ -119,13 +141,25 @@ public sealed class RecoverySessionTests : IAsyncLifetime
                     response.Headers["grpc-status"] = "14";
                     return;
                 }
+                if (discovery != StatusCode.OK)
+                {
+                    response.Headers["grpc-status"] = ((int)discovery).ToString();
+                    return;
+                }
                 reply = control.ConfirmOriginalRecovery ? second : first;
                 break;
             case LoopbackAgent.IdentityPath:
-                reply = new Wire.GetDevelopmentHostIdentityResponse { HostInstance = "latest", Contract = "contract", SchemaVersion = 1 };
+                if (old && oldIdentity != StatusCode.OK)
+                {
+                    response.Headers["grpc-status"] = ((int)oldIdentity).ToString();
+                    return;
+                }
+                reply = new Wire.GetDevelopmentHostIdentityResponse { HostInstance = old ? "old" : "latest",
+                    Build = old ? oldBuild : "b", Contract = "contract", SchemaVersion = 1 };
                 break;
             case LoopbackAgent.RetainedPath:
-                reply = new Wire.CheckRetainedSessionResponse { State = Wire.RetainedSessionState.Retained };
+                reply = new Wire.CheckRetainedSessionResponse { State = old ? oldState : Wire.RetainedSessionState.Retained };
+                if (old) probed?.Invoke();
                 break;
             case LoopbackAgent.OwnerAttach:
                 if (conflict != null && (conflict == "changed" || !request.Headers.ContainsKey(Takeover)))
@@ -177,26 +211,25 @@ public sealed class RecoverySessionTests : IAsyncLifetime
         Assert.NotNull(reopened.Observer);
         Assert.NotNull(session.Observer);
         var expected = new Wire.LifecycleControlRequest { Target = target.Identity, Requester = requester,
-            Owner = new() { Conversation = "chat" }, DestinationEndpoint = target.Endpoint };
+            Owner = new() { Conversation = "chat" } };
         Assert.Equal(expected, resumes.First());
         Assert.Equal(prompts + 1, resumes.Count);
         if (recovery)
         {
-            expected.DestinationEndpoint = "";
             expected.RecoveryChallenge = "nonce";
             expected.ConfirmOriginalRecovery = true;
             Assert.Equal(expected, resumes.Last());
         }
         var connections = calls.GroupBy(c => c.Connection).ToArray();
-        Assert.Equal(prompts + 2, connections.Length);
+        Assert.Equal(prompts + 3, connections.Length);
         Assert.All(calls, c =>
         {
             Assert.Equal("latest", c.Headers["x-cercano-development-host"].ToString());
             Assert.Equal(new string('b', 64), c.Headers["x-cercano-development-token"].ToString());
         });
-        foreach (var channel in connections[..^1])
+        foreach (var (index, channel) in connections[..^1].Index())
         {
-            Assert.Equal(new[] { LoopbackAgent.PolicyPath, Resume }, channel.Select(c => c.Path));
+            Assert.Equal(new[] { LoopbackAgent.PolicyPath, index == 0 ? Lookup : Resume }, channel.Select(c => c.Path));
             Assert.All(channel, c => Assert.DoesNotContain(c.Headers.Keys, k => k.StartsWith("cercano-")));
         }
         Assert.Equal(new[] { LoopbackAgent.PolicyPath, LoopbackAgent.IdentityPath, LoopbackAgent.RetainedPath,
@@ -327,7 +360,7 @@ public sealed class RecoverySessionTests : IAsyncLifetime
             if (scenario == "republished") File.Delete(Publication);
             return Task.FromResult(scenario != "decline");
         });
-        if (scenario == "accept") { using var result = await Attempt(); Assert.Equal("chat", result.PinnedConversation); }
+        if (scenario == "accept") { using var result = await Attempt(); Assert.Equal("chat", result.PinnedConversation); Assert.True(result.ReconnectedToLiveOwner); }
         else if (scenario == "decline") await Assert.ThrowsAnyAsync<OperationCanceledException>(Attempt);
         else if (scenario == "republished") await Assert.ThrowsAnyAsync<IOException>(Attempt);
         else Assert.Equal(StatusCode.AlreadyExists, (await Assert.ThrowsAsync<RpcException>(Attempt)).StatusCode);
@@ -341,6 +374,348 @@ public sealed class RecoverySessionTests : IAsyncLifetime
             Assert.Equal("original", call.Headers[Takeover].ToString());
         }
         else Assert.Empty(targeted);
+    }
+
+    private void PublishOwner(string? address = null)
+    {
+        var hosts = Path.Combine(root, "hosts");
+        Directory.CreateDirectory(hosts);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(hosts, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var record = Path.Combine(hosts, "old.json");
+        File.WriteAllText(record, JsonSerializer.Serialize(new { Identity = first.OriginalRecovery.Operation.Source,
+            Endpoint = address ?? target.Endpoint, TokenFile = Secret('d') }));
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(record, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
+    // An endpoint lets the coordinator transfer the chat, which cancels its running work.
+    private void AssertNothingStopped() => Assert.All(resumes, r =>
+    {
+        Assert.Equal("", r.DestinationEndpoint);
+        Assert.False(r.ConfirmOriginalRecovery);
+    });
+
+    [Fact]
+    public async Task ReconnectsToVerifiedLiveOwnerBeforeRecovery()
+    {
+        PublishOwner();
+        using var reopened = await Open();
+        Assert.Equal("chat", reopened.PinnedConversation);
+        Assert.Single(resumes);
+        AssertNothingStopped();
+        var attached = Assert.Single(calls, c => c.Path == LoopbackAgent.OwnerAttach).Headers;
+        Assert.Equal("old", attached["cercano-host-instance"].ToString());
+        Assert.Equal("old-epoch", attached["cercano-ownership-epoch"].ToString());
+        Assert.Equal(new string('d', 64), attached["x-cercano-development-token"].ToString());
+        Assert.False(attached.ContainsKey(Takeover));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LiveOwnerStillRequiresTerminalConsent(bool accept)
+    {
+        PublishOwner();
+        conflict = "accept";
+        var prompts = 0;
+        Task<AgentSession> Attempt() => session.ReopenAsync("chat", _ => throw new Xunit.Sdk.XunitException("Termination offered"),
+            timeout.Token, _ => { prompts++; return Task.FromResult(accept); });
+        if (accept) { using var reopened = await Attempt(); Assert.Equal("chat", reopened.PinnedConversation); }
+        else await Assert.ThrowsAnyAsync<OperationCanceledException>(Attempt);
+        Assert.Equal(1, prompts);
+        AssertNothingStopped();
+        var targeted = calls.Where(c => c.Headers.ContainsKey(Takeover)).ToArray();
+        if (accept) Assert.Equal("old", Assert.Single(targeted).Headers["cercano-host-instance"].ToString());
+        else Assert.Empty(targeted);
+    }
+
+    [Theory]
+    [InlineData("retired")]
+    [InlineData("stale")]
+    [InlineData("unreachable")]
+    [InlineData("missing")]
+    public async Task UnavailableLiveOwnerFallsBackToWarning(string reason)
+    {
+        if (reason != "missing") PublishOwner();
+        if (reason == "retired") oldState = Wire.RetainedSessionState.Retired;
+        if (reason == "stale") oldState = Wire.RetainedSessionState.Stale;
+        if (reason == "unreachable") oldIdentity = StatusCode.Unavailable;
+        var prompts = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Open(_ => { prompts++; return Task.FromResult(false); }));
+        Assert.Equal(1, prompts);
+        AssertNothingStopped();
+        Assert.DoesNotContain(calls, c => c.Path == LoopbackAgent.OwnerAttach);
+    }
+
+    [Theory]
+    [InlineData("build")]
+    [InlineData("denied")]
+    [InlineData("record")]
+    [InlineData("permissions")]
+    [InlineData("ambiguous")]
+    public async Task UnverifiedLiveOwnerNeverAttachesOrPrompts(string defect)
+    {
+        PublishOwner();
+        var record = Path.Combine(root, "hosts", "old.json");
+        switch (defect)
+        {
+            case "build": oldBuild = "different"; break;
+            case "denied": oldIdentity = StatusCode.PermissionDenied; break;
+            case "record": File.WriteAllText(record, File.ReadAllText(record).Replace("\"Build\":\"a\"", "\"Build\":\"x\"")); break;
+            case "permissions":
+                if (OperatingSystem.IsWindows()) return;
+                File.SetUnixFileMode(record, UnixFileMode.UserRead | UnixFileMode.OtherRead);
+                break;
+            case "ambiguous": File.Copy(record, Path.Combine(root, "hosts", "copy.json")); break;
+        }
+        await Assert.ThrowsAnyAsync<Exception>(() => Open(_ => throw new Xunit.Sdk.XunitException("Termination offered")));
+        AssertNothingStopped();
+        Assert.DoesNotContain(calls, c => c.Path == LoopbackAgent.OwnerAttach);
+    }
+
+    [Fact]
+    public async Task WaitsForClosingOwnerInsteadOfOfferingTermination()
+    {
+        PublishOwner();
+        oldState = Wire.RetainedSessionState.Closed;
+        probed = () =>
+        {
+            first.OriginalRecovery = null;
+            first.ConfirmationRequired = false;
+            first.Owner = second.Owner;
+            first.Ready = true;
+        };
+        using var reopened = await Open();
+        Assert.Equal(2, resumes.Count);
+        AssertNothingStopped();
+        Assert.Equal("latest", calls.Last(c => c.Path == LoopbackAgent.OwnerAttach).Headers["cercano-host-instance"].ToString());
+    }
+
+    [Fact]
+    public async Task ReconnectsWhenOwnHostHoldsTheChat()
+    {
+        // The coordinator makes no offer when the requester already hosts the chat.
+        discovery = StatusCode.FailedPrecondition;
+        using var reopened = await Open();
+        Assert.Equal(source.Address, reopened.Address);
+        Assert.Equal("chat", reopened.PinnedConversation);
+        var acquired = Assert.Single(source.AcquireCalls).Request;
+        Assert.Equal(requester, acquired.Target);
+        Assert.Equal(new Wire.LifecycleOwner { Conversation = "chat" }, acquired.Owner);
+        AssertNothingStopped();
+    }
+
+    private void LookupFinds(Wire.LifecycleIdentity owner, string epoch) => lookup = new()
+    {
+        Identity = target.Identity.Clone(), State = Wire.ConversationOwnerState.Owned, OwnerIdentity = owner.Clone(),
+        Owner = new() { Conversation = "chat", Host = owner.Host, Epoch = epoch }
+    };
+
+    [Fact]
+    public async Task LookupReconnectsWhereTheHostCannotBeStopped()
+    {
+        PublishOwner();
+        LookupFinds(first.OriginalRecovery.Operation.Source, "old-epoch");
+        discovery = StatusCode.Unknown; // containment refuses, as for Homebrew or outside macOS
+        using var reopened = await Open();
+        Assert.True(reopened.ReconnectedToLiveOwner);
+        Assert.Empty(resumes);
+        var attached = Assert.Single(calls, c => c.Path == LoopbackAgent.OwnerAttach).Headers;
+        Assert.Equal("old", attached["cercano-host-instance"].ToString());
+        Assert.Equal("old-epoch", attached["cercano-ownership-epoch"].ToString());
+        Assert.False(attached.ContainsKey(Takeover));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LookupStillRequiresTerminalConsent(bool accept)
+    {
+        PublishOwner();
+        LookupFinds(first.OriginalRecovery.Operation.Source, "old-epoch");
+        conflict = "accept";
+        var prompts = 0;
+        Task<AgentSession> Attempt() => session.ReopenAsync("chat", _ => throw new Xunit.Sdk.XunitException("Termination offered"),
+            timeout.Token, _ => { prompts++; return Task.FromResult(accept); });
+        if (accept) { using var reopened = await Attempt(); Assert.True(reopened.ReconnectedToLiveOwner); }
+        else await Assert.ThrowsAnyAsync<OperationCanceledException>(Attempt);
+        Assert.Equal(1, prompts);
+        Assert.Empty(resumes);
+        Assert.Equal(accept ? 1 : 0, calls.Count(c => c.Headers.ContainsKey(Takeover)));
+    }
+
+    [Theory]
+    [InlineData("answering")]
+    [InlineData("state")]
+    [InlineData("conversation")]
+    [InlineData("epoch")]
+    [InlineData("host")]
+    [InlineData("record")]
+    [InlineData("build")]
+    [InlineData("own")]
+    [InlineData("unowned")]
+    [InlineData("refused")]
+    public async Task LookupMismatchFailsClosed(string defect)
+    {
+        PublishOwner();
+        LookupFinds(first.OriginalRecovery.Operation.Source, "old-epoch");
+        switch (defect)
+        {
+            case "answering": lookup!.Identity.Build = "other"; break;
+            case "state": lookup!.State = Wire.ConversationOwnerState.Unspecified; break;
+            case "conversation": lookup!.Owner.Conversation = "other"; break;
+            case "epoch": lookup!.Owner.Epoch = ""; break;
+            case "host": lookup!.OwnerIdentity.Host = "other"; break;
+            case "record": lookup!.OwnerIdentity.Build = "other"; break;
+            case "build": oldBuild = "other"; break;
+            case "own": LookupFinds(requester, "own-epoch"); lookup!.OwnerIdentity.Build = "other"; break;
+            case "unowned": lookup!.State = Wire.ConversationOwnerState.Unowned; break;
+            case "refused": lookup = null; lookupStatus = StatusCode.PermissionDenied; break;
+        }
+        await Assert.ThrowsAnyAsync<Exception>(() => Open());
+        Assert.Equal(1, lookups);
+        Assert.Empty(resumes);
+        Assert.DoesNotContain(calls, c => c.Path == LoopbackAgent.OwnerAttach);
+        Assert.Empty(source.AcquireCalls);
+    }
+
+    [Theory]
+    [InlineData("unowned")]
+    [InlineData("reserved")]
+    [InlineData("destination")]
+    public async Task LookupKeepsOrdinaryResume(string state)
+    {
+        first.OriginalRecovery = null;
+        first.ConfirmationRequired = false;
+        first.Owner = second.Owner;
+        first.Ready = true;
+        LookupFinds(target.Identity, "new");
+        if (state != "destination") lookup!.OwnerIdentity = null;
+        if (state == "unowned") { lookup!.State = Wire.ConversationOwnerState.Unowned; lookup.Owner = null; }
+        if (state == "reserved")
+        {
+            lookup!.State = Wire.ConversationOwnerState.Reserved;
+            lookup.Owner = new() { Conversation = "chat", Host = "old", Epoch = "old-epoch" };
+        }
+        using var reopened = await Open();
+        Assert.Equal(target.Endpoint, reopened.Address);
+        Assert.Equal(state == "destination", reopened.ReconnectedToLiveOwner);
+        Assert.Single(resumes);
+        AssertNothingStopped();
+    }
+
+    [Theory]
+    [InlineData("unreachable")]
+    [InlineData("missing")]
+    public async Task LookupUnavailableOwnerStillWarnsBeforeTermination(string reason)
+    {
+        if (reason != "missing") PublishOwner();
+        LookupFinds(first.OriginalRecovery.Operation.Source, "old-epoch");
+        oldIdentity = StatusCode.Unavailable;
+        var prompts = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Open(_ => { prompts++; return Task.FromResult(false); }));
+        Assert.Equal(1, prompts);
+        AssertNothingStopped();
+        Assert.Equal(reason == "missing" ? 0 : 1, calls.Count(c => c.Path == LoopbackAgent.IdentityPath));
+    }
+
+    [Fact]
+    public async Task LookupReconnectsToOwnHost()
+    {
+        LookupFinds(requester, "own-epoch");
+        using var reopened = await Open();
+        Assert.Equal(source.Address, reopened.Address);
+        // Attached without a takeover: no other client, so no reply is running there.
+        Assert.False(reopened.ReconnectedToLiveOwner);
+        Assert.Empty(resumes);
+        Assert.Empty(source.AcquireCalls);
+    }
+
+    [Fact]
+    public async Task SendToLiveOwnerReconnectsAndKeepsDraftUnsent()
+    {
+        Wire.Conversation[] chats = [new() { Id = "existing", Title = "Existing" }, new() { Id = "chat", Title = "Chat" }];
+        await using var home = await LoopbackAgent.StartAsync(timeout.Token, true, viewer: new(new()
+            { HostInstance = requester.Host, Contract = requester.Contract, SchemaVersion = requester.Schema }), conversations: chats);
+        await using var live = await LoopbackAgent.StartAsync(timeout.Token, true, viewer: new(new()
+            { HostInstance = "old", Build = "a", Contract = "contract", SchemaVersion = 1 }), conversations: chats,
+            inputs: new() { Turn = (response, _, ct) => LoopbackAgent.WriteMessageAsync(response,
+                new Wire.StreamProcessResponse { FinalResponse = new() { Output = "Done" } }, ct) });
+        PublishOwner(live.Address);
+        var selection = Path.Combine(root, "home.json");
+        File.WriteAllText(selection, JsonSerializer.Serialize(new { Identity = requester, Endpoint = home.Address,
+            TokenFile = Path.Combine(root, "a"), Conversation = "existing", Epoch = "current" }));
+        var owner = await AgentSession.AttachPinnedAsync(selection, timeout.Token);
+        var model = new WorkspaceViewModel
+        {
+            ResumeOwner = async (id, ct) => await owner.ReopenAsync(id, _ => throw new Xunit.Sdk.XunitException("Termination offered"), ct),
+            AdoptChat = replacement => owner = (AgentSession)replacement
+        };
+        try
+        {
+            await model.LoadAsync(owner, home.Address, timeout.Token);
+            await model.HistoryLoaded.WaitAsync(timeout.Token);
+            model.Selected = model.Chats.Single(c => c.Id == "chat");
+            await model.HistoryLoaded.WaitAsync(timeout.Token);
+            model.Draft = "follow up";
+            Assert.True(model.CanSubmit);
+            await model.Submit();
+            Assert.Equal(live.Address, owner.Address);
+            Assert.Empty(live.OwnerSendRequests);
+            Assert.Equal("follow up", model.Draft);
+            Assert.Contains("Not sent", model.Status);
+            Assert.True(model.CanSend);
+            await model.Submit();
+            Assert.Equal("follow up", Assert.Single(live.OwnerSendRequests).Input);
+            AssertNothingStopped();
+        }
+        finally
+        {
+            model.DisposeRetainedSessions();
+            owner.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task SendToIdleOwnHostChatSendsOnce()
+    {
+        // This client's own host already has the chat and no other client is attached,
+        // so no reply can be running there: one Send resumes and sends.
+        Wire.Conversation[] chats = [new() { Id = "existing", Title = "Existing" }, new() { Id = "chat", Title = "Chat" }];
+        await using var home = await LoopbackAgent.StartAsync(timeout.Token, true, viewer: new(new()
+            { HostInstance = requester.Host, Build = requester.Build, Contract = requester.Contract, SchemaVersion = requester.Schema }),
+            conversations: chats, inputs: new() { Turn = (response, _, ct) => LoopbackAgent.WriteMessageAsync(response,
+                new Wire.StreamProcessResponse { FinalResponse = new() { Output = "Done" } }, ct) });
+        LookupFinds(requester, "own-epoch");
+        var selection = Path.Combine(root, "home.json");
+        File.WriteAllText(selection, JsonSerializer.Serialize(new { Identity = requester, Endpoint = home.Address,
+            TokenFile = Path.Combine(root, "a"), Conversation = "existing", Epoch = "current" }));
+        var owner = await AgentSession.AttachPinnedAsync(selection, timeout.Token);
+        var model = new WorkspaceViewModel
+        {
+            ResumeOwner = async (id, ct) => await owner.ReopenAsync(id, _ => throw new Xunit.Sdk.XunitException("Termination offered"), ct),
+            AdoptChat = replacement => owner = (AgentSession)replacement
+        };
+        try
+        {
+            await model.LoadAsync(owner, home.Address, timeout.Token);
+            await model.HistoryLoaded.WaitAsync(timeout.Token);
+            model.Selected = model.Chats.Single(c => c.Id == "chat");
+            await model.HistoryLoaded.WaitAsync(timeout.Token);
+            model.Draft = "follow up";
+            await model.Submit();
+            Assert.Equal("chat", owner.PinnedConversation);
+            Assert.Equal("follow up", Assert.Single(home.OwnerSendRequests).Input);
+            Assert.DoesNotContain("Not sent", model.Status);
+            Assert.Empty(resumes);
+            Assert.Empty(home.AcquireCalls);
+            AssertNothingStopped();
+        }
+        finally
+        {
+            model.DisposeRetainedSessions();
+            owner.Dispose();
+        }
     }
 
     [Fact]

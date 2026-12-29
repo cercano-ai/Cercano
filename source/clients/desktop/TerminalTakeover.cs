@@ -41,6 +41,7 @@ public sealed partial class AgentSession
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            host.LiveOwner = true; // another terminal was attached, so work may be running
             return await ConnectAsync(host.Address, host, deadline.Token, requireIsolation: isolated,
                 expectedTerminal: target).ConfigureAwait(false);
         }

@@ -1,10 +1,16 @@
+using Grpc.Core;
+using Grpc.Core.Interceptors;
+
 namespace Cercano.Desktop;
 
 public sealed record RecoveryWarning(string Conversation, string Source, string Epoch, string Operation, string Destination);
 
 public sealed partial class AgentSession
 {
+    private static readonly TimeSpan ClosingOwnerWait = TimeSpan.FromSeconds(5);
     private int reopening;
+    // The owner already existed, so a new message could supersede work it is running.
+    internal bool ReconnectedToLiveOwner => pin?.LiveOwner == true;
 
     public async Task<AgentSession> ReopenAsync(string conversation, Func<RecoveryWarning, Task<bool>> confirm,
         CancellationToken token, Func<string, Task<bool>>? takeover = null)
@@ -28,12 +34,52 @@ public sealed partial class AgentSession
                 if (releaseStarted) throw new InvalidOperationException("Session release has already started.");
                 origin = CurrentTransport;
                 destination = pin.LatestDestination();
-                var reply = await ResumeAsync(destination, conversation, null, initial.Token).ConfigureAwait(false);
-                if (reply.OriginalRecovery == null)
-                    return await BindReopenedAsync(destination, conversation, reply, null, initial.Token, takeover != null).ConfigureAwait(false);
-                offer = reply.OriginalRecovery;
-                if (!reply.ConfirmationRequired) throw new InvalidOperationException("Recovery requires fresh confirmation.");
-                warning = ValidateOffer(destination, conversation, offer);
+                var closingSince = System.Diagnostics.Stopwatch.StartNew();
+                while (true)
+                {
+                    // Ask who has the chat before asking to resume it. This works even where
+                    // the coordinator cannot inspect or stop hosts. Null: older coordinator.
+                    var found = await LookupOwnerAsync(destination, conversation, initial.Token).ConfigureAwait(false);
+                    Agent.LifecycleOwner? tried = null;
+                    if (found?.State == Agent.ConversationOwnerState.Owned && found.Owner.Host != destination.Identity.Host &&
+                        (found.Owner.Host == pin.Requester.Host ? pin.OwnLiveOwner(found.OwnerIdentity, found.Owner)
+                            : pin.FindLiveOwner(found.OwnerIdentity, found.Owner)) is { } known)
+                    {
+                        var (session, closing) = await TryReconnectAsync(known, takeover != null, initial.Token).ConfigureAwait(false);
+                        if (session != null) return session;
+                        if (closing && closingSince.Elapsed < ClosingOwnerWait)
+                        {
+                            await Task.Delay(250, initial.Token).ConfigureAwait(false);
+                            continue;
+                        }
+                        tried = found.Owner;
+                    }
+
+                    Agent.LifecycleControlResponse reply;
+                    try { reply = await ResumeAsync(destination, conversation, null, initial.Token).ConfigureAwait(false); }
+                    catch (RpcException refusal) when (refusal.StatusCode == StatusCode.FailedPrecondition &&
+                        destination.Identity.Host != pin.Requester.Host)
+                    {
+                        // The coordinator makes no offer when this session's own host has the chat.
+                        return await ReconnectOwnHostAsync(conversation, refusal, initial.Token, takeover != null).ConfigureAwait(false);
+                    }
+                    if (reply.OriginalRecovery == null)
+                        return await BindReopenedAsync(destination, conversation, reply, null, initial.Token, takeover != null,
+                            existing: found?.Owner).ConfigureAwait(false);
+                    offer = reply.OriginalRecovery;
+                    if (!reply.ConfirmationRequired) throw new InvalidOperationException("Recovery requires fresh confirmation.");
+                    warning = ValidateOffer(destination, conversation, offer);
+
+                    // The offer names the exact live owner. Reconnect there before
+                    // offering to stop it; only a missing, unreachable or no longer
+                    // retained owner reaches the warning. Failed verification does not.
+                    if (offer.Operation.Owner.Equals(tried) ||
+                        pin.FindLiveOwner(offer.Operation.Source, offer.Operation.Owner) is not { } live) break;
+                    var (reconnected, stillClosing) = await TryReconnectAsync(live, takeover != null, initial.Token).ConfigureAwait(false);
+                    if (reconnected != null) return reconnected;
+                    if (!stillClosing || closingSince.Elapsed >= ClosingOwnerWait) break;
+                    await Task.Delay(250, initial.Token).ConfigureAwait(false);
+                }
             }
             finally { transportGate.Release(); }
 
@@ -69,6 +115,79 @@ public sealed partial class AgentSession
         finally { Volatile.Write(ref reopening, 0); }
     }
 
+    // No session means the owner is unreachable or no longer has the chat. Closing
+    // means it should release the chat by itself. Any other failure propagates.
+    private async Task<(AgentSession? Session, bool Closing)> TryReconnectAsync(PinnedHost live, bool offerTakeover,
+        CancellationToken token)
+    {
+        try
+        {
+            return (await ConnectAsync(live.Address, live, token, requireIsolation: isolated,
+                offerTakeover: offerTakeover).ConfigureAwait(false), false);
+        }
+        catch (InvalidOperationException refused) when (refused.Data["RetainedState"] is Agent.RetainedSessionState)
+        {
+            return (null, refused.Data["RetainedState"] is Agent.RetainedSessionState.Closed or Agent.RetainedSessionState.Released);
+        }
+        catch (RpcException error) when (error.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)
+        {
+            token.ThrowIfCancellationRequested();
+            return (null, false);
+        }
+    }
+
+    // Read-only. Only a coordinator without this method returns null; a refusal or an
+    // inconsistent answer is an error, never permission to continue to recovery.
+    private async Task<Agent.LookupConversationOwnerResponse?> LookupOwnerAsync(Agent.LifecycleRecoverySelection destination,
+        string conversation, CancellationToken token)
+    {
+        bool requireIsolation = IsolationRequested() || isolated;
+        using var control = CreateTransport(PinnedHost.LoopbackAddress(destination.Endpoint),
+            PinnedHost.ControlAuthentication(destination), requireIsolation);
+        await CheckCredentialIsolationAsync(control, requireIsolation, token).ConfigureAwait(false);
+        Agent.LookupConversationOwnerResponse reply;
+        try
+        {
+            using var call = control.Client.LookupConversationOwnerAsync(new()
+                { Target = destination.Identity, ConversationId = conversation }, cancellationToken: token);
+            reply = await call.ResponseAsync.ConfigureAwait(false);
+        }
+        catch (RpcException old) when (old.StatusCode == StatusCode.Unimplemented) { return null; }
+        var named = reply.Owner is { Host.Length: > 0, Epoch.Length: > 0 } owner && owner.Conversation == conversation;
+        var valid = destination.Identity.Equals(reply.Identity) && reply.State switch
+        {
+            Agent.ConversationOwnerState.Unowned => reply.Owner == null && reply.OwnerIdentity == null,
+            Agent.ConversationOwnerState.Reserved => named && reply.OwnerIdentity == null,
+            Agent.ConversationOwnerState.Owned => named && reply.OwnerIdentity?.Host == reply.Owner!.Host &&
+                (reply.Owner.Host != destination.Identity.Host || destination.Identity.Equals(reply.OwnerIdentity)),
+            _ => false
+        };
+        return valid ? reply : throw new InvalidOperationException("Owner lookup returned an inconsistent identity.");
+    }
+
+    // Ordinary acquisition returns existing ownership on this host, or refuses if
+    // another host has the chat. It never transfers or stops anything.
+    private async Task<AgentSession> ReconnectOwnHostAsync(string conversation, RpcException refusal,
+        CancellationToken token, bool offerTakeover)
+    {
+        PinnedHost own;
+        try
+        {
+            var control = new Agent.Agent.AgentClient(CurrentTransport.Channel.Intercept(_ => pin!.Authentication));
+            own = await pin!.AcquireConversationAsync(control, conversation, token).ConfigureAwait(false);
+        }
+        catch (RpcException)
+        {
+            token.ThrowIfCancellationRequested();
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(refusal);
+            throw;
+        }
+        // Same host: only a takeover (another attached client) marks this live.
+        return await ConnectAsync(own.Address, own, token, requireIsolation: isolated, offerTakeover: offerTakeover).ConfigureAwait(false);
+    }
+
+    // Never send a destination endpoint. It authorizes the coordinator to transfer
+    // a live chat, which revokes its terminal and cancels its work without asking.
     private async Task<Agent.LifecycleControlResponse> ResumeAsync(Agent.LifecycleRecoverySelection destination,
         string conversation, string? challenge, CancellationToken token)
     {
@@ -81,7 +200,6 @@ public sealed partial class AgentSession
         using var call = control.Client.LifecycleResumeAsync(new()
         {
             Target = destination.Identity, Requester = pin!.Requester, Owner = new() { Conversation = conversation },
-            DestinationEndpoint = challenge == null ? destination.Endpoint : "",
             RecoveryChallenge = challenge ?? "", ConfirmOriginalRecovery = challenge != null
         }, cancellationToken: token);
         var reply = await call.ResponseAsync.ConfigureAwait(false);
@@ -105,7 +223,8 @@ public sealed partial class AgentSession
     }
 
     private Task<AgentSession> BindReopenedAsync(Agent.LifecycleRecoverySelection destination, string conversation,
-        Agent.LifecycleControlResponse reply, Agent.LifecycleOriginalRecovery? offer, CancellationToken token, bool offerTakeover)
+        Agent.LifecycleControlResponse reply, Agent.LifecycleOriginalRecovery? offer, CancellationToken token, bool offerTakeover,
+        Agent.LifecycleOwner? existing = null)
     {
         var owner = reply.Owner;
         if (reply.ConfirmationRequired || !reply.Ready || reply.Pending || owner is not { Epoch.Length: > 0 } ||
@@ -116,6 +235,9 @@ public sealed partial class AgentSession
             !offer.Selection.Equals(reply.OriginalRecovery?.Selection)))
             throw new InvalidOperationException("Recovery returned unvalidated current ownership.");
         var reopened = pin!.Destination(destination, owner);
+        // Another host already had it, perhaps with work running. This client's own
+        // host is live only after a takeover, which marks it in TerminalTakeover.
+        reopened.LiveOwner = owner.Equals(existing) && owner.Host != pin.Requester.Host;
         return ConnectAsync(reopened.Address, reopened, token, requireIsolation: isolated, offerTakeover: offerTakeover);
     }
 }

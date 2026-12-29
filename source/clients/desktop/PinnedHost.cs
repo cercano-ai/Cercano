@@ -46,6 +46,9 @@ internal sealed class PinnedHost
     }
 
     public string Address { get; }
+    // Another client may have left work running under this existing ownership.
+    internal bool LiveOwner { get; set; }
+    private bool ExactBuild { get; init; }
     internal string StoreIdentity => identity.Store;
     public string Conversation => owner.Conversation;
     internal DraftTarget DesktopDraftTarget => new(identity.Store, identity.Host, owner.Conversation, owner.Epoch);
@@ -137,6 +140,43 @@ internal sealed class PinnedHost
     internal PinnedHost Destination(Agent.LifecycleRecoverySelection target, Agent.LifecycleOwner owner) =>
         new(LoopbackAddress(target.Endpoint), ReadToken(target.TokenFile), target.Identity.Clone(), owner.Clone(), installed: installed);
 
+    // Routes only to the exact owner named by a validated offer, using the same
+    // private host records as the coordinator. Null means no record is published;
+    // an unsafe, ambiguous or different record is an error, never a missing owner.
+    internal PinnedHost? FindLiveOwner(Agent.LifecycleIdentity source, Agent.LifecycleOwner owner)
+    {
+        var directory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(identity.Store))!, "hosts");
+        if (!Directory.Exists(directory)) return null;
+        RequirePrivate(directory, 0x4000, "Host records");
+        Selection? found = null;
+        foreach (var path in Directory.EnumerateFiles(directory, "*.json"))
+        {
+            RequirePrivate(path, 0x8000, "Host record");
+            var record = JsonSerializer.Deserialize<Selection>(File.ReadAllBytes(path),
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (record?.Identity?.Host != source.Host) continue;
+            if (found != null) throw new InvalidDataException("Ambiguous live owner record.");
+            found = record;
+        }
+        if (found == null) return null;
+        if (!source.Equals(found.Identity) || source.Store != identity.Store || source.Contract != identity.Contract ||
+            source.Schema != identity.Schema || owner.Host != source.Host || installed && found.Fixture == true ||
+            string.IsNullOrEmpty(found.TokenFile) || found.TokenFile.Contains('\0'))
+            throw new InvalidDataException("Live owner record does not match the verified owner.");
+        return new(LoopbackAddress(found.Endpoint ?? ""), ReadToken(found.TokenFile), source.Clone(), owner.Clone(),
+            installed: installed) { LiveOwner = true, ExactBuild = true };
+    }
+
+    // This session's own host already has the chat; keep its address and credentials.
+    // Not marked live: a running reply holds its client's terminal attachment, so an
+    // attach without takeover proves none is running. A takeover marks it live.
+    internal PinnedHost OwnLiveOwner(Agent.LifecycleIdentity source, Agent.LifecycleOwner owner)
+    {
+        if (!identity.Equals(source) || owner.Host != identity.Host)
+            throw new InvalidDataException("Live owner does not match this session's host.");
+        return new(Address, secret, identity.Clone(), owner.Clone(), installed: installed) { ExactBuild = true };
+    }
+
     internal static Metadata ControlAuthentication(Agent.LifecycleRecoverySelection target) => new()
     {
         { "x-cercano-development-host", target.Identity.Host },
@@ -177,17 +217,15 @@ internal sealed class PinnedHost
     [DllImport("libc", EntryPoint = "statx")]
     private static extern int LinuxStatX(int directory, string path, int flags, uint mask, out FileStatus status);
 
-    private static string ReadToken(string path)
+    private static void RequirePrivate(string path, int type, string description)
     {
-        // Inspect the same normalized path used by File.ReadAllBytes.
-        path = Path.GetFullPath(path);
         ushort mode;
         if (OperatingSystem.IsMacOS())
         {
             FileStatus status;
             var result = RuntimeInformation.ProcessArchitecture == Architecture.X64
                 ? DarwinLStat64(path, out status) : DarwinLStat(path, out status);
-            if (result != 0) throw new IOException("Cannot inspect development token file.");
+            if (result != 0) throw new IOException("Cannot inspect private file.");
             mode = status.DarwinMode;
         }
         else if (OperatingSystem.IsLinux())
@@ -196,13 +234,20 @@ internal sealed class PinnedHost
             const uint typeAndMode = 3;
             if (LinuxStatX(atCurrentDirectory, path, noFollow, typeAndMode, out var status) != 0 ||
                 (status.LinuxMask & typeAndMode) != typeAndMode)
-                throw new IOException("Cannot inspect development token file.");
+                throw new IOException("Cannot inspect private file.");
             mode = status.LinuxMode;
         }
-        else throw new PlatformNotSupportedException("Cannot verify private Unix token permissions.");
+        else throw new PlatformNotSupportedException("Cannot verify private Unix file permissions.");
 
-        if ((mode & 0xf000) != 0x8000 || (mode & 0x3f) != 0)
-            throw new InvalidDataException("Development token must be a private regular file.");
+        if ((mode & 0xf000) != type || (mode & 0x3f) != 0)
+            throw new InvalidDataException($"{description} must be private and must not be a link.");
+    }
+
+    private static string ReadToken(string path)
+    {
+        // Inspect the same normalized path used by File.ReadAllBytes.
+        path = Path.GetFullPath(path);
+        RequirePrivate(path, 0x8000, "Development token");
         var bytes = File.ReadAllBytes(path);
         if (bytes.Length != 64 || !bytes.All(b => char.IsAsciiHexDigit((char)b)))
             throw new InvalidDataException("Invalid development token file.");
@@ -262,17 +307,21 @@ internal sealed class PinnedHost
         var deadline = DateTime.UtcNow.AddSeconds(2);
         using var lookup = client.GetDevelopmentHostIdentityAsync(new(), deadline: deadline, cancellationToken: token);
         var host = await lookup.ResponseAsync;
-        if (host.HostInstance != identity.Host || host.Contract != identity.Contract || host.SchemaVersion != identity.Schema)
+        if (host.HostInstance != identity.Host || host.Contract != identity.Contract || host.SchemaVersion != identity.Schema ||
+            ExactBuild && host.Build != identity.Build)
             throw new InvalidOperationException("Pinned host identity/contract/schema mismatch; explicit resume required.");
-        if (host.Retired) throw new InvalidOperationException("Pinned host retired; explicit resume required.");
+        if (host.Retired) throw Refused(Agent.RetainedSessionState.Retired);
         using var check = client.CheckRetainedSessionAsync(new()
         {
             HostInstance = identity.Host, ConversationId = owner.Conversation, OwnershipEpoch = owner.Epoch
         }, deadline: deadline, cancellationToken: token);
         var state = (await check.ResponseAsync).State;
         if (state != Agent.RetainedSessionState.Retained)
-            throw new InvalidOperationException($"Pinned session refused ({state}); explicit resume required.");
+            throw Refused(state);
     }
+
+    private static InvalidOperationException Refused(Agent.RetainedSessionState state) =>
+        new($"Pinned session refused ({state}); explicit resume required.") { Data = { ["RetainedState"] = state } };
 
     // Deliberate quit only. Transport disposal/loss must leave ownership intact.
     public async Task ReleaseAsync(Agent.Agent.AgentClient client, CancellationToken token)

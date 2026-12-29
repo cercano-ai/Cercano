@@ -369,7 +369,9 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 				return nil, refusal(status.Error(codes.FailedPrecondition, "resume journal selection mismatch"))
 			}
 			// Routing can change on restart; the exact authenticated identity cannot.
-			op.DestinationEndpoint = r.DestinationEndpoint
+			if r.DestinationEndpoint != "" {
+				op.DestinationEndpoint = r.DestinationEndpoint
+			}
 			// Reaffirm durability before source mutation, including a retry after
 			// rename succeeded but the previous directory sync was uncertain.
 			if err = saveResumeWithSync(path, op, l.resumeJournalSync); err != nil {
@@ -392,7 +394,22 @@ func (s *Server) LifecycleResume(ctx context.Context, r *pb.LifecycleControlRequ
 		if readErr != nil && !os.IsNotExist(readErr) {
 			return nil, refusal(readErr)
 		}
-		if r.DestinationEndpoint == "" {
+		// An endpoint authorizes a transfer from the source. Completing one already
+		// committed to this host needs only the journal and never contacts the source.
+		committed := false
+		if r.DestinationEndpoint == "" && readErr == nil {
+			switch {
+			case v.State == "reserved":
+				committed = v.Owner == op.Owner.Host && v.Epoch == op.Owner.Epoch && v.Destination == l.options.Host && v.Handover == op.HandoverId
+			case v.State == "owned" && v.Owner == l.options.Host:
+				epoch, e := conversation.HandoverResult(ctx, l.store, id, l.options.Host, op.HandoverId)
+				if e != nil && !errors.Is(e, sql.ErrNoRows) {
+					return nil, refusal(e)
+				}
+				committed = e == nil && epoch == v.Epoch
+			}
+		}
+		if r.DestinationEndpoint == "" && !committed {
 			return nil, eligible(status.Error(codes.InvalidArgument, "selected destination endpoint required"))
 		}
 		stage = "new_resume_operation"

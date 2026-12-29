@@ -34,6 +34,7 @@ const (
 	Agent_LifecycleRetire_FullMethodName                       = "/agent.Agent/LifecycleRetire"
 	Agent_GetDevelopmentHostIdentity_FullMethodName            = "/agent.Agent/GetDevelopmentHostIdentity"
 	Agent_CheckRetainedSession_FullMethodName                  = "/agent.Agent/CheckRetainedSession"
+	Agent_LookupConversationOwner_FullMethodName               = "/agent.Agent/LookupConversationOwner"
 	Agent_GetCredentialPolicy_FullMethodName                   = "/agent.Agent/GetCredentialPolicy"
 	Agent_SessionModel_FullMethodName                          = "/agent.Agent/SessionModel"
 	Agent_ChangeOwnedSessionModel_FullMethodName               = "/agent.Agent/ChangeOwnedSessionModel"
@@ -154,6 +155,9 @@ type AgentClient interface {
 	// Read-only development identity checks; never attach or acquire ownership.
 	GetDevelopmentHostIdentity(ctx context.Context, in *GetDevelopmentHostIdentityRequest, opts ...grpc.CallOption) (*GetDevelopmentHostIdentityResponse, error)
 	CheckRetainedSession(ctx context.Context, in *CheckRetainedSessionRequest, opts ...grpc.CallOption) (*CheckRetainedSessionResponse, error)
+	// Read-only durable owner and its trusted host record. Never contacts, inspects,
+	// transfers from or stops the owner, and never offers recovery.
+	LookupConversationOwner(ctx context.Context, in *LookupConversationOwnerRequest, opts ...grpc.CallOption) (*LookupConversationOwnerResponse, error)
 	// Credential policy only: no readiness, lifecycle, or credential access.
 	GetCredentialPolicy(ctx context.Context, in *GetCredentialPolicyRequest, opts ...grpc.CallOption) (*GetCredentialPolicyResponse, error)
 	// Direct, session-only main-chat routing control. No inference required.
@@ -568,6 +572,16 @@ func (c *agentClient) CheckRetainedSession(ctx context.Context, in *CheckRetaine
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CheckRetainedSessionResponse)
 	err := c.cc.Invoke(ctx, Agent_CheckRetainedSession_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentClient) LookupConversationOwner(ctx context.Context, in *LookupConversationOwnerRequest, opts ...grpc.CallOption) (*LookupConversationOwnerResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(LookupConversationOwnerResponse)
+	err := c.cc.Invoke(ctx, Agent_LookupConversationOwner_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1637,6 +1651,9 @@ type AgentServer interface {
 	// Read-only development identity checks; never attach or acquire ownership.
 	GetDevelopmentHostIdentity(context.Context, *GetDevelopmentHostIdentityRequest) (*GetDevelopmentHostIdentityResponse, error)
 	CheckRetainedSession(context.Context, *CheckRetainedSessionRequest) (*CheckRetainedSessionResponse, error)
+	// Read-only durable owner and its trusted host record. Never contacts, inspects,
+	// transfers from or stops the owner, and never offers recovery.
+	LookupConversationOwner(context.Context, *LookupConversationOwnerRequest) (*LookupConversationOwnerResponse, error)
 	// Credential policy only: no readiness, lifecycle, or credential access.
 	GetCredentialPolicy(context.Context, *GetCredentialPolicyRequest) (*GetCredentialPolicyResponse, error)
 	// Direct, session-only main-chat routing control. No inference required.
@@ -1951,6 +1968,9 @@ func (UnimplementedAgentServer) GetDevelopmentHostIdentity(context.Context, *Get
 }
 func (UnimplementedAgentServer) CheckRetainedSession(context.Context, *CheckRetainedSessionRequest) (*CheckRetainedSessionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckRetainedSession not implemented")
+}
+func (UnimplementedAgentServer) LookupConversationOwner(context.Context, *LookupConversationOwnerRequest) (*LookupConversationOwnerResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method LookupConversationOwner not implemented")
 }
 func (UnimplementedAgentServer) GetCredentialPolicy(context.Context, *GetCredentialPolicyRequest) (*GetCredentialPolicyResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetCredentialPolicy not implemented")
@@ -2512,6 +2532,24 @@ func _Agent_CheckRetainedSession_Handler(srv interface{}, ctx context.Context, d
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AgentServer).CheckRetainedSession(ctx, req.(*CheckRetainedSessionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Agent_LookupConversationOwner_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(LookupConversationOwnerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).LookupConversationOwner(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_LookupConversationOwner_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).LookupConversationOwner(ctx, req.(*LookupConversationOwnerRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -4122,6 +4160,10 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CheckRetainedSession",
 			Handler:    _Agent_CheckRetainedSession_Handler,
+		},
+		{
+			MethodName: "LookupConversationOwner",
+			Handler:    _Agent_LookupConversationOwner_Handler,
 		},
 		{
 			MethodName: "GetCredentialPolicy",

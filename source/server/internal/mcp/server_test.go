@@ -1660,6 +1660,10 @@ func (m *mockAgentClient) LifecycleRetire(context.Context, *proto.LifecycleContr
 	return nil, status.Error(codes.Unimplemented, "unexpected LifecycleRetire in MCP mock")
 }
 
+func (m *mockAgentClient) LookupConversationOwner(context.Context, *proto.LookupConversationOwnerRequest, ...grpc.CallOption) (*proto.LookupConversationOwnerResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "unexpected LookupConversationOwner in MCP mock")
+}
+
 func (m *mockAgentClient) ObserveTerminalClose(context.Context, *proto.ObserveTerminalCloseRequest, ...grpc.CallOption) (*proto.ObserveTerminalCloseResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "unexpected ObserveTerminalClose in MCP mock")
 }

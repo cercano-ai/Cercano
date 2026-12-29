@@ -12,6 +12,8 @@ Submit `/setup` without arguments or attachments to open the same wizard as **Ge
 
 Selecting saved history does not give you control. If a saved chat is read-only, use **Resume** when offered and wait for ownership before sending. A read-only reply viewer follows terminal replies when the agent supports it; it cannot configure or send. If live viewing ends, what remains visible may be saved history only.
 
+Resume, and Send on a chat you do not control, first try to reconnect to the running host that already has the chat. This stops nothing and works even where Cercano cannot stop the old host itself. If the chat is open in another client, you are asked before taking over. After reconnecting to another running host, or taking over from another client, Send keeps your draft and asks you to send again, because a new message can interrupt a reply still in progress. When this client's own host already has the chat and no other client is attached, one Send resumes and sends. The option to terminate the old host appears only when that host is unreachable or no longer holds the chat.
+
 Read the confirmation carefully: **takeover** removes the previous client's control and disconnects attached viewers, but leaves running work on its current host. **Terminate old host and recover** is different: it can interrupt every conversation and task on that host. Committed history is preserved, but unsaved output can be lost and pending writes or external effects may be uncertain. Neither Resume nor recovery replays interrupted actions. If Resume fails, do not assume the old host was stopped or resend work blindly.
 
 ## Sidebar and tasks
