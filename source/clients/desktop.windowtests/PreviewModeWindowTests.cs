@@ -426,6 +426,29 @@ public sealed class PreviewModeWindowTests
         Assert.Equal(overlay[0].Bottom, overlay[4].Bottom);
     });
 
+    [AvaloniaFact]
+    public Task SplitToolbarGlyphsMatchTheTabIconScale() => Run(async f =>
+    {
+        await f.OpenImage();
+        var tools = new[] { "Fit preview", "Preview at 100%", "Zoom out preview", "Zoom in preview", "Expand preview" }
+            .Select(f.Named).ToArray();
+        var tab = f.InkRows([f.Named("Close image tab")]).Single();
+        var toolbar = f.InkRows(tools);
+        var tabHeight = tab.Bottom - tab.Top + 1;
+        var heights = toolbar.Select(i => i.Bottom - i.Top + 1).ToArray();
+        var probe = $"ink tab={tabHeight} toolbar={string.Join(",", heights)}";
+        f.CaptureToolbar();
+        Assert.True(heights.All(h => h >= tabHeight - 1 && h <= tabHeight + 2), probe);
+        Assert.All(toolbar, ink => Assert.Equal(toolbar[0], ink));
+        Assert.All(tools, b => Assert.Equal(new Size(28, 28), b.Bounds.Size));
+
+        f.Click(f.PreviewImage);
+        await f.Until(() => f.Overlay.IsVisible);
+        f.Layout();
+        var overlay = f.InkRows([f.Get<Button>("OverlayFit")]).Single();
+        Assert.True(overlay.Bottom - overlay.Top + 1 > tabHeight + 4, $"overlay {overlay}");
+    });
+
     // Card = 1px border + 14px image margin on each side, plus the 44px toolbar; never below 320 × 180.
     [AvaloniaTheory]
     [InlineData(200, 120, 320, 194)]
@@ -668,6 +691,28 @@ public sealed class PreviewModeWindowTests
                 Assert.True(bottom >= top, $"{AutomationProperties.GetName(b)} painted nothing");
                 return (top, bottom);
             }).ToArray();
+        }
+
+        // Opt-in crop of the split preview tab/tool row into the ignored mockups folder.
+        public void CaptureToolbar()
+        {
+            if (Environment.GetEnvironmentVariable("CERCANO_CAPTURE_VISUALS") != "1") return;
+            Window.MouseMove(new Point(0, 0));
+            Layout();
+            var pane = Get<Grid>("PreviewPane");
+            var origin = pane.TranslatePoint(default, Window)!.Value;
+            using var frame = Window.CaptureRenderedFrame()!;
+            using var stream = new MemoryStream();
+            frame.Save(stream, PngBitmapEncoderOptions.Default);
+            using var bitmap = SKBitmap.Decode(stream.ToArray());
+            var crop = new SKRectI((int)origin.X, (int)origin.Y, (int)(origin.X + pane.Bounds.Width), (int)origin.Y + 40);
+            using var subset = new SKBitmap();
+            Assert.True(bitmap.ExtractSubset(subset, crop));
+            using var image = SKImage.FromBitmap(subset);
+            using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+            var dir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "bin", "mockups");
+            Directory.CreateDirectory(dir);
+            File.WriteAllBytes(Path.Combine(dir, "preview-toolbar-glyphs.png"), png.ToArray());
         }
 
         public void Capture(string name)

@@ -272,6 +272,11 @@
       <Setter Property="Width" Value="10"/>
       <Setter Property="Height" Value="10"/>
     </Style>
+    <!-- Split preview toolbar glyphs share the tab-row scale; hit areas stay 28px. -->
+    <Style Selector="StackPanel.preview-tools Button.icon Path">
+      <Setter Property="Width" Value="10"/>
+      <Setter Property="Height" Value="10"/>
+    </Style>
     <Style Selector="Button.icon:pointerover Path, Button.icon:focus-visible Path">
       <Setter Property="Stroke" Value="{DynamicResource Strong}"/>
     </Style>
@@ -1041,7 +1046,7 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </ScrollViewer>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
+            <StackPanel Grid.Column="1" Classes="preview-tools" Orientation="Horizontal" Spacing="2">
               <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding ShowingImagePreview}">
                 <Button Classes="icon" Click="FitImage" AutomationProperties.Name="Fit preview" ToolTip.Tip="Fit to view"><Path Data="M3 8V3H8 M16 3H21V8 M21 16V21H16 M8 21H3V16"/></Button>
                 <Button Classes="icon" Click="ActualSize" AutomationProperties.Name="Preview at 100%" ToolTip.Tip="Actual size (100%)"><Path Data="M3 7L7 3V21 M17 7L21 3V21 M12 9.5V10.5 M12 14.5V15.5"/></Button>
