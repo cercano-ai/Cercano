@@ -14,6 +14,9 @@ public sealed class ImageSurface : Grid
         AvaloniaProperty.Register<ImageSurface, SavedBlock?>(nameof(Block));
     public SavedBlock? Block { get => GetValue(BlockProperty); set => SetValue(BlockProperty, value); }
     public bool Thumbnail { get; init; }
+    /// False keeps Fit from enlarging an image past its pixel size, so the surface
+    /// can be sized to the displayed image. Explicit zoom still scales either way.
+    public bool UpscaleToFit { get; init; } = true;
     /// Reports the decoded pixel size ("640 × 320") for the preview toolbar.
     public Action<string>? Decoded { get; set; }
     private readonly Image image = new();
@@ -104,6 +107,12 @@ public sealed class ImageSurface : Grid
     {
         // Stretch.None paints at the source size whatever the bounds are.
         image.Stretch = !fit && scale == 1 ? Stretch.None : Stretch.Uniform;
+        // Arrange ignores StretchDirection, so cap the bounds too: they then match what is painted.
+        var capped = fit && !UpscaleToFit && pixels.Width > 0;
+        image.StretchDirection = capped ? StretchDirection.DownOnly : StretchDirection.Both;
+        (image.MaxWidth, image.MaxHeight) = capped
+            ? (pixels.Width, pixels.Height)
+            : (double.PositiveInfinity, double.PositiveInfinity);
         scroll.HorizontalScrollBarVisibility = scroll.VerticalScrollBarVisibility =
             fit ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         (image.Width, image.Height) = scale == 1
@@ -140,6 +149,7 @@ public sealed class ImageSurface : Grid
             if (pending != request) { result.Dispose(); return; }
             image.Source = bitmap = result;
             pixels = (result.PixelSize.Width, result.PixelSize.Height);
+            ApplyScale();
             message.Text = null;
             Decoded?.Invoke($"{result.PixelSize.Width} × {result.PixelSize.Height}");
         }

@@ -18,6 +18,8 @@ public partial class MainWindow
 {
     private const double ChatMargin = 18, PreviewBar = 52, ClickSlop = 4;
     private static readonly Size CompactChat = new(242, 48);
+    // Room for the title, the four zoom tools and Close around even a tiny image.
+    private static readonly Size OverlayImageCard = new(320, 180);
 
     private Action applyPaneLayout = () => { };
     private bool previewExpanded, expandedChatOpen, expandedChatLeft;
@@ -155,7 +157,13 @@ public partial class MainWindow
         OverlayDocument.Document = model.PreviewDocument;
         OverlayImage.Block = model.PreviewDocument == null ? model.PreviewImage : null;
         OverlayDocument.IsVisible = model.PreviewDocument != null;
-        OverlayImage.IsVisible = OverlayTools.IsVisible = model.PreviewDocument == null;
+        var image = model.PreviewDocument == null;
+        OverlayImage.IsVisible = OverlayTools.IsVisible = image;
+        // An image card is sized to the displayed image within the same margins; documents keep the full card.
+        PreviewOverlayCard.HorizontalAlignment = image ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        PreviewOverlayCard.VerticalAlignment = image ? VerticalAlignment.Center : VerticalAlignment.Stretch;
+        PreviewOverlayCard.MinWidth = image ? OverlayImageCard.Width : 0;
+        PreviewOverlayCard.MinHeight = image ? OverlayImageCard.Height : 0;
         PreviewOverlayTitle.Text = model.PreviewTabs.FirstOrDefault(t => t.Active)?.Name;
     }
 

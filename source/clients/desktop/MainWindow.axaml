@@ -1055,7 +1055,7 @@
                     ToolTip.Tip="Close (Escape)"><Path Data="M5 5L19 19 M19 5L5 19"/></Button>
           </Grid>
         </Border>
-        <vm:ImageSurface x:Name="OverlayImage" Grid.Row="1" Margin="14" AutomationProperties.Name="Large image preview"/>
+        <vm:ImageSurface x:Name="OverlayImage" Grid.Row="1" Margin="14" UpscaleToFit="False" AutomationProperties.Name="Large image preview"/>
         <vm:DocumentPreviewSurface x:Name="OverlayDocument" Grid.Row="1" TracksPosition="False" AutomationProperties.Name="Large document preview"/>
       </Grid>
     </Border>

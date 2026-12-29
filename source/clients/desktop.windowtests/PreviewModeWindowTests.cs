@@ -34,8 +34,8 @@ public sealed class PreviewModeWindowTests
 
         Assert.True(f.Get<Border>("PreviewBackdrop").Bounds.Size == f.Window.ClientSize);
         var card = f.Get<Border>("PreviewOverlayCard");
-        Assert.Equal(f.Window.ClientSize.Width / 2, card.Bounds.Center.X, 1);
-        Assert.Equal(f.Window.ClientSize.Height / 2, card.Bounds.Center.Y, 1);
+        Assert.Equal(f.Window.ClientSize.Width / 2, card.Bounds.Center.X, tolerance: 1);
+        Assert.Equal(f.Window.ClientSize.Height / 2, card.Bounds.Center.Y, tolerance: 1);
         Assert.True(card.Bounds.Width > pane.Width * 2);
         Assert.Equal(pane, f.Get<Grid>("PreviewPane").Bounds);
         Assert.True(f.Get<Grid>("PreviewPane").IsEffectivelyVisible);
@@ -426,9 +426,104 @@ public sealed class PreviewModeWindowTests
         Assert.Equal(overlay[0].Bottom, overlay[4].Bottom);
     });
 
-    private static async Task Run(Func<Fixture, Task> check)
+    // Card = 1px border + 14px image margin on each side, plus the 44px toolbar; never below 320 × 180.
+    [AvaloniaTheory]
+    [InlineData(200, 120, 320, 194)]
+    [InlineData(16, 16, 320, 180)]
+    [InlineData(400, 300, 430, 374)]
+    public Task SmallImageOverlayShrinksToTheImageWithoutUpscaling(int width, int height, double cardWidth, double cardHeight) =>
+        Run(new PixelSize(width, height), async f =>
     {
-        using var session = new Session();
+        await f.OpenImage();
+        var composer = f.Composer;
+        composer.Focus();
+        f.Click(f.PreviewImage);
+        var image = await f.OpenOverlayImage();
+
+        var card = f.Get<Border>("PreviewOverlayCard");
+        Assert.Equal(new Size(width, height), image.Bounds.Size);
+        Assert.Equal(new Size(cardWidth, cardHeight), card.Bounds.Size);
+        Assert.Equal(f.Window.ClientSize.Width / 2, card.Bounds.Center.X, tolerance: 1);
+        Assert.Equal(f.Window.ClientSize.Height / 2, card.Bounds.Center.Y, tolerance: 1);
+        var area = f.Get<ImageSurface>("OverlayImage");
+        var center = image.TranslatePoint(new Point(width / 2.0, height / 2.0), area)!.Value;
+        Assert.Equal(area.Bounds.Width / 2, center.X, 1);
+        Assert.Equal(area.Bounds.Height / 2, center.Y, 1);
+        foreach (var name in new[] { "PreviewOverlayTitle", "OverlayFit", "OverlayActualSize", "OverlayZoomOut", "OverlayZoomIn", "PreviewOverlayClose" })
+            Assert.True(f.Inside(f.Get<Control>(name), card), name);
+        Assert.True(f.Get<Control>("PreviewOverlayTitle").Bounds.Width > 40);
+        f.Capture($"overlay-small-{width}x{height}");
+
+        f.Click(f.Get<Button>("OverlayZoomIn"));
+        Assert.Equal(width * 1.25, image.Bounds.Width, 0);
+        f.Click(f.Get<Button>("OverlayActualSize"));
+        Assert.Equal(new Size(width, height), image.Bounds.Size);
+        f.Click(f.Get<Button>("OverlayFit"));
+        Assert.Equal(new Size(width, height), image.Bounds.Size);
+        Assert.Equal(new Size(cardWidth, cardHeight), card.Bounds.Size);
+
+        f.ClickAt(new Point(20, 400));
+        Assert.False(f.Overlay.IsVisible);
+        Assert.Same(composer, f.Focused);
+    });
+
+    [AvaloniaFact]
+    public Task LargeImageOverlayFitsInsideTheWindowAndFollowsResize() => Run(new PixelSize(2400, 1600), async f =>
+    {
+        await f.OpenImage();
+        f.Click(f.PreviewImage);
+        var image = await f.OpenOverlayImage();
+        var card = f.Get<Border>("PreviewOverlayCard");
+        foreach (var size in new[] { new Size(1440, 860), new Size(800, 650), new Size(1200, 900) })
+        {
+            (f.Window.Width, f.Window.Height) = (size.Width, size.Height);
+            f.Layout();
+            f.Layout();
+            var client = f.Window.ClientSize;
+            Assert.True(card.Bounds.Left >= 72 - 0.5 && card.Bounds.Right <= client.Width - 72 + 0.5, $"{size}: {card.Bounds}");
+            Assert.True(card.Bounds.Top >= 44 - 0.5 && card.Bounds.Bottom <= client.Height - 44 + 0.5, $"{size}: {card.Bounds}");
+            Assert.Equal(client.Width / 2, card.Bounds.Center.X, tolerance: 1);
+            Assert.Equal(client.Height / 2, card.Bounds.Center.Y, tolerance: 1);
+            // Fit keeps the aspect ratio and fills one side of the image area.
+            Assert.Equal(2400.0 / 1600, image.Bounds.Width / image.Bounds.Height, 2);
+            var area = f.Get<ImageSurface>("OverlayImage").Bounds.Size;
+            Assert.True(Math.Abs(image.Bounds.Width - area.Width) < 1 || Math.Abs(image.Bounds.Height - area.Height) < 1,
+                $"{size}: image {image.Bounds} area {area}");
+            Assert.True(f.Inside(f.Get<Button>("PreviewOverlayClose"), card));
+        }
+
+        // Actual size pans inside the same bounded card.
+        f.Click(f.Get<Button>("OverlayActualSize"));
+        Assert.Equal(new Size(2400, 1600), image.Bounds.Size);
+        Assert.True(card.Bounds.Right <= f.Window.ClientSize.Width - 72 + 0.5);
+        var scroll = f.Get<ImageSurface>("OverlayImage").GetVisualDescendants().OfType<ScrollViewer>().Single();
+        var start = scroll.TranslatePoint(new Point(200, 200), f.Window)!.Value;
+        f.Window.MouseDown(start, MouseButton.Left);
+        f.Window.MouseMove(start - new Point(60, 0), RawInputModifiers.LeftMouseButton);
+        f.Window.MouseUp(start - new Point(60, 0), MouseButton.Left);
+        f.Layout();
+        Assert.Equal(60, scroll.Offset.X);
+        f.Escape();
+        Assert.False(f.Overlay.IsVisible);
+    });
+
+    [AvaloniaFact]
+    public Task DocumentOverlayKeepsTheFullCard() => Run(new PixelSize(16, 16), async f =>
+    {
+        await f.OpenImage();
+        await f.OpenDocument();
+        f.ClickAt(f.BodyPoint());
+        await f.Until(() => f.Overlay.IsVisible);
+        f.Layout();
+        var client = f.Window.ClientSize;
+        Assert.Equal(new Rect(72, 44, client.Width - 144, client.Height - 88), f.Get<Border>("PreviewOverlayCard").Bounds);
+    });
+
+    private static async Task Run(Func<Fixture, Task> check) => await Run(new PixelSize(1280, 704), check);
+
+    private static async Task Run(PixelSize image, Func<Fixture, Task> check)
+    {
+        using var session = new Session { Image = image };
         var model = new WorkspaceViewModel();
         await model.LoadAsync(session, "fixture", default);
         model.Selected = model.Chats.Single(c => c.Id == "a");
@@ -470,6 +565,15 @@ public sealed class PreviewModeWindowTests
             Click(Named("Preview attached image"));
             await Until(() => PreviewImage.Source != null);
             Layout();
+        }
+
+        public async Task<Image> OpenOverlayImage()
+        {
+            await Until(() => Overlay.IsVisible);
+            var image = Get<ImageSurface>("OverlayImage").GetVisualDescendants().OfType<Image>().Single();
+            await Until(() => image.Source != null);
+            Layout();
+            return image;
         }
 
         public async Task OpenDocument()
@@ -579,6 +683,7 @@ public sealed class PreviewModeWindowTests
     private sealed class Session : IAgentSession, ITurnSession, IPromptSession
     {
         public bool AskPermission { get; set; }
+        public PixelSize Image { get; init; } = new(1280, 704);
         public TaskCompletionSource Finish { get; } = new();
         public List<(string Chat, string Text)> Sent { get; } = [];
         public List<(string Chat, bool Allow)> Decisions { get; } = [];
@@ -591,7 +696,7 @@ public sealed class PreviewModeWindowTests
         public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [EnumeratorCancellation] CancellationToken token)
         {
             await Task.Yield();
-            using var bitmap = new SKBitmap(1280, 704);
+            using var bitmap = new SKBitmap(Image.Width, Image.Height);
             bitmap.Erase(new SKColor(22, 32, 60));
             using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
             var content = JsonSerializer.Serialize<object[]>([
