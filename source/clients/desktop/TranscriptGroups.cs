@@ -59,6 +59,7 @@ internal sealed class TranscriptPresentation
         for (int i = 0; i < source.Count; i++)
         {
             var row = source[i];
+            if (row.HiddenPendingApproval) continue;
             // Later assistant rows of the same turn (after tools, notices or errors) get no new header.
             if (row.Kind is TranscriptKind.User or TranscriptKind.Recap) replied = false;
             else if (row.Kind == TranscriptKind.Assistant)
@@ -67,7 +68,7 @@ internal sealed class TranscriptPresentation
                 replied = true;
             }
             int end = i;
-            while (end < source.Count && source[end].Kind == TranscriptKind.Tool) end++;
+            while (end < source.Count && source[end].Kind == TranscriptKind.Tool && !source[end].HiddenPendingApproval) end++;
             if (end - i < 2)
             {
                 Add(row);

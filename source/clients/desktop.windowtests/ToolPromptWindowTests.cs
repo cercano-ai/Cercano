@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
+using System.Text.Json.Nodes;
 using Avalonia.VisualTree;
 using Google.Protobuf;
 using Xunit;
@@ -17,6 +18,158 @@ public class ToolPromptWindowTests
     private const string Reason = "We should decide how to stage the compatibility checks and roll out the migration before changing the current configuration loader.";
     private const string Args = "{ \"reason\": \"" + Reason + "\", \"effort\": \"config-migration\" }";
     private const string Disclosure = "Synthetic permission disclosure.";
+
+    private const string PlanApprovalArgs = """{"summary":"Stage the migration safely.","effort":"config-migration","spec_path":"efforts/config-migration/spec.md","plan_path":"efforts/config-migration/plan.md"}""";
+    private const string AutonomousArgs = """{"summary":"Stage the migration safely.","effort":"config-migration","spec_path":"efforts/config-migration/spec.md","plan_path":"efforts/config-migration/plan.md","reason":"The scope is well understood.","goal":"Migrate the configuration loader.","done_when":["Compatibility tests pass."],"constraints":["Preserve existing defaults."],"review_points":["Check fallback behavior."]}""";
+
+    [AvaloniaTheory]
+    [InlineData("request_plan_approval", PlanApprovalArgs, "Approve this plan and leave plan mode?")]
+    [InlineData("request_autonomous_execution", AutonomousArgs, "Run the approved plan autonomously?")]
+    public Task RawApprovalRequestShowsNativeReview(string tool, string args, string heading) =>
+        WithPrompt(tool, args, false, (_, _, window) =>
+        {
+            var current = VisibleText(window).Where(t => t.Text == $"Allow {tool} once?" || t.Text?.Contains(args) == true);
+            Assert.True(VisibleText(window).Any(t => t.Text == heading),
+                "Expected native approval heading; rendered: " + string.Join(" | ", current.Select(t => t.Text)));
+        }, disclosure: "");
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task ReviewShowsAllFieldsAndRoutesExactDecision(bool autonomous, bool allow) =>
+        WithPrompt(autonomous ? "request_autonomous_execution" : "request_plan_approval",
+            autonomous ? AutonomousArgs : PlanApprovalArgs, false, (fixture, chat, window) =>
+        {
+            var history = window.FindControl<MainChatHistoryView>("MainHistory")!;
+            var heading = Text(window, autonomous ? "Run the approved plan autonomously?" : "Approve this plan and leave plan mode?");
+            var review = heading.FindAncestorOfType<ApprovalReviewView>()!;
+            Assert.Same(history, review.FindAncestorOfType<ScrollViewer>());
+            Assert.Empty(review.GetVisualDescendants().OfType<ScrollViewer>());
+            Assert.Equal(FontWeight.SemiBold, heading.FontWeight);
+            Assert.NotNull(heading.Foreground);
+            List<string> expected = ["Stage the migration safely.", "config-migration", "efforts/config-migration/spec.md", "efforts/config-migration/plan.md"];
+            if (autonomous) expected.AddRange(["The scope is well understood.", "Migrate the configuration loader.",
+                "Completion criteria", "Compatibility tests pass.", "Constraints", "Preserve existing defaults.",
+                "Review points", "Check fallback behavior.",
+                "Tool permissions still apply. If you choose Not now, the plan stays approved and this turn ends."]);
+            else expected.Add("In Git, approval commits only the spec and plan on the current branch. If the commit fails, you stay in plan mode. Outside Git, no commit is made.");
+            foreach (var value in expected)
+                Assert.Equal(TextWrapping.Wrap, Assert.IsType<SelectableTextBlock>(Text(window, value)).TextWrapping);
+            Assert.Equal(autonomous ? 3 : 0, VisibleText(window).Count(t => t.Text == "•"));
+            Assert.Empty(review.GetVisualDescendants().OfType<ToggleButton>());
+            var toolLabel = autonomous ? "Request autonomous execution" : "Request plan approval";
+            var duplicates = VisibleText(window).Select(t => t.Text).Where(text =>
+                text?.Contains(fixture.ToolName) == true ||
+                text?.Contains(toolLabel, StringComparison.OrdinalIgnoreCase) == true ||
+                text == fixture.RawArgs || text == "Tool permission requested.");
+            Assert.Empty(duplicates);
+            Assert.Empty(fixture.Decisions);
+
+            if (allow && Environment.GetEnvironmentVariable("CERCANO_CAPTURE_VISUALS") == "1")
+                VisualCaptureTests.Save(window, autonomous ? "/tmp/cercano-autonomous-approval.png" : "/tmp/cercano-plan-approval.png");
+
+            var action = Button(window, (autonomous, allow) switch
+            {
+                (true, true) => "Start autonomous run", (true, false) => "Not now",
+                (false, true) => "Approve plan", _ => "Keep planning"
+            });
+            var stale = action.Command!;
+            Click(window, action);
+            Assert.Equal((chat, "tool-1", "prompt-1", allow, fixture.Proof), Assert.Single(fixture.Decisions));
+            stale.Execute(null);
+            Assert.Single(fixture.Decisions);
+            window.UpdateLayout();
+            Assert.Empty(window.GetVisualDescendants().OfType<ApprovalReviewView>());
+        }, disclosure: "");
+
+    [AvaloniaFact]
+    public Task LongReviewScrollsInChatWithFixedActionsAndExtraFields() =>
+        WithPrompt("request_autonomous_execution", LongBrief(), false, (_, _, window) =>
+        {
+            var history = window.FindControl<MainChatHistoryView>("MainHistory")!;
+            var review = Assert.Single(history.GetVisualDescendants().OfType<ApprovalReviewView>());
+            var heading = Text(window, "Run the approved plan autonomously?");
+            var toggle = Assert.Single(review.GetVisualDescendants().OfType<ToggleButton>());
+            var start = Button(window, "Start autonomous run");
+            var decline = Button(window, "Not now");
+            var startPosition = start.TranslatePoint(default, window);
+            var declinePosition = decline.TranslatePoint(default, window);
+            var offset = history.Offset.Y;
+            var last = Text(window, "Final review point remains available.");
+            double Y(Control control) => control.TranslatePoint(default, history)!.Value.Y;
+            Assert.InRange(Y(heading), 0, 100);
+            Assert.True(Y(last) > history.Viewport.Height);
+            Assert.DoesNotContain(VisibleText(window), t => t.Text?.Contains("future_field") == true);
+            history.Offset = new Vector(0, offset + history.Viewport.Height / 2);
+            window.UpdateLayout();
+            Assert.True(Y(heading) < 0);
+            history.Offset = new Vector(0, history.Extent.Height - history.Viewport.Height);
+            window.UpdateLayout();
+            Assert.True(history.Offset.Y > offset);
+            Assert.InRange(Y(last) + last.Bounds.Height, 0, history.Viewport.Height);
+            Assert.Equal(startPosition, start.TranslatePoint(default, window));
+            Assert.Equal(declinePosition, decline.TranslatePoint(default, window));
+            Click(window, toggle);
+            window.UpdateLayout();
+            var extra = Assert.Single(VisibleText(window), t => t.Text?.Contains("future_field") == true);
+            Assert.Equal("{\n  \"future_field\":{\"text\":\"Preserve this extra\"}\n}", extra.Text);
+            Assert.InRange(Y(extra) + extra.Bounds.Height, 0, history.Viewport.Height);
+            Assert.Equal(startPosition, start.TranslatePoint(default, window));
+            Assert.Equal(declinePosition, decline.TranslatePoint(default, window));
+        }, disclosure: "");
+
+    [AvaloniaTheory]
+    [InlineData("request_plan_approval", "{\"summary\":false,\"effort\":\"a\"}", false)]
+    [InlineData("request_autonomous_execution", "{\"goal\":\"A\",\"Goal\":\"B\"}", false)]
+    [InlineData("request_autonomous_execution", "{\"goal\":\"A\",\"constraints\":[42]}", false)]
+    [InlineData("request_plan_approval", PlanApprovalArgs, true)]
+    public Task UnsafeReviewRetainsRawFallback(string tool, string args, bool destructive) =>
+        WithPrompt(tool, args, destructive, (_, _, window) =>
+        {
+            Text(window, (destructive ? "Destructive action · " : "") + $"Allow {tool} once?");
+            Text(window, Disclosure + "\n" + args);
+            Button(window, "Allow once");
+            Assert.Empty(window.GetVisualDescendants().OfType<ApprovalReviewView>());
+        });
+
+    [AvaloniaFact]
+    public Task ReviewAndItsActionsStayWithTheOriginatingChat() =>
+        WithPrompt("request_plan_approval", PlanApprovalArgs, false, (fixture, _, window) =>
+        {
+            var model = Assert.IsType<WorkspaceViewModel>(window.DataContext);
+            var origin = model.Selected;
+            var action = Button(window, "Approve plan");
+            var command = action.Command!;
+            model.Selected = new("another-chat", "Another chat", "", "");
+            window.UpdateLayout();
+            Assert.Empty(window.GetVisualDescendants().OfType<ApprovalReviewView>());
+            Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && Equals(b.Content, "Approve plan"));
+            command.Execute(null);
+            Assert.Empty(fixture.Decisions);
+            model.Selected = origin;
+            window.UpdateLayout();
+            Text(window, "Approve this plan and leave plan mode?");
+            Button(window, "Approve plan");
+        }, disclosure: "");
+
+    private static string LongBrief()
+    {
+        var brief = JsonNode.Parse(AutonomousArgs)!.AsObject();
+        brief["summary"] = string.Join('\n', Enumerable.Repeat("A long plan summary, with concrete context for reviewing the migration.", 60));
+        brief["review_points"] = new JsonArray("Check fallback behavior.", "Final review point remains available.");
+        brief["future_field"] = JsonNode.Parse("""{"text":"Preserve this extra"}""");
+        return brief.ToJsonString();
+    }
+
+    private static void Click(MainWindow window, Control button)
+    {
+        var center = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window);
+        Assert.NotNull(center);
+        window.MouseDown(center.Value, MouseButton.Left);
+        window.MouseUp(center.Value, MouseButton.Left);
+    }
 
     [AvaloniaFact]
     public Task MinimalPlanRequestHasNoDuplicateArguments() =>
@@ -208,6 +361,8 @@ public class ToolPromptWindowTests
 
     private sealed class Fixture(string tool, string args, bool destructive, string disclosure) : IAgentSession, ITurnSession, IPromptSession
     {
+        public string ToolName => tool;
+        public string RawArgs => args;
         public string? PinnedConversation => null;
         public ByteString Proof { get; } = ByteString.CopyFrom(new byte[32]);
         public TaskCompletionSource Finish { get; } = new();
@@ -216,6 +371,8 @@ public class ToolPromptWindowTests
         public async IAsyncEnumerable<Agent.StreamProcessResponse> SendAsync(string id, string text,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
         {
+            if (tool is "request_plan_approval" or "request_autonomous_execution")
+                yield return new() { ToolUseStart = new() { ToolUseId = "tool-1", ToolName = tool } };
             yield return new() { PermissionRequired = new()
             {
                 ToolName = tool, ArgsJson = args, Disclosure = disclosure, Destructive = destructive,

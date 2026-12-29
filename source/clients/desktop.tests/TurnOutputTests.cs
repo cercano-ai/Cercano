@@ -145,6 +145,36 @@ public sealed class TurnOutputTests
         Check(rows[2], TranscriptKind.Assistant, "Partial");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NativeReviewReplacesPendingCallButNotItsOutcome(bool failed)
+    {
+        const string name = "request_plan_approval";
+        var rows = new TranscriptRows();
+        var turn = new TurnOutput(rows);
+        turn.Apply(Tool("approval", name));
+        turn.Apply(Tool("other", "read"));
+        var approval = rows[0];
+        Assert.True(rows.Display[0].IsToolGroup);
+
+        turn.Apply(new() { PermissionRequired = new() { ToolUseId = "approval", ToolName = name } }, nativeApproval: true);
+
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(1, rows.Display.Count);
+        Assert.Same(rows[1], rows.Display[0]);
+        turn.Apply(new()
+        {
+            ToolExecComplete = new() { ToolUseId = "approval", IsError = failed, Summary = "Checkpoint result" }
+        });
+
+        Assert.False(approval.IsStreaming);
+        Assert.Equal(failed, approval.DetailIsError);
+        Assert.Equal(failed ? name : $"{name}: Checkpoint result", approval.Text);
+        Assert.Equal([approval, rows[1]], rows.Display.Members(rows.Display[0]));
+        if (failed) Assert.Same(approval, rows.Display[1]);
+    }
+
     [Fact]
     public void PermissionAndAuthenticationProduceOnlyGenericWarnings()
     {

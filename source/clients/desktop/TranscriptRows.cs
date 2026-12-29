@@ -53,6 +53,8 @@ public sealed class TranscriptRow : INotifyPropertyChanged
     public string? DetailArgs { get; internal set; }
     public string? DetailResult { get; internal set; }
     public bool DetailIsError { get; internal set; }
+    internal bool ApprovalCall { get; set; }
+    internal bool HiddenPendingApproval => ApprovalCall && IsStreaming;
     public bool HasDetail { get; internal set; }
     public Action<TranscriptRow, bool>? ToggleDetail { get; internal set; }
 
@@ -201,6 +203,7 @@ public sealed class TranscriptRows
         var row = byId[id];
         var wasStreaming = row.IsStreaming;
         row.Update(text, complete);
+        if (complete && wasStreaming && row.ApprovalCall) InvalidateDisplay();
         if (text.Length == 0)
         {
             // A tool call finishing without new text still changes its line (running → done)
@@ -215,6 +218,18 @@ public sealed class TranscriptRows
         TextUpdates++;
         Updated?.Invoke(row);
         display?.SourceUpdated(row);
+    }
+
+    internal void MarkApprovalCall(TranscriptRow row)
+    {
+        row.ApprovalCall = true;
+        InvalidateDisplay();
+    }
+
+    private void InvalidateDisplay()
+    {
+        display?.Invalidate();
+        RaiseRegrouped();
     }
 
     public void Complete(string id) => AppendDelta(id, "", true);

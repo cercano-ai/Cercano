@@ -27,7 +27,23 @@ public class HistoryView : ScrollViewer
 
 public sealed class MainChatHistoryView : HistoryView
 {
-    public MainChatHistoryView() : base(true) { }
+    public static readonly StyledProperty<ToolPrompt?> ApprovalProperty =
+        AvaloniaProperty.Register<MainChatHistoryView, ToolPrompt?>(nameof(Approval));
+
+    public ToolPrompt? Approval
+    {
+        get => GetValue(ApprovalProperty);
+        set => SetValue(ApprovalProperty, value);
+    }
+
+    public MainChatHistoryView() : base(true)
+    {
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == ApprovalProperty || e.Property == ContentProperty)
+                (Content as TranscriptControl)?.SetApproval(Approval);
+        };
+    }
 }
 
 public partial class MainWindow : Window

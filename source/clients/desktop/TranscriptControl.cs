@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 
 namespace Cercano.Desktop;
 
@@ -24,7 +25,26 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     private readonly TrailingActivityView trailer = new();
     private bool trailerPlaced;
     internal TrailingActivityView Trailer => trailer;
-    private double TrailerHeight => Rows.Activity != null ? TrailingActivityView.LineHeight : 0;
+    private double TrailerHeight => review == null && Rows.Activity != null ? TrailingActivityView.LineHeight : 0;
+
+    // The pending review is a transient part of the chat scroll extent, not a
+    // history row. Its offset must never become a persisted row bookmark.
+    private ApprovalReviewView? review;
+    private double? tailInset;
+    private bool revealReview;
+
+    internal void SetApproval(ToolPrompt? prompt)
+    {
+        if (prompt?.HasReview != true) prompt = null;
+        if (ReferenceEquals(review?.Prompt, prompt)) return;
+        if (review != null) Children.Remove(review);
+        review = prompt == null ? null : new ApprovalReviewView(prompt);
+        tailInset = null;
+        revealReview = review != null;
+        if (review != null) Children.Add(review);
+        SyncTrailer();
+        JumpToLatest();
+    }
 
     public static readonly DirectProperty<TranscriptControl, bool> FollowingProperty =
         AvaloniaProperty.RegisterDirect<TranscriptControl, bool>(nameof(Following), control => control.Following,
@@ -33,7 +53,7 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     private bool following = true;
     public TranscriptRows Rows { get; }
     public bool Following => following;
-    public (string Id, double Inset)? Anchor => Following ? null : (Shown[first].Id, inset);
+    public (string Id, double Inset)? Anchor => Following || tailInset != null || first >= Shown.Count ? null : (Shown[first].Id, inset);
     // Rows as displayed: contiguous tool rows fold into summary rows.
     internal TranscriptPresentation Shown => Rows.Display;
     public int RealizedCount => realized.Count;
@@ -91,7 +111,7 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     private void SyncTrailer()
     {
         trailer.Activity = Rows.Activity;
-        var wanted = Rows.Activity != null;
+        var wanted = review == null && Rows.Activity != null;
         if (wanted && !Children.Contains(trailer)) Children.Add(trailer);
         else if (!wanted) Children.Remove(trailer);
     }
@@ -118,6 +138,7 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     public void JumpToLatest()
     {
         Rows.ScrollBookmark = null;
+        tailInset = null;
         SetAndRaise(FollowingProperty, ref following, true);
         InvalidateMeasure();
     }
@@ -141,6 +162,7 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
 
     private void SetAnchor(int index, double rowInset)
     {
+        tailInset = null;
         first = index;
         anchorRow = Shown[index];
         inset = index == 0 && Banner != null ? rowInset : Math.Max(0, rowInset);
@@ -158,12 +180,20 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         get => published;
         set
         {
-            if (publishing || Shown.Count == 0 || value.Y == Offset.Y) return;
+            if (publishing || (Shown.Count == 0 && review == null) || value.Y == Offset.Y) return;
             var y = Math.Max(0, value.Y);
             if (y >= Extent.Height - Viewport.Height) JumpToLatest();
             else
             {
                 var rowY = y - bannerHeight;
+                var rowsHeight = heights.Top(Shown.Count);
+                if (review != null && rowY >= rowsHeight)
+                {
+                    SetTailAnchor(rowY - rowsHeight);
+                    InvalidateMeasure();
+                    return;
+                }
+                if (Shown.Count == 0) return;
                 int lo = 0, hi = Shown.Count;
                 while (hi - lo > 1)
                 {
@@ -179,6 +209,14 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         }
     }
 
+    private void SetTailAnchor(double offset)
+    {
+        tailInset = offset;
+        anchorRow = null;
+        Rows.ScrollBookmark = null;
+        SetAndRaise(FollowingProperty, ref following, false);
+    }
+
     public bool CanHorizontallyScroll { get; set; }
     public bool CanVerticallyScroll { get; set; } = true;
     public bool IsLogicalScrollEnabled => true;
@@ -186,7 +224,17 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
     public Size PageScrollSize => Viewport;
     public event EventHandler? ScrollInvalidated;
     public void RaiseScrollInvalidated(EventArgs e) => ScrollInvalidated?.Invoke(this, e);
-    public bool BringIntoView(Control target, Rect targetRect) => false;
+    public bool BringIntoView(Control target, Rect targetRect)
+    {
+        if (review == null || !review.IsVisualAncestorOf(target) ||
+            target.TranslatePoint(targetRect.TopLeft, review) is not { } origin) return false;
+        var y = bannerHeight + heights.Top(Shown.Count) + TrailerHeight + origin.Y;
+        if (y < Offset.Y) Offset = new(0, y);
+        else if (y + targetRect.Height > Offset.Y + Viewport.Height)
+            Offset = new(0, y - Math.Max(0, Viewport.Height - targetRect.Height));
+        else return false;
+        return true;
+    }
     public Control? GetControlInDirection(NavigationDirection direction, Control? from) => null;
 
     protected override Size MeasureOverride(Size availableSize)
@@ -232,37 +280,60 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         // Fill forward from the identity anchor, or backward from the tail. Backfill
         // when a resize or an estimated scrollbar jump would leave blank space.
         var height = availableSize.Height;
-        var tail = TrailerHeight;
-        trailerPlaced = false;
-        if (shown.Count > 0 && height > 0)
+        review?.Measure(new(width, double.PositiveInfinity));
+        var tail = TrailerHeight + (review?.DesiredSize.Height ?? 0);
+        if (revealReview && height > 0)
         {
-            if (Following) first = shown.Count;
-            double start = Following ? 0 : -Math.Max(-bannerHeight, inset);
-            double bottom = start;
-            for (int i = first; i < shown.Count && bottom < height; i++)
-            {
-                var view = MeasureRow(i);
-                if (i == first) start = bottom = -Math.Clamp(inset, -bannerHeight, Math.Max(0, view.DesiredSize.Height - 1));
-                layout.Add(view);
-                bottom += view.DesiredSize.Height;
-            }
-            // The trailer follows the last row; it only counts when that row was reached.
-            if (!Following && tail > 0 && first + layout.Count == shown.Count && bottom < height)
-            {
-                trailerPlaced = true;
-                bottom += tail;
-            }
-            double top = Following ? height - tail : start + Math.Max(0, height - bottom);
-            if (Following) trailerPlaced = tail > 0;
-            while (top > 0 && first > 0)
-            {
-                var view = MeasureRow(--first);
-                top -= view.DesiredSize.Height;
-                layout.Insert(0, view);
-            }
-            inset = first == 0 ? Math.Max(-bannerHeight, -top) : Math.Max(0, -top);
+            revealReview = false;
+            if (tail > height) SetTailAnchor(Math.Min(TrailerHeight, tail - height));
         }
-        else if (shown.Count == 0) inset = -bannerHeight;
+        trailerPlaced = false;
+        if (tailInset is { } offset && tail > height)
+        {
+            first = shown.Count;
+            inset = Math.Min(offset, tail - height);
+            tailInset = inset;
+            trailerPlaced = true;
+        }
+        else
+        {
+            if (tailInset != null) JumpToLatest();
+            if (shown.Count == 0 && review != null)
+            {
+                first = 0;
+                inset = -Math.Max(bannerHeight, height - tail);
+                trailerPlaced = true;
+            }
+            else if (shown.Count > 0 && height > 0)
+            {
+                if (Following) first = shown.Count;
+                double start = Following ? 0 : -Math.Max(-bannerHeight, inset);
+                double bottom = start;
+                for (int i = first; i < shown.Count && bottom < height; i++)
+                {
+                    var view = MeasureRow(i);
+                    if (i == first) start = bottom = -Math.Clamp(inset, -bannerHeight, Math.Max(0, view.DesiredSize.Height - 1));
+                    layout.Add(view);
+                    bottom += view.DesiredSize.Height;
+                }
+                // The trailer follows the last row; it only counts when that row was reached.
+                if (!Following && tail > 0 && first + layout.Count == shown.Count && bottom < height)
+                {
+                    trailerPlaced = true;
+                    bottom += tail;
+                }
+                double top = Following ? height - tail : start + Math.Max(0, height - bottom);
+                if (Following) trailerPlaced = tail > 0;
+                while (top > 0 && first > 0)
+                {
+                    var view = MeasureRow(--first);
+                    top -= view.DesiredSize.Height;
+                    layout.Insert(0, view);
+                }
+                inset = first == 0 ? Math.Max(-bannerHeight, -top) : Math.Max(0, -top);
+            }
+            else if (shown.Count == 0) inset = -bannerHeight;
+        }
         anchorRow = first < shown.Count ? shown[first] : null;
         foreach (var row in stale)
         {
@@ -270,9 +341,9 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
             realized.Remove(row);
         }
         Viewport = availableSize;
-        if (tail > 0) trailer.Measure(new(width, tail));
+        if (TrailerHeight > 0) trailer.Measure(new(width, TrailerHeight));
         Extent = new(width, Math.Max(height, bannerHeight + heights.Top(shown.Count) + tail));
-        published = new(0, shown.Count == 0 ? 0 : bannerHeight + heights.Top(first) + inset);
+        published = new(0, Math.Max(0, bannerHeight + heights.Top(first) + inset));
         publishing = true;
         try { RaiseScrollInvalidated(EventArgs.Empty); }
         finally { publishing = false; }
@@ -284,7 +355,7 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         double y = -inset;
         if (Banner is { } banner)
         {
-            var visible = first == 0 && y > 0 && y - bannerHeight < finalSize.Height && finalSize.Height > 0;
+            var visible = tailInset == null && first == 0 && y > 0 && y - bannerHeight < finalSize.Height && finalSize.Height > 0;
             banner.Arrange(visible ? new Rect(0, y - bannerHeight, finalSize.Width, bannerHeight) : default);
             banner.SetInViewport(visible);
         }
@@ -294,8 +365,15 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
             y += view.DesiredSize.Height;
         }
         // Off-screen (zero height) when no turn is open or the tail is scrolled away.
-        if (Rows.Activity != null)
+        if (TrailerHeight > 0)
             trailer.Arrange(trailerPlaced ? new Rect(0, y, finalSize.Width, TrailerHeight) : new Rect(0, finalSize.Height, finalSize.Width, 0));
+        if (review != null)
+        {
+            var top = y + TrailerHeight;
+            var visible = trailerPlaced && top < finalSize.Height && top + review.DesiredSize.Height > 0;
+            review.Arrange(visible ? new Rect(0, top, finalSize.Width, review.DesiredSize.Height)
+                : new Rect(0, finalSize.Height, finalSize.Width, review.DesiredSize.Height));
+        }
         return finalSize;
     }
 

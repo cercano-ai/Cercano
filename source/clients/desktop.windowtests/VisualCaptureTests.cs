@@ -275,7 +275,7 @@ public class VisualCaptureTests
         window.UpdateLayout();
     }
 
-    private static void Save(MainWindow window, string path)
+    internal static void Save(MainWindow window, string path)
     {
         window.UpdateLayout();
         using var frame = window.CaptureRenderedFrame();

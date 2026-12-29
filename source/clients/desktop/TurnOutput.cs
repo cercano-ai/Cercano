@@ -25,7 +25,9 @@ public sealed class TurnOutput(TranscriptRows rows)
 
     internal bool WaitBlockedOnly => tools.Count != 0 && tools.Values.All(t => t.Text == "task_wait");
 
-    public void Apply(Wire.StreamProcessResponse message)
+    public void Apply(Wire.StreamProcessResponse message) => Apply(message, nativeApproval: false);
+
+    internal void Apply(Wire.StreamProcessResponse message, bool nativeApproval)
     {
         switch (message.PayloadCase)
         {
@@ -56,6 +58,14 @@ public sealed class TurnOutput(TranscriptRows rows)
                 break;
             case Payload.PermissionRequired:
                 Completed = false;
+                if (nativeApproval)
+                {
+                    // The review replaces the pending call and warning, not its eventual result.
+                    var request = message.PermissionRequired;
+                    BeginTool(request.ToolUseId, request.ToolName);
+                    rows.MarkApprovalCall(tools[request.ToolUseId]);
+                    break;
+                }
                 Append(TranscriptKind.Warning, message.PermissionRequired.SupportsExactDecision
                     ? "Tool permission requested." : "Tool permission is required. This client cannot respond to permission requests.");
                 break;

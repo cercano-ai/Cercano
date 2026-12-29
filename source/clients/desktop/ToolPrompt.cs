@@ -29,6 +29,9 @@ public sealed partial class AgentSession : IPromptSession
     }
 }
 
+public sealed record ApprovalSection(string Label, string? Text, IReadOnlyList<string>? Bullets = null);
+public sealed record ApprovalReview(string Approve, string Decline, IReadOnlyList<ApprovalSection> Sections, string Consequences);
+
 // The command captures the rendered request, never a mutable 'current request' ID.
 public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, bool, Task> decide)
 {
@@ -37,11 +40,14 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
     public string? PlanReason { get; private init; }
     public string? PlanEffort { get; private init; }
     public string? AdditionalArguments { get; private init; }
+    public ApprovalReview? Review { get; private init; }
+    public bool HasReview => Review != null;
+    public string DenyLabel => Review?.Decline ?? "Deny";
     public bool HasPlanSummary => PlanReason != null;
     public bool HasPlanEffort => PlanEffort != null;
     public bool HasDetails => Details.Length != 0;
-    public bool HasAdditionalArguments => AdditionalArguments != null;
-    public string AllowLabel => HasPlanSummary ? "Enter plan mode" : "Allow once";
+    public bool ShowLegacyAdditionalArguments => !HasReview && AdditionalArguments != null;
+    public string AllowLabel => Review?.Approve ?? (HasPlanSummary ? "Enter plan mode" : "Allow once");
     public Task AllowOnce() => decide(this, true);
     public Task Deny() => decide(this, false);
 
@@ -52,15 +58,17 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
         var risk = request.Destructive ? "Destructive action · " : "";
         var heading = $"{risk}Allow {request.ToolName} once?";
 
-        // Only the two known presentations can account for arguments. Free-form
-        // disclosures from other tools are not evidence that a value is shown.
-        if ((request.ToolName == "suggest_plan" && !request.Destructive) || request.ToolName == "plan_experiment")
+        // Free-form disclosures are not evidence that an argument is shown.
+        var review = request.ToolName is "request_plan_approval" or "request_autonomous_execution";
+        if ((!request.Destructive && (review || request.ToolName == "suggest_plan")) || request.ToolName == "plan_experiment")
         {
             try
             {
                 using var doc = JsonDocument.Parse(args);
                 if (doc.RootElement.ValueKind == JsonValueKind.Object && ReadFields(doc.RootElement) is { } fields)
                 {
+                    if (review && ReadApprovalReview(request.ToolName == "request_plan_approval", fields, disclosure, decide) is { } native)
+                        return native;
                     if (request.ToolName == "suggest_plan" && StringField(fields, "reason") is { } reason)
                     {
                         var effort = StringField(fields, "effort");
@@ -68,13 +76,13 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
                             return new("Enter plan mode?", disclosure, decide)
                             {
                                 PlanReason = reason, PlanEffort = effort,
-                                AdditionalArguments = RemainingFields(fields, "reason", "effort")
+                                AdditionalArguments = RemainingFields(fields, ["reason", "effort"])
                             };
                     }
                     else if (request.ToolName == "plan_experiment" && ExperimentArgumentsShown(fields, disclosure))
                         return new(heading, disclosure, decide)
                         {
-                            AdditionalArguments = RemainingFields(fields, "package", "test")
+                            AdditionalArguments = RemainingFields(fields, ["package", "test"])
                         };
                 }
             }
@@ -105,13 +113,83 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
     {
         if (!fields.TryGetValue(name, out var field) || !field.NameEquals(name) || field.Value.ValueKind != JsonValueKind.String)
             return null;
-        var value = field.Value.GetString();
-        // Don't claim invisible/control characters or a possible truncation marker
-        // are represented by the display text. The original JSON stays visible.
+        return SafeText(field.Value);
+    }
+
+    private static string? SafeText(JsonElement element, bool multiline = false)
+    {
+        if (element.ValueKind != JsonValueKind.String) return null;
+        var value = element.GetString();
+        // Keep the raw arguments if a value cannot be rendered faithfully.
         return !string.IsNullOrWhiteSpace(value) && !value.TrimEnd().EndsWith('…') &&
-            !value.EnumerateRunes().Any(r => System.Text.Rune.GetUnicodeCategory(r) is
-                System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format)
+            !value.EnumerateRunes().Any(r => !(multiline && r.Value == '\n') &&
+                System.Text.Rune.GetUnicodeCategory(r) is
+                    System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format)
             ? value : null;
+    }
+
+    private static ToolPrompt? ReadApprovalReview(bool plan, Dictionary<string, JsonProperty> fields,
+        string disclosure, Func<ToolPrompt, bool, Task> decide)
+    {
+        List<ApprovalSection> sections = [];
+        HashSet<string> represented = new(StringComparer.Ordinal);
+        string? effort = null;
+        bool Text(string name, string label, bool required = false, bool multiline = false, string? absent = null)
+        {
+            if (!fields.TryGetValue(name, out var field))
+            {
+                if (absent != null) sections.Add(new(label, absent));
+                return !required;
+            }
+            if (!field.NameEquals(name) || SafeText(field.Value, multiline) is not { } text) return false;
+            sections.Add(new(label, text));
+            represented.Add(name);
+            if (name == "effort") effort = text;
+            return true;
+        }
+        bool List(string name, string label)
+        {
+            if (!fields.TryGetValue(name, out var field)) return true;
+            if (!field.NameEquals(name) || field.Value.ValueKind != JsonValueKind.Array) return false;
+            List<string> bullets = [];
+            foreach (var entry in field.Value.EnumerateArray())
+            {
+                if (SafeText(entry, multiline: true) is not { } text) return false;
+                bullets.Add(text);
+            }
+            sections.Add(bullets.Count == 0 ? new(label, "None specified.") : new(label, null, bullets));
+            represented.Add(name);
+            return true;
+        }
+        string? DefaultPath(string name)
+        {
+            if (!plan) return null;
+            var dir = effort!.Trim();
+            if (dir.StartsWith("./", StringComparison.Ordinal)) dir = dir[2..];
+            if (!dir.StartsWith("efforts/", StringComparison.Ordinal)) dir = "efforts/" + dir;
+            // Show the usual default path without guessing how the host resolves unusual paths.
+            return Matches(dir, @"\Aefforts/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+/?\z")
+                ? $"{dir.TrimEnd('/')}/{name} (default)" : $"{name} in the declared effort (default)";
+        }
+
+        if (!Text("summary", plan ? "Summary" : "Plan summary", required: plan, multiline: true) ||
+            !Text("effort", "Effort", required: plan) ||
+            !Text("spec_path", "Spec path", absent: DefaultPath("spec.md")) ||
+            !Text("plan_path", "Plan path", absent: DefaultPath("plan.md")) ||
+            (!plan && (!Text("reason", "Reason", multiline: true) || !Text("goal", "Goal", required: true, multiline: true) ||
+                !List("done_when", "Completion criteria") || !List("constraints", "Constraints") || !List("review_points", "Review points"))))
+            return null;
+
+        if (!string.IsNullOrEmpty(disclosure)) sections.Add(new("Request disclosure", disclosure));
+        return new(plan ? "Approve this plan and leave plan mode?" : "Run the approved plan autonomously?", "", decide)
+        {
+            Review = plan
+                ? new("Approve plan", "Keep planning", sections,
+                    "In Git, approval commits only the spec and plan on the current branch. If the commit fails, you stay in plan mode. Outside Git, no commit is made.")
+                : new("Start autonomous run", "Not now", sections,
+                    "Tool permissions still apply. If you choose Not now, the plan stays approved and this turn ends."),
+            AdditionalArguments = RemainingFields(fields, represented)
+        };
     }
 
     private static bool Matches(string? value, string pattern) =>
@@ -132,9 +210,9 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
             argv.SequenceEqual(["go", "test", "-count=1", "-timeout=60s", "-run=^" + test + "$", package]);
     }
 
-    private static string? RemainingFields(Dictionary<string, JsonProperty> fields, string first, string second)
+    private static string? RemainingFields(Dictionary<string, JsonProperty> fields, IReadOnlyCollection<string> represented)
     {
-        var extra = fields.Values.Where(f => !f.NameEquals(first) && !f.NameEquals(second)).ToArray();
+        var extra = fields.Values.Where(f => !represented.Contains(f.Name)).ToArray();
         // Keep raw property text (including nested values, escapes and duplicate
         // names inside those values); don't round-trip via a dictionary serializer.
         return extra.Length == 0 ? null : "{\n  " + string.Join(",\n  ", extra) + "\n}";
@@ -147,26 +225,28 @@ public sealed partial class WorkspaceViewModel
     private readonly Dictionary<string, PendingApproval> prompts = new();
     public ToolPrompt? CurrentPrompt => !MainVisible || selected == null ? null : prompts.GetValueOrDefault(selected.Id)?.Prompt;
 
-    private void RequestPermission(string chat, ITurnSession sender, Agent.PermissionRequired request,
+    private bool RequestPermission(string chat, ITurnSession sender, Agent.PermissionRequired request,
         TranscriptRows rows, CancellationToken token)
     {
         var tool = request.ToolUseId;
         var id = request.InputRequestId;
         if (Viewing || !OwnsTurn(chat, sender) || request.BackgroundTurn || !request.SupportsExactDecision ||
             sender is not IPromptSession session || string.IsNullOrWhiteSpace(tool) ||
-            string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(request.ToolName)) return;
+            string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(request.ToolName)) return false;
         // Capture the immutable value, not the mutable wire message. Never display or save it.
         var proof = request.DecisionProof;
         if (sender.PinnedConversation == null && proof.Length != 32)
         {
             rows.Append(new(Guid.NewGuid().ToString(), TranscriptKind.Warning,
                 "This agent cannot verify the initiating client. Desktop approval is unavailable."));
-            return;
+            return false;
         }
-        prompts[chat] = new(ToolPrompt.FromRequest(request, Decide), sender, token);
+        var approval = ToolPrompt.FromRequest(request, Decide);
+        prompts[chat] = new(approval, sender, token);
         RefreshInputAttention();
         UpdateActions();
         Alerts?.Pending();
+        return approval.HasReview;
 
         async Task Decide(ToolPrompt shown, bool allow)
         {

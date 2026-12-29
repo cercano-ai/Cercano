@@ -319,9 +319,9 @@ public sealed partial class WorkspaceViewModel
             await foreach (var message in stream)
             {
                 restoreUnanswered = null;
-                if (message.PermissionRequired is { } prompt)
+                var nativeApproval = message.PermissionRequired is { } prompt &&
                     RequestPermission(chat.Id, service, prompt, rows, stop.Token);
-                else if (message.RolloverOffered is { } offer)
+                if (message.RolloverOffered is { } offer)
                 {
                     // Intercepted before the output: TurnOutput drops this payload today.
                     OfferRollover(chat.Id, offer.OfferId, offer.Reason, offer.HandoffPreview);
@@ -335,7 +335,7 @@ public sealed partial class WorkspaceViewModel
                     continue;
                 }
                 if (message.FinalResponse is { ValidationErrors.Length: > 0 }) validationError = true;
-                output.Apply(message);
+                output.Apply(message, nativeApproval);
                 activity.Observe(message);
                 activity.Sync(output.RunningTools, output.StreamingText, active: true);
                 // A prompt staged during dispatch gets the first-submit treatment once the
