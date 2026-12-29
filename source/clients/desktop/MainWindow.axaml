@@ -899,13 +899,12 @@
       </Panel>
       </Border>
       <GridSplitter IsEnabled="{Binding !ChangingChat}" x:Name="PreviewSplitter" Grid.Column="3" HorizontalAlignment="Stretch"/>
-      <Grid IsEnabled="{Binding !ChangingChat}" x:Name="PreviewPane" Grid.Column="4" Background="{DynamicResource Canvas}" RowDefinitions="52,*">
-        <!-- Study strip: PREVIEW label, per-image tabs (name + external + close),
-             dimensions and the zoom tools on one Surface row. -->
+      <Grid IsEnabled="{Binding !ChangingChat}" x:Name="PreviewPane" Grid.Column="4" Background="{DynamicResource Canvas}" RowDefinitions="52,*,Auto">
+        <!-- Study strip: per-image tabs (name + external + close) and the zoom
+             tools on one Surface row; image dimensions sit in the footer. -->
         <Border Background="{DynamicResource Surface}" Padding="8,4">
-          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
-            <TextBlock Text="PREVIEW" Classes="label" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource Cyan}"/>
-            <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
               <ItemsControl ItemsSource="{Binding PreviewTabs}">
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
@@ -930,11 +929,10 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </ScrollViewer>
-            <TextBlock Grid.Column="2" Classes="label" Text="{Binding DimensionsText}" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
-            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
               <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding ShowingImagePreview}">
                 <Button Classes="icon" Click="FitImage" AutomationProperties.Name="Fit preview" ToolTip.Tip="Fit to view"><Path Data="M3 8V3H8 M16 3H21V8 M21 16V21H16 M8 21H3V16"/></Button>
-                <Button Classes="icon" Click="ActualSize" AutomationProperties.Name="Preview at 100%" ToolTip.Tip="Actual size (100%)"><Path Data="M2 8L5 6V18 M17 8L20 6V18 M11.5 9.5V10.5 M11.5 14.5V15.5"/></Button>
+                <Button Classes="icon" Click="ActualSize" AutomationProperties.Name="Preview at 100%" ToolTip.Tip="Actual size (100%)"><Path Data="M3 7L7 3V21 M17 7L21 3V21 M12 9.5V10.5 M12 14.5V15.5"/></Button>
                 <Button Classes="icon" Click="ZoomOutImage" AutomationProperties.Name="Zoom out preview" ToolTip.Tip="Zoom out"><Path Data="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3 M15 15L21 21 M7 10H13"/></Button>
                 <Button Classes="icon" Click="ZoomInImage" AutomationProperties.Name="Zoom in preview" ToolTip.Tip="Zoom in"><Path Data="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3 M15 15L21 21 M7 10H13 M10 7V13"/></Button>
               </StackPanel>
@@ -954,6 +952,11 @@
         <vm:DocumentPreviewSurface x:Name="DocumentPreview" Grid.Row="1" Document="{Binding PreviewDocument}"
                                    IsVisible="{Binding ShowingDocumentPreview}" Focusable="True" AutomationProperties.Name="Workspace document"
                                    AutomationProperties.HelpText="Press Enter to open larger"/>
+        <Border x:Name="PreviewFooter" Grid.Row="2" Background="{DynamicResource Surface}" Padding="8,4"
+                IsVisible="{Binding ShowingImagePreview}">
+          <TextBlock x:Name="PreviewDimensions" Classes="label" Text="{Binding DimensionsText}"
+                     VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+        </Border>
         <!-- Examined tool group: ordered calls, status, details and raw output on demand. -->
         <ScrollViewer x:Name="ToolPreview" Grid.Row="1" IsVisible="{Binding ShowingToolPreview}"
                       HorizontalScrollBarVisibility="Disabled" Padding="10">
@@ -1044,7 +1047,7 @@
             <TextBlock x:Name="PreviewOverlayTitle" Classes="label" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Cyan}"/>
             <StackPanel x:Name="OverlayTools" Grid.Column="1" Orientation="Horizontal" Spacing="2">
               <Button x:Name="OverlayFit" Classes="icon" AutomationProperties.Name="Fit preview" ToolTip.Tip="Fit to view"><Path Data="M3 8V3H8 M16 3H21V8 M21 16V21H16 M8 21H3V16"/></Button>
-              <Button x:Name="OverlayActualSize" Classes="icon" AutomationProperties.Name="Preview at 100%" ToolTip.Tip="Actual size (100%)"><Path Data="M2 8L5 6V18 M17 8L20 6V18 M11.5 9.5V10.5 M11.5 14.5V15.5"/></Button>
+              <Button x:Name="OverlayActualSize" Classes="icon" AutomationProperties.Name="Preview at 100%" ToolTip.Tip="Actual size (100%)"><Path Data="M3 7L7 3V21 M17 7L21 3V21 M12 9.5V10.5 M12 14.5V15.5"/></Button>
               <Button x:Name="OverlayZoomOut" Classes="icon" AutomationProperties.Name="Zoom out preview" ToolTip.Tip="Zoom out"><Path Data="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3 M15 15L21 21 M7 10H13"/></Button>
               <Button x:Name="OverlayZoomIn" Classes="icon" AutomationProperties.Name="Zoom in preview" ToolTip.Tip="Zoom in"><Path Data="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3 M15 15L21 21 M7 10H13 M10 7V13"/></Button>
             </StackPanel>

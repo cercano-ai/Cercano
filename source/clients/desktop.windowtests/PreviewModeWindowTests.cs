@@ -372,6 +372,60 @@ public sealed class PreviewModeWindowTests
         f.Capture("split-image");
     });
 
+    [AvaloniaFact]
+    public Task ImageDimensionsSitInAFooterAndTheHeaderHasNoRedundantLabel() => Run(async f =>
+    {
+        await f.OpenImage();
+        await f.Until(() => f.Model.DimensionsText != "");
+        f.Layout();
+        var pane = f.Get<Grid>("PreviewPane");
+        Assert.DoesNotContain(pane.GetVisualDescendants().OfType<TextBlock>(),
+            t => t.IsEffectivelyVisible && t.Text == "PREVIEW");
+        Assert.True(f.Named("Open externally").IsEffectivelyVisible);
+
+        var footer = f.Get<Border>("PreviewFooter");
+        var dimensions = f.Get<TextBlock>("PreviewDimensions");
+        Assert.True(dimensions.IsEffectivelyVisible);
+        Assert.Equal("1280 × 704", dimensions.Text);
+        var top = footer.TranslatePoint(default, pane)!.Value.Y;
+        Assert.Equal(pane.Bounds.Height, top + footer.Bounds.Height, 1);
+        Assert.InRange(footer.Bounds.Height, 16, 30);
+        Assert.True(f.Inside(dimensions, footer));
+        var image = f.Get<Border>("PreviewImageArea");
+        Assert.True(image.TranslatePoint(default, pane)!.Value.Y + image.Bounds.Height <= top + 0.5);
+        f.Capture("split-image-footer");
+
+        // Documents keep their tabs and controls and get no empty footer.
+        await f.OpenDocument();
+        Assert.False(footer.IsEffectivelyVisible);
+        Assert.Equal(2, f.Model.PreviewTabs.Count);
+        Assert.True(f.Named("Close document tab").IsEffectivelyVisible);
+        Assert.True(f.Expand.IsEffectivelyVisible);
+        f.Model.ActivatePreviewTab(f.Model.PreviewTabs[0]);
+        f.Layout();
+        await f.Until(() => f.Model.DimensionsText != "");
+        f.Layout();
+        Assert.True(footer.IsEffectivelyVisible);
+    });
+
+    [AvaloniaFact]
+    public Task ActualSizeGlyphInkIsVerticallyAlignedWithItsNeighbours() => Run(async f =>
+    {
+        await f.OpenImage();
+        var names = new[] { "Fit preview", "Preview at 100%", "Zoom out preview", "Zoom in preview" };
+        var split = f.InkRows(names.Append("Expand preview").Select(f.Named).ToArray());
+        Assert.All(split, ink => Assert.Equal(split[0], ink));
+
+        f.Click(f.PreviewImage);
+        await f.Until(() => f.Overlay.IsVisible);
+        f.Layout();
+        var overlay = f.InkRows(new[] { "OverlayFit", "OverlayActualSize", "OverlayZoomOut", "OverlayZoomIn", "PreviewOverlayClose" }
+            .Select(f.Get<Button>).ToArray());
+        Assert.All(overlay.Take(4), ink => Assert.Equal(overlay[0], ink));
+        Assert.Equal(overlay[0].Top, overlay[4].Top);
+        Assert.Equal(overlay[0].Bottom, overlay[4].Bottom);
+    });
+
     private static async Task Run(Func<Fixture, Task> check)
     {
         using var session = new Session();
@@ -481,6 +535,35 @@ public sealed class PreviewModeWindowTests
             Dispatcher.UIThread.RunJobs();
             Window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
+        }
+
+        // First and last rendered rows of each button's stroke, relative to the button top.
+        public (int Top, int Bottom)[] InkRows(Button[] buttons)
+        {
+            Window.MouseMove(new Point(0, 0));
+            Layout();
+            using var frame = Window.CaptureRenderedFrame()!;
+            using var stream = new MemoryStream();
+            frame.Save(stream, PngBitmapEncoderOptions.Default);
+            using var bitmap = SKBitmap.Decode(stream.ToArray());
+            return buttons.Select(b =>
+            {
+                var origin = b.TranslatePoint(default, Window)!.Value;
+                var (x0, y0) = ((int)Math.Round(origin.X), (int)Math.Round(origin.Y));
+                var background = bitmap.GetPixel(x0 + 1, y0 + 1);
+                int top = int.MaxValue, bottom = int.MinValue;
+                for (var y = 0; y < (int)b.Bounds.Height; y++)
+                for (var x = 0; x < (int)b.Bounds.Width; x++)
+                {
+                    var p = bitmap.GetPixel(x0 + x, y0 + y);
+                    if (Math.Abs(p.Red - background.Red) + Math.Abs(p.Green - background.Green) +
+                        Math.Abs(p.Blue - background.Blue) <= 60) continue;
+                    top = Math.Min(top, y);
+                    bottom = Math.Max(bottom, y);
+                }
+                Assert.True(bottom >= top, $"{AutomationProperties.GetName(b)} painted nothing");
+                return (top, bottom);
+            }).ToArray();
         }
 
         public void Capture(string name)
