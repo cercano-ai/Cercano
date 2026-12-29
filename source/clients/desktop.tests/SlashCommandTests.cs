@@ -333,7 +333,7 @@ public sealed class SlashCommandTests
         vm.OpenSessionModel = () => opened++;
         vm.Draft = "/model gpt-x";
         await vm.Send();
-        Assert.Equal("Not sent. The chat model can be changed only in your own idle chat.", vm.Status);
+        Assert.Equal("Not sent. The chat model can be changed only in your own chat after its messages load.", vm.Status);
         Assert.Equal("/model gpt-x", vm.Draft);
         Assert.Equal(0, opened);
     }

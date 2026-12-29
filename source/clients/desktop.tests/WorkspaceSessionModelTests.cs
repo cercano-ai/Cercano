@@ -32,7 +32,7 @@ public sealed class WorkspaceSessionModelTests
     }
 
     [Fact]
-    public async Task OnlyHydratedIdlePinnedOwnerCanPick()
+    public async Task OnlyHydratedPinnedOwnerCanPick()
     {
         var hydrate = Gate();
         using var agent = new ModelSession { Hydrate = hydrate };
@@ -51,7 +51,7 @@ public sealed class WorkspaceSessionModelTests
         await vm.HistoryLoaded;
         vm.Draft = "hello";
         var send = vm.Send();
-        Assert.False(vm.CanPickSessionModel);
+        Assert.True(vm.CanPickSessionModel); // A change made now reaches the next turn.
         vm.Stop();
         await send;
         Assert.False(vm.CanPickSessionModel); // An interrupted turn requires history recovery.

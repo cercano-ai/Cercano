@@ -264,7 +264,7 @@ public sealed partial class WorkspaceViewModel
                 break;
             case SlashAction.Model:
                 if (CanPickSessionModel && OpenSessionModel is { } model) { Draft = ""; model(); }
-                else Status = "Not sent. The chat model can be changed only in your own idle chat.";
+                else Status = "Not sent. The chat model can be changed only in your own chat after its messages load.";
                 break;
             case SlashAction.Rename:
                 if (Selected == null) { Status = "Not sent. Open a chat before you rename it."; break; }

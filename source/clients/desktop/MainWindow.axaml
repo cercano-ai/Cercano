@@ -701,7 +701,7 @@
                   <StackPanel Orientation="Horizontal">
                     <Button Classes="tab main" Classes.active="{Binding MainVisible}" Content="Main" Command="{Binding ShowMain}"/>
                     <Button x:Name="ChatModelButton" Classes="tab-icon" Classes.active="{Binding MainVisible}"
-                            IsVisible="{Binding CanPickSessionModel}" Click="PickSessionModel"
+                            IsVisible="{Binding ShowSessionModel}" Click="PickSessionModel"
                             AutomationProperties.Name="Main chat model" ToolTip.Tip="Main chat model">
                       <Path Data="M7 7H17V17H7Z M10 10H14V14H10Z M9.5 3V7 M14.5 3V7 M9.5 17V21 M14.5 17V21 M3 9.5H7 M3 14.5H7 M17 9.5H21 M17 14.5H21"/>
                     </Button>

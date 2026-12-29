@@ -19,7 +19,8 @@ internal enum SendDisabled
 {
     None, ChangingChat, ResolvingRepository, ComposerHidden, Viewing, SessionEnded, ContextBusy,
     ContextUnavailable, NoTurnSession, UnsupportedAttachments, AttachmentsTooLarge, EmptyDraft,
-    TurnActive, HistoryLoading, NoOwnership, OwnershipLost, HistoryNeedsCheck
+    TurnActive, HistoryLoading, NoOwnership, OwnershipLost, HistoryNeedsCheck,
+    SavingModel
 }
 internal enum ChatOwnership { None, Owned, ReadOnly, Lost }
 internal enum ChatHistoryReadiness { None, Unavailable, Loading, Ready, NeedsCheck }

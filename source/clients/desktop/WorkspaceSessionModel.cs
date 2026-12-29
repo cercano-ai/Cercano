@@ -6,6 +6,8 @@ namespace Cercano.Desktop;
 public sealed partial class WorkspaceViewModel
 {
     private CancellationTokenSource? sessionModelPicker;
+    // A confirmed choice being saved. The next turn waits for its outcome.
+    private (string Chat, Task Done)? sessionModelWrite;
     private TranscriptRows? modelHydratedRows;
     private long modelHydratedInventory;
 
@@ -24,16 +26,29 @@ public sealed partial class WorkspaceViewModel
                 modelHydratedInventory = inventoryVersion;
             }
             if (e.PropertyName is nameof(Selected) or nameof(Transcript) or nameof(MainVisible)
-                or nameof(Viewing) or nameof(CanStop)) Changed(nameof(CanPickSessionModel));
+                or nameof(Viewing) or nameof(CanStop)) SessionModelChanged();
         };
     }
 
+    // The agent reads the override once at the start of each turn, so a working chat
+    // can change it: the running turn keeps its model and the next one uses the choice.
     public bool CanPickSessionModel => sessionModelPicker == null && SessionModelEligible;
+
+    /// The model control stays in place while its picker is open.
+    public bool ShowSessionModel => SessionModelEligible;
+
+    private void SessionModelChanged()
+    {
+        Changed(nameof(CanPickSessionModel));
+        Changed(nameof(ShowSessionModel));
+    }
+
+    private bool SavingSessionModel(string? chat) => sessionModelWrite is { } write && write.Chat == chat;
 
     private bool SessionModelEligible => !Viewing && MainVisible && agent is ISessionModelSession &&
         !lifetime.IsCancellationRequested && reading == null && selected is { } chat &&
         chat.Id == OwnerId && ReferenceEquals(modelHydratedRows, Transcript) &&
-        modelHydratedInventory == inventoryVersion && !interrupted.Contains(chat.Id) && !active.ContainsKey(chat.Id);
+        modelHydratedInventory == inventoryVersion && !interrupted.Contains(chat.Id);
 
     internal async Task PickSessionModelAsync(
         Func<SessionModelOffer, CancellationToken, Task<SessionModelChoice?>> confirm)
@@ -43,19 +58,21 @@ public sealed partial class WorkspaceViewModel
         var version = inventoryVersion;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         sessionModelPicker = request;
-        bool IsCurrent() => !request.IsCancellationRequested && SessionModelEligible &&
-            ReferenceEquals(agent, session) && selected?.Id == chat.Id &&
-            ReferenceEquals(Transcript, rows) && inventoryVersion == version;
+        var changing = false;
+        // Once submitted, a change survives the turn stopping or its history reloading.
+        bool IsCurrent() => !request.IsCancellationRequested && ReferenceEquals(agent, session) &&
+            selected?.Id == chat.Id && inventoryVersion == version &&
+            (changing ? !Viewing : SessionModelEligible && ReferenceEquals(Transcript, rows));
         void GuardScope(object? _, System.ComponentModel.PropertyChangedEventArgs __)
         {
             if (!IsCurrent()) request.Cancel();
         }
 
+        var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         PropertyChanged += GuardScope;
-        var changing = false;
         try
         {
-            Changed(nameof(CanPickSessionModel));
+            SessionModelChanged();
             UpdateSidebarNewChat();
             if (!IsCurrent()) return;
             var offer = await session.ReadSessionModelAsync(chat.Id, chat.Project, request.Token);
@@ -63,6 +80,8 @@ public sealed partial class WorkspaceViewModel
             var choice = await confirm(offer, request.Token);
             if (!IsCurrent() || choice == null || !offer.SupportsOwnedChange) return;
             changing = true;
+            sessionModelWrite = (chat.Id, saved.Task);
+            UpdateActions();
             var result = await offer.ApplyAsync(choice, request.Token);
             if (IsCurrent()) Status = result.Override == null
                 ? "Chat model override cleared · normal routing for the next message"
@@ -79,8 +98,10 @@ public sealed partial class WorkspaceViewModel
         {
             PropertyChanged -= GuardScope;
             sessionModelPicker = null;
-            Changed(nameof(CanPickSessionModel));
-            UpdateSidebarNewChat();
+            sessionModelWrite = null;
+            saved.SetResult();
+            SessionModelChanged();
+            UpdateActions();
         }
     }
 }

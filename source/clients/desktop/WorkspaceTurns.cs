@@ -60,6 +60,7 @@ public sealed partial class WorkspaceViewModel
             if (agent is not ITurnSession service) return SendDisabled.NoTurnSession;
             if (lifetime.IsCancellationRequested) return SendDisabled.SessionEnded;
             if (CanStop) return SendDisabled.TurnActive;
+            if (SavingSessionModel(selected?.Id)) return SendDisabled.SavingModel;
             if (reading != null) return SendDisabled.HistoryLoading;
             if (selected == null ? service.PinnedConversation != null : !Owns(selected.Id))
                 return LostControl && selected?.Id == OwnerId ? SendDisabled.OwnershipLost : SendDisabled.NoOwnership;
@@ -258,10 +259,16 @@ public sealed partial class WorkspaceViewModel
             {
                 var (advance, tail) = await RunTurn(service, chat, reply, input, scope, take, restoreUnanswered);
                 restoreUnanswered = null;
+                // The agent reads the chat model when a turn starts. Let a confirmed choice
+                // finish saving first; the request deadline bounds this wait.
+                var waited = advance && CanDrain(chat.Id, service) && SavingSessionModel(chat.Id);
+                if (waited) await sessionModelWrite!.Value.Done;
                 var next = advance && CanDrain(chat.Id, service) ? Dequeue(chat.Id) : null;
                 var finished = reply;
                 if (next == null)
                 {
+                    // The queue was emptied while waiting: a stopped reply still needs its history check.
+                    if (waited && !finished.Output.Completed) interrupted.Add(chat.Id);
                     RemoveActiveReply(chat.Id, finished);
                     await tail(true);
                     return;
