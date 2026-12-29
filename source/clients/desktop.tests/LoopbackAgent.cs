@@ -109,6 +109,8 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal sealed record InputScript(params Wire.InputRequestState[] Frames)
     {
         internal Wire.InputRequestState[]? ReattachFrames { get; init; }
+        internal Func<string, Wire.InputRequestState>? SnapshotForConversation { get; init; }
+        internal Func<string, Wire.ResumeConversationResponse>? HistoryForConversation { get; init; }
         internal Channel<Wire.InputRequestState>? Changes { get; init; }
         internal Func<HttpResponse, Wire.ProcessRequestRequest, CancellationToken, Task>? Turn { get; init; }
         internal Status TurnStatus { get; init; } = Status.DefaultSuccess;
@@ -318,9 +320,10 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 var opening = await ReadUnaryAsync(request, Wire.LifecycleControlRequest.Parser, context.RequestAborted);
                 reply = reopen(opening);
                 break;
-            case "/agent.Agent/ResumeConversation" when viewer != null:
-                await ReadUnaryAsync(request, Wire.ResumeConversationRequest.Parser, context.RequestAborted);
-                reply = new Wire.ResumeConversationResponse();
+            case "/agent.Agent/ResumeConversation" when viewer != null || inputs?.Resume != null || inputs?.HistoryForConversation != null:
+                var history = await ReadUnaryAsync(request, Wire.ResumeConversationRequest.Parser, context.RequestAborted);
+                reply = inputs?.HistoryForConversation?.Invoke(history.ConversationId)
+                    ?? (viewer == null ? inputs?.Resume?.Invoke() : null) ?? new Wire.ResumeConversationResponse();
                 break;
             case OwnerAttach when viewer != null:
                 var attachRequest = await ReadUnaryAsync(request, Wire.AttachConversationRequest.Parser, context.RequestAborted);
@@ -332,7 +335,10 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 if (inputs is { } script && attachRequest.ObserveInputRequests)
                 {
                     var first = Interlocked.Increment(ref inputAttachCount) == 1;
-                    foreach (var frame in first ? script.Frames : script.ReattachFrames ?? script.Frames)
+                    Wire.InputRequestState[] frames = script.SnapshotForConversation is { } snapshotForChat
+                        ? [snapshotForChat(attachRequest.ConversationId)]
+                        : first ? script.Frames : script.ReattachFrames ?? script.Frames;
+                    foreach (var frame in frames)
                         await WriteInputAsync(response, frame, context.RequestAborted);
                     if (first && script.Changes is { } changes)
                     {
@@ -349,10 +355,6 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 await Revoke.Task.WaitAsync(context.RequestAborted);
                 response.AppendTrailer("grpc-status", "7");
                 return;
-            case "/agent.Agent/ResumeConversation" when inputs?.Resume is { } resume:
-                await ReadUnaryAsync(request, Wire.ResumeConversationRequest.Parser, context.RequestAborted);
-                reply = resume();
-                break;
             case OwnerSend when viewer != null || inputs?.Turn != null:
                 var send = await ReadUnaryAsync(request, Wire.ProcessRequestRequest.Parser, context.RequestAborted);
                 OwnerSendHeaders.Enqueue(LifecycleHeaders(request));
