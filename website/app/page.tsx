@@ -182,8 +182,8 @@ export default function Home() {
               ["openrouter", "OpenRouter"], ["deepseek", "DeepSeek"], ["mistral", "Mistral"],
               ["groq", "Groq"], ["together", "Together AI"], ["cerebras", "Cerebras"],
             ].map(([icon, name]) => (
-              <li key={name} title={name}>
-                <span role="img" aria-label={name} style={{ maskImage: `url("${assetUrl(`/providers/${icon}.svg`)}")` }} />
+              <li key={name} data-provider={name}>
+                <span role="img" tabIndex={0} aria-label={name} style={{ maskImage: `url("${assetUrl(`/providers/${icon}.svg`)}")` }} />
               </li>
             ))}
           </ul>
