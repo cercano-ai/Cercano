@@ -41,11 +41,12 @@ public sealed partial class AgentSession
                     // the coordinator cannot inspect or stop hosts. Null: older coordinator.
                     var found = await LookupOwnerAsync(destination, conversation, initial.Token).ConfigureAwait(false);
                     Agent.LifecycleOwner? tried = null;
+                    var triedUnreachable = false;
                     if (found?.State == Agent.ConversationOwnerState.Owned && found.Owner.Host != destination.Identity.Host &&
                         (found.Owner.Host == pin.Requester.Host ? pin.OwnLiveOwner(found.OwnerIdentity, found.Owner)
                             : pin.FindLiveOwner(found.OwnerIdentity, found.Owner)) is { } known)
                     {
-                        var (session, closing) = await TryReconnectAsync(known, takeover != null, initial.Token).ConfigureAwait(false);
+                        var (session, closing, unreachable) = await TryReconnectAsync(known, takeover != null, initial.Token).ConfigureAwait(false);
                         if (session != null) return session;
                         if (closing && closingSince.Elapsed < ClosingOwnerWait)
                         {
@@ -53,6 +54,7 @@ public sealed partial class AgentSession
                             continue;
                         }
                         tried = found.Owner;
+                        triedUnreachable = unreachable;
                     }
 
                     Agent.LifecycleControlResponse reply;
@@ -73,11 +75,21 @@ public sealed partial class AgentSession
                     // The offer names the exact live owner. Reconnect there before
                     // offering to stop it; only a missing, unreachable or no longer
                     // retained owner reaches the warning. Failed verification does not.
-                    if (offer.Operation.Owner.Equals(tried) ||
-                        pin.FindLiveOwner(offer.Operation.Source, offer.Operation.Owner) is not { } live) break;
-                    var (reconnected, stillClosing) = await TryReconnectAsync(live, takeover != null, initial.Token).ConfigureAwait(false);
-                    if (reconnected != null) return reconnected;
-                    if (!stillClosing || closingSince.Elapsed >= ClosingOwnerWait) break;
+                    // A verified owner that is unreachable may just be exiting on restart: the
+                    // coordinator then resumes the chat by itself. Recheck with a fresh lookup
+                    // and an ordinary (challenge-free) resume within the same bounded wait before
+                    // warning. Retired, stale, unverified or missing owners warn at once.
+                    bool waitable;
+                    if (offer.Operation.Owner.Equals(tried)) waitable = triedUnreachable;
+                    else if (pin.FindLiveOwner(offer.Operation.Source, offer.Operation.Owner) is not { } live) break;
+                    else
+                    {
+                        var (reconnected, stillClosing, unreachable) =
+                            await TryReconnectAsync(live, takeover != null, initial.Token).ConfigureAwait(false);
+                        if (reconnected != null) return reconnected;
+                        waitable = stillClosing || unreachable;
+                    }
+                    if (!waitable || closingSince.Elapsed >= ClosingOwnerWait) break;
                     await Task.Delay(250, initial.Token).ConfigureAwait(false);
                 }
             }
@@ -116,23 +128,25 @@ public sealed partial class AgentSession
     }
 
     // No session means the owner is unreachable or no longer has the chat. Closing
-    // means it should release the chat by itself. Any other failure propagates.
-    private async Task<(AgentSession? Session, bool Closing)> TryReconnectAsync(PinnedHost live, bool offerTakeover,
-        CancellationToken token)
+    // means it should release the chat by itself. Unreachable means it may be exiting
+    // (restart) or gone; only a bounded wait tells them apart. Any other failure propagates.
+    private async Task<(AgentSession? Session, bool Closing, bool Unreachable)> TryReconnectAsync(PinnedHost live,
+        bool offerTakeover, CancellationToken token)
     {
         try
         {
             return (await ConnectAsync(live.Address, live, token, requireIsolation: isolated,
-                offerTakeover: offerTakeover).ConfigureAwait(false), false);
+                offerTakeover: offerTakeover).ConfigureAwait(false), false, false);
         }
         catch (InvalidOperationException refused) when (refused.Data["RetainedState"] is Agent.RetainedSessionState)
         {
-            return (null, refused.Data["RetainedState"] is Agent.RetainedSessionState.Closed or Agent.RetainedSessionState.Released);
+            return (null, refused.Data["RetainedState"] is Agent.RetainedSessionState.Closed or Agent.RetainedSessionState.Released,
+                false);
         }
         catch (RpcException error) when (error.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)
         {
             token.ThrowIfCancellationRequested();
-            return (null, false);
+            return (null, false, true);
         }
     }
 

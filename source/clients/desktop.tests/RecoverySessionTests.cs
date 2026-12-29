@@ -36,7 +36,7 @@ public sealed class RecoverySessionTests : IAsyncLifetime
     private Wire.RetainedSessionState oldState = Wire.RetainedSessionState.Retained;
     private StatusCode discovery = StatusCode.OK, oldIdentity = StatusCode.OK;
     private string oldBuild = "a";
-    private Action? probed;
+    private Action? probed, offered;
     private const string Lookup = "/agent.Agent/LookupConversationOwner";
     private Wire.LookupConversationOwnerResponse? lookup; // null: coordinator predates the lookup
     private StatusCode lookupStatus = StatusCode.Unimplemented;
@@ -146,6 +146,7 @@ public sealed class RecoverySessionTests : IAsyncLifetime
                     response.Headers["grpc-status"] = ((int)discovery).ToString();
                     return;
                 }
+                if (!control.ConfirmOriginalRecovery) offered?.Invoke(); // before this reply is serialized
                 reply = control.ConfirmOriginalRecovery ? second : first;
                 break;
             case LoopbackAgent.IdentityPath:
@@ -491,6 +492,65 @@ public sealed class RecoverySessionTests : IAsyncLifetime
         Assert.Equal("latest", calls.Last(c => c.Path == LoopbackAgent.OwnerAttach).Headers["cercano-host-instance"].ToString());
     }
 
+    // Restart: the old owner is shutting down, so it is unreachable while the coordinator
+    // still offers recovery; once it exits the next ordinary resume succeeds by itself.
+    private void ReadyAfterOffers(int offers)
+    {
+        var served = 0;
+        offered = () =>
+        {
+            if (++served <= offers) return;
+            first.OriginalRecovery = null;
+            first.ConfirmationRequired = false;
+            first.Owner = second.Owner;
+            first.Ready = true;
+        };
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task TransientShutdownRechecksBeforeWarning(int offers)
+    {
+        PublishOwner();
+        oldIdentity = StatusCode.Unavailable;
+        ReadyAfterOffers(offers);
+        using var reopened = await Open();
+        Assert.Equal(target.Endpoint, reopened.Address);
+        Assert.Equal("chat", reopened.PinnedConversation);
+        Assert.Equal(offers + 1, resumes.Count);
+        AssertNothingStopped();
+        Assert.Equal("latest", calls.Last(c => c.Path == LoopbackAgent.OwnerAttach).Headers["cercano-host-instance"].ToString());
+    }
+
+    [Fact]
+    public async Task PersistentUnreachableOwnerStillWarnsWithinBudget()
+    {
+        PublishOwner();
+        oldIdentity = StatusCode.Unavailable;
+        var prompts = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Open(_ => { prompts++; return Task.FromResult(false); }));
+        Assert.Equal(1, prompts);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), clock.Elapsed.ToString());
+        Assert.True(resumes.Count > 1);
+        AssertNothingStopped();
+        Assert.DoesNotContain(calls, c => c.Path == LoopbackAgent.OwnerAttach);
+    }
+
+    [Fact]
+    public async Task CancellingDuringRecheckNeverPromptsOrConfirms()
+    {
+        PublishOwner();
+        oldIdentity = StatusCode.Unavailable;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        offered = () => cancel.CancelAfter(100); // lands in the recheck wait, after the offer arrives
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            session.ReopenAsync("chat", _ => throw new Xunit.Sdk.XunitException("Termination offered"), cancel.Token));
+        AssertNothingStopped();
+        Assert.DoesNotContain(calls, c => c.Path == LoopbackAgent.OwnerAttach);
+    }
+
     [Fact]
     public async Task ReconnectsWhenOwnHostHoldsTheChat()
     {
@@ -616,7 +676,10 @@ public sealed class RecoverySessionTests : IAsyncLifetime
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Open(_ => { prompts++; return Task.FromResult(false); }));
         Assert.Equal(1, prompts);
         AssertNothingStopped();
-        Assert.Equal(reason == "missing" ? 0 : 1, calls.Count(c => c.Path == LoopbackAgent.IdentityPath));
+        // An unreachable owner may be exiting on restart, so it is rechecked within the bounded wait.
+        var probes = calls.Count(c => c.Path == LoopbackAgent.IdentityPath);
+        if (reason == "missing") Assert.Equal(0, probes);
+        else Assert.True(probes > 1, probes.ToString());
     }
 
     [Fact]
