@@ -253,19 +253,31 @@ h1 {
 .chat-turn p { margin: .4rem 0 0; line-height: 1.5; }
 .chat-prompt { margin-top: 1rem; border-top: 1px solid var(--line); color: var(--accent); }
 .chat-prompt span { width: .55rem; height: 1rem; background: currentColor; }
-.route-map li { display: grid; align-content: center; gap: .25rem; margin: .375rem 0; padding: .7rem 1rem; }
+.route-map [data-route="ollama"] { --route-color: var(--accent); }
+.route-map [data-route="anthropic"] { --route-color: var(--primary); }
+.route-map [data-route="deepinfra"] { --route-color: var(--info); }
+.route-map li {
+  display: grid;
+  align-content: center;
+  gap: .25rem;
+  margin: .375rem 0;
+  padding: .7rem 1rem;
+  background: color-mix(in srgb, var(--route-color) 8%, var(--bg));
+  border-color: color-mix(in srgb, var(--route-color) 48%, var(--bg));
+}
 .route-icon { display: inline-block; flex: none; width: 1.25rem; height: 1.25rem; background: currentColor; mask: center / contain no-repeat; }
 .route-map li > span, .route-map small { font-size: .875rem; }
-.route-map li > span { color: var(--info); }
-.route-map small { color: var(--muted); }
+.route-map li > span { color: var(--route-color); }
+.route-map small { color: color-mix(in srgb, var(--ink) 80%, var(--bg)); }
 .route-chat::after, .route-map li::before { content: ""; position: absolute; top: 50%; width: .5rem; height: .5rem; border-radius: 50%; background: var(--muted); }
 .route-chat::after { right: 0; transform: translate(50%, -50%); background: var(--primary); }
-.route-map li::before { left: 0; transform: translate(-50%, -50%); }
+.route-map li::before { left: 0; transform: translate(-50%, -50%); background: var(--route-color); }
 @media (max-width: 540px) {
   .route-map { display: block; }
   .route-map svg, .route-chat::after { display: none; }
   .route-map ul { padding: .75rem 0 0 2rem; position: relative; }
   .route-map li::after { content: ""; position: absolute; top: calc(-50% - 1.5rem); bottom: 50%; left: -1.5rem; width: 1.5rem; border: solid var(--muted); border-width: 0 0 1px 1px; border-bottom-left-radius: .625rem; }
+  .route-map li::after { border-bottom-color: var(--route-color); }
   .route-map li:first-child::after { top: calc(-1.125rem - 1px); }
 }
 .control-copy > p, .open-source > div > p, .cercloud-copy > p { margin: 0; color: var(--muted); font: 400 18px/1.65 var(--font-mono); }

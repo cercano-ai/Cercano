@@ -76,6 +76,14 @@ const valueBlocks = [
   },
 ];
 
+const exampleRoutes = [
+  ["Explore codebase", "qwen", "Qwen4", "ollama", "Ollama · Local"],
+  ["Refactor code", "qwen", "Qwen4 Coder", "ollama", "Ollama · Local"],
+  ["Implement changes", "claude", "Claude Opus", "anthropic", "Anthropic"],
+  ["Review code", "zai", "GLM-5.3", "deepinfra", "DeepInfra"],
+  ["Compact context", "deepseek", "DeepSeek V4 Flash", "deepinfra", "DeepInfra"],
+];
+
 function RouteIcon({ icon }: { icon: string }) {
   return <span className="route-icon" aria-hidden="true" style={{ maskImage: `url("${assetUrl(`/providers/${icon}.svg`)}")` }} />;
 }
@@ -309,25 +317,20 @@ export default function Home() {
                   <p>Add dark mode to the dashboard.</p>
                 </div>
                 <div className="chat-turn">
-                  <strong><RouteIcon icon="claude" />Claude Opus</strong>
+                  <strong><RouteIcon icon="openai" />GPT 6.3 Astra</strong>
                   <p>On it!</p>
                 </div>
                 <div className="chat-prompt" aria-hidden="true">❯ <span /></div>
               </div>
               <svg aria-hidden="true" viewBox="0 0 100 500" preserveAspectRatio="none">
-                {[50, 150, 250, 350, 450].map(y => (
-                  <path key={y} d={`M0 250 C60 250 40 ${y} 100 ${y}`} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-                ))}
+                {exampleRoutes.map(([task, , , icon], index) => {
+                  const y = (index + .5) * 500 / exampleRoutes.length;
+                  return <path key={task} data-route={icon} d={`M0 250 C60 250 40 ${y} 100 ${y}`} fill="none" stroke="var(--route-color)" strokeWidth="2" vectorEffect="non-scaling-stroke" />;
+                })}
               </svg>
               <ul>
-                {[
-                  ["Explore codebase", "qwen", "Qwen4", "ollama", "Ollama · Local"],
-                  ["Refactor code", "qwen", "Qwen4 Coder", "ollama", "Ollama · Local"],
-                  ["Implement changes", "claude", "Claude Opus", "anthropic", "Anthropic"],
-                  ["Review code", "zai", "GLM-5.3", "deepinfra", "DeepInfra"],
-                  ["Compact context", "deepseek", "DeepSeek V4 Flash", "deepinfra", "DeepInfra"],
-                ].map(([task, logo, model, icon, provider]) => (
-                  <li key={task}>
+                {exampleRoutes.map(([task, logo, model, icon, provider]) => (
+                  <li key={task} data-route={icon}>
                     <strong>{task}</strong>
                     <span><RouteIcon icon={logo} />{model}</span>
                     <small><RouteIcon icon={icon} />{provider}</small>
