@@ -36,11 +36,11 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
     public string Details => details;
     public string? PlanReason { get; private init; }
     public string? PlanEffort { get; private init; }
-    public string? PlanDisclosure { get; private init; }
-    public string? PlanArgs { get; private init; }
+    public string? AdditionalArguments { get; private init; }
     public bool HasPlanSummary => PlanReason != null;
     public bool HasPlanEffort => PlanEffort != null;
-    public bool HasPlanDisclosure => !string.IsNullOrEmpty(PlanDisclosure);
+    public bool HasDetails => Details.Length != 0;
+    public bool HasAdditionalArguments => AdditionalArguments != null;
     public string AllowLabel => HasPlanSummary ? "Enter plan mode" : "Allow once";
     public Task AllowOnce() => decide(this, true);
     public Task Deny() => decide(this, false);
@@ -49,45 +49,95 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
     {
         var disclosure = request.Disclosure;
         var args = request.ArgsJson;
-        var details = string.IsNullOrEmpty(disclosure) ? args : disclosure + "\n" + args;
-        if (request.ToolName == "suggest_plan" && !request.Destructive && ReadPlanArgs(args) is { } plan)
-            return new("Enter plan mode?", details, decide)
-            {
-                PlanReason = plan.Reason, PlanEffort = plan.Effort, PlanDisclosure = disclosure, PlanArgs = args
-            };
-
         var risk = request.Destructive ? "Destructive action · " : "";
-        return new($"{risk}Allow {request.ToolName} once?", details, decide);
+        var heading = $"{risk}Allow {request.ToolName} once?";
+
+        // Only the two known presentations can account for arguments. Free-form
+        // disclosures from other tools are not evidence that a value is shown.
+        if ((request.ToolName == "suggest_plan" && !request.Destructive) || request.ToolName == "plan_experiment")
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(args);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object && ReadFields(doc.RootElement) is { } fields)
+                {
+                    if (request.ToolName == "suggest_plan" && StringField(fields, "reason") is { } reason)
+                    {
+                        var effort = StringField(fields, "effort");
+                        if (!fields.ContainsKey("effort") || Matches(effort, @"\A[a-z0-9]+(?:-[a-z0-9]+)*\z"))
+                            return new("Enter plan mode?", disclosure, decide)
+                            {
+                                PlanReason = reason, PlanEffort = effort,
+                                AdditionalArguments = RemainingFields(fields, "reason", "effort")
+                            };
+                    }
+                    else if (request.ToolName == "plan_experiment" && ExperimentArgumentsShown(fields, disclosure))
+                        return new(heading, disclosure, decide)
+                        {
+                            AdditionalArguments = RemainingFields(fields, "package", "test")
+                        };
+                }
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+            {
+                // Includes escaped strings that cannot be decoded as Unicode.
+                // Keep the wire text visible rather than using a partial summary.
+            }
+        }
+
+        var details = string.IsNullOrEmpty(disclosure) ? args : string.IsNullOrEmpty(args) ? disclosure : disclosure + "\n" + args;
+        return new(heading, details, decide);
     }
 
-    private static (string Reason, string? Effort)? ReadPlanArgs(string args)
+    private static Dictionary<string, JsonProperty>? ReadFields(JsonElement obj)
     {
-        // Only summarize the known shape. Unknown or repeated fields must stay in plain sight.
-        try
+        var fields = new Dictionary<string, JsonProperty>(StringComparer.OrdinalIgnoreCase);
+        foreach (var field in obj.EnumerateObject())
         {
-            using var doc = JsonDocument.Parse(args);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
-            string? reason = null, effort = null;
-            foreach (var field in doc.RootElement.EnumerateObject())
-            {
-                if (field.Value.ValueKind != JsonValueKind.String) return null;
-                if (field.NameEquals("reason") && reason == null)
-                    reason = field.Value.GetString();
-                else if (field.NameEquals("effort") && effort == null)
-                    effort = field.Value.GetString();
-                else
-                    return null;
-            }
-            if (string.IsNullOrWhiteSpace(reason) ||
-                (effort != null && !Regex.IsMatch(effort, @"\A[a-z0-9]+(?:-[a-z0-9]+)*\z", RegexOptions.NonBacktracking)))
-                return null;
-            return (reason, effort);
+            // The server's Go decoder can match case-folded field names. Treat
+            // aliases, duplicates and non-ASCII names as ambiguous, never extras.
+            if (field.Name.Any(c => !char.IsAscii(c)) || !fields.TryAdd(field.Name, field)) return null;
         }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
-        {
-            // Includes syntactically escaped strings that cannot be decoded as Unicode.
+        return fields;
+    }
+
+    private static string? StringField(Dictionary<string, JsonProperty> fields, string name)
+    {
+        if (!fields.TryGetValue(name, out var field) || !field.NameEquals(name) || field.Value.ValueKind != JsonValueKind.String)
             return null;
-        }
+        var value = field.Value.GetString();
+        // Don't claim invisible/control characters or a possible truncation marker
+        // are represented by the display text. The original JSON stays visible.
+        return !string.IsNullOrWhiteSpace(value) && !value.TrimEnd().EndsWith('…') &&
+            !value.EnumerateRunes().Any(r => System.Text.Rune.GetUnicodeCategory(r) is
+                System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format)
+            ? value : null;
+    }
+
+    private static bool Matches(string? value, string pattern) =>
+        value != null && Regex.IsMatch(value, pattern, RegexOptions.NonBacktracking);
+
+    private static bool ExperimentArgumentsShown(Dictionary<string, JsonProperty> fields, string disclosure)
+    {
+        var package = StringField(fields, "package");
+        var test = StringField(fields, "test");
+        if (!Matches(package, @"\A(?:\.|\./[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*)\z") ||
+            !Matches(test, @"\ATest[A-Za-z0-9_]+\z")) return false;
+
+        // Match the canonical server disclosure's actual argv, not substrings
+        // that could appear in the warning, directory or an unrelated command.
+        const string prefix = "Command argv: ";
+        var lines = disclosure.Split('\n').Where(l => l.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+        return lines.Length == 1 && JsonSerializer.Deserialize<string[]>(lines[0][prefix.Length..]) is { } argv &&
+            argv.SequenceEqual(["go", "test", "-count=1", "-timeout=60s", "-run=^" + test + "$", package]);
+    }
+
+    private static string? RemainingFields(Dictionary<string, JsonProperty> fields, string first, string second)
+    {
+        var extra = fields.Values.Where(f => !f.NameEquals(first) && !f.NameEquals(second)).ToArray();
+        // Keep raw property text (including nested values, escapes and duplicate
+        // names inside those values); don't round-trip via a dictionary serializer.
+        return extra.Length == 0 ? null : "{\n  " + string.Join(",\n  ", extra) + "\n}";
     }
 }
 

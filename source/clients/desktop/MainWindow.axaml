@@ -502,9 +502,22 @@
                 <Grid ColumnDefinitions="*,Auto">
                   <Border Grid.ColumnSpan="2" Classes="input-pulse-layer" CornerRadius="6" IsHitTestVisible="False"/>
                   <Border Classes="chat-rail"/>
-                  <Button x:Name="ChatOpen" Classes="chat-open" Click="OpenSidebarChat" HorizontalAlignment="Stretch" Padding="12,5" Background="Transparent">
+                  <Button x:Name="ChatOpen" Classes="chat-open" Classes.working="{Binding #ChatWorkingGlyph.IsVisible}"
+                          Click="OpenSidebarChat" HorizontalAlignment="Stretch" Padding="12,5" Background="Transparent"
+                          AutomationProperties.Name="{Binding Label}">
+                    <Button.Styles>
+                      <Style Selector="Button.working">
+                        <Setter Property="AutomationProperties.ItemStatus" Value="Working"/>
+                      </Style>
+                      <Style Selector="Button.working TextBlock.chat-title">
+                        <Setter Property="Margin" Value="15,0,0,0"/>
+                      </Style>
+                    </Button.Styles>
                     <TextBlock Classes="chat-title" Text="{Binding Label}"/>
                   </Button>
+                  <vm:SidebarWorkingGlyph x:Name="ChatWorkingGlyph" Width="10" Height="14" Margin="12,0,0,0"
+                                          HorizontalAlignment="Left" VerticalAlignment="Center"
+                                          AutomationProperties.AccessibilityView="Raw"/>
                   <Grid Grid.Column="1" Classes="chat-action-strip"
                         Classes.keyboard-actions="{Binding $self.Tag}" ColumnDefinitions="Auto,Auto,Auto" ClipToBounds="True">
                     <Grid.Tag>
@@ -679,29 +692,36 @@
               <DataTemplate DataType="vm:ToolPrompt">
                 <StackPanel Margin="20,4" Spacing="6">
                   <TextBlock Foreground="{DynamicResource Gold}" Text="{Binding Heading}" TextWrapping="Wrap"/>
-                  <ScrollViewer IsVisible="{Binding !HasPlanSummary}" MaxHeight="140">
-                    <SelectableTextBlock Text="{Binding Details}" TextWrapping="Wrap"/>
-                  </ScrollViewer>
                   <StackPanel IsVisible="{Binding HasPlanSummary}" Spacing="6" MaxWidth="520" HorizontalAlignment="Left">
+                    <TextBlock Text="Reason:"/>
                     <ScrollViewer MaxHeight="120" HorizontalScrollBarVisibility="Disabled">
                       <SelectableTextBlock Text="{Binding PlanReason}" TextWrapping="Wrap"
                                            FontFamily="Arial, DejaVu Sans" FontSize="15"/>
                     </ScrollViewer>
-                    <TextBlock IsVisible="{Binding HasPlanEffort}" Text="{Binding PlanEffort, StringFormat='Effort: {0}'}"
-                               TextWrapping="Wrap"/>
+                    <SelectableTextBlock IsVisible="{Binding HasPlanEffort}" Text="{Binding PlanEffort, StringFormat='Effort: {0}'}"
+                                         TextWrapping="Wrap"/>
                     <TextBlock Text="Draft the spec and plan only. Implementation needs separate approval."
                                TextWrapping="Wrap" FontFamily="Arial, DejaVu Sans"/>
-                    <ScrollViewer IsVisible="{Binding HasPlanDisclosure}" MaxHeight="140" HorizontalScrollBarVisibility="Disabled">
-                      <SelectableTextBlock Text="{Binding PlanDisclosure}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                  <ScrollViewer IsVisible="{Binding HasDetails}" MaxHeight="140" HorizontalScrollBarVisibility="Disabled">
+                    <SelectableTextBlock Text="{Binding Details}" TextWrapping="Wrap"/>
+                  </ScrollViewer>
+                  <StackPanel IsVisible="{Binding HasAdditionalArguments}" Spacing="4">
+                    <ToggleButton x:Name="ApprovalArgumentsToggle" HorizontalAlignment="Left" Focusable="True"
+                                  Background="Transparent" BorderThickness="0" Padding="6,2"
+                                  Foreground="{DynamicResource Lime}" AutomationProperties.Name="Additional request arguments">
+                      <ToggleButton.Styles>
+                        <Style Selector="ToggleButton#ApprovalArgumentsToggle">
+                          <Setter Property="Content" Value="▸ Additional request arguments"/>
+                        </Style>
+                        <Style Selector="ToggleButton#ApprovalArgumentsToggle:checked">
+                          <Setter Property="Content" Value="▾ Additional request arguments"/>
+                        </Style>
+                      </ToggleButton.Styles>
+                    </ToggleButton>
+                    <ScrollViewer IsVisible="{Binding #ApprovalArgumentsToggle.IsChecked}" MaxHeight="140" HorizontalScrollBarVisibility="Disabled">
+                      <SelectableTextBlock Text="{Binding AdditionalArguments}" TextWrapping="Wrap"/>
                     </ScrollViewer>
-                    <Expander Header="Exact request details" IsExpanded="False">
-                      <ScrollViewer MaxHeight="140" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel Spacing="4">
-                          <TextBlock Text="suggest_plan"/>
-                          <SelectableTextBlock Text="{Binding PlanArgs}" TextWrapping="Wrap"/>
-                        </StackPanel>
-                      </ScrollViewer>
-                    </Expander>
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button Command="{Binding Deny}">Deny</Button>

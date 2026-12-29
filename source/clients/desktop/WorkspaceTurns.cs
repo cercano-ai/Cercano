@@ -12,8 +12,19 @@ public sealed partial class WorkspaceViewModel
     private readonly Dictionary<string, Reply> active = new();
     private readonly HashSet<string> startedHere = new();
     private readonly HashSet<string> interrupted = new();
-    // Wall clock for the trailing working line; tests substitute a manual clock.
+    // Wall clock for the turn spinners; tests substitute a manual clock.
     internal Func<DateTimeOffset>? TurnClock { get; set; }
+    internal event Action<string>? WorkingChatChanged;
+    internal bool IsChatWorking(string id) => active.ContainsKey(id);
+
+    private void RemoveActiveReply(string id, Reply reply)
+    {
+        active.Remove(id);
+        reply.Stop.Dispose();
+        WorkingChatChanged?.Invoke(id);
+        DetachFinishedOwner(id);
+        UpdateActions();
+    }
     public bool CanStop => MainVisible && selected != null && active.ContainsKey(selected.Id);
     public string WorkingFolder
     {
@@ -243,6 +254,7 @@ public sealed partial class WorkspaceViewModel
         active.Add(chat.Id, reply);
         try
         {
+            WorkingChatChanged?.Invoke(chat.Id);
             while (true)
             {
                 var (advance, tail) = await RunTurn(service, chat, reply, input, scope, take, restoreUnanswered);
@@ -251,10 +263,7 @@ public sealed partial class WorkspaceViewModel
                 var finished = reply;
                 if (next == null)
                 {
-                    active.Remove(chat.Id);
-                    finished.Stop.Dispose();
-                    DetachFinishedOwner(chat.Id);
-                    UpdateActions();
+                    RemoveActiveReply(chat.Id, finished);
                     await tail(true);
                     return;
                 }
@@ -269,13 +278,7 @@ public sealed partial class WorkspaceViewModel
         }
         finally
         {
-            if (ReferenceEquals(active.GetValueOrDefault(chat.Id), reply))
-            {
-                active.Remove(chat.Id);
-                reply.Stop.Dispose();
-                DetachFinishedOwner(chat.Id);
-                UpdateActions();
-            }
+            if (ReferenceEquals(active.GetValueOrDefault(chat.Id), reply)) RemoveActiveReply(chat.Id, reply);
         }
     }
 
