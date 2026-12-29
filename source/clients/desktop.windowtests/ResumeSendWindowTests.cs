@@ -124,7 +124,9 @@ public sealed class ResumeSendWindowTests(ITestOutputHelper output)
                     var record = json.RootElement;
                     Assert.All(record.EnumerateObject(), property =>
                         Assert.Contains(property.Name, new[] { "utc", "event", "scope", "outcome", "state" }));
-                    Assert.All(record.GetProperty("scope").EnumerateObject(), property =>
+                    Assert.True(record.TryGetProperty("scope", out var scope));
+                    Assert.Equal(JsonValueKind.Object, scope.ValueKind);
+                    Assert.All(scope.EnumerateObject(), property =>
                     {
                         Assert.Contains(property.Name, new[] { "selection", "action" });
                         Assert.NotEqual(Guid.Empty, property.Value.GetGuid());
@@ -136,31 +138,40 @@ public sealed class ResumeSendWindowTests(ITestOutputHelper output)
                 }).ToArray();
             InteractionRecord Event(InteractionEvent kind, InteractionOutcome? outcome = null) =>
                 Assert.Single(records, r => r.Event == kind && (outcome == null || r.Outcome == outcome));
+            static InteractionScope RequiredScope(InteractionRecord record)
+            {
+                Assert.NotNull(record.Scope);
+                return record.Scope.Value;
+            }
+
             Assert.All(records, r => Assert.Equal(TimeSpan.Zero, r.Utc.Offset));
-            var selection = Event(InteractionEvent.SidebarSelection, InteractionOutcome.Changed).Scope.Selection;
+            var selection = RequiredScope(Event(InteractionEvent.SidebarSelection, InteractionOutcome.Changed)).Selection;
             Assert.NotEqual(Guid.Empty, selection);
             var attempts = records.Where(r => r.Event == InteractionEvent.ResumeAttempt).ToArray();
             Assert.Equal(2, attempts.Length);
             Assert.All(attempts, r => Assert.Equal(InteractionOutcome.Allowed, r.Outcome));
-            Assert.Equal(attempts[0].Scope, Event(InteractionEvent.ResumeOutcome, InteractionOutcome.Failed).Scope);
-            Assert.NotEqual(attempts[0].Scope.Action, attempts[1].Scope.Action);
+            var failedScope = RequiredScope(attempts[0]);
+            Assert.Equal(failedScope, RequiredScope(Event(InteractionEvent.ResumeOutcome, InteractionOutcome.Failed)));
             var resumeAttempt = attempts[1];
+            var resumeScope = RequiredScope(resumeAttempt);
+            Assert.NotEqual(failedScope.Action, resumeScope.Action);
             Assert.Equal(ChatOwnership.ReadOnly, resumeAttempt.State?.Ownership);
             Assert.Equal(ChatHistoryReadiness.Ready, resumeAttempt.State?.History);
-            Assert.Equal(selection, resumeAttempt.Scope.Selection);
-            Assert.NotNull(resumeAttempt.Scope.Action);
-            Assert.Equal(resumeAttempt.Scope, Event(InteractionEvent.ResumeOutcome, InteractionOutcome.Succeeded).Scope);
+            Assert.Equal(selection, resumeScope.Selection);
+            Assert.NotNull(resumeScope.Action);
+            Assert.Equal(resumeScope, RequiredScope(Event(InteractionEvent.ResumeOutcome, InteractionOutcome.Succeeded)));
             var blocked = Event(InteractionEvent.ShortcutAttempt, InteractionOutcome.Blocked);
             Assert.Equal(SendDisabled.EmptyDraft, blocked.State?.SendDisabled);
-            var submitted = Event(InteractionEvent.Submit, InteractionOutcome.Sending);
-            Assert.NotNull(submitted.Scope.Action);
-            Assert.NotEqual(blocked.Scope, submitted.Scope);
-            Assert.Equal(selection, submitted.Scope.Selection);
-            if (failDispatch) Assert.Equal(submitted.Scope, Event(InteractionEvent.ShortcutAttempt, InteractionOutcome.Allowed).Scope);
-            Assert.Equal(submitted.Scope, Event(InteractionEvent.Dispatch).Scope);
-            Assert.Equal(submitted.Scope, Event(InteractionEvent.DispatchOutcome,
-                failDispatch ? InteractionOutcome.Failed : InteractionOutcome.Completed).Scope);
-            var states = records.Where(r => r.Event == InteractionEvent.ComposerState).ToArray();
+            var submittedScope = RequiredScope(Event(InteractionEvent.Submit, InteractionOutcome.Sending));
+            Assert.NotNull(submittedScope.Action);
+            Assert.NotEqual(RequiredScope(blocked), submittedScope);
+            Assert.Equal(selection, submittedScope.Selection);
+            if (failDispatch) Assert.Equal(submittedScope, RequiredScope(Event(InteractionEvent.ShortcutAttempt, InteractionOutcome.Allowed)));
+            Assert.Equal(submittedScope, RequiredScope(Event(InteractionEvent.Dispatch)));
+            Assert.Equal(submittedScope, RequiredScope(Event(InteractionEvent.DispatchOutcome,
+                failDispatch ? InteractionOutcome.Failed : InteractionOutcome.Completed)));
+            var states = records.Where(r => r.Event == InteractionEvent.ComposerState)
+                .Select(r => (Scope: RequiredScope(r), r.State)).ToArray();
             Assert.Contains(states, r => r.Scope.Selection == selection && r.State?.History == ChatHistoryReadiness.Loading);
             Assert.Contains(states, r => r.Scope.Selection == selection && r.State is { Ownership: ChatOwnership.Owned, History: ChatHistoryReadiness.Ready });
             Assert.DoesNotContain(states.Zip(states.Skip(1)), pair => pair.First.Scope == pair.Second.Scope && pair.First.State == pair.Second.State);

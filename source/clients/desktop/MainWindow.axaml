@@ -281,10 +281,42 @@
             </Style>
           </TextBox.Styles>
         </TextBox>
-        <Button IsVisible="{Binding !Viewing}" Grid.Row="1" Margin="12,0" HorizontalAlignment="Stretch"
-                Background="{DynamicResource Create}" Foreground="{DynamicResource Gold}"
-                FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" CornerRadius="5"
-                Command="{Binding StartChat}" Content="{Binding ChatAction}"/>
+        <StackPanel Grid.Row="1" Margin="8,0" IsVisible="{Binding !Viewing}">
+          <Button x:Name="SidebarNewChat" Click="StartSidebarChat" IsEnabled="{Binding CanStartSidebarChat}"
+                  AutomationProperties.Name="{Binding ChatAction}" AutomationProperties.HelpText="{Binding SidebarNewChatFeedback}"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="0"
+                  Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                  Foreground="{DynamicResource Chat}" Padding="12,4,11,4" CornerRadius="6" FontSize="13">
+            <Button.Styles>
+              <Style Selector="Button#SidebarNewChat:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button#SidebarNewChat:pressed /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="{DynamicResource SidebarHover}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Chat}"/>
+                <Setter Property="BorderBrush" Value="Transparent"/>
+              </Style>
+              <Style Selector="Button#SidebarNewChat:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="BorderBrush" Value="{DynamicResource Muted}"/>
+              </Style>
+              <Style Selector="Button#SidebarNewChat:disabled /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderBrush" Value="Transparent"/>
+                <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+              </Style>
+              <Style Selector="TextBlock#NewChatPlus">
+                <Setter Property="Foreground" Value="{DynamicResource Orange}"/>
+              </Style>
+              <Style Selector="Button#SidebarNewChat:disabled TextBlock#NewChatPlus">
+                <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+              </Style>
+            </Button.Styles>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock x:Name="NewChatPlus" Text="+" IsVisible="{Binding IsNewChatAction}" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding ChatAction}" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <TextBlock x:Name="SidebarNewChatFeedback" Margin="12,2,12,0" TextWrapping="Wrap" FontSize="12"
+                     Foreground="{DynamicResource Chat}" Text="{Binding SidebarNewChatFeedback}"
+                     IsVisible="{Binding SidebarNewChatFeedback, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
+        </StackPanel>
         <ListBox x:Name="ChatList" Grid.Row="2" Background="Transparent" ItemsSource="{Binding Sidebar}"
                  Classes.chat-hovering="{Binding SidebarHovering}" KeyboardNavigation.TabNavigation="Continue">
           <ListBox.Styles>
@@ -613,7 +645,7 @@
         </Grid>
         <Grid IsEnabled="{Binding !ChangingChat}" x:Name="MainTranscriptPane" Grid.Row="2" IsVisible="{Binding MainVisible}">
           <vm:MainChatHistoryView x:Name="MainHistory" DataContext="{Binding Transcript}"/>
-          <Grid RowDefinitions="Auto,*" IsVisible="{Binding ShowingProjectContext}" Background="{DynamicResource Deep}">
+          <Grid x:Name="ProjectContextOverlay" RowDefinitions="Auto,*" IsVisible="{Binding ShowingProjectContext}" Background="{DynamicResource Deep}">
             <DockPanel Margin="16,8">
               <Button DockPanel.Dock="Right" Content="Close" Command="{Binding CloseProjectContext}"/>
               <TextBlock Classes="label" Text="Project context · Local file"/>
@@ -647,10 +679,33 @@
               <DataTemplate DataType="vm:ToolPrompt">
                 <StackPanel Margin="20,4" Spacing="6">
                   <TextBlock Foreground="{DynamicResource Gold}" Text="{Binding Heading}" TextWrapping="Wrap"/>
-                  <ScrollViewer MaxHeight="140"><SelectableTextBlock Text="{Binding Details}" TextWrapping="Wrap"/></ScrollViewer>
+                  <ScrollViewer IsVisible="{Binding !HasPlanSummary}" MaxHeight="140">
+                    <SelectableTextBlock Text="{Binding Details}" TextWrapping="Wrap"/>
+                  </ScrollViewer>
+                  <StackPanel IsVisible="{Binding HasPlanSummary}" Spacing="6" MaxWidth="520" HorizontalAlignment="Left">
+                    <ScrollViewer MaxHeight="120" HorizontalScrollBarVisibility="Disabled">
+                      <SelectableTextBlock Text="{Binding PlanReason}" TextWrapping="Wrap"
+                                           FontFamily="Arial, DejaVu Sans" FontSize="15"/>
+                    </ScrollViewer>
+                    <TextBlock IsVisible="{Binding HasPlanEffort}" Text="{Binding PlanEffort, StringFormat='Effort: {0}'}"
+                               TextWrapping="Wrap"/>
+                    <TextBlock Text="Draft the spec and plan only. Implementation needs separate approval."
+                               TextWrapping="Wrap" FontFamily="Arial, DejaVu Sans"/>
+                    <ScrollViewer IsVisible="{Binding HasPlanDisclosure}" MaxHeight="140" HorizontalScrollBarVisibility="Disabled">
+                      <SelectableTextBlock Text="{Binding PlanDisclosure}" TextWrapping="Wrap"/>
+                    </ScrollViewer>
+                    <Expander Header="Exact request details" IsExpanded="False">
+                      <ScrollViewer MaxHeight="140" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Spacing="4">
+                          <TextBlock Text="suggest_plan"/>
+                          <SelectableTextBlock Text="{Binding PlanArgs}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                      </ScrollViewer>
+                    </Expander>
+                  </StackPanel>
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button Command="{Binding Deny}">Deny</Button>
-                    <Button Command="{Binding AllowOnce}">Allow once</Button>
+                    <Button Command="{Binding AllowOnce}" Content="{Binding AllowLabel}" IsDefault="False"/>
                   </StackPanel>
                 </StackPanel>
               </DataTemplate>

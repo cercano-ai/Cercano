@@ -1,5 +1,6 @@
 using Google.Protobuf;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Xunit;
 
 namespace Cercano.Desktop.Tests;
@@ -201,6 +202,73 @@ public sealed class WorkspaceTurnTests
             Assert.Equal("Folder · " + Environment.CurrentDirectory, vm.WorkingFolder);
         }
         finally { root.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("acquisition")]
+    [InlineData("validation")]
+    [InlineData("adoption")]
+    public async Task NewChatEmitsFixedDiagnostics(string? failedStage)
+    {
+        var root = Directory.CreateTempSubdirectory("new-chat-diagnostics-");
+        var diagnostics = new InteractionDiagnostics(() => root.FullName);
+        using var first = new Controlled { PinnedConversation = "mine", Listed = true };
+        using var next = new Controlled { PinnedConversation = failedStage == "validation" ? "mine" : "synthetic-new-id" };
+        var acquired = new TaskCompletionSource<IAgentSession>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var vm = new WorkspaceViewModel
+            {
+                Diagnostics = diagnostics,
+                AcquireChat = _ => acquired.Task,
+                AdoptChat = _ =>
+                {
+                    if (failedStage == "adoption") throw new IOException("synthetic-adoption-detail");
+                }
+            };
+            await vm.LoadAsync(first, "synthetic-endpoint", default);
+            await vm.HistoryLoaded;
+            var opening = vm.StartChat();
+            var blocked = vm.StartChat();
+            if (failedStage == "acquisition") acquired.SetException(new IOException("synthetic-acquisition-detail"));
+            else acquired.SetResult(next);
+            Assert.False(await blocked);
+            Assert.Equal(failedStage == null, await opening);
+            await vm.HistoryLoaded;
+            Assert.Equal(failedStage == null ? next.PinnedConversation : first.PinnedConversation, vm.Selected?.Id);
+
+            // The same sidebar action returns to the owned chat from a browsed chat.
+            vm.Selected = vm.Chats.Single(c => c.Id == "other");
+            await vm.HistoryLoaded;
+            Assert.False(await vm.StartChat());
+            await vm.HistoryLoaded;
+            await diagnostics.CompleteAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+            var file = Path.Combine(root.FullName, "Cercano", "Diagnostics", InteractionDiagnostics.FileName);
+            var actual = new List<string>();
+            foreach (var line in await File.ReadAllLinesAsync(file))
+            {
+                using var json = JsonDocument.Parse(line);
+                var item = json.RootElement;
+                var code = item.GetProperty("event").GetString()!;
+                if (!code.StartsWith("newChat", StringComparison.Ordinal)) continue;
+                Assert.All(item.EnumerateObject(), field => Assert.Contains(field.Name, new[] { "utc", "event", "outcome" }));
+                actual.Add(item.TryGetProperty("outcome", out var outcome) ? $"{code}:{outcome.GetString()}" : code);
+            }
+            string[] expected = failedStage switch
+            {
+                "acquisition" or "validation" => ["newChatStart", "newChatBlocked", "newChatAcquisition:failed"],
+                "adoption" => ["newChatStart", "newChatBlocked", "newChatAcquisition:succeeded", "newChatAdoption:failed"],
+                _ => ["newChatStart", "newChatBlocked", "newChatAcquisition:succeeded", "newChatAdoption:succeeded"]
+            };
+            Assert.Equal(expected, actual);
+        }
+        finally
+        {
+            await diagnostics.CompleteAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            root.Delete(recursive: true);
+        }
     }
 
     [Fact]

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Google.Protobuf;
 using Grpc.Core;
 
@@ -32,8 +34,61 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
 {
     public string Heading => heading;
     public string Details => details;
+    public string? PlanReason { get; private init; }
+    public string? PlanEffort { get; private init; }
+    public string? PlanDisclosure { get; private init; }
+    public string? PlanArgs { get; private init; }
+    public bool HasPlanSummary => PlanReason != null;
+    public bool HasPlanEffort => PlanEffort != null;
+    public bool HasPlanDisclosure => !string.IsNullOrEmpty(PlanDisclosure);
+    public string AllowLabel => HasPlanSummary ? "Enter plan mode" : "Allow once";
     public Task AllowOnce() => decide(this, true);
     public Task Deny() => decide(this, false);
+
+    internal static ToolPrompt FromRequest(Agent.PermissionRequired request, Func<ToolPrompt, bool, Task> decide)
+    {
+        var disclosure = request.Disclosure;
+        var args = request.ArgsJson;
+        var details = string.IsNullOrEmpty(disclosure) ? args : disclosure + "\n" + args;
+        if (request.ToolName == "suggest_plan" && !request.Destructive && ReadPlanArgs(args) is { } plan)
+            return new("Enter plan mode?", details, decide)
+            {
+                PlanReason = plan.Reason, PlanEffort = plan.Effort, PlanDisclosure = disclosure, PlanArgs = args
+            };
+
+        var risk = request.Destructive ? "Destructive action · " : "";
+        return new($"{risk}Allow {request.ToolName} once?", details, decide);
+    }
+
+    private static (string Reason, string? Effort)? ReadPlanArgs(string args)
+    {
+        // Only summarize the known shape. Unknown or repeated fields must stay in plain sight.
+        try
+        {
+            using var doc = JsonDocument.Parse(args);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+            string? reason = null, effort = null;
+            foreach (var field in doc.RootElement.EnumerateObject())
+            {
+                if (field.Value.ValueKind != JsonValueKind.String) return null;
+                if (field.NameEquals("reason") && reason == null)
+                    reason = field.Value.GetString();
+                else if (field.NameEquals("effort") && effort == null)
+                    effort = field.Value.GetString();
+                else
+                    return null;
+            }
+            if (string.IsNullOrWhiteSpace(reason) ||
+                (effort != null && !Regex.IsMatch(effort, @"\A[a-z0-9]+(?:-[a-z0-9]+)*\z", RegexOptions.NonBacktracking)))
+                return null;
+            return (reason, effort);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            // Includes syntactically escaped strings that cannot be decoded as Unicode.
+            return null;
+        }
+    }
 }
 
 public sealed partial class WorkspaceViewModel
@@ -58,9 +113,7 @@ public sealed partial class WorkspaceViewModel
                 "This agent cannot verify the initiating client. Desktop approval is unavailable."));
             return;
         }
-        var risk = request.Destructive ? "Destructive action · " : "";
-        var details = string.IsNullOrEmpty(request.Disclosure) ? request.ArgsJson : request.Disclosure + "\n" + request.ArgsJson;
-        prompts[chat] = new(new($"{risk}Allow {request.ToolName} once?", details, Decide), sender, token);
+        prompts[chat] = new(ToolPrompt.FromRequest(request, Decide), sender, token);
         RefreshInputAttention();
         UpdateActions();
         Alerts?.Pending();

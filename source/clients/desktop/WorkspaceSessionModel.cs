@@ -56,6 +56,7 @@ public sealed partial class WorkspaceViewModel
         try
         {
             Changed(nameof(CanPickSessionModel));
+            UpdateSidebarNewChat();
             if (!IsCurrent()) return;
             var offer = await session.ReadSessionModelAsync(chat.Id, chat.Project, request.Token);
             if (!IsCurrent()) return;
@@ -79,6 +80,7 @@ public sealed partial class WorkspaceViewModel
             PropertyChanged -= GuardScope;
             sessionModelPicker = null;
             Changed(nameof(CanPickSessionModel));
+            UpdateSidebarNewChat();
         }
     }
 }

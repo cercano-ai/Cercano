@@ -5,7 +5,11 @@ using System.Threading.Channels;
 namespace Cercano.Desktop;
 
 // Closed schema: no input strings, exceptions, or application identifiers reach the writer.
-internal enum InteractionEvent { SidebarSelection, ComposerState, ResumeAttempt, ResumeOutcome, ShortcutAttempt, Submit, Dispatch, DispatchOutcome }
+internal enum InteractionEvent
+{
+    SidebarSelection, ComposerState, ResumeAttempt, ResumeOutcome, ShortcutAttempt, Submit, Dispatch, DispatchOutcome,
+    NewChatClick, NewChatStart, NewChatBlocked, NewChatAcquisition, NewChatAdoption
+}
 internal enum InteractionOutcome
 {
     Changed, Unchanged, Allowed, Blocked, ReadOnly, EditorUnavailable, Succeeded, Failed, Cancelled,
@@ -22,7 +26,7 @@ internal enum ChatHistoryReadiness { None, Unavailable, Loading, Ready, NeedsChe
 internal readonly record struct InteractionState(ChatOwnership Ownership, ChatHistoryReadiness History,
     bool CanSubmit, SendDisabled SendDisabled);
 internal readonly record struct InteractionScope(Guid Selection, Guid? Action = null);
-internal readonly record struct InteractionRecord(DateTimeOffset Utc, InteractionEvent Event, InteractionScope Scope,
+internal readonly record struct InteractionRecord(DateTimeOffset Utc, InteractionEvent Event, InteractionScope? Scope,
     InteractionOutcome? Outcome, InteractionState? State);
 
 internal sealed class InteractionDiagnostics
@@ -46,7 +50,7 @@ internal sealed class InteractionDiagnostics
     internal InteractionDiagnostics(Func<string> logRoot, int maxBytes = MaxBytes) =>
         worker = Task.Run(() => WriteAsync(logRoot, maxBytes));
 
-    internal void Record(InteractionEvent kind, InteractionScope scope, InteractionOutcome? outcome, InteractionState? state) =>
+    internal void Record(InteractionEvent kind, InteractionScope? scope, InteractionOutcome? outcome, InteractionState? state) =>
         pending.Writer.TryWrite(new(DateTimeOffset.UtcNow, kind, scope, outcome, state));
 
     // Only used by isolated tests; desktop shutdown does not wait for diagnostics I/O.
@@ -130,6 +134,10 @@ public sealed partial class WorkspaceViewModel
         lastInteractionState = (selectionScope, state);
         Diagnostics.Record(InteractionEvent.ComposerState, CurrentInteraction, null, state);
     }
+
+    // New chat markers contain no selection/action tokens or composer state.
+    internal void RecordNewChat(InteractionEvent kind, InteractionOutcome? outcome = null) =>
+        Diagnostics?.Record(kind, null, outcome, null);
 
     internal InteractionScope RecordShortcut(InteractionOutcome outcome)
     {

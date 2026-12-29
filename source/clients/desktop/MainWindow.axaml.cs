@@ -367,6 +367,40 @@ public partial class MainWindow : Window
             Composer.FocusDraftForSidebarSwitch();
     }
 
+    private async void StartSidebarChat(object? sender, RoutedEventArgs args)
+    {
+        if (sender is not Button button || DataContext is not WorkspaceViewModel model) return;
+        var newChat = model.IsNewChatAction;
+        if (newChat) model.RecordNewChat(InteractionEvent.NewChatClick);
+        if (!button.IsEffectivelyEnabled || !model.CanStartSidebarChat || OwnedWindows.Any(w => w.IsDialog))
+        {
+            if (newChat) model.RecordNewChat(InteractionEvent.NewChatBlocked);
+            return;
+        }
+
+        // The ownership check disables the button and can clear its focus. Losing
+        // focus that way is fine; gaining focus anywhere else cancels the handoff.
+        var handOff = IsActive && button.IsFocused;
+        void MovedFocus(object? _, FocusChangedEventArgs e)
+        {
+            if (!ReferenceEquals(e.Source, button)) handOff = false;
+        }
+        void DeactivatedWindow(object? _, EventArgs e) => handOff = false;
+        AddHandler(GotFocusEvent, MovedFocus, RoutingStrategies.Bubble, handledEventsToo: true);
+        Deactivated += DeactivatedWindow;
+        try
+        {
+            if (await model.StartChat() && handOff && IsActive && ReferenceEquals(DataContext, model) &&
+                !OwnedWindows.Any(w => w.IsDialog))
+                Composer.FocusDraftForSidebarSwitch();
+        }
+        finally
+        {
+            RemoveHandler(GotFocusEvent, MovedFocus);
+            Deactivated -= DeactivatedWindow;
+        }
+    }
+
     private async void ResumeChat(object? sender, RoutedEventArgs args)
     {
         if (DataContext is not WorkspaceViewModel model) return;

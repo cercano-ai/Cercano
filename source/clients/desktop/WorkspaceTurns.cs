@@ -87,7 +87,7 @@ public sealed partial class WorkspaceViewModel
         Changed(nameof(ShowRestartWithUpdate));
         Changed(nameof(CanRestartWithUpdate));
         Changed(nameof(CanResumeChat));
-        Changed(nameof(ChatAction));
+        UpdateSidebarNewChat();
         Changed(nameof(WorkingFolder));
         Changed(nameof(ProfileLabel));
         Changed(nameof(HasProfile));

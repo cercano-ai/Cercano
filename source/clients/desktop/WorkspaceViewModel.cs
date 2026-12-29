@@ -19,7 +19,13 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     public string Status
     {
         get => LostControl && Selected?.Id == OwnerId ? "This client lost control of the chat. Reopen the session to continue." : status;
-        private set { status = value; Changed(); }
+        private set
+        {
+            var showRefusal = status == NewChatRefusal;
+            status = value;
+            Changed();
+            if (showRefusal != (status == NewChatRefusal)) Changed(nameof(SidebarNewChatFeedback));
+        }
     }
 
     /// Fixed, non-agent feedback from window chrome (e.g. preview actions).
@@ -57,7 +63,6 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         if (chats.Count != 0) PruneNavigation(history.Select(c => c.Id));
         lastMetadataRefresh = DateTime.UtcNow;
         Changed(nameof(Chats)); Changed(nameof(Sidebar));
-        Changed(nameof(ChatAction));
         Status = connectedStatus;
         if (owner != null && owner != selected) Selected = owner;
         else ResetTasks();
@@ -236,7 +241,24 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     public bool CanEditSelectedDraft => !ChangingChat ||
         (resumingChatId != null && resumingChatId == Selected?.Id && ShowComposer);
     private bool FreshOwner => AcquireChat != null && OwnerId != null && OwnerId == Selected?.Id;
-    public string ChatAction => OwnerId == null || FreshOwner ? "＋  New chat" : "Return to my chat";
+    public bool IsNewChatAction => OwnerId == null || FreshOwner;
+    public string ChatAction => IsNewChatAction ? "New chat" : "Return to my chat";
+    private const string NewChatRefusal = "Could not confirm a new chat. Check the agent before trying again.";
+    private string? NewChatBlockReason => !FreshOwner ? null :
+        reading != null ? "Wait for the chat to finish loading." :
+        active.Count > 0 || resolvingRepo || sessionModelPicker != null
+            ? "Finish the current action before starting a new chat." : null;
+    public bool CanStartSidebarChat => !Viewing && !ChangingChat && !lifetime.IsCancellationRequested && NewChatBlockReason == null;
+    public string? SidebarNewChatFeedback => !IsNewChatAction ? null :
+        ChangingChat && resumingChatId == null ? "Opening a new chat…" :
+        NewChatBlockReason ?? (status == NewChatRefusal ? NewChatRefusal : null);
+    private void UpdateSidebarNewChat()
+    {
+        Changed(nameof(IsNewChatAction));
+        Changed(nameof(ChatAction));
+        Changed(nameof(CanStartSidebarChat));
+        Changed(nameof(SidebarNewChatFeedback));
+    }
 
     internal Func<string, CancellationToken, Task<IAgentSession>>? ResumeOwner { get; set; }
     public bool CanResumeChat => !Viewing && !ChangingChat && MainVisible && OwnerId != null &&
@@ -254,19 +276,32 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         return Task.CompletedTask;
     }
 
-    public async Task StartChat()
+    // True only for a New chat action, not a refusal or Return to my chat.
+    public async Task<bool> StartChat()
     {
-        if (Viewing || ChangingChat || lifetime.IsCancellationRequested) return;
-        if (!FreshOwner) { NewChat(); return; }
-        if (active.Count > 0 || resolvingRepo || sessionModelPicker != null || reading != null)
+        var startingNew = IsNewChatAction;
+        if (Viewing || ChangingChat || lifetime.IsCancellationRequested)
         {
-            Status = "Finish the current action before starting a new chat.";
-            return;
+            if (startingNew) RecordNewChat(InteractionEvent.NewChatBlocked);
+            return false;
         }
-        await ChangeOwner(null);
+        if (!FreshOwner)
+        {
+            if (startingNew) RecordNewChat(InteractionEvent.NewChatStart);
+            NewChat();
+            return startingNew;
+        }
+        if (NewChatBlockReason != null)
+        {
+            RecordNewChat(InteractionEvent.NewChatBlocked);
+            Status = "Finish the current action before starting a new chat.";
+            return false;
+        }
+        RecordNewChat(InteractionEvent.NewChatStart);
+        return await ChangeOwner(null);
     }
 
-    private async Task ChangeOwner(ChatSummary? resume, InteractionScope? interaction = null)
+    private async Task<bool> ChangeOwner(ChatSummary? resume, InteractionScope? interaction = null)
     {
         var previous = agent;
         var generation = inventoryVersion;
@@ -276,6 +311,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         UpdateActions();
         Status = resume == null ? "Opening a new chat…" : "Checking chat ownership…";
         IAgentSession? fresh = null;
+        var acquiredNewChat = false;
         var outcome = InteractionOutcome.Failed;
         try
         {
@@ -285,11 +321,16 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             if (lifetime.IsCancellationRequested || agent != previous || generation != inventoryVersion)
             {
                 outcome = lifetime.IsCancellationRequested ? InteractionOutcome.Cancelled : InteractionOutcome.Superseded;
-                return;
+                return false;
             }
             if (fresh is not ITurnSession { PinnedConversation: { Length: > 0 } id } || id == OwnerId ||
                 (resume != null && (id != resume.Id || Selected?.Id != id)))
                 throw new InvalidOperationException();
+            if (resume == null)
+            {
+                acquiredNewChat = true;
+                RecordNewChat(InteractionEvent.NewChatAcquisition, InteractionOutcome.Succeeded);
+            }
             adopt(fresh);
             if (fresh is AgentSession connected) endpoint = connected.Address;
             agent = fresh;
@@ -321,16 +362,25 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         }
         catch (Exception e) when (e is RpcException or IOException or InvalidOperationException or OperationCanceledException or InvalidDataException)
         {
-            Status = "Could not confirm a new chat. Check the agent before trying again.";
+            Status = NewChatRefusal;
         }
         finally
         {
             if (interaction is { } scope) RecordInteraction(InteractionEvent.ResumeOutcome, scope, outcome);
+            if (resume == null)
+            {
+                if (acquiredNewChat)
+                    RecordNewChat(InteractionEvent.NewChatAdoption, outcome == InteractionOutcome.Succeeded
+                        ? InteractionOutcome.Succeeded : InteractionOutcome.Failed);
+                else
+                    RecordNewChat(InteractionEvent.NewChatAcquisition, InteractionOutcome.Failed);
+            }
             fresh?.Dispose();
             resumingChatId = null;
             ChangingChat = false;
             UpdateActions();
         }
+        return outcome == InteractionOutcome.Succeeded;
     }
     public void NewChat()
     {
