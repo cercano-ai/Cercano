@@ -57,7 +57,7 @@ The generator does not build the app. The launcher builds `source/clients/deskto
 | `cercano_d --session /absolute/path/to/session` | Use an existing installed session file. |
 | `cercano_d --address 127.0.0.1:50052` | Request a specific local endpoint. Substitute your agent's port. |
 
-Use only one target selector. The launcher adds `--dev-host` automatically **only** for no arguments or `--daylight` alone. With other arguments, specify the target yourself. For read-only access, use an explicit selection file as shown above. **Do not use `--dev-host --observe`**: the parser can consume `--observe` as part of the bare host option and start without viewer mode. Do not share session files or tokens.
+Use only one target selector. The launcher adds `--dev-host` automatically **only** for no arguments or `--daylight` alone. With other arguments, specify the target yourself. For read-only access, use an explicit selection file as shown above. The desktop rejects `--dev-host --observe` without a selection file. Older builds can silently ignore `--observe` in this form and start without viewer mode. Do not share session files or tokens.
 
 The launcher checks for `current-target.json` in `$CERCANO_DEVELOPMENT_STATE` if set, otherwise in `${XDG_CONFIG_HOME:-$HOME/.config}/cercano`. The file selects the **agent**, independently of the checkout used for the **app**. If it is stale, check the state directory and publish a fresh host. Do not assume that a failed connection will switch to another agent.
 

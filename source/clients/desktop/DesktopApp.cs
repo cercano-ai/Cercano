@@ -210,7 +210,8 @@ public sealed class DesktopApp : Application
                 continue;
             }
             if (address != null || host != null || latest) throw new ArgumentException();
-            var value = parts.Length == 2 ? parts[1] : ++i < args.Length ? args[i] : null;
+            // Peek first: a flag after bare --dev-host must be parsed on the next iteration.
+            var value = parts.Length == 2 ? parts[1] : i + 1 < args.Length ? args[i + 1] : null;
             // Bare --dev-host attaches to the latest published target, like the
             // terminal's installed flow; the other selectors need a value.
             if (value == null || value.StartsWith("--", StringComparison.Ordinal))
@@ -224,6 +225,7 @@ public sealed class DesktopApp : Application
                 throw new ArgumentException();
             }
             if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException();
+            if (parts.Length == 1) ++i;
             if (parts[0] == "--address") address = value;
             else { host = value; developmentHost = parts[0] == "--dev-host"; }
         }
