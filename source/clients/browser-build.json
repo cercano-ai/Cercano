@@ -1,0 +1,15 @@
+{
+  "platform": "osx-arm64",
+  "approvedRuntime": null,
+  "blockedCandidate": {
+    "cef": "156.0.35+gee5e2fa+chromium-156.0.8078.149",
+    "chromium": "156.0.8078.149",
+    "sourceIndex": "https://cef-builds.spotifycdn.com/index.json",
+    "archive": "cef_binary_156.0.35+gee5e2fa+chromium-156.0.8078.149_macosarm64.tar.xz",
+    "bytes": 239001192,
+    "publishedSha1": "a528586c5d9649657eaa7c491b27a9aed9c5a3f9",
+    "observedSha256": "a389c202b3a18e7696d3b60a9e42b4572422390fdfd717ea44c80b8642907145",
+    "reason": "Coverage of the December 17, 2026 Mac Extended Stable fixes is unverified.",
+    "review": "efforts/desktop-embedded-chromium/phase-1.md"
+  }
+}
