@@ -13,7 +13,7 @@ using Xunit;
 namespace Cercano.Desktop.WindowTests;
 
 /// <summary>
-/// Hover under a real pointer: the hovered row gets a lighter fill and its … while the active
+/// Hover under a real pointer: the hovered row gets a lighter fill and its row actions while the active
 /// row keeps the orange rail, charcoal fill and bold title, so only the active row is highlighted.
 /// The recap preview follows the hover. Nothing navigates, moves or takes focus.
 /// </summary>
@@ -76,18 +76,18 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
     }
 
     [AvaloniaFact]
-    public async Task MovingAcrossTheActionsButtonKeepsTheHoverAndTheMenuWorks()
+    public async Task MovingAcrossTheRowActionsKeepsTheHoverAndPinDoesNotSelect()
     {
         await using var fixture = await Fixture.StartAsync();
         var (window, model) = (fixture.Window, fixture.Model);
         Park(window);
-        var actions = Actions(window, Inactive);
+        var archive = Actions(window, Inactive);
         var title = InWindow(window, Title(window, Inactive));
         window.MouseMove(title.Center);
         Settle(window);
-        var button = InWindow(window, actions);
+        var button = InWindow(window, archive);
 
-        // Sweep from the title over the … and back; the row never loses the highlight.
+        // Sweep from the title over the pin and archive buttons; the row never loses the highlight.
         for (var x = title.Left; x <= button.Right - 1; x += 6)
         {
             window.MouseMove(new Point(x, button.Center.Y));
@@ -97,19 +97,17 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
             Assert.Equal(Inactive, Named<TextBlock>(window, "SidebarRecapTitle").Text);
         }
 
-        // A real click on … opens the menu without selecting the chat.
-        var flyout = Assert.IsType<MenuFlyout>(actions.Flyout);
-        window.MouseDown(button.Center, MouseButton.Left);
-        window.MouseUp(button.Center, MouseButton.Left);
+        // Rows have no … menu; a real click on the pin acts without selecting the chat.
+        Assert.DoesNotContain(Row(window, Inactive).GetVisualDescendants().OfType<Button>(), b => b.Flyout != null);
+        var pin = InWindow(window, Assert.Single(Row(window, Inactive).GetVisualDescendants().OfType<Button>(), b => b.Classes.Contains("pin")));
+        window.MouseMove(pin.Center);
+        window.MouseDown(pin.Center, MouseButton.Left);
+        window.MouseUp(pin.Center, MouseButton.Left);
         Settle(window);
-        Assert.True(flyout.IsOpen);
+        Assert.Contains(model.Sidebar, e => e.Pinned && e.Chat?.Title == Inactive);
         Assert.False(Named<ChatEditor>(window, "Composer").IsKeyboardFocusWithin);
         Assert.Equal(Selected, model.Selected?.Title);
         Assert.Contains("selected", Row(window, Selected).Classes);
-        flyout.Hide();
-        Settle(window);
-        Assert.False(flyout.IsOpen);
-        Assert.Equal(Selected, model.Selected?.Title);
     }
 
     [AvaloniaFact]
@@ -132,7 +130,7 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
         Assert.Equal(Selected, Named<TextBlock>(window, "SidebarRecapTitle").Text);
         Assert.False(model.SidebarHovering);
 
-        // Keyboard focus reveals … without moving the highlight or selecting.
+        // Keyboard focus reveals the row actions without moving the highlight or selecting.
         var open = Title(window, Inactive).GetVisualAncestors().OfType<Button>().First();
         Assert.True(open.Focus(NavigationMethod.Tab));
         Settle(window);
@@ -213,8 +211,9 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
     internal static Border Rail(Border row) =>
         Assert.Single(row.GetVisualDescendants().OfType<Border>(), b => b.Classes.Contains("chat-rail"));
 
+    // The trailing row action; it sits in the same strip as the pin.
     internal static Button Actions(Window window, string title) =>
-        Assert.Single(Row(window, title).GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "Chat actions");
+        Assert.Single(Row(window, title).GetVisualDescendants().OfType<Button>(), b => b.Classes.Contains("chat-archive"));
 
     private static double ActionOpacity(Window window, string title) =>
         Assert.IsType<Grid>(Actions(window, title).Parent).Opacity;

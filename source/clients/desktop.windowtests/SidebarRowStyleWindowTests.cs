@@ -156,56 +156,31 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
     }
 
     [AvaloniaFact]
-    public async Task RealPointerClickAndKeyboardOpenTheActionsMenu()
+    public async Task RowHasNoActionsMenuAndKeyboardReachesPinAndArchive()
     {
         await using var fixture = await Fixture.StartAsync();
         var (window, model) = (fixture.Window, fixture.Model);
         Park(window);
 
-        // Pointer: reveal the ellipsis by moving over the title, then click it for real.
-        var actions = Actions(window, Inactive);
-        var flyout = Assert.IsType<MenuFlyout>(actions.Flyout);
-        window.MouseMove(InWindow(window, Title(window, Inactive)).Center);
-        Settle(window);
-        var point = InWindow(window, actions).Center;
-        window.MouseMove(point);
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        Settle(window);
-        Assert.True(flyout.IsOpen, "a real click on … must open the chat actions menu");
-        Assert.Equal(Selected, model.Selected?.Title);
-        flyout.Hide();
-        Settle(window);
-        Assert.False(flyout.IsOpen);
-
-        // Exiting after a mouse click must not keep either action exposed through pointer focus.
-        Park(window);
-        var strip = ActionStrip(actions);
+        // The strip holds only the pin and archive buttons; no … menu remains.
+        var archive = Actions(window, Inactive);
+        var strip = ActionStrip(archive);
+        Assert.Equal(2, strip.ColumnDefinitions.Count);
+        Assert.Equal([Pin(window, Inactive), archive], strip.Children.OfType<Button>().ToArray());
+        Assert.DoesNotContain(Row(window, Inactive).GetVisualDescendants().OfType<Button>(),
+            b => b.Flyout != null || Equals(b.Content, "…") || AutomationProperties.GetName(b) == "Chat actions");
         AssertCollapsed(strip);
 
-        // Real Tab traversal from the title reaches the pin and ellipsis, then Enter opens it.
+        // Real Tab traversal from the title reaches the pin, then archive, inside this row's strip.
         Assert.True(OpenButton(window, Inactive).Focus(NavigationMethod.Tab), "title accepts keyboard focus");
         Settle(window);
         Assert.Equal(1, strip.Opacity);
         Tab(window);
         Assert.True(Pin(window, Inactive).IsFocused, $"Tab from title went to {FocusTarget(window)}");
         Assert.Equal(1, strip.Opacity);
-        // The menu must be reachable without leaving this row's action strip.
-        var actionCount = strip.Children.OfType<Button>().Count();
-        for (var i = 1; i < actionCount && !actions.IsFocused; i++)
-        {
-            Tab(window);
-            Assert.Contains(window.FocusManager?.GetFocusedElement(), strip.Children);
-            Assert.Equal(1, strip.Opacity);
-        }
-        Assert.True(actions.IsFocused, $"Tab through the strip went to {FocusTarget(window)}");
-        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-        Settle(window);
-        Assert.True(flyout.IsOpen, "Enter on focused … must open the chat actions menu");
-        Assert.Equal("Pin", flyout.Items.OfType<MenuItem>().First().Header);
-        flyout.Hide();
-        Settle(window);
+        Tab(window);
+        Assert.True(archive.IsFocused, $"Tab from pin went to {FocusTarget(window)}");
+        Assert.Equal(1, strip.Opacity);
         Assert.Equal(Selected, model.Selected?.Title);
     }
 
@@ -402,7 +377,7 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         Assert.Single(row.GetVisualDescendants().OfType<Border>(), b => b.Classes.Contains("chat-rail"));
 
     private static Button Actions(Window window, string title) =>
-        Assert.Single(Row(window, title).GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "Chat actions");
+        Assert.Single(Row(window, title).GetVisualDescendants().OfType<Button>(), b => b.Classes.Contains("chat-archive"));
 
     private static Button Pin(Window window, string title) =>
         Assert.Single(Row(window, title).GetVisualDescendants().OfType<Button>(), b => b.Classes.Contains("pin"));

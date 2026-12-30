@@ -17,7 +17,7 @@ public sealed class SidebarRenameFailureWindowTests(ITestOutputHelper output)
     private const string SelectedTitle = "Synthetic selected chat";
 
     [AvaloniaFact]
-    public async Task RejectedRenameOfUnselectedChatStaysOpenAndCanBeRetried()
+    public async Task RejectedSidebarRenameStaysOpenAndCanBeRetried()
     {
         using var lifetime = new CancellationTokenSource();
         using var session = new Session();
@@ -32,23 +32,21 @@ public sealed class SidebarRenameFailureWindowTests(ITestOutputHelper output)
             window.Show();
             Settle(window);
             AssertSidebar(window, model, OldTitle, NewTitle);
+            Assert.Equal("a", model.Selected?.Id);
 
             var chatButton = window.GetVisualDescendants().OfType<Button>().Single(b =>
                 b.IsEffectivelyVisible && b.Content is TextBlock && b.DataContext is SidebarEntry { Chat.Id: "b" });
             var point = chatButton.TranslatePoint(new Point(chatButton.Bounds.Width / 2, chatButton.Bounds.Height / 2), window);
             Assert.NotNull(point);
+            // Rows have no … menu; a double left click on the title opens rename.
             window.MouseMove(point.Value);
+            for (var i = 0; i < 2; i++)
+            {
+                window.MouseDown(point.Value, MouseButton.Left);
+                window.MouseUp(point.Value, MouseButton.Left);
+            }
             Settle(window);
-
-            var actions = window.GetVisualDescendants().OfType<Button>().Single(b =>
-                b.IsEffectivelyVisible && b.Classes.Contains("chat-actions") &&
-                b.DataContext is SidebarEntry { Chat.Id: "b" });
-            var menu = Assert.IsType<MenuFlyout>(actions.Flyout);
-            Click(actions);
-            Settle(window);
-            Assert.True(menu.IsOpen);
-            Click(menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "Rename…")));
-            Settle(window);
+            Assert.Equal("b", model.Selected?.Id); // the first click opens the chat
 
             var dialog = Assert.Single(window.OwnedWindows);
             Assert.Equal("Rename chat", dialog.Title);
@@ -104,6 +102,7 @@ public sealed class SidebarRenameFailureWindowTests(ITestOutputHelper output)
             Assert.DoesNotContain(dialog, window.OwnedWindows);
             Assert.Equal([("b", NewTitle), ("b", NewTitle)], session.Requests);
             AssertSidebar(window, model, NewTitle, OldTitle);
+            Assert.Equal("b", model.Selected?.Id);
         }
         finally
         {
@@ -124,7 +123,6 @@ public sealed class SidebarRenameFailureWindowTests(ITestOutputHelper output)
         Assert.Contains(expected, titles);
         Assert.DoesNotContain(absent, titles);
         Assert.Contains(SelectedTitle, titles);
-        Assert.Equal("a", model.Selected?.Id);
         Assert.Equal(expected, model.Chats.Single(c => c.Id == "b").Title);
     }
 

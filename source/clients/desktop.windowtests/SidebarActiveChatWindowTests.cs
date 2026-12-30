@@ -17,7 +17,7 @@ namespace Cercano.Desktop.WindowTests;
 /// The active chat stays visible: an actual selection or resume through the model unfolds its
 /// collapsed project and scrolls the row into view; hover and list refreshes never move the
 /// list, and an explicit collapse or search afterwards wins. The active row keeps the orange
-/// rail and bold title while another hovered row only gets a lighter fill and its … menu.
+/// rail and bold title while another hovered row only gets a lighter fill and its row actions.
 /// </summary>
 public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
 {

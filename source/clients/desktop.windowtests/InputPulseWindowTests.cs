@@ -126,7 +126,7 @@ public sealed class InputPulseWindowTests
     }
 
     [AvaloniaFact]
-    public async Task PendingRowsKeepSelectionAndMenuAndFollowRealizedEntries()
+    public async Task PendingRowsKeepSelectionAndActionsAndFollowRealizedEntries()
     {
         await WithWindow(async f =>
         {
@@ -151,16 +151,14 @@ public sealed class InputPulseWindowTests
             window.MouseMove(Swatch(window, target));
             Settle(window);
             Assert.Equal(Resource(window, "SidebarHover"), Assert.IsAssignableFrom<ISolidColorBrush>(target.Background).Color);
-            var actions = target.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ChatActions");
-            var point = actions.TranslatePoint(new Point(actions.Bounds.Width / 2, actions.Bounds.Height / 2), window)!.Value;
+            // Rows have no … menu; hovering the pending row's pin keeps the actions shown without selecting.
+            Assert.DoesNotContain(target.GetVisualDescendants().OfType<Button>(), b => b.Flyout != null);
+            var pin = target.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ChatPin");
+            var point = pin.TranslatePoint(new Point(pin.Bounds.Width / 2, pin.Bounds.Height / 2), window)!.Value;
             window.MouseMove(point);
-            window.MouseDown(point, MouseButton.Left);
-            window.MouseUp(point, MouseButton.Left);
             Settle(window);
-            var menu = Assert.IsType<MenuFlyout>(actions.Flyout);
-            Assert.True(menu.IsOpen);
+            Assert.Equal(1, Assert.IsType<Grid>(pin.Parent).Opacity);
             Assert.Equal(Other, f.Model.Selected?.Id);
-            menu.Hide();
             window.MouseMove(new Point(window.Bounds.Width - 2, 14));
 
             f.Model.Query = "Other chat";

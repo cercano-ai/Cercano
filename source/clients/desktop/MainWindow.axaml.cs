@@ -121,6 +121,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitializeAppZoom();
         AddHandler(PointerPressedEvent, RenameSidebarChat, RoutingStrategies.Tunnel);
         AddHandler(PointerReleasedEvent, (_, _) => sidebarTitlePress = null, RoutingStrategies.Bubble, handledEventsToo: true);
         // These overlays cover the transcript without changing its layout or scroll state.
@@ -297,13 +298,13 @@ public partial class MainWindow : Window
         WorkspaceViewModel? revealing = null;
         void Reveal()
         {
-            layout.Reveal(SidePane.Preview, width);
+            layout.Reveal(SidePane.Preview, LayoutWidth());
             ApplyLayout();
         }
         // An automatically opened reply image shows a pane hidden only for width, never one the user hid.
         void AutoReveal()
         {
-            layout.RevealUnlessHidden(SidePane.Preview, width);
+            layout.RevealUnlessHidden(SidePane.Preview, LayoutWidth());
             ApplyLayout();
         }
         void Track()
@@ -330,6 +331,9 @@ public partial class MainWindow : Window
         };
         ApplyLayout();
 
+        // Panes are laid out inside the app zoom, not in window units.
+        double LayoutWidth() => width / AppScale;
+
         void WirePane(SidePane pane, ColumnDefinition column, ToggleButton toggle)
         {
             toggle.Click += (_, _) =>
@@ -340,7 +344,7 @@ public partial class MainWindow : Window
                     // Too narrow for the split: leaving the workspace already hid the preview.
                     if (!preview.IsVisible) return;
                 }
-                layout.Toggle(pane, width);
+                layout.Toggle(pane, LayoutWidth());
                 ApplyLayout();
             };
             // GridSplitter writes the pixel column for both pointer and keyboard resizing.
@@ -353,7 +357,7 @@ public partial class MainWindow : Window
 
         void ApplyLayout()
         {
-            var sizes = layout.Measure(width);
+            var sizes = layout.Measure(LayoutWidth());
             applyingLayout = true;
             try
             {
@@ -521,22 +525,6 @@ public partial class MainWindow : Window
             model.EndSidebarFocus(chat);
     }
 
-    private void TogglePlanMenu(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
-    {
-        // Same path as RenameChat: the menu's DataContext is the sidebar entry,
-        // so act only when that chat is the owned selected chat.
-        if (sender is not Avalonia.Controls.MenuItem { DataContext: SidebarEntry { Chat: { } chat, Model: var model } }
-            || model.Viewing || model.Selected?.Id != chat.Id) return;
-        _ = model.TogglePlan();
-    }
-
-    private async void RenameChat(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
-    {
-        if (sender is not MenuItem { DataContext: SidebarEntry { Chat: { } chat, Model: var model } }
-            || model.Viewing) return;
-        await RenameChatAsync(chat, model);
-    }
-
     private (Button Button, IPointer Pointer, Rect Bounds)? sidebarTitlePress;
     private (IPointer Pointer, WorkspaceViewModel Model, string ChatId, Rect Bounds)? sidebarRenameClick;
 
@@ -553,8 +541,8 @@ public partial class MainWindow : Window
         if (path.Any(c => c.Classes.Contains("chat-action-strip"))) return;
 
         if (args.ClickCount == 1 && path.OfType<Button>().FirstOrDefault() is { IsEffectivelyEnabled: true } button &&
-            button.Classes.Contains("chat-open") && button.TranslatePoint(default, this) is { } origin)
-            sidebarTitlePress = (button, args.Pointer, new Rect(origin, button.Bounds.Size));
+            button.Classes.Contains("chat-open") && button.TransformToVisual(this) is { } toWindow)
+            sidebarTitlePress = (button, args.Pointer, new Rect(button.Bounds.Size).TransformToAABB(toWindow));
 
         // The completed first click navigates immediately, which can rebuild or scroll the list.
         // Keep its target if the second press still lands in the original title area.

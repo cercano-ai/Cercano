@@ -356,6 +356,71 @@
     <Style Selector="Button.quiet.tab-name.selected">
       <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
     </Style>
+    <!-- Approved autonomy button design B: in-chat plan/autonomous review decision row only.
+         Content stays the plain label; the play glyph lives in the template (run only).
+         The fill is an Orange layer whose opacity tints at rest and goes solid on hover, so
+         every palette stays readable; hover text uses Deep for contrast on the solid fill. -->
+    <Style Selector="Button.review-approve, Button.review-decline">
+      <Setter Property="MinHeight" Value="32"/>
+      <Setter Property="Padding" Value="14,6"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Panel Background="Transparent">
+            <Border x:Name="PART_Tint" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"/>
+            <Border x:Name="PART_Frame" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Path x:Name="PART_Play" IsVisible="False" Width="10" Height="12" Stretch="Uniform" VerticalAlignment="Center"
+                      Data="M1,1 L11,7 L1,13 Z" StrokeThickness="1.5" StrokeJoin="Round" Fill="Transparent"/>
+                <ContentPresenter x:Name="PART_Label" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                  Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Border>
+            <Border x:Name="PART_Focus" Margin="-3" BorderThickness="2" BorderBrush="Transparent" CornerRadius="8" IsHitTestVisible="False"/>
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.review-approve">
+      <Setter Property="Background" Value="{DynamicResource Orange}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Orange}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Orange}"/>
+    </Style>
+    <Style Selector="Button.review-approve /template/ Border#PART_Tint"><Setter Property="Opacity" Value="0.16"/></Style>
+    <Style Selector="Button.review-approve.run /template/ Path#PART_Play">
+      <Setter Property="IsVisible" Value="True"/>
+      <Setter Property="Stroke" Value="{DynamicResource Orange}"/>
+    </Style>
+    <Style Selector="Button.review-approve:pointerover:not(:disabled), Button.review-approve:pressed:not(:disabled)">
+      <Setter Property="Background" Value="{DynamicResource ApproveHover}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ApproveHover}"/>
+      <Setter Property="Foreground" Value="{DynamicResource ApproveHoverInk}"/>
+    </Style>
+    <Style Selector="Button.review-approve:pointerover:not(:disabled) /template/ Border#PART_Tint"><Setter Property="Opacity" Value="1"/></Style>
+    <Style Selector="Button.review-approve:pressed:not(:disabled) /template/ Border#PART_Tint"><Setter Property="Opacity" Value="0.85"/></Style>
+    <Style Selector="Button.review-approve.run:pointerover:not(:disabled) /template/ Path#PART_Play, Button.review-approve.run:pressed:not(:disabled) /template/ Path#PART_Play">
+      <Setter Property="Stroke" Value="{DynamicResource ApproveHoverInk}"/>
+      <Setter Property="Fill" Value="{DynamicResource ApproveHoverInk}"/>
+    </Style>
+    <Style Selector="Button.review-decline">
+      <Setter Property="Background" Value="{DynamicResource Line}"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource Body}"/>
+    </Style>
+    <Style Selector="Button.review-decline /template/ Border#PART_Tint"><Setter Property="Opacity" Value="0"/></Style>
+    <Style Selector="Button.review-decline:pointerover:not(:disabled), Button.review-decline:pressed:not(:disabled)">
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
+    </Style>
+    <Style Selector="Button.review-decline:pointerover:not(:disabled) /template/ Border#PART_Tint"><Setter Property="Opacity" Value="0.45"/></Style>
+    <Style Selector="Button.review-decline:pressed:not(:disabled) /template/ Border#PART_Tint"><Setter Property="Opacity" Value="0.7"/></Style>
+    <Style Selector="Button.review-approve:focus-visible /template/ Border#PART_Focus, Button.review-decline:focus-visible /template/ Border#PART_Focus">
+      <Setter Property="BorderBrush" Value="{DynamicResource Gold}"/>
+    </Style>
+    <Style Selector="Button.review-approve:disabled, Button.review-decline:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
   </Window.Styles>
   <Panel>
   <Grid x:Name="MainSurface" RowDefinitions="34,*">
@@ -577,18 +642,9 @@
             <Style Selector="Border.chat-row Button:focus-visible">
               <Setter Property="Tag"><x:Boolean>True</x:Boolean></Setter>
             </Style>
-            <Style Selector="Button.chat-actions">
-              <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
-            </Style>
-            <Style Selector="Border.chat-row.input-pending Button.chat-actions">
-              <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
-            </Style>
             <!-- Hover is not selection; the active row keeps its rail, fill and bold title. -->
             <Style Selector="Border.chat-row:pointerover:not(.selected)">
               <Setter Property="Background" Value="{DynamicResource SidebarHover}"/>
-            </Style>
-            <Style Selector="Border.chat-row Button.chat-actions:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-              <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
             </Style>
             <Style Selector="TextBlock.project-name">
               <!-- Keep the original project header height with Menlo's taller metrics. -->
@@ -689,13 +745,12 @@
                                           HorizontalAlignment="Left" VerticalAlignment="Center"
                                           AutomationProperties.AccessibilityView="Raw"/>
                   <Grid Grid.Column="1" Classes="chat-action-strip"
-                        Classes.keyboard-actions="{Binding $self.Tag}" ColumnDefinitions="Auto,Auto,Auto" ClipToBounds="True">
+                        Classes.keyboard-actions="{Binding $self.Tag}" ColumnDefinitions="Auto,Auto" ClipToBounds="True">
                     <Grid.Tag>
                       <MultiBinding Converter="{x:Static conv:BoolConverters.Or}">
                         <Binding Path="#ChatOpen.Tag"/>
                         <Binding Path="#ChatPin.Tag"/>
                         <Binding Path="#ChatArchive.Tag"/>
-                        <Binding Path="#ChatActions.Tag"/>
                       </MultiBinding>
                     </Grid.Tag>
                     <Button x:Name="ChatPin" Classes="pin" Classes.pinned="{Binding Pinned}" Command="{Binding TogglePin}"
@@ -711,16 +766,6 @@
                         <Path IsVisible="{Binding Archived}" Data="M3 8H21V3H3Z M5 8V21H19V8 M12 18V11 M9 14L12 11L15 14"
                               Width="13" Height="13" Stretch="Uniform"/>
                       </Panel>
-                    </Button>
-                    <Button x:Name="ChatActions" Grid.Column="2" Classes="chat-actions" Padding="6,2" Margin="0,0,4,0" Background="Transparent"
-                            AutomationProperties.Name="Chat actions" ToolTip.Tip="Chat actions" Content="…">
-                      <Button.Flyout>
-                        <MenuFlyout>
-                          <MenuItem Header="{Binding PinLabel}" Command="{Binding TogglePin}"/>
-                          <MenuItem Header="{Binding Model.PlanMenuLabel}" Click="TogglePlanMenu"/>
-                          <MenuItem Header="Rename…" Click="RenameChat"/>
-                        </MenuFlyout>
-                      </Button.Flyout>
                     </Button>
                   </Grid>
                 </Grid>
@@ -977,8 +1022,10 @@
                     </ScrollViewer>
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Command="{Binding Deny}" Content="{Binding DenyLabel}" IsDefault="False"/>
-                    <Button Command="{Binding AllowOnce}" Content="{Binding AllowLabel}" IsDefault="False"/>
+                    <Button Command="{Binding Deny}" Content="{Binding DenyLabel}" IsDefault="False"
+                            Classes.review-decline="{Binding HasReview}"/>
+                    <Button Command="{Binding AllowOnce}" Content="{Binding AllowLabel}" IsDefault="False"
+                            Classes.review-approve="{Binding HasReview}" Classes.run="{Binding StartsRun}"/>
                   </StackPanel>
                 </StackPanel>
               </DataTemplate>

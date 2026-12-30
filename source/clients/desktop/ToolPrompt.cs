@@ -42,6 +42,8 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
     public string? AdditionalArguments { get; private init; }
     public ApprovalReview? Review { get; private init; }
     public bool HasReview => Review != null;
+    // Only the autonomous review's approve action starts a run (and shows the play glyph).
+    public bool StartsRun { get; private init; }
     public string DenyLabel => Review?.Decline ?? "Deny";
     public bool HasPlanSummary => PlanReason != null;
     public bool HasPlanEffort => PlanEffort != null;
@@ -188,7 +190,8 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
                     "In Git, approval commits only the spec and plan on the current branch. If the commit fails, you stay in plan mode. Outside Git, no commit is made.")
                 : new("Start autonomous run", "Not now", sections,
                     "Tool permissions still apply. If you choose Not now, the plan stays approved and this turn ends."),
-            AdditionalArguments = RemainingFields(fields, represented)
+            AdditionalArguments = RemainingFields(fields, represented),
+            StartsRun = !plan
         };
     }
 

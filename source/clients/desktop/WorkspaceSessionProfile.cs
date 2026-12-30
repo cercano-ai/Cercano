@@ -15,13 +15,10 @@ public sealed partial class WorkspaceViewModel
 
     public bool HasProfile => ProfileLabel.Length != 0;
 
-    public string PlanMenuLabel => profileName == "plan" ? "Leave plan mode" : "Plan mode";
-
     private void RaiseProfile()
     {
         Changed(nameof(ProfileLabel));
         Changed(nameof(HasProfile));
-        Changed(nameof(PlanMenuLabel));
     }
 
     // Mirrors FollowRuntimeAsync (RuntimeFeed.cs): one reader per selection,
@@ -105,8 +102,6 @@ public sealed partial class WorkspaceViewModel
         catch (OperationCanceledException) { }
         finally { profilePending = false; }
     }
-
-    public Task TogglePlan() => SetProfileAsync(profileName == "plan" ? "default" : "plan");
 
     private async Task RereadProfileAsync(string id)
     {

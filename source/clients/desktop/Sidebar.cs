@@ -39,7 +39,6 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
     public bool HasProjectPath => ProjectPath != null;
     public string? Recap => WorkspaceViewModel.DisplayRecap(Chat);
     public bool HasRecap => Recap != null;
-    public string PinLabel => Pinned ? "Unpin" : "Pin";
     public string PinName => Pinned ? "Unpin chat" : "Pin chat";
     public bool Archived => Chat?.Archived == true;
     public string ArchiveAction => Archived ? "Restore chat" : "Archive chat";

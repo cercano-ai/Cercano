@@ -2,6 +2,10 @@
 
 Open Settings from the sidebar or press **Cmd+,** on macOS or **Ctrl+,** elsewhere. **Escape** or **Back to chat** returns to the workspace. Settings is unavailable in the read-only reply viewer. Some agents accept changes to only some settings; General, Runtime and Local models show the other settings as read-only. These pages are live: agent settings can change the connected agent. Use a disposable target for beta checks and verify the reported result before retrying an unconfirmed change.
 
+## Window zoom
+
+Press **Cmd+plus** (or **Cmd+=**) to enlarge the whole main window, **Cmd+minus** to reduce it, and **Cmd+0** to return to 100%. Use **Ctrl** instead of **Cmd** outside macOS; keypad plus and minus also work. Each step is 10%, from 50% to 200%. Zoom applies to chat, the sidebar, Settings and Help. It does not change the composer font-size preference or the preview’s own **Fit**, **100%** and zoom setting, and it resets to 100% when the window is reopened. When zoom leaves little room, side panes collapse as they do in a narrow window, and the wordmark and sidebar recap can be hidden.
+
 ## Current pages
 
 | Page | What to use it for |

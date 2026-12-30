@@ -125,7 +125,7 @@ public sealed class SidebarRecapPaneWindowTests
     }
 
     [AvaloniaFact]
-    public async Task RowsAreCompactWithActiveChatHighlightsPinInMenuAndProjectPathSecondary()
+    public async Task RowsAreCompactWithActiveChatHighlightsDirectPinAndProjectPathSecondary()
     {
         await using var fixture = await Fixture.StartAsync();
         var (window, model) = (fixture.Window, fixture.Model);
@@ -155,30 +155,15 @@ public sealed class SidebarRecapPaneWindowTests
                 $"list item [{string.Join(",", item.Classes)}] paints {presenter.Background}");
         }
 
-        // The … menu still supports pinning alongside the direct row button.
+        // Rows have no … menu; the direct pin button pins and unpins.
         Assert.DoesNotContain(RowPins(window), b => b.Classes.Contains("pinned"));
         Hover(window, ChatButton(window, "Terrain"));
-        var actions = ActionsButton(window, "Terrain");
-        var flyout = Assert.IsType<MenuFlyout>(actions.Flyout);
-        flyout.ShowAt(actions);
-        Settle(window);
-        var items = flyout.Items.OfType<MenuItem>().ToArray();
-        Assert.Contains(items, m => Equals(m.Header, "Rename…"));
-        Assert.Equal("Pin", items[0].Header);
-        Assert.NotNull(items[0].Command);
-        items[0].Command!.Execute(null);
-        flyout.Hide();
+        Assert.DoesNotContain(RowButtons(window, "Terrain"), b => b.Flyout != null || Equals(b.Content, "…"));
+        Click(window, Assert.Single(RowButtons(window, "Terrain"), b => b.Classes.Contains("pin")));
         Settle(window);
         Assert.Contains(model.Sidebar, e => e.Pinned && e.Chat?.Title == "Terrain");
         var visiblePin = Assert.Single(RowPins(window), b => b.Classes.Contains("pinned"));
         Assert.Equal("Unpin chat", AutomationProperties.GetName(visiblePin));
-        Hover(window, ChatButton(window, "Terrain"));
-        var pinnedActions = ActionsButton(window, "Terrain");
-        ((MenuFlyout)pinnedActions.Flyout!).ShowAt(pinnedActions);
-        Settle(window);
-        Assert.Equal("Unpin", Assert.IsType<MenuFlyout>(pinnedActions.Flyout).Items.OfType<MenuItem>().First().Header);
-        ((MenuFlyout)pinnedActions.Flyout!).Hide();
-        Settle(window);
         Hover(window, ChatButton(window, "Terrain"));
         Click(window, visiblePin);
         Settle(window);
@@ -365,9 +350,9 @@ public sealed class SidebarRecapPaneWindowTests
     private static Button ChatButton(Window window, string title) =>
         Assert.Single(VisibleButtons(window), b => b.Content is TextBlock text && text.Text == title);
 
-    private static Button ActionsButton(Window window, string title) =>
-        Assert.Single(ChatButton(window, title).GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("chat-row"))
-            .GetVisualDescendants().OfType<Button>(), b => AutomationProperties.GetName(b) == "Chat actions");
+    private static IEnumerable<Button> RowButtons(Window window, string title) =>
+        ChatButton(window, title).GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("chat-row"))
+            .GetVisualDescendants().OfType<Button>();
 
     private static IBrush? Brush(Window window, string key) =>
         window.TryFindResource(key, window.ActualThemeVariant, out var value) ? value as IBrush : null;
