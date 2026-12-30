@@ -303,6 +303,19 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
             editor.SelectionStart = editor.SelectionEnd = editor.Text?.Length ?? 0;
             return;
         }
+        // Exact Ctrl+C clears the draft, as in the terminal. Where Ctrl+C is the
+        // system copy chord (not macOS, which copies with Cmd+C) a selection is still copied.
+        if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Control && editor.CanInterceptSend &&
+            (OperatingSystem.IsMacOS() || editor.SelectionStart == editor.SelectionEnd) &&
+            !editor.IsReadOnly && !model.Viewing && !model.ChangingChat)
+        {
+            e.Handled = true;
+            if (!firstDown || string.IsNullOrEmpty(editor.Text)) return;
+            // Replace the selection rather than assign Text so the clear stays undoable.
+            editor.SelectAll();
+            editor.SelectedText = "";
+            return;
+        }
         if (SendGesture?.Matches(e) != true) return;
         if (!editor.CanInterceptSend)
         {

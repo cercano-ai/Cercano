@@ -62,4 +62,62 @@ public class ComposerTests
         }
         finally { window.Close(); }
     }
+
+    [AvaloniaFact]
+    public void ControlCClearsOnlyTheFocusedDraft()
+    {
+        var vm = new WorkspaceViewModel();
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            var editor = window.FindControl<ChatEditor>("Composer")!;
+            vm.Selected = new("other", "Other", "", "");
+            vm.Draft = "other draft";
+            vm.NewChat();
+            var field = Assert.IsAssignableFrom<TextBox>(editor.Child);
+            Assert.True(field.Focus());
+            window.KeyTextInput("one");
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+            window.KeyTextInput("two");
+            var multiline = "one" + Environment.NewLine + "two";
+
+            // Other modifiers and unrelated keys never clear the draft.
+            foreach (var (key, modifiers) in new[]
+                     {
+                         (PhysicalKey.C, RawInputModifiers.Meta), (PhysicalKey.C, RawInputModifiers.Control | RawInputModifiers.Shift),
+                         (PhysicalKey.C, RawInputModifiers.Control | RawInputModifiers.Alt), (PhysicalKey.X, RawInputModifiers.Control),
+                         (PhysicalKey.ArrowLeft, RawInputModifiers.None),
+                     })
+            {
+                window.KeyPressQwerty(key, modifiers);
+                window.KeyReleaseQwerty(key, modifiers);
+                Assert.Equal(multiline, vm.Draft);
+            }
+
+            field.SelectionStart = 0;
+            field.SelectionEnd = 3;
+            window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
+            window.KeyReleaseQwerty(PhysicalKey.C, RawInputModifiers.Control);
+            if (OperatingSystem.IsMacOS()) Assert.Equal("", vm.Draft);
+            else
+            {
+                // Ctrl+C is the system copy chord here: a selection is copied, not cleared.
+                Assert.Equal(multiline, vm.Draft);
+                field.SelectionStart = field.SelectionEnd = 0;
+                window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
+                window.KeyReleaseQwerty(PhysicalKey.C, RawInputModifiers.Control);
+                Assert.Equal("", vm.Draft);
+            }
+            Assert.Equal("", field.Text);
+            Assert.True(field.IsFocused);
+            field.Undo();
+            Assert.Equal(multiline, vm.Draft);
+
+            vm.Selected = new("other", "Other", "", "");
+            Assert.Equal("other draft", vm.Draft);
+        }
+        finally { window.Close(); }
+    }
 }
