@@ -1,6 +1,9 @@
 using System.Text.Json;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using static Cercano.Desktop.SettingsUi;
 
 namespace Cercano.Desktop;
 
@@ -83,14 +86,15 @@ public partial class MainWindow
             var import = new Button { Content = "Import theme…" };
             var delete = new Button { Content = "Delete theme", IsEnabled = window.colors.ContainsKey(initial.Theme) };
             var theme = new ComboBox { ItemsSource = Names(), SelectedItem = initial.Theme };
-            var size = new Slider { Minimum = 12, Maximum = 24, Value = initial.Size, TickFrequency = 1,
+            var size = new Slider { Classes = { "settings-slider" }, Minimum = 12, Maximum = 24, Value = initial.Size, TickFrequency = 1,
                 IsSnapToTickEnabled = true, Width = 180 };
             var modifier = OperatingSystem.IsMacOS() ? "Command" : "Control";
             var shortcut = new ComboBox { ItemsSource = new[] { "Enter", modifier + "+Enter", "Button only" }, SelectedIndex = initial.Shortcut };
-            var sample = new TextBlock { FontSize = initial.Size, Text = "Message Cercano…" };
-            var label = new TextBlock { Text = $"Composer font size · {initial.Size}" };
+            var sample = Text("Message Cercano…", initial.Size, "Body");
+            sample.Name = "ComposerSample";
+            var label = Label($"{initial.Size} px", "Gold");
             var save = new Button { Content = "Save preferences" };
-            var status = new TextBlock();
+            var status = Text("");
             var working = new Dictionary<string,string>();
             var role = new ComboBox { Name = "ThemeRole" };
             var hex = new TextBox { Name = "ThemeColor", PlaceholderText = "#RRGGBB", MaxLength = 7 };
@@ -111,20 +115,44 @@ public partial class MainWindow
                 clone.Text = "";
             }
             LoadRoles(initial.Theme);
-            Content = new StackPanel { Spacing = 14, Children = {
-                new TextBlock { Text = "Appearance", FontSize = 24 }, new TextBlock { Text = "Workspace theme" }, theme,
-                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { import, delete } },
-                new TextBlock { Text = "Imports replace custom themes with the same name in both clients." },
-                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { role, hex, apply, saveTheme } },
-                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { clone, saveAs } },
-                label, size, sample, new TextBlock { Text = "Send shortcut · Shift+Enter adds a line" }, shortcut, save, status } };
+            AutomationProperties.SetName(size, "Font size");
+            AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+            hex.Width = 110;
+            clone.Width = 200;
+            var chips = Inline(7);
+            foreach (var ink in new[] { "Orange", "Gold", "Lime", "Cyan", "Warning", "Error" })
+                chips.Children.Add(Fill(new Border { Width = 30, Height = 18, CornerRadius = new(3) }, ink));
+            var composer = Fill(new Border { Child = sample, Padding = new(14), BorderThickness = new(0, 2, 0, 0) }, "Surface");
+            composer.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Lime"));
+            Content = Page("Appearance", "Preview the workspace theme and adjust the text editor.",
+                Group("Theme",
+                    Row("Color scheme", "Applies immediately across the desktop.", Choice(theme)),
+                    Row("Palette", "", chips),
+                    Row("Custom themes", "Imports replace custom themes with the same name in both clients.",
+                        Inline(8, ActionButton(import), ActionButton(delete, "Error")))),
+                Group("Composer",
+                    Row("Font size", "", Inline(16, size, label)),
+                    Row("Send shortcut", "Shift+Enter adds a line.", Choice(shortcut))),
+                // Generic labels show each role without imitating a real conversation.
+                Stack(12, Heading("Live preview"),
+                    Fill(new Border { Child = Label("▶  Your message", "Lime", 14), Padding = new(14) }, "Navy"),
+                    Label("✓  Tool activity", "Success"), Text("Assistant reply", 16, "Body"),
+                    Inline(12, Label("recap", "Lime"), Label("Conversation summary", "Gold")), composer),
+                Columns("Auto,16,*", ActionButton(save, fill: "Create"), new Border(), status),
+                Group("Theme colors",
+                    Row("Color role", "", Choice(role)),
+                    Row("Color value", "Preview a color before saving the theme.", Inline(8, hex, ActionButton(apply))),
+                    Row("Current custom theme", "Built-in themes cannot be changed.", ActionButton(saveTheme)),
+                    Row("New theme", "", Inline(8, clone, ActionButton(saveAs)))));
+            AutomationProperties.SetName(hex, "Color value");
+            AutomationProperties.SetName(clone, "New theme name");
             void Preview()
             {
                 if (theme.SelectedItem is not string name || shortcut.SelectedIndex < 0) return;
                 var value = new Appearance(name, (int)Math.Round(size.Value), shortcut.SelectedIndex);
                 window.ApplyAppearance(value);
                 sample.FontSize = value.Size;
-                label.Text = $"Composer font size · {value.Size}";
+                label.Text = $"{value.Size} px";
                 status.Text = "Preview · not saved";
             }
             void SelectTheme(string name, string message)

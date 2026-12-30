@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Grpc.Core;
 using System.Text.RegularExpressions;
+using static Cercano.Desktop.SettingsUi;
 
 namespace Cercano.Desktop;
 
@@ -10,8 +11,8 @@ public sealed partial class AgentSession : IOllamaEndpoint { }
 
 internal sealed partial class RuntimeSettings
 {
-    private readonly TextBox endpoint = new() { Name = "OllamaAddress", PlaceholderText = "http://localhost:11434", IsUndoEnabled = false };
-    private readonly Button reviewAddress = new() { Content = "Review address" };
+    private readonly TextBox endpoint = Field(new() { Name = "OllamaAddress", PlaceholderText = "http://localhost:11434", IsUndoEnabled = false }, 260);
+    private readonly Button reviewAddress = ActionButton(new() { Content = "Review address" }, "Cyan");
     private readonly StackPanel ollama = new() { Spacing = 10, IsVisible = false };
     private string savedAddress = "";
 
@@ -30,11 +31,9 @@ internal sealed partial class RuntimeSettings
 
     private void InitializeAddress()
     {
-        ollama.Children.Add(new TextBlock { Text = "Ollama server address" });
-        ollama.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
-            Text = "Use http:// or https://, a host and an optional port. The agent logs this address and shares it with connected clients. Do not enter credentials." });
-        ollama.Children.Add(endpoint);
-        ollama.Children.Add(reviewAddress);
+        ollama.Children.Add(Group("Ollama",
+            Row("Ollama server address", "Use http:// or https://, a host and an optional port. The agent logs this address and shares it with connected clients. Do not enter credentials.", endpoint),
+            reviewAddress));
         reviewAddress.Click += (_, _) => ReviewAddress();
     }
 
@@ -42,26 +41,24 @@ internal sealed partial class RuntimeSettings
     {
         var captured = scope;
         var token = page;
-        if (!ollama.IsVisible || !runtime.IsEnabled || captured.Viewing ||
-            captured.Session is not IGeneralConfigSession { IsPinned: false } session || session is not IOllamaEndpoint host) return;
+        if (!ollama.IsVisible || !ollama.IsEnabled || captured.Viewing ||
+            captured.Session is not IGeneralConfigSession session || session is not IOllamaEndpoint host) return;
         var agentAddress = host.Address;
         var target = endpoint.Text ?? "";
         if (!IsPlainAddress(target)) { status.Text = "Enter a plain HTTP or HTTPS address without credentials, path, query or fragment."; return; }
         if (target == savedAddress) { status.Text = "Address unchanged."; return; }
         bool Current() => page == token && !token.IsCancellationRequested && !captured.Lifetime.IsCancellationRequested &&
-            captured.Matches(workspace.CaptureGeneralScope()) && !session.IsPinned && agentAddress == host.Address &&
+            captured.Matches(workspace.CaptureGeneralScope()) && agentAddress == host.Address &&
             runtime.SelectedItem as string == "ollama";
         if (!Current()) return;
-        runtime.IsEnabled = apply.IsEnabled = ollama.IsEnabled = false;
+        Lock();
         status.Text = "";
-        var confirm = new Button { Content = "Confirm address" };
-        var cancel = new Button { Content = "Cancel" };
-        review.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
-            Text = $"Change the Ollama destination on {agentAddress} to {target}? This affects all clients. Prompts may go to that server. Saving does not switch runtimes." });
+        var confirm = ActionButton(new() { Content = "Confirm address" }, "Gold", "Create");
+        var cancel = ActionButton(new() { Content = "Cancel" }, "Body");
+        review.Children.Add(Text($"Change the Ollama destination on {agentAddress} to {target}? This affects all clients. Prompts may go to that server. Saving does not switch runtimes.", 14, "Body"));
         review.Children.Add(cancel);
         review.Children.Add(confirm);
-        void Restore() { runtime.IsEnabled = true; UpdateButton(); }
-        cancel.Click += (_, _) => { if (Current() && review.Children.Contains(cancel)) Restore(); };
+        cancel.Click += (_, _) => { if (Current() && review.Children.Contains(cancel)) Unlock(); };
         confirm.Click += async (_, _) =>
         {
             if (!Current() || !review.Children.Contains(confirm) || endpoint.Text != target) return;
@@ -84,7 +81,7 @@ internal sealed partial class RuntimeSettings
                     if (!Current()) return;
                     savedAddress = target;
                     status.Text = "Ollama address saved. Connection not tested.";
-                    Restore();
+                    Unlock();
                     return;
                 }
             }

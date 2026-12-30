@@ -1,31 +1,29 @@
 using Avalonia.Controls;
-using Avalonia.Media;
+using static Cercano.Desktop.SettingsUi;
 
 namespace Cercano.Desktop;
 
 public sealed partial class CloudAccounts
 {
-    private void AddRemoval(CloudAccount account, CancellationToken token)
+    private void AddRemoval(List<Control> rows, CloudAccount account, CancellationToken token)
     {
         if (workspace.LoginSession is not { CanLogin: true } session || session is not ICloudRemoval service) return;
         var remove = new Button { Content = "Remove account" };
-        inventory.Children.Add(remove);
+        rows.Add(Row("Saved connection", "Shared by all clients of this agent.", ActionButton(remove, "Error")));
+        var version = inventoryVersion;
         bool Current() => !token.IsCancellationRequested && workspace.LoginSession == session &&
-            inventory.Children.Contains(remove) && attempt == null;
+            version == inventoryVersion && attempt == null;
         remove.Click += (_, _) =>
         {
             if (!Current()) return;
-            ClearReview();
-            review.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
-                Text = $"Remove {account.Name} from {session.Address}? This removes the saved connection and its credential for all clients of this agent." });
+            var prompt = Text($"Remove {account.Name} from {session.Address}? This removes the saved connection and its credential for all clients of this agent.", ink: "Body");
             var confirm = new Button { Content = "Confirm removal" };
             var keep = new Button { Content = "Keep account" };
-            review.Children.Add(confirm);
-            review.Children.Add(keep);
+            ShowReview(prompt, Flow(ActionButton(confirm, "Error"), ActionButton(keep)));
             keep.Click += (_, _) => ClearReview();
             confirm.Click += async (_, _) =>
             {
-                if (!Current() || !review.Children.Contains(confirm)) return;
+                if (!Current() || !review.Children.Contains(prompt)) return;
                 ClearReview();
                 inventory.IsEnabled = chat.IsEnabled = claude.IsEnabled = false;
                 status.Text = "Removing account…";

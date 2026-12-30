@@ -33,7 +33,7 @@ public sealed class LocalModelTiersTests
     [Fact]
     public async Task VisionSetIsSparseAndVerifiedByEffectiveValue()
     {
-        var agent = new Fixture { After = Config("llama_server", "New vision") };
+        var agent = new Fixture { IsPinned = true, After = Config("llama_server", "New vision") };
         var snapshot = await agent.ReadAsync();
         var result = await ApplyAsync(agent, snapshot, snapshot.Candidates(Vision).Single());
 
@@ -65,7 +65,6 @@ public sealed class LocalModelTiersTests
     [InlineData("effective")]
     [InlineData("candidate identity")]
     [InlineData("candidate download")]
-    [InlineData("pinned")]
     [InlineData("scope")]
     [InlineData("cancelled")]
     public async Task RejectsStaleAndReadOnlyChoicesBeforeUpdating(string change)
@@ -80,7 +79,6 @@ public sealed class LocalModelTiersTests
             case "effective": agent.Config.ModelTiers["llama_server.vision"] = "Changed"; break;
             case "candidate identity": agent.Inventory.Models[0].Id = "replacement"; break;
             case "candidate download": agent.Inventory.Models[0].DownloadState = "downloading"; break;
-            case "pinned": agent.IsPinned = true; break;
             case "scope": agent.OnConfigRead = () => current = false; break;
             case "cancelled": cancellation.Cancel(); break;
         }

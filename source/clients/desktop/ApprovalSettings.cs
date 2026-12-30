@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Grpc.Core;
+using static Cercano.Desktop.SettingsUi;
 
 namespace Cercano.Desktop;
 
@@ -32,8 +33,9 @@ public sealed partial class AgentSession : IApprovalSession
 public sealed partial class GeneralSettings
 {
     private static readonly string[] ApprovalModes = ["strict", "permissive", "bypass"];
-    private readonly ComboBox approval = new() { Name = "ApprovalMode", ItemsSource = new[] { "Strict", "Permissive", "Bypass" }, Width = 205 };
-    private readonly Button review = new() { Content = "Review change" }, confirm = new() { Content = "Confirm change" }, cancel = new() { Content = "Cancel" };
+    private readonly ComboBox approval = Choice(new() { Name = "ApprovalMode", ItemsSource = new[] { "Strict", "Permissive", "Bypass" } });
+    private readonly Button review = ActionButton(new() { Content = "Review change" }, "Cyan"),
+        confirm = ActionButton(new() { Content = "Confirm change" }, "Gold", "Create"), cancel = ActionButton(new() { Content = "Cancel" }, "Body");
     private readonly TextBlock approvalStatus = Text("");
     private WorkspaceViewModel approvalWorkspace = null!;
     private GeneralScope approvalScope;
@@ -65,7 +67,7 @@ public sealed partial class GeneralSettings
         };
         ClearApproval();
         return Group("Tool approvals", Row("Approval mode", "This setting affects all clients connected to the agent.", approval),
-            Stack(10, approvalStatus, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { review, cancel, confirm } }));
+            Stack(10, approvalStatus, Flow(review, cancel, confirm)));
     }
 
     private string? SelectedMode => approval.SelectedIndex is >= 0 and < 3 ? ApprovalModes[approval.SelectedIndex] : null;

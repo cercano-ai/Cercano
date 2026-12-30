@@ -58,13 +58,13 @@ internal sealed class ContextEditor : StackPanel
     internal ContextEditor(WorkspaceViewModel workspace)
     {
         this.workspace = workspace;
-        Spacing = 8;
-        Children.Add(new TextBlock { Text = "Edit saved messages", FontSize = 18 });
-        Children.Add(new TextBlock { Text = "The agent uses a model to review message summaries. Review the proposed changes before deleting anything.", TextWrapping = TextWrapping.Wrap });
-        Children.Add(instruction);
-        Children.Add(propose);
-        Children.Add(status);
-        Children.Add(review);
+        Spacing = 10;
+        Children.Add(SettingsUi.Heading("Edit saved messages"));
+        Children.Add(SettingsUi.Card(SettingsUi.Stack(12,
+            SettingsUi.Text("The agent uses a model to review message summaries. Review the proposed changes before deleting anything."),
+            instruction, SettingsUi.ActionButton(propose), SettingsUi.Ink(status, "Body"), review)));
+        Avalonia.Automation.AutomationProperties.SetName(instruction, "Messages to remove");
+        Avalonia.Automation.AutomationProperties.SetLiveSetting(status, Avalonia.Automation.AutomationLiveSetting.Polite);
         propose.Click += async (_, _) => await Propose();
     }
 
@@ -115,11 +115,10 @@ internal sealed class ContextEditor : StackPanel
             if (targets.Count != 0) throw new InvalidDataException();
             status.Text = $"Proposal: {proposal.Rationale}";
             review.Children.Add(new ListBox { ItemsSource = previews, MaxHeight = 220 });
-            review.Children.Add(new TextBlock { Text = $"Permanently remove {ids.Length} saved turn(s) from {chat.Title} for all clients? This cannot be undone.", TextWrapping = TextWrapping.Wrap });
+            review.Children.Add(SettingsUi.Text($"Permanently remove {ids.Length} saved turn(s) from {chat.Title} for all clients? This cannot be undone.", ink: "Warning"));
             var no = new Button { Content = "Keep everything" };
             var yes = new Button { Content = "Remove permanently" };
-            review.Children.Add(no);
-            review.Children.Add(yes);
+            review.Children.Add(SettingsUi.Flow(SettingsUi.ActionButton(no), SettingsUi.ActionButton(yes, "Error")));
             no.Click += (_, _) => { if (Current()) Reset(page); };
             yes.Click += async (_, _) =>
             {

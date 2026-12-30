@@ -1,7 +1,9 @@
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Grpc.Core;
+using static Cercano.Desktop.SettingsUi;
 
 namespace Cercano.Desktop;
 
@@ -17,7 +19,10 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
     private readonly Func<Uri, Task<bool>> launch;
     private readonly StackPanel inventory = new() { Spacing = 8 };
     private readonly HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
-    private readonly StackPanel review = new() { Spacing = 8 };
+    private readonly StackPanel review = new() { Spacing = 12 };
+    private readonly Border reviewCard = new() { CornerRadius = new(7), Padding = new(18), IsVisible = false };
+    private int inventoryVersion;
+    private string? selectedAccount;
     private readonly TextBox profile = new() { PlaceholderText = "New account name", MaxLength = 128 };
     private readonly Button chat = new() { Content = "Sign in with ChatGPT" };
     private readonly Button claude = new() { Content = "Sign in with Claude" };
@@ -36,17 +41,31 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
     private string loginId = "";
     private Uri? manual;
 
-    public CloudAccounts(WorkspaceViewModel workspace, Func<Uri, Task<bool>>? launcher = null)
+    public CloudAccounts(WorkspaceViewModel workspace, Func<Uri, Task<bool>>? launcher = null, Action? openRouting = null)
     {
         this.workspace = workspace;
         launch = launcher ?? (uri => TopLevel.GetTopLevel(this)!.Launcher.LaunchUriAsync(uri));
         BindLoginActions();
-        Content = new StackPanel { Spacing = 14, MaxWidth = 740, HorizontalAlignment = HorizontalAlignment.Left, Children =
+        profile.Width = 220;
+        AutomationProperties.SetName(code, "Claude code or callback URL");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        reviewCard.Child = review;
+        Fill(reviewCard, "Surface");
+        var signIn = Flow(ActionButton(open), ActionButton(submit), ActionButton(cancel, "Muted"));
+        signIn.Bind(IsVisibleProperty, cancel.GetObservable(IsVisibleProperty)); // No gap while idle.
+        var page = Page("Cloud accounts", "Manage provider accounts and browse the models each one offers.",
+            inventory, reviewCard,
+            Group("Add account",
+                Row("Account name", "", profile),
+                Stack(12, Ink(destination), Flow(ActionButton(chat, fill: "Create"), ActionButton(claude, fill: "Create")))),
+            Stack(12, Ink(status, "Body"), Ink(device, "Strong"), Ink(link, "Link"), code, signIn));
+        if (openRouting != null)
         {
-            new TextBlock { Text = "Cloud accounts", FontSize = 24 }, destination, inventory, review, profile,
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { chat, claude } },
-            status, device, link, open, code, submit, cancel
-        }};
+            var routing = ActionButton(new Button { Content = "Configure task routing  →" }, "Cyan");
+            routing.Click += (_, _) => openRouting();
+            page.Children.Add(routing);
+        }
+        Content = page;
         chat.Click += async (_, _) => await Start(false);
         claude.Click += async (_, _) => await Start(true);
         cancel.Click += (_, _) => Reset("Sign-in stopped. Check accounts before trying again.");
@@ -72,35 +91,28 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
 
     private async Task LoadInventory(CancellationToken token)
     {
+        inventoryVersion++;
         inventory.Children.Clear();
         ClearReview();
         names.Clear();
         activateNew = false;
         if (workspace.LoginSession is not ICloudInventory source) return;
-        inventory.Children.Add(new TextBlock { Text = "Loading accounts…" });
+        inventory.Children.Add(Card(Text("Loading accounts…")));
         try
         {
             var accounts = await source.AccountsAsync(token);
             if (token.IsCancellationRequested || workspace.LoginSession != source) return;
             inventory.Children.Clear();
             activateNew = !accounts.Any(account => account.Active);
-            foreach (var account in accounts)
-            {
-                names.Add(account.Name);
-                inventory.Children.Add(new TextBlock { Text = $"{account.Name}  ·  {account.Provider}" +
-                    (account.Active ? "  ·  Active" : ""), TextWrapping = TextWrapping.Wrap });
-                AddKeyEntry(account, token);
-                AddRemoval(account, token);
-                AddActivation(account, token);
-                AddCatalog(account, token);
-            }
-            if (accounts.Count == 0) inventory.Children.Add(new TextBlock { Text = "No accounts configured." });
+            foreach (var account in accounts) names.Add(account.Name);
+            if (accounts.Count != 0) inventory.Children.Add(ProfileView(accounts, token));
+            else inventory.Children.Add(Card(Text("No accounts configured.")));
         }
         catch (Exception e) when (e is RpcException or IOException or OperationCanceledException or InvalidOperationException)
         {
             if (token.IsCancellationRequested || workspace.LoginSession != source) return;
             inventory.Children.Clear();
-            inventory.Children.Add(new TextBlock { Text = "Could not load accounts." });
+            inventory.Children.Add(Card(Text("Could not load accounts.")));
         }
     }
 

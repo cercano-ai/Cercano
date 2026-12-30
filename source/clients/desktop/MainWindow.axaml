@@ -35,6 +35,35 @@
     <Style Selector="Button.settings-nav.active Path">
       <Setter Property="Stroke" Value="{DynamicResource Gold}"/>
     </Style>
+    <!-- Cloud profile list: a radio group drawn as the settings menu's filled rows. -->
+    <Style Selector="RadioButton.settings-profile">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border x:Name="PART_Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                  CornerRadius="5" Padding="12,14">
+            <ContentPresenter Content="{TemplateBinding Content}"/>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.settings-profile TextBlock.label">
+      <Setter Property="Foreground" Value="{DynamicResource Chat}"/>
+    </Style>
+    <Style Selector="RadioButton.settings-profile:checked TextBlock.label">
+      <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
+    </Style>
+    <Style Selector="Slider.settings-slider /template/ RepeatButton#PART_DecreaseButton, Slider.settings-slider /template/ Thumb">
+      <Setter Property="Background" Value="{DynamicResource Lime}"/>
+    </Style>
+    <Style Selector="RadioButton.settings-profile:pointerover /template/ Border#PART_Row">
+      <Setter Property="Background" Value="{DynamicResource SidebarHover}"/>
+    </Style>
+    <Style Selector="RadioButton.settings-profile:checked /template/ Border#PART_Row">
+      <Setter Property="Background" Value="{DynamicResource Selected}"/>
+    </Style>
+    <Style Selector="RadioButton.settings-profile:focus-visible /template/ Border#PART_Row">
+      <Setter Property="BorderBrush" Value="{DynamicResource Gold}"/>
+    </Style>
     <Style Selector="TextBlock.settings-group">
       <Setter Property="FontSize" Value="11"/>
       <Setter Property="Foreground" Value="{DynamicResource Muted}"/>

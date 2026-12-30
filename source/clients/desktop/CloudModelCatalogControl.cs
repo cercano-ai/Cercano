@@ -1,7 +1,6 @@
 using System.Globalization;
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media;
+using static Cercano.Desktop.SettingsUi;
 
 namespace Cercano.Desktop;
 
@@ -12,15 +11,16 @@ public sealed partial class CloudAccounts
     private CancellationTokenSource? catalogFetch;
     private int catalogGeneration;
 
-    private void AddCatalog(CloudAccount account, CancellationToken token)
+    private void AddCatalog(StackPanel detail, CloudAccount account, CancellationToken token)
     {
         if (workspace.LoginSession is not { CanLogin: true } session || session is not ICloudModelCatalogSession service) return;
         var show = new Button { Content = "Available models" };
-        var listing = new StackPanel { Spacing = 4, Margin = new Thickness(16, 0, 0, 0), IsVisible = false };
-        inventory.Children.Add(show);
-        inventory.Children.Add(listing);
+        var listing = new StackPanel { Spacing = 4, IsVisible = false };
+        detail.Children.Add(Group("Models",
+            Stack(12, Row("Model catalog", "Models offered by this account.", ActionButton(show)), listing)));
+        var version = inventoryVersion;
         bool Current() => !token.IsCancellationRequested && workspace.LoginSession == session &&
-            inventory.Children.Contains(show) && attempt == null;
+            version == inventoryVersion && attempt == null;
         show.Click += async (_, _) =>
         {
             if (!Current() || catalogFetch != null) return;
@@ -31,7 +31,7 @@ public sealed partial class CloudAccounts
             status.Text = "Loading available models…";
             listing.Children.Clear();
             listing.IsVisible = true;
-            listing.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Loading available models…" });
+            listing.Children.Add(Text("Loading available models…"));
             var result = new CloudModelCatalogResult([], true);
             try { result = await service.ModelsAsync(account.Name, fetch.Token); }
             catch (Exception e) when (e is OperationCanceledException or InvalidOperationException or IOException or Grpc.Core.RpcException) { }
@@ -61,11 +61,11 @@ public sealed partial class CloudAccounts
     private static void RenderCatalog(StackPanel listing, IReadOnlyList<CloudModelSummary> models)
     {
         listing.Children.Clear();
-        listing.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = $"Available models ({models.Count})" });
+        listing.Children.Add(Text($"Available models ({models.Count})"));
         foreach (var model in models)
         {
-            listing.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = $"{model.DisplayName}  ·  {model.Id}" });
-            listing.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.75, Text = DescribeDetails(model) });
+            listing.Children.Add(Text($"{model.DisplayName}  ·  {model.Id}", 15, "Body"));
+            listing.Children.Add(Text(DescribeDetails(model)));
         }
     }
 

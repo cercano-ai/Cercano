@@ -30,12 +30,26 @@ public class VisualCaptureTests
 
     public static bool CaptureEnabled => Environment.GetEnvironmentVariable("CERCANO_CAPTURE_VISUALS") == "1";
 
+    // Test binaries run from bin/<configuration>/<framework>; every capture lands in
+    // bin/visual, which compare_visuals.py reads and where it writes comparison.html.
+    private static string VisualOutput => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "visual"));
+
+    // Shown by a production Settings page only when it has no usable agent session.
+    private static readonly string[] DisconnectedText =
+    [
+        "Connect to an agent", "Not connected", "Sign-in is unavailable", "Refresh to load", "Runtime unavailable.",
+        "Routing unavailable", "Local models unavailable.", "Model tiers unavailable.", "unavailable on this connection",
+        "Could not load", "Could not read",
+    ];
+
+    // Disconnected-state captures. These are kept apart from the design comparison: the study
+    // pages render example data, so settings-disconnected/*.png is only a reference for the
+    // empty-session state and is never diffed against docs/features/desktop/settings.
     [AvaloniaFact(Skip = "Set CERCANO_CAPTURE_VISUALS=1 to write headless capture PNGs.", SkipUnless = nameof(CaptureEnabled))]
     public void CaptureWorkspaceAndSettings()
     {
-        // Test binaries run from bin/<configuration>/<framework>; keep captures beside those directories.
-        var output = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "visual"));
-        var settingsOutput = Directory.CreateDirectory(Path.Combine(output, "settings")).FullName;
+        var output = VisualOutput;
+        var settingsOutput = Directory.CreateDirectory(Path.Combine(output, "settings-disconnected")).FullName;
         var isolation = Directory.CreateTempSubdirectory("cercano-visual-");
         try
         {
@@ -58,7 +72,7 @@ public class VisualCaptureTests
                     var back = Named<Button>(window, "BackButton");
                     var pageHost = Named<Grid>(window, "PageHost");
                     Assert.True(title.IsEffectivelyVisible);
-                    Assert.Same(title.Parent, back.Parent);
+                    Assert.Same(title.Parent, back.Parent!.Parent); // Back sits in the title bar action group.
                     Assert.Equal(new[] { "WORKSPACE", "INFERENCE", "INTEGRATIONS", "INTERFACE", "INSPECTION" },
                         menu.Children.OfType<TextBlock>().Select(group => group.Text));
                     var buttons = menu.Children.OfType<Button>().ToArray();
@@ -90,6 +104,73 @@ public class VisualCaptureTests
         finally { isolation.Delete(recursive: true); }
     }
 
+    // Populated captures for the design comparison: the production MainWindow and Settings
+    // pages, driven by the deterministic SettingsFixtureSession, written to settings/*.png.
+    [AvaloniaFact(Skip = "Set CERCANO_CAPTURE_VISUALS=1 to write headless capture PNGs.", SkipUnless = nameof(CaptureEnabled))]
+    public async Task CapturePopulatedSettings()
+    {
+        var settingsOutput = Directory.CreateDirectory(Path.Combine(VisualOutput, "settings")).FullName;
+        var isolation = Directory.CreateTempSubdirectory("cercano-visual-");
+        try
+        {
+            var preferences = Path.Combine(isolation.FullName, "appearance.json");
+            var themes = new CustomThemes(isolation.CreateSubdirectory("themes").FullName);
+            foreach (var daylight in new[] { false, true })
+            {
+                var model = new WorkspaceViewModel();
+                var window = new MainWindow { Width = 1440, Height = 860, DataContext = model };
+                try
+                {
+                    window.LoadAppearance(preferences, daylight: daylight, customThemes: themes);
+                    window.Show();
+                    await model.LoadAsync(new SettingsFixtureSession(), "localhost:50051", CancellationToken.None);
+                    await model.HistoryLoaded;
+                    model.Selected = SettingsFixtureSession.Chats[0];
+                    await model.HistoryLoaded;
+                    await Settle(window);
+
+                    Click(window, Named<Button>(window, "SettingsButton"));
+                    var menu = Named<StackPanel>(window, "SettingsMenu");
+                    var title = Named<TextBlock>(window, "SettingsTitle");
+                    var pageHost = Named<Grid>(window, "PageHost");
+                    var buttons = menu.Children.OfType<Button>().ToArray();
+                    Assert.Equal(Pages.Select(page => page.Label), buttons.Select(button => Assert.IsType<string>(button.Content)));
+                    var suffix = daylight ? "-daylight.png" : ".png";
+                    foreach (var (label, fileStem) in Pages)
+                    {
+                        Click(window, Assert.Single(buttons, b => Equals(b.Content, label)));
+                        await Settle(window);
+                        Assert.Equal($"Settings  /  {label}", title.Text);
+                        var page = Assert.Single(pageHost.Children, child => child.IsEffectivelyVisible);
+                        var shown = page.GetVisualDescendants().OfType<TextBlock>()
+                            .Where(text => text.IsEffectivelyVisible && !string.IsNullOrEmpty(text.Text))
+                            .Select(text => text.Text!).ToArray();
+                        var disconnected = shown.Where(text => DisconnectedText.Any(text.Contains)).ToArray();
+                        Assert.True(disconnected.Length == 0,
+                            $"{label} rendered a disconnected state: {string.Join(" | ", disconnected)}");
+                        Save(window, Path.Combine(settingsOutput, fileStem + suffix));
+                        // Visible text beside each capture, for reviewing the populated state.
+                        File.WriteAllLines(Path.Combine(settingsOutput, fileStem + suffix.Replace(".png", ".txt")), shown);
+                    }
+                }
+                finally { window.Close(); }
+            }
+        }
+        finally { isolation.Delete(recursive: true); }
+    }
+
+    // Lets the page's fixture reads complete; every fixture call returns synchronously
+    // completed tasks, so a bounded number of dispatcher passes is deterministic.
+    private static async Task Settle(MainWindow window)
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            await Task.Delay(10);
+        }
+        window.UpdateLayout();
+    }
+
     private static T Named<T>(MainWindow window, string name) where T : Control =>
         Assert.IsType<T>(window.FindControl<T>(name));
 
@@ -99,7 +180,7 @@ public class VisualCaptureTests
     [AvaloniaFact(Skip = "Set CERCANO_CAPTURE_VISUALS=1.", SkipUnless = nameof(CaptureEnabled))]
     public async Task CaptureWorkspaceWithStudyShapedChats()
     {
-        var output = Path.Combine(AppContext.BaseDirectory, "bin", "visual");
+        var output = VisualOutput;
         Directory.CreateDirectory(output);
         var isolation = new DirectoryInfo(Path.Combine(Path.GetTempPath(), $"cercano-capture-{Guid.NewGuid():N}"));
         isolation.Create();

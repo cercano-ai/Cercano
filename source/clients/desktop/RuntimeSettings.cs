@@ -1,5 +1,8 @@
 using Avalonia.Controls;
+using Avalonia.Automation;
+using Avalonia.Layout;
 using Grpc.Core;
+using static Cercano.Desktop.SettingsUi;
 
 namespace Cercano.Desktop;
 
@@ -38,37 +41,64 @@ internal static class RuntimeConfig
 internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
 {
     private readonly WorkspaceViewModel workspace;
-    private readonly ComboBox runtime = new() { ItemsSource = RuntimeConfig.Names };
-    private readonly Button apply = new() { Content = "Save runtime" };
-    private readonly TextBlock status = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-    private readonly Button install = new() { Content = "Install llama-server…", IsVisible = false };
+    private readonly Action? openModels;
+    private readonly ComboBox runtime = Choice(new() { ItemsSource = RuntimeConfig.Names });
+    private readonly Button apply = ActionButton(new() { Content = "Save runtime" }, "Gold", "Create");
+    private readonly TextBlock status = Text("", 14, "Body");
+    private readonly Button install = ActionButton(new() { Content = "Install llama-server…", IsVisible = false }, "Cyan");
     private readonly StackPanel review = new() { Spacing = 10 };
     private bool hiddenAddress;
     private string? previous;
+    private bool editable;
     private GeneralScope scope;
     private CancellationToken page;
 
-    public RuntimeSettings(WorkspaceViewModel workspace)
+    public RuntimeSettings(WorkspaceViewModel workspace, Action? openModels = null)
     {
         this.workspace = workspace;
+        this.openModels = openModels;
         InitializeAddress();
         InitializeLlama();
-        Content = new StackPanel { Spacing = 14, Children = {
-            new TextBlock { Text = "Runtime", FontSize = 24 },
-            new TextBlock { Text = "Open-weight runtime on the selected agent" }, runtime,
-            new TextBlock { Text = "Changes require an agent restart. Saving does not restart the agent.",
-                TextWrapping = Avalonia.Media.TextWrapping.Wrap }, apply, ollama, llama, install, review, status } };
+        InitializeMistral();
+        var page = Page("Runtime", "Configure the inference engine that serves local tasks on the selected agent.",
+            Group("Local inference",
+                Row("Runtime", "Used by tier 3. Changes require an agent restart. Saving does not restart the agent.", runtime),
+                Flow(apply, install)),
+            review, status, ollama, llama, mistral);
+        if (openModels != null)
+        {
+            var models = ActionButton(new() { Content = "Local models  →" }, "Cyan");
+            models.Click += (_, _) => openModels();
+            page.Children.Add(Row("Model assignments", "Choose models for text, vision and embeddings.", models));
+        }
+        Content = page;
         install.Click += (_, _) => ReviewInstall();
         runtime.SelectionChanged += (_, _) => UpdateButton();
         apply.Click += async (_, _) => await RunAsync(true);
+    }
+
+    private void Lock()
+    {
+        editable = runtime.IsEnabled = apply.IsEnabled = install.IsVisible = ollama.IsEnabled = false;
+        UpdateLlama();
+        UpdateMistral();
+    }
+
+    // Only settings that need an agent restart are read only on a pinned host, as in the terminal.
+    private void Unlock()
+    {
+        editable = true;
+        runtime.IsEnabled = scope.Session is IGeneralConfigSession { IsPinned: false };
+        UpdateButton();
     }
 
     private void UpdateButton()
     {
         review.Children.Clear();
         UpdateLlama();
+        UpdateMistral();
         ollama.IsVisible = runtime.SelectedItem as string == "ollama";
-        ollama.IsEnabled = runtime.IsEnabled && scope.Session is IOllamaEndpoint && !hiddenAddress;
+        ollama.IsEnabled = editable && scope.Session is IOllamaEndpoint && !hiddenAddress;
         apply.IsEnabled = runtime.IsEnabled && previous != null &&
             runtime.SelectedItem is string target && target != previous;
         install.IsVisible = runtime.IsEnabled && runtime.SelectedItem as string == "llama_server" &&
@@ -86,21 +116,14 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
             captured.Matches(workspace.CaptureGeneralScope()) && installer.Address == address &&
             runtime.SelectedItem as string == "llama_server";
         if (!Current()) return;
-        runtime.IsEnabled = apply.IsEnabled = install.IsVisible = false;
-        UpdateLlama();
-        var cancel = new Button { Content = "Cancel" };
-        var confirm = new Button { Content = "Confirm installation" };
-        review.Children.Add(new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-            Text = $"Install llama-server on {address}? The agent will run its package manager on that computer. " +
-                "This can change shared runtime settings. Leaving this page can interrupt installation without undoing changes." });
+        Lock();
+        var cancel = ActionButton(new() { Content = "Cancel" }, "Body");
+        var confirm = ActionButton(new() { Content = "Confirm installation" }, "Gold", "Create");
+        review.Children.Add(Text($"Install llama-server on {address}? The agent will run its package manager on that computer. " +
+            "This can change shared runtime settings. Leaving this page can interrupt installation without undoing changes.", 14, "Body"));
         review.Children.Add(cancel);
         review.Children.Add(confirm);
-        void Restore()
-        {
-            runtime.IsEnabled = true;
-            UpdateButton();
-        }
-        cancel.Click += (_, _) => { if (Current() && review.Children.Contains(cancel)) Restore(); };
+        cancel.Click += (_, _) => { if (Current() && review.Children.Contains(cancel)) Unlock(); };
         confirm.Click += async (_, _) =>
         {
             if (!Current() || !review.Children.Contains(confirm)) return;
@@ -127,7 +150,7 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
             finally
             {
                 streaming = false;
-                if (Current()) { status.Text = outcome; Restore(); }
+                if (Current()) { status.Text = outcome; Unlock(); }
             }
         };
     }
@@ -148,10 +171,8 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
         if (save && (!apply.IsEnabled || !Current())) return;
         var target = runtime.SelectedItem as string;
         review.Children.Clear();
-        runtime.IsEnabled = apply.IsEnabled = install.IsVisible = false;
-        UpdateLlama();
+        Lock();
         status.Text = "Runtime unavailable.";
-        ollama.IsEnabled = false;
         if (!save) { runtime.SelectedIndex = -1; endpoint.Text = savedAddress = ""; }
         if (!Current() || captured.Viewing || captured.Session is not IGeneralConfigSession session) return;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(token, captured.Lifetime);
@@ -176,16 +197,16 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
                 if (!Current()) return;
                 if (!RuntimeConfig.Names.Contains(config.OpenRuntime)) { status.Text = "Unsupported runtime."; return; }
                 LoadLlama(config);
+                LoadMistral(config);
                 hiddenAddress = config.OllamaUrl.Length > 0 && !IsPlainAddress(config.OllamaUrl);
                 savedAddress = hiddenAddress ? "" : config.OllamaUrl;
                 endpoint.Text = savedAddress;
                 endpoint.PlaceholderText = hiddenAddress
                     ? "Nonstandard address hidden. Edit outside the desktop app." : "http://localhost:11434";
                 runtime.SelectedItem = previous = config.OpenRuntime;
-                status.Text = session.IsPinned ? "This session cannot restart the agent. Runtime is read only." : "";
+                status.Text = session.IsPinned ? "This session cannot restart the agent. Runtime selection and llama-server settings are read only." : "";
             }
-            runtime.IsEnabled = !session.IsPinned;
-            UpdateButton();
+            Unlock();
         }
         catch (Exception e) when (e is RpcException or IOException or OperationCanceledException or InvalidOperationException)
         {

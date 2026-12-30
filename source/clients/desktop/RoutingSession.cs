@@ -32,7 +32,7 @@ public sealed partial class AgentSession : IRoutingSession
 
     public async Task<string> SaveRoutesAsync(Agent.RoutingAssignments expected, Agent.RoutingAssignments draft, CancellationToken token)
     {
-        if (viewer || IsPinned) throw new InvalidOperationException();
+        if (viewer || ControlLost.IsCompleted) throw new InvalidOperationException();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, closingToken);
         linked.Token.ThrowIfCancellationRequested();
         var request = new Agent.CompareAndUpdateRoutingRequest { Expected = expected.Clone(), Assignments = draft.Clone() };

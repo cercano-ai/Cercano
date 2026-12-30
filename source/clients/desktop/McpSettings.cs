@@ -1,6 +1,9 @@
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Media;
+using Avalonia.Threading;
 using Grpc.Core;
+using static Cercano.Desktop.SettingsUi;
 
 namespace Cercano.Desktop;
 
@@ -8,8 +11,8 @@ internal sealed class McpSettings : UserControl, ISettingsPage
 {
     private readonly WorkspaceViewModel workspace;
     private long revision;
-    private readonly StackPanel servers = new() { Spacing = 10 };
-    private readonly TextBlock status = Label("");
+    private readonly StackPanel servers = new() { Spacing = 14 };
+    private readonly TextBlock status = Text("");
     private readonly Button refresh = new() { Content = "Refresh" };
     private readonly TextBox name = new() { PlaceholderText = "Server name", MaxLength = 60 };
     private readonly TextBox command = new() { PlaceholderText = "Executable on the agent" };
@@ -17,21 +20,72 @@ internal sealed class McpSettings : UserControl, ISettingsPage
     private readonly Button review = new() { Content = "Review server" };
     private readonly Button confirm = new() { Content = "Save and start", IsVisible = false };
     private readonly Button cancel = new() { Content = "Cancel", IsVisible = false };
-    private readonly StackPanel form = new() { Spacing = 10 };
-    private static TextBlock Label(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
+    private readonly Button add = new() { Content = AddLabel };
+    private readonly StackPanel form = new() { Spacing = 12 };
+    private readonly Border formCard;
+    private readonly StackPanel notice;
 
     public McpSettings(WorkspaceViewModel workspace)
     {
         this.workspace = workspace;
-        form.Children.Add(Label("New server · stdio"));
+        form.Children.Add(Heading("New server · stdio"));
         form.Children.Add(name);
         form.Children.Add(command);
         form.Children.Add(arguments);
-        form.Children.Add(review);
-        Content = new StackPanel { Spacing = 14, Children = {
-            new TextBlock { Text = "Tool servers", FontSize = 22 }, servers, refresh, form, status,
-            new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10, Children = { confirm, cancel } }
-        } };
+        form.Children.Add(ActionButton(review));
+        AutomationProperties.SetName(name, "Server name");
+        AutomationProperties.SetName(command, "Executable on the agent");
+        AutomationProperties.SetName(arguments, "Arguments, one per line");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        formCard = Card(form);
+        formCard.IsVisible = false;
+        var decision = Flow(ActionButton(confirm, fill: "Create"), ActionButton(cancel, "Muted"));
+        decision.Bind(IsVisibleProperty, confirm.GetObservable(IsVisibleProperty)); // No gap while idle.
+        notice = Stack(12, status, decision);
+        add.Click += (_, _) =>
+        {
+            ShowForm(!formCard.IsVisible);
+            if (formCard.IsVisible) name.Focus();
+        };
+        Content = Page("MCP", "Manage connections to Model Context Protocol servers.",
+            Columns("*,Auto", Heading("Servers"), Inline(8, ActionButton(refresh, "Muted"), ActionButton(add, fill: "Create"))),
+            formCard, notice, servers);
+    }
+
+    private void ShowForm(bool visible)
+    {
+        formCard.IsVisible = visible;
+        add.Content = visible ? "Hide form" : AddLabel;
+    }
+
+    // The confirmation sits above the server list, which can be longer than the window.
+    private void ShowConfirmation()
+    {
+        confirm.IsVisible = cancel.IsVisible = true;
+        Dispatcher.UIThread.Post(() => notice.BringIntoView(), DispatcherPriority.Background);
+    }
+
+    private static Control ServerCard(McpEntry entry, Action<McpEntry, McpAction> review)
+    {
+        var (state, ink) = entry.State switch
+        {
+            "ready" => ("● Ready", "Lime"),
+            "warming" => ("● Warming", "Warning"),
+            "failed" => ("● Failed", "Error"),
+            _ => ("○ Unknown", "Muted")
+        };
+        var detail = $"{entry.ToolCount} {(entry.ToolCount == 1 ? "tool" : "tools")}";
+        var controls = Inline(8, Label(state, ink));
+        if (string.IsNullOrWhiteSpace(entry.RegistrationId)) detail += "  ·  Update the agent to enable Restart and Remove.";
+        else
+            foreach (var action in new[] { McpAction.Restart, McpAction.Remove })
+            {
+                var button = ActionButton(new Button { Content = action.ToString(), Command = new ActionCommand(() => review(entry, action)) },
+                    action == McpAction.Remove ? "Error" : "Gold");
+                AutomationProperties.SetName(button, $"{action} {entry.Name}");
+                controls.Children.Add(button);
+            }
+        return Card(Row(entry.Name, detail, controls));
     }
 
     public async Task RefreshAsync(CancellationToken token)
@@ -43,7 +97,7 @@ internal sealed class McpSettings : UserControl, ISettingsPage
         var scope = workspace.CaptureGeneralScope();
         servers.Children.Clear();
         status.Text = "Loading servers…";
-        form.IsEnabled = refresh.IsEnabled = confirm.IsVisible = cancel.IsVisible = false;
+        form.IsEnabled = add.IsEnabled = refresh.IsEnabled = confirm.IsVisible = cancel.IsVisible = false;
         if (scope.Viewing || scope.Session is not IMcpSession session)
         {
             status.Text = "Connect to an agent to manage servers.";
@@ -60,23 +114,10 @@ internal sealed class McpSettings : UserControl, ISettingsPage
             return;
         }
         if (!Current()) return;
-        foreach (var entry in entries)
-        {
-            var row = new StackPanel { Spacing = 6 };
-            row.Children.Add(Label($"{entry.Name}  ·  {entry.State}  ·  {entry.ToolCount} tools"));
-            if (!string.IsNullOrWhiteSpace(entry.RegistrationId))
-            {
-                var actions = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
-                foreach (var action in new[] { McpAction.Restart, McpAction.Remove })
-                    actions.Children.Add(new Button { Content = action.ToString(), Command = new ActionCommand(() => Review(entry, action)) });
-                row.Children.Add(actions);
-            }
-            else row.Children.Add(Label("Update the agent to enable Restart and Remove."));
-            servers.Children.Add(row);
-        }
-        if (entries.Count == 0) servers.Children.Add(Label("No servers listed."));
+        foreach (var entry in entries) servers.Children.Add(ServerCard(entry, Review));
+        if (entries.Count == 0) servers.Children.Add(Card(Text("No servers listed.")));
         status.Text = $"Agent: {session.Address}. Commands and arguments are saved as plain text. Do not enter secrets.";
-        form.IsEnabled = refresh.IsEnabled = true;
+        form.IsEnabled = add.IsEnabled = refresh.IsEnabled = true;
         refresh.Command = new ActionCommand(() => { if (Current()) _ = RefreshAsync(token); });
         cancel.Command = new ActionCommand(() => { if (Current()) _ = RefreshAsync(token); });
         review.Command = new ActionCommand(() =>
@@ -90,8 +131,8 @@ internal sealed class McpSettings : UserControl, ISettingsPage
             }
             if (entries.Any(s => s.Name == request.Name)) { status.Text = Duplicate; return; }
             request.Args.Add((arguments.Text ?? "").ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries));
-            servers.IsEnabled = form.IsEnabled = refresh.IsEnabled = false;
-            confirm.IsVisible = cancel.IsVisible = true;
+            servers.IsEnabled = form.IsEnabled = add.IsEnabled = refresh.IsEnabled = false;
+            ShowConfirmation();
             status.Text = $"Run the command above on {session.Address}? The agent saves it and its arguments in plain text and starts it now and on future launches. Only run commands you trust.";
             confirm.Command = new ActionCommand(() => { if (Current() && confirm.IsVisible) _ = Execute(ct => session.CreateServerAsync(request, ct)); });
         });
@@ -99,8 +140,8 @@ internal sealed class McpSettings : UserControl, ISettingsPage
         void Review(McpEntry entry, McpAction action)
         {
             if (!Current() || !servers.IsEnabled) return;
-            servers.IsEnabled = form.IsEnabled = refresh.IsEnabled = false;
-            confirm.IsVisible = cancel.IsVisible = true;
+            servers.IsEnabled = form.IsEnabled = add.IsEnabled = refresh.IsEnabled = false;
+            ShowConfirmation();
             confirm.Content = $"Confirm {action}";
             status.Text = $"{action} {entry.Name} on {session.Address}? " + (action == McpAction.Remove
                 ? "This stops the server and deletes its saved settings for all clients."
@@ -121,7 +162,11 @@ internal sealed class McpSettings : UserControl, ISettingsPage
             catch (Exception e) when (e is RpcException or IOException or OperationCanceledException or InvalidOperationException)
             { outcome = McpOutcome.Unknown; }
             if (!Current()) return;
-            if (outcome == McpOutcome.Created) name.Text = command.Text = arguments.Text = "";
+            if (outcome == McpOutcome.Created)
+            {
+                name.Text = command.Text = arguments.Text = "";
+                ShowForm(false);
+            }
             await RefreshAsync(token);
             if (token.IsCancellationRequested || revision != current + 1 || !scope.Matches(workspace.CaptureGeneralScope())) return;
             status.Text = (outcome switch {
@@ -135,6 +180,7 @@ internal sealed class McpSettings : UserControl, ISettingsPage
         }
     }
 
+    private const string AddLabel = "+ Add server";
     private const string Duplicate = "That name is in use. Choose another name.";
     private sealed class ActionCommand(Action action) : System.Windows.Input.ICommand
     {

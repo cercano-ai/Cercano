@@ -9,10 +9,12 @@ namespace Cercano.Desktop.WindowTests;
 
 public sealed class LocalModelTierSettingsTests
 {
-    [AvaloniaFact]
-    public async Task SetsAndClearsVisionAndDisplaysEffectiveReadback()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SetsAndClearsVisionAndDisplaysEffectiveReadback(bool pinned)
     {
-        using var agent = new Fixture();
+        using var agent = new Fixture { IsPinned = pinned };
         var workspace = new WorkspaceViewModel();
         await workspace.LoadAsync(agent, agent.Address, default);
         var page = new LocalModelsSettings(workspace);
@@ -70,11 +72,10 @@ public sealed class LocalModelTierSettingsTests
 
     [AvaloniaTheory]
     [InlineData("old agent")]
-    [InlineData("pinned")]
     [InlineData("viewer")]
     public async Task DoesNotWriteOutsideEditableScope(string mode)
     {
-        using var agent = new Fixture { IsPinned = mode == "pinned", OldAgent = mode == "old agent" };
+        using var agent = new Fixture { OldAgent = mode == "old agent" };
         var workspace = new WorkspaceViewModel();
         if (mode == "viewer") await workspace.WatchAsync(agent, default);
         await workspace.LoadAsync(agent, agent.Address, default);
@@ -91,16 +92,10 @@ public sealed class LocalModelTierSettingsTests
                 Assert.Equal(0, agent.ConfigReads);
                 Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Clear override"));
             }
-            else if (agent.OldAgent)
+            else
             {
                 Assert.Contains(Text(page), t => t.StartsWith("Could not read model tiers"));
                 Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(), b => Equals(b.Content, "Clear override"));
-            }
-            else
-            {
-                var clear = FindButton(page, "Clear override");
-                Assert.Equal(!agent.IsPinned, clear.IsEnabled);
-                clear.RaiseEvent(new(Button.ClickEvent));
             }
             Assert.Empty(agent.Patches);
         }

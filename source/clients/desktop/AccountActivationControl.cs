@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using static Cercano.Desktop.SettingsUi;
 
 namespace Cercano.Desktop;
 
@@ -8,14 +9,19 @@ public sealed partial class CloudAccounts
     // (source/clients/cli/internal/ui/wizard_accounts.go confirmCloudAccount and
     // source/clients/cli/internal/slash/config.go /cloud use), so the desktop
     // activates immediately on this single explicit click.
-    private void AddActivation(CloudAccount account, CancellationToken token)
+    private void AddActivation(List<Control> rows, CloudAccount account, CancellationToken token)
     {
-        if (account.Active) return;
+        if (account.Active)
+        {
+            rows.Add(Row("Status", "", Label("● Active", "Lime")));
+            return;
+        }
         if (workspace.LoginSession is not { CanLogin: true } session || session is not ICloudActivation service) return;
         var activate = new Button { Content = "Set active" };
-        inventory.Children.Add(activate);
+        rows.Add(Row("Status", "Not the active account.", ActionButton(activate)));
+        var version = inventoryVersion;
         bool Current() => !token.IsCancellationRequested && workspace.LoginSession == session &&
-            inventory.Children.Contains(activate) && attempt == null;
+            version == inventoryVersion && attempt == null;
         activate.Click += async (_, _) =>
         {
             if (!Current()) return;

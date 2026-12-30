@@ -107,7 +107,7 @@ internal sealed class LocalModelTiers
     internal async Task<Result> ApplyAsync(IGeneralConfigSession config, ILocalModelsSession inventory,
         Slot slot, Candidate? candidate, Func<bool> current, CancellationToken token)
     {
-        bool CanWrite() => !token.IsCancellationRequested && current() && !config.IsPinned;
+        bool CanWrite() => !token.IsCancellationRequested && current();
         if (!CanWrite() || !Slots.Contains(slot) || candidate != null && !Candidates(slot).Contains(candidate))
             return new(Outcome.Stale);
 

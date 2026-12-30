@@ -118,8 +118,11 @@ public sealed partial class AgentSession : ISetupWizardSession
         return true;
     }
 
+    // Setup applies several writes in sequence and can switch runtimes. Refuse the first write on a
+    // pinned host so that setup cannot stop with only some changes saved.
     Task<Wire.UpdateConfigResponse> ISetupWizardSession.UpdateConfigAsync(Wire.UpdateConfigRequest patch, CancellationToken token) =>
-        ((IGeneralConfigSession)this).UpdateGeneralConfigAsync(patch, token);
+        IsPinned ? throw new InvalidOperationException("Setup changes are unavailable for this session.")
+            : ((IGeneralConfigSession)this).UpdateGeneralConfigAsync(patch, token);
 
     Task<bool> ISetupWizardSession.EnrollDownloadAsync(string runtime, string modelId, CancellationToken token) =>
         ((IModelTransfer)this).TransferAsync(ModelAction.Download, new Wire.RuntimeModel { Runtime = runtime, Id = modelId }, token);

@@ -1,3 +1,4 @@
+using Avalonia.LogicalTree;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
@@ -67,7 +68,7 @@ public sealed class LocalModelsSettingsTests
         var workspace = new WorkspaceViewModel();
         await workspace.LoadAsync(agent, agent.Address, default);
         var page = new LocalModelsSettings(workspace);
-        var list = ((StackPanel)page.Content!).Children.OfType<ListBox>().Single();
+        var list = ((StackPanel)page.Content!).GetLogicalDescendants().OfType<ListBox>().Single();
         var result = new Agent.ListRuntimeModelsResponse { Models = { new Agent.RuntimeModel { DisplayName = "Late" } } };
         using var cancellation = new CancellationTokenSource();
         var pending = new TaskCompletionSource<Agent.ListRuntimeModelsResponse>();

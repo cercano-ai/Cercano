@@ -103,16 +103,17 @@ public class RoutingSettingsTests
     }
 
     [AvaloniaFact]
-    public async Task PinnedShowsAssignmentsButCannotWrite()
+    public async Task PinnedOwnerSavesAssignmentsIncludingTheLocalRuntime()
     {
         using var fixture = new Fixture { IsPinned = true };
         await fixture.OpenAsync();
-        Assert.Contains("read-only", fixture.Text);
-        Assert.Equal("alpha", fixture.Field("Primary").SelectedItem);
-        Assert.False(fixture.Field("Primary").IsEffectivelyEnabled);
+        Assert.True(fixture.Field("Primary").IsEffectivelyEnabled);
         fixture.Field("Primary").SelectedItem = "delta";
+        fixture.Field("Secondary").SelectedItem = "Local (open runtime)";
         fixture.Click(fixture.Save);
-        Assert.Null(fixture.Written);
+        Assert.Equal("delta", fixture.Written!.Primary);
+        Assert.Equal("local", fixture.Written.Secondary);
+        Assert.Equal("Local (open runtime)", fixture.Field("Secondary").SelectedItem);
     }
 
     [AvaloniaFact]

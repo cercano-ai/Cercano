@@ -117,15 +117,16 @@ public sealed class GeneralSettingsTests
     }
 
     [Fact]
-    public async Task PinnedSettingsAreReadOnlyAndViewerCannotEvenRead()
+    public async Task PinnedOwnerCanSaveAndViewerCannotEvenRead()
     {
         var pinned = new Fixture { IsPinned = true };
         var page = await Load(pinned);
-        Assert.NotNull(page.State.Values);
-        await page.ApplyAsync(page.State.Values! with { Shutdown = false });
-        Assert.Empty(pinned.Writes);
-        Assert.Equal(1, pinned.Reads);
-        Assert.Contains("pinned", page.State.Message);
+        Assert.True(page.State.CanWrite);
+        pinned.Config.WatchdogEcho = true;
+        await page.ApplyAsync(page.State.Values! with { Watchdog = page.State.Values.Watchdog! with { Echo = true } });
+        Assert.Equal(new Wire.UpdateConfigRequest { WatchdogEcho = "true" }, Assert.Single(pinned.Writes));
+        Assert.Equal(2, pinned.Reads);
+        Assert.Contains("verified", page.State.Message);
 
         var workspace = new WorkspaceViewModel();
         await workspace.WatchAsync(new EmptyViewer(), default);
@@ -167,6 +168,53 @@ public sealed class GeneralSettingsTests
         pending.SetResult(Config());
         Assert.Null(page.State.Values);
         Assert.False(page.State.CanWrite);
+    }
+
+    [Fact]
+    public void DevelopmentSettingsNeedSupportAndEmitOnlyChanges()
+    {
+        Assert.Null(GeneralValues.Read(Config()).Development);
+        var config = Config();
+        config.SupportsLlamaSettings = true;
+        config.ToolLoopMaxIterations = 40;
+        config.WatchdogChecks = "plain-english,future-check,design-decisions";
+        var saved = GeneralValues.Read(config);
+        var tools = saved.Development!;
+        Assert.Equal("design-decisions,plain-english,future-check", tools.Checks);
+        Assert.Equal(0, saved.Patch(saved).CalculateSize());
+        var patch = saved.Patch(saved with { Development = tools with
+        {
+            ToolSteps = -1, Compaction = true, RawDays = 0, CompactedDays = 30, KeepForever = true, Checks = ""
+        } });
+        Assert.Equal(new Wire.UpdateConfigRequest
+        {
+            ToolLoopMaxIterations = "-1", CompactionEnabled = "true", CompactedRetentionDays = "30", KeepForever = "true", WatchdogChecks = "-"
+        }, patch);
+        Assert.False(saved.Confirms(patch));
+        Assert.False(GeneralValues.Read(new()).Confirms(patch));
+        config.ToolLoopMaxIterations = -1;
+        config.CompactionEnabled = config.KeepForever = true;
+        config.CompactedRetentionDays = 30;
+        config.WatchdogChecks = "";
+        Assert.True(GeneralValues.Read(config).Confirms(patch));
+    }
+
+    [Theory]
+    [InlineData(-2.0, 0.0)]
+    [InlineData(1.5, 0.0)]
+    [InlineData(null, 0.0)]
+    [InlineData(1.0, -1.0)]
+    [InlineData(1.0, null)]
+    public async Task InvalidDevelopmentNumberDoesNotWrite(double? steps, double? days)
+    {
+        var session = new Fixture();
+        session.Config.SupportsLlamaSettings = true;
+        session.Config.RawRetentionDays = 7;
+        var page = await Load(session);
+        var saved = page.State.Values!;
+        await page.ApplyAsync(saved with { Development = saved.Development! with { ToolSteps = (decimal?)steps, RawDays = (decimal?)days } });
+        Assert.Empty(session.Writes);
+        Assert.Contains("whole number", page.State.Message);
     }
 
     private static Wire.GetConfigResponse Config() => new()

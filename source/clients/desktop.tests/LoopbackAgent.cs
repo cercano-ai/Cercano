@@ -130,6 +130,28 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal const string ArchivePath = "/agent.Agent/SetConversationArchived";
     internal ConcurrentQueue<(Wire.SetConversationArchivedRequest Request, IReadOnlyDictionary<string, string> Headers,
         StatusCode Status)> ArchiveCalls { get; } = new();
+    // Stateful configuration, admitted only for the exact owner and its enrolled terminal.
+    internal sealed class SettingsScript(Wire.GetConfigResponse config, string conversation, string epoch)
+    {
+        internal Wire.GetConfigResponse Config { get; } = config;
+        internal string Conversation { get; } = conversation;
+        internal string Epoch { get; set; } = epoch;
+        internal ConcurrentQueue<Wire.UpdateConfigRequest> Writes { get; } = new();
+        internal ConcurrentQueue<StatusCode> Admissions { get; } = new();
+    }
+    internal const string UpdateConfigPath = "/agent.Agent/UpdateConfig";
+    internal SettingsScript? Settings { get; set; }
+
+    private StatusCode SettingsAdmission(HttpRequest request, SettingsScript script)
+    {
+        var status = SingleHeader(request, "cercano-conversation-id") != script.Conversation ||
+            SingleHeader(request, "cercano-ownership-epoch") != script.Epoch ? StatusCode.FailedPrecondition
+            : SingleHeader(request, "cercano-terminal-attachment") is not { } terminal || terminal != Terminals.LastOrDefault()
+            ? StatusCode.PermissionDenied : StatusCode.OK;
+        script.Admissions.Enqueue(status);
+        return status;
+    }
+
     private readonly RenameScript? rename;
     private readonly InputScript? inputs;
     private readonly Wire.Conversation[]? conversations;
@@ -440,6 +462,25 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 await ReadUnaryAsync(request, Wire.ListMcpServersRequest.Parser, context.RequestAborted);
                 reply = listReply;
                 break;
+            case "/agent.Agent/GetConfig" when Settings is { } settings:
+                await ReadUnaryAsync(request, Wire.GetConfigRequest.Parser, context.RequestAborted);
+                reply = settings.Config.Clone();
+                break;
+            case UpdateConfigPath when Settings is { } settings:
+                var patch = await ReadUnaryAsync(request, Wire.UpdateConfigRequest.Parser, context.RequestAborted);
+                if (SettingsAdmission(request, settings) is var admitted && admitted != StatusCode.OK)
+                {
+                    Reject(response, admitted);
+                    return;
+                }
+                settings.Writes.Enqueue(patch);
+                if (patch.AgentShutdownOnLastClient != "") settings.Config.AgentShutdownOnLastClient = patch.AgentShutdownOnLastClient == "true";
+                if (patch.ToolLoopMaxIterations != "") settings.Config.ToolLoopMaxIterations = int.Parse(patch.ToolLoopMaxIterations, CultureInfo.InvariantCulture);
+                if (patch.OllamaUrl != "") settings.Config.OllamaUrl = patch.OllamaUrl;
+                if (patch.OpenRuntime != "") settings.Config.OpenRuntime = patch.OpenRuntime;
+                if (patch.ModelTierKey != "") settings.Config.ModelTiers[patch.ModelTierKey] = patch.ModelTierValue;
+                reply = new Wire.UpdateConfigResponse { Success = true };
+                break;
             case GetCloudProvidersPath when routing != null:
                 await ReadUnaryAsync(request, Wire.GetCloudProvidersRequest.Parser, context.RequestAborted);
                 var snapshot = Interlocked.Increment(ref routingReadCount) == 1 ? routing.Initial : routing.Readback;
@@ -456,6 +497,11 @@ internal sealed class LoopbackAgent : IAsyncDisposable
             case CompareAndUpdateRoutingPath when routing != null:
                 RoutingUpdates.Enqueue(await ReadUnaryAsync(request, Wire.CompareAndUpdateRoutingRequest.Parser,
                     context.RequestAborted));
+                if (Settings is { } owned && SettingsAdmission(request, owned) is var routeStatus && routeStatus != StatusCode.OK)
+                {
+                    Reject(response, routeStatus);
+                    return;
+                }
                 if (routing.UpdateStatus != StatusCode.OK)
                 {
                     response.ContentType = "application/grpc";

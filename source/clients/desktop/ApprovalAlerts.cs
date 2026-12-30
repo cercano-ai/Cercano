@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Avalonia.Controls;
+using static Cercano.Desktop.SettingsUi;
 
 namespace Cercano.Desktop;
 

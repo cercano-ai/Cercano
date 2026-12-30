@@ -102,7 +102,7 @@ public sealed class OllamaAddressTests
     }
 
     [AvaloniaFact]
-    public async Task PinnedSessionDisablesAddressEditing()
+    public async Task PinnedOwnerSavesAddressButCannotSwitchRuntime()
     {
         using var agent = new Fixture { IsPinned = true };
         var (page, window) = await OpenAsync(agent);
@@ -110,15 +110,14 @@ public sealed class OllamaAddressTests
         {
             await page.RefreshAsync(CancellationToken.None);
             window.UpdateLayout();
-            Assert.False(AddressBox(page).IsEffectivelyEnabled);
-            EditAddress(page, NewUrl);
-            if (VisibleButton(page, "Review address") is { } review)
-            {
-                Assert.False(review.IsEffectivelyEnabled);
-                Click(review);
-            }
-            Assert.Null(VisibleButton(page, "Confirm address"));
-            Assert.Empty(agent.Patches);
+            var runtime = page.GetVisualDescendants().OfType<ComboBox>().Single(box => Equals(box.SelectedItem, "ollama"));
+            Assert.False(runtime.IsEffectivelyEnabled);
+            Assert.False(FindButton(page, "Save runtime").IsEffectivelyEnabled);
+            Click(Review(page, NewUrl));
+            Assert.Equal(new Agent.UpdateConfigRequest { OllamaUrl = NewUrl }, Assert.Single(agent.Patches));
+            Assert.NotEmpty(agent.Readbacks);
+            Assert.False(runtime.IsEffectivelyEnabled); // a save must not unlock restart-only settings
+            Assert.True(AddressBox(page).IsEffectivelyEnabled);
         }
         finally { window.Close(); }
     }

@@ -33,9 +33,9 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
 {
     private sealed record Row(string Name, string Runtime, string Details, string State, bool Active, bool Recommended);
     private readonly WorkspaceViewModel workspace;
-    private readonly TextBox search = new() { PlaceholderText = "Search models", MaxLength = 100 };
-    private readonly ComboBox runtime = new() { ItemsSource = new[] { "All runtimes", "Ollama", "llama.cpp", "Mistral.rs", "Other" }, SelectedIndex = 0 };
-    private readonly Button refresh = new() { Content = "Refresh", IsEnabled = false };
+    private readonly TextBox search = SettingsUi.Field(new() { PlaceholderText = "Search models", MaxLength = 100 }, double.NaN);
+    private readonly ComboBox runtime = SettingsUi.Choice(new() { ItemsSource = new[] { "All runtimes", "Ollama", "llama.cpp", "Mistral.rs", "Other" }, SelectedIndex = 0 }, 170);
+    private readonly Button refresh = SettingsUi.ActionButton(new() { Content = "Refresh", IsEnabled = false }, "Cyan");
     private readonly TextBlock summary = Label("");
     private readonly TextBlock status = Label("");
     // The settings shell measures pages inside a ScrollViewer. Bound the inner viewport
@@ -51,16 +51,17 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
     private readonly TextBlock effectiveModel = Label("");
     private readonly ComboBox tier = new()
     {
+        Width = 320,
         PlaceholderText = "Open tier", ItemsSource = LocalModelTiers.Slots,
         ItemTemplate = new FuncDataTemplate<LocalModelTiers.Slot>((slot, _) => Label(slot?.Label ?? ""))
     };
     private readonly ComboBox model = new()
     {
-        PlaceholderText = "Choose a downloaded model", MaxDropDownHeight = 320,
+        PlaceholderText = "Choose a downloaded model", MaxDropDownHeight = 320, Width = 320,
         ItemTemplate = new FuncDataTemplate<LocalModelTiers.Candidate>((candidate, _) => Label(candidate is null ? "" : CandidateLabel(candidate)))
     };
-    private readonly Button assign = new() { Content = "Set model", IsEnabled = false };
-    private readonly Button clear = new() { Content = "Clear override", IsEnabled = false };
+    private readonly Button assign = SettingsUi.ActionButton(new() { Content = "Set model", IsEnabled = false }, "Gold", "Create");
+    private readonly Button clear = SettingsUi.ActionButton(new() { Content = "Clear override", IsEnabled = false }, "Body");
     // Runtime process controls (start/stop/restart/estimate/online catalog refresh),
     // mirroring the terminal /m dashboard. Offered only when the agent session
     // exposes IRuntimeControlSession and the 3s status snapshot succeeded, so a
@@ -68,7 +69,7 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
     private readonly StackPanel runtimePanel = new() { Spacing = 6 };
     private readonly TextBlock runtimeResult = Label("");
     private readonly StackPanel catalogPanel = new() { Spacing = 6 };
-    private readonly Button catalogRefresh = new() { Content = "Refresh online catalog", IsEnabled = false };
+    private readonly Button catalogRefresh = SettingsUi.ActionButton(new() { Content = "Refresh online catalog", IsEnabled = false }, "Cyan");
     private readonly Dictionary<string, Wire.RuntimeInstance> runningByKey = new(StringComparer.Ordinal);
     private bool controlsReady;
     private bool controlling;
@@ -81,9 +82,11 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
     private bool saving;
     private bool reading;
 
-    public LocalModelsSettings(WorkspaceViewModel workspace)
+    public LocalModelsSettings(WorkspaceViewModel workspace, Action? openRuntime = null)
     {
         this.workspace = workspace;
+        SettingsUi.Choice(tier, tier.Width);
+        SettingsUi.Choice(model, model.Width);
         var tools = new Grid { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 10 };
         Grid.SetColumn(runtime, 1);
         Grid.SetColumn(refresh, 2);
@@ -92,19 +95,26 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
         tools.Children.Add(refresh);
         inventory.Bind(ListBox.BackgroundProperty, new DynamicResourceExtension("Surface"));
         inventory.Bind(ListBox.BorderBrushProperty, new DynamicResourceExtension("Line"));
-        runtime.Bind(ComboBox.BackgroundProperty, new DynamicResourceExtension("Deep"));
-        runtime.Bind(ComboBox.ForegroundProperty, new DynamicResourceExtension("Body"));
         tierEditor.Children.Add(activeRuntime);
         tierEditor.Children.Add(tier);
         tierEditor.Children.Add(effectiveModel);
         tierEditor.Children.Add(model);
-        tierEditor.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { assign, clear } });
-        tierSection.Children.Add(Label("Open model tiers", 18, "Body"));
+        tierEditor.Children.Add(SettingsUi.Flow(assign, clear));
+        // RefreshAsync inserts the editor at index 1, below this heading.
+        tierSection.Children.Add(SettingsUi.Heading("Open model tiers"));
         tierSection.Children.Add(tierStatus);
-        Content = new StackPanel { Spacing = 14, Children = {
-            Label("Local models", 24, "Body"), Label("Inventory and open model tiers on the selected agent"),
-            summary, tools, status, inventory, transferPanel, transferResult,
-            runtimePanel, runtimeResult, catalogPanel, tierSection } };
+        var layout = SettingsUi.Page("Local models", "Inventory, runtime controls and the model for each open tier on the selected agent.",
+            SettingsUi.Stack(10, SettingsUi.Heading("Inventory"), summary, tools, status, inventory, transferPanel, transferResult,
+                runtimePanel, runtimeResult, catalogPanel),
+            tierSection);
+        if (openRuntime != null)
+        {
+            var configure = SettingsUi.ActionButton(new() { Content = "Configure runtime  →" }, "Cyan");
+            configure.HorizontalAlignment = HorizontalAlignment.Left;
+            configure.Click += (_, _) => openRuntime();
+            layout.Children.Add(configure);
+        }
+        Content = layout;
         inventory.SelectionChanged += (_, _) => { ShowTransfers(); ShowRuntimeControls(); };
         catalogRefresh.Click += async (_, _) =>
         {
@@ -214,9 +224,8 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
                 var loaded = await LocalModelTiers.ReadAsync(config, session, result, request.Token);
                 if (!StillCurrent()) return;
                 tiers = loaded;
-                tierEditable = !config.IsPinned;
-                tierStatus.Text = loaded == null ? "Model tiers are unavailable on this agent." : config.IsPinned
-                    ? "Model tiers are read-only on pinned connections." : "";
+                tierEditable = true;
+                tierStatus.Text = loaded == null ? "Model tiers are unavailable on this agent." : "";
                 if (loaded != null)
                 {
                     activeRuntime.Text = $"Active runtime: {loaded.Runtime}";
@@ -381,7 +390,7 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
         transferPanel.IsEnabled = refresh.IsEnabled;
         tier.IsEnabled = current && !reading && !saving && tiers != null;
         var editable = tier.IsEnabled && tierEditable && tier.SelectedItem is LocalModelTiers.Slot &&
-            scope.Session is IGeneralConfigSession { IsPinned: false };
+            scope.Session is IGeneralConfigSession;
         clear.IsEnabled = editable;
         model.IsEnabled = editable && model.ItemCount > 0;
         assign.IsEnabled = model.IsEnabled && model.SelectedItem is LocalModelTiers.Candidate;
@@ -394,7 +403,7 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
     {
         if (!(clearing ? clear : assign).IsEnabled || !Current() || reading || saving || !tierEditable ||
             tiers is not { } snapshot || tier.SelectedItem is not LocalModelTiers.Slot slot ||
-            scope.Session is not IGeneralConfigSession { IsPinned: false } config ||
+            scope.Session is not IGeneralConfigSession config ||
             scope.Session is not ILocalModelsSession session) return;
         var candidate = clearing ? null : model.SelectedItem as LocalModelTiers.Candidate;
         if (!clearing && candidate == null) return;

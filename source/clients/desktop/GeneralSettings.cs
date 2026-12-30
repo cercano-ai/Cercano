@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Grpc.Core;
 using Wire = global::Agent;
+using static Cercano.Desktop.SettingsUi;
 
 namespace Cercano.Desktop;
 
@@ -33,7 +34,10 @@ public sealed partial class AgentSession : IGeneralConfigSession
 
     async Task<Wire.UpdateConfigResponse> IGeneralConfigSession.UpdateGeneralConfigAsync(Wire.UpdateConfigRequest patch, CancellationToken token)
     {
-        if (viewer || IsPinned) throw new InvalidOperationException();
+        // The agent authorizes a pinned owner by its exact terminal binding. Like the terminal, refuse
+        // changes that need an agent restart, because a pinned host must keep running.
+        if (viewer || ControlLost.IsCompleted || IsPinned && (patch.OpenRuntime != "" || patch.OpenDefaultModel != "" ||
+            patch.LlamaContextSize != "" || patch.LlamaGpuLayers != "")) throw new InvalidOperationException();
         using var request = CancellationTokenSource.CreateLinkedTokenSource(token, closingToken);
         request.Token.ThrowIfCancellationRequested();
         using var call = client.UpdateConfigAsync(patch, deadline: DateTime.UtcNow.AddSeconds(15), cancellationToken: request.Token);
@@ -58,8 +62,8 @@ internal sealed record WatchdogSettings(bool Enabled, string Mode, bool Echo, de
     internal static bool IsEditableEscalation(decimal? value) => value is >= 1 and <= 99 && value == decimal.Truncate(value.Value);
 }
 
-// Null means unavailable, not an agent default. WatchdogChecks is deliberately not a study control.
-internal sealed record GeneralValues(bool? Shutdown, WatchdogSettings? Watchdog)
+// Null means unavailable, not an agent default.
+internal sealed record GeneralValues(bool? Shutdown, WatchdogSettings? Watchdog, DevelopmentSettings? Development = null)
 {
     internal static GeneralValues Read(Wire.GetConfigResponse config, bool shutdownWasSupported = false)
     {
@@ -68,14 +72,17 @@ internal sealed record GeneralValues(bool? Shutdown, WatchdogSettings? Watchdog)
                 ? new(config.WatchdogEnabled, config.WatchdogMode, config.WatchdogEcho, count) : null;
 
         // Proto3 omits false. A true value proves support; a positive absolute memory field
-        // also proves it on this agent lineage (field 31 was introduced after shutdown, field 30).
+        // also proves it on this agent lineage (field 31 was introduced after shutdown, field 30),
+        // as does the explicit support flag in field 34.
         // During read-back, reuse the pre-write evidence only if the reply still looks like
         // a populated config. An empty response must never verify that a write set false.
-        var supportsShutdown = config.AgentShutdownOnLastClient ||
+        var supportsShutdown = config.AgentShutdownOnLastClient || config.SupportsLlamaSettings ||
             (shutdownWasSupported && (watchdog != null || config.Port.Length != 0)) ||
             int.TryParse(config.MistralrsPaMemoryMb, NumberStyles.None, CultureInfo.InvariantCulture, out var memory) && memory > 0;
-        return new(supportsShutdown ? config.AgentShutdownOnLastClient : null, watchdog);
+        return new(supportsShutdown ? config.AgentShutdownOnLastClient : null, watchdog, DevelopmentSettings.Read(config));
     }
+
+    private const string InvalidWatchdog = "Choose a supported mode and a whole escalation number from 1 to 99.";
 
     internal Wire.UpdateConfigRequest Patch(GeneralValues draft)
     {
@@ -88,19 +95,20 @@ internal sealed record GeneralValues(bool? Shutdown, WatchdogSettings? Watchdog)
             if (old.Echo != value.Echo) patch.WatchdogEcho = Flag(value.Echo);
             if (old.Mode != value.Mode)
             {
-                if (!WatchdogSettings.IsMode(value.Mode)) throw new ArgumentException();
+                if (!WatchdogSettings.IsMode(value.Mode)) throw new ArgumentException(InvalidWatchdog);
                 patch.WatchdogMode = value.Mode;
             }
             if (old.Escalation != value.Escalation)
             {
-                if (!WatchdogSettings.IsEditableEscalation(value.Escalation)) throw new ArgumentException();
+                if (!WatchdogSettings.IsEditableEscalation(value.Escalation)) throw new ArgumentException(InvalidWatchdog);
                 patch.WatchdogEscalateAfter = value.Escalation!.Value.ToString("0", CultureInfo.InvariantCulture);
             }
         }
+        if (Development is { } before && draft.Development is { } after) before.AddChanges(after, patch);
         return patch;
     }
 
-    internal bool Confirms(Wire.UpdateConfigRequest patch) =>
+    internal bool Confirms(Wire.UpdateConfigRequest patch) => DevelopmentSettings.Confirms(Development, patch) &&
         (patch.AgentShutdownOnLastClient == "" || Shutdown is { } shutdown && patch.AgentShutdownOnLastClient == Flag(shutdown)) &&
         ((patch.WatchdogEnabled == "" && patch.WatchdogEcho == "" && patch.WatchdogMode == "" && patch.WatchdogEscalateAfter == "") ||
          Watchdog is { } wd &&
@@ -151,12 +159,12 @@ internal sealed class GeneralConfig(WorkspaceViewModel workspace, Action<General
     {
         if (!CanRefresh || !scope.Matches(workspace.CaptureGeneralScope()) ||
             State is not { CanWrite: true, Busy: false, Values: { } values } ||
-            scope.Session is not IGeneralConfigSession { IsPinned: false } session) return Task.CompletedTask;
+            scope.Session is not IGeneralConfigSession session) return Task.CompletedTask;
         Wire.UpdateConfigRequest patch;
         try { patch = values.Patch(draft); }
-        catch (ArgumentException)
+        catch (ArgumentException error)
         {
-            Show(State with { Message = "Choose a supported mode and a whole escalation number from 1 to 99." });
+            Show(State with { Message = error.Message });
             return Task.CompletedTask;
         }
         return patch.CalculateSize() == 0 ? Task.CompletedTask : RunAsync(session, patch);
@@ -194,9 +202,9 @@ internal sealed class GeneralConfig(WorkspaceViewModel workspace, Action<General
                 Show(new("The agent’s read-back did not match the change. Refresh before editing again.", values));
                 return;
             }
-            Show(new(session.IsPinned ? "General settings are read-only on pinned connections." : patch == null ? "" :
+            Show(new(patch == null ? "" :
                 patch.AgentShutdownOnLastClient == "" ? "Changes verified." : "Changes verified. Shutdown behavior takes effect after an agent restart.",
-                values, CanWrite: !session.IsPinned));
+                values, CanWrite: true));
         }
         catch (Exception error) when (error is RpcException or OperationCanceledException or IOException or InvalidOperationException)
         {
@@ -239,9 +247,10 @@ public sealed partial class GeneralSettings : UserControl, ISettingsPage
     private static readonly string[] Modes = ["challenge-and-justify", "strict"];
     private readonly GeneralConfig config;
     private readonly ToggleSwitch shutdown = Switch(), enabled = Switch(), echo = Switch();
-    private readonly ComboBox mode = new() { ItemsSource = new[] { "Challenge and justify", "Strict" }, Width = 205 };
+    private readonly ComboBox mode = Choice(new() { ItemsSource = new[] { "Challenge and justify", "Strict" } });
     private readonly NumericUpDown escalation = new() { Minimum = 1, Maximum = 99, Width = 100, FormatString = "0", Increment = 1 };
-    private readonly Button apply = new() { Content = "Apply changes" }, refresh = new() { Content = "Refresh" };
+    private readonly Button apply = ActionButton(new() { Content = "Apply changes" }, "Gold", "Create"),
+        refresh = ActionButton(new() { Content = "Refresh" }, "Cyan");
     private readonly TextBlock status = Text(""), agentSupport = Text(""), watchdogSupport = Text("");
     private CancellationToken shellToken = new(true);
     private bool rendering;
@@ -250,23 +259,20 @@ public sealed partial class GeneralSettings : UserControl, ISettingsPage
     {
         ArgumentNullException.ThrowIfNull(workspace);
         config = new(workspace, Render);
-        mode.Bind(ComboBox.BackgroundProperty, new DynamicResourceExtension("Deep"));
-        mode.Bind(ComboBox.ForegroundProperty, new DynamicResourceExtension("Body"));
-        mode.Bind(ComboBox.BorderBrushProperty, new DynamicResourceExtension("Line"));
         escalation.Bind(NumericUpDown.BackgroundProperty, new DynamicResourceExtension("Deep"));
-        var setup = new Button { Content = "Processing setup…" };
+        var setup = ActionButton(new() { Content = "Processing setup…" }, "Cyan");
         setup.Click += (_, _) => workspace.OpenSetup?.Invoke();
-        var heading = Text("General", 29, "Strong");
-        heading.FontWeight = FontWeight.SemiBold;
-        Content = Stack(24, Stack(6, heading, Text("Manage agent lifetime and execution checks.")),
-            setup, ApprovalGroup(workspace),
+        Content = Page("General", "Manage tool permissions, agent lifetime and execution checks.",
+            Row("Processing setup", "Discover resources, then review and apply a plan.", setup),
+            ApprovalGroup(workspace),
             AlertGroup(workspace.Alerts),
             Group("Agent", Row("Stop agent on exit", "Shut down an auto-launched agent when its last client disconnects. Changes require an agent restart.", shutdown), agentSupport),
             Group("Watchdog", Row("Check agent activity", "Monitor work for repeated or unproductive actions.", enabled),
                 Row("Intervention mode", "Choose how the agent must respond to a check.", mode),
                 Row("Show checks in chat", "Include watchdog feedback in the transcript.", echo),
                 Row("Escalate after", "Number of repeated checks before escalation.", escalation), watchdogSupport),
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { apply, refresh } }, status);
+            DevelopmentGroups(),
+            Stack(10, Flow(apply, refresh), status));
         apply.Click += async (_, _) => await config.ApplyAsync(Draft());
         refresh.Click += async (_, _) => await RefreshAsync(shellToken);
         shutdown.IsCheckedChanged += (_, _) => UpdateApply();
@@ -294,6 +300,8 @@ public sealed partial class GeneralSettings : UserControl, ISettingsPage
             visibilityPath = [];
             Stop();
         };
+        foreach (var field in DevelopmentSwitches) field.IsCheckedChanged += (_, _) => UpdateApply();
+        foreach (var field in DevelopmentNumbers) field.ValueChanged += (_, _) => UpdateApply();
         config.Reset();
     }
 
@@ -311,7 +319,8 @@ public sealed partial class GeneralSettings : UserControl, ISettingsPage
     }
 
     private GeneralValues Draft() => new(shutdown.IsChecked,
-        new(enabled.IsChecked == true, mode.SelectedIndex is 0 or 1 ? Modes[mode.SelectedIndex] : "", echo.IsChecked == true, escalation.Value));
+        new(enabled.IsChecked == true, mode.SelectedIndex is 0 or 1 ? Modes[mode.SelectedIndex] : "", echo.IsChecked == true, escalation.Value),
+        DraftDevelopment());
 
     private void UpdateApply()
     {
@@ -336,6 +345,7 @@ public sealed partial class GeneralSettings : UserControl, ISettingsPage
         escalation.Value = watchdog?.Escalation;
         shutdown.IsEnabled = state.CanWrite && state.Values?.Shutdown != null;
         enabled.IsEnabled = mode.IsEnabled = echo.IsEnabled = escalation.IsEnabled = state.CanWrite && watchdog != null;
+        RenderDevelopment(state);
         status.Text = state.Message;
         agentSupport.Text = "Shutdown support could not be verified on this agent.";
         agentSupport.IsVisible = state.Values is { Shutdown: null };
@@ -347,50 +357,4 @@ public sealed partial class GeneralSettings : UserControl, ISettingsPage
     }
 
     private static ToggleSwitch Switch() => new() { OnContent = "", OffContent = "" };
-
-    private static TextBlock Text(string value, double size = 14, string ink = "Muted")
-    {
-        var text = new TextBlock { Text = value, FontSize = size, TextWrapping = TextWrapping.Wrap };
-        text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
-        return text;
-    }
-
-    private static StackPanel Stack(double spacing, params Control[] children)
-    {
-        var panel = new StackPanel { Spacing = spacing };
-        panel.Children.AddRange(children);
-        return panel;
-    }
-
-    private static Control Group(string name, params Control[] rows)
-    {
-        var body = Stack(0);
-        foreach (var row in rows)
-        {
-            if (body.Children.Count != 0)
-            {
-                var line = new Border { Height = 1 };
-                line.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Line"));
-                line.Bind(IsVisibleProperty, row.GetObservable(IsVisibleProperty));
-                body.Children.Add(line);
-            }
-            var wrapper = new Border { Child = row, Padding = new(18, 12) };
-            wrapper.Bind(IsVisibleProperty, row.GetObservable(IsVisibleProperty));
-            body.Children.Add(wrapper);
-        }
-        var surface = new Border { Child = body, CornerRadius = new(7) };
-        surface.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Surface"));
-        return Stack(10, Text(name, 14, "Gold"), surface);
-    }
-
-    private static Control Row(string name, string description, Control field)
-    {
-        AutomationProperties.SetName(field, name);
-        var row = new Grid { ColumnDefinitions = new("*,16,Auto") };
-        field.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(field, 2);
-        row.Children.Add(Stack(4, Text(name, 16, "Strong"), Text(description)));
-        row.Children.Add(field);
-        return row;
-    }
 }

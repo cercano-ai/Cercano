@@ -1,6 +1,5 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Grpc.Core;
 
@@ -37,21 +36,21 @@ internal sealed class ContextMaintenance : StackPanel
     internal ContextMaintenance(WorkspaceViewModel workspace)
     {
         this.workspace = workspace;
-        Spacing = 8;
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        Spacing = 10;
+        var row = SettingsUi.Flow();
         foreach (var (command, label) in Actions)
         {
             var button = new Button { Content = label };
             buttons[command] = button;
             button.Click += (_, _) => _ = RunAsync(command);
-            row.Children.Add(button);
+            row.Children.Add(SettingsUi.ActionButton(button));
         }
-        row.Children.Add(cancel);
-        Children.Add(new TextBlock { Text = "Context maintenance", FontSize = 18 });
-        Children.Add(new TextBlock { Text = "Rebuild, compact, clear or elide the agent's context for this chat. Saved messages are never deleted.", TextWrapping = TextWrapping.Wrap });
-        Children.Add(stateLine);
-        Children.Add(row);
-        Children.Add(status);
+        row.Children.Add(SettingsUi.ActionButton(cancel, "Muted"));
+        Children.Add(SettingsUi.Heading("Context maintenance"));
+        Children.Add(SettingsUi.Card(SettingsUi.Stack(12,
+            SettingsUi.Text("Rebuild, compact, clear or elide the agent's context for this chat. Saved messages are never deleted."),
+            SettingsUi.Ink(stateLine), row, SettingsUi.Ink(status, "Body"))));
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         AutomationProperties.SetName(stateLine, "Compaction state");
         AutomationProperties.SetName(status, "Context maintenance status");
         cancel.Click += (_, _) => Cancel();

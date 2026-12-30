@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Automation;
 using Grpc.Core;
+using static Cercano.Desktop.SettingsUi;
 
 namespace Cercano.Desktop;
 
@@ -12,25 +13,20 @@ internal sealed partial class RuntimeSettings
     }
 
     private readonly StackPanel llama = new() { Spacing = 8, IsVisible = false };
-    private readonly ComboBox contextSize = new() { Name = "LlamaContextSize" };
-    private readonly ComboBox gpuLayers = new() { Name = "LlamaGpuLayers" };
-    private readonly Button saveLlama = new() { Content = "Save llama-server settings" };
-    private readonly TextBlock llamaNote = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+    private readonly ComboBox contextSize = Choice(new() { Name = "LlamaContextSize" });
+    private readonly ComboBox gpuLayers = Choice(new() { Name = "LlamaGpuLayers" });
+    private readonly Button saveLlama = ActionButton(new() { Content = "Save llama-server settings" }, "Gold", "Create");
+    private readonly TextBlock llamaNote = Text("");
     private (string Context, string Gpu)? baseline;
 
     private void InitializeLlama()
     {
-        void Add(string title, ComboBox picker)
-        {
-            AutomationProperties.SetName(picker, title);
-            llama.Children.Add(new TextBlock { Text = title });
-            llama.Children.Add(picker);
-            picker.SelectionChanged += (_, _) => UpdateLlama();
-        }
-        Add("Context window (tokens)", contextSize);
-        Add("GPU offload", gpuLayers);
-        llama.Children.Add(llamaNote);
-        llama.Children.Add(saveLlama);
+        contextSize.SelectionChanged += (_, _) => UpdateLlama();
+        gpuLayers.SelectionChanged += (_, _) => UpdateLlama();
+        llama.Children.Add(Group("llama-server",
+            Row("Context window (tokens)", "Maximum tokens for the local model.", contextSize),
+            Row("GPU offload", "Choose how many layers run on the GPU.", gpuLayers),
+            Stack(10, llamaNote, saveLlama)));
         saveLlama.Click += async (_, _) => await SaveLlamaAsync();
     }
 
@@ -76,8 +72,8 @@ internal sealed partial class RuntimeSettings
         bool Matches(Agent.GetConfigResponse c, string context, string layers) => c.SupportsLlamaSettings &&
             (patch.LlamaContextSize == "" || c.LlamaContextSize == context) &&
             (patch.LlamaGpuLayers == "" || c.LlamaGpuLayers == layers);
-        runtime.IsEnabled = false;
-        UpdateButton();
+        review.Children.Clear();
+        Lock();
         status.Text = "Checking llama-server settings…";
         using var request = CancellationTokenSource.CreateLinkedTokenSource(token, captured.Lifetime);
         try
@@ -96,8 +92,7 @@ internal sealed partial class RuntimeSettings
             if (!Current()) return;
             if (!Matches(saved, size.Value, gpu.Value)) throw new InvalidOperationException();
             LoadLlama(saved);
-            runtime.IsEnabled = true;
-            UpdateButton();
+            Unlock();
             status.Text = "Saved llama-server settings. Restart the agent to apply them. Runtime selection was not changed.";
         }
         catch (Exception e) when (e is RpcException or IOException or OperationCanceledException or InvalidOperationException)

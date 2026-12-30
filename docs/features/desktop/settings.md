@@ -9,7 +9,7 @@ Open Settings from the sidebar or press **Cmd+,** on macOS or **Ctrl+,** elsewhe
 | General | Open **Processing setup…** to discover resources, review and explicitly apply a plan. From chat, submit `/setup` without arguments or attachments to open the same wizard. Both entry points fall back to **Routing** if the session does not support the wizard. On supported macOS builds, opt in to background approval alerts. |
 | Cloud accounts | Manage profiles and connect providers. Canceling the setup wizard does not undo accounts already connected. |
 | Routing | Review task tiers and quality, backup accounts and redirects. |
-| Runtime | Review or change the agent runtime where allowed. Pinned sessions are read-only here. Saving does not restart the agent; restart separately for changes to take effect. |
+| Runtime | Review or change the agent runtime where allowed. Pinned sessions can change the Ollama address and mistral.rs settings, but not the runtime selection or llama-server settings. Saving does not restart the agent; restart separately for changes to take effect. |
 | Local models | Review inventory and catalog, and manage models and tiers where supported by the agent. Refresh before retrying if a change was not confirmed. |
 | MCP | Review and configure tool servers. Confirm only trusted commands: saved commands and arguments are plain text, and the agent can start them now and on future launches. Do not enter secrets. |
 | Appearance | Save theme, composer font size and send shortcut preferences (Enter, Cmd/Ctrl+Enter, or Button only). |

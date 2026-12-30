@@ -82,7 +82,7 @@ public sealed class ProcessingModeTests
     }
 
     [AvaloniaFact]
-    public async Task PinnedSetupConnectionCannotWrite()
+    public async Task UnchangedPinnedRoutingCannotWrite()
     {
         using var agent = new Fixture { IsPinned = true };
         var model = new WorkspaceViewModel();

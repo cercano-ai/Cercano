@@ -102,6 +102,13 @@ public partial class MainWindow
         previous?.Dispose();
     }
 
+    // In-page links behave like the sidebar item, including focus, as Cloud accounts → Routing does.
+    private void OpenLinkedPage(string name)
+    {
+        SelectPage(name);
+        SettingsMenu.Children.OfType<Button>().First(button => Equals(button.Content, name)).Focus();
+    }
+
     private async void SelectPage(string name)
     {
         if (DataContext is not WorkspaceViewModel workspace || workspace.Viewing) return;
@@ -115,16 +122,20 @@ public partial class MainWindow
             Control content = name switch
             {
                 "Appearance" => new AppearanceSettings(this),
-                "Cloud accounts" => new CloudAccounts(workspace),
+                "Cloud accounts" => new CloudAccounts(workspace, openRouting: () =>
+                {
+                    SelectPage("Routing");
+                    SettingsMenu.Children.OfType<Button>().First(button => Equals(button.Content, "Routing")).Focus();
+                }),
                 "MCP" => new McpSettings(workspace),
-                "Local models" => new LocalModelsSettings(workspace),
-                "Routing" => new RoutingSettings(workspace),
-                "Runtime" => new RuntimeSettings(workspace),
+                "Local models" => new LocalModelsSettings(workspace, openRuntime: () => OpenLinkedPage("Runtime")),
+                "Routing" => new RoutingSettings(workspace, openRuntime: () => OpenLinkedPage("Runtime")),
+                "Runtime" => new RuntimeSettings(workspace, openModels: () => OpenLinkedPage("Local models")),
                 "General" => new GeneralSettings(workspace),
                 "Token metrics" or "Context" => new UsageSettings(workspace, name == "Context"),
                 _ => throw new ArgumentOutOfRangeException(nameof(name))
             };
-            content.Margin = new Thickness(28);
+            SettingsUi.PlaceInColumn(content);
             page = new ScrollViewer { Content = content };
             settingsPages.Add(name, page);
             PageHost.Children.Add(page);

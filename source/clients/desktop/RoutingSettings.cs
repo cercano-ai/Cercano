@@ -8,29 +8,30 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Grpc.Core;
 using Routes = Agent.RoutingAssignments;
+using static Cercano.Desktop.SettingsUi;
 
 namespace Cercano.Desktop;
 
 public sealed class RoutingSettings : UserControl, ISettingsPage
 {
     private readonly WorkspaceViewModel workspace;
+    private readonly Action? openRuntime;
     private readonly TextBlock status = Text("");
     private readonly TextBlock validation = Text("", 14, "Error");
-    private readonly Button save = new() { Content = "Save routing", IsEnabled = false };
-    private readonly Button refresh = new() { Content = "Refresh", IsEnabled = false };
-    private readonly StackPanel editor = new() { Spacing = 14 };
+    private readonly Button save = ActionButton(new() { Content = "Save routing", IsEnabled = false }, "Gold", "Create");
+    private readonly Button refresh = ActionButton(new() { Content = "Refresh", IsEnabled = false }, "Cyan");
+    private readonly StackPanel editor = new() { Spacing = 26 };
     private GeneralScope scope;
     private CancellationTokenSource? visit;
     private Routes? expected, draft;
     private bool busy;
 
-    public RoutingSettings(WorkspaceViewModel workspace)
+    public RoutingSettings(WorkspaceViewModel workspace, Action? openRuntime = null)
     {
         this.workspace = workspace;
-        Content = Stack(Text("Routing", 24, "Strong"),
-            Text("Assign accounts to tiers, then choose a tier and model quality for each task."),
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { save, refresh } },
-            status, validation, editor);
+        this.openRuntime = openRuntime;
+        Content = Page("Routing", "Assign an account to each tier, then choose the tier and model quality for each task.",
+            Stack(10, Flow(save, refresh), status, validation), editor);
         save.Click += async (_, _) => await RunAsync(true);
         refresh.Click += async (_, _) => await RunAsync(false);
         DetachedFromVisualTree += (_, _) => Stop();
@@ -88,7 +89,7 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
         var current = visit;
         var token = current!.Token;
         bool Active() => visit == current && Current;
-        if (write && (!save.IsEnabled || session.IsPinned || draft == null || expected == null || Problem(draft) != "")) return;
+        if (write && (!save.IsEnabled || draft == null || expected == null || Problem(draft) != "")) return;
         busy = true;
         editor.IsEnabled = save.IsEnabled = refresh.IsEnabled = false;
         status.Text = write ? "Saving routing…" : "Loading routing…";
@@ -107,7 +108,7 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
             expected = snapshot.Assignments.Clone();
             draft = expected.Clone();
             Render(draft, snapshot.Profiles.Select(p => p.Name).Where(n => n.Length != 0).Distinct().ToArray());
-            status.Text = session.IsPinned ? "Routing is read-only on pinned connections." : message;
+            status.Text = message;
         }
         catch (Exception error) when (error is RpcException or IOException or InvalidOperationException or OperationCanceledException or NotSupportedException)
         {
@@ -120,7 +121,7 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
             {
                 busy = false;
                 refresh.IsEnabled = true;
-                editor.IsEnabled = !session.IsPinned;
+                editor.IsEnabled = true;
                 ValidateDraft();
             }
         }
@@ -174,8 +175,9 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
                 options = [.. options, value];
                 labels = [.. labels, value + " (unavailable)"];
             }
-            var box = new ComboBox { ItemsSource = labels, SelectedIndex = Array.IndexOf(options, value),
-                HorizontalAlignment = HorizontalAlignment.Stretch };
+            var box = Choice(new ComboBox { ItemsSource = labels, SelectedIndex = Array.IndexOf(options, value) });
+            box.Width = double.NaN;
+            box.HorizontalAlignment = HorizontalAlignment.Stretch;
             AutomationProperties.SetName(box, label);
             box.SelectionChanged += (_, _) =>
             {
@@ -185,14 +187,16 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
             };
             return box;
         }
+        // "local" is the reserved account name for the open runtime; it is never a cloud profile.
+        var accounts = names.Where(name => name != "local").ToArray();
         ComboBox Account(string label, string value, Action<string> set) =>
-            Pick(label, value, ["", .. names], ["None", .. names], set);
-        editor.Children.Add(Columns(
-            Card(Text("1: Primary", 16, "Strong"), Account("Primary", routes.Primary, v => routes.Primary = v)),
-            Card(Text("2: Secondary", 16, "Strong"), Account("Secondary", routes.Secondary, v => routes.Secondary = v)),
-            Card(Text("3: Local", 16, "Strong"), Text("Configured in Runtime"))));
+            Pick(label, value, ["", .. accounts, "local"], ["None", .. accounts, "Local (open runtime)"], set);
+        editor.Children.Add(Spread(
+            Slot("1:", "Primary", Account("Primary", routes.Primary, v => routes.Primary = v)),
+            Slot("2:", "Secondary", Account("Secondary", routes.Secondary, v => routes.Secondary = v)),
+            Slot("3:", "Local", LocalRuntime())));
 
-        var rows = Stack(Columns(Text("TASK"), Text("MODEL TIER"), Text("QUALITY")));
+        var rows = Stack(0, TaskRow(Label("TASK", "Muted", 11), Label("MODEL TIER", "Muted", 11), Label("QUALITY", "Muted", 11), false));
         foreach (var (key, label) in Tasks)
         {
             var assignment = routes.Tasks.TryGetValue(key, out var saved) ? saved : new Agent.TaskModelAssignment();
@@ -201,15 +205,15 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
                 if (assignment.CalculateSize() == 0 && !expected!.Tasks.ContainsKey(key)) routes.Tasks.Remove(key);
                 else routes.Tasks[key] = assignment;
             }
-            rows.Children.Add(Columns(Text(label, 15, "Strong"),
+            rows.Children.Add(TaskRow(Text(label, 15, "Body"),
                 Pick(label + " tier", assignment.Destination, ["", "primary", "secondary", "local"],
                     ["Default", "1: Primary", "2: Secondary", "3: Local"], v => { assignment.Destination = v; Update(); }),
                 Pick(label + " quality", assignment.Quality, ["", "premium", "standard", "economy"],
                     ["Default", "Premium", "Standard", "Light"], v => { assignment.Quality = v; Update(); })));
         }
         foreach (var (key, value) in routes.Tasks.Where(pair => !Tasks.Any(t => t.Key == pair.Key)))
-            rows.Children.Add(Columns(Text(key + " (read-only)"), Text(value.Destination), Text(value.Quality)));
-        var reset = new Button { Content = "Reset task defaults" };
+            rows.Children.Add(TaskRow(Text(key + " (read-only)"), Text(value.Destination), Text(value.Quality)));
+        var reset = ActionButton(new Button { Content = "Reset task defaults" }, "Cyan");
         reset.Click += (_, _) =>
         {
             if (!Current || busy || !editor.IsEnabled || draft != routes) return;
@@ -222,10 +226,9 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
             Render(routes, names);
             ValidateDraft();
         };
-        editor.Children.Add(Columns(Text("Task routing", 14, "Gold"), reset));
-        editor.Children.Add(Card(rows));
+        editor.Children.Add(Stack(10, Columns("*,Auto", Heading("Task routing"), reset), Card(rows, 0)));
 
-        var backups = Stack();
+        var backups = Stack(10);
         void ShowBackups()
         {
             backups.Children.Clear();
@@ -235,7 +238,7 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
             {
                 var index = i;
                 var label = $"Primary backup {i + 1}";
-                backups.Children.Add(Columns(Text(label), Account(label, order[i], value =>
+                backups.Children.Add(Choose(label, Account(label, order[i], value =>
                 {
                     order[index] = value;
                     routes.PrimaryBackups.Clear();
@@ -246,7 +249,7 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
             }
         }
         ShowBackups();
-        var secondaryBackups = Stack();
+        var secondaryBackups = Stack(10);
         void ShowSecondaryBackups()
         {
             secondaryBackups.Children.Clear();
@@ -256,7 +259,7 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
             {
                 var index = i;
                 var label = $"Secondary backup {i + 1}";
-                secondaryBackups.Children.Add(Columns(Text(label), Account(label, order[i], value =>
+                secondaryBackups.Children.Add(Choose(label, Account(label, order[i], value =>
                 {
                     order[index] = value;
                     routes.SecondaryBackups.Clear();
@@ -267,46 +270,51 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
             }
         }
         ShowSecondaryBackups();
-        editor.Children.Add(Text("Backup accounts · tried in order", 14, "Gold"));
-        editor.Children.Add(Card(backups, secondaryBackups));
-        editor.Children.Add(Text("Redirects", 14, "Gold"));
-        editor.Children.Add(Card(Text("Redirects apply to every task assigned to that tier."),
-            Columns(Text("Secondary"), Pick("Secondary redirect", routes.SecondaryRedirect, ["", "primary", "local"],
+        editor.Children.Add(Group("Backup accounts · tried in order", backups, secondaryBackups));
+        editor.Children.Add(Group("Redirects", Text("Redirects apply to every task assigned to that tier."),
+            Choose("Secondary", Pick("Secondary redirect", routes.SecondaryRedirect, ["", "primary", "local"],
                 ["No redirect", "Primary", "Local"], v => routes.SecondaryRedirect = v)),
-            Columns(Text("Local"), Pick("Local redirect", routes.LocalRedirect, ["", "primary", "secondary"],
+            Choose("Local", Pick("Local redirect", routes.LocalRedirect, ["", "primary", "secondary"],
                 ["No redirect", "Primary", "Secondary"], v => routes.LocalRedirect = v))));
     }
 
-    private static TextBlock Text(string value, double size = 14, string color = "Muted")
+    // The open runtime owns tier 3; link to Runtime as the study does instead of offering an account.
+    private Control LocalRuntime()
     {
-        var text = new TextBlock { Text = value, FontSize = size, TextWrapping = TextWrapping.Wrap,
-            VerticalAlignment = VerticalAlignment.Center };
-        text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(color));
-        return text;
+        if (openRuntime == null) return Text("Configured in Runtime", 14, "Body");
+        var link = ActionButton(new Button(), "Body");
+        link.HorizontalAlignment = HorizontalAlignment.Stretch;
+        link.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        link.Content = Columns("*,Auto", Text("Configured in Runtime", 14, "Body"), Label("Runtime  ↗", "Cyan", 12));
+        AutomationProperties.SetName(link, "Configure local runtime");
+        link.Click += (_, _) => openRuntime();
+        return link;
     }
 
-    private static StackPanel Stack(params Control[] children)
+    private static Border Slot(string number, string name, Control field) =>
+        Card(Stack(14, Inline(8, Label(number, "Cyan", 16), Label(name, "Lime", 16)), field), 15);
+
+    // Divided task table row: name, tier and quality share the width as in the study.
+    private static Border TaskRow(Control name, Control tier, Control quality, bool divided = true)
     {
-        var stack = new StackPanel { Spacing = 10 };
-        stack.Children.AddRange(children);
-        return stack;
+        var row = Columns("*,*,14,*", name, tier, new Border(), quality);
+        var line = new Border { Padding = new(16, divided ? 6 : 12), Child = row, BorderThickness = new(0, divided ? 1 : 0, 0, 0) };
+        line.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Line"));
+        return line;
     }
 
-    private static Border Card(params Control[] children)
+    // A labelled picker row in a group; Pick already set the accessible name.
+    private static Grid Choose(string label, ComboBox field)
     {
-        var card = new Border { Padding = new(14), CornerRadius = new(7), Child = Stack(children) };
-        card.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Surface"));
-        return card;
+        field.Width = 260;
+        field.HorizontalAlignment = HorizontalAlignment.Right;
+        return Columns("*,Auto", Text(label, 16, "Strong"), field);
     }
 
-    private static Grid Columns(params Control[] children)
+    private static Grid Spread(params Control[] children)
     {
-        var grid = new Grid { ColumnDefinitions = new(children.Length == 3 ? "*,12,*,12,*" : "*,12,*") };
-        for (var i = 0; i < children.Length; i++)
-        {
-            Grid.SetColumn(children[i], i * 2);
-            grid.Children.Add(children[i]);
-        }
+        var grid = new Grid { ColumnDefinitions = new("*,12,*,12,*") };
+        for (var i = 0; i < children.Length; i++) { Grid.SetColumn(children[i], i * 2); grid.Children.Add(children[i]); }
         return grid;
     }
 }

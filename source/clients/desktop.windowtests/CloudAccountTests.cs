@@ -26,6 +26,7 @@ public class CloudAccountTests
         try
         {
             await page.RefreshAsync(stop.Token);
+            window.UpdateLayout();
             Assert.Empty(launches);
             var controls = page.GetVisualDescendants();
             if (!claude) Assert.Contains(controls.OfType<TextBlock>(), x => x.Text == "work  ·  provider  ·  Active");
@@ -183,8 +184,10 @@ public class CloudAccountTests
         try
         {
             await page.RefreshAsync(default);
+            window.UpdateLayout();
             Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text?.Contains("  ·  Active") == true);
             Click(FindButton(page, "Set active"));
+            window.UpdateLayout();
             Assert.Equal("work", Assert.Single(session.Activated));
             Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text == "work  ·  provider  ·  Active");
             Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text == "Account activated.");
@@ -205,6 +208,7 @@ public class CloudAccountTests
         try
         {
             await page.RefreshAsync(default);
+            window.UpdateLayout();
             Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text == "work  ·  provider  ·  Active");
             Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(), x => Equals(x.Content, "Set active"));
             Assert.Empty(session.Activated);
@@ -226,6 +230,7 @@ public class CloudAccountTests
         {
             await page.RefreshAsync(default);
             Click(FindButton(page, "Set active"));
+            window.UpdateLayout();
             Assert.Empty(session.Activated);
             Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text == "Activation not confirmed. The profile may have changed.");
             Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(), x => x.Text?.Contains("  ·  Active") == true);

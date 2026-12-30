@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
@@ -9,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Grpc.Core;
+using static Cercano.Desktop.SettingsUi;
 using Wire = global::Agent;
 
 [assembly: InternalsVisibleTo("Cercano.Desktop.Tests")]
@@ -153,33 +153,25 @@ public sealed class UsageSettings : UserControl, ISettingsPage
         ArgumentNullException.ThrowIfNull(workspace);
         this.workspace = workspace;
         refresh = new(workspace, context, ShowReading);
-        var heading = Text(context ? "Context" : "Token metrics", 29, "Strong");
-        heading.FontWeight = FontWeight.SemiBold;
-        var page = Stack(26, Stack(6, heading, Text(context
-            ? "Read-only breakdown of the selected conversation’s context window."
-            : "Reported token consumption across conversations.", 15)));
+        var page = context
+            ? Page("Context", "Breakdown and maintenance of the selected conversation’s context window.")
+            : Page("Token metrics", "Reported token consumption across conversations.");
         if (!context)
         {
-            period = new ComboBox
+            period = Choice(new ComboBox
             {
-                ItemsSource = new[] { "Today", "Past 7 days", "Past 30 days", "All time" },
-                SelectedIndex = 1, Width = 220, CornerRadius = new(4), FontSize = 14,
-                Padding = new(12, 7), VerticalAlignment = VerticalAlignment.Center
-            };
-            period.Bind(ComboBox.BackgroundProperty, new DynamicResourceExtension("Deep"));
-            period.Bind(ComboBox.ForegroundProperty, new DynamicResourceExtension("Body"));
-            period.Bind(ComboBox.BorderBrushProperty, new DynamicResourceExtension("Line"));
-            AutomationProperties.SetName(period, "Reporting period");
+                ItemsSource = new[] { "Today", "Past 7 days", "Past 30 days", "All time" }, SelectedIndex = 1
+            });
             period.SelectionChanged += async (_, _) =>
             {
                 if (shellToken is { } token && !token.IsCancellationRequested && period.SelectedIndex >= 0)
                     await RefreshAsync(token);
             };
-            page.Children.Add(GridRow("*,Auto", Stack(4, Text("Reporting period", 16, "Strong"), Text("Calendar days in UTC")), period));
+            page.Children.Add(Row("Reporting period", "Calendar days in UTC", period));
         }
-        if (context) page.Children.Add(edit = new ContextEditor(workspace));
         page.Children.Add(report);
         if (context) page.Children.Add(maintenance = new ContextMaintenance(workspace));
+        if (context) page.Children.Add(edit = new ContextEditor(workspace));
         if (maintenance is not null)
         {
             // Context actions change usage on the agent; re-read the usage report after
@@ -243,17 +235,17 @@ public sealed class UsageSettings : UserControl, ISettingsPage
     {
         { Metrics: { } metrics } => MetricsReport(metrics),
         { Context: { } context } => ContextReport(context, reading.ChatTitle),
-        _ => Panel(Text(reading.Message ?? "No usage reading available."))
+        _ => Card(Text(reading.Message ?? "No usage reading available."))
     };
 
     private static Control MetricsReport(Wire.GetTokenMetricsResponse report)
     {
-        if (report.Totals is not { Records: >= 0 } totals) return Panel(Text("No token metrics reading available."));
+        if (report.Totals is not { Records: >= 0 } totals) return Card(Text("No token metrics reading available."));
         var view = Stack(26);
-        if (totals.Records == 0) view.Children.Add(Panel(Text("No token usage records for this period.")));
+        if (totals.Records == 0) view.Children.Add(Card(Text("No token usage records for this period.")));
         else
         {
-            view.Children.Add(GridRow("*,12,*,12,*", Stat("Input", Count(totals.Input, totals.Records), "Cyan"), new Border(),
+            view.Children.Add(Columns("*,12,*,12,*", Stat("Input", Count(totals.Input, totals.Records), "Cyan"), new Border(),
                 Stat("Output", Count(totals.Output, totals.Records), "Gold"), new Border(),
                 Stat("Total tokens", TotalLabel(totals), "Lime")));
 
@@ -336,51 +328,7 @@ public sealed class UsageSettings : UserControl, ISettingsPage
     private static string DisplayLabel(string value) => string.IsNullOrWhiteSpace(value) ? "Unknown"
         : new string(value.Take(160).Select(c => char.IsControl(c) ? ' ' : c).ToArray());
 
-    private static TextBlock Text(string value, double size = 14, string ink = "Muted")
-    {
-        var text = new TextBlock { Text = value, FontSize = size, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-        text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
-        return text;
-    }
-
-    private static StackPanel Stack(double spacing, params Control[] children)
-    {
-        var stack = new StackPanel { Spacing = spacing };
-        stack.Children.AddRange(children);
-        return stack;
-    }
-
-    private static Grid GridRow(string columns, params Control[] children)
-    {
-        var row = new Grid { ColumnDefinitions = new(columns) };
-        for (var i = 0; i < children.Length; i++) { Grid.SetColumn(children[i], i); row.Children.Add(children[i]); }
-        return row;
-    }
-
-    private static Border Panel(Control child, double padding = 18)
-    {
-        var panel = new Border { Child = child, CornerRadius = new(7), Padding = new(padding) };
-        panel.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Surface"));
-        return panel;
-    }
-
-    private static Control Stat(string label, string amount, string color) => Panel(Stack(8, Text(label), Text(amount, 24, color)));
-
-    private static Control Group(string label, params Control[] rows)
-    {
-        var body = Stack(0);
-        foreach (var row in rows)
-        {
-            if (body.Children.Count != 0)
-            {
-                var line = new Border { Height = 1 };
-                line.Bind(Border.BackgroundProperty, new DynamicResourceExtension("Line"));
-                body.Children.Add(line);
-            }
-            body.Children.Add(new Border { Child = row, Padding = new(18, 12) });
-        }
-        return Stack(10, Text(label, 14, "Gold"), Panel(body, 0));
-    }
+    private static Control Stat(string label, string amount, string color) => Card(Stack(8, Label(label), Text(amount, 24, color)));
 
     private static Control Meter(string label, string amount, double? fraction, string color)
     {
@@ -395,9 +343,8 @@ public sealed class UsageSettings : UserControl, ISettingsPage
             segment.Bind(Border.BackgroundProperty, new DynamicResourceExtension(color));
             bar.Children.Add(segment);
         }
-        var count = Text(amount, 14, color);
+        var count = Label(amount, color, 14);
         count.TextAlignment = TextAlignment.Right;
-        count.FontFamily = new("Menlo, Consolas, monospace");
-        return GridRow("170,*,20,116", Text(label, 15, "Body"), bar, new Border(), count);
+        return Columns("170,*,20,140", Text(label, 15, "Body"), bar, new Border(), count);
     }
 }
