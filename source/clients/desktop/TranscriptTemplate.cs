@@ -125,7 +125,7 @@ internal sealed class TranscriptTemplate : Border
             TranscriptKind.Assistant => ("▒▒  CERCANO", "Orange"),
             TranscriptKind.Tool => (null, "Lime"), // inline actions: no TOOL label
             TranscriptKind.Warning => ("⚠  Warning", "Warning"),
-            TranscriptKind.Error => ("⚠  Error", "Error"),
+            TranscriptKind.Error => (row.Heading ?? "⚠  Error", "Error"),
             TranscriptKind.Info => ("ⓘ  Info", "Cyan"),
             TranscriptKind.Attachment => ("Attachment", "Attachment"),
             TranscriptKind.Recap => ("recap", "Lime"),

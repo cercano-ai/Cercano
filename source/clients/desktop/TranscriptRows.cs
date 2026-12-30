@@ -43,6 +43,7 @@ public sealed class TranscriptRow : INotifyPropertyChanged
 
     public string Id { get; }
     public TranscriptKind Kind { get; }
+    internal string? Heading { get; init; } // replaces the kind's label on Error-styled rows that are not errors
     public string Text => snapshot ??= buffer!.ToString();
     public IReadOnlyList<SavedBlock>? Blocks { get; }
 

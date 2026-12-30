@@ -100,6 +100,7 @@ public sealed partial class WorkspaceViewModel
 
     private void RefreshInputQuestions()
     {
+        RestorePause();
         if (agent is not AgentSession { PinnedConversation: { } chat } session || lifetime.IsCancellationRequested) return;
         var state = session.InputQuestions();
         ApplyInputQuestions(chat, state.Open, state.HasSnapshot);

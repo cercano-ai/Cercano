@@ -310,6 +310,8 @@ public sealed partial class WorkspaceViewModel
         var outcome = InteractionOutcome.Failed;
         var validationError = false;
         var modelTool = false;
+        var accepted = false;
+        var autonomy = new AutonomyEvents();
         try
         {
             // Terminal parity: a genuine new turn sweeps finished task tabs first.
@@ -344,7 +346,11 @@ public sealed partial class WorkspaceViewModel
                     continue;
                 }
                 if (message.FinalResponse is { ValidationErrors.Length: > 0 }) validationError = true;
+                // The agent clears a recorded blocker when it accepts the user's message; a send
+                // that never reached it leaves the run paused.
+                if (!accepted) { accepted = true; EndPause(chat.Id, "You replied. The run is no longer paused here."); }
                 output.Apply(message, nativeApproval);
+                ObserveAutonomy(chat.Id, service, rows, autonomy, message);
                 activity.Observe(message);
                 activity.Sync(output.RunningTools, output.StreamingText, active: true);
                 // A prompt staged during dispatch gets the first-submit treatment once the
