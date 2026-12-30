@@ -3,7 +3,9 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Controls.Documents;
 using Avalonia.Media;
+using Avalonia.Styling;
 
 namespace Cercano.Desktop;
 
@@ -14,15 +16,25 @@ namespace Cercano.Desktop;
 internal static class SettingsUi
 {
     private static readonly FontFamily Mono = new("Menlo, Consolas, monospace");
+    // The study's body copy uses the system sans. macOS defaults the app to Menlo, so name the
+    // system face (as main chat prose does); other platforms already inherit their system sans.
+    internal static readonly FontFamily? Body = OperatingSystem.IsMacOS() ? new(".SF NS") : null;
 
     /// <summary>
     /// Centers a page in the 1020-wide column, including its gutters. SettingsShell applies this to
     /// every page; the page stays the direct ScrollViewer content because slash commands look it up there.
+    /// Body copy inherits the sans face; titles, headings, labels, buttons and fields stay monospace.
     /// </summary>
     internal static void PlaceInColumn(Control page)
     {
         page.Margin = new(40, 32, 40, 48);
         page.MaxWidth = 1020 - 80;
+        if (Body == null) return;
+        page.SetValue(TextElement.FontFamilyProperty, Body);
+        // Field values are model names, addresses, keys and colors; the composer sample previews the Menlo composer.
+        foreach (var selector in new Func<Selector?, Selector>[] { x => x.OfType<TextBox>(), x => x.OfType<ComboBox>(),
+            x => x.OfType<NumericUpDown>(), x => x.OfType<TextBlock>().Name("ComposerSample") })
+            page.Styles.Add(new Style(selector) { Setters = { new Setter(TextElement.FontFamilyProperty, Mono) } });
     }
 
     /// <summary>Page title, description and sections with the standard spacing.</summary>
@@ -30,6 +42,7 @@ internal static class SettingsUi
     {
         var heading = Text(title, 29, "Strong");
         heading.FontWeight = FontWeight.SemiBold;
+        heading.FontFamily = Mono; // Page titles stay Menlo; only body copy is sans.
         AutomationProperties.SetHeadingLevel(heading, 1);
         var page = Stack(26, Stack(6, heading, Text(description, 15)));
         page.Children.AddRange(sections);
