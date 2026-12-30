@@ -184,6 +184,7 @@ public sealed class SidebarArchiveWindowTests
                 navigation.SetPinned(Scope, "target", true);
                 navigation.RecordExplicitOpen(Scope, "stored");
                 navigation.RecordExplicitOpen(Scope, "working");
+                navigation.SetProjectExpanded(Scope, "/synthetic/project", true); // Folders start folded.
                 await fixture.Model.ConfigureNavigationAsync(Identity, navigation);
                 fixture.Model.Selected = fixture.Model.Chats.Single(c => c.Id == "target");
                 await fixture.Model.HistoryLoaded;

@@ -58,9 +58,9 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
 
 public sealed partial class WorkspaceViewModel
 {
-    // Explicit folds (persisted per agent scope) and projects transiently unfolded for the active
-    // chat this window session; a reveal never rewrites the saved fold.
-    private readonly HashSet<string> collapsedProjects = new(StringComparer.Ordinal);
+    // Project folders start folded. Explicit unfolds are persisted per agent scope; projects
+    // transiently unfolded for the active chat this window session never rewrite the saved choice.
+    private readonly HashSet<string> expandedProjects = new(StringComparer.Ordinal);
     private readonly HashSet<string> revealedProjects = new(StringComparer.Ordinal);
     private const int ProjectLimit = 10;
     private const int RecentsLimit = 8;
@@ -80,14 +80,15 @@ public sealed partial class WorkspaceViewModel
             projectExtras.Clear();
             recentsExtra = 0;
             archivedCollapsed = true;
+            expandedProjects.Clear(); // Another identity's unfolds never carry over, even if loading fails.
             scope = nextScope;
         }
         try
         {
             navigation = preferences ?? await Task.Run(() => new ChatNavigation());
             state = navigation.Get(scope);
-            collapsedProjects.Clear();
-            collapsedProjects.UnionWith(state.CollapsedProjects);
+            expandedProjects.Clear();
+            expandedProjects.UnionWith(state.ExpandedProjects);
             revealedProjects.Clear();
             // A chat already active when folds arrive stays visible.
             if (Selected is { } active && !state.Pins.Contains(active.Id)) revealedProjects.Add(active.Project);
@@ -217,7 +218,7 @@ public sealed partial class WorkspaceViewModel
     }
 
     private bool ProjectFolded(string project) =>
-        collapsedProjects.Contains(project) && !revealedProjects.Contains(project);
+        !expandedProjects.Contains(project) && !revealedProjects.Contains(project);
 
     // An explicit fold or unfold replaces any reveal and is saved with the other sidebar
     // preferences; without a store it still applies for this window.
@@ -225,10 +226,10 @@ public sealed partial class WorkspaceViewModel
     {
         var fold = !ProjectFolded(project);
         revealedProjects.Remove(project);
-        if (fold) collapsedProjects.Add(project);
-        else collapsedProjects.Remove(project);
+        if (fold) expandedProjects.Remove(project);
+        else expandedProjects.Add(project);
         if (navigation != null)
-            try { navigation.SetProjectCollapsed(scope, project, fold); }
+            try { navigation.SetProjectExpanded(scope, project, !fold); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Status = "Could not save project folds.";

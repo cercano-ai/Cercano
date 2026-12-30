@@ -34,6 +34,7 @@ public sealed class ReplyImageWindowTests
         using var agent = new Session(saved);
         var model = new WorkspaceViewModel();
         await model.LoadAsync(agent, "fixture", timeout.Token);
+        model.ToggleProject(""); // Open the folded No project group to click its chat.
         var window = new MainWindow { DataContext = model };
         window.Show();
         try

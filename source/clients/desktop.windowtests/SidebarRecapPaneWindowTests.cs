@@ -441,6 +441,8 @@ public sealed class SidebarRecapPaneWindowTests
             var model = new WorkspaceViewModel();
             await model.LoadAsync(session, "fixture", CancellationToken.None);
             await model.ConfigureNavigationAsync("fixture", new ChatNavigation(System.IO.Path.Combine(root.FullName, "navigation.json")));
+            model.ToggleProject(lunie); // Folders start folded; open both explicitly.
+            model.ToggleProject(traffic);
             model.Selected = model.Chats.Single(c => c.Id == "traffic");
             await model.HistoryLoaded;
             var window = new MainWindow { DataContext = model, Width = 1440, Height = 860 };

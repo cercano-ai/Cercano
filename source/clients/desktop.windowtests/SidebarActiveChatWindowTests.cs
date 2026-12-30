@@ -504,6 +504,10 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
             await model.LoadAsync(new Session(twoChats ? chats.Take(2).ToArray() : chats, resumable ? "mine" : null, secondHistoryGate),
                 "fixture", CancellationToken.None);
             await model.ConfigureNavigationAsync("fixture", new ChatNavigation(System.IO.Path.Combine(root.FullName, "navigation.json")));
+            // Folders start folded; these scenarios explicitly open every project first.
+            foreach (var project in new[] { "alpha", "beta", "gamma" }.Select(p => System.IO.Path.Combine(parent, p)))
+                if (model.Sidebar.Any(e => e.ProjectKey == project)) model.ToggleProject(project);
+            Assert.DoesNotContain(model.Sidebar, e => e.ProjectHeader && e.Collapsed);
             model.Selected = model.Chats.Single(c => c.Id == "a1");
             await model.HistoryLoaded;
             var window = new MainWindow { DataContext = model, Width = 1440, Height = 700 };
