@@ -1230,7 +1230,9 @@
           </ItemsControl>
         </ScrollViewer>
       </Grid>
-      <Border IsEnabled="{Binding !ChangingChat}" Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="7">
+      <!-- Footer rhythm: 16 between independent groups (each right-hand group owns
+           its leading gap, so hidden or empty groups add none), 6 within a group. -->
+      <Border IsEnabled="{Binding !ChangingChat}" Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="12,7">
         <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" Margin="0,0,16,0" IsVisible="{Binding HasContextMeter}">
             <TextBlock Classes="label" Text="ctx" VerticalAlignment="Center"/>
@@ -1239,18 +1241,22 @@
             <TextBlock Classes="label" Text="{Binding ContextMax}" VerticalAlignment="Center"/>
           </StackPanel>
           <TextBlock Grid.Column="1" Classes="label" Text="{Binding Status}" ToolTip.Tip="{Binding Status}"
-                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MinWidth="0" Margin="0,0,12,0"
+                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MinWidth="0"
                      Foreground="{DynamicResource Muted}"/>
           <TextBlock Grid.Column="2" Classes="label" Text="{Binding RuntimeLabel}" Foreground="{DynamicResource Muted}"
+                     IsVisible="{Binding RuntimeLabel, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Margin="16,0,0,0"
                      ToolTip.Tip="Agent runtime readiness, not model process activity"/>
           <TextBlock x:Name="ProfileChip" Grid.Column="3" Classes="label" Text="{Binding ProfileLabel}"
-                     IsVisible="{Binding HasProfile}" Foreground="{DynamicResource Gold}"
+                     IsVisible="{Binding HasProfile}" Foreground="{DynamicResource Gold}" Margin="16,0,0,0"
                      ToolTip.Tip="Session profile for this chat"/>
           <TextBlock Grid.Column="4" Classes="label" Text="{Binding WorkingFolder}" ToolTip.Tip="{Binding WorkingFolder}"
-                     MaxWidth="180" TextTrimming="CharacterEllipsis" Margin="8,0,0,0" Foreground="{DynamicResource Muted}"/>
-          <Button Grid.Column="5" Padding="6,0" MinHeight="0" Content="Review approval" IsVisible="{Binding HasHiddenApproval}" Command="{Binding ReviewApproval}"/>
-          <ItemsControl Grid.Column="6" ItemsSource="{Binding ModelSlots}">
-            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="10"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                     IsVisible="{Binding WorkingFolder, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                     MaxWidth="180" TextTrimming="CharacterEllipsis" Margin="16,0,0,0" Foreground="{DynamicResource Muted}"/>
+          <Button Grid.Column="5" Padding="6,0" MinHeight="0" Margin="16,0,0,0" VerticalAlignment="Center" Content="Review approval"
+                  IsVisible="{Binding HasHiddenApproval}" Command="{Binding ReviewApproval}"/>
+          <ItemsControl Grid.Column="6" ItemsSource="{Binding ModelSlots}" IsVisible="{Binding !!ModelSlots.Count}"
+                        Margin="16,0,0,0" VerticalAlignment="Center">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:ModelSlot">
                 <StackPanel Orientation="Horizontal" Spacing="6" ToolTip.Tip="{Binding ToolTip}"
