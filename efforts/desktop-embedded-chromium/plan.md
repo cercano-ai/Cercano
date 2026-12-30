@@ -6,7 +6,7 @@ Use the approved [specification](spec.md) as the acceptance contract. Paths belo
 
 Objective: verify a maintained Chromium Embedded Framework (CEF) integration before coupling it to the workspace. Files: desktop.nativecheck/, desktop/Cercano.Desktop.csproj, desktop/build-mac-app.sh, new browser build manifest and native check fixtures. Tests: native sandbox, input, rendering, shutdown and process failure checks.
 
-- [ ] Verify current Avalonia and .NET versions, upstream CEF security support, binding compatibility, licensing, helper layout and signing requirements. Record versions, sources, notices and verified artifact hashes. Keep binary build output out of Git.
+- [-] Verify current Avalonia and .NET versions, upstream CEF security support, binding compatibility, licensing, helper layout and signing requirements. Record versions, sources, notices and verified artifact hashes. Keep binary build output out of Git.
 - [ ] Build a minimal packaged native window using the same Avalonia startup and packaging conventions as desktop. Use a local synthetic page only. Confirm sandbox enforcement in the actual child processes, certificate validation and absence of public debugging ports.
 - [ ] Exercise keyboard and composition input, pointer, scrolling, focus return, resize, display scale changes, overlays, tab hide/show, renderer failure, recreation and termination. Record process counts before launch and after teardown.
 - [ ] Stop for review if a maintained binding, sandboxed helpers or native integration cannot meet the specification. Do not proceed with an obsolete engine, disabled protection or a substitute engine.
