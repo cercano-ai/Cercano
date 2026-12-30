@@ -39,6 +39,10 @@ The [December 17 Mac Extended Stable announcement](https://chromereleases.google
 
 No reviewed package establishes the required combination of current security support, Avalonia 12 and sandboxed Apple Silicon helpers. This is not a native test failure. The user approved a Cercano-maintained native CEF adapter for the Phase 1 compatibility test only. Do not replace a package's framework without verifying interface compatibility.
 
+## TODO — revisit the Apple Silicon source build after the Mac upgrade
+
+Deferred at the user's request. After the upgrade, recheck the supported CEF branches and official Apple Silicon binaries first. If a verified, patched binary is available, skip the source build. Otherwise, check the current build requirements (macOS 26.6+, Xcode 27 and macOS 27 SDK for branch 8078). Verify the Chromium revision and CEF patch compatibility before building. The default 8078 checkout still used .149 at review time. Verify security coverage and sandboxed helpers before enabling previews.
+
 ## Upgrade follow-up
 
 At each CEF update, check for a maintained Avalonia 12 package with current security support and sandboxed Apple Silicon helpers. When one is available, test it against the same packaged native checks before replacing the adapter. Do not defer engine security updates while waiting for a package. Recheck branch support before each test and stop using an expired or unpatched build.
