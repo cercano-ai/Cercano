@@ -21,7 +21,11 @@ Preserve [CEF LICENSE.txt](https://github.com/chromiumembedded/cef/blob/ee5e2fa/
 
 The [CEF helper example](https://github.com/chromiumembedded/cef/blob/ee5e2fa/tests/cefsimple/process_helper_mac.cc) initializes CefScopedSandboxContext before loading the framework with LoadInHelper. Keep sandbox support enabled and abort on initialization failure. Signing or the presence of sandbox headers alone does not prove enforcement in child processes.
 
-## Binding review — blocked
+## Engine security review — blocked, 2026-12-30
+
+The [December 17 Mac Extended Stable announcement](https://chromereleases.googleblog.com/feeds/posts/default/-/Extended%20Stable%20updates?max-results=5) lists 17 security fixes in 156.0.8078.159, including critical CVE-2026-155242. Both the [CEF 8078 source pin](https://github.com/chromiumembedded/cef/blob/8078/CHROMIUM_BUILD_COMPATIBILITY.txt) and newest stable Apple Silicon archive still reference .149. The build index showed no Apple Silicon archive after December 17. This does not prove that all Chrome issues apply to CEF. No equivalent fix coverage was verified. Before running the adapter test, obtain a supported Apple Silicon CEF build with documented coverage of applicable fixes, verify its provenance and digest, and recheck current advisories. No browser executable was run.
+
+## Binding review — native adapter test approved
 
 [NuGet candidates](https://azuresearch-usnc.nuget.org/query?q=cef%20avalonia&take=60&prerelease=true) include CefGlue.Avalonia (120 series) and CefNet.Avalonia (105 series). [CefGlue.Next 158.8127.108](https://github.com/Deon-Berlin/CefGlue/tree/f1831832e5e8cb9c72c4cf54f9fadec46a0ff5e5) documents Mac ARM64 but targets Avalonia 11.3.14; neither Avalonia 12 compatibility nor sandboxed startup was established.
 
@@ -33,4 +37,8 @@ The [CEF helper example](https://github.com/chromiumembedded/cef/blob/ee5e2fa/te
 | 1.1.5 | 138.0.62.0 | 387d6cdb5b503fd0dda4d9c3ea3ecdd00ad0fe3cce512fcc63833d3450ab539e |
 | 11.1.0 | 126.2.18.0 | 6b96ef6351efaa68c8ff24f8d80139248fdb0f988a37be9516c6c50cb38f7cd4 |
 
-No reviewed package establishes the required combination of current security support, Avalonia 12 and sandboxed Apple Silicon helpers. This is not a native test failure. Review ownership of a small native CEF adapter before proceeding. Do not replace a package's framework without verifying interface compatibility.
+No reviewed package establishes the required combination of current security support, Avalonia 12 and sandboxed Apple Silicon helpers. This is not a native test failure. The user approved a Cercano-maintained native CEF adapter for the Phase 1 compatibility test only. Do not replace a package's framework without verifying interface compatibility.
+
+## Upgrade follow-up
+
+At each CEF update, check for a maintained Avalonia 12 package with current security support and sandboxed Apple Silicon helpers. When one is available, test it against the same packaged native checks before replacing the adapter. Do not defer engine security updates while waiting for a package. Recheck branch support before each test and stop using an expired or unpatched build.
