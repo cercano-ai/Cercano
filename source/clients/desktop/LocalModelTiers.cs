@@ -39,6 +39,7 @@ internal sealed class LocalModelTiers
     private readonly IReadOnlyList<Candidate> downloaded;
     private readonly IReadOnlyList<Candidate> embedding;
     internal string Runtime { get; }
+    internal bool Editable { get; private init; }
 
     private LocalModelTiers(Wire.GetConfigResponse config, string runtime, IReadOnlyList<Candidate> downloaded,
         IReadOnlyList<Candidate> embedding)
@@ -67,6 +68,9 @@ internal sealed class LocalModelTiers
         return config.OpenRuntime == "" && (config.Port != "" || config.EmbeddingModel != "" ||
             Slots.Any(slot => config.ModelTiers.ContainsKey($"llama_server.{slot.Tier}"))) ? "llama_server" : null;
     }
+
+    private static bool CanEdit(Wire.GetConfigResponse response, IGeneralConfigSession session) =>
+        ConfigAccess.Read(response, session.IsPinned).Allows("model_tier_key", "model_tier_value");
 
     private static IEnumerable<Candidate> Downloaded(Wire.ListRuntimeModelsResponse? inventory) =>
         inventory?.Models.Where(m => m.Acquisition is "" or "download" &&
@@ -99,7 +103,7 @@ internal sealed class LocalModelTiers
         var downloaded = Downloaded(models).ToArray();
         var listed = await EngineListedAsync(inventory, runtime, token);
         return new(response, runtime, downloaded.Distinct().ToArray(),
-            listed.Concat(downloaded).Distinct().ToArray());
+            listed.Concat(downloaded).Distinct().ToArray()) { Editable = CanEdit(response, config) };
     }
 
     // Snapshot validation is best-effort: UpdateConfig has no conditional-write or revision field.
@@ -122,13 +126,15 @@ internal sealed class LocalModelTiers
             new LocalModelTiers(before, Runtime, downloaded, embedding).Effective(slot) != Effective(slot))
             return new(Outcome.Stale);
 
+        if (!CanEdit(before, config)) return new(Outcome.Refused);
+
         var patch = new Wire.UpdateConfigRequest { ModelTierKey = Key(slot), ModelTierValue = candidate?.Value ?? "-" };
         var reply = await config.UpdateGeneralConfigAsync(patch, token).WaitAsync(token);
         if (!current() || token.IsCancellationRequested) return new(Outcome.Unverified);
         if (!reply.Success) return new(Outcome.Refused);
         var after = await config.ReadGeneralConfigAsync(token).WaitAsync(token);
         if (!current() || token.IsCancellationRequested || ActiveRuntime(after) != Runtime) return new(Outcome.Unverified);
-        var readback = new LocalModelTiers(after, Runtime, downloaded, embedding);
+        var readback = new LocalModelTiers(after, Runtime, downloaded, embedding) { Editable = CanEdit(after, config) };
         // The read-side map exposes effective values (including defaults), not override presence.
         return new(candidate == null ? Outcome.ClearAccepted :
             readback.Effective(slot) == candidate.Value ? Outcome.Saved : Outcome.Unverified, readback);

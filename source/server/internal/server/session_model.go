@@ -168,7 +168,7 @@ func (s *Server) sessionModelWithWriter(ctx context.Context, convID string, req 
 		result.Effective.Tier = "" // The tier belongs to the override.
 	}
 	for _, p := range cfg.CloudProfiles {
-		result.Profiles = append(result.Profiles, chatroute.Profile{Name: p.Name, Provider: p.Provider, Label: providerLabel(p), Model: cfg.ModelProfiles.ResolveCloudModelForTier(p, cfg.TaskAssignment(config.TaskChat).Quality.CapabilityTier())})
+		result.Profiles = append(result.Profiles, chatroute.Profile{Name: p.Name, Provider: p.Provider, Label: providerLabel(p), DisplayName: p.Label, Model: cfg.ModelProfiles.ResolveCloudModelForTier(p, cfg.TaskAssignment(config.TaskChat).Quality.CapabilityTier())})
 	}
 	return result, nil
 }

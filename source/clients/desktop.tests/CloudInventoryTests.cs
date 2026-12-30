@@ -34,7 +34,9 @@ public sealed class CloudInventoryTests
             reply.Profiles.Add(new Wire.CloudProfileInfo
             {
                 Name = "work", Provider = "anthropic", Flavor = "messages", HasKey = true,
-                BaseUrl = "https://fixture.example.invalid", AccountEmail = "me@example.invalid", AwsProfile = "fixture-aws"
+                BaseUrl = "https://fixture.example.invalid", AccountEmail = "me@example.invalid", AwsProfile = "fixture-aws",
+                ProfileLabel = "Client A", ModelChoices = new() { TierOverrides = { { "premium", "large" } } },
+                RecommendedQualityModels = { { "premium", "medium" }, { "economy", "small" } }
             });
             reply.Profiles.Add(new Wire.CloudProfileInfo { Name = "Work", Provider = "openai", Flavor = "responses" });
         }
@@ -51,10 +53,12 @@ public sealed class CloudInventoryTests
         using var session = await AgentSession.AttachAsync(Address(fixture), timeout.Token);
         ICloudInventory inventory = session;
 
-        CloudAccount[] expected = empty ? [] : [new("work", "anthropic", true, true), new("Work", "openai", false)];
+        CloudAccount[] expected = empty ? [] : [
+            new("work", "anthropic", true, true, "Client A", new(new("large", "medium"), new("", ""), new("", "small"))),
+            new("Work", "openai", false, false, "", new(new("", ""), new("", ""), new("", "")))];
         Assert.Equal(expected, await inventory.AccountsAsync(timeout.Token));
         Assert.Equal(InventoryPath, Assert.Single(calls));
-        Assert.Equal(new[] { "AcceptsKey", "Active", "Name", "Provider" },
+        Assert.Equal(new[] { "AcceptsKey", "Active", "DisplayName", "Label", "Name", "Provider", "Quality" },
             typeof(CloudAccount).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
 

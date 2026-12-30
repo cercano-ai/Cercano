@@ -66,6 +66,9 @@ func ordinaryPolicyFixture(t *testing.T) (*Server, context.Context, broker.Owner
 
 func TestOrdinaryGenerationSettingsPolicy(t *testing.T) {
 	s, ctx, owner, path := ordinaryPolicyFixture(t)
+	if c, err := s.GetConfig(ctx, &proto.GetConfigRequest{}); err != nil || !c.GetEditPermissions().GetAllFields() {
+		t.Fatalf("ordinary edit permissions: %v %v", c.GetEditPermissions(), err)
+	}
 	// A normal setting beyond the prepared two-field subset, then a legitimate
 	// externally published normal revision followed by an ordinary RPC update.
 	if _, err := s.UpdateConfig(ctx, &proto.UpdateConfigRequest{OpenRuntime: "ollama"}); err != nil {
@@ -114,6 +117,9 @@ func TestPreparedGenerationRestrictionsRemain(t *testing.T) {
 	ctx = foregroundBinding(ctx, owner)
 	if _, err := s.UpdateConfig(ctx, &proto.UpdateConfigRequest{OpenRuntime: "ollama"}); err == nil {
 		t.Fatal("prepared settings widened")
+	}
+	if c, err := s.GetConfig(ctx, &proto.GetConfigRequest{}); err != nil || c.GetEditPermissions() == nil || c.GetEditPermissions().GetAllFields() {
+		t.Fatalf("prepared edit permissions: %v %v", c.GetEditPermissions(), err)
 	}
 	if _, err := s.RestartRuntime(ctx, &proto.RestartRuntimeRequest{}); err == nil {
 		t.Fatal("prepared runtime mutation admitted")

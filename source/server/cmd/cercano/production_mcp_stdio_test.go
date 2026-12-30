@@ -101,6 +101,33 @@ func TestProductionMCPPreparedStdioOwnership(t *testing.T) {
 	}
 	call(a)
 	call(b)
+	// The saved setting stops the process, survives a new host, and starts it again.
+	setEnabled := func(s *server.Server, enabled bool) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel() // The started server must outlive its request.
+		listed, err := s.ListMcpServers(ctx, &proto.ListMcpServersRequest{})
+		if err != nil || len(listed.Servers) != 1 {
+			t.Fatal(listed, err)
+		}
+		resp, err := s.SetMcpRegistrationEnabled(ctx, &proto.SetMcpRegistrationEnabledRequest{
+			Name: "fixture", RegistrationId: listed.Servers[0].RegistrationId, Enabled: enabled})
+		if err != nil || !resp.GetOk() {
+			t.Fatal(resp, err)
+		}
+	}
+	setEnabled(a, false)
+	if _, ok := a.ToolRegistry().Get("mcp__fixture__echo"); ok {
+		t.Fatal("disabled server kept its tool")
+	}
+	reopened := mcphost.New(agenttools.NewRegistry(), dir, time.Second)
+	reopened.Start(context.Background())
+	t.Cleanup(reopened.Stop)
+	if st := reopened.List(); len(st) != 1 || st[0].State != mcphost.StateDisabled {
+		t.Fatalf("new host ignored the saved setting: %+v", st)
+	}
+	setEnabled(a, true)
+	call(a)
 	closeA()
 	closeA()
 	if len(ma.List()) != 0 {

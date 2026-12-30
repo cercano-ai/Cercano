@@ -107,6 +107,8 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
             if (snapshot.Assignments == null) throw new InvalidOperationException();
             expected = snapshot.Assignments.Clone();
             draft = expected.Clone();
+            accountLabels = snapshot.Profiles.Where(p => p.ProfileLabel.Length != 0).DistinctBy(p => p.Name)
+                .ToDictionary(p => p.Name, p => p.ProfileLabel);
             Render(draft, snapshot.Profiles.Select(p => p.Name).Where(n => n.Length != 0).Distinct().ToArray());
             status.Text = message;
         }
@@ -165,6 +167,9 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
         ("research", "Research"), ("git_land", "Git land"), ("watchdog", "Watchdog")
     ];
 
+    // Renamed accounts keep their profile name as the saved route value.
+    private Dictionary<string, string> accountLabels = [];
+
     private void Render(Routes routes, string[] names)
     {
         editor.Children.Clear();
@@ -190,7 +195,7 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
         // "local" is the reserved account name for the open runtime; it is never a cloud profile.
         var accounts = names.Where(name => name != "local").ToArray();
         ComboBox Account(string label, string value, Action<string> set) =>
-            Pick(label, value, ["", .. accounts, "local"], ["None", .. accounts, "Local (open runtime)"], set);
+            Pick(label, value, ["", .. accounts, "local"], ["None", .. accounts.Select(name => accountLabels.GetValueOrDefault(name, name)), "Local (open runtime)"], set);
         editor.Children.Add(Spread(
             Slot("1:", "Primary", Account("Primary", routes.Primary, v => routes.Primary = v)),
             Slot("2:", "Secondary", Account("Secondary", routes.Secondary, v => routes.Secondary = v)),

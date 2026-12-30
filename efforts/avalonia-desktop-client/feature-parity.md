@@ -214,6 +214,10 @@ MCP: desktop lists state and tool counts and uses CreateMcpServer after explicit
 
 MCP Remove and Restart now require review and the listed registration ID. Older agents without the ID show no actions. Agent checks hosted ID and saved launch config under its mutation lock. No retry by name. This does not lock out external file editors.
 
+MCP enable/disable uses SetMcpRegistrationEnabled after review, with the same registration guard. The agent saves `enabled: false` in mcp.yaml (absent means enabled), never launches a disabled server and refuses to restart one. Cards show the reported transport; only stdio exists. The study's HTTP transport is not implemented. Older agents show no switch. The TUI shows the disabled state but has no toggle.
+
+Cloud account rename and model quality use sparse UpsertCloudProfile calls followed by a read-back. Rename sets `profile_label` (saved as `label`), a display name only; the profile name remains the key for credentials, routes and saved chats. Quality edits compare the saved choices first and keep the image model. The compare is in the client, so a change between that read and the save can still be overwritten. Older agents ignore the label, and the desktop then reports that an update is needed. The TUI shows the label but has no rename command.
+
 All nine Settings pages now open. Routing reads GetCloudProviders, guards whole-draft changes with CompareAndUpdateRouting, checks cycles and reads back. Pinned sessions read only; no unguarded fallback. Local models has searchable, virtualized read-only inventory; lifecycle actions, downloads and slot changes not covered. This does not establish visual or functional parity.
 
 Production offline captures compared across both themes; settings navigation and layout differ from the study. See acceptance.md.

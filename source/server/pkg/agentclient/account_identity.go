@@ -4,6 +4,9 @@ import "cercano/source/server/pkg/accountidentity"
 
 // AccountDisplayName is presentation only; Name remains the credential key.
 func (p CloudProfileInfo) AccountDisplayNameLabel() string {
+	if label := accountidentity.Clean(p.ProfileLabel); label != "" {
+		return label
+	}
 	if identity := (accountidentity.Identity{Email: p.AccountEmail, Name: p.AccountDisplayName}).Display(); identity != "" {
 		return identity
 	}

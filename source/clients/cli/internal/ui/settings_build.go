@@ -89,6 +89,23 @@ func accentColorOptions() []form.Option {
 	}
 }
 
+const readOnlySettingHint = "(read-only on this agent)"
+
+// restrictFields makes the settings that the host refuses read-only. Form keys are
+// UpdateConfigRequest field names with dashes, except the per-check toggles.
+func restrictFields(cfg *agentclient.Config, fields []form.Field) []form.Field {
+	for i, f := range fields {
+		name := strings.ReplaceAll(f.Key(), "-", "_")
+		if strings.HasPrefix(f.Key(), "watchdog-check-") {
+			name = "watchdog_checks"
+		}
+		if !cfg.CanEdit(name) {
+			fields[i] = form.NewReadOnly(f.Key(), f.Label(), f.Display(), readOnlySettingHint)
+		}
+	}
+	return fields
+}
+
 func buildSettingsSections(cfg *agentclient.Config, mode, accentToken string) []form.Section {
 	return []form.Section{
 		{Title: "Permissions", Fields: []form.Field{
@@ -98,10 +115,10 @@ func buildSettingsSections(cfg *agentclient.Config, mode, accentToken string) []
 				{Label: "bypass", Value: "bypass"},
 			}, mode),
 		}},
-		{Title: "Server", Fields: []form.Field{
-			form.NewReadOnly("port", "port", cfg.Port, "(read-only)"),
-			form.NewToggle("agent-shutdown-on-last-client", "shutdown-agent", cfg.AgentShutdownOnLastClient),
-		}},
+		{Title: "Server", Fields: append([]form.Field{form.NewReadOnly("port", "port", cfg.Port, "(read-only)")},
+			restrictFields(cfg, []form.Field{
+				form.NewToggle("agent-shutdown-on-last-client", "shutdown-agent", cfg.AgentShutdownOnLastClient),
+			})...)},
 	}
 }
 
@@ -121,7 +138,7 @@ func buildDevFields(cfg *agentclient.Config) []form.Field {
 		devFields = append(devFields, form.NewToggle("watchdog-check-"+name, name, hasCheck(cfg.WatchdogChecks, name)))
 	}
 	devFields = append(devFields, form.NewText("watchdog-escalate-after", "escalate-after", strconv.Itoa(cfg.WatchdogEscalateAfter), ""))
-	return devFields
+	return restrictFields(cfg, devFields)
 }
 
 type commitKind int

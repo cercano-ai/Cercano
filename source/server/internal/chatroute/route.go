@@ -32,6 +32,8 @@ type Profile struct {
 	Provider string `json:"provider"`
 	Model    string `json:"configured_model"`
 	Label    string `json:"provider_label"`
+	// DisplayName is the user-chosen account name, when one is set.
+	DisplayName string `json:"display_name,omitempty"`
 }
 
 // ConfiguredRoute is what the saved settings select, ignoring any override.

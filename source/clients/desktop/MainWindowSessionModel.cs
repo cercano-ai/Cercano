@@ -239,7 +239,7 @@ public partial class MainWindow
                 Add(TierName(choice.Tier!), detail, TierGlyph(choice.Tier!), choice, choice == current);
             if (status.Override is { } route && current == null)
             {
-                if (!follows) Add("Current choice", $"{route.Profile} / {route.Model}", TierGlyph(""), null, true);
+                if (!follows) Add("Current choice", $"{status.AccountName(route.Profile)} / {route.Model}", TierGlyph(""), null, true);
                 else if (!string.IsNullOrEmpty(route.Tier))
                     Add(TierName(route.Tier), "Not configured in the tier settings", TierGlyph(route.Tier), null, true);
             }

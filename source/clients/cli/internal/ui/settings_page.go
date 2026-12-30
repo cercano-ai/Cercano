@@ -236,20 +236,20 @@ func (sp *settingsPage) devToolsSection() form.Section {
 	return form.Section{
 		Title: "Development Tools",
 		Groups: []form.Group{
-			{Title: "Agent Loop", Fields: []form.Field{
+			{Title: "Agent Loop", Fields: restrictFields(sp.cfg, []form.Field{
 				form.NewText("tool-loop-max-iterations", "max-tool-steps", strconv.Itoa(sp.cfg.ToolLoopMaxIterations), "-1 = no limit"),
-			}},
-			{Title: "Context Management", Fields: []form.Field{
+			})},
+			{Title: "Context Management", Fields: restrictFields(sp.cfg, []form.Field{
 				form.NewToggle("compaction-enabled", "compaction-enabled", sp.cfg.CompactionEnabled),
 				form.NewToggle("tool-elision-only", "tool-elision-only", sp.cfg.ToolElisionOnly),
 				form.NewToggle("elide-tool-results", "elide-tool-results", sp.cfg.ElideToolResults),
 				form.NewToggle("lossy-tool-elision", "lossy-tool-elision", sp.cfg.LossyToolElision),
-			}},
-			{Title: "Data Retention", Fields: []form.Field{
+			})},
+			{Title: "Data Retention", Fields: restrictFields(sp.cfg, []form.Field{
 				form.NewText("raw-retention-days", "raw-retention-days", strconv.Itoa(sp.cfg.RawRetentionDays), ""),
 				form.NewText("compacted-retention-days", "compacted-retention-days", strconv.Itoa(sp.cfg.CompactedRetentionDays), ""),
 				form.NewToggle("keep-forever", "keep-forever", sp.cfg.KeepForever),
-			}},
+			})},
 			{Title: "Watchdog", Fields: buildDevFields(sp.cfg)},
 		},
 	}
@@ -598,6 +598,10 @@ func (sp *settingsPage) onCommit(key, value string) (string, tea.Cmd, error) {
 			status, err := ag.UpdateConfig(ctx, update)
 			if err != nil {
 				return settingsCommitDoneMsg{err: err}
+			}
+			if update.AgentShutdownOnLastClient != "" {
+				// Saving never restarts the agent, so a pinned host can accept it too.
+				status = "Saved. Shutdown behavior takes effect after an agent restart."
 			}
 			fctx, fcancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer fcancel()

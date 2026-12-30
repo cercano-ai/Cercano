@@ -210,7 +210,8 @@ public sealed class SettingsDesignTests
             Assert.Contains(server.GetVisualAncestors().OfType<Border>(), card => card.CornerRadius == new CornerRadius(7));
             Assert.Contains(Texts(window), text => text.Text == "● Ready");
             Assert.Contains(Texts(window), text => text.Text == "● Failed");
-            Assert.Contains(Texts(window), text => text.Text == "1 tool");
+            Assert.Contains(Texts(window), text => text.Text == "○ Disabled");
+            Assert.Contains(Texts(window), text => text.Text == "stdio  ·  1 tool");
             Assert.Contains(Buttons(window), button => AutomationProperties.GetName(button) == "Remove files");
             Assert.DoesNotContain(Buttons(window), button => Equals(button.Content, "Review server"));
             Click(window, Buttons(window).Single(button => Equals(button.Content, "+ Add server")));
@@ -320,7 +321,7 @@ public sealed class SettingsDesignTests
         public IAsyncEnumerable<LoginStep> LoginAsync(bool claude, string profile, bool setActive, CancellationToken token) => throw new NotSupportedException();
         public Task<bool> SubmitCodeAsync(string id, string code, CancellationToken token) => throw new NotSupportedException();
         public Task<IReadOnlyList<McpEntry>> ListServersAsync(CancellationToken token) =>
-            Task.FromResult<IReadOnlyList<McpEntry>>([new("files", "ready", 1, "a"), new("docs", "failed", 0, "b"), new("legacy", "warming", 4)]);
+            Task.FromResult<IReadOnlyList<McpEntry>>([new("files", "ready", 1, "a", true, "stdio"), new("docs", "failed", 0, "b", true, "stdio"), new("paused", "disabled", 0, "c", false, "stdio"), new("legacy", "warming", 4)]);
         public Task<McpOutcome> ChangeServerAsync(McpEntry entry, McpAction action, CancellationToken token) => throw new NotSupportedException();
         public Task<McpOutcome> CreateServerAsync(Agent.AddMcpServerRequest request, CancellationToken token) => throw new NotSupportedException();
         private static Agent.TokenMetricTotals Totals(long input, long output) => new()

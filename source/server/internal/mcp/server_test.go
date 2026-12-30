@@ -313,6 +313,10 @@ func (m *mockAgentClient) RemoveMcpRegistration(ctx context.Context, in *proto.M
 	return &proto.RemoveMcpServerResponse{}, nil
 }
 
+func (m *mockAgentClient) SetMcpRegistrationEnabled(ctx context.Context, in *proto.SetMcpRegistrationEnabledRequest, opts ...grpc.CallOption) (*proto.SetMcpRegistrationEnabledResponse, error) {
+	return &proto.SetMcpRegistrationEnabledResponse{}, nil
+}
+
 func (m *mockAgentClient) RestartMcpRegistration(ctx context.Context, in *proto.McpRegistrationRequest, opts ...grpc.CallOption) (*proto.RestartMcpServerResponse, error) {
 	return &proto.RestartMcpServerResponse{}, nil
 }

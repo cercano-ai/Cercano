@@ -53,7 +53,7 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
         Fill(reviewCard, "Surface");
         var signIn = Flow(ActionButton(open), ActionButton(submit), ActionButton(cancel, "Muted"));
         signIn.Bind(IsVisibleProperty, cancel.GetObservable(IsVisibleProperty)); // No gap while idle.
-        var page = Page("Cloud accounts", "Manage provider accounts and browse the models each one offers.",
+        var page = Page("Cloud accounts", "Choose the models each account uses for Premium, Standard and Light tasks.",
             inventory, reviewCard,
             Group("Add account",
                 Row("Account name", "", profile),
@@ -82,6 +82,7 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
     {
         registration.Dispose();
         page = token;
+        qualityDrafts.Clear();
         var agent = workspace.LoginSession;
         destination.Text = agent == null ? "Not connected" : $"The agent at {agent.Address} stores the sign-in.";
         Reset(agent?.CanLogin == true ? "" : "Sign-in is unavailable.");
@@ -104,7 +105,7 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
             if (token.IsCancellationRequested || workspace.LoginSession != source) return;
             inventory.Children.Clear();
             activateNew = !accounts.Any(account => account.Active);
-            foreach (var account in accounts) names.Add(account.Name);
+            foreach (var account in accounts) { names.Add(account.Name); names.Add(account.DisplayName); }
             if (accounts.Count != 0) inventory.Children.Add(ProfileView(accounts, token));
             else inventory.Children.Add(Card(Text("No accounts configured.")));
         }

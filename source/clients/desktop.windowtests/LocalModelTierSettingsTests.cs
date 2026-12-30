@@ -126,7 +126,7 @@ public sealed class LocalModelTierSettingsTests
             OnConfigRead?.Invoke();
             return OldAgent
                 ? Task.FromException<Wire.GetConfigResponse>(new RpcException(new Status(StatusCode.Unimplemented, "fixture")))
-                : Task.FromResult(new Wire.GetConfigResponse { OpenRuntime = "llama_server", ModelTiers = { { "llama_server.vision", vision } } });
+                : Task.FromResult(new Wire.GetConfigResponse { OpenRuntime = "llama_server", EditPermissions = new() { AllFields = true }, ModelTiers = { { "llama_server.vision", vision } } });
         }
         public Task<Wire.UpdateConfigResponse> UpdateGeneralConfigAsync(Wire.UpdateConfigRequest patch, CancellationToken token)
         {

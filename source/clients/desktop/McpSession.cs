@@ -2,8 +2,10 @@ using Grpc.Core;
 
 namespace Cercano.Desktop;
 
-public sealed record McpEntry(string Name, string State, int ToolCount, string RegistrationId = "");
-public enum McpAction { Remove, Restart }
+/// <summary>Enabled is null and Transport empty when the agent does not report them.</summary>
+public sealed record McpEntry(string Name, string State, int ToolCount, string RegistrationId = "",
+    bool? Enabled = null, string Transport = "");
+public enum McpAction { Remove, Restart, Enable, Disable }
 public enum McpOutcome { Created, Changed, Duplicate, Unsupported, Unknown }
 public interface IMcpSession
 {
@@ -22,7 +24,8 @@ public sealed partial class AgentSession : IMcpSession
         using var call = client.ListMcpServersAsync(new(), deadline: DateTime.UtcNow.AddSeconds(10), cancellationToken: linked.Token);
         var result = await call.ResponseAsync.ConfigureAwait(false);
         return result.Servers.Select(s => new McpEntry(s.Name,
-            s.State is "ready" or "warming" or "failed" ? s.State : "unknown", s.ToolCount, s.RegistrationId)).ToArray();
+            s.State is "ready" or "warming" or "failed" or "disabled" ? s.State : "unknown", s.ToolCount, s.RegistrationId,
+            s.HasEnabled ? s.Enabled : null, s.Transport == "stdio" ? s.Transport : "")).ToArray();
     }
 
     public async Task<McpOutcome> CreateServerAsync(Agent.AddMcpServerRequest request, CancellationToken token)
@@ -57,6 +60,14 @@ public sealed partial class AgentSession : IMcpSession
             {
                 using var call = client.RemoveMcpRegistrationAsync(request, deadline: deadline, cancellationToken: linked.Token);
                 return (await call.ResponseAsync.ConfigureAwait(false)).Ok ? McpOutcome.Changed : McpOutcome.Unknown;
+            }
+            if (action is McpAction.Enable or McpAction.Disable)
+            {
+                using var set = client.SetMcpRegistrationEnabledAsync(new()
+                {
+                    Name = entry.Name, RegistrationId = entry.RegistrationId, Enabled = action == McpAction.Enable
+                }, deadline: deadline, cancellationToken: linked.Token);
+                return (await set.ResponseAsync.ConfigureAwait(false)).Ok ? McpOutcome.Changed : McpOutcome.Unknown;
             }
             if (action != McpAction.Restart) throw new ArgumentOutOfRangeException(nameof(action));
             using var restart = client.RestartMcpRegistrationAsync(request, deadline: deadline, cancellationToken: linked.Token);

@@ -120,6 +120,7 @@ public sealed class GeneralSettingsTests
     public async Task PinnedOwnerCanSaveAndViewerCannotEvenRead()
     {
         var pinned = new Fixture { IsPinned = true };
+        pinned.Config.EditPermissions = new() { AllFields = true };
         var page = await Load(pinned);
         Assert.True(page.State.CanWrite);
         pinned.Config.WatchdogEcho = true;

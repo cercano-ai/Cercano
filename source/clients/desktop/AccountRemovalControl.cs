@@ -16,7 +16,7 @@ public sealed partial class CloudAccounts
         remove.Click += (_, _) =>
         {
             if (!Current()) return;
-            var prompt = Text($"Remove {account.Name} from {session.Address}? This removes the saved connection and its credential for all clients of this agent.", ink: "Body");
+            var prompt = Text($"Remove {account.DisplayName} from {session.Address}? This removes the saved connection and its credential for all clients of this agent.", ink: "Body");
             var confirm = new Button { Content = "Confirm removal" };
             var keep = new Button { Content = "Keep account" };
             ShowReview(prompt, Flow(ActionButton(confirm, "Error"), ActionButton(keep)));

@@ -63,6 +63,47 @@ public sealed class McpSessionTests
         Assert.Equal(path, Assert.Single(agent.Calls));
     }
 
+    [Theory]
+    [InlineData(true, StatusCode.OK, McpOutcome.Changed)]
+    [InlineData(false, StatusCode.OK, McpOutcome.Changed)]
+    [InlineData(true, StatusCode.Unimplemented, McpOutcome.Unsupported)]
+    [InlineData(false, StatusCode.FailedPrecondition, McpOutcome.Unknown)]
+    public async Task EnabledChangeSendsExactRegistrationOnce(bool enable, StatusCode status, McpOutcome expected)
+    {
+        using var environment = new AgentSessionTests.CredentialEnvironment(null);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var agent = await LoopbackAgent.StartAsync(timeout.Token, mcp: new(ChangeStatus: status));
+        using var session = await AgentSession.AttachAsync(agent.Address, timeout.Token);
+
+        Assert.Equal(expected, await session.ChangeServerAsync(new("fixture-server", "ready", 2, "fixture-id", !enable),
+            enable ? McpAction.Enable : McpAction.Disable, timeout.Token));
+
+        Assert.Equal(new() { Name = "fixture-server", RegistrationId = "fixture-id", Enabled = enable },
+            Assert.Single(agent.SetMcpEnabledRequests));
+        Assert.Equal(LoopbackAgent.SetMcpEnabledPath, Assert.Single(agent.Calls));
+    }
+
+    [Fact]
+    public async Task ListReportsSavedEnabledStateAndKnownTransportOnly()
+    {
+        using var environment = new AgentSessionTests.CredentialEnvironment(null);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var reply = new Wire.ListMcpServersResponse
+        {
+            Servers =
+            {
+                new Wire.McpServerInfo { Name = "off", State = "disabled", Enabled = false, Transport = "stdio" },
+                new Wire.McpServerInfo { Name = "on", State = "ready", Enabled = true, Transport = "https://user:secret@host" },
+                new Wire.McpServerInfo { Name = "older", State = "ready" }
+            }
+        };
+        await using var agent = await LoopbackAgent.StartAsync(timeout.Token, mcp: new(ListReply: reply));
+        using var session = await AgentSession.AttachAsync(agent.Address, timeout.Token);
+
+        Assert.Equal([new("off", "disabled", 0, "", false, "stdio"), new("on", "ready", 0, "", true), new("older", "ready", 0)],
+            await session.ListServersAsync(timeout.Token));
+    }
+
     [Fact]
     public async Task ListReturnsSummaryWithoutLaunchConfigurationOrErrorDetails()
     {

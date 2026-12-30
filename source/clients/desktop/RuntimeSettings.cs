@@ -50,6 +50,7 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
     private bool hiddenAddress;
     private string? previous;
     private bool editable;
+    private ConfigAccess? access;
     private GeneralScope scope;
     private CancellationToken page;
 
@@ -88,9 +89,11 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
     private void Unlock()
     {
         editable = true;
-        runtime.IsEnabled = scope.Session is IGeneralConfigSession { IsPinned: false };
+        runtime.IsEnabled = scope.Session is IGeneralConfigSession { IsPinned: false } && Allows("open_runtime");
         UpdateButton();
     }
+
+    private bool Allows(params string[] fields) => access?.Allows(fields) == true;
 
     private void UpdateButton()
     {
@@ -98,7 +101,7 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
         UpdateLlama();
         UpdateMistral();
         ollama.IsVisible = runtime.SelectedItem as string == "ollama";
-        ollama.IsEnabled = editable && scope.Session is IOllamaEndpoint && !hiddenAddress;
+        ollama.IsEnabled = editable && Allows("ollama_url") && scope.Session is IOllamaEndpoint && !hiddenAddress;
         apply.IsEnabled = runtime.IsEnabled && previous != null &&
             runtime.SelectedItem is string target && target != previous;
         install.IsVisible = runtime.IsEnabled && runtime.SelectedItem as string == "llama_server" &&
@@ -196,6 +199,7 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
                 var config = await session.ReadGeneralConfigAsync(request.Token);
                 if (!Current()) return;
                 if (!RuntimeConfig.Names.Contains(config.OpenRuntime)) { status.Text = "Unsupported runtime."; return; }
+                access = ConfigAccess.Read(config, session.IsPinned);
                 LoadLlama(config);
                 LoadMistral(config);
                 hiddenAddress = config.OllamaUrl.Length > 0 && !IsPlainAddress(config.OllamaUrl);
@@ -204,7 +208,8 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
                 endpoint.PlaceholderText = hiddenAddress
                     ? "Nonstandard address hidden. Edit outside the desktop app." : "http://localhost:11434";
                 runtime.SelectedItem = previous = config.OpenRuntime;
-                status.Text = session.IsPinned ? "This session cannot restart the agent. Runtime selection and llama-server settings are read only." : "";
+                status.Text = !Allows("ollama_url") ? "This agent does not accept changes to runtime settings." :
+                    session.IsPinned ? "This session cannot restart the agent. Runtime selection and llama-server settings are read only." : "";
             }
             Unlock();
         }

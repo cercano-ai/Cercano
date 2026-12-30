@@ -14,7 +14,12 @@ type ServerConfig struct {
 	Command string            `yaml:"command" json:"command"`
 	Args    []string          `yaml:"args" json:"args"`
 	Env     map[string]string `yaml:"env" json:"env"`
+	// Enabled is nil (enabled) unless saved explicitly, so existing files keep working.
+	Enabled *bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 }
+
+// IsEnabled reports whether the server may be launched.
+func (c ServerConfig) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
 
 // Config is the parsed mcp.yaml. The YAML/JSON key is "mcpServers" to match
 // Claude Code's .mcp.json shape.

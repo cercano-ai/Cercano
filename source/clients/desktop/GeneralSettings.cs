@@ -120,7 +120,11 @@ internal sealed record GeneralValues(bool? Shutdown, WatchdogSettings? Watchdog,
     private static string Flag(bool value) => value ? "true" : "false";
 }
 
-internal sealed record GeneralState(string Message, GeneralValues? Values = null, bool CanWrite = false, bool Busy = false);
+internal sealed record GeneralState(string Message, GeneralValues? Values = null, bool CanWrite = false, bool Busy = false,
+    ConfigAccess? Access = null)
+{
+    internal bool CanEdit(string field) => CanWrite && Access?.Allows(field) == true;
+}
 
 // UI-context controller. No RPC success or error is published after the page or workspace scope changes.
 internal sealed class GeneralConfig(WorkspaceViewModel workspace, Action<GeneralState> publish)
@@ -167,7 +171,7 @@ internal sealed class GeneralConfig(WorkspaceViewModel workspace, Action<General
             Show(State with { Message = error.Message });
             return Task.CompletedTask;
         }
-        return patch.CalculateSize() == 0 ? Task.CompletedTask : RunAsync(session, patch);
+        return patch.CalculateSize() == 0 || State.Access?.Allows(patch) != true ? Task.CompletedTask : RunAsync(session, patch);
     }
 
     private async Task RunAsync(IGeneralConfigSession session, Wire.UpdateConfigRequest? patch)
@@ -204,7 +208,7 @@ internal sealed class GeneralConfig(WorkspaceViewModel workspace, Action<General
             }
             Show(new(patch == null ? "" :
                 patch.AgentShutdownOnLastClient == "" ? "Changes verified." : "Changes verified. Shutdown behavior takes effect after an agent restart.",
-                values, CanWrite: true));
+                values, CanWrite: true, Access: ConfigAccess.Read(config, session.IsPinned)));
         }
         catch (Exception error) when (error is RpcException or OperationCanceledException or IOException or InvalidOperationException)
         {
@@ -251,7 +255,8 @@ public sealed partial class GeneralSettings : UserControl, ISettingsPage
     private readonly NumericUpDown escalation = new() { Minimum = 1, Maximum = 99, Width = 100, FormatString = "0", Increment = 1 };
     private readonly Button apply = ActionButton(new() { Content = "Apply changes" }, "Gold", "Create"),
         refresh = ActionButton(new() { Content = "Refresh" }, "Cyan");
-    private readonly TextBlock status = Text(""), agentSupport = Text(""), watchdogSupport = Text("");
+    private readonly TextBlock status = Text(""), agentSupport = Text(""), watchdogSupport = Text(""),
+        accessNote = Text("");
     private CancellationToken shellToken = new(true);
     private bool rendering;
 
@@ -266,6 +271,7 @@ public sealed partial class GeneralSettings : UserControl, ISettingsPage
             Row("Processing setup", "Discover resources, then review and apply a plan.", setup),
             ApprovalGroup(workspace),
             AlertGroup(workspace.Alerts),
+            accessNote,
             Group("Agent", Row("Stop agent on exit", "Shut down an auto-launched agent when its last client disconnects. Changes require an agent restart.", shutdown), agentSupport),
             Group("Watchdog", Row("Check agent activity", "Monitor work for repeated or unproductive actions.", enabled),
                 Row("Intervention mode", "Choose how the agent must respond to a check.", mode),
@@ -343,8 +349,14 @@ public sealed partial class GeneralSettings : UserControl, ISettingsPage
         mode.SelectedIndex = Array.IndexOf(Modes, watchdog?.Mode);
         escalation.Maximum = Math.Max(99, watchdog?.Escalation ?? 99);
         escalation.Value = watchdog?.Escalation;
-        shutdown.IsEnabled = state.CanWrite && state.Values?.Shutdown != null;
-        enabled.IsEnabled = mode.IsEnabled = echo.IsEnabled = escalation.IsEnabled = state.CanWrite && watchdog != null;
+        shutdown.IsEnabled = state.CanEdit("agent_shutdown_on_last_client") && state.Values?.Shutdown != null;
+        enabled.IsEnabled = state.CanEdit("watchdog_enabled") && watchdog != null;
+        mode.IsEnabled = state.CanEdit("watchdog_mode") && watchdog != null;
+        echo.IsEnabled = state.CanEdit("watchdog_echo") && watchdog != null;
+        escalation.IsEnabled = state.CanEdit("watchdog_escalate_after") && watchdog != null;
+        accessNote.Text = state.Access is { ReadOnly: true } ? "This agent does not accept changes to these settings."
+            : "This agent accepts changes to only some settings. The other settings are read-only.";
+        accessNote.IsVisible = state.Access is { Limited: true };
         RenderDevelopment(state);
         status.Text = state.Message;
         agentSupport.Text = "Shutdown support could not be verified on this agent.";

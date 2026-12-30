@@ -70,6 +70,9 @@ type CloudProfile struct {
 	// AccountIdentity is optional sign-in display metadata, not a credential key.
 	AccountIdentity accountidentity.Identity `yaml:"account_identity,omitempty"`
 	Name            string                   `yaml:"name"`
+	// Label is the user-chosen display name. Name stays the key for credentials,
+	// routing and saved chats, so renaming an account changes only Label.
+	Label string `yaml:"label,omitempty"`
 	// SourceConnectionID is an opaque, non-secret identity assigned to this
 	// physical billing connection. It is never derived from the profile name,
 	// endpoint, or credential. Enterprise may authorize it in a signed route.

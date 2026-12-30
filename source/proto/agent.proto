@@ -342,6 +342,8 @@ service Agent {
   rpc CreateMcpServer (AddMcpServerRequest) returns (AddMcpServerResponse) {}
   rpc RemoveMcpRegistration (McpRegistrationRequest) returns (RemoveMcpServerResponse) {}
   rpc RestartMcpRegistration (McpRegistrationRequest) returns (RestartMcpServerResponse) {}
+  // Saves the setting, then starts or stops the server. Rejects a stale registration.
+  rpc SetMcpRegistrationEnabled (SetMcpRegistrationEnabledRequest) returns (SetMcpRegistrationEnabledResponse) {}
   // Both drafts are required. Returns ABORTED if the saved assignments changed.
   rpc CompareAndUpdateRouting(CompareAndUpdateRoutingRequest) returns (UpdateRoutingAssignmentsResponse) {}
 }
@@ -1325,6 +1327,17 @@ message GetConfigResponse {
   string llama_context_size = 32; // "auto" when no override is configured.
   string llama_gpu_layers = 33;
   bool supports_llama_settings = 34; // Server recognizes these fields.
+  // Absent from agents that do not report which settings they accept.
+  ConfigEditPermissions edit_permissions = 35;
+}
+
+// Which UpdateConfig fields this host accepts from an authorized caller. This is
+// host policy only: owner checks, value validation and restart rules still apply.
+message ConfigEditPermissions {
+  bool all_fields = 1;
+  // UpdateConfigRequest field names. Read only when all_fields is false; an empty
+  // list then means that the configuration is read-only.
+  repeated string editable_fields = 2;
 }
 
 message ListSkillsRequest {}
@@ -1582,7 +1595,7 @@ message PermissionRequired {
 // MCP host management messages.
 message McpServerInfo {
   string name       = 1;
-  string state      = 2; // "warming" | "ready" | "failed"
+  string state      = 2; // "warming" | "ready" | "failed" | "disabled"
   int32  tool_count = 3;
   string error      = 4;
   // Launch config, surfaced so clients can show server details (Option A).
@@ -1593,6 +1606,9 @@ message McpServerInfo {
   map<string, string> env = 7;
   // Opaque hosted instance ID. Re-list after replacement or restart.
   string registration_id = 8;
+  // Saved launch setting. Absent when the agent cannot change it.
+  optional bool enabled = 9;
+  string transport = 10; // "stdio"; empty from older agents
 }
 message ListMcpServersRequest  {}
 message ListMcpServersResponse { repeated McpServerInfo servers = 1; }
@@ -1653,6 +1669,7 @@ message CloudProfileInfo {
  map<string,string> recommended_quality_models = 13;
  string account_email = 14; // display metadata only; never a credential key
  string account_display_name = 15;
+ string profile_label = 16; // user-chosen display name; empty shows name. Never a reference or credential key.
 }
 message GetCloudProfilesRequest {}
 message GetCloudProfilesResponse {
@@ -1710,6 +1727,7 @@ message UpsertCloudProfileRequest {
  optional string aws_profile = 10;
  CloudProfileStructure structure = 11;
  bool create_only = 12; // reject an existing name rather than editing it
+ optional string profile_label = 13; // absent preserves; empty clears. Renames the account for display only.
 }
 message UpsertCloudProfileResponse { bool ok = 1; string error = 2; string warning = 3; }
 message RemoveCloudProfileRequest  { string name = 1; }
@@ -3044,6 +3062,13 @@ message McpRegistrationRequest {
   string name = 1;
   string registration_id = 2;
 }
+// Name and registration ID are required, as in McpRegistrationRequest.
+message SetMcpRegistrationEnabledRequest {
+  string name = 1;
+  string registration_id = 2;
+  bool enabled = 3;
+}
+message SetMcpRegistrationEnabledResponse { bool ok = 1; string error = 2; }
 
 message CompareAndUpdateRoutingRequest {
   RoutingAssignments expected = 1;

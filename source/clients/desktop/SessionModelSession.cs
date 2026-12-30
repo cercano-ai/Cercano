@@ -21,7 +21,11 @@ internal sealed record SessionModelDefault(
 internal sealed record SessionModelAccount(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("provider")] string? Provider,
-    [property: JsonPropertyName("provider_label")] string? Label);
+    [property: JsonPropertyName("provider_label")] string? Label)
+{
+    // The name the user gave the account, if any. Name stays the route key.
+    [JsonPropertyName("display_name")] public string? DisplayName { get; init; }
+}
 
 internal sealed record SessionModelTier(
     [property: JsonPropertyName("tier")] string Tier,
@@ -43,16 +47,20 @@ internal sealed record SessionModelStatus(
         var accounts = Accounts ?? [];
         if (accounts.FirstOrDefault(a => a.Name == profile) is not { } account)
             return Default is { } route && route.Profile == profile ? route.Provider : profile;
+        if (!string.IsNullOrWhiteSpace(account.DisplayName)) return account.DisplayName;
         var label = Label(account);
         return accounts.Count(a => Label(a) == label) > 1 ? $"{label} ({profile})" : label;
     }
+
+    public string AccountName(string profile) =>
+        Accounts?.FirstOrDefault(a => a.Name == profile)?.DisplayName is { Length: > 0 } name ? name : profile;
 
     private static string Label(SessionModelAccount account) =>
         !string.IsNullOrWhiteSpace(account.Label) ? account.Label :
         !string.IsNullOrWhiteSpace(account.Provider) ? account.Provider : account.Name;
 
     public string EffectiveLabel => Effective is { } route
-        ? $"{route.Profile} / {route.Model}" : "No effective cloud profile reported";
+        ? $"{AccountName(route.Profile)} / {route.Model}" : "No effective cloud profile reported";
 }
 
 // A tier, an exact pinned model, or neither: return to normal routing.

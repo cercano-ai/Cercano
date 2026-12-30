@@ -16,10 +16,11 @@ type fakeMgr struct {
 	added     string
 	removed   string
 	restarted string
+	enabled   []bool
 }
 
 func (f *fakeMgr) List() []mcphost.ServerStatus {
-	return []mcphost.ServerStatus{{Name: "github", RegistrationID: "current", State: mcphost.StateReady, ToolCount: 3}}
+	return []mcphost.ServerStatus{{Name: "github", RegistrationID: "current", State: mcphost.StateReady, ToolCount: 3, Transport: mcphost.TransportStdio}}
 }
 func (f *fakeMgr) Add(_ context.Context, name string, _ mcphost.ServerConfig) error {
 	f.added = name
@@ -125,6 +126,45 @@ func (f *fakeMgr) RestartRegistration(_ context.Context, name, id string) (int, 
 		return 0, mcphost.ErrStaleRegistration
 	}
 	return 4, nil
+}
+
+func (f *fakeMgr) SetRegistrationEnabled(_ context.Context, name, id string, enabled bool) error {
+	if name != "github" || id != "current" {
+		return mcphost.ErrStaleRegistration
+	}
+	f.enabled = append(f.enabled, enabled)
+	return nil
+}
+
+func TestSetMcpRegistrationEnabled(t *testing.T) {
+	s := &Server{}
+	req := &proto.SetMcpRegistrationEnabledRequest{Name: "github", RegistrationId: "current"}
+	if resp, err := s.SetMcpRegistrationEnabled(t.Context(), req); err != nil || resp.GetOk() || resp.GetError() == "" {
+		t.Fatal(resp, err)
+	}
+	f := &fakeMgr{}
+	s.SetMcpManager(f)
+	list, err := s.ListMcpServers(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Presence matters: a disabled server must not look like an older agent.
+	if got := list.Servers[0]; got.Enabled == nil || got.GetEnabled() || got.GetTransport() != "stdio" {
+		t.Fatal(got)
+	}
+	for _, enabled := range []bool{false, true} {
+		req.Enabled = enabled
+		if resp, err := s.SetMcpRegistrationEnabled(t.Context(), req); err != nil || !resp.GetOk() {
+			t.Fatal(resp, err)
+		}
+	}
+	req.RegistrationId = "old"
+	if _, err := s.SetMcpRegistrationEnabled(t.Context(), req); status.Code(err) != codes.FailedPrecondition {
+		t.Fatal(err)
+	}
+	if len(f.enabled) != 2 || f.enabled[0] || !f.enabled[1] {
+		t.Fatal(f.enabled)
+	}
 }
 
 func TestGuardedMcpRegistration(t *testing.T) {

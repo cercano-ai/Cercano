@@ -32,7 +32,7 @@ func ApplyChoices(p *config.CloudProfile, choices *proto.ProfileModelChoices) er
 }
 func Profile(p config.CloudProfile, models config.ModelProfiles) *proto.CloudProfileInfo {
 	identity := p.AccountIdentity.Normalized()
-	out := &proto.CloudProfileInfo{AccountEmail: identity.Email, AccountDisplayName: identity.Name, Name: p.Name, Flavor: p.Flavor, Backend: p.Backend, BaseUrl: p.BaseURL, Route: p.Route, Provider: p.Provider, Region: p.Region, AwsProfile: p.AWSProfile, ModelChoices: Choices(p), EffectiveQualityModels: map[string]string{}}
+	out := &proto.CloudProfileInfo{AccountEmail: identity.Email, AccountDisplayName: identity.Name, ProfileLabel: p.Label, Name: p.Name, Flavor: p.Flavor, Backend: p.Backend, BaseUrl: p.BaseURL, Route: p.Route, Provider: p.Provider, Region: p.Region, AwsProfile: p.AWSProfile, ModelChoices: Choices(p), EffectiveQualityModels: map[string]string{}}
 	recommended := p.Clone()
 	recommended.TierOverrides = nil
 	out.RecommendedQualityModels = map[string]string{}
@@ -43,7 +43,7 @@ func Profile(p config.CloudProfile, models config.ModelProfiles) *proto.CloudPro
 	return out
 }
 func DecodeProfile(p *proto.CloudProfileInfo) (config.CloudProfile, error) {
-	out := config.CloudProfile{AccountIdentity: (accountidentity.Identity{Email: p.GetAccountEmail(), Name: p.GetAccountDisplayName()}).Normalized(), Name: p.GetName(), Flavor: p.GetFlavor(), Backend: p.GetBackend(), BaseURL: p.GetBaseUrl(), Route: p.GetRoute(), Provider: p.GetProvider(), Region: p.GetRegion(), AWSProfile: p.GetAwsProfile()}
+	out := config.CloudProfile{AccountIdentity: (accountidentity.Identity{Email: p.GetAccountEmail(), Name: p.GetAccountDisplayName()}).Normalized(), Label: p.GetProfileLabel(), Name: p.GetName(), Flavor: p.GetFlavor(), Backend: p.GetBackend(), BaseURL: p.GetBaseUrl(), Route: p.GetRoute(), Provider: p.GetProvider(), Region: p.GetRegion(), AWSProfile: p.GetAwsProfile()}
 	err := ApplyChoices(&out, p.GetModelChoices())
 	return out, err
 }

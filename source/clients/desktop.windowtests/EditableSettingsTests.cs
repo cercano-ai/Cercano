@@ -39,6 +39,43 @@ public sealed class EditableSettingsTests
     }
 
     [AvaloniaTheory]
+    [InlineData("limited")]
+    [InlineData("legacy")] // a pinned host that does not report its permissions
+    public async Task LimitedHostKeepsItsEditableFieldsEnabled(string mode)
+    {
+        using var agent = new Fixture { IsPinned = true };
+        agent.Config.EditPermissions = mode == "legacy" ? null : new()
+            { EditableFields = { "tool_loop_max_iterations", "elide_tool_results", "lossy_tool_elision" } };
+        var (page, window) = await OpenAsync(agent, model => new GeneralSettings(model));
+        try
+        {
+            Control Field(string name) => page.GetVisualDescendants().OfType<Control>()
+                .Single(c => c is ToggleSwitch or NumericUpDown or ComboBox && AutomationProperties.GetName(c) == name);
+            foreach (var name in new[] { "Maximum tool steps", "Remove superseded tool results", "Keep recent tool results only" })
+                Assert.True(Field(name).IsEffectivelyEnabled, name);
+            foreach (var name in new[] { "Stop agent on exit", "Check agent activity", "Intervention mode", "Show checks in chat",
+                "Escalate after", "Plain english", "Compact conversations", "Elide tool results only", "Keep forever",
+                "Raw data retention", "Compacted data retention" })
+                Assert.False(Field(name).IsEffectivelyEnabled, name);
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text?.Contains("only some settings") == true);
+            ((NumericUpDown)Field("Maximum tool steps")).Value = 12;
+            Click(Find(page, "Apply changes"));
+            Assert.Equal(new Agent.UpdateConfigRequest { ToolLoopMaxIterations = "12" }, Assert.Single(agent.Patches));
+            Assert.False(Field("Stop agent on exit").IsEffectivelyEnabled);
+        }
+        finally { window.Close(); }
+
+        agent.Config.OpenRuntime = "mistralrs";
+        var (runtime, second) = await OpenAsync(agent, model => new RuntimeSettings(model));
+        try
+        {
+            Assert.False(runtime.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "MistralIsq").IsEffectivelyEnabled);
+            Assert.Contains(runtime.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "This agent does not accept changes to runtime settings.");
+        }
+        finally { second.Close(); }
+    }
+
+    [AvaloniaTheory]
     [InlineData("saved")]
     [InlineData("pinned")]
     [InlineData("stale")]
@@ -109,7 +146,7 @@ public sealed class EditableSettingsTests
         public Agent.GetConfigResponse Config { get; } = new()
         {
             SupportsLlamaSettings = true, WatchdogMode = "strict", WatchdogEscalateAfter = "2", ToolLoopMaxIterations = 40,
-            WatchdogChecks = "design-decisions,plain-english,future-check"
+            WatchdogChecks = "design-decisions,plain-english,future-check", EditPermissions = new() { AllFields = true }
         };
         public Task<Agent.GetConfigResponse> ReadGeneralConfigAsync(CancellationToken token) => Task.FromResult(Config.Clone());
         public Task<Agent.UpdateConfigResponse> UpdateGeneralConfigAsync(Agent.UpdateConfigRequest patch, CancellationToken token)

@@ -24,7 +24,7 @@ public sealed partial class AgentSession : IRoutingSession
         result.Profiles.Add(catalog.CustomProfiles.Concat(catalog.Providers.SelectMany(p => p.Profiles))
             .DistinctBy(p => p.Name).Select(p => new Agent.CloudProfileInfo
             {
-                Name = p.Name, Provider = p.Provider,
+                Name = p.Name, ProfileLabel = p.ProfileLabel, Provider = p.Provider,
                 EffectiveQualityModels = { p.EffectiveQualityModels }
             }));
         return result;

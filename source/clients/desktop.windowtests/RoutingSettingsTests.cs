@@ -142,6 +142,18 @@ public class RoutingSettingsTests
     }
 
     [AvaloniaFact]
+    public async Task RenamedAccountsShowTheirNameAndSaveTheirProfileKey()
+    {
+        using var fixture = new Fixture();
+        fixture.Snapshot.Profiles.Single(p => p.Name == "delta").ProfileLabel = "Client A";
+        await fixture.OpenAsync();
+        fixture.Field("Primary").SelectedItem = "Client A";
+        fixture.Click(fixture.Save);
+        Assert.Equal("delta", fixture.Written!.Primary);
+        Assert.Equal("Client A", fixture.Field("Primary").SelectedItem);
+    }
+
+    [AvaloniaFact]
     public async Task ResetKeepsUnknownTasksAndNestedWireFields()
     {
         using var fixture = new Fixture();

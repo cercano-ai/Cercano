@@ -156,7 +156,7 @@ internal sealed class SetupWizardWindow : Window
             var accountName = account.Name;
             var button = new Button
             {
-                Content = accountName == flow.ActiveProfile ? $"Use {accountName} (active)" : $"Use {accountName}",
+                Content = $"Use {flow.AccountLabel(accountName)}" + (accountName == flow.ActiveProfile ? " (active)" : ""),
                 Tag = accountName,
             };
             button.Click += (_, _) =>
@@ -422,7 +422,7 @@ internal sealed class SetupWizardWindow : Window
             var secondary = new ComboBox
             {
                 Tag = "secondary",
-                ItemsSource = new[] { "None (use primary)" }.Concat(names).ToArray(),
+                ItemsSource = new[] { "None (use primary)" }.Concat(names.Select(flow.AccountLabel)).ToArray(),
                 SelectedIndex = Array.IndexOf(names, selected) + 1,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
             };

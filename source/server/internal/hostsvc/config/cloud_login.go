@@ -47,6 +47,9 @@ func (s *svc) BeginCloudLogin(ctx context.Context, profile cfg.CloudProfile, act
 	if exists && before.Flavor == profile.Flavor && before.Route == profile.Route {
 		profile = before.Clone()
 	}
+	if exists {
+		profile.Label = before.Label
+	}
 	provider := "anthropic"
 	if profile.Route == cloudfactory.RouteChatGPT {
 		provider = "openai-responses"

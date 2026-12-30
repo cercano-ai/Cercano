@@ -43,6 +43,7 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     private const string AddMcpPath = "/agent.Agent/AddMcpServer";
     internal const string RemoveMcpRegistrationPath = "/agent.Agent/RemoveMcpRegistration";
     internal const string RestartMcpRegistrationPath = "/agent.Agent/RestartMcpRegistration";
+    internal const string SetMcpEnabledPath = "/agent.Agent/SetMcpRegistrationEnabled";
     private const string RemoveMcpPath = "/agent.Agent/RemoveMcpServer";
     private const string RestartMcpPath = "/agent.Agent/RestartMcpServer";
     internal const string GetCloudProvidersPath = "/agent.Agent/GetCloudProviders";
@@ -90,6 +91,7 @@ internal sealed class LoopbackAgent : IAsyncDisposable
         Wire.ListMcpServersResponse? ListReply = null, StatusCode ChangeStatus = StatusCode.OK);
     internal ConcurrentQueue<Wire.AddMcpServerRequest> CreateMcpRequests { get; } = new();
     internal ConcurrentQueue<Wire.McpRegistrationRequest> ChangeMcpRequests { get; } = new();
+    internal ConcurrentQueue<Wire.SetMcpRegistrationEnabledRequest> SetMcpEnabledRequests { get; } = new();
 
     internal sealed record RoutingScript(Wire.RoutingSnapshot Initial, Wire.RoutingSnapshot? Readback = null,
         StatusCode UpdateStatus = StatusCode.OK, string Warning = "",
@@ -448,6 +450,17 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 reply = path == RemoveMcpRegistrationPath
                     ? new Wire.RemoveMcpServerResponse { Ok = true }
                     : new Wire.RestartMcpServerResponse { Ok = true };
+                break;
+            case SetMcpEnabledPath when mcp != null:
+                SetMcpEnabledRequests.Enqueue(await ReadUnaryAsync(request, Wire.SetMcpRegistrationEnabledRequest.Parser,
+                    context.RequestAborted));
+                if (mcp.ChangeStatus != StatusCode.OK)
+                {
+                    response.ContentType = "application/grpc";
+                    response.Headers["grpc-status"] = ((int)mcp.ChangeStatus).ToString(CultureInfo.InvariantCulture);
+                    return;
+                }
+                reply = new Wire.SetMcpRegistrationEnabledResponse { Ok = true };
                 break;
             case RemoveMcpPath when mcp != null:
                 // Legacy changes succeed if called, even when registration RPCs are unavailable.

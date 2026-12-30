@@ -20,7 +20,7 @@ public sealed partial class CloudAccounts
         {
             var detail = AccountDetail(account, token);
             details.Children.Add(detail);
-            var text = $"{account.Name}  ·  {account.Provider}" + (account.Active ? "  ·  Active" : "");
+            var text = $"{account.DisplayName}  ·  {account.Provider}" + (account.Active ? "  ·  Active" : "");
             var choice = new RadioButton
             {
                 Classes = { "settings-profile" }, Content = new TextBlock { Classes = { "label" }, Text = text, TextWrapping = TextWrapping.Wrap }, GroupName = "cloud-profile",
@@ -63,15 +63,14 @@ public sealed partial class CloudAccounts
 
     private StackPanel AccountDetail(CloudAccount account, CancellationToken token)
     {
-        var rows = new List<Control>
-        {
-            Row("Profile name", "", Text(account.Name, ink: "Body")),
-            Row("Provider", "", Text(account.Provider, ink: "Body"))
-        };
+        var rows = new List<Control>();
+        AddRename(rows, account, token);
+        rows.Add(Row("Provider", "", Text(account.Provider, ink: "Body")));
         AddActivation(rows, account, token);
         AddKeyEntry(rows, account, token);
         AddRemoval(rows, account, token);
         var detail = Stack(22, Group("Account", [.. rows]));
+        AddQuality(detail, account, token);
         AddCatalog(detail, account, token);
         return detail;
     }

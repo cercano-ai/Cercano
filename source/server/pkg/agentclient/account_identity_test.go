@@ -30,3 +30,10 @@ func TestAccountIdentityWireAndLabels(t *testing.T) {
 		t.Fatal("terminal control in label")
 	}
 }
+
+func TestAccountLabelPrefersUserLabel(t *testing.T) {
+	p := cloudProfileInfoFromProto(&proto.CloudProfileInfo{Name: "work", ProfileLabel: "Client A", AccountEmail: "person@example.com", Route: "chatgpt"})
+	if got := p.AccountLabel("ChatGPT"); got != "ChatGPT — Client A" {
+		t.Fatal(got)
+	}
+}

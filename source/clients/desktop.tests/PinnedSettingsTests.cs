@@ -127,7 +127,7 @@ public sealed class PinnedSettingsTests
         agent.Settings = new(new()
         {
             OpenRuntime = "ollama", OllamaUrl = "http://localhost:11434", SupportsLlamaSettings = true,
-            WatchdogMode = "strict", WatchdogEscalateAfter = "2", ToolLoopMaxIterations = 40
+            WatchdogMode = "strict", WatchdogEscalateAfter = "2", ToolLoopMaxIterations = 40, EditPermissions = new() { AllFields = true }
         }, Chat, Epoch);
         var root = Directory.CreateTempSubdirectory("pinned-settings-fixture-");
         try

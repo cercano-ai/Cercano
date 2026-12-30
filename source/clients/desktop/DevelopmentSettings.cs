@@ -112,8 +112,19 @@ public sealed partial class GeneralSettings
         keepForever.IsChecked = saved?.KeepForever;
         var active = saved?.Checks.Split(',') ?? [];
         for (var i = 0; i < checks.Length; i++) checks[i].IsChecked = active.Contains(DevelopmentSettings.KnownChecks[i]);
-        foreach (var field in DevelopmentSwitches) field.IsEnabled = state.CanWrite && saved != null;
-        foreach (var field in DevelopmentNumbers) field.IsEnabled = state.CanWrite && saved != null;
+        void Enable(string name, params Control[] fields)
+        {
+            foreach (var field in fields) field.IsEnabled = saved != null && state.CanEdit(name);
+        }
+        Enable("tool_loop_max_iterations", toolSteps);
+        Enable("compaction_enabled", compaction);
+        Enable("tool_elision_only", elisionOnly);
+        Enable("elide_tool_results", elideResults);
+        Enable("lossy_tool_elision", lossyElision);
+        Enable("raw_retention_days", rawDays);
+        Enable("compacted_retention_days", compactedDays);
+        Enable("keep_forever", keepForever);
+        Enable("watchdog_checks", checks);
         developmentSupport.Text = "Update the agent to edit these settings.";
         developmentSupport.IsVisible = state.Values is { Development: null };
     }

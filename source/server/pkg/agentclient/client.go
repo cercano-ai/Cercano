@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -369,6 +370,31 @@ type Config struct {
 	MistralRSPagedAttn        string
 	MistralRSPAMemoryFraction string
 	MistralRSPAMemoryMB       string
+	// EditRestricted limits edits to EditableFields (UpdateConfigRequest field
+	// names). See CanEdit.
+	EditRestricted bool
+	EditableFields []string
+}
+
+// CanEdit reports whether the host accepts changes to an UpdateConfigRequest
+// field. The host still checks ownership and values on each update.
+func (c *Config) CanEdit(field string) bool {
+	return !c.EditRestricted || slices.Contains(c.EditableFields, field)
+}
+
+// legacyPinnedFields are the settings that every writable pinned host accepts. A
+// pinned host that does not report its permissions may be a limited one.
+var legacyPinnedFields = []string{"tool_loop_max_iterations", "elide_tool_results", "lossy_tool_elision"}
+
+func editPermissions(p *proto.ConfigEditPermissions, pinned bool) (restricted bool, fields []string) {
+	switch {
+	case p != nil:
+		return !p.GetAllFields(), p.GetEditableFields()
+	case pinned:
+		return true, legacyPinnedFields
+	default:
+		return false, nil
+	}
 }
 
 // GetConfig fetches the agent's current runtime config.
@@ -377,7 +403,10 @@ func (c *Client) GetConfig(ctx context.Context) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	restricted, editable := editPermissions(resp.GetEditPermissions(), c.pinned != nil)
 	return &Config{
+		EditRestricted:            restricted,
+		EditableFields:            editable,
 		OllamaURL:                 resp.GetOllamaUrl(),
 		OpenRuntime:               resp.GetOpenRuntime(),
 		OpenModel:                 resp.GetOpenModel(),
@@ -2574,6 +2603,7 @@ func (c *Client) ListCloudProfileModels(ctx context.Context, profileName string)
 
 // CloudProfileInfo is a point-in-time view of one cloud profile.
 type CloudProfileInfo struct {
+	ProfileLabel                     string // User-chosen display name; Name stays the key.
 	AccountEmail, AccountDisplayName string // Optional sign-in display metadata.
 	CreateOnly                       bool   // New-account saves reject existing names.
 	ReplaceStructure                 bool   // Send a complete structural draft, including explicit clears.

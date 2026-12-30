@@ -62,6 +62,11 @@ func tierRows(cfg *agentclient.Config) []runtimeDashboardActionRow {
 			Action: runtimeDashboardAction{Kind: runtimeActionTierPick, TierKey: key},
 		})
 	}
+	if !cfg.CanEdit("model_tier_key") {
+		for i := range rows {
+			rows[i].Hint, rows[i].Action = readOnlySettingHint, runtimeDashboardAction{}
+		}
+	}
 	return rows
 }
 
@@ -175,6 +180,10 @@ func (d *runtimeDashboard) openPendingTierPicker(tier string) {
 // openTierPicker builds and installs the picker overlay for one active-runtime
 // open tier override.
 func (d *runtimeDashboard) openTierPicker(tierKey string) {
+	if d.snapshot.Config != nil && !d.snapshot.Config.CanEdit("model_tier_key") {
+		d.actionMessage = "This agent does not allow model tier changes."
+		return
+	}
 	var rows []overlay.Row
 	if tierKey == activeTierKey(d.snapshot.Config, "embedding") {
 		rows = embeddingTierPickerRows(d.agent, tierKey, d.snapshot.Config, d.snapshot.Status)

@@ -57,7 +57,8 @@ internal sealed partial class RuntimeSettings
     private void UpdateMistral()
     {
         mistral.IsVisible = previous == "mistralrs" && runtime.SelectedItem as string == "mistralrs" && mistralBaseline != null;
-        mistral.IsEnabled = editable && mistralBaseline != null;
+        mistral.IsEnabled = editable && mistralBaseline != null &&
+            Allows("mistralrs_paged_attn", "mistralrs_pa_memory_fraction", "mistralrs_pa_memory_mb", "mistralrs_isq");
         saveMistral.IsEnabled = mistral.IsEnabled && MistralDraft() != mistralBaseline;
     }
 

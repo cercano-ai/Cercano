@@ -510,7 +510,7 @@ func (x ModelMetadataEntry_Vision) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ModelMetadataEntry_Vision.Descriptor instead.
 func (ModelMetadataEntry_Vision) EnumDescriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{211, 0}
+	return file_agent_proto_rawDescGZIP(), []int{212, 0}
 }
 
 // ExportImageRequest identifies one attached image. If conversation_id is
@@ -8192,8 +8192,10 @@ type GetConfigResponse struct {
 	LlamaContextSize      string `protobuf:"bytes,32,opt,name=llama_context_size,json=llamaContextSize,proto3" json:"llama_context_size,omitempty"` // "auto" when no override is configured.
 	LlamaGpuLayers        string `protobuf:"bytes,33,opt,name=llama_gpu_layers,json=llamaGpuLayers,proto3" json:"llama_gpu_layers,omitempty"`
 	SupportsLlamaSettings bool   `protobuf:"varint,34,opt,name=supports_llama_settings,json=supportsLlamaSettings,proto3" json:"supports_llama_settings,omitempty"` // Server recognizes these fields.
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Absent from agents that do not report which settings they accept.
+	EditPermissions *ConfigEditPermissions `protobuf:"bytes,35,opt,name=edit_permissions,json=editPermissions,proto3" json:"edit_permissions,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *GetConfigResponse) Reset() {
@@ -8450,6 +8452,69 @@ func (x *GetConfigResponse) GetSupportsLlamaSettings() bool {
 	return false
 }
 
+func (x *GetConfigResponse) GetEditPermissions() *ConfigEditPermissions {
+	if x != nil {
+		return x.EditPermissions
+	}
+	return nil
+}
+
+// Which UpdateConfig fields this host accepts from an authorized caller. This is
+// host policy only: owner checks, value validation and restart rules still apply.
+type ConfigEditPermissions struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AllFields bool                   `protobuf:"varint,1,opt,name=all_fields,json=allFields,proto3" json:"all_fields,omitempty"`
+	// UpdateConfigRequest field names. Read only when all_fields is false; an empty
+	// list then means that the configuration is read-only.
+	EditableFields []string `protobuf:"bytes,2,rep,name=editable_fields,json=editableFields,proto3" json:"editable_fields,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ConfigEditPermissions) Reset() {
+	*x = ConfigEditPermissions{}
+	mi := &file_agent_proto_msgTypes[106]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigEditPermissions) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigEditPermissions) ProtoMessage() {}
+
+func (x *ConfigEditPermissions) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[106]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigEditPermissions.ProtoReflect.Descriptor instead.
+func (*ConfigEditPermissions) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{106}
+}
+
+func (x *ConfigEditPermissions) GetAllFields() bool {
+	if x != nil {
+		return x.AllFields
+	}
+	return false
+}
+
+func (x *ConfigEditPermissions) GetEditableFields() []string {
+	if x != nil {
+		return x.EditableFields
+	}
+	return nil
+}
+
 type ListSkillsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -8458,7 +8523,7 @@ type ListSkillsRequest struct {
 
 func (x *ListSkillsRequest) Reset() {
 	*x = ListSkillsRequest{}
-	mi := &file_agent_proto_msgTypes[106]
+	mi := &file_agent_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8470,7 +8535,7 @@ func (x *ListSkillsRequest) String() string {
 func (*ListSkillsRequest) ProtoMessage() {}
 
 func (x *ListSkillsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[106]
+	mi := &file_agent_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8483,7 +8548,7 @@ func (x *ListSkillsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSkillsRequest.ProtoReflect.Descriptor instead.
 func (*ListSkillsRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{106}
+	return file_agent_proto_rawDescGZIP(), []int{107}
 }
 
 // A single skill in the catalog.
@@ -8500,7 +8565,7 @@ type SkillInfo struct {
 
 func (x *SkillInfo) Reset() {
 	*x = SkillInfo{}
-	mi := &file_agent_proto_msgTypes[107]
+	mi := &file_agent_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8512,7 +8577,7 @@ func (x *SkillInfo) String() string {
 func (*SkillInfo) ProtoMessage() {}
 
 func (x *SkillInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[107]
+	mi := &file_agent_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8525,7 +8590,7 @@ func (x *SkillInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SkillInfo.ProtoReflect.Descriptor instead.
 func (*SkillInfo) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{107}
+	return file_agent_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *SkillInfo) GetName() string {
@@ -8573,7 +8638,7 @@ type ListSkillsResponse struct {
 
 func (x *ListSkillsResponse) Reset() {
 	*x = ListSkillsResponse{}
-	mi := &file_agent_proto_msgTypes[108]
+	mi := &file_agent_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8585,7 +8650,7 @@ func (x *ListSkillsResponse) String() string {
 func (*ListSkillsResponse) ProtoMessage() {}
 
 func (x *ListSkillsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[108]
+	mi := &file_agent_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8598,7 +8663,7 @@ func (x *ListSkillsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSkillsResponse.ProtoReflect.Descriptor instead.
 func (*ListSkillsResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{108}
+	return file_agent_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *ListSkillsResponse) GetSkills() []*SkillInfo {
@@ -8618,7 +8683,7 @@ type GetSkillRequest struct {
 
 func (x *GetSkillRequest) Reset() {
 	*x = GetSkillRequest{}
-	mi := &file_agent_proto_msgTypes[109]
+	mi := &file_agent_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8630,7 +8695,7 @@ func (x *GetSkillRequest) String() string {
 func (*GetSkillRequest) ProtoMessage() {}
 
 func (x *GetSkillRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[109]
+	mi := &file_agent_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8643,7 +8708,7 @@ func (x *GetSkillRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSkillRequest.ProtoReflect.Descriptor instead.
 func (*GetSkillRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{109}
+	return file_agent_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *GetSkillRequest) GetName() string {
@@ -8666,7 +8731,7 @@ type GetSkillResponse struct {
 
 func (x *GetSkillResponse) Reset() {
 	*x = GetSkillResponse{}
-	mi := &file_agent_proto_msgTypes[110]
+	mi := &file_agent_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8678,7 +8743,7 @@ func (x *GetSkillResponse) String() string {
 func (*GetSkillResponse) ProtoMessage() {}
 
 func (x *GetSkillResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[110]
+	mi := &file_agent_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8691,7 +8756,7 @@ func (x *GetSkillResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSkillResponse.ProtoReflect.Descriptor instead.
 func (*GetSkillResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{110}
+	return file_agent_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *GetSkillResponse) GetName() string {
@@ -8734,7 +8799,7 @@ type SetPermissionModeRequest struct {
 
 func (x *SetPermissionModeRequest) Reset() {
 	*x = SetPermissionModeRequest{}
-	mi := &file_agent_proto_msgTypes[111]
+	mi := &file_agent_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8746,7 +8811,7 @@ func (x *SetPermissionModeRequest) String() string {
 func (*SetPermissionModeRequest) ProtoMessage() {}
 
 func (x *SetPermissionModeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[111]
+	mi := &file_agent_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8759,7 +8824,7 @@ func (x *SetPermissionModeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPermissionModeRequest.ProtoReflect.Descriptor instead.
 func (*SetPermissionModeRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{111}
+	return file_agent_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *SetPermissionModeRequest) GetMode() string {
@@ -8779,7 +8844,7 @@ type SetPermissionModeResponse struct {
 
 func (x *SetPermissionModeResponse) Reset() {
 	*x = SetPermissionModeResponse{}
-	mi := &file_agent_proto_msgTypes[112]
+	mi := &file_agent_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8791,7 +8856,7 @@ func (x *SetPermissionModeResponse) String() string {
 func (*SetPermissionModeResponse) ProtoMessage() {}
 
 func (x *SetPermissionModeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[112]
+	mi := &file_agent_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8804,7 +8869,7 @@ func (x *SetPermissionModeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPermissionModeResponse.ProtoReflect.Descriptor instead.
 func (*SetPermissionModeResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{112}
+	return file_agent_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *SetPermissionModeResponse) GetOk() bool {
@@ -8829,7 +8894,7 @@ type GetPermissionModeRequest struct {
 
 func (x *GetPermissionModeRequest) Reset() {
 	*x = GetPermissionModeRequest{}
-	mi := &file_agent_proto_msgTypes[113]
+	mi := &file_agent_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8841,7 +8906,7 @@ func (x *GetPermissionModeRequest) String() string {
 func (*GetPermissionModeRequest) ProtoMessage() {}
 
 func (x *GetPermissionModeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[113]
+	mi := &file_agent_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8854,7 +8919,7 @@ func (x *GetPermissionModeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPermissionModeRequest.ProtoReflect.Descriptor instead.
 func (*GetPermissionModeRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{113}
+	return file_agent_proto_rawDescGZIP(), []int{114}
 }
 
 type GetPermissionModeResponse struct {
@@ -8866,7 +8931,7 @@ type GetPermissionModeResponse struct {
 
 func (x *GetPermissionModeResponse) Reset() {
 	*x = GetPermissionModeResponse{}
-	mi := &file_agent_proto_msgTypes[114]
+	mi := &file_agent_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8878,7 +8943,7 @@ func (x *GetPermissionModeResponse) String() string {
 func (*GetPermissionModeResponse) ProtoMessage() {}
 
 func (x *GetPermissionModeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[114]
+	mi := &file_agent_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8891,7 +8956,7 @@ func (x *GetPermissionModeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPermissionModeResponse.ProtoReflect.Descriptor instead.
 func (*GetPermissionModeResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{114}
+	return file_agent_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *GetPermissionModeResponse) GetMode() string {
@@ -8914,7 +8979,7 @@ type SetSessionProfileRequest struct {
 
 func (x *SetSessionProfileRequest) Reset() {
 	*x = SetSessionProfileRequest{}
-	mi := &file_agent_proto_msgTypes[115]
+	mi := &file_agent_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8926,7 +8991,7 @@ func (x *SetSessionProfileRequest) String() string {
 func (*SetSessionProfileRequest) ProtoMessage() {}
 
 func (x *SetSessionProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[115]
+	mi := &file_agent_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8939,7 +9004,7 @@ func (x *SetSessionProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSessionProfileRequest.ProtoReflect.Descriptor instead.
 func (*SetSessionProfileRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{115}
+	return file_agent_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *SetSessionProfileRequest) GetName() string {
@@ -8966,7 +9031,7 @@ type SetSessionProfileResponse struct {
 
 func (x *SetSessionProfileResponse) Reset() {
 	*x = SetSessionProfileResponse{}
-	mi := &file_agent_proto_msgTypes[116]
+	mi := &file_agent_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8978,7 +9043,7 @@ func (x *SetSessionProfileResponse) String() string {
 func (*SetSessionProfileResponse) ProtoMessage() {}
 
 func (x *SetSessionProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[116]
+	mi := &file_agent_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8991,7 +9056,7 @@ func (x *SetSessionProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSessionProfileResponse.ProtoReflect.Descriptor instead.
 func (*SetSessionProfileResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{116}
+	return file_agent_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *SetSessionProfileResponse) GetOk() bool {
@@ -9017,7 +9082,7 @@ type GetSessionProfileRequest struct {
 
 func (x *GetSessionProfileRequest) Reset() {
 	*x = GetSessionProfileRequest{}
-	mi := &file_agent_proto_msgTypes[117]
+	mi := &file_agent_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9029,7 +9094,7 @@ func (x *GetSessionProfileRequest) String() string {
 func (*GetSessionProfileRequest) ProtoMessage() {}
 
 func (x *GetSessionProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[117]
+	mi := &file_agent_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9042,7 +9107,7 @@ func (x *GetSessionProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionProfileRequest.ProtoReflect.Descriptor instead.
 func (*GetSessionProfileRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{117}
+	return file_agent_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *GetSessionProfileRequest) GetConversationId() string {
@@ -9062,7 +9127,7 @@ type GetSessionProfileResponse struct {
 
 func (x *GetSessionProfileResponse) Reset() {
 	*x = GetSessionProfileResponse{}
-	mi := &file_agent_proto_msgTypes[118]
+	mi := &file_agent_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9074,7 +9139,7 @@ func (x *GetSessionProfileResponse) String() string {
 func (*GetSessionProfileResponse) ProtoMessage() {}
 
 func (x *GetSessionProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[118]
+	mi := &file_agent_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9087,7 +9152,7 @@ func (x *GetSessionProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionProfileResponse.ProtoReflect.Descriptor instead.
 func (*GetSessionProfileResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{118}
+	return file_agent_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *GetSessionProfileResponse) GetActive() string {
@@ -9115,7 +9180,7 @@ type SubscribeEventsRequest struct {
 
 func (x *SubscribeEventsRequest) Reset() {
 	*x = SubscribeEventsRequest{}
-	mi := &file_agent_proto_msgTypes[119]
+	mi := &file_agent_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9127,7 +9192,7 @@ func (x *SubscribeEventsRequest) String() string {
 func (*SubscribeEventsRequest) ProtoMessage() {}
 
 func (x *SubscribeEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[119]
+	mi := &file_agent_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9140,7 +9205,7 @@ func (x *SubscribeEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeEventsRequest.ProtoReflect.Descriptor instead.
 func (*SubscribeEventsRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{119}
+	return file_agent_proto_rawDescGZIP(), []int{120}
 }
 
 type ClientEvent struct {
@@ -9158,7 +9223,7 @@ type ClientEvent struct {
 
 func (x *ClientEvent) Reset() {
 	*x = ClientEvent{}
-	mi := &file_agent_proto_msgTypes[120]
+	mi := &file_agent_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9170,7 +9235,7 @@ func (x *ClientEvent) String() string {
 func (*ClientEvent) ProtoMessage() {}
 
 func (x *ClientEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[120]
+	mi := &file_agent_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9183,7 +9248,7 @@ func (x *ClientEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientEvent.ProtoReflect.Descriptor instead.
 func (*ClientEvent) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{120}
+	return file_agent_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *ClientEvent) GetEvent() isClientEvent_Event {
@@ -9268,7 +9333,7 @@ type PermissionModeChanged struct {
 
 func (x *PermissionModeChanged) Reset() {
 	*x = PermissionModeChanged{}
-	mi := &file_agent_proto_msgTypes[121]
+	mi := &file_agent_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9280,7 +9345,7 @@ func (x *PermissionModeChanged) String() string {
 func (*PermissionModeChanged) ProtoMessage() {}
 
 func (x *PermissionModeChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[121]
+	mi := &file_agent_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9293,7 +9358,7 @@ func (x *PermissionModeChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionModeChanged.ProtoReflect.Descriptor instead.
 func (*PermissionModeChanged) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{121}
+	return file_agent_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *PermissionModeChanged) GetMode() string {
@@ -9319,7 +9384,7 @@ type SessionProfileChanged struct {
 
 func (x *SessionProfileChanged) Reset() {
 	*x = SessionProfileChanged{}
-	mi := &file_agent_proto_msgTypes[122]
+	mi := &file_agent_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9331,7 +9396,7 @@ func (x *SessionProfileChanged) String() string {
 func (*SessionProfileChanged) ProtoMessage() {}
 
 func (x *SessionProfileChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[122]
+	mi := &file_agent_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9344,7 +9409,7 @@ func (x *SessionProfileChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionProfileChanged.ProtoReflect.Descriptor instead.
 func (*SessionProfileChanged) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{122}
+	return file_agent_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *SessionProfileChanged) GetConversationId() string {
@@ -9376,7 +9441,7 @@ type ConfigChanged struct {
 
 func (x *ConfigChanged) Reset() {
 	*x = ConfigChanged{}
-	mi := &file_agent_proto_msgTypes[123]
+	mi := &file_agent_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9388,7 +9453,7 @@ func (x *ConfigChanged) String() string {
 func (*ConfigChanged) ProtoMessage() {}
 
 func (x *ConfigChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[123]
+	mi := &file_agent_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9401,7 +9466,7 @@ func (x *ConfigChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigChanged.ProtoReflect.Descriptor instead.
 func (*ConfigChanged) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{123}
+	return file_agent_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *ConfigChanged) GetField() string {
@@ -9450,7 +9515,7 @@ type OpenRuntimeStatus struct {
 
 func (x *OpenRuntimeStatus) Reset() {
 	*x = OpenRuntimeStatus{}
-	mi := &file_agent_proto_msgTypes[124]
+	mi := &file_agent_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9462,7 +9527,7 @@ func (x *OpenRuntimeStatus) String() string {
 func (*OpenRuntimeStatus) ProtoMessage() {}
 
 func (x *OpenRuntimeStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[124]
+	mi := &file_agent_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9475,7 +9540,7 @@ func (x *OpenRuntimeStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenRuntimeStatus.ProtoReflect.Descriptor instead.
 func (*OpenRuntimeStatus) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{124}
+	return file_agent_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *OpenRuntimeStatus) GetOk() bool {
@@ -9546,7 +9611,7 @@ type OpenRuntimeStatusChanged struct {
 
 func (x *OpenRuntimeStatusChanged) Reset() {
 	*x = OpenRuntimeStatusChanged{}
-	mi := &file_agent_proto_msgTypes[125]
+	mi := &file_agent_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9558,7 +9623,7 @@ func (x *OpenRuntimeStatusChanged) String() string {
 func (*OpenRuntimeStatusChanged) ProtoMessage() {}
 
 func (x *OpenRuntimeStatusChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[125]
+	mi := &file_agent_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9571,7 +9636,7 @@ func (x *OpenRuntimeStatusChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenRuntimeStatusChanged.ProtoReflect.Descriptor instead.
 func (*OpenRuntimeStatusChanged) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{125}
+	return file_agent_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *OpenRuntimeStatusChanged) GetStatus() *OpenRuntimeStatus {
@@ -9598,7 +9663,7 @@ type GetOpenRuntimeStatusRequest struct {
 
 func (x *GetOpenRuntimeStatusRequest) Reset() {
 	*x = GetOpenRuntimeStatusRequest{}
-	mi := &file_agent_proto_msgTypes[126]
+	mi := &file_agent_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9610,7 +9675,7 @@ func (x *GetOpenRuntimeStatusRequest) String() string {
 func (*GetOpenRuntimeStatusRequest) ProtoMessage() {}
 
 func (x *GetOpenRuntimeStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[126]
+	mi := &file_agent_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9623,7 +9688,7 @@ func (x *GetOpenRuntimeStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOpenRuntimeStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetOpenRuntimeStatusRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{126}
+	return file_agent_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *GetOpenRuntimeStatusRequest) GetRuntime() string {
@@ -9642,7 +9707,7 @@ type GetOpenRuntimeStatusResponse struct {
 
 func (x *GetOpenRuntimeStatusResponse) Reset() {
 	*x = GetOpenRuntimeStatusResponse{}
-	mi := &file_agent_proto_msgTypes[127]
+	mi := &file_agent_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9654,7 +9719,7 @@ func (x *GetOpenRuntimeStatusResponse) String() string {
 func (*GetOpenRuntimeStatusResponse) ProtoMessage() {}
 
 func (x *GetOpenRuntimeStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[127]
+	mi := &file_agent_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9667,7 +9732,7 @@ func (x *GetOpenRuntimeStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOpenRuntimeStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetOpenRuntimeStatusResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{127}
+	return file_agent_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *GetOpenRuntimeStatusResponse) GetStatus() *OpenRuntimeStatus {
@@ -9691,7 +9756,7 @@ type InstallOpenRuntimeRequest struct {
 
 func (x *InstallOpenRuntimeRequest) Reset() {
 	*x = InstallOpenRuntimeRequest{}
-	mi := &file_agent_proto_msgTypes[128]
+	mi := &file_agent_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9703,7 +9768,7 @@ func (x *InstallOpenRuntimeRequest) String() string {
 func (*InstallOpenRuntimeRequest) ProtoMessage() {}
 
 func (x *InstallOpenRuntimeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[128]
+	mi := &file_agent_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9716,7 +9781,7 @@ func (x *InstallOpenRuntimeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstallOpenRuntimeRequest.ProtoReflect.Descriptor instead.
 func (*InstallOpenRuntimeRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{128}
+	return file_agent_proto_rawDescGZIP(), []int{129}
 }
 
 func (x *InstallOpenRuntimeRequest) GetRuntime() string {
@@ -9744,7 +9809,7 @@ type InstallProgress struct {
 
 func (x *InstallProgress) Reset() {
 	*x = InstallProgress{}
-	mi := &file_agent_proto_msgTypes[129]
+	mi := &file_agent_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9756,7 +9821,7 @@ func (x *InstallProgress) String() string {
 func (*InstallProgress) ProtoMessage() {}
 
 func (x *InstallProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[129]
+	mi := &file_agent_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9769,7 +9834,7 @@ func (x *InstallProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstallProgress.ProtoReflect.Descriptor instead.
 func (*InstallProgress) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{129}
+	return file_agent_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *InstallProgress) GetLine() string {
@@ -9819,7 +9884,7 @@ type RegenerateContextRequest struct {
 
 func (x *RegenerateContextRequest) Reset() {
 	*x = RegenerateContextRequest{}
-	mi := &file_agent_proto_msgTypes[130]
+	mi := &file_agent_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9831,7 +9896,7 @@ func (x *RegenerateContextRequest) String() string {
 func (*RegenerateContextRequest) ProtoMessage() {}
 
 func (x *RegenerateContextRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[130]
+	mi := &file_agent_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9844,7 +9909,7 @@ func (x *RegenerateContextRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegenerateContextRequest.ProtoReflect.Descriptor instead.
 func (*RegenerateContextRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{130}
+	return file_agent_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *RegenerateContextRequest) GetConversationId() string {
@@ -9884,7 +9949,7 @@ type RegenerateContextProgress struct {
 
 func (x *RegenerateContextProgress) Reset() {
 	*x = RegenerateContextProgress{}
-	mi := &file_agent_proto_msgTypes[131]
+	mi := &file_agent_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9896,7 +9961,7 @@ func (x *RegenerateContextProgress) String() string {
 func (*RegenerateContextProgress) ProtoMessage() {}
 
 func (x *RegenerateContextProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[131]
+	mi := &file_agent_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9909,7 +9974,7 @@ func (x *RegenerateContextProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegenerateContextProgress.ProtoReflect.Descriptor instead.
 func (*RegenerateContextProgress) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{131}
+	return file_agent_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *RegenerateContextProgress) GetLine() string {
@@ -9967,7 +10032,7 @@ type AllowToolCallRequest struct {
 
 func (x *AllowToolCallRequest) Reset() {
 	*x = AllowToolCallRequest{}
-	mi := &file_agent_proto_msgTypes[132]
+	mi := &file_agent_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9979,7 +10044,7 @@ func (x *AllowToolCallRequest) String() string {
 func (*AllowToolCallRequest) ProtoMessage() {}
 
 func (x *AllowToolCallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[132]
+	mi := &file_agent_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9992,7 +10057,7 @@ func (x *AllowToolCallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AllowToolCallRequest.ProtoReflect.Descriptor instead.
 func (*AllowToolCallRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{132}
+	return file_agent_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *AllowToolCallRequest) GetToolUseId() string {
@@ -10025,7 +10090,7 @@ type AllowToolCallResponse struct {
 
 func (x *AllowToolCallResponse) Reset() {
 	*x = AllowToolCallResponse{}
-	mi := &file_agent_proto_msgTypes[133]
+	mi := &file_agent_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10037,7 +10102,7 @@ func (x *AllowToolCallResponse) String() string {
 func (*AllowToolCallResponse) ProtoMessage() {}
 
 func (x *AllowToolCallResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[133]
+	mi := &file_agent_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10050,7 +10115,7 @@ func (x *AllowToolCallResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AllowToolCallResponse.ProtoReflect.Descriptor instead.
 func (*AllowToolCallResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{133}
+	return file_agent_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *AllowToolCallResponse) GetOk() bool {
@@ -10073,7 +10138,7 @@ type DecideToolPromptRequest struct {
 
 func (x *DecideToolPromptRequest) Reset() {
 	*x = DecideToolPromptRequest{}
-	mi := &file_agent_proto_msgTypes[134]
+	mi := &file_agent_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10085,7 +10150,7 @@ func (x *DecideToolPromptRequest) String() string {
 func (*DecideToolPromptRequest) ProtoMessage() {}
 
 func (x *DecideToolPromptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[134]
+	mi := &file_agent_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10098,7 +10163,7 @@ func (x *DecideToolPromptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideToolPromptRequest.ProtoReflect.Descriptor instead.
 func (*DecideToolPromptRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{134}
+	return file_agent_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *DecideToolPromptRequest) GetConversationId() string {
@@ -10145,7 +10210,7 @@ type DecideToolPromptResponse struct {
 
 func (x *DecideToolPromptResponse) Reset() {
 	*x = DecideToolPromptResponse{}
-	mi := &file_agent_proto_msgTypes[135]
+	mi := &file_agent_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10157,7 +10222,7 @@ func (x *DecideToolPromptResponse) String() string {
 func (*DecideToolPromptResponse) ProtoMessage() {}
 
 func (x *DecideToolPromptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[135]
+	mi := &file_agent_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10170,7 +10235,7 @@ func (x *DecideToolPromptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideToolPromptResponse.ProtoReflect.Descriptor instead.
 func (*DecideToolPromptResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{135}
+	return file_agent_proto_rawDescGZIP(), []int{136}
 }
 
 func (x *DecideToolPromptResponse) GetOk() bool {
@@ -10191,7 +10256,7 @@ type DenyToolCallRequest struct {
 
 func (x *DenyToolCallRequest) Reset() {
 	*x = DenyToolCallRequest{}
-	mi := &file_agent_proto_msgTypes[136]
+	mi := &file_agent_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10203,7 +10268,7 @@ func (x *DenyToolCallRequest) String() string {
 func (*DenyToolCallRequest) ProtoMessage() {}
 
 func (x *DenyToolCallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[136]
+	mi := &file_agent_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10216,7 +10281,7 @@ func (x *DenyToolCallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DenyToolCallRequest.ProtoReflect.Descriptor instead.
 func (*DenyToolCallRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{136}
+	return file_agent_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *DenyToolCallRequest) GetToolUseId() string {
@@ -10249,7 +10314,7 @@ type DenyToolCallResponse struct {
 
 func (x *DenyToolCallResponse) Reset() {
 	*x = DenyToolCallResponse{}
-	mi := &file_agent_proto_msgTypes[137]
+	mi := &file_agent_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10261,7 +10326,7 @@ func (x *DenyToolCallResponse) String() string {
 func (*DenyToolCallResponse) ProtoMessage() {}
 
 func (x *DenyToolCallResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[137]
+	mi := &file_agent_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10274,7 +10339,7 @@ func (x *DenyToolCallResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DenyToolCallResponse.ProtoReflect.Descriptor instead.
 func (*DenyToolCallResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{137}
+	return file_agent_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *DenyToolCallResponse) GetOk() bool {
@@ -10297,7 +10362,7 @@ type AcceptRolloverRequest struct {
 
 func (x *AcceptRolloverRequest) Reset() {
 	*x = AcceptRolloverRequest{}
-	mi := &file_agent_proto_msgTypes[138]
+	mi := &file_agent_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10309,7 +10374,7 @@ func (x *AcceptRolloverRequest) String() string {
 func (*AcceptRolloverRequest) ProtoMessage() {}
 
 func (x *AcceptRolloverRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[138]
+	mi := &file_agent_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10322,7 +10387,7 @@ func (x *AcceptRolloverRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptRolloverRequest.ProtoReflect.Descriptor instead.
 func (*AcceptRolloverRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{138}
+	return file_agent_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *AcceptRolloverRequest) GetOfferId() string {
@@ -10350,7 +10415,7 @@ type AcceptRolloverResponse struct {
 
 func (x *AcceptRolloverResponse) Reset() {
 	*x = AcceptRolloverResponse{}
-	mi := &file_agent_proto_msgTypes[139]
+	mi := &file_agent_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10362,7 +10427,7 @@ func (x *AcceptRolloverResponse) String() string {
 func (*AcceptRolloverResponse) ProtoMessage() {}
 
 func (x *AcceptRolloverResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[139]
+	mi := &file_agent_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10375,7 +10440,7 @@ func (x *AcceptRolloverResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptRolloverResponse.ProtoReflect.Descriptor instead.
 func (*AcceptRolloverResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{139}
+	return file_agent_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *AcceptRolloverResponse) GetOk() bool {
@@ -10411,7 +10476,7 @@ type DeclineRolloverRequest struct {
 
 func (x *DeclineRolloverRequest) Reset() {
 	*x = DeclineRolloverRequest{}
-	mi := &file_agent_proto_msgTypes[140]
+	mi := &file_agent_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10423,7 +10488,7 @@ func (x *DeclineRolloverRequest) String() string {
 func (*DeclineRolloverRequest) ProtoMessage() {}
 
 func (x *DeclineRolloverRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[140]
+	mi := &file_agent_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10436,7 +10501,7 @@ func (x *DeclineRolloverRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeclineRolloverRequest.ProtoReflect.Descriptor instead.
 func (*DeclineRolloverRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{140}
+	return file_agent_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *DeclineRolloverRequest) GetOfferId() string {
@@ -10462,7 +10527,7 @@ type DeclineRolloverResponse struct {
 
 func (x *DeclineRolloverResponse) Reset() {
 	*x = DeclineRolloverResponse{}
-	mi := &file_agent_proto_msgTypes[141]
+	mi := &file_agent_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10474,7 +10539,7 @@ func (x *DeclineRolloverResponse) String() string {
 func (*DeclineRolloverResponse) ProtoMessage() {}
 
 func (x *DeclineRolloverResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[141]
+	mi := &file_agent_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10487,7 +10552,7 @@ func (x *DeclineRolloverResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeclineRolloverResponse.ProtoReflect.Descriptor instead.
 func (*DeclineRolloverResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{141}
+	return file_agent_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *DeclineRolloverResponse) GetOk() bool {
@@ -10507,7 +10572,7 @@ type GetProviderCapabilitiesRequest struct {
 
 func (x *GetProviderCapabilitiesRequest) Reset() {
 	*x = GetProviderCapabilitiesRequest{}
-	mi := &file_agent_proto_msgTypes[142]
+	mi := &file_agent_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10519,7 +10584,7 @@ func (x *GetProviderCapabilitiesRequest) String() string {
 func (*GetProviderCapabilitiesRequest) ProtoMessage() {}
 
 func (x *GetProviderCapabilitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[142]
+	mi := &file_agent_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10532,7 +10597,7 @@ func (x *GetProviderCapabilitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProviderCapabilitiesRequest.ProtoReflect.Descriptor instead.
 func (*GetProviderCapabilitiesRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{142}
+	return file_agent_proto_rawDescGZIP(), []int{143}
 }
 
 type GetProviderCapabilitiesResponse struct {
@@ -10548,7 +10613,7 @@ type GetProviderCapabilitiesResponse struct {
 
 func (x *GetProviderCapabilitiesResponse) Reset() {
 	*x = GetProviderCapabilitiesResponse{}
-	mi := &file_agent_proto_msgTypes[143]
+	mi := &file_agent_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10560,7 +10625,7 @@ func (x *GetProviderCapabilitiesResponse) String() string {
 func (*GetProviderCapabilitiesResponse) ProtoMessage() {}
 
 func (x *GetProviderCapabilitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[143]
+	mi := &file_agent_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10573,7 +10638,7 @@ func (x *GetProviderCapabilitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProviderCapabilitiesResponse.ProtoReflect.Descriptor instead.
 func (*GetProviderCapabilitiesResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{143}
+	return file_agent_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *GetProviderCapabilitiesResponse) GetSupportsTools() bool {
@@ -10625,7 +10690,7 @@ type ToolUseStart struct {
 
 func (x *ToolUseStart) Reset() {
 	*x = ToolUseStart{}
-	mi := &file_agent_proto_msgTypes[144]
+	mi := &file_agent_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10637,7 +10702,7 @@ func (x *ToolUseStart) String() string {
 func (*ToolUseStart) ProtoMessage() {}
 
 func (x *ToolUseStart) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[144]
+	mi := &file_agent_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10650,7 +10715,7 @@ func (x *ToolUseStart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolUseStart.ProtoReflect.Descriptor instead.
 func (*ToolUseStart) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{144}
+	return file_agent_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *ToolUseStart) GetToolUseId() string {
@@ -10677,7 +10742,7 @@ type ToolUseStop struct {
 
 func (x *ToolUseStop) Reset() {
 	*x = ToolUseStop{}
-	mi := &file_agent_proto_msgTypes[145]
+	mi := &file_agent_proto_msgTypes[146]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10689,7 +10754,7 @@ func (x *ToolUseStop) String() string {
 func (*ToolUseStop) ProtoMessage() {}
 
 func (x *ToolUseStop) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[145]
+	mi := &file_agent_proto_msgTypes[146]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10702,7 +10767,7 @@ func (x *ToolUseStop) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolUseStop.ProtoReflect.Descriptor instead.
 func (*ToolUseStop) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{145}
+	return file_agent_proto_rawDescGZIP(), []int{146}
 }
 
 func (x *ToolUseStop) GetToolUseId() string {
@@ -10728,7 +10793,7 @@ type ToolExecStart struct {
 
 func (x *ToolExecStart) Reset() {
 	*x = ToolExecStart{}
-	mi := &file_agent_proto_msgTypes[146]
+	mi := &file_agent_proto_msgTypes[147]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10740,7 +10805,7 @@ func (x *ToolExecStart) String() string {
 func (*ToolExecStart) ProtoMessage() {}
 
 func (x *ToolExecStart) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[146]
+	mi := &file_agent_proto_msgTypes[147]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10753,7 +10818,7 @@ func (x *ToolExecStart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolExecStart.ProtoReflect.Descriptor instead.
 func (*ToolExecStart) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{146}
+	return file_agent_proto_rawDescGZIP(), []int{147}
 }
 
 func (x *ToolExecStart) GetToolUseId() string {
@@ -10781,7 +10846,7 @@ type ToolExecComplete struct {
 
 func (x *ToolExecComplete) Reset() {
 	*x = ToolExecComplete{}
-	mi := &file_agent_proto_msgTypes[147]
+	mi := &file_agent_proto_msgTypes[148]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10793,7 +10858,7 @@ func (x *ToolExecComplete) String() string {
 func (*ToolExecComplete) ProtoMessage() {}
 
 func (x *ToolExecComplete) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[147]
+	mi := &file_agent_proto_msgTypes[148]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10806,7 +10871,7 @@ func (x *ToolExecComplete) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolExecComplete.ProtoReflect.Descriptor instead.
 func (*ToolExecComplete) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{147}
+	return file_agent_proto_rawDescGZIP(), []int{148}
 }
 
 func (x *ToolExecComplete) GetToolUseId() string {
@@ -10864,7 +10929,7 @@ type PermissionRequired struct {
 
 func (x *PermissionRequired) Reset() {
 	*x = PermissionRequired{}
-	mi := &file_agent_proto_msgTypes[148]
+	mi := &file_agent_proto_msgTypes[149]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10876,7 +10941,7 @@ func (x *PermissionRequired) String() string {
 func (*PermissionRequired) ProtoMessage() {}
 
 func (x *PermissionRequired) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[148]
+	mi := &file_agent_proto_msgTypes[149]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10889,7 +10954,7 @@ func (x *PermissionRequired) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionRequired.ProtoReflect.Descriptor instead.
 func (*PermissionRequired) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{148}
+	return file_agent_proto_rawDescGZIP(), []int{149}
 }
 
 func (x *PermissionRequired) GetDecisionProof() []byte {
@@ -10980,7 +11045,7 @@ func (x *PermissionRequired) GetDestructive() bool {
 type McpServerInfo struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Name      string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	State     string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"` // "warming" | "ready" | "failed"
+	State     string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"` // "warming" | "ready" | "failed" | "disabled"
 	ToolCount int32                  `protobuf:"varint,3,opt,name=tool_count,json=toolCount,proto3" json:"tool_count,omitempty"`
 	Error     string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
 	// Launch config, surfaced so clients can show server details (Option A).
@@ -10991,13 +11056,16 @@ type McpServerInfo struct {
 	Env     map[string]string `protobuf:"bytes,7,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Opaque hosted instance ID. Re-list after replacement or restart.
 	RegistrationId string `protobuf:"bytes,8,opt,name=registration_id,json=registrationId,proto3" json:"registration_id,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Saved launch setting. Absent when the agent cannot change it.
+	Enabled       *bool  `protobuf:"varint,9,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
+	Transport     string `protobuf:"bytes,10,opt,name=transport,proto3" json:"transport,omitempty"` // "stdio"; empty from older agents
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *McpServerInfo) Reset() {
 	*x = McpServerInfo{}
-	mi := &file_agent_proto_msgTypes[149]
+	mi := &file_agent_proto_msgTypes[150]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11009,7 +11077,7 @@ func (x *McpServerInfo) String() string {
 func (*McpServerInfo) ProtoMessage() {}
 
 func (x *McpServerInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[149]
+	mi := &file_agent_proto_msgTypes[150]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11022,7 +11090,7 @@ func (x *McpServerInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use McpServerInfo.ProtoReflect.Descriptor instead.
 func (*McpServerInfo) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{149}
+	return file_agent_proto_rawDescGZIP(), []int{150}
 }
 
 func (x *McpServerInfo) GetName() string {
@@ -11081,6 +11149,20 @@ func (x *McpServerInfo) GetRegistrationId() string {
 	return ""
 }
 
+func (x *McpServerInfo) GetEnabled() bool {
+	if x != nil && x.Enabled != nil {
+		return *x.Enabled
+	}
+	return false
+}
+
+func (x *McpServerInfo) GetTransport() string {
+	if x != nil {
+		return x.Transport
+	}
+	return ""
+}
+
 type ListMcpServersRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -11089,7 +11171,7 @@ type ListMcpServersRequest struct {
 
 func (x *ListMcpServersRequest) Reset() {
 	*x = ListMcpServersRequest{}
-	mi := &file_agent_proto_msgTypes[150]
+	mi := &file_agent_proto_msgTypes[151]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11101,7 +11183,7 @@ func (x *ListMcpServersRequest) String() string {
 func (*ListMcpServersRequest) ProtoMessage() {}
 
 func (x *ListMcpServersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[150]
+	mi := &file_agent_proto_msgTypes[151]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11114,7 +11196,7 @@ func (x *ListMcpServersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMcpServersRequest.ProtoReflect.Descriptor instead.
 func (*ListMcpServersRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{150}
+	return file_agent_proto_rawDescGZIP(), []int{151}
 }
 
 type ListMcpServersResponse struct {
@@ -11126,7 +11208,7 @@ type ListMcpServersResponse struct {
 
 func (x *ListMcpServersResponse) Reset() {
 	*x = ListMcpServersResponse{}
-	mi := &file_agent_proto_msgTypes[151]
+	mi := &file_agent_proto_msgTypes[152]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11138,7 +11220,7 @@ func (x *ListMcpServersResponse) String() string {
 func (*ListMcpServersResponse) ProtoMessage() {}
 
 func (x *ListMcpServersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[151]
+	mi := &file_agent_proto_msgTypes[152]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11151,7 +11233,7 @@ func (x *ListMcpServersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMcpServersResponse.ProtoReflect.Descriptor instead.
 func (*ListMcpServersResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{151}
+	return file_agent_proto_rawDescGZIP(), []int{152}
 }
 
 func (x *ListMcpServersResponse) GetServers() []*McpServerInfo {
@@ -11173,7 +11255,7 @@ type AddMcpServerRequest struct {
 
 func (x *AddMcpServerRequest) Reset() {
 	*x = AddMcpServerRequest{}
-	mi := &file_agent_proto_msgTypes[152]
+	mi := &file_agent_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11185,7 +11267,7 @@ func (x *AddMcpServerRequest) String() string {
 func (*AddMcpServerRequest) ProtoMessage() {}
 
 func (x *AddMcpServerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[152]
+	mi := &file_agent_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11198,7 +11280,7 @@ func (x *AddMcpServerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddMcpServerRequest.ProtoReflect.Descriptor instead.
 func (*AddMcpServerRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{152}
+	return file_agent_proto_rawDescGZIP(), []int{153}
 }
 
 func (x *AddMcpServerRequest) GetName() string {
@@ -11239,7 +11321,7 @@ type AddMcpServerResponse struct {
 
 func (x *AddMcpServerResponse) Reset() {
 	*x = AddMcpServerResponse{}
-	mi := &file_agent_proto_msgTypes[153]
+	mi := &file_agent_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11251,7 +11333,7 @@ func (x *AddMcpServerResponse) String() string {
 func (*AddMcpServerResponse) ProtoMessage() {}
 
 func (x *AddMcpServerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[153]
+	mi := &file_agent_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11264,7 +11346,7 @@ func (x *AddMcpServerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddMcpServerResponse.ProtoReflect.Descriptor instead.
 func (*AddMcpServerResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{153}
+	return file_agent_proto_rawDescGZIP(), []int{154}
 }
 
 func (x *AddMcpServerResponse) GetOk() bool {
@@ -11290,7 +11372,7 @@ type RemoveMcpServerRequest struct {
 
 func (x *RemoveMcpServerRequest) Reset() {
 	*x = RemoveMcpServerRequest{}
-	mi := &file_agent_proto_msgTypes[154]
+	mi := &file_agent_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11302,7 +11384,7 @@ func (x *RemoveMcpServerRequest) String() string {
 func (*RemoveMcpServerRequest) ProtoMessage() {}
 
 func (x *RemoveMcpServerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[154]
+	mi := &file_agent_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11315,7 +11397,7 @@ func (x *RemoveMcpServerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveMcpServerRequest.ProtoReflect.Descriptor instead.
 func (*RemoveMcpServerRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{154}
+	return file_agent_proto_rawDescGZIP(), []int{155}
 }
 
 func (x *RemoveMcpServerRequest) GetName() string {
@@ -11335,7 +11417,7 @@ type RemoveMcpServerResponse struct {
 
 func (x *RemoveMcpServerResponse) Reset() {
 	*x = RemoveMcpServerResponse{}
-	mi := &file_agent_proto_msgTypes[155]
+	mi := &file_agent_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11347,7 +11429,7 @@ func (x *RemoveMcpServerResponse) String() string {
 func (*RemoveMcpServerResponse) ProtoMessage() {}
 
 func (x *RemoveMcpServerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[155]
+	mi := &file_agent_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11360,7 +11442,7 @@ func (x *RemoveMcpServerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveMcpServerResponse.ProtoReflect.Descriptor instead.
 func (*RemoveMcpServerResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{155}
+	return file_agent_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *RemoveMcpServerResponse) GetOk() bool {
@@ -11386,7 +11468,7 @@ type RestartMcpServerRequest struct {
 
 func (x *RestartMcpServerRequest) Reset() {
 	*x = RestartMcpServerRequest{}
-	mi := &file_agent_proto_msgTypes[156]
+	mi := &file_agent_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11398,7 +11480,7 @@ func (x *RestartMcpServerRequest) String() string {
 func (*RestartMcpServerRequest) ProtoMessage() {}
 
 func (x *RestartMcpServerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[156]
+	mi := &file_agent_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11411,7 +11493,7 @@ func (x *RestartMcpServerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestartMcpServerRequest.ProtoReflect.Descriptor instead.
 func (*RestartMcpServerRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{156}
+	return file_agent_proto_rawDescGZIP(), []int{157}
 }
 
 func (x *RestartMcpServerRequest) GetName() string {
@@ -11432,7 +11514,7 @@ type RestartMcpServerResponse struct {
 
 func (x *RestartMcpServerResponse) Reset() {
 	*x = RestartMcpServerResponse{}
-	mi := &file_agent_proto_msgTypes[157]
+	mi := &file_agent_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11444,7 +11526,7 @@ func (x *RestartMcpServerResponse) String() string {
 func (*RestartMcpServerResponse) ProtoMessage() {}
 
 func (x *RestartMcpServerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[157]
+	mi := &file_agent_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11457,7 +11539,7 @@ func (x *RestartMcpServerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestartMcpServerResponse.ProtoReflect.Descriptor instead.
 func (*RestartMcpServerResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{157}
+	return file_agent_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *RestartMcpServerResponse) GetOk() bool {
@@ -11493,7 +11575,7 @@ type ProfileModelChoices struct {
 
 func (x *ProfileModelChoices) Reset() {
 	*x = ProfileModelChoices{}
-	mi := &file_agent_proto_msgTypes[158]
+	mi := &file_agent_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11505,7 +11587,7 @@ func (x *ProfileModelChoices) String() string {
 func (*ProfileModelChoices) ProtoMessage() {}
 
 func (x *ProfileModelChoices) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[158]
+	mi := &file_agent_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11518,7 +11600,7 @@ func (x *ProfileModelChoices) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProfileModelChoices.ProtoReflect.Descriptor instead.
 func (*ProfileModelChoices) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{158}
+	return file_agent_proto_rawDescGZIP(), []int{159}
 }
 
 func (x *ProfileModelChoices) GetTierOverrides() map[string]string {
@@ -11545,7 +11627,7 @@ type TaskModelAssignment struct {
 
 func (x *TaskModelAssignment) Reset() {
 	*x = TaskModelAssignment{}
-	mi := &file_agent_proto_msgTypes[159]
+	mi := &file_agent_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11557,7 +11639,7 @@ func (x *TaskModelAssignment) String() string {
 func (*TaskModelAssignment) ProtoMessage() {}
 
 func (x *TaskModelAssignment) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[159]
+	mi := &file_agent_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11570,7 +11652,7 @@ func (x *TaskModelAssignment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskModelAssignment.ProtoReflect.Descriptor instead.
 func (*TaskModelAssignment) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{159}
+	return file_agent_proto_rawDescGZIP(), []int{160}
 }
 
 func (x *TaskModelAssignment) GetDestination() string {
@@ -11607,7 +11689,7 @@ type RoutingAssignments struct {
 
 func (x *RoutingAssignments) Reset() {
 	*x = RoutingAssignments{}
-	mi := &file_agent_proto_msgTypes[160]
+	mi := &file_agent_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11619,7 +11701,7 @@ func (x *RoutingAssignments) String() string {
 func (*RoutingAssignments) ProtoMessage() {}
 
 func (x *RoutingAssignments) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[160]
+	mi := &file_agent_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11632,7 +11714,7 @@ func (x *RoutingAssignments) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingAssignments.ProtoReflect.Descriptor instead.
 func (*RoutingAssignments) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{160}
+	return file_agent_proto_rawDescGZIP(), []int{161}
 }
 
 func (x *RoutingAssignments) GetPrimary() string {
@@ -11708,7 +11790,7 @@ type RoutingSnapshot struct {
 
 func (x *RoutingSnapshot) Reset() {
 	*x = RoutingSnapshot{}
-	mi := &file_agent_proto_msgTypes[161]
+	mi := &file_agent_proto_msgTypes[162]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11720,7 +11802,7 @@ func (x *RoutingSnapshot) String() string {
 func (*RoutingSnapshot) ProtoMessage() {}
 
 func (x *RoutingSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[161]
+	mi := &file_agent_proto_msgTypes[162]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11733,7 +11815,7 @@ func (x *RoutingSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutingSnapshot.ProtoReflect.Descriptor instead.
 func (*RoutingSnapshot) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{161}
+	return file_agent_proto_rawDescGZIP(), []int{162}
 }
 
 func (x *RoutingSnapshot) GetAssignments() *RoutingAssignments {
@@ -11768,13 +11850,14 @@ type CloudProfileInfo struct {
 	RecommendedQualityModels map[string]string    `protobuf:"bytes,13,rep,name=recommended_quality_models,json=recommendedQualityModels,proto3" json:"recommended_quality_models,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	AccountEmail             string               `protobuf:"bytes,14,opt,name=account_email,json=accountEmail,proto3" json:"account_email,omitempty"` // display metadata only; never a credential key
 	AccountDisplayName       string               `protobuf:"bytes,15,opt,name=account_display_name,json=accountDisplayName,proto3" json:"account_display_name,omitempty"`
+	ProfileLabel             string               `protobuf:"bytes,16,opt,name=profile_label,json=profileLabel,proto3" json:"profile_label,omitempty"` // user-chosen display name; empty shows name. Never a reference or credential key.
 	unknownFields            protoimpl.UnknownFields
 	sizeCache                protoimpl.SizeCache
 }
 
 func (x *CloudProfileInfo) Reset() {
 	*x = CloudProfileInfo{}
-	mi := &file_agent_proto_msgTypes[162]
+	mi := &file_agent_proto_msgTypes[163]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11786,7 +11869,7 @@ func (x *CloudProfileInfo) String() string {
 func (*CloudProfileInfo) ProtoMessage() {}
 
 func (x *CloudProfileInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[162]
+	mi := &file_agent_proto_msgTypes[163]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11799,7 +11882,7 @@ func (x *CloudProfileInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloudProfileInfo.ProtoReflect.Descriptor instead.
 func (*CloudProfileInfo) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{162}
+	return file_agent_proto_rawDescGZIP(), []int{163}
 }
 
 func (x *CloudProfileInfo) GetName() string {
@@ -11908,6 +11991,13 @@ func (x *CloudProfileInfo) GetAccountDisplayName() string {
 	return ""
 }
 
+func (x *CloudProfileInfo) GetProfileLabel() string {
+	if x != nil {
+		return x.ProfileLabel
+	}
+	return ""
+}
+
 type GetCloudProfilesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -11916,7 +12006,7 @@ type GetCloudProfilesRequest struct {
 
 func (x *GetCloudProfilesRequest) Reset() {
 	*x = GetCloudProfilesRequest{}
-	mi := &file_agent_proto_msgTypes[163]
+	mi := &file_agent_proto_msgTypes[164]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11928,7 +12018,7 @@ func (x *GetCloudProfilesRequest) String() string {
 func (*GetCloudProfilesRequest) ProtoMessage() {}
 
 func (x *GetCloudProfilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[163]
+	mi := &file_agent_proto_msgTypes[164]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11941,7 +12031,7 @@ func (x *GetCloudProfilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCloudProfilesRequest.ProtoReflect.Descriptor instead.
 func (*GetCloudProfilesRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{163}
+	return file_agent_proto_rawDescGZIP(), []int{164}
 }
 
 type GetCloudProfilesResponse struct {
@@ -11954,7 +12044,7 @@ type GetCloudProfilesResponse struct {
 
 func (x *GetCloudProfilesResponse) Reset() {
 	*x = GetCloudProfilesResponse{}
-	mi := &file_agent_proto_msgTypes[164]
+	mi := &file_agent_proto_msgTypes[165]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11966,7 +12056,7 @@ func (x *GetCloudProfilesResponse) String() string {
 func (*GetCloudProfilesResponse) ProtoMessage() {}
 
 func (x *GetCloudProfilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[164]
+	mi := &file_agent_proto_msgTypes[165]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11979,7 +12069,7 @@ func (x *GetCloudProfilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCloudProfilesResponse.ProtoReflect.Descriptor instead.
 func (*GetCloudProfilesResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{164}
+	return file_agent_proto_rawDescGZIP(), []int{165}
 }
 
 func (x *GetCloudProfilesResponse) GetProfiles() []*CloudProfileInfo {
@@ -12021,7 +12111,7 @@ type CloudProvider struct {
 
 func (x *CloudProvider) Reset() {
 	*x = CloudProvider{}
-	mi := &file_agent_proto_msgTypes[165]
+	mi := &file_agent_proto_msgTypes[166]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12033,7 +12123,7 @@ func (x *CloudProvider) String() string {
 func (*CloudProvider) ProtoMessage() {}
 
 func (x *CloudProvider) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[165]
+	mi := &file_agent_proto_msgTypes[166]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12046,7 +12136,7 @@ func (x *CloudProvider) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloudProvider.ProtoReflect.Descriptor instead.
 func (*CloudProvider) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{165}
+	return file_agent_proto_rawDescGZIP(), []int{166}
 }
 
 func (x *CloudProvider) GetId() string {
@@ -12120,7 +12210,7 @@ type GetCloudProvidersRequest struct {
 
 func (x *GetCloudProvidersRequest) Reset() {
 	*x = GetCloudProvidersRequest{}
-	mi := &file_agent_proto_msgTypes[166]
+	mi := &file_agent_proto_msgTypes[167]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12132,7 +12222,7 @@ func (x *GetCloudProvidersRequest) String() string {
 func (*GetCloudProvidersRequest) ProtoMessage() {}
 
 func (x *GetCloudProvidersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[166]
+	mi := &file_agent_proto_msgTypes[167]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12145,7 +12235,7 @@ func (x *GetCloudProvidersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCloudProvidersRequest.ProtoReflect.Descriptor instead.
 func (*GetCloudProvidersRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{166}
+	return file_agent_proto_rawDescGZIP(), []int{167}
 }
 
 type GetCloudProvidersResponse struct {
@@ -12163,7 +12253,7 @@ type GetCloudProvidersResponse struct {
 
 func (x *GetCloudProvidersResponse) Reset() {
 	*x = GetCloudProvidersResponse{}
-	mi := &file_agent_proto_msgTypes[167]
+	mi := &file_agent_proto_msgTypes[168]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12175,7 +12265,7 @@ func (x *GetCloudProvidersResponse) String() string {
 func (*GetCloudProvidersResponse) ProtoMessage() {}
 
 func (x *GetCloudProvidersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[167]
+	mi := &file_agent_proto_msgTypes[168]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12188,7 +12278,7 @@ func (x *GetCloudProvidersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCloudProvidersResponse.ProtoReflect.Descriptor instead.
 func (*GetCloudProvidersResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{167}
+	return file_agent_proto_rawDescGZIP(), []int{168}
 }
 
 func (x *GetCloudProvidersResponse) GetProviders() []*CloudProvider {
@@ -12235,7 +12325,7 @@ type UpdateRoutingAssignmentsRequest struct {
 
 func (x *UpdateRoutingAssignmentsRequest) Reset() {
 	*x = UpdateRoutingAssignmentsRequest{}
-	mi := &file_agent_proto_msgTypes[168]
+	mi := &file_agent_proto_msgTypes[169]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12247,7 +12337,7 @@ func (x *UpdateRoutingAssignmentsRequest) String() string {
 func (*UpdateRoutingAssignmentsRequest) ProtoMessage() {}
 
 func (x *UpdateRoutingAssignmentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[168]
+	mi := &file_agent_proto_msgTypes[169]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12260,7 +12350,7 @@ func (x *UpdateRoutingAssignmentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRoutingAssignmentsRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRoutingAssignmentsRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{168}
+	return file_agent_proto_rawDescGZIP(), []int{169}
 }
 
 func (x *UpdateRoutingAssignmentsRequest) GetAssignments() *RoutingAssignments {
@@ -12281,7 +12371,7 @@ type UpdateRoutingAssignmentsResponse struct {
 
 func (x *UpdateRoutingAssignmentsResponse) Reset() {
 	*x = UpdateRoutingAssignmentsResponse{}
-	mi := &file_agent_proto_msgTypes[169]
+	mi := &file_agent_proto_msgTypes[170]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12293,7 +12383,7 @@ func (x *UpdateRoutingAssignmentsResponse) String() string {
 func (*UpdateRoutingAssignmentsResponse) ProtoMessage() {}
 
 func (x *UpdateRoutingAssignmentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[169]
+	mi := &file_agent_proto_msgTypes[170]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12306,7 +12396,7 @@ func (x *UpdateRoutingAssignmentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRoutingAssignmentsResponse.ProtoReflect.Descriptor instead.
 func (*UpdateRoutingAssignmentsResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{169}
+	return file_agent_proto_rawDescGZIP(), []int{170}
 }
 
 func (x *UpdateRoutingAssignmentsResponse) GetOk() bool {
@@ -12339,7 +12429,7 @@ type SetActiveCloudProfileRequest struct {
 
 func (x *SetActiveCloudProfileRequest) Reset() {
 	*x = SetActiveCloudProfileRequest{}
-	mi := &file_agent_proto_msgTypes[170]
+	mi := &file_agent_proto_msgTypes[171]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12351,7 +12441,7 @@ func (x *SetActiveCloudProfileRequest) String() string {
 func (*SetActiveCloudProfileRequest) ProtoMessage() {}
 
 func (x *SetActiveCloudProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[170]
+	mi := &file_agent_proto_msgTypes[171]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12364,7 +12454,7 @@ func (x *SetActiveCloudProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetActiveCloudProfileRequest.ProtoReflect.Descriptor instead.
 func (*SetActiveCloudProfileRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{170}
+	return file_agent_proto_rawDescGZIP(), []int{171}
 }
 
 func (x *SetActiveCloudProfileRequest) GetName() string {
@@ -12384,7 +12474,7 @@ type SetActiveCloudProfileResponse struct {
 
 func (x *SetActiveCloudProfileResponse) Reset() {
 	*x = SetActiveCloudProfileResponse{}
-	mi := &file_agent_proto_msgTypes[171]
+	mi := &file_agent_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12396,7 +12486,7 @@ func (x *SetActiveCloudProfileResponse) String() string {
 func (*SetActiveCloudProfileResponse) ProtoMessage() {}
 
 func (x *SetActiveCloudProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[171]
+	mi := &file_agent_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12409,7 +12499,7 @@ func (x *SetActiveCloudProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetActiveCloudProfileResponse.ProtoReflect.Descriptor instead.
 func (*SetActiveCloudProfileResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{171}
+	return file_agent_proto_rawDescGZIP(), []int{172}
 }
 
 func (x *SetActiveCloudProfileResponse) GetOk() bool {
@@ -12435,7 +12525,7 @@ type SetBackupCloudProfileRequest struct {
 
 func (x *SetBackupCloudProfileRequest) Reset() {
 	*x = SetBackupCloudProfileRequest{}
-	mi := &file_agent_proto_msgTypes[172]
+	mi := &file_agent_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12447,7 +12537,7 @@ func (x *SetBackupCloudProfileRequest) String() string {
 func (*SetBackupCloudProfileRequest) ProtoMessage() {}
 
 func (x *SetBackupCloudProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[172]
+	mi := &file_agent_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12460,7 +12550,7 @@ func (x *SetBackupCloudProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetBackupCloudProfileRequest.ProtoReflect.Descriptor instead.
 func (*SetBackupCloudProfileRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{172}
+	return file_agent_proto_rawDescGZIP(), []int{173}
 }
 
 func (x *SetBackupCloudProfileRequest) GetName() string {
@@ -12480,7 +12570,7 @@ type SetBackupCloudProfileResponse struct {
 
 func (x *SetBackupCloudProfileResponse) Reset() {
 	*x = SetBackupCloudProfileResponse{}
-	mi := &file_agent_proto_msgTypes[173]
+	mi := &file_agent_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12492,7 +12582,7 @@ func (x *SetBackupCloudProfileResponse) String() string {
 func (*SetBackupCloudProfileResponse) ProtoMessage() {}
 
 func (x *SetBackupCloudProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[173]
+	mi := &file_agent_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12505,7 +12595,7 @@ func (x *SetBackupCloudProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetBackupCloudProfileResponse.ProtoReflect.Descriptor instead.
 func (*SetBackupCloudProfileResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{173}
+	return file_agent_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *SetBackupCloudProfileResponse) GetOk() bool {
@@ -12532,7 +12622,7 @@ type SetCloudProfileKeyRequest struct {
 
 func (x *SetCloudProfileKeyRequest) Reset() {
 	*x = SetCloudProfileKeyRequest{}
-	mi := &file_agent_proto_msgTypes[174]
+	mi := &file_agent_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12544,7 +12634,7 @@ func (x *SetCloudProfileKeyRequest) String() string {
 func (*SetCloudProfileKeyRequest) ProtoMessage() {}
 
 func (x *SetCloudProfileKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[174]
+	mi := &file_agent_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12557,7 +12647,7 @@ func (x *SetCloudProfileKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetCloudProfileKeyRequest.ProtoReflect.Descriptor instead.
 func (*SetCloudProfileKeyRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{174}
+	return file_agent_proto_rawDescGZIP(), []int{175}
 }
 
 func (x *SetCloudProfileKeyRequest) GetName() string {
@@ -12584,7 +12674,7 @@ type SetCloudProfileKeyResponse struct {
 
 func (x *SetCloudProfileKeyResponse) Reset() {
 	*x = SetCloudProfileKeyResponse{}
-	mi := &file_agent_proto_msgTypes[175]
+	mi := &file_agent_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12596,7 +12686,7 @@ func (x *SetCloudProfileKeyResponse) String() string {
 func (*SetCloudProfileKeyResponse) ProtoMessage() {}
 
 func (x *SetCloudProfileKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[175]
+	mi := &file_agent_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12609,7 +12699,7 @@ func (x *SetCloudProfileKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetCloudProfileKeyResponse.ProtoReflect.Descriptor instead.
 func (*SetCloudProfileKeyResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{175}
+	return file_agent_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *SetCloudProfileKeyResponse) GetOk() bool {
@@ -12640,14 +12730,15 @@ type UpsertCloudProfileRequest struct {
 	Region        *string                `protobuf:"bytes,9,opt,name=region,proto3,oneof" json:"region,omitempty"`
 	AwsProfile    *string                `protobuf:"bytes,10,opt,name=aws_profile,json=awsProfile,proto3,oneof" json:"aws_profile,omitempty"`
 	Structure     *CloudProfileStructure `protobuf:"bytes,11,opt,name=structure,proto3" json:"structure,omitempty"`
-	CreateOnly    bool                   `protobuf:"varint,12,opt,name=create_only,json=createOnly,proto3" json:"create_only,omitempty"` // reject an existing name rather than editing it
+	CreateOnly    bool                   `protobuf:"varint,12,opt,name=create_only,json=createOnly,proto3" json:"create_only,omitempty"`            // reject an existing name rather than editing it
+	ProfileLabel  *string                `protobuf:"bytes,13,opt,name=profile_label,json=profileLabel,proto3,oneof" json:"profile_label,omitempty"` // absent preserves; empty clears. Renames the account for display only.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpsertCloudProfileRequest) Reset() {
 	*x = UpsertCloudProfileRequest{}
-	mi := &file_agent_proto_msgTypes[176]
+	mi := &file_agent_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12659,7 +12750,7 @@ func (x *UpsertCloudProfileRequest) String() string {
 func (*UpsertCloudProfileRequest) ProtoMessage() {}
 
 func (x *UpsertCloudProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[176]
+	mi := &file_agent_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12672,7 +12763,7 @@ func (x *UpsertCloudProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertCloudProfileRequest.ProtoReflect.Descriptor instead.
 func (*UpsertCloudProfileRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{176}
+	return file_agent_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *UpsertCloudProfileRequest) GetName() string {
@@ -12760,6 +12851,13 @@ func (x *UpsertCloudProfileRequest) GetCreateOnly() bool {
 	return false
 }
 
+func (x *UpsertCloudProfileRequest) GetProfileLabel() string {
+	if x != nil && x.ProfileLabel != nil {
+		return *x.ProfileLabel
+	}
+	return ""
+}
+
 type UpsertCloudProfileResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
@@ -12771,7 +12869,7 @@ type UpsertCloudProfileResponse struct {
 
 func (x *UpsertCloudProfileResponse) Reset() {
 	*x = UpsertCloudProfileResponse{}
-	mi := &file_agent_proto_msgTypes[177]
+	mi := &file_agent_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12783,7 +12881,7 @@ func (x *UpsertCloudProfileResponse) String() string {
 func (*UpsertCloudProfileResponse) ProtoMessage() {}
 
 func (x *UpsertCloudProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[177]
+	mi := &file_agent_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12796,7 +12894,7 @@ func (x *UpsertCloudProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertCloudProfileResponse.ProtoReflect.Descriptor instead.
 func (*UpsertCloudProfileResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{177}
+	return file_agent_proto_rawDescGZIP(), []int{178}
 }
 
 func (x *UpsertCloudProfileResponse) GetOk() bool {
@@ -12829,7 +12927,7 @@ type RemoveCloudProfileRequest struct {
 
 func (x *RemoveCloudProfileRequest) Reset() {
 	*x = RemoveCloudProfileRequest{}
-	mi := &file_agent_proto_msgTypes[178]
+	mi := &file_agent_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12841,7 +12939,7 @@ func (x *RemoveCloudProfileRequest) String() string {
 func (*RemoveCloudProfileRequest) ProtoMessage() {}
 
 func (x *RemoveCloudProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[178]
+	mi := &file_agent_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12854,7 +12952,7 @@ func (x *RemoveCloudProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveCloudProfileRequest.ProtoReflect.Descriptor instead.
 func (*RemoveCloudProfileRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{178}
+	return file_agent_proto_rawDescGZIP(), []int{179}
 }
 
 func (x *RemoveCloudProfileRequest) GetName() string {
@@ -12874,7 +12972,7 @@ type RemoveCloudProfileResponse struct {
 
 func (x *RemoveCloudProfileResponse) Reset() {
 	*x = RemoveCloudProfileResponse{}
-	mi := &file_agent_proto_msgTypes[179]
+	mi := &file_agent_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12886,7 +12984,7 @@ func (x *RemoveCloudProfileResponse) String() string {
 func (*RemoveCloudProfileResponse) ProtoMessage() {}
 
 func (x *RemoveCloudProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[179]
+	mi := &file_agent_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12899,7 +12997,7 @@ func (x *RemoveCloudProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveCloudProfileResponse.ProtoReflect.Descriptor instead.
 func (*RemoveCloudProfileResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{179}
+	return file_agent_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *RemoveCloudProfileResponse) GetOk() bool {
@@ -12930,7 +13028,7 @@ type CloudModelInfo struct {
 
 func (x *CloudModelInfo) Reset() {
 	*x = CloudModelInfo{}
-	mi := &file_agent_proto_msgTypes[180]
+	mi := &file_agent_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12942,7 +13040,7 @@ func (x *CloudModelInfo) String() string {
 func (*CloudModelInfo) ProtoMessage() {}
 
 func (x *CloudModelInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[180]
+	mi := &file_agent_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12955,7 +13053,7 @@ func (x *CloudModelInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloudModelInfo.ProtoReflect.Descriptor instead.
 func (*CloudModelInfo) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{180}
+	return file_agent_proto_rawDescGZIP(), []int{181}
 }
 
 func (x *CloudModelInfo) GetId() string {
@@ -12995,7 +13093,7 @@ type ListCloudProfileModelsRequest struct {
 
 func (x *ListCloudProfileModelsRequest) Reset() {
 	*x = ListCloudProfileModelsRequest{}
-	mi := &file_agent_proto_msgTypes[181]
+	mi := &file_agent_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13007,7 +13105,7 @@ func (x *ListCloudProfileModelsRequest) String() string {
 func (*ListCloudProfileModelsRequest) ProtoMessage() {}
 
 func (x *ListCloudProfileModelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[181]
+	mi := &file_agent_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13020,7 +13118,7 @@ func (x *ListCloudProfileModelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCloudProfileModelsRequest.ProtoReflect.Descriptor instead.
 func (*ListCloudProfileModelsRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{181}
+	return file_agent_proto_rawDescGZIP(), []int{182}
 }
 
 func (x *ListCloudProfileModelsRequest) GetProfileName() string {
@@ -13042,7 +13140,7 @@ type ListCloudProfileModelsResponse struct {
 
 func (x *ListCloudProfileModelsResponse) Reset() {
 	*x = ListCloudProfileModelsResponse{}
-	mi := &file_agent_proto_msgTypes[182]
+	mi := &file_agent_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13054,7 +13152,7 @@ func (x *ListCloudProfileModelsResponse) String() string {
 func (*ListCloudProfileModelsResponse) ProtoMessage() {}
 
 func (x *ListCloudProfileModelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[182]
+	mi := &file_agent_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13067,7 +13165,7 @@ func (x *ListCloudProfileModelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCloudProfileModelsResponse.ProtoReflect.Descriptor instead.
 func (*ListCloudProfileModelsResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{182}
+	return file_agent_proto_rawDescGZIP(), []int{183}
 }
 
 func (x *ListCloudProfileModelsResponse) GetModels() []*CloudModelInfo {
@@ -13119,7 +13217,7 @@ type CatalogMetadata struct {
 
 func (x *CatalogMetadata) Reset() {
 	*x = CatalogMetadata{}
-	mi := &file_agent_proto_msgTypes[183]
+	mi := &file_agent_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13131,7 +13229,7 @@ func (x *CatalogMetadata) String() string {
 func (*CatalogMetadata) ProtoMessage() {}
 
 func (x *CatalogMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[183]
+	mi := &file_agent_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13144,7 +13242,7 @@ func (x *CatalogMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CatalogMetadata.ProtoReflect.Descriptor instead.
 func (*CatalogMetadata) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{183}
+	return file_agent_proto_rawDescGZIP(), []int{184}
 }
 
 func (x *CatalogMetadata) GetDisplayName() string {
@@ -13246,7 +13344,7 @@ type CatalogAccountObservation struct {
 
 func (x *CatalogAccountObservation) Reset() {
 	*x = CatalogAccountObservation{}
-	mi := &file_agent_proto_msgTypes[184]
+	mi := &file_agent_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13258,7 +13356,7 @@ func (x *CatalogAccountObservation) String() string {
 func (*CatalogAccountObservation) ProtoMessage() {}
 
 func (x *CatalogAccountObservation) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[184]
+	mi := &file_agent_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13271,7 +13369,7 @@ func (x *CatalogAccountObservation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CatalogAccountObservation.ProtoReflect.Descriptor instead.
 func (*CatalogAccountObservation) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{184}
+	return file_agent_proto_rawDescGZIP(), []int{185}
 }
 
 func (x *CatalogAccountObservation) GetProfile() string {
@@ -13310,7 +13408,7 @@ type CatalogAccountStatus struct {
 
 func (x *CatalogAccountStatus) Reset() {
 	*x = CatalogAccountStatus{}
-	mi := &file_agent_proto_msgTypes[185]
+	mi := &file_agent_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13322,7 +13420,7 @@ func (x *CatalogAccountStatus) String() string {
 func (*CatalogAccountStatus) ProtoMessage() {}
 
 func (x *CatalogAccountStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[185]
+	mi := &file_agent_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13335,7 +13433,7 @@ func (x *CatalogAccountStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CatalogAccountStatus.ProtoReflect.Descriptor instead.
 func (*CatalogAccountStatus) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{185}
+	return file_agent_proto_rawDescGZIP(), []int{186}
 }
 
 func (x *CatalogAccountStatus) GetProfile() string {
@@ -13371,7 +13469,7 @@ type StartChatGPTLoginRequest struct {
 
 func (x *StartChatGPTLoginRequest) Reset() {
 	*x = StartChatGPTLoginRequest{}
-	mi := &file_agent_proto_msgTypes[186]
+	mi := &file_agent_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13383,7 +13481,7 @@ func (x *StartChatGPTLoginRequest) String() string {
 func (*StartChatGPTLoginRequest) ProtoMessage() {}
 
 func (x *StartChatGPTLoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[186]
+	mi := &file_agent_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13396,7 +13494,7 @@ func (x *StartChatGPTLoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartChatGPTLoginRequest.ProtoReflect.Descriptor instead.
 func (*StartChatGPTLoginRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{186}
+	return file_agent_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *StartChatGPTLoginRequest) GetProfileName() string {
@@ -13445,7 +13543,7 @@ type StartChatGPTLoginEvent struct {
 
 func (x *StartChatGPTLoginEvent) Reset() {
 	*x = StartChatGPTLoginEvent{}
-	mi := &file_agent_proto_msgTypes[187]
+	mi := &file_agent_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13457,7 +13555,7 @@ func (x *StartChatGPTLoginEvent) String() string {
 func (*StartChatGPTLoginEvent) ProtoMessage() {}
 
 func (x *StartChatGPTLoginEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[187]
+	mi := &file_agent_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13470,7 +13568,7 @@ func (x *StartChatGPTLoginEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartChatGPTLoginEvent.ProtoReflect.Descriptor instead.
 func (*StartChatGPTLoginEvent) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{187}
+	return file_agent_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *StartChatGPTLoginEvent) GetVerificationUrl() string {
@@ -13534,7 +13632,7 @@ type StartClaudeLoginRequest struct {
 
 func (x *StartClaudeLoginRequest) Reset() {
 	*x = StartClaudeLoginRequest{}
-	mi := &file_agent_proto_msgTypes[188]
+	mi := &file_agent_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13546,7 +13644,7 @@ func (x *StartClaudeLoginRequest) String() string {
 func (*StartClaudeLoginRequest) ProtoMessage() {}
 
 func (x *StartClaudeLoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[188]
+	mi := &file_agent_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13559,7 +13657,7 @@ func (x *StartClaudeLoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartClaudeLoginRequest.ProtoReflect.Descriptor instead.
 func (*StartClaudeLoginRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{188}
+	return file_agent_proto_rawDescGZIP(), []int{189}
 }
 
 func (x *StartClaudeLoginRequest) GetProfileName() string {
@@ -13610,7 +13708,7 @@ type StartClaudeLoginEvent struct {
 
 func (x *StartClaudeLoginEvent) Reset() {
 	*x = StartClaudeLoginEvent{}
-	mi := &file_agent_proto_msgTypes[189]
+	mi := &file_agent_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13622,7 +13720,7 @@ func (x *StartClaudeLoginEvent) String() string {
 func (*StartClaudeLoginEvent) ProtoMessage() {}
 
 func (x *StartClaudeLoginEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[189]
+	mi := &file_agent_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13635,7 +13733,7 @@ func (x *StartClaudeLoginEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartClaudeLoginEvent.ProtoReflect.Descriptor instead.
 func (*StartClaudeLoginEvent) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{189}
+	return file_agent_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *StartClaudeLoginEvent) GetAuthorizeUrl() string {
@@ -13697,7 +13795,7 @@ type SubmitClaudeLoginCodeRequest struct {
 
 func (x *SubmitClaudeLoginCodeRequest) Reset() {
 	*x = SubmitClaudeLoginCodeRequest{}
-	mi := &file_agent_proto_msgTypes[190]
+	mi := &file_agent_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13709,7 +13807,7 @@ func (x *SubmitClaudeLoginCodeRequest) String() string {
 func (*SubmitClaudeLoginCodeRequest) ProtoMessage() {}
 
 func (x *SubmitClaudeLoginCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[190]
+	mi := &file_agent_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13722,7 +13820,7 @@ func (x *SubmitClaudeLoginCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitClaudeLoginCodeRequest.ProtoReflect.Descriptor instead.
 func (*SubmitClaudeLoginCodeRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{190}
+	return file_agent_proto_rawDescGZIP(), []int{191}
 }
 
 func (x *SubmitClaudeLoginCodeRequest) GetLoginId() string {
@@ -13749,7 +13847,7 @@ type SubmitClaudeLoginCodeResponse struct {
 
 func (x *SubmitClaudeLoginCodeResponse) Reset() {
 	*x = SubmitClaudeLoginCodeResponse{}
-	mi := &file_agent_proto_msgTypes[191]
+	mi := &file_agent_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13761,7 +13859,7 @@ func (x *SubmitClaudeLoginCodeResponse) String() string {
 func (*SubmitClaudeLoginCodeResponse) ProtoMessage() {}
 
 func (x *SubmitClaudeLoginCodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[191]
+	mi := &file_agent_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13774,7 +13872,7 @@ func (x *SubmitClaudeLoginCodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitClaudeLoginCodeResponse.ProtoReflect.Descriptor instead.
 func (*SubmitClaudeLoginCodeResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{191}
+	return file_agent_proto_rawDescGZIP(), []int{192}
 }
 
 func (x *SubmitClaudeLoginCodeResponse) GetAccepted() bool {
@@ -13807,7 +13905,7 @@ type AttachConversationRequest struct {
 
 func (x *AttachConversationRequest) Reset() {
 	*x = AttachConversationRequest{}
-	mi := &file_agent_proto_msgTypes[192]
+	mi := &file_agent_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13819,7 +13917,7 @@ func (x *AttachConversationRequest) String() string {
 func (*AttachConversationRequest) ProtoMessage() {}
 
 func (x *AttachConversationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[192]
+	mi := &file_agent_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13832,7 +13930,7 @@ func (x *AttachConversationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachConversationRequest.ProtoReflect.Descriptor instead.
 func (*AttachConversationRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{192}
+	return file_agent_proto_rawDescGZIP(), []int{193}
 }
 
 func (x *AttachConversationRequest) GetConversationId() string {
@@ -13899,7 +13997,7 @@ type HostToWorker struct {
 
 func (x *HostToWorker) Reset() {
 	*x = HostToWorker{}
-	mi := &file_agent_proto_msgTypes[193]
+	mi := &file_agent_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13911,7 +14009,7 @@ func (x *HostToWorker) String() string {
 func (*HostToWorker) ProtoMessage() {}
 
 func (x *HostToWorker) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[193]
+	mi := &file_agent_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13924,7 +14022,7 @@ func (x *HostToWorker) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostToWorker.ProtoReflect.Descriptor instead.
 func (*HostToWorker) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{193}
+	return file_agent_proto_rawDescGZIP(), []int{194}
 }
 
 func (x *HostToWorker) GetMsg() isHostToWorker_Msg {
@@ -14209,7 +14307,7 @@ type PermissionUpdate struct {
 
 func (x *PermissionUpdate) Reset() {
 	*x = PermissionUpdate{}
-	mi := &file_agent_proto_msgTypes[194]
+	mi := &file_agent_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14221,7 +14319,7 @@ func (x *PermissionUpdate) String() string {
 func (*PermissionUpdate) ProtoMessage() {}
 
 func (x *PermissionUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[194]
+	mi := &file_agent_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14234,7 +14332,7 @@ func (x *PermissionUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionUpdate.ProtoReflect.Descriptor instead.
 func (*PermissionUpdate) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{194}
+	return file_agent_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *PermissionUpdate) GetMode() string {
@@ -14283,7 +14381,7 @@ type WorkerToHost struct {
 
 func (x *WorkerToHost) Reset() {
 	*x = WorkerToHost{}
-	mi := &file_agent_proto_msgTypes[195]
+	mi := &file_agent_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14295,7 +14393,7 @@ func (x *WorkerToHost) String() string {
 func (*WorkerToHost) ProtoMessage() {}
 
 func (x *WorkerToHost) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[195]
+	mi := &file_agent_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14308,7 +14406,7 @@ func (x *WorkerToHost) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerToHost.ProtoReflect.Descriptor instead.
 func (*WorkerToHost) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{195}
+	return file_agent_proto_rawDescGZIP(), []int{196}
 }
 
 func (x *WorkerToHost) GetMsg() isWorkerToHost_Msg {
@@ -14664,7 +14762,7 @@ type StartTurn struct {
 
 func (x *StartTurn) Reset() {
 	*x = StartTurn{}
-	mi := &file_agent_proto_msgTypes[196]
+	mi := &file_agent_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14676,7 +14774,7 @@ func (x *StartTurn) String() string {
 func (*StartTurn) ProtoMessage() {}
 
 func (x *StartTurn) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[196]
+	mi := &file_agent_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14689,7 +14787,7 @@ func (x *StartTurn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartTurn.ProtoReflect.Descriptor instead.
 func (*StartTurn) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{196}
+	return file_agent_proto_rawDescGZIP(), []int{197}
 }
 
 func (x *StartTurn) GetAccounting() *AccountingWork {
@@ -14840,7 +14938,7 @@ type WorkerModelAuthorizationRequest struct {
 
 func (x *WorkerModelAuthorizationRequest) Reset() {
 	*x = WorkerModelAuthorizationRequest{}
-	mi := &file_agent_proto_msgTypes[197]
+	mi := &file_agent_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14852,7 +14950,7 @@ func (x *WorkerModelAuthorizationRequest) String() string {
 func (*WorkerModelAuthorizationRequest) ProtoMessage() {}
 
 func (x *WorkerModelAuthorizationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[197]
+	mi := &file_agent_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14865,7 +14963,7 @@ func (x *WorkerModelAuthorizationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerModelAuthorizationRequest.ProtoReflect.Descriptor instead.
 func (*WorkerModelAuthorizationRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{197}
+	return file_agent_proto_rawDescGZIP(), []int{198}
 }
 
 func (x *WorkerModelAuthorizationRequest) GetId() uint64 {
@@ -14913,7 +15011,7 @@ type WorkerModelAuthorizationResponse struct {
 
 func (x *WorkerModelAuthorizationResponse) Reset() {
 	*x = WorkerModelAuthorizationResponse{}
-	mi := &file_agent_proto_msgTypes[198]
+	mi := &file_agent_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14925,7 +15023,7 @@ func (x *WorkerModelAuthorizationResponse) String() string {
 func (*WorkerModelAuthorizationResponse) ProtoMessage() {}
 
 func (x *WorkerModelAuthorizationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[198]
+	mi := &file_agent_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14938,7 +15036,7 @@ func (x *WorkerModelAuthorizationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerModelAuthorizationResponse.ProtoReflect.Descriptor instead.
 func (*WorkerModelAuthorizationResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{198}
+	return file_agent_proto_rawDescGZIP(), []int{199}
 }
 
 func (x *WorkerModelAuthorizationResponse) GetId() uint64 {
@@ -14970,7 +15068,7 @@ type LLMMessage struct {
 
 func (x *LLMMessage) Reset() {
 	*x = LLMMessage{}
-	mi := &file_agent_proto_msgTypes[199]
+	mi := &file_agent_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14982,7 +15080,7 @@ func (x *LLMMessage) String() string {
 func (*LLMMessage) ProtoMessage() {}
 
 func (x *LLMMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[199]
+	mi := &file_agent_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14995,7 +15093,7 @@ func (x *LLMMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LLMMessage.ProtoReflect.Descriptor instead.
 func (*LLMMessage) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{199}
+	return file_agent_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *LLMMessage) GetRole() string {
@@ -15063,7 +15161,7 @@ type WorkerEvent struct {
 
 func (x *WorkerEvent) Reset() {
 	*x = WorkerEvent{}
-	mi := &file_agent_proto_msgTypes[200]
+	mi := &file_agent_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15075,7 +15173,7 @@ func (x *WorkerEvent) String() string {
 func (*WorkerEvent) ProtoMessage() {}
 
 func (x *WorkerEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[200]
+	mi := &file_agent_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15088,7 +15186,7 @@ func (x *WorkerEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerEvent.ProtoReflect.Descriptor instead.
 func (*WorkerEvent) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{200}
+	return file_agent_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *WorkerEvent) GetKind() WorkerEventKind {
@@ -15283,7 +15381,7 @@ type PermissionRequest struct {
 
 func (x *PermissionRequest) Reset() {
 	*x = PermissionRequest{}
-	mi := &file_agent_proto_msgTypes[201]
+	mi := &file_agent_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15295,7 +15393,7 @@ func (x *PermissionRequest) String() string {
 func (*PermissionRequest) ProtoMessage() {}
 
 func (x *PermissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[201]
+	mi := &file_agent_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15308,7 +15406,7 @@ func (x *PermissionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionRequest.ProtoReflect.Descriptor instead.
 func (*PermissionRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{201}
+	return file_agent_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *PermissionRequest) GetDisclosure() string {
@@ -15373,7 +15471,7 @@ type PermissionResponse struct {
 
 func (x *PermissionResponse) Reset() {
 	*x = PermissionResponse{}
-	mi := &file_agent_proto_msgTypes[202]
+	mi := &file_agent_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15385,7 +15483,7 @@ func (x *PermissionResponse) String() string {
 func (*PermissionResponse) ProtoMessage() {}
 
 func (x *PermissionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[202]
+	mi := &file_agent_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15398,7 +15496,7 @@ func (x *PermissionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionResponse.ProtoReflect.Descriptor instead.
 func (*PermissionResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{202}
+	return file_agent_proto_rawDescGZIP(), []int{203}
 }
 
 func (x *PermissionResponse) GetId() uint64 {
@@ -15444,7 +15542,7 @@ type SessionProfileRequest struct {
 
 func (x *SessionProfileRequest) Reset() {
 	*x = SessionProfileRequest{}
-	mi := &file_agent_proto_msgTypes[203]
+	mi := &file_agent_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15456,7 +15554,7 @@ func (x *SessionProfileRequest) String() string {
 func (*SessionProfileRequest) ProtoMessage() {}
 
 func (x *SessionProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[203]
+	mi := &file_agent_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15469,7 +15567,7 @@ func (x *SessionProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionProfileRequest.ProtoReflect.Descriptor instead.
 func (*SessionProfileRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{203}
+	return file_agent_proto_rawDescGZIP(), []int{204}
 }
 
 func (x *SessionProfileRequest) GetReadOnly() bool {
@@ -15512,7 +15610,7 @@ type SessionProfileResponse struct {
 
 func (x *SessionProfileResponse) Reset() {
 	*x = SessionProfileResponse{}
-	mi := &file_agent_proto_msgTypes[204]
+	mi := &file_agent_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15524,7 +15622,7 @@ func (x *SessionProfileResponse) String() string {
 func (*SessionProfileResponse) ProtoMessage() {}
 
 func (x *SessionProfileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[204]
+	mi := &file_agent_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15537,7 +15635,7 @@ func (x *SessionProfileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionProfileResponse.ProtoReflect.Descriptor instead.
 func (*SessionProfileResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{204}
+	return file_agent_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *SessionProfileResponse) GetProfileJson() string {
@@ -15580,7 +15678,7 @@ type PersistTurn struct {
 
 func (x *PersistTurn) Reset() {
 	*x = PersistTurn{}
-	mi := &file_agent_proto_msgTypes[205]
+	mi := &file_agent_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15592,7 +15690,7 @@ func (x *PersistTurn) String() string {
 func (*PersistTurn) ProtoMessage() {}
 
 func (x *PersistTurn) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[205]
+	mi := &file_agent_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15605,7 +15703,7 @@ func (x *PersistTurn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PersistTurn.ProtoReflect.Descriptor instead.
 func (*PersistTurn) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{205}
+	return file_agent_proto_rawDescGZIP(), []int{206}
 }
 
 func (x *PersistTurn) GetMessage() *LLMMessage {
@@ -15646,7 +15744,7 @@ type EnsureSubagentConversation struct {
 
 func (x *EnsureSubagentConversation) Reset() {
 	*x = EnsureSubagentConversation{}
-	mi := &file_agent_proto_msgTypes[206]
+	mi := &file_agent_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15658,7 +15756,7 @@ func (x *EnsureSubagentConversation) String() string {
 func (*EnsureSubagentConversation) ProtoMessage() {}
 
 func (x *EnsureSubagentConversation) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[206]
+	mi := &file_agent_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15671,7 +15769,7 @@ func (x *EnsureSubagentConversation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnsureSubagentConversation.ProtoReflect.Descriptor instead.
 func (*EnsureSubagentConversation) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{206}
+	return file_agent_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *EnsureSubagentConversation) GetId() string {
@@ -15732,7 +15830,7 @@ type TurnDone struct {
 
 func (x *TurnDone) Reset() {
 	*x = TurnDone{}
-	mi := &file_agent_proto_msgTypes[207]
+	mi := &file_agent_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15744,7 +15842,7 @@ func (x *TurnDone) String() string {
 func (*TurnDone) ProtoMessage() {}
 
 func (x *TurnDone) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[207]
+	mi := &file_agent_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15757,7 +15855,7 @@ func (x *TurnDone) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnDone.ProtoReflect.Descriptor instead.
 func (*TurnDone) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{207}
+	return file_agent_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *TurnDone) GetFinalText() string {
@@ -15820,7 +15918,7 @@ type TurnError struct {
 
 func (x *TurnError) Reset() {
 	*x = TurnError{}
-	mi := &file_agent_proto_msgTypes[208]
+	mi := &file_agent_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15832,7 +15930,7 @@ func (x *TurnError) String() string {
 func (*TurnError) ProtoMessage() {}
 
 func (x *TurnError) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[208]
+	mi := &file_agent_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15845,7 +15943,7 @@ func (x *TurnError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnError.ProtoReflect.Descriptor instead.
 func (*TurnError) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{208}
+	return file_agent_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *TurnError) GetMessage() string {
@@ -15871,7 +15969,7 @@ type Cancel struct {
 
 func (x *Cancel) Reset() {
 	*x = Cancel{}
-	mi := &file_agent_proto_msgTypes[209]
+	mi := &file_agent_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15883,7 +15981,7 @@ func (x *Cancel) String() string {
 func (*Cancel) ProtoMessage() {}
 
 func (x *Cancel) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[209]
+	mi := &file_agent_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15896,7 +15994,7 @@ func (x *Cancel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cancel.ProtoReflect.Descriptor instead.
 func (*Cancel) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{209}
+	return file_agent_proto_rawDescGZIP(), []int{210}
 }
 
 // ConfigSnapshot carries the config fields the worker needs to build its
@@ -15983,7 +16081,7 @@ type ConfigSnapshot struct {
 
 func (x *ConfigSnapshot) Reset() {
 	*x = ConfigSnapshot{}
-	mi := &file_agent_proto_msgTypes[210]
+	mi := &file_agent_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15995,7 +16093,7 @@ func (x *ConfigSnapshot) String() string {
 func (*ConfigSnapshot) ProtoMessage() {}
 
 func (x *ConfigSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[210]
+	mi := &file_agent_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16008,7 +16106,7 @@ func (x *ConfigSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigSnapshot.ProtoReflect.Descriptor instead.
 func (*ConfigSnapshot) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{210}
+	return file_agent_proto_rawDescGZIP(), []int{211}
 }
 
 func (x *ConfigSnapshot) GetActiveCloudProfile() string {
@@ -16355,7 +16453,7 @@ type ModelMetadataEntry struct {
 
 func (x *ModelMetadataEntry) Reset() {
 	*x = ModelMetadataEntry{}
-	mi := &file_agent_proto_msgTypes[211]
+	mi := &file_agent_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16367,7 +16465,7 @@ func (x *ModelMetadataEntry) String() string {
 func (*ModelMetadataEntry) ProtoMessage() {}
 
 func (x *ModelMetadataEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[211]
+	mi := &file_agent_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16380,7 +16478,7 @@ func (x *ModelMetadataEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelMetadataEntry.ProtoReflect.Descriptor instead.
 func (*ModelMetadataEntry) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{211}
+	return file_agent_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *ModelMetadataEntry) GetProvider() string {
@@ -16445,7 +16543,7 @@ type CredentialRequest struct {
 
 func (x *CredentialRequest) Reset() {
 	*x = CredentialRequest{}
-	mi := &file_agent_proto_msgTypes[212]
+	mi := &file_agent_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16457,7 +16555,7 @@ func (x *CredentialRequest) String() string {
 func (*CredentialRequest) ProtoMessage() {}
 
 func (x *CredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[212]
+	mi := &file_agent_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16470,7 +16568,7 @@ func (x *CredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CredentialRequest.ProtoReflect.Descriptor instead.
 func (*CredentialRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{212}
+	return file_agent_proto_rawDescGZIP(), []int{213}
 }
 
 func (x *CredentialRequest) GetId() uint64 {
@@ -16501,7 +16599,7 @@ type CredentialResponse struct {
 
 func (x *CredentialResponse) Reset() {
 	*x = CredentialResponse{}
-	mi := &file_agent_proto_msgTypes[213]
+	mi := &file_agent_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16513,7 +16611,7 @@ func (x *CredentialResponse) String() string {
 func (*CredentialResponse) ProtoMessage() {}
 
 func (x *CredentialResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[213]
+	mi := &file_agent_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16526,7 +16624,7 @@ func (x *CredentialResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CredentialResponse.ProtoReflect.Descriptor instead.
 func (*CredentialResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{213}
+	return file_agent_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *CredentialResponse) GetId() uint64 {
@@ -16583,7 +16681,7 @@ type OpenInferenceRequest struct {
 
 func (x *OpenInferenceRequest) Reset() {
 	*x = OpenInferenceRequest{}
-	mi := &file_agent_proto_msgTypes[214]
+	mi := &file_agent_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16595,7 +16693,7 @@ func (x *OpenInferenceRequest) String() string {
 func (*OpenInferenceRequest) ProtoMessage() {}
 
 func (x *OpenInferenceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[214]
+	mi := &file_agent_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16608,7 +16706,7 @@ func (x *OpenInferenceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenInferenceRequest.ProtoReflect.Descriptor instead.
 func (*OpenInferenceRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{214}
+	return file_agent_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *OpenInferenceRequest) GetId() uint64 {
@@ -16675,7 +16773,7 @@ type LLMChatRequest struct {
 
 func (x *LLMChatRequest) Reset() {
 	*x = LLMChatRequest{}
-	mi := &file_agent_proto_msgTypes[215]
+	mi := &file_agent_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16687,7 +16785,7 @@ func (x *LLMChatRequest) String() string {
 func (*LLMChatRequest) ProtoMessage() {}
 
 func (x *LLMChatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[215]
+	mi := &file_agent_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16700,7 +16798,7 @@ func (x *LLMChatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LLMChatRequest.ProtoReflect.Descriptor instead.
 func (*LLMChatRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{215}
+	return file_agent_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *LLMChatRequest) GetModel() string {
@@ -16792,7 +16890,7 @@ type LLMTool struct {
 
 func (x *LLMTool) Reset() {
 	*x = LLMTool{}
-	mi := &file_agent_proto_msgTypes[216]
+	mi := &file_agent_proto_msgTypes[217]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16804,7 +16902,7 @@ func (x *LLMTool) String() string {
 func (*LLMTool) ProtoMessage() {}
 
 func (x *LLMTool) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[216]
+	mi := &file_agent_proto_msgTypes[217]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16817,7 +16915,7 @@ func (x *LLMTool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LLMTool.ProtoReflect.Descriptor instead.
 func (*LLMTool) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{216}
+	return file_agent_proto_rawDescGZIP(), []int{217}
 }
 
 func (x *LLMTool) GetName() string {
@@ -16861,7 +16959,7 @@ type OpenInferenceEvent struct {
 
 func (x *OpenInferenceEvent) Reset() {
 	*x = OpenInferenceEvent{}
-	mi := &file_agent_proto_msgTypes[217]
+	mi := &file_agent_proto_msgTypes[218]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16873,7 +16971,7 @@ func (x *OpenInferenceEvent) String() string {
 func (*OpenInferenceEvent) ProtoMessage() {}
 
 func (x *OpenInferenceEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[217]
+	mi := &file_agent_proto_msgTypes[218]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16886,7 +16984,7 @@ func (x *OpenInferenceEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenInferenceEvent.ProtoReflect.Descriptor instead.
 func (*OpenInferenceEvent) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{217}
+	return file_agent_proto_rawDescGZIP(), []int{218}
 }
 
 func (x *OpenInferenceEvent) GetId() uint64 {
@@ -16994,7 +17092,7 @@ type LLMStreamEvent struct {
 
 func (x *LLMStreamEvent) Reset() {
 	*x = LLMStreamEvent{}
-	mi := &file_agent_proto_msgTypes[218]
+	mi := &file_agent_proto_msgTypes[219]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17006,7 +17104,7 @@ func (x *LLMStreamEvent) String() string {
 func (*LLMStreamEvent) ProtoMessage() {}
 
 func (x *LLMStreamEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[218]
+	mi := &file_agent_proto_msgTypes[219]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17019,7 +17117,7 @@ func (x *LLMStreamEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LLMStreamEvent.ProtoReflect.Descriptor instead.
 func (*LLMStreamEvent) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{218}
+	return file_agent_proto_rawDescGZIP(), []int{219}
 }
 
 func (x *LLMStreamEvent) GetType() string {
@@ -17123,7 +17221,7 @@ type ServingRouteInfo struct {
 
 func (x *ServingRouteInfo) Reset() {
 	*x = ServingRouteInfo{}
-	mi := &file_agent_proto_msgTypes[219]
+	mi := &file_agent_proto_msgTypes[220]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17135,7 +17233,7 @@ func (x *ServingRouteInfo) String() string {
 func (*ServingRouteInfo) ProtoMessage() {}
 
 func (x *ServingRouteInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[219]
+	mi := &file_agent_proto_msgTypes[220]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17148,7 +17246,7 @@ func (x *ServingRouteInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServingRouteInfo.ProtoReflect.Descriptor instead.
 func (*ServingRouteInfo) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{219}
+	return file_agent_proto_rawDescGZIP(), []int{220}
 }
 
 func (x *ServingRouteInfo) GetProvider() string {
@@ -17223,7 +17321,7 @@ type CloudProfileStructure struct {
 
 func (x *CloudProfileStructure) Reset() {
 	*x = CloudProfileStructure{}
-	mi := &file_agent_proto_msgTypes[220]
+	mi := &file_agent_proto_msgTypes[221]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17235,7 +17333,7 @@ func (x *CloudProfileStructure) String() string {
 func (*CloudProfileStructure) ProtoMessage() {}
 
 func (x *CloudProfileStructure) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[220]
+	mi := &file_agent_proto_msgTypes[221]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17248,7 +17346,7 @@ func (x *CloudProfileStructure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloudProfileStructure.ProtoReflect.Descriptor instead.
 func (*CloudProfileStructure) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{220}
+	return file_agent_proto_rawDescGZIP(), []int{221}
 }
 
 func (x *CloudProfileStructure) GetFlavor() string {
@@ -17319,7 +17417,7 @@ type RuntimeRequestAccounting struct {
 
 func (x *RuntimeRequestAccounting) Reset() {
 	*x = RuntimeRequestAccounting{}
-	mi := &file_agent_proto_msgTypes[221]
+	mi := &file_agent_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17331,7 +17429,7 @@ func (x *RuntimeRequestAccounting) String() string {
 func (*RuntimeRequestAccounting) ProtoMessage() {}
 
 func (x *RuntimeRequestAccounting) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[221]
+	mi := &file_agent_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17344,7 +17442,7 @@ func (x *RuntimeRequestAccounting) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeRequestAccounting.ProtoReflect.Descriptor instead.
 func (*RuntimeRequestAccounting) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{221}
+	return file_agent_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *RuntimeRequestAccounting) GetModel() string {
@@ -17428,7 +17526,7 @@ type CloudReauthenticationRequest struct {
 
 func (x *CloudReauthenticationRequest) Reset() {
 	*x = CloudReauthenticationRequest{}
-	mi := &file_agent_proto_msgTypes[222]
+	mi := &file_agent_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17440,7 +17538,7 @@ func (x *CloudReauthenticationRequest) String() string {
 func (*CloudReauthenticationRequest) ProtoMessage() {}
 
 func (x *CloudReauthenticationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[222]
+	mi := &file_agent_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17453,7 +17551,7 @@ func (x *CloudReauthenticationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloudReauthenticationRequest.ProtoReflect.Descriptor instead.
 func (*CloudReauthenticationRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{222}
+	return file_agent_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *CloudReauthenticationRequest) GetProfileName() string {
@@ -17490,7 +17588,7 @@ type CloudLoginEvent struct {
 
 func (x *CloudLoginEvent) Reset() {
 	*x = CloudLoginEvent{}
-	mi := &file_agent_proto_msgTypes[223]
+	mi := &file_agent_proto_msgTypes[224]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17502,7 +17600,7 @@ func (x *CloudLoginEvent) String() string {
 func (*CloudLoginEvent) ProtoMessage() {}
 
 func (x *CloudLoginEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[223]
+	mi := &file_agent_proto_msgTypes[224]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17515,7 +17613,7 @@ func (x *CloudLoginEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloudLoginEvent.ProtoReflect.Descriptor instead.
 func (*CloudLoginEvent) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{223}
+	return file_agent_proto_rawDescGZIP(), []int{224}
 }
 
 func (x *CloudLoginEvent) GetProfileName() string {
@@ -17609,7 +17707,7 @@ type CredentialFailure struct {
 
 func (x *CredentialFailure) Reset() {
 	*x = CredentialFailure{}
-	mi := &file_agent_proto_msgTypes[224]
+	mi := &file_agent_proto_msgTypes[225]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17621,7 +17719,7 @@ func (x *CredentialFailure) String() string {
 func (*CredentialFailure) ProtoMessage() {}
 
 func (x *CredentialFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[224]
+	mi := &file_agent_proto_msgTypes[225]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17634,7 +17732,7 @@ func (x *CredentialFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CredentialFailure.ProtoReflect.Descriptor instead.
 func (*CredentialFailure) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{224}
+	return file_agent_proto_rawDescGZIP(), []int{225}
 }
 
 func (x *CredentialFailure) GetClass() string {
@@ -17688,7 +17786,7 @@ type AuthenticationRequired struct {
 
 func (x *AuthenticationRequired) Reset() {
 	*x = AuthenticationRequired{}
-	mi := &file_agent_proto_msgTypes[225]
+	mi := &file_agent_proto_msgTypes[226]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17700,7 +17798,7 @@ func (x *AuthenticationRequired) String() string {
 func (*AuthenticationRequired) ProtoMessage() {}
 
 func (x *AuthenticationRequired) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[225]
+	mi := &file_agent_proto_msgTypes[226]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17713,7 +17811,7 @@ func (x *AuthenticationRequired) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthenticationRequired.ProtoReflect.Descriptor instead.
 func (*AuthenticationRequired) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{225}
+	return file_agent_proto_rawDescGZIP(), []int{226}
 }
 
 func (x *AuthenticationRequired) GetConversationId() string {
@@ -17783,7 +17881,7 @@ type AuthenticationDecisionRequest struct {
 
 func (x *AuthenticationDecisionRequest) Reset() {
 	*x = AuthenticationDecisionRequest{}
-	mi := &file_agent_proto_msgTypes[226]
+	mi := &file_agent_proto_msgTypes[227]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17795,7 +17893,7 @@ func (x *AuthenticationDecisionRequest) String() string {
 func (*AuthenticationDecisionRequest) ProtoMessage() {}
 
 func (x *AuthenticationDecisionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[226]
+	mi := &file_agent_proto_msgTypes[227]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17808,7 +17906,7 @@ func (x *AuthenticationDecisionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthenticationDecisionRequest.ProtoReflect.Descriptor instead.
 func (*AuthenticationDecisionRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{226}
+	return file_agent_proto_rawDescGZIP(), []int{227}
 }
 
 func (x *AuthenticationDecisionRequest) GetConversationId() string {
@@ -17842,7 +17940,7 @@ type WorkerAuthenticationRequest struct {
 
 func (x *WorkerAuthenticationRequest) Reset() {
 	*x = WorkerAuthenticationRequest{}
-	mi := &file_agent_proto_msgTypes[227]
+	mi := &file_agent_proto_msgTypes[228]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17854,7 +17952,7 @@ func (x *WorkerAuthenticationRequest) String() string {
 func (*WorkerAuthenticationRequest) ProtoMessage() {}
 
 func (x *WorkerAuthenticationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[227]
+	mi := &file_agent_proto_msgTypes[228]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17867,7 +17965,7 @@ func (x *WorkerAuthenticationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerAuthenticationRequest.ProtoReflect.Descriptor instead.
 func (*WorkerAuthenticationRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{227}
+	return file_agent_proto_rawDescGZIP(), []int{228}
 }
 
 func (x *WorkerAuthenticationRequest) GetId() uint64 {
@@ -17895,7 +17993,7 @@ type WorkerAuthenticationResponse struct {
 
 func (x *WorkerAuthenticationResponse) Reset() {
 	*x = WorkerAuthenticationResponse{}
-	mi := &file_agent_proto_msgTypes[228]
+	mi := &file_agent_proto_msgTypes[229]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17907,7 +18005,7 @@ func (x *WorkerAuthenticationResponse) String() string {
 func (*WorkerAuthenticationResponse) ProtoMessage() {}
 
 func (x *WorkerAuthenticationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[228]
+	mi := &file_agent_proto_msgTypes[229]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17920,7 +18018,7 @@ func (x *WorkerAuthenticationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerAuthenticationResponse.ProtoReflect.Descriptor instead.
 func (*WorkerAuthenticationResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{228}
+	return file_agent_proto_rawDescGZIP(), []int{229}
 }
 
 func (x *WorkerAuthenticationResponse) GetId() uint64 {
@@ -17952,7 +18050,7 @@ type AuthenticationDecisionResponse struct {
 
 func (x *AuthenticationDecisionResponse) Reset() {
 	*x = AuthenticationDecisionResponse{}
-	mi := &file_agent_proto_msgTypes[229]
+	mi := &file_agent_proto_msgTypes[230]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17964,7 +18062,7 @@ func (x *AuthenticationDecisionResponse) String() string {
 func (*AuthenticationDecisionResponse) ProtoMessage() {}
 
 func (x *AuthenticationDecisionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[229]
+	mi := &file_agent_proto_msgTypes[230]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17977,7 +18075,7 @@ func (x *AuthenticationDecisionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthenticationDecisionResponse.ProtoReflect.Descriptor instead.
 func (*AuthenticationDecisionResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{229}
+	return file_agent_proto_rawDescGZIP(), []int{230}
 }
 
 type RuntimeRestartToolRequest struct {
@@ -17990,7 +18088,7 @@ type RuntimeRestartToolRequest struct {
 
 func (x *RuntimeRestartToolRequest) Reset() {
 	*x = RuntimeRestartToolRequest{}
-	mi := &file_agent_proto_msgTypes[230]
+	mi := &file_agent_proto_msgTypes[231]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18002,7 +18100,7 @@ func (x *RuntimeRestartToolRequest) String() string {
 func (*RuntimeRestartToolRequest) ProtoMessage() {}
 
 func (x *RuntimeRestartToolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[230]
+	mi := &file_agent_proto_msgTypes[231]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18015,7 +18113,7 @@ func (x *RuntimeRestartToolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeRestartToolRequest.ProtoReflect.Descriptor instead.
 func (*RuntimeRestartToolRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{230}
+	return file_agent_proto_rawDescGZIP(), []int{231}
 }
 
 func (x *RuntimeRestartToolRequest) GetId() string {
@@ -18043,7 +18141,7 @@ type RuntimeRestartToolResponse struct {
 
 func (x *RuntimeRestartToolResponse) Reset() {
 	*x = RuntimeRestartToolResponse{}
-	mi := &file_agent_proto_msgTypes[231]
+	mi := &file_agent_proto_msgTypes[232]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18055,7 +18153,7 @@ func (x *RuntimeRestartToolResponse) String() string {
 func (*RuntimeRestartToolResponse) ProtoMessage() {}
 
 func (x *RuntimeRestartToolResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[231]
+	mi := &file_agent_proto_msgTypes[232]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18068,7 +18166,7 @@ func (x *RuntimeRestartToolResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeRestartToolResponse.ProtoReflect.Descriptor instead.
 func (*RuntimeRestartToolResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{231}
+	return file_agent_proto_rawDescGZIP(), []int{232}
 }
 
 func (x *RuntimeRestartToolResponse) GetId() string {
@@ -18112,7 +18210,7 @@ type McpToolDescriptor struct {
 
 func (x *McpToolDescriptor) Reset() {
 	*x = McpToolDescriptor{}
-	mi := &file_agent_proto_msgTypes[232]
+	mi := &file_agent_proto_msgTypes[233]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18124,7 +18222,7 @@ func (x *McpToolDescriptor) String() string {
 func (*McpToolDescriptor) ProtoMessage() {}
 
 func (x *McpToolDescriptor) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[232]
+	mi := &file_agent_proto_msgTypes[233]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18137,7 +18235,7 @@ func (x *McpToolDescriptor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use McpToolDescriptor.ProtoReflect.Descriptor instead.
 func (*McpToolDescriptor) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{232}
+	return file_agent_proto_rawDescGZIP(), []int{233}
 }
 
 func (x *McpToolDescriptor) GetName() string {
@@ -18183,7 +18281,7 @@ type McpCallRequest struct {
 
 func (x *McpCallRequest) Reset() {
 	*x = McpCallRequest{}
-	mi := &file_agent_proto_msgTypes[233]
+	mi := &file_agent_proto_msgTypes[234]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18195,7 +18293,7 @@ func (x *McpCallRequest) String() string {
 func (*McpCallRequest) ProtoMessage() {}
 
 func (x *McpCallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[233]
+	mi := &file_agent_proto_msgTypes[234]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18208,7 +18306,7 @@ func (x *McpCallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use McpCallRequest.ProtoReflect.Descriptor instead.
 func (*McpCallRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{233}
+	return file_agent_proto_rawDescGZIP(), []int{234}
 }
 
 func (x *McpCallRequest) GetId() string {
@@ -18247,7 +18345,7 @@ type McpCallResponse struct {
 
 func (x *McpCallResponse) Reset() {
 	*x = McpCallResponse{}
-	mi := &file_agent_proto_msgTypes[234]
+	mi := &file_agent_proto_msgTypes[235]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18259,7 +18357,7 @@ func (x *McpCallResponse) String() string {
 func (*McpCallResponse) ProtoMessage() {}
 
 func (x *McpCallResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[234]
+	mi := &file_agent_proto_msgTypes[235]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18272,7 +18370,7 @@ func (x *McpCallResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use McpCallResponse.ProtoReflect.Descriptor instead.
 func (*McpCallResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{234}
+	return file_agent_proto_rawDescGZIP(), []int{235}
 }
 
 func (x *McpCallResponse) GetId() string {
@@ -18318,7 +18416,7 @@ type AutonomyLedgerRequest struct {
 
 func (x *AutonomyLedgerRequest) Reset() {
 	*x = AutonomyLedgerRequest{}
-	mi := &file_agent_proto_msgTypes[235]
+	mi := &file_agent_proto_msgTypes[236]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18330,7 +18428,7 @@ func (x *AutonomyLedgerRequest) String() string {
 func (*AutonomyLedgerRequest) ProtoMessage() {}
 
 func (x *AutonomyLedgerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[235]
+	mi := &file_agent_proto_msgTypes[236]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18343,7 +18441,7 @@ func (x *AutonomyLedgerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AutonomyLedgerRequest.ProtoReflect.Descriptor instead.
 func (*AutonomyLedgerRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{235}
+	return file_agent_proto_rawDescGZIP(), []int{236}
 }
 
 func (x *AutonomyLedgerRequest) GetId() uint64 {
@@ -18391,7 +18489,7 @@ type AutonomyLedgerResponse struct {
 
 func (x *AutonomyLedgerResponse) Reset() {
 	*x = AutonomyLedgerResponse{}
-	mi := &file_agent_proto_msgTypes[236]
+	mi := &file_agent_proto_msgTypes[237]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18403,7 +18501,7 @@ func (x *AutonomyLedgerResponse) String() string {
 func (*AutonomyLedgerResponse) ProtoMessage() {}
 
 func (x *AutonomyLedgerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[236]
+	mi := &file_agent_proto_msgTypes[237]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18416,7 +18514,7 @@ func (x *AutonomyLedgerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AutonomyLedgerResponse.ProtoReflect.Descriptor instead.
 func (*AutonomyLedgerResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{236}
+	return file_agent_proto_rawDescGZIP(), []int{237}
 }
 
 func (x *AutonomyLedgerResponse) GetId() uint64 {
@@ -18470,7 +18568,7 @@ type DispatchEventRequest struct {
 
 func (x *DispatchEventRequest) Reset() {
 	*x = DispatchEventRequest{}
-	mi := &file_agent_proto_msgTypes[237]
+	mi := &file_agent_proto_msgTypes[238]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18482,7 +18580,7 @@ func (x *DispatchEventRequest) String() string {
 func (*DispatchEventRequest) ProtoMessage() {}
 
 func (x *DispatchEventRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[237]
+	mi := &file_agent_proto_msgTypes[238]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18495,7 +18593,7 @@ func (x *DispatchEventRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DispatchEventRequest.ProtoReflect.Descriptor instead.
 func (*DispatchEventRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{237}
+	return file_agent_proto_rawDescGZIP(), []int{238}
 }
 
 func (x *DispatchEventRequest) GetId() uint64 {
@@ -18561,7 +18659,7 @@ type DispatchEventResponse struct {
 
 func (x *DispatchEventResponse) Reset() {
 	*x = DispatchEventResponse{}
-	mi := &file_agent_proto_msgTypes[238]
+	mi := &file_agent_proto_msgTypes[239]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18573,7 +18671,7 @@ func (x *DispatchEventResponse) String() string {
 func (*DispatchEventResponse) ProtoMessage() {}
 
 func (x *DispatchEventResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[238]
+	mi := &file_agent_proto_msgTypes[239]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18586,7 +18684,7 @@ func (x *DispatchEventResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DispatchEventResponse.ProtoReflect.Descriptor instead.
 func (*DispatchEventResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{238}
+	return file_agent_proto_rawDescGZIP(), []int{239}
 }
 
 func (x *DispatchEventResponse) GetId() uint64 {
@@ -18613,7 +18711,7 @@ type ResetSetupRequest struct {
 
 func (x *ResetSetupRequest) Reset() {
 	*x = ResetSetupRequest{}
-	mi := &file_agent_proto_msgTypes[239]
+	mi := &file_agent_proto_msgTypes[240]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18625,7 +18723,7 @@ func (x *ResetSetupRequest) String() string {
 func (*ResetSetupRequest) ProtoMessage() {}
 
 func (x *ResetSetupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[239]
+	mi := &file_agent_proto_msgTypes[240]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18638,7 +18736,7 @@ func (x *ResetSetupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetSetupRequest.ProtoReflect.Descriptor instead.
 func (*ResetSetupRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{239}
+	return file_agent_proto_rawDescGZIP(), []int{240}
 }
 
 func (x *ResetSetupRequest) GetConfirmed() bool {
@@ -18662,7 +18760,7 @@ type ResetSetupResponse struct {
 
 func (x *ResetSetupResponse) Reset() {
 	*x = ResetSetupResponse{}
-	mi := &file_agent_proto_msgTypes[240]
+	mi := &file_agent_proto_msgTypes[241]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18674,7 +18772,7 @@ func (x *ResetSetupResponse) String() string {
 func (*ResetSetupResponse) ProtoMessage() {}
 
 func (x *ResetSetupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[240]
+	mi := &file_agent_proto_msgTypes[241]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18687,7 +18785,7 @@ func (x *ResetSetupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetSetupResponse.ProtoReflect.Descriptor instead.
 func (*ResetSetupResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{240}
+	return file_agent_proto_rawDescGZIP(), []int{241}
 }
 
 func (x *ResetSetupResponse) GetOk() bool {
@@ -18778,7 +18876,7 @@ type AccountingAttemptObservation struct {
 
 func (x *AccountingAttemptObservation) Reset() {
 	*x = AccountingAttemptObservation{}
-	mi := &file_agent_proto_msgTypes[241]
+	mi := &file_agent_proto_msgTypes[242]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18790,7 +18888,7 @@ func (x *AccountingAttemptObservation) String() string {
 func (*AccountingAttemptObservation) ProtoMessage() {}
 
 func (x *AccountingAttemptObservation) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[241]
+	mi := &file_agent_proto_msgTypes[242]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18803,7 +18901,7 @@ func (x *AccountingAttemptObservation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountingAttemptObservation.ProtoReflect.Descriptor instead.
 func (*AccountingAttemptObservation) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{241}
+	return file_agent_proto_rawDescGZIP(), []int{242}
 }
 
 func (x *AccountingAttemptObservation) GetId() string {
@@ -19045,7 +19143,7 @@ type WorkerAccountingBatch struct {
 
 func (x *WorkerAccountingBatch) Reset() {
 	*x = WorkerAccountingBatch{}
-	mi := &file_agent_proto_msgTypes[242]
+	mi := &file_agent_proto_msgTypes[243]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19057,7 +19155,7 @@ func (x *WorkerAccountingBatch) String() string {
 func (*WorkerAccountingBatch) ProtoMessage() {}
 
 func (x *WorkerAccountingBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[242]
+	mi := &file_agent_proto_msgTypes[243]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19070,7 +19168,7 @@ func (x *WorkerAccountingBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerAccountingBatch.ProtoReflect.Descriptor instead.
 func (*WorkerAccountingBatch) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{242}
+	return file_agent_proto_rawDescGZIP(), []int{243}
 }
 
 func (x *WorkerAccountingBatch) GetBatchId() string {
@@ -19123,7 +19221,7 @@ type WorkerAccountingReceipt struct {
 
 func (x *WorkerAccountingReceipt) Reset() {
 	*x = WorkerAccountingReceipt{}
-	mi := &file_agent_proto_msgTypes[243]
+	mi := &file_agent_proto_msgTypes[244]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19135,7 +19233,7 @@ func (x *WorkerAccountingReceipt) String() string {
 func (*WorkerAccountingReceipt) ProtoMessage() {}
 
 func (x *WorkerAccountingReceipt) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[243]
+	mi := &file_agent_proto_msgTypes[244]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19148,7 +19246,7 @@ func (x *WorkerAccountingReceipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerAccountingReceipt.ProtoReflect.Descriptor instead.
 func (*WorkerAccountingReceipt) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{243}
+	return file_agent_proto_rawDescGZIP(), []int{244}
 }
 
 func (x *WorkerAccountingReceipt) GetBatchId() string {
@@ -19210,7 +19308,7 @@ type WorkerAccountingHealth struct {
 
 func (x *WorkerAccountingHealth) Reset() {
 	*x = WorkerAccountingHealth{}
-	mi := &file_agent_proto_msgTypes[244]
+	mi := &file_agent_proto_msgTypes[245]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19222,7 +19320,7 @@ func (x *WorkerAccountingHealth) String() string {
 func (*WorkerAccountingHealth) ProtoMessage() {}
 
 func (x *WorkerAccountingHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[244]
+	mi := &file_agent_proto_msgTypes[245]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19235,7 +19333,7 @@ func (x *WorkerAccountingHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerAccountingHealth.ProtoReflect.Descriptor instead.
 func (*WorkerAccountingHealth) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{244}
+	return file_agent_proto_rawDescGZIP(), []int{245}
 }
 
 func (x *WorkerAccountingHealth) GetWriterId() string {
@@ -19350,7 +19448,7 @@ type AccountingWork struct {
 
 func (x *AccountingWork) Reset() {
 	*x = AccountingWork{}
-	mi := &file_agent_proto_msgTypes[245]
+	mi := &file_agent_proto_msgTypes[246]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19362,7 +19460,7 @@ func (x *AccountingWork) String() string {
 func (*AccountingWork) ProtoMessage() {}
 
 func (x *AccountingWork) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[245]
+	mi := &file_agent_proto_msgTypes[246]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19375,7 +19473,7 @@ func (x *AccountingWork) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountingWork.ProtoReflect.Descriptor instead.
 func (*AccountingWork) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{245}
+	return file_agent_proto_rawDescGZIP(), []int{246}
 }
 
 func (x *AccountingWork) GetOperationId() string {
@@ -19426,7 +19524,7 @@ type GetTokenMetricsRequest struct {
 
 func (x *GetTokenMetricsRequest) Reset() {
 	*x = GetTokenMetricsRequest{}
-	mi := &file_agent_proto_msgTypes[246]
+	mi := &file_agent_proto_msgTypes[247]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19438,7 +19536,7 @@ func (x *GetTokenMetricsRequest) String() string {
 func (*GetTokenMetricsRequest) ProtoMessage() {}
 
 func (x *GetTokenMetricsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[246]
+	mi := &file_agent_proto_msgTypes[247]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19451,7 +19549,7 @@ func (x *GetTokenMetricsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTokenMetricsRequest.ProtoReflect.Descriptor instead.
 func (*GetTokenMetricsRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{246}
+	return file_agent_proto_rawDescGZIP(), []int{247}
 }
 
 func (x *GetTokenMetricsRequest) GetPreset() string {
@@ -19534,7 +19632,7 @@ type TokenMetricCount struct {
 
 func (x *TokenMetricCount) Reset() {
 	*x = TokenMetricCount{}
-	mi := &file_agent_proto_msgTypes[247]
+	mi := &file_agent_proto_msgTypes[248]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19546,7 +19644,7 @@ func (x *TokenMetricCount) String() string {
 func (*TokenMetricCount) ProtoMessage() {}
 
 func (x *TokenMetricCount) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[247]
+	mi := &file_agent_proto_msgTypes[248]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19559,7 +19657,7 @@ func (x *TokenMetricCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenMetricCount.ProtoReflect.Descriptor instead.
 func (*TokenMetricCount) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{247}
+	return file_agent_proto_rawDescGZIP(), []int{248}
 }
 
 func (x *TokenMetricCount) GetTokens() int64 {
@@ -19593,7 +19691,7 @@ type TokenMetricTotals struct {
 
 func (x *TokenMetricTotals) Reset() {
 	*x = TokenMetricTotals{}
-	mi := &file_agent_proto_msgTypes[248]
+	mi := &file_agent_proto_msgTypes[249]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19605,7 +19703,7 @@ func (x *TokenMetricTotals) String() string {
 func (*TokenMetricTotals) ProtoMessage() {}
 
 func (x *TokenMetricTotals) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[248]
+	mi := &file_agent_proto_msgTypes[249]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19618,7 +19716,7 @@ func (x *TokenMetricTotals) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenMetricTotals.ProtoReflect.Descriptor instead.
 func (*TokenMetricTotals) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{248}
+	return file_agent_proto_rawDescGZIP(), []int{249}
 }
 
 func (x *TokenMetricTotals) GetRecords() int64 {
@@ -19697,7 +19795,7 @@ type TokenMetricBucket struct {
 
 func (x *TokenMetricBucket) Reset() {
 	*x = TokenMetricBucket{}
-	mi := &file_agent_proto_msgTypes[249]
+	mi := &file_agent_proto_msgTypes[250]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19709,7 +19807,7 @@ func (x *TokenMetricBucket) String() string {
 func (*TokenMetricBucket) ProtoMessage() {}
 
 func (x *TokenMetricBucket) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[249]
+	mi := &file_agent_proto_msgTypes[250]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19722,7 +19820,7 @@ func (x *TokenMetricBucket) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenMetricBucket.ProtoReflect.Descriptor instead.
 func (*TokenMetricBucket) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{249}
+	return file_agent_proto_rawDescGZIP(), []int{250}
 }
 
 func (x *TokenMetricBucket) GetStartUnixMicros() int64 {
@@ -19771,7 +19869,7 @@ type TokenMetricBreakdown struct {
 
 func (x *TokenMetricBreakdown) Reset() {
 	*x = TokenMetricBreakdown{}
-	mi := &file_agent_proto_msgTypes[250]
+	mi := &file_agent_proto_msgTypes[251]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19783,7 +19881,7 @@ func (x *TokenMetricBreakdown) String() string {
 func (*TokenMetricBreakdown) ProtoMessage() {}
 
 func (x *TokenMetricBreakdown) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[250]
+	mi := &file_agent_proto_msgTypes[251]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19796,7 +19894,7 @@ func (x *TokenMetricBreakdown) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenMetricBreakdown.ProtoReflect.Descriptor instead.
 func (*TokenMetricBreakdown) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{250}
+	return file_agent_proto_rawDescGZIP(), []int{251}
 }
 
 func (x *TokenMetricBreakdown) GetDimension() string {
@@ -19837,7 +19935,7 @@ type TokenMetricsHealth struct {
 
 func (x *TokenMetricsHealth) Reset() {
 	*x = TokenMetricsHealth{}
-	mi := &file_agent_proto_msgTypes[251]
+	mi := &file_agent_proto_msgTypes[252]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19849,7 +19947,7 @@ func (x *TokenMetricsHealth) String() string {
 func (*TokenMetricsHealth) ProtoMessage() {}
 
 func (x *TokenMetricsHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[251]
+	mi := &file_agent_proto_msgTypes[252]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19862,7 +19960,7 @@ func (x *TokenMetricsHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenMetricsHealth.ProtoReflect.Descriptor instead.
 func (*TokenMetricsHealth) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{251}
+	return file_agent_proto_rawDescGZIP(), []int{252}
 }
 
 func (x *TokenMetricsHealth) GetPending() int64 {
@@ -19948,7 +20046,7 @@ type GetTokenMetricsResponse struct {
 
 func (x *GetTokenMetricsResponse) Reset() {
 	*x = GetTokenMetricsResponse{}
-	mi := &file_agent_proto_msgTypes[252]
+	mi := &file_agent_proto_msgTypes[253]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19960,7 +20058,7 @@ func (x *GetTokenMetricsResponse) String() string {
 func (*GetTokenMetricsResponse) ProtoMessage() {}
 
 func (x *GetTokenMetricsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[252]
+	mi := &file_agent_proto_msgTypes[253]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19973,7 +20071,7 @@ func (x *GetTokenMetricsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTokenMetricsResponse.ProtoReflect.Descriptor instead.
 func (*GetTokenMetricsResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{252}
+	return file_agent_proto_rawDescGZIP(), []int{253}
 }
 
 func (x *GetTokenMetricsResponse) GetPopulation() string {
@@ -20070,7 +20168,7 @@ type SessionChatRoute struct {
 
 func (x *SessionChatRoute) Reset() {
 	*x = SessionChatRoute{}
-	mi := &file_agent_proto_msgTypes[253]
+	mi := &file_agent_proto_msgTypes[254]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20082,7 +20180,7 @@ func (x *SessionChatRoute) String() string {
 func (*SessionChatRoute) ProtoMessage() {}
 
 func (x *SessionChatRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[253]
+	mi := &file_agent_proto_msgTypes[254]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20095,7 +20193,7 @@ func (x *SessionChatRoute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionChatRoute.ProtoReflect.Descriptor instead.
 func (*SessionChatRoute) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{253}
+	return file_agent_proto_rawDescGZIP(), []int{254}
 }
 
 func (x *SessionChatRoute) GetProfile() string {
@@ -20126,7 +20224,7 @@ type SessionModelRequest struct {
 
 func (x *SessionModelRequest) Reset() {
 	*x = SessionModelRequest{}
-	mi := &file_agent_proto_msgTypes[254]
+	mi := &file_agent_proto_msgTypes[255]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20138,7 +20236,7 @@ func (x *SessionModelRequest) String() string {
 func (*SessionModelRequest) ProtoMessage() {}
 
 func (x *SessionModelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[254]
+	mi := &file_agent_proto_msgTypes[255]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20151,7 +20249,7 @@ func (x *SessionModelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionModelRequest.ProtoReflect.Descriptor instead.
 func (*SessionModelRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{254}
+	return file_agent_proto_rawDescGZIP(), []int{255}
 }
 
 func (x *SessionModelRequest) GetId() string {
@@ -20208,7 +20306,7 @@ type SessionModelResponse struct {
 
 func (x *SessionModelResponse) Reset() {
 	*x = SessionModelResponse{}
-	mi := &file_agent_proto_msgTypes[255]
+	mi := &file_agent_proto_msgTypes[256]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20220,7 +20318,7 @@ func (x *SessionModelResponse) String() string {
 func (*SessionModelResponse) ProtoMessage() {}
 
 func (x *SessionModelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[255]
+	mi := &file_agent_proto_msgTypes[256]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20233,7 +20331,7 @@ func (x *SessionModelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionModelResponse.ProtoReflect.Descriptor instead.
 func (*SessionModelResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{255}
+	return file_agent_proto_rawDescGZIP(), []int{256}
 }
 
 func (x *SessionModelResponse) GetId() string {
@@ -20274,7 +20372,7 @@ type EnterpriseLoginRequest struct {
 
 func (x *EnterpriseLoginRequest) Reset() {
 	*x = EnterpriseLoginRequest{}
-	mi := &file_agent_proto_msgTypes[256]
+	mi := &file_agent_proto_msgTypes[257]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20286,7 +20384,7 @@ func (x *EnterpriseLoginRequest) String() string {
 func (*EnterpriseLoginRequest) ProtoMessage() {}
 
 func (x *EnterpriseLoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[256]
+	mi := &file_agent_proto_msgTypes[257]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20299,7 +20397,7 @@ func (x *EnterpriseLoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnterpriseLoginRequest.ProtoReflect.Descriptor instead.
 func (*EnterpriseLoginRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{256}
+	return file_agent_proto_rawDescGZIP(), []int{257}
 }
 
 func (x *EnterpriseLoginRequest) GetServer() string {
@@ -20324,7 +20422,7 @@ type EnterpriseControlRequest struct {
 
 func (x *EnterpriseControlRequest) Reset() {
 	*x = EnterpriseControlRequest{}
-	mi := &file_agent_proto_msgTypes[257]
+	mi := &file_agent_proto_msgTypes[258]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20336,7 +20434,7 @@ func (x *EnterpriseControlRequest) String() string {
 func (*EnterpriseControlRequest) ProtoMessage() {}
 
 func (x *EnterpriseControlRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[257]
+	mi := &file_agent_proto_msgTypes[258]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20349,7 +20447,7 @@ func (x *EnterpriseControlRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnterpriseControlRequest.ProtoReflect.Descriptor instead.
 func (*EnterpriseControlRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{257}
+	return file_agent_proto_rawDescGZIP(), []int{258}
 }
 
 type EnterpriseStatus struct {
@@ -20375,7 +20473,7 @@ type EnterpriseStatus struct {
 
 func (x *EnterpriseStatus) Reset() {
 	*x = EnterpriseStatus{}
-	mi := &file_agent_proto_msgTypes[258]
+	mi := &file_agent_proto_msgTypes[259]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20387,7 +20485,7 @@ func (x *EnterpriseStatus) String() string {
 func (*EnterpriseStatus) ProtoMessage() {}
 
 func (x *EnterpriseStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[258]
+	mi := &file_agent_proto_msgTypes[259]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20400,7 +20498,7 @@ func (x *EnterpriseStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnterpriseStatus.ProtoReflect.Descriptor instead.
 func (*EnterpriseStatus) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{258}
+	return file_agent_proto_rawDescGZIP(), []int{259}
 }
 
 func (x *EnterpriseStatus) GetManaged() bool {
@@ -20512,7 +20610,7 @@ type EnterprisePolicy struct {
 
 func (x *EnterprisePolicy) Reset() {
 	*x = EnterprisePolicy{}
-	mi := &file_agent_proto_msgTypes[259]
+	mi := &file_agent_proto_msgTypes[260]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20524,7 +20622,7 @@ func (x *EnterprisePolicy) String() string {
 func (*EnterprisePolicy) ProtoMessage() {}
 
 func (x *EnterprisePolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[259]
+	mi := &file_agent_proto_msgTypes[260]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20537,7 +20635,7 @@ func (x *EnterprisePolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnterprisePolicy.ProtoReflect.Descriptor instead.
 func (*EnterprisePolicy) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{259}
+	return file_agent_proto_rawDescGZIP(), []int{260}
 }
 
 func (x *EnterprisePolicy) GetPolicyJson() []byte {
@@ -20570,7 +20668,7 @@ type TaskControlRequest struct {
 
 func (x *TaskControlRequest) Reset() {
 	*x = TaskControlRequest{}
-	mi := &file_agent_proto_msgTypes[260]
+	mi := &file_agent_proto_msgTypes[261]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20582,7 +20680,7 @@ func (x *TaskControlRequest) String() string {
 func (*TaskControlRequest) ProtoMessage() {}
 
 func (x *TaskControlRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[260]
+	mi := &file_agent_proto_msgTypes[261]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20595,7 +20693,7 @@ func (x *TaskControlRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskControlRequest.ProtoReflect.Descriptor instead.
 func (*TaskControlRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{260}
+	return file_agent_proto_rawDescGZIP(), []int{261}
 }
 
 func (x *TaskControlRequest) GetId() string {
@@ -20694,7 +20792,7 @@ type TaskControlResponse struct {
 
 func (x *TaskControlResponse) Reset() {
 	*x = TaskControlResponse{}
-	mi := &file_agent_proto_msgTypes[261]
+	mi := &file_agent_proto_msgTypes[262]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20706,7 +20804,7 @@ func (x *TaskControlResponse) String() string {
 func (*TaskControlResponse) ProtoMessage() {}
 
 func (x *TaskControlResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[261]
+	mi := &file_agent_proto_msgTypes[262]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20719,7 +20817,7 @@ func (x *TaskControlResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskControlResponse.ProtoReflect.Descriptor instead.
 func (*TaskControlResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{261}
+	return file_agent_proto_rawDescGZIP(), []int{262}
 }
 
 func (x *TaskControlResponse) GetId() string {
@@ -20761,7 +20859,7 @@ type TaskProgressCursor struct {
 
 func (x *TaskProgressCursor) Reset() {
 	*x = TaskProgressCursor{}
-	mi := &file_agent_proto_msgTypes[262]
+	mi := &file_agent_proto_msgTypes[263]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20773,7 +20871,7 @@ func (x *TaskProgressCursor) String() string {
 func (*TaskProgressCursor) ProtoMessage() {}
 
 func (x *TaskProgressCursor) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[262]
+	mi := &file_agent_proto_msgTypes[263]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20786,7 +20884,7 @@ func (x *TaskProgressCursor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskProgressCursor.ProtoReflect.Descriptor instead.
 func (*TaskProgressCursor) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{262}
+	return file_agent_proto_rawDescGZIP(), []int{263}
 }
 
 func (x *TaskProgressCursor) GetTaskId() string {
@@ -20813,7 +20911,7 @@ type SubscribeTasksRequest struct {
 
 func (x *SubscribeTasksRequest) Reset() {
 	*x = SubscribeTasksRequest{}
-	mi := &file_agent_proto_msgTypes[263]
+	mi := &file_agent_proto_msgTypes[264]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20825,7 +20923,7 @@ func (x *SubscribeTasksRequest) String() string {
 func (*SubscribeTasksRequest) ProtoMessage() {}
 
 func (x *SubscribeTasksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[263]
+	mi := &file_agent_proto_msgTypes[264]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20838,7 +20936,7 @@ func (x *SubscribeTasksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeTasksRequest.ProtoReflect.Descriptor instead.
 func (*SubscribeTasksRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{263}
+	return file_agent_proto_rawDescGZIP(), []int{264}
 }
 
 func (x *SubscribeTasksRequest) GetParentId() string {
@@ -20866,7 +20964,7 @@ type GetTaskMessagesRequest struct {
 
 func (x *GetTaskMessagesRequest) Reset() {
 	*x = GetTaskMessagesRequest{}
-	mi := &file_agent_proto_msgTypes[264]
+	mi := &file_agent_proto_msgTypes[265]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20878,7 +20976,7 @@ func (x *GetTaskMessagesRequest) String() string {
 func (*GetTaskMessagesRequest) ProtoMessage() {}
 
 func (x *GetTaskMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[264]
+	mi := &file_agent_proto_msgTypes[265]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20891,7 +20989,7 @@ func (x *GetTaskMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTaskMessagesRequest.ProtoReflect.Descriptor instead.
 func (*GetTaskMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{264}
+	return file_agent_proto_rawDescGZIP(), []int{265}
 }
 
 func (x *GetTaskMessagesRequest) GetParentId() string {
@@ -20927,7 +21025,7 @@ type GetTaskMessagesResponse struct {
 
 func (x *GetTaskMessagesResponse) Reset() {
 	*x = GetTaskMessagesResponse{}
-	mi := &file_agent_proto_msgTypes[265]
+	mi := &file_agent_proto_msgTypes[266]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20939,7 +21037,7 @@ func (x *GetTaskMessagesResponse) String() string {
 func (*GetTaskMessagesResponse) ProtoMessage() {}
 
 func (x *GetTaskMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[265]
+	mi := &file_agent_proto_msgTypes[266]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20952,7 +21050,7 @@ func (x *GetTaskMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTaskMessagesResponse.ProtoReflect.Descriptor instead.
 func (*GetTaskMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{265}
+	return file_agent_proto_rawDescGZIP(), []int{266}
 }
 
 func (x *GetTaskMessagesResponse) GetMessages() []*TaskMessage {
@@ -20979,7 +21077,7 @@ type TaskMessage struct {
 
 func (x *TaskMessage) Reset() {
 	*x = TaskMessage{}
-	mi := &file_agent_proto_msgTypes[266]
+	mi := &file_agent_proto_msgTypes[267]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20991,7 +21089,7 @@ func (x *TaskMessage) String() string {
 func (*TaskMessage) ProtoMessage() {}
 
 func (x *TaskMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[266]
+	mi := &file_agent_proto_msgTypes[267]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21004,7 +21102,7 @@ func (x *TaskMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskMessage.ProtoReflect.Descriptor instead.
 func (*TaskMessage) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{266}
+	return file_agent_proto_rawDescGZIP(), []int{267}
 }
 
 func (x *TaskMessage) GetRole() string {
@@ -21032,7 +21130,7 @@ type StopOwnedTaskRequest struct {
 
 func (x *StopOwnedTaskRequest) Reset() {
 	*x = StopOwnedTaskRequest{}
-	mi := &file_agent_proto_msgTypes[267]
+	mi := &file_agent_proto_msgTypes[268]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21044,7 +21142,7 @@ func (x *StopOwnedTaskRequest) String() string {
 func (*StopOwnedTaskRequest) ProtoMessage() {}
 
 func (x *StopOwnedTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[267]
+	mi := &file_agent_proto_msgTypes[268]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21057,7 +21155,7 @@ func (x *StopOwnedTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopOwnedTaskRequest.ProtoReflect.Descriptor instead.
 func (*StopOwnedTaskRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{267}
+	return file_agent_proto_rawDescGZIP(), []int{268}
 }
 
 func (x *StopOwnedTaskRequest) GetParentId() string {
@@ -21090,7 +21188,7 @@ type StopOwnedTaskResponse struct {
 
 func (x *StopOwnedTaskResponse) Reset() {
 	*x = StopOwnedTaskResponse{}
-	mi := &file_agent_proto_msgTypes[268]
+	mi := &file_agent_proto_msgTypes[269]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21102,7 +21200,7 @@ func (x *StopOwnedTaskResponse) String() string {
 func (*StopOwnedTaskResponse) ProtoMessage() {}
 
 func (x *StopOwnedTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[268]
+	mi := &file_agent_proto_msgTypes[269]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21115,7 +21213,7 @@ func (x *StopOwnedTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopOwnedTaskResponse.ProtoReflect.Descriptor instead.
 func (*StopOwnedTaskResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{268}
+	return file_agent_proto_rawDescGZIP(), []int{269}
 }
 
 func (x *StopOwnedTaskResponse) GetRequested() bool {
@@ -21143,7 +21241,7 @@ type TaskLifecycleSnapshot struct {
 
 func (x *TaskLifecycleSnapshot) Reset() {
 	*x = TaskLifecycleSnapshot{}
-	mi := &file_agent_proto_msgTypes[269]
+	mi := &file_agent_proto_msgTypes[270]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21155,7 +21253,7 @@ func (x *TaskLifecycleSnapshot) String() string {
 func (*TaskLifecycleSnapshot) ProtoMessage() {}
 
 func (x *TaskLifecycleSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[269]
+	mi := &file_agent_proto_msgTypes[270]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21168,7 +21266,7 @@ func (x *TaskLifecycleSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskLifecycleSnapshot.ProtoReflect.Descriptor instead.
 func (*TaskLifecycleSnapshot) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{269}
+	return file_agent_proto_rawDescGZIP(), []int{270}
 }
 
 func (x *TaskLifecycleSnapshot) GetTaskId() string {
@@ -21241,7 +21339,7 @@ type TaskProgressRecord struct {
 
 func (x *TaskProgressRecord) Reset() {
 	*x = TaskProgressRecord{}
-	mi := &file_agent_proto_msgTypes[270]
+	mi := &file_agent_proto_msgTypes[271]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21253,7 +21351,7 @@ func (x *TaskProgressRecord) String() string {
 func (*TaskProgressRecord) ProtoMessage() {}
 
 func (x *TaskProgressRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[270]
+	mi := &file_agent_proto_msgTypes[271]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21266,7 +21364,7 @@ func (x *TaskProgressRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskProgressRecord.ProtoReflect.Descriptor instead.
 func (*TaskProgressRecord) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{270}
+	return file_agent_proto_rawDescGZIP(), []int{271}
 }
 
 func (x *TaskProgressRecord) GetTaskId() string {
@@ -21325,7 +21423,7 @@ type TaskSubscriptionEvent struct {
 
 func (x *TaskSubscriptionEvent) Reset() {
 	*x = TaskSubscriptionEvent{}
-	mi := &file_agent_proto_msgTypes[271]
+	mi := &file_agent_proto_msgTypes[272]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21337,7 +21435,7 @@ func (x *TaskSubscriptionEvent) String() string {
 func (*TaskSubscriptionEvent) ProtoMessage() {}
 
 func (x *TaskSubscriptionEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[271]
+	mi := &file_agent_proto_msgTypes[272]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21350,7 +21448,7 @@ func (x *TaskSubscriptionEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskSubscriptionEvent.ProtoReflect.Descriptor instead.
 func (*TaskSubscriptionEvent) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{271}
+	return file_agent_proto_rawDescGZIP(), []int{272}
 }
 
 func (x *TaskSubscriptionEvent) GetPayload() isTaskSubscriptionEvent_Payload {
@@ -21418,7 +21516,7 @@ type GetCredentialPolicyRequest struct {
 
 func (x *GetCredentialPolicyRequest) Reset() {
 	*x = GetCredentialPolicyRequest{}
-	mi := &file_agent_proto_msgTypes[272]
+	mi := &file_agent_proto_msgTypes[273]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21430,7 +21528,7 @@ func (x *GetCredentialPolicyRequest) String() string {
 func (*GetCredentialPolicyRequest) ProtoMessage() {}
 
 func (x *GetCredentialPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[272]
+	mi := &file_agent_proto_msgTypes[273]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21443,7 +21541,7 @@ func (x *GetCredentialPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCredentialPolicyRequest.ProtoReflect.Descriptor instead.
 func (*GetCredentialPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{272}
+	return file_agent_proto_rawDescGZIP(), []int{273}
 }
 
 type GetCredentialPolicyResponse struct {
@@ -21455,7 +21553,7 @@ type GetCredentialPolicyResponse struct {
 
 func (x *GetCredentialPolicyResponse) Reset() {
 	*x = GetCredentialPolicyResponse{}
-	mi := &file_agent_proto_msgTypes[273]
+	mi := &file_agent_proto_msgTypes[274]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21467,7 +21565,7 @@ func (x *GetCredentialPolicyResponse) String() string {
 func (*GetCredentialPolicyResponse) ProtoMessage() {}
 
 func (x *GetCredentialPolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[273]
+	mi := &file_agent_proto_msgTypes[274]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21480,7 +21578,7 @@ func (x *GetCredentialPolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCredentialPolicyResponse.ProtoReflect.Descriptor instead.
 func (*GetCredentialPolicyResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{273}
+	return file_agent_proto_rawDescGZIP(), []int{274}
 }
 
 func (x *GetCredentialPolicyResponse) GetCredentialsDisabled() bool {
@@ -21499,7 +21597,7 @@ type GetDevelopmentHostIdentityRequest struct {
 
 func (x *GetDevelopmentHostIdentityRequest) Reset() {
 	*x = GetDevelopmentHostIdentityRequest{}
-	mi := &file_agent_proto_msgTypes[274]
+	mi := &file_agent_proto_msgTypes[275]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21511,7 +21609,7 @@ func (x *GetDevelopmentHostIdentityRequest) String() string {
 func (*GetDevelopmentHostIdentityRequest) ProtoMessage() {}
 
 func (x *GetDevelopmentHostIdentityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[274]
+	mi := &file_agent_proto_msgTypes[275]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21524,7 +21622,7 @@ func (x *GetDevelopmentHostIdentityRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetDevelopmentHostIdentityRequest.ProtoReflect.Descriptor instead.
 func (*GetDevelopmentHostIdentityRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{274}
+	return file_agent_proto_rawDescGZIP(), []int{275}
 }
 
 type GetDevelopmentHostIdentityResponse struct {
@@ -21540,7 +21638,7 @@ type GetDevelopmentHostIdentityResponse struct {
 
 func (x *GetDevelopmentHostIdentityResponse) Reset() {
 	*x = GetDevelopmentHostIdentityResponse{}
-	mi := &file_agent_proto_msgTypes[275]
+	mi := &file_agent_proto_msgTypes[276]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21552,7 +21650,7 @@ func (x *GetDevelopmentHostIdentityResponse) String() string {
 func (*GetDevelopmentHostIdentityResponse) ProtoMessage() {}
 
 func (x *GetDevelopmentHostIdentityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[275]
+	mi := &file_agent_proto_msgTypes[276]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21565,7 +21663,7 @@ func (x *GetDevelopmentHostIdentityResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use GetDevelopmentHostIdentityResponse.ProtoReflect.Descriptor instead.
 func (*GetDevelopmentHostIdentityResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{275}
+	return file_agent_proto_rawDescGZIP(), []int{276}
 }
 
 func (x *GetDevelopmentHostIdentityResponse) GetHostInstance() string {
@@ -21614,7 +21712,7 @@ type CheckRetainedSessionRequest struct {
 
 func (x *CheckRetainedSessionRequest) Reset() {
 	*x = CheckRetainedSessionRequest{}
-	mi := &file_agent_proto_msgTypes[276]
+	mi := &file_agent_proto_msgTypes[277]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21626,7 +21724,7 @@ func (x *CheckRetainedSessionRequest) String() string {
 func (*CheckRetainedSessionRequest) ProtoMessage() {}
 
 func (x *CheckRetainedSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[276]
+	mi := &file_agent_proto_msgTypes[277]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21639,7 +21737,7 @@ func (x *CheckRetainedSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckRetainedSessionRequest.ProtoReflect.Descriptor instead.
 func (*CheckRetainedSessionRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{276}
+	return file_agent_proto_rawDescGZIP(), []int{277}
 }
 
 func (x *CheckRetainedSessionRequest) GetHostInstance() string {
@@ -21672,7 +21770,7 @@ type CheckRetainedSessionResponse struct {
 
 func (x *CheckRetainedSessionResponse) Reset() {
 	*x = CheckRetainedSessionResponse{}
-	mi := &file_agent_proto_msgTypes[277]
+	mi := &file_agent_proto_msgTypes[278]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21684,7 +21782,7 @@ func (x *CheckRetainedSessionResponse) String() string {
 func (*CheckRetainedSessionResponse) ProtoMessage() {}
 
 func (x *CheckRetainedSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[277]
+	mi := &file_agent_proto_msgTypes[278]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21697,7 +21795,7 @@ func (x *CheckRetainedSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckRetainedSessionResponse.ProtoReflect.Descriptor instead.
 func (*CheckRetainedSessionResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{277}
+	return file_agent_proto_rawDescGZIP(), []int{278}
 }
 
 func (x *CheckRetainedSessionResponse) GetState() RetainedSessionState {
@@ -21721,7 +21819,7 @@ type LifecycleIdentity struct {
 
 func (x *LifecycleIdentity) Reset() {
 	*x = LifecycleIdentity{}
-	mi := &file_agent_proto_msgTypes[278]
+	mi := &file_agent_proto_msgTypes[279]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21733,7 +21831,7 @@ func (x *LifecycleIdentity) String() string {
 func (*LifecycleIdentity) ProtoMessage() {}
 
 func (x *LifecycleIdentity) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[278]
+	mi := &file_agent_proto_msgTypes[279]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21746,7 +21844,7 @@ func (x *LifecycleIdentity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleIdentity.ProtoReflect.Descriptor instead.
 func (*LifecycleIdentity) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{278}
+	return file_agent_proto_rawDescGZIP(), []int{279}
 }
 
 func (x *LifecycleIdentity) GetHost() string {
@@ -21795,7 +21893,7 @@ type LifecycleOwner struct {
 
 func (x *LifecycleOwner) Reset() {
 	*x = LifecycleOwner{}
-	mi := &file_agent_proto_msgTypes[279]
+	mi := &file_agent_proto_msgTypes[280]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21807,7 +21905,7 @@ func (x *LifecycleOwner) String() string {
 func (*LifecycleOwner) ProtoMessage() {}
 
 func (x *LifecycleOwner) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[279]
+	mi := &file_agent_proto_msgTypes[280]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21820,7 +21918,7 @@ func (x *LifecycleOwner) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleOwner.ProtoReflect.Descriptor instead.
 func (*LifecycleOwner) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{279}
+	return file_agent_proto_rawDescGZIP(), []int{280}
 }
 
 func (x *LifecycleOwner) GetConversation() string {
@@ -21872,7 +21970,7 @@ type LifecycleControlRequest struct {
 
 func (x *LifecycleControlRequest) Reset() {
 	*x = LifecycleControlRequest{}
-	mi := &file_agent_proto_msgTypes[280]
+	mi := &file_agent_proto_msgTypes[281]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21884,7 +21982,7 @@ func (x *LifecycleControlRequest) String() string {
 func (*LifecycleControlRequest) ProtoMessage() {}
 
 func (x *LifecycleControlRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[280]
+	mi := &file_agent_proto_msgTypes[281]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21897,7 +21995,7 @@ func (x *LifecycleControlRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleControlRequest.ProtoReflect.Descriptor instead.
 func (*LifecycleControlRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{280}
+	return file_agent_proto_rawDescGZIP(), []int{281}
 }
 
 func (x *LifecycleControlRequest) GetTarget() *LifecycleIdentity {
@@ -22034,7 +22132,7 @@ type LifecycleControlResponse struct {
 
 func (x *LifecycleControlResponse) Reset() {
 	*x = LifecycleControlResponse{}
-	mi := &file_agent_proto_msgTypes[281]
+	mi := &file_agent_proto_msgTypes[282]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22046,7 +22144,7 @@ func (x *LifecycleControlResponse) String() string {
 func (*LifecycleControlResponse) ProtoMessage() {}
 
 func (x *LifecycleControlResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[281]
+	mi := &file_agent_proto_msgTypes[282]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22059,7 +22157,7 @@ func (x *LifecycleControlResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleControlResponse.ProtoReflect.Descriptor instead.
 func (*LifecycleControlResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{281}
+	return file_agent_proto_rawDescGZIP(), []int{282}
 }
 
 func (x *LifecycleControlResponse) GetIdentity() *LifecycleIdentity {
@@ -22182,7 +22280,7 @@ type ConversationHistoryRequest struct {
 
 func (x *ConversationHistoryRequest) Reset() {
 	*x = ConversationHistoryRequest{}
-	mi := &file_agent_proto_msgTypes[282]
+	mi := &file_agent_proto_msgTypes[283]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22194,7 +22292,7 @@ func (x *ConversationHistoryRequest) String() string {
 func (*ConversationHistoryRequest) ProtoMessage() {}
 
 func (x *ConversationHistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[282]
+	mi := &file_agent_proto_msgTypes[283]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22207,7 +22305,7 @@ func (x *ConversationHistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConversationHistoryRequest.ProtoReflect.Descriptor instead.
 func (*ConversationHistoryRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{282}
+	return file_agent_proto_rawDescGZIP(), []int{283}
 }
 
 func (x *ConversationHistoryRequest) GetId() string {
@@ -22256,7 +22354,7 @@ type ConversationHistoryResponse struct {
 
 func (x *ConversationHistoryResponse) Reset() {
 	*x = ConversationHistoryResponse{}
-	mi := &file_agent_proto_msgTypes[283]
+	mi := &file_agent_proto_msgTypes[284]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22268,7 +22366,7 @@ func (x *ConversationHistoryResponse) String() string {
 func (*ConversationHistoryResponse) ProtoMessage() {}
 
 func (x *ConversationHistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[283]
+	mi := &file_agent_proto_msgTypes[284]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22281,7 +22379,7 @@ func (x *ConversationHistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConversationHistoryResponse.ProtoReflect.Descriptor instead.
 func (*ConversationHistoryResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{283}
+	return file_agent_proto_rawDescGZIP(), []int{284}
 }
 
 func (x *ConversationHistoryResponse) GetId() string {
@@ -22315,7 +22413,7 @@ type ReopenSubAgentRequest struct {
 
 func (x *ReopenSubAgentRequest) Reset() {
 	*x = ReopenSubAgentRequest{}
-	mi := &file_agent_proto_msgTypes[284]
+	mi := &file_agent_proto_msgTypes[285]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22327,7 +22425,7 @@ func (x *ReopenSubAgentRequest) String() string {
 func (*ReopenSubAgentRequest) ProtoMessage() {}
 
 func (x *ReopenSubAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[284]
+	mi := &file_agent_proto_msgTypes[285]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22340,7 +22438,7 @@ func (x *ReopenSubAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReopenSubAgentRequest.ProtoReflect.Descriptor instead.
 func (*ReopenSubAgentRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{284}
+	return file_agent_proto_rawDescGZIP(), []int{285}
 }
 
 func (x *ReopenSubAgentRequest) GetConversationId() string {
@@ -22358,7 +22456,7 @@ type ReopenSubAgentResponse struct {
 
 func (x *ReopenSubAgentResponse) Reset() {
 	*x = ReopenSubAgentResponse{}
-	mi := &file_agent_proto_msgTypes[285]
+	mi := &file_agent_proto_msgTypes[286]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22370,7 +22468,7 @@ func (x *ReopenSubAgentResponse) String() string {
 func (*ReopenSubAgentResponse) ProtoMessage() {}
 
 func (x *ReopenSubAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[285]
+	mi := &file_agent_proto_msgTypes[286]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22383,7 +22481,7 @@ func (x *ReopenSubAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReopenSubAgentResponse.ProtoReflect.Descriptor instead.
 func (*ReopenSubAgentResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{285}
+	return file_agent_proto_rawDescGZIP(), []int{286}
 }
 
 // Dead-owner recovery is destination-authorized, not a source RPC.
@@ -22399,7 +22497,7 @@ type LifecycleRecoverRequest struct {
 
 func (x *LifecycleRecoverRequest) Reset() {
 	*x = LifecycleRecoverRequest{}
-	mi := &file_agent_proto_msgTypes[286]
+	mi := &file_agent_proto_msgTypes[287]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22411,7 +22509,7 @@ func (x *LifecycleRecoverRequest) String() string {
 func (*LifecycleRecoverRequest) ProtoMessage() {}
 
 func (x *LifecycleRecoverRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[286]
+	mi := &file_agent_proto_msgTypes[287]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22424,7 +22522,7 @@ func (x *LifecycleRecoverRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleRecoverRequest.ProtoReflect.Descriptor instead.
 func (*LifecycleRecoverRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{286}
+	return file_agent_proto_rawDescGZIP(), []int{287}
 }
 
 func (x *LifecycleRecoverRequest) GetTarget() *LifecycleIdentity {
@@ -22467,7 +22565,7 @@ type LifecycleRecoverySelection struct {
 
 func (x *LifecycleRecoverySelection) Reset() {
 	*x = LifecycleRecoverySelection{}
-	mi := &file_agent_proto_msgTypes[287]
+	mi := &file_agent_proto_msgTypes[288]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22479,7 +22577,7 @@ func (x *LifecycleRecoverySelection) String() string {
 func (*LifecycleRecoverySelection) ProtoMessage() {}
 
 func (x *LifecycleRecoverySelection) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[287]
+	mi := &file_agent_proto_msgTypes[288]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22492,7 +22590,7 @@ func (x *LifecycleRecoverySelection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleRecoverySelection.ProtoReflect.Descriptor instead.
 func (*LifecycleRecoverySelection) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{287}
+	return file_agent_proto_rawDescGZIP(), []int{288}
 }
 
 func (x *LifecycleRecoverySelection) GetIdentity() *LifecycleIdentity {
@@ -22533,7 +22631,7 @@ type LifecycleOriginalRecovery struct {
 
 func (x *LifecycleOriginalRecovery) Reset() {
 	*x = LifecycleOriginalRecovery{}
-	mi := &file_agent_proto_msgTypes[288]
+	mi := &file_agent_proto_msgTypes[289]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22545,7 +22643,7 @@ func (x *LifecycleOriginalRecovery) String() string {
 func (*LifecycleOriginalRecovery) ProtoMessage() {}
 
 func (x *LifecycleOriginalRecovery) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[288]
+	mi := &file_agent_proto_msgTypes[289]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22558,7 +22656,7 @@ func (x *LifecycleOriginalRecovery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleOriginalRecovery.ProtoReflect.Descriptor instead.
 func (*LifecycleOriginalRecovery) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{288}
+	return file_agent_proto_rawDescGZIP(), []int{289}
 }
 
 func (x *LifecycleOriginalRecovery) GetOperation() *LifecycleControlRequest {
@@ -22606,7 +22704,7 @@ type ObserveTerminalCloseRequest struct {
 
 func (x *ObserveTerminalCloseRequest) Reset() {
 	*x = ObserveTerminalCloseRequest{}
-	mi := &file_agent_proto_msgTypes[289]
+	mi := &file_agent_proto_msgTypes[290]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22618,7 +22716,7 @@ func (x *ObserveTerminalCloseRequest) String() string {
 func (*ObserveTerminalCloseRequest) ProtoMessage() {}
 
 func (x *ObserveTerminalCloseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[289]
+	mi := &file_agent_proto_msgTypes[290]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22631,7 +22729,7 @@ func (x *ObserveTerminalCloseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObserveTerminalCloseRequest.ProtoReflect.Descriptor instead.
 func (*ObserveTerminalCloseRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{289}
+	return file_agent_proto_rawDescGZIP(), []int{290}
 }
 
 func (x *ObserveTerminalCloseRequest) GetTarget() *LifecycleIdentity {
@@ -22658,7 +22756,7 @@ type ObserveTerminalCloseResponse struct {
 
 func (x *ObserveTerminalCloseResponse) Reset() {
 	*x = ObserveTerminalCloseResponse{}
-	mi := &file_agent_proto_msgTypes[290]
+	mi := &file_agent_proto_msgTypes[291]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22670,7 +22768,7 @@ func (x *ObserveTerminalCloseResponse) String() string {
 func (*ObserveTerminalCloseResponse) ProtoMessage() {}
 
 func (x *ObserveTerminalCloseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[290]
+	mi := &file_agent_proto_msgTypes[291]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22683,7 +22781,7 @@ func (x *ObserveTerminalCloseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObserveTerminalCloseResponse.ProtoReflect.Descriptor instead.
 func (*ObserveTerminalCloseResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{290}
+	return file_agent_proto_rawDescGZIP(), []int{291}
 }
 
 func (x *ObserveTerminalCloseResponse) GetState() TerminalCloseState {
@@ -22710,7 +22808,7 @@ type LookupConversationOwnerRequest struct {
 
 func (x *LookupConversationOwnerRequest) Reset() {
 	*x = LookupConversationOwnerRequest{}
-	mi := &file_agent_proto_msgTypes[291]
+	mi := &file_agent_proto_msgTypes[292]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22722,7 +22820,7 @@ func (x *LookupConversationOwnerRequest) String() string {
 func (*LookupConversationOwnerRequest) ProtoMessage() {}
 
 func (x *LookupConversationOwnerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[291]
+	mi := &file_agent_proto_msgTypes[292]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22735,7 +22833,7 @@ func (x *LookupConversationOwnerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookupConversationOwnerRequest.ProtoReflect.Descriptor instead.
 func (*LookupConversationOwnerRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{291}
+	return file_agent_proto_rawDescGZIP(), []int{292}
 }
 
 func (x *LookupConversationOwnerRequest) GetTarget() *LifecycleIdentity {
@@ -22766,7 +22864,7 @@ type LookupConversationOwnerResponse struct {
 
 func (x *LookupConversationOwnerResponse) Reset() {
 	*x = LookupConversationOwnerResponse{}
-	mi := &file_agent_proto_msgTypes[292]
+	mi := &file_agent_proto_msgTypes[293]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22778,7 +22876,7 @@ func (x *LookupConversationOwnerResponse) String() string {
 func (*LookupConversationOwnerResponse) ProtoMessage() {}
 
 func (x *LookupConversationOwnerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[292]
+	mi := &file_agent_proto_msgTypes[293]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22791,7 +22889,7 @@ func (x *LookupConversationOwnerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookupConversationOwnerResponse.ProtoReflect.Descriptor instead.
 func (*LookupConversationOwnerResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{292}
+	return file_agent_proto_rawDescGZIP(), []int{293}
 }
 
 func (x *LookupConversationOwnerResponse) GetIdentity() *LifecycleIdentity {
@@ -22839,7 +22937,7 @@ type InputRequest struct {
 
 func (x *InputRequest) Reset() {
 	*x = InputRequest{}
-	mi := &file_agent_proto_msgTypes[293]
+	mi := &file_agent_proto_msgTypes[294]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22851,7 +22949,7 @@ func (x *InputRequest) String() string {
 func (*InputRequest) ProtoMessage() {}
 
 func (x *InputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[293]
+	mi := &file_agent_proto_msgTypes[294]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22864,7 +22962,7 @@ func (x *InputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputRequest.ProtoReflect.Descriptor instead.
 func (*InputRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{293}
+	return file_agent_proto_rawDescGZIP(), []int{294}
 }
 
 func (x *InputRequest) GetDecisionConversationId() string {
@@ -22928,7 +23026,7 @@ type InputRequestState struct {
 
 func (x *InputRequestState) Reset() {
 	*x = InputRequestState{}
-	mi := &file_agent_proto_msgTypes[294]
+	mi := &file_agent_proto_msgTypes[295]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22940,7 +23038,7 @@ func (x *InputRequestState) String() string {
 func (*InputRequestState) ProtoMessage() {}
 
 func (x *InputRequestState) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[294]
+	mi := &file_agent_proto_msgTypes[295]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22953,7 +23051,7 @@ func (x *InputRequestState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputRequestState.ProtoReflect.Descriptor instead.
 func (*InputRequestState) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{294}
+	return file_agent_proto_rawDescGZIP(), []int{295}
 }
 
 func (x *InputRequestState) GetConversationId() string {
@@ -23000,7 +23098,7 @@ type WorkerInputOperation struct {
 
 func (x *WorkerInputOperation) Reset() {
 	*x = WorkerInputOperation{}
-	mi := &file_agent_proto_msgTypes[295]
+	mi := &file_agent_proto_msgTypes[296]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23012,7 +23110,7 @@ func (x *WorkerInputOperation) String() string {
 func (*WorkerInputOperation) ProtoMessage() {}
 
 func (x *WorkerInputOperation) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[295]
+	mi := &file_agent_proto_msgTypes[296]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23025,7 +23123,7 @@ func (x *WorkerInputOperation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerInputOperation.ProtoReflect.Descriptor instead.
 func (*WorkerInputOperation) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{295}
+	return file_agent_proto_rawDescGZIP(), []int{296}
 }
 
 func (x *WorkerInputOperation) GetId() uint64 {
@@ -23088,7 +23186,7 @@ type WorkerInputResponse struct {
 
 func (x *WorkerInputResponse) Reset() {
 	*x = WorkerInputResponse{}
-	mi := &file_agent_proto_msgTypes[296]
+	mi := &file_agent_proto_msgTypes[297]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23100,7 +23198,7 @@ func (x *WorkerInputResponse) String() string {
 func (*WorkerInputResponse) ProtoMessage() {}
 
 func (x *WorkerInputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[296]
+	mi := &file_agent_proto_msgTypes[297]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23113,7 +23211,7 @@ func (x *WorkerInputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerInputResponse.ProtoReflect.Descriptor instead.
 func (*WorkerInputResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{296}
+	return file_agent_proto_rawDescGZIP(), []int{297}
 }
 
 func (x *WorkerInputResponse) GetId() uint64 {
@@ -23148,7 +23246,7 @@ type McpRegistrationRequest struct {
 
 func (x *McpRegistrationRequest) Reset() {
 	*x = McpRegistrationRequest{}
-	mi := &file_agent_proto_msgTypes[297]
+	mi := &file_agent_proto_msgTypes[298]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23160,7 +23258,7 @@ func (x *McpRegistrationRequest) String() string {
 func (*McpRegistrationRequest) ProtoMessage() {}
 
 func (x *McpRegistrationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[297]
+	mi := &file_agent_proto_msgTypes[298]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23173,7 +23271,7 @@ func (x *McpRegistrationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use McpRegistrationRequest.ProtoReflect.Descriptor instead.
 func (*McpRegistrationRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{297}
+	return file_agent_proto_rawDescGZIP(), []int{298}
 }
 
 func (x *McpRegistrationRequest) GetName() string {
@@ -23190,6 +23288,119 @@ func (x *McpRegistrationRequest) GetRegistrationId() string {
 	return ""
 }
 
+// Name and registration ID are required, as in McpRegistrationRequest.
+type SetMcpRegistrationEnabledRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Name           string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	RegistrationId string                 `protobuf:"bytes,2,opt,name=registration_id,json=registrationId,proto3" json:"registration_id,omitempty"`
+	Enabled        bool                   `protobuf:"varint,3,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *SetMcpRegistrationEnabledRequest) Reset() {
+	*x = SetMcpRegistrationEnabledRequest{}
+	mi := &file_agent_proto_msgTypes[299]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetMcpRegistrationEnabledRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetMcpRegistrationEnabledRequest) ProtoMessage() {}
+
+func (x *SetMcpRegistrationEnabledRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[299]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetMcpRegistrationEnabledRequest.ProtoReflect.Descriptor instead.
+func (*SetMcpRegistrationEnabledRequest) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{299}
+}
+
+func (x *SetMcpRegistrationEnabledRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SetMcpRegistrationEnabledRequest) GetRegistrationId() string {
+	if x != nil {
+		return x.RegistrationId
+	}
+	return ""
+}
+
+func (x *SetMcpRegistrationEnabledRequest) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+type SetMcpRegistrationEnabledResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Error         string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetMcpRegistrationEnabledResponse) Reset() {
+	*x = SetMcpRegistrationEnabledResponse{}
+	mi := &file_agent_proto_msgTypes[300]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetMcpRegistrationEnabledResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetMcpRegistrationEnabledResponse) ProtoMessage() {}
+
+func (x *SetMcpRegistrationEnabledResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[300]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetMcpRegistrationEnabledResponse.ProtoReflect.Descriptor instead.
+func (*SetMcpRegistrationEnabledResponse) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{300}
+}
+
+func (x *SetMcpRegistrationEnabledResponse) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *SetMcpRegistrationEnabledResponse) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 type CompareAndUpdateRoutingRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Expected      *RoutingAssignments    `protobuf:"bytes,1,opt,name=expected,proto3" json:"expected,omitempty"`
@@ -23200,7 +23411,7 @@ type CompareAndUpdateRoutingRequest struct {
 
 func (x *CompareAndUpdateRoutingRequest) Reset() {
 	*x = CompareAndUpdateRoutingRequest{}
-	mi := &file_agent_proto_msgTypes[298]
+	mi := &file_agent_proto_msgTypes[301]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23212,7 +23423,7 @@ func (x *CompareAndUpdateRoutingRequest) String() string {
 func (*CompareAndUpdateRoutingRequest) ProtoMessage() {}
 
 func (x *CompareAndUpdateRoutingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[298]
+	mi := &file_agent_proto_msgTypes[301]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23225,7 +23436,7 @@ func (x *CompareAndUpdateRoutingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompareAndUpdateRoutingRequest.ProtoReflect.Descriptor instead.
 func (*CompareAndUpdateRoutingRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{298}
+	return file_agent_proto_rawDescGZIP(), []int{301}
 }
 
 func (x *CompareAndUpdateRoutingRequest) GetExpected() *RoutingAssignments {
@@ -23878,7 +24089,7 @@ const file_agent_proto_rawDesc = "" +
 	"resultJson\x12\x19\n" +
 	"\bis_error\x18\x02 \x01(\bR\aisError\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\"\x12\n" +
-	"\x10GetConfigRequest\"\x96\f\n" +
+	"\x10GetConfigRequest\"\xdf\f\n" +
 	"\x11GetConfigResponse\x12\x1d\n" +
 	"\n" +
 	"ollama_url\x18\x01 \x01(\tR\tollamaUrl\x12\x1d\n" +
@@ -23917,11 +24128,16 @@ const file_agent_proto_rawDesc = "" +
 	"\x1dagent_shutdown_on_last_client\x18\x1e \x01(\bR\x19agentShutdownOnLastClient\x12,\n" +
 	"\x12llama_context_size\x18  \x01(\tR\x10llamaContextSize\x12(\n" +
 	"\x10llama_gpu_layers\x18! \x01(\tR\x0ellamaGpuLayers\x126\n" +
-	"\x17supports_llama_settings\x18\" \x01(\bR\x15supportsLlamaSettings\x1a=\n" +
+	"\x17supports_llama_settings\x18\" \x01(\bR\x15supportsLlamaSettings\x12G\n" +
+	"\x10edit_permissions\x18# \x01(\v2\x1c.agent.ConfigEditPermissionsR\x0feditPermissions\x1a=\n" +
 	"\x0fModelTiersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\v\x10\fJ\x04\b\x18\x10\x19R\n" +
-	"locus_modeR\x17models_default_provider\"\x13\n" +
+	"locus_modeR\x17models_default_provider\"_\n" +
+	"\x15ConfigEditPermissions\x12\x1d\n" +
+	"\n" +
+	"all_fields\x18\x01 \x01(\bR\tallFields\x12'\n" +
+	"\x0feditable_fields\x18\x02 \x03(\tR\x0eeditableFields\"\x13\n" +
 	"\x11ListSkillsRequest\"\x96\x01\n" +
 	"\tSkillInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
@@ -24079,7 +24295,7 @@ const file_agent_proto_rawDesc = "" +
 	"\ttool_name\x18\x02 \x01(\tR\btoolName\x12\x1b\n" +
 	"\targs_json\x18\x03 \x01(\tR\bargsJson\x12\x12\n" +
 	"\x04tier\x18\x04 \x01(\tR\x04tier\x12 \n" +
-	"\vdestructive\x18\x05 \x01(\bR\vdestructive\"\xae\x02\n" +
+	"\vdestructive\x18\x05 \x01(\bR\vdestructive\"\xf7\x02\n" +
 	"\rMcpServerInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1d\n" +
@@ -24089,10 +24305,15 @@ const file_agent_proto_rawDesc = "" +
 	"\acommand\x18\x05 \x01(\tR\acommand\x12\x12\n" +
 	"\x04args\x18\x06 \x03(\tR\x04args\x12/\n" +
 	"\x03env\x18\a \x03(\v2\x1d.agent.McpServerInfo.EnvEntryR\x03env\x12'\n" +
-	"\x0fregistration_id\x18\b \x01(\tR\x0eregistrationId\x1a6\n" +
+	"\x0fregistration_id\x18\b \x01(\tR\x0eregistrationId\x12\x1d\n" +
+	"\aenabled\x18\t \x01(\bH\x00R\aenabled\x88\x01\x01\x12\x1c\n" +
+	"\ttransport\x18\n" +
+	" \x01(\tR\ttransport\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x17\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\n" +
+	"\n" +
+	"\b_enabled\"\x17\n" +
 	"\x15ListMcpServersRequest\"H\n" +
 	"\x16ListMcpServersResponse\x12.\n" +
 	"\aservers\x18\x01 \x03(\v2\x14.agent.McpServerInfoR\aservers\"\xc6\x01\n" +
@@ -24145,7 +24366,7 @@ const file_agent_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2\x1a.agent.TaskModelAssignmentR\x05value:\x028\x01\"\x83\x01\n" +
 	"\x0fRoutingSnapshot\x12;\n" +
 	"\vassignments\x18\x01 \x01(\v2\x19.agent.RoutingAssignmentsR\vassignments\x123\n" +
-	"\bprofiles\x18\x02 \x03(\v2\x17.agent.CloudProfileInfoR\bprofiles\"\xa5\x06\n" +
+	"\bprofiles\x18\x02 \x03(\v2\x17.agent.CloudProfileInfoR\bprofiles\"\xca\x06\n" +
 	"\x10CloudProfileInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06flavor\x18\x02 \x01(\tR\x06flavor\x12\x19\n" +
@@ -24163,7 +24384,8 @@ const file_agent_proto_rawDesc = "" +
 	"awsProfile\x12s\n" +
 	"\x1arecommended_quality_models\x18\r \x03(\v25.agent.CloudProfileInfo.RecommendedQualityModelsEntryR\x18recommendedQualityModels\x12#\n" +
 	"\raccount_email\x18\x0e \x01(\tR\faccountEmail\x120\n" +
-	"\x14account_display_name\x18\x0f \x01(\tR\x12accountDisplayName\x1aI\n" +
+	"\x14account_display_name\x18\x0f \x01(\tR\x12accountDisplayName\x12#\n" +
+	"\rprofile_label\x18\x10 \x01(\tR\fprofileLabel\x1aI\n" +
 	"\x1bEffectiveQualityModelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aK\n" +
@@ -24212,7 +24434,7 @@ const file_agent_proto_rawDesc = "" +
 	"\aapi_key\x18\x02 \x01(\tR\x06apiKey\"B\n" +
 	"\x1aSetCloudProfileKeyResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error\"\xd6\x03\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\"\x92\x04\n" +
 	"\x19UpsertCloudProfileRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06flavor\x18\x02 \x01(\tR\x06flavor\x12\x18\n" +
@@ -24228,10 +24450,12 @@ const file_agent_proto_rawDesc = "" +
 	"awsProfile\x88\x01\x01\x12:\n" +
 	"\tstructure\x18\v \x01(\v2\x1c.agent.CloudProfileStructureR\tstructure\x12\x1f\n" +
 	"\vcreate_only\x18\f \x01(\bR\n" +
-	"createOnlyB\v\n" +
+	"createOnly\x12(\n" +
+	"\rprofile_label\x18\r \x01(\tH\x03R\fprofileLabel\x88\x01\x01B\v\n" +
 	"\t_providerB\t\n" +
 	"\a_regionB\x0e\n" +
-	"\f_aws_profile\"\\\n" +
+	"\f_aws_profileB\x10\n" +
+	"\x0e_profile_label\"\\\n" +
 	"\x1aUpsertCloudProfileResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x12\x18\n" +
@@ -25150,7 +25374,14 @@ const file_agent_proto_rawDesc = "" +
 	"\x05error\x18\x03 \x01(\tR\x05error\"U\n" +
 	"\x16McpRegistrationRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
-	"\x0fregistration_id\x18\x02 \x01(\tR\x0eregistrationId\"\x94\x01\n" +
+	"\x0fregistration_id\x18\x02 \x01(\tR\x0eregistrationId\"y\n" +
+	" SetMcpRegistrationEnabledRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
+	"\x0fregistration_id\x18\x02 \x01(\tR\x0eregistrationId\x12\x18\n" +
+	"\aenabled\x18\x03 \x01(\bR\aenabled\"I\n" +
+	"!SetMcpRegistrationEnabledResponse\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x14\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\"\x94\x01\n" +
 	"\x1eCompareAndUpdateRoutingRequest\x125\n" +
 	"\bexpected\x18\x01 \x01(\v2\x19.agent.RoutingAssignmentsR\bexpected\x12;\n" +
 	"\vassignments\x18\x02 \x01(\v2\x19.agent.RoutingAssignmentsR\vassignments*o\n" +
@@ -25199,7 +25430,7 @@ const file_agent_proto_rawDesc = "" +
 	"$CONVERSATION_OWNER_STATE_UNSPECIFIED\x10\x00\x12$\n" +
 	" CONVERSATION_OWNER_STATE_UNOWNED\x10\x01\x12\"\n" +
 	"\x1eCONVERSATION_OWNER_STATE_OWNED\x10\x02\x12%\n" +
-	"!CONVERSATION_OWNER_STATE_RESERVED\x10\x032\x83J\n" +
+	"!CONVERSATION_OWNER_STATE_RESERVED\x10\x032\xf5J\n" +
 	"\x05Agent\x12T\n" +
 	"\x0fLifecycleResume\x12\x1e.agent.LifecycleControlRequest\x1a\x1f.agent.LifecycleControlResponse\"\x00\x12U\n" +
 	"\x10LifecycleAcquire\x12\x1e.agent.LifecycleControlRequest\x1a\x1f.agent.LifecycleControlResponse\"\x00\x12U\n" +
@@ -25310,7 +25541,8 @@ const file_agent_proto_rawDesc = "" +
 	"\fObserveReply\x12 .agent.AttachConversationRequest\x1a\x1c.agent.StreamProcessResponse0\x01\x12L\n" +
 	"\x0fCreateMcpServer\x12\x1a.agent.AddMcpServerRequest\x1a\x1b.agent.AddMcpServerResponse\"\x00\x12X\n" +
 	"\x15RemoveMcpRegistration\x12\x1d.agent.McpRegistrationRequest\x1a\x1e.agent.RemoveMcpServerResponse\"\x00\x12Z\n" +
-	"\x16RestartMcpRegistration\x12\x1d.agent.McpRegistrationRequest\x1a\x1f.agent.RestartMcpServerResponse\"\x00\x12k\n" +
+	"\x16RestartMcpRegistration\x12\x1d.agent.McpRegistrationRequest\x1a\x1f.agent.RestartMcpServerResponse\"\x00\x12p\n" +
+	"\x19SetMcpRegistrationEnabled\x12'.agent.SetMcpRegistrationEnabledRequest\x1a(.agent.SetMcpRegistrationEnabledResponse\"\x00\x12k\n" +
 	"\x17CompareAndUpdateRouting\x12%.agent.CompareAndUpdateRoutingRequest\x1a'.agent.UpdateRoutingAssignmentsResponse\"\x002\xbf\x03\n" +
 	"\x06Worker\x12N\n" +
 	"\n" +
@@ -25342,7 +25574,7 @@ func file_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 307)
+var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 310)
 var file_agent_proto_goTypes = []any{
 	(ProgressKind)(0),                              // 0: agent.ProgressKind
 	(FileAction)(0),                                // 1: agent.FileAction
@@ -25459,224 +25691,227 @@ var file_agent_proto_goTypes = []any{
 	(*InvokeCapabilityResponse)(nil),               // 112: agent.InvokeCapabilityResponse
 	(*GetConfigRequest)(nil),                       // 113: agent.GetConfigRequest
 	(*GetConfigResponse)(nil),                      // 114: agent.GetConfigResponse
-	(*ListSkillsRequest)(nil),                      // 115: agent.ListSkillsRequest
-	(*SkillInfo)(nil),                              // 116: agent.SkillInfo
-	(*ListSkillsResponse)(nil),                     // 117: agent.ListSkillsResponse
-	(*GetSkillRequest)(nil),                        // 118: agent.GetSkillRequest
-	(*GetSkillResponse)(nil),                       // 119: agent.GetSkillResponse
-	(*SetPermissionModeRequest)(nil),               // 120: agent.SetPermissionModeRequest
-	(*SetPermissionModeResponse)(nil),              // 121: agent.SetPermissionModeResponse
-	(*GetPermissionModeRequest)(nil),               // 122: agent.GetPermissionModeRequest
-	(*GetPermissionModeResponse)(nil),              // 123: agent.GetPermissionModeResponse
-	(*SetSessionProfileRequest)(nil),               // 124: agent.SetSessionProfileRequest
-	(*SetSessionProfileResponse)(nil),              // 125: agent.SetSessionProfileResponse
-	(*GetSessionProfileRequest)(nil),               // 126: agent.GetSessionProfileRequest
-	(*GetSessionProfileResponse)(nil),              // 127: agent.GetSessionProfileResponse
-	(*SubscribeEventsRequest)(nil),                 // 128: agent.SubscribeEventsRequest
-	(*ClientEvent)(nil),                            // 129: agent.ClientEvent
-	(*PermissionModeChanged)(nil),                  // 130: agent.PermissionModeChanged
-	(*SessionProfileChanged)(nil),                  // 131: agent.SessionProfileChanged
-	(*ConfigChanged)(nil),                          // 132: agent.ConfigChanged
-	(*OpenRuntimeStatus)(nil),                      // 133: agent.OpenRuntimeStatus
-	(*OpenRuntimeStatusChanged)(nil),               // 134: agent.OpenRuntimeStatusChanged
-	(*GetOpenRuntimeStatusRequest)(nil),            // 135: agent.GetOpenRuntimeStatusRequest
-	(*GetOpenRuntimeStatusResponse)(nil),           // 136: agent.GetOpenRuntimeStatusResponse
-	(*InstallOpenRuntimeRequest)(nil),              // 137: agent.InstallOpenRuntimeRequest
-	(*InstallProgress)(nil),                        // 138: agent.InstallProgress
-	(*RegenerateContextRequest)(nil),               // 139: agent.RegenerateContextRequest
-	(*RegenerateContextProgress)(nil),              // 140: agent.RegenerateContextProgress
-	(*AllowToolCallRequest)(nil),                   // 141: agent.AllowToolCallRequest
-	(*AllowToolCallResponse)(nil),                  // 142: agent.AllowToolCallResponse
-	(*DecideToolPromptRequest)(nil),                // 143: agent.DecideToolPromptRequest
-	(*DecideToolPromptResponse)(nil),               // 144: agent.DecideToolPromptResponse
-	(*DenyToolCallRequest)(nil),                    // 145: agent.DenyToolCallRequest
-	(*DenyToolCallResponse)(nil),                   // 146: agent.DenyToolCallResponse
-	(*AcceptRolloverRequest)(nil),                  // 147: agent.AcceptRolloverRequest
-	(*AcceptRolloverResponse)(nil),                 // 148: agent.AcceptRolloverResponse
-	(*DeclineRolloverRequest)(nil),                 // 149: agent.DeclineRolloverRequest
-	(*DeclineRolloverResponse)(nil),                // 150: agent.DeclineRolloverResponse
-	(*GetProviderCapabilitiesRequest)(nil),         // 151: agent.GetProviderCapabilitiesRequest
-	(*GetProviderCapabilitiesResponse)(nil),        // 152: agent.GetProviderCapabilitiesResponse
-	(*ToolUseStart)(nil),                           // 153: agent.ToolUseStart
-	(*ToolUseStop)(nil),                            // 154: agent.ToolUseStop
-	(*ToolExecStart)(nil),                          // 155: agent.ToolExecStart
-	(*ToolExecComplete)(nil),                       // 156: agent.ToolExecComplete
-	(*PermissionRequired)(nil),                     // 157: agent.PermissionRequired
-	(*McpServerInfo)(nil),                          // 158: agent.McpServerInfo
-	(*ListMcpServersRequest)(nil),                  // 159: agent.ListMcpServersRequest
-	(*ListMcpServersResponse)(nil),                 // 160: agent.ListMcpServersResponse
-	(*AddMcpServerRequest)(nil),                    // 161: agent.AddMcpServerRequest
-	(*AddMcpServerResponse)(nil),                   // 162: agent.AddMcpServerResponse
-	(*RemoveMcpServerRequest)(nil),                 // 163: agent.RemoveMcpServerRequest
-	(*RemoveMcpServerResponse)(nil),                // 164: agent.RemoveMcpServerResponse
-	(*RestartMcpServerRequest)(nil),                // 165: agent.RestartMcpServerRequest
-	(*RestartMcpServerResponse)(nil),               // 166: agent.RestartMcpServerResponse
-	(*ProfileModelChoices)(nil),                    // 167: agent.ProfileModelChoices
-	(*TaskModelAssignment)(nil),                    // 168: agent.TaskModelAssignment
-	(*RoutingAssignments)(nil),                     // 169: agent.RoutingAssignments
-	(*RoutingSnapshot)(nil),                        // 170: agent.RoutingSnapshot
-	(*CloudProfileInfo)(nil),                       // 171: agent.CloudProfileInfo
-	(*GetCloudProfilesRequest)(nil),                // 172: agent.GetCloudProfilesRequest
-	(*GetCloudProfilesResponse)(nil),               // 173: agent.GetCloudProfilesResponse
-	(*CloudProvider)(nil),                          // 174: agent.CloudProvider
-	(*GetCloudProvidersRequest)(nil),               // 175: agent.GetCloudProvidersRequest
-	(*GetCloudProvidersResponse)(nil),              // 176: agent.GetCloudProvidersResponse
-	(*UpdateRoutingAssignmentsRequest)(nil),        // 177: agent.UpdateRoutingAssignmentsRequest
-	(*UpdateRoutingAssignmentsResponse)(nil),       // 178: agent.UpdateRoutingAssignmentsResponse
-	(*SetActiveCloudProfileRequest)(nil),           // 179: agent.SetActiveCloudProfileRequest
-	(*SetActiveCloudProfileResponse)(nil),          // 180: agent.SetActiveCloudProfileResponse
-	(*SetBackupCloudProfileRequest)(nil),           // 181: agent.SetBackupCloudProfileRequest
-	(*SetBackupCloudProfileResponse)(nil),          // 182: agent.SetBackupCloudProfileResponse
-	(*SetCloudProfileKeyRequest)(nil),              // 183: agent.SetCloudProfileKeyRequest
-	(*SetCloudProfileKeyResponse)(nil),             // 184: agent.SetCloudProfileKeyResponse
-	(*UpsertCloudProfileRequest)(nil),              // 185: agent.UpsertCloudProfileRequest
-	(*UpsertCloudProfileResponse)(nil),             // 186: agent.UpsertCloudProfileResponse
-	(*RemoveCloudProfileRequest)(nil),              // 187: agent.RemoveCloudProfileRequest
-	(*RemoveCloudProfileResponse)(nil),             // 188: agent.RemoveCloudProfileResponse
-	(*CloudModelInfo)(nil),                         // 189: agent.CloudModelInfo
-	(*ListCloudProfileModelsRequest)(nil),          // 190: agent.ListCloudProfileModelsRequest
-	(*ListCloudProfileModelsResponse)(nil),         // 191: agent.ListCloudProfileModelsResponse
-	(*CatalogMetadata)(nil),                        // 192: agent.CatalogMetadata
-	(*CatalogAccountObservation)(nil),              // 193: agent.CatalogAccountObservation
-	(*CatalogAccountStatus)(nil),                   // 194: agent.CatalogAccountStatus
-	(*StartChatGPTLoginRequest)(nil),               // 195: agent.StartChatGPTLoginRequest
-	(*StartChatGPTLoginEvent)(nil),                 // 196: agent.StartChatGPTLoginEvent
-	(*StartClaudeLoginRequest)(nil),                // 197: agent.StartClaudeLoginRequest
-	(*StartClaudeLoginEvent)(nil),                  // 198: agent.StartClaudeLoginEvent
-	(*SubmitClaudeLoginCodeRequest)(nil),           // 199: agent.SubmitClaudeLoginCodeRequest
-	(*SubmitClaudeLoginCodeResponse)(nil),          // 200: agent.SubmitClaudeLoginCodeResponse
-	(*AttachConversationRequest)(nil),              // 201: agent.AttachConversationRequest
-	(*HostToWorker)(nil),                           // 202: agent.HostToWorker
-	(*PermissionUpdate)(nil),                       // 203: agent.PermissionUpdate
-	(*WorkerToHost)(nil),                           // 204: agent.WorkerToHost
-	(*StartTurn)(nil),                              // 205: agent.StartTurn
-	(*WorkerModelAuthorizationRequest)(nil),        // 206: agent.WorkerModelAuthorizationRequest
-	(*WorkerModelAuthorizationResponse)(nil),       // 207: agent.WorkerModelAuthorizationResponse
-	(*LLMMessage)(nil),                             // 208: agent.LLMMessage
-	(*WorkerEvent)(nil),                            // 209: agent.WorkerEvent
-	(*PermissionRequest)(nil),                      // 210: agent.PermissionRequest
-	(*PermissionResponse)(nil),                     // 211: agent.PermissionResponse
-	(*SessionProfileRequest)(nil),                  // 212: agent.SessionProfileRequest
-	(*SessionProfileResponse)(nil),                 // 213: agent.SessionProfileResponse
-	(*PersistTurn)(nil),                            // 214: agent.PersistTurn
-	(*EnsureSubagentConversation)(nil),             // 215: agent.EnsureSubagentConversation
-	(*TurnDone)(nil),                               // 216: agent.TurnDone
-	(*TurnError)(nil),                              // 217: agent.TurnError
-	(*Cancel)(nil),                                 // 218: agent.Cancel
-	(*ConfigSnapshot)(nil),                         // 219: agent.ConfigSnapshot
-	(*ModelMetadataEntry)(nil),                     // 220: agent.ModelMetadataEntry
-	(*CredentialRequest)(nil),                      // 221: agent.CredentialRequest
-	(*CredentialResponse)(nil),                     // 222: agent.CredentialResponse
-	(*OpenInferenceRequest)(nil),                   // 223: agent.OpenInferenceRequest
-	(*LLMChatRequest)(nil),                         // 224: agent.LLMChatRequest
-	(*LLMTool)(nil),                                // 225: agent.LLMTool
-	(*OpenInferenceEvent)(nil),                     // 226: agent.OpenInferenceEvent
-	(*LLMStreamEvent)(nil),                         // 227: agent.LLMStreamEvent
-	(*ServingRouteInfo)(nil),                       // 228: agent.ServingRouteInfo
-	(*CloudProfileStructure)(nil),                  // 229: agent.CloudProfileStructure
-	(*RuntimeRequestAccounting)(nil),               // 230: agent.RuntimeRequestAccounting
-	(*CloudReauthenticationRequest)(nil),           // 231: agent.CloudReauthenticationRequest
-	(*CloudLoginEvent)(nil),                        // 232: agent.CloudLoginEvent
-	(*CredentialFailure)(nil),                      // 233: agent.CredentialFailure
-	(*AuthenticationRequired)(nil),                 // 234: agent.AuthenticationRequired
-	(*AuthenticationDecisionRequest)(nil),          // 235: agent.AuthenticationDecisionRequest
-	(*WorkerAuthenticationRequest)(nil),            // 236: agent.WorkerAuthenticationRequest
-	(*WorkerAuthenticationResponse)(nil),           // 237: agent.WorkerAuthenticationResponse
-	(*AuthenticationDecisionResponse)(nil),         // 238: agent.AuthenticationDecisionResponse
-	(*RuntimeRestartToolRequest)(nil),              // 239: agent.RuntimeRestartToolRequest
-	(*RuntimeRestartToolResponse)(nil),             // 240: agent.RuntimeRestartToolResponse
-	(*McpToolDescriptor)(nil),                      // 241: agent.McpToolDescriptor
-	(*McpCallRequest)(nil),                         // 242: agent.McpCallRequest
-	(*McpCallResponse)(nil),                        // 243: agent.McpCallResponse
-	(*AutonomyLedgerRequest)(nil),                  // 244: agent.AutonomyLedgerRequest
-	(*AutonomyLedgerResponse)(nil),                 // 245: agent.AutonomyLedgerResponse
-	(*DispatchEventRequest)(nil),                   // 246: agent.DispatchEventRequest
-	(*DispatchEventResponse)(nil),                  // 247: agent.DispatchEventResponse
-	(*ResetSetupRequest)(nil),                      // 248: agent.ResetSetupRequest
-	(*ResetSetupResponse)(nil),                     // 249: agent.ResetSetupResponse
-	(*AccountingAttemptObservation)(nil),           // 250: agent.AccountingAttemptObservation
-	(*WorkerAccountingBatch)(nil),                  // 251: agent.WorkerAccountingBatch
-	(*WorkerAccountingReceipt)(nil),                // 252: agent.WorkerAccountingReceipt
-	(*WorkerAccountingHealth)(nil),                 // 253: agent.WorkerAccountingHealth
-	(*AccountingWork)(nil),                         // 254: agent.AccountingWork
-	(*GetTokenMetricsRequest)(nil),                 // 255: agent.GetTokenMetricsRequest
-	(*TokenMetricCount)(nil),                       // 256: agent.TokenMetricCount
-	(*TokenMetricTotals)(nil),                      // 257: agent.TokenMetricTotals
-	(*TokenMetricBucket)(nil),                      // 258: agent.TokenMetricBucket
-	(*TokenMetricBreakdown)(nil),                   // 259: agent.TokenMetricBreakdown
-	(*TokenMetricsHealth)(nil),                     // 260: agent.TokenMetricsHealth
-	(*GetTokenMetricsResponse)(nil),                // 261: agent.GetTokenMetricsResponse
-	(*SessionChatRoute)(nil),                       // 262: agent.SessionChatRoute
-	(*SessionModelRequest)(nil),                    // 263: agent.SessionModelRequest
-	(*SessionModelResponse)(nil),                   // 264: agent.SessionModelResponse
-	(*EnterpriseLoginRequest)(nil),                 // 265: agent.EnterpriseLoginRequest
-	(*EnterpriseControlRequest)(nil),               // 266: agent.EnterpriseControlRequest
-	(*EnterpriseStatus)(nil),                       // 267: agent.EnterpriseStatus
-	(*EnterprisePolicy)(nil),                       // 268: agent.EnterprisePolicy
-	(*TaskControlRequest)(nil),                     // 269: agent.TaskControlRequest
-	(*TaskControlResponse)(nil),                    // 270: agent.TaskControlResponse
-	(*TaskProgressCursor)(nil),                     // 271: agent.TaskProgressCursor
-	(*SubscribeTasksRequest)(nil),                  // 272: agent.SubscribeTasksRequest
-	(*GetTaskMessagesRequest)(nil),                 // 273: agent.GetTaskMessagesRequest
-	(*GetTaskMessagesResponse)(nil),                // 274: agent.GetTaskMessagesResponse
-	(*TaskMessage)(nil),                            // 275: agent.TaskMessage
-	(*StopOwnedTaskRequest)(nil),                   // 276: agent.StopOwnedTaskRequest
-	(*StopOwnedTaskResponse)(nil),                  // 277: agent.StopOwnedTaskResponse
-	(*TaskLifecycleSnapshot)(nil),                  // 278: agent.TaskLifecycleSnapshot
-	(*TaskProgressRecord)(nil),                     // 279: agent.TaskProgressRecord
-	(*TaskSubscriptionEvent)(nil),                  // 280: agent.TaskSubscriptionEvent
-	(*GetCredentialPolicyRequest)(nil),             // 281: agent.GetCredentialPolicyRequest
-	(*GetCredentialPolicyResponse)(nil),            // 282: agent.GetCredentialPolicyResponse
-	(*GetDevelopmentHostIdentityRequest)(nil),      // 283: agent.GetDevelopmentHostIdentityRequest
-	(*GetDevelopmentHostIdentityResponse)(nil),     // 284: agent.GetDevelopmentHostIdentityResponse
-	(*CheckRetainedSessionRequest)(nil),            // 285: agent.CheckRetainedSessionRequest
-	(*CheckRetainedSessionResponse)(nil),           // 286: agent.CheckRetainedSessionResponse
-	(*LifecycleIdentity)(nil),                      // 287: agent.LifecycleIdentity
-	(*LifecycleOwner)(nil),                         // 288: agent.LifecycleOwner
-	(*LifecycleControlRequest)(nil),                // 289: agent.LifecycleControlRequest
-	(*LifecycleControlResponse)(nil),               // 290: agent.LifecycleControlResponse
-	(*ConversationHistoryRequest)(nil),             // 291: agent.ConversationHistoryRequest
-	(*ConversationHistoryResponse)(nil),            // 292: agent.ConversationHistoryResponse
-	(*ReopenSubAgentRequest)(nil),                  // 293: agent.ReopenSubAgentRequest
-	(*ReopenSubAgentResponse)(nil),                 // 294: agent.ReopenSubAgentResponse
-	(*LifecycleRecoverRequest)(nil),                // 295: agent.LifecycleRecoverRequest
-	(*LifecycleRecoverySelection)(nil),             // 296: agent.LifecycleRecoverySelection
-	(*LifecycleOriginalRecovery)(nil),              // 297: agent.LifecycleOriginalRecovery
-	(*ObserveTerminalCloseRequest)(nil),            // 298: agent.ObserveTerminalCloseRequest
-	(*ObserveTerminalCloseResponse)(nil),           // 299: agent.ObserveTerminalCloseResponse
-	(*LookupConversationOwnerRequest)(nil),         // 300: agent.LookupConversationOwnerRequest
-	(*LookupConversationOwnerResponse)(nil),        // 301: agent.LookupConversationOwnerResponse
-	(*InputRequest)(nil),                           // 302: agent.InputRequest
-	(*InputRequestState)(nil),                      // 303: agent.InputRequestState
-	(*WorkerInputOperation)(nil),                   // 304: agent.WorkerInputOperation
-	(*WorkerInputResponse)(nil),                    // 305: agent.WorkerInputResponse
-	(*McpRegistrationRequest)(nil),                 // 306: agent.McpRegistrationRequest
-	(*CompareAndUpdateRoutingRequest)(nil),         // 307: agent.CompareAndUpdateRoutingRequest
-	nil,                                            // 308: agent.ListRuntimeModelsResponse.RecommendedOpenModelsEntry
-	nil,                                            // 309: agent.GetConfigResponse.ModelTiersEntry
-	nil,                                            // 310: agent.McpServerInfo.EnvEntry
-	nil,                                            // 311: agent.AddMcpServerRequest.EnvEntry
-	nil,                                            // 312: agent.ProfileModelChoices.TierOverridesEntry
-	nil,                                            // 313: agent.RoutingAssignments.TasksEntry
-	nil,                                            // 314: agent.CloudProfileInfo.EffectiveQualityModelsEntry
-	nil,                                            // 315: agent.CloudProfileInfo.RecommendedQualityModelsEntry
+	(*ConfigEditPermissions)(nil),                  // 115: agent.ConfigEditPermissions
+	(*ListSkillsRequest)(nil),                      // 116: agent.ListSkillsRequest
+	(*SkillInfo)(nil),                              // 117: agent.SkillInfo
+	(*ListSkillsResponse)(nil),                     // 118: agent.ListSkillsResponse
+	(*GetSkillRequest)(nil),                        // 119: agent.GetSkillRequest
+	(*GetSkillResponse)(nil),                       // 120: agent.GetSkillResponse
+	(*SetPermissionModeRequest)(nil),               // 121: agent.SetPermissionModeRequest
+	(*SetPermissionModeResponse)(nil),              // 122: agent.SetPermissionModeResponse
+	(*GetPermissionModeRequest)(nil),               // 123: agent.GetPermissionModeRequest
+	(*GetPermissionModeResponse)(nil),              // 124: agent.GetPermissionModeResponse
+	(*SetSessionProfileRequest)(nil),               // 125: agent.SetSessionProfileRequest
+	(*SetSessionProfileResponse)(nil),              // 126: agent.SetSessionProfileResponse
+	(*GetSessionProfileRequest)(nil),               // 127: agent.GetSessionProfileRequest
+	(*GetSessionProfileResponse)(nil),              // 128: agent.GetSessionProfileResponse
+	(*SubscribeEventsRequest)(nil),                 // 129: agent.SubscribeEventsRequest
+	(*ClientEvent)(nil),                            // 130: agent.ClientEvent
+	(*PermissionModeChanged)(nil),                  // 131: agent.PermissionModeChanged
+	(*SessionProfileChanged)(nil),                  // 132: agent.SessionProfileChanged
+	(*ConfigChanged)(nil),                          // 133: agent.ConfigChanged
+	(*OpenRuntimeStatus)(nil),                      // 134: agent.OpenRuntimeStatus
+	(*OpenRuntimeStatusChanged)(nil),               // 135: agent.OpenRuntimeStatusChanged
+	(*GetOpenRuntimeStatusRequest)(nil),            // 136: agent.GetOpenRuntimeStatusRequest
+	(*GetOpenRuntimeStatusResponse)(nil),           // 137: agent.GetOpenRuntimeStatusResponse
+	(*InstallOpenRuntimeRequest)(nil),              // 138: agent.InstallOpenRuntimeRequest
+	(*InstallProgress)(nil),                        // 139: agent.InstallProgress
+	(*RegenerateContextRequest)(nil),               // 140: agent.RegenerateContextRequest
+	(*RegenerateContextProgress)(nil),              // 141: agent.RegenerateContextProgress
+	(*AllowToolCallRequest)(nil),                   // 142: agent.AllowToolCallRequest
+	(*AllowToolCallResponse)(nil),                  // 143: agent.AllowToolCallResponse
+	(*DecideToolPromptRequest)(nil),                // 144: agent.DecideToolPromptRequest
+	(*DecideToolPromptResponse)(nil),               // 145: agent.DecideToolPromptResponse
+	(*DenyToolCallRequest)(nil),                    // 146: agent.DenyToolCallRequest
+	(*DenyToolCallResponse)(nil),                   // 147: agent.DenyToolCallResponse
+	(*AcceptRolloverRequest)(nil),                  // 148: agent.AcceptRolloverRequest
+	(*AcceptRolloverResponse)(nil),                 // 149: agent.AcceptRolloverResponse
+	(*DeclineRolloverRequest)(nil),                 // 150: agent.DeclineRolloverRequest
+	(*DeclineRolloverResponse)(nil),                // 151: agent.DeclineRolloverResponse
+	(*GetProviderCapabilitiesRequest)(nil),         // 152: agent.GetProviderCapabilitiesRequest
+	(*GetProviderCapabilitiesResponse)(nil),        // 153: agent.GetProviderCapabilitiesResponse
+	(*ToolUseStart)(nil),                           // 154: agent.ToolUseStart
+	(*ToolUseStop)(nil),                            // 155: agent.ToolUseStop
+	(*ToolExecStart)(nil),                          // 156: agent.ToolExecStart
+	(*ToolExecComplete)(nil),                       // 157: agent.ToolExecComplete
+	(*PermissionRequired)(nil),                     // 158: agent.PermissionRequired
+	(*McpServerInfo)(nil),                          // 159: agent.McpServerInfo
+	(*ListMcpServersRequest)(nil),                  // 160: agent.ListMcpServersRequest
+	(*ListMcpServersResponse)(nil),                 // 161: agent.ListMcpServersResponse
+	(*AddMcpServerRequest)(nil),                    // 162: agent.AddMcpServerRequest
+	(*AddMcpServerResponse)(nil),                   // 163: agent.AddMcpServerResponse
+	(*RemoveMcpServerRequest)(nil),                 // 164: agent.RemoveMcpServerRequest
+	(*RemoveMcpServerResponse)(nil),                // 165: agent.RemoveMcpServerResponse
+	(*RestartMcpServerRequest)(nil),                // 166: agent.RestartMcpServerRequest
+	(*RestartMcpServerResponse)(nil),               // 167: agent.RestartMcpServerResponse
+	(*ProfileModelChoices)(nil),                    // 168: agent.ProfileModelChoices
+	(*TaskModelAssignment)(nil),                    // 169: agent.TaskModelAssignment
+	(*RoutingAssignments)(nil),                     // 170: agent.RoutingAssignments
+	(*RoutingSnapshot)(nil),                        // 171: agent.RoutingSnapshot
+	(*CloudProfileInfo)(nil),                       // 172: agent.CloudProfileInfo
+	(*GetCloudProfilesRequest)(nil),                // 173: agent.GetCloudProfilesRequest
+	(*GetCloudProfilesResponse)(nil),               // 174: agent.GetCloudProfilesResponse
+	(*CloudProvider)(nil),                          // 175: agent.CloudProvider
+	(*GetCloudProvidersRequest)(nil),               // 176: agent.GetCloudProvidersRequest
+	(*GetCloudProvidersResponse)(nil),              // 177: agent.GetCloudProvidersResponse
+	(*UpdateRoutingAssignmentsRequest)(nil),        // 178: agent.UpdateRoutingAssignmentsRequest
+	(*UpdateRoutingAssignmentsResponse)(nil),       // 179: agent.UpdateRoutingAssignmentsResponse
+	(*SetActiveCloudProfileRequest)(nil),           // 180: agent.SetActiveCloudProfileRequest
+	(*SetActiveCloudProfileResponse)(nil),          // 181: agent.SetActiveCloudProfileResponse
+	(*SetBackupCloudProfileRequest)(nil),           // 182: agent.SetBackupCloudProfileRequest
+	(*SetBackupCloudProfileResponse)(nil),          // 183: agent.SetBackupCloudProfileResponse
+	(*SetCloudProfileKeyRequest)(nil),              // 184: agent.SetCloudProfileKeyRequest
+	(*SetCloudProfileKeyResponse)(nil),             // 185: agent.SetCloudProfileKeyResponse
+	(*UpsertCloudProfileRequest)(nil),              // 186: agent.UpsertCloudProfileRequest
+	(*UpsertCloudProfileResponse)(nil),             // 187: agent.UpsertCloudProfileResponse
+	(*RemoveCloudProfileRequest)(nil),              // 188: agent.RemoveCloudProfileRequest
+	(*RemoveCloudProfileResponse)(nil),             // 189: agent.RemoveCloudProfileResponse
+	(*CloudModelInfo)(nil),                         // 190: agent.CloudModelInfo
+	(*ListCloudProfileModelsRequest)(nil),          // 191: agent.ListCloudProfileModelsRequest
+	(*ListCloudProfileModelsResponse)(nil),         // 192: agent.ListCloudProfileModelsResponse
+	(*CatalogMetadata)(nil),                        // 193: agent.CatalogMetadata
+	(*CatalogAccountObservation)(nil),              // 194: agent.CatalogAccountObservation
+	(*CatalogAccountStatus)(nil),                   // 195: agent.CatalogAccountStatus
+	(*StartChatGPTLoginRequest)(nil),               // 196: agent.StartChatGPTLoginRequest
+	(*StartChatGPTLoginEvent)(nil),                 // 197: agent.StartChatGPTLoginEvent
+	(*StartClaudeLoginRequest)(nil),                // 198: agent.StartClaudeLoginRequest
+	(*StartClaudeLoginEvent)(nil),                  // 199: agent.StartClaudeLoginEvent
+	(*SubmitClaudeLoginCodeRequest)(nil),           // 200: agent.SubmitClaudeLoginCodeRequest
+	(*SubmitClaudeLoginCodeResponse)(nil),          // 201: agent.SubmitClaudeLoginCodeResponse
+	(*AttachConversationRequest)(nil),              // 202: agent.AttachConversationRequest
+	(*HostToWorker)(nil),                           // 203: agent.HostToWorker
+	(*PermissionUpdate)(nil),                       // 204: agent.PermissionUpdate
+	(*WorkerToHost)(nil),                           // 205: agent.WorkerToHost
+	(*StartTurn)(nil),                              // 206: agent.StartTurn
+	(*WorkerModelAuthorizationRequest)(nil),        // 207: agent.WorkerModelAuthorizationRequest
+	(*WorkerModelAuthorizationResponse)(nil),       // 208: agent.WorkerModelAuthorizationResponse
+	(*LLMMessage)(nil),                             // 209: agent.LLMMessage
+	(*WorkerEvent)(nil),                            // 210: agent.WorkerEvent
+	(*PermissionRequest)(nil),                      // 211: agent.PermissionRequest
+	(*PermissionResponse)(nil),                     // 212: agent.PermissionResponse
+	(*SessionProfileRequest)(nil),                  // 213: agent.SessionProfileRequest
+	(*SessionProfileResponse)(nil),                 // 214: agent.SessionProfileResponse
+	(*PersistTurn)(nil),                            // 215: agent.PersistTurn
+	(*EnsureSubagentConversation)(nil),             // 216: agent.EnsureSubagentConversation
+	(*TurnDone)(nil),                               // 217: agent.TurnDone
+	(*TurnError)(nil),                              // 218: agent.TurnError
+	(*Cancel)(nil),                                 // 219: agent.Cancel
+	(*ConfigSnapshot)(nil),                         // 220: agent.ConfigSnapshot
+	(*ModelMetadataEntry)(nil),                     // 221: agent.ModelMetadataEntry
+	(*CredentialRequest)(nil),                      // 222: agent.CredentialRequest
+	(*CredentialResponse)(nil),                     // 223: agent.CredentialResponse
+	(*OpenInferenceRequest)(nil),                   // 224: agent.OpenInferenceRequest
+	(*LLMChatRequest)(nil),                         // 225: agent.LLMChatRequest
+	(*LLMTool)(nil),                                // 226: agent.LLMTool
+	(*OpenInferenceEvent)(nil),                     // 227: agent.OpenInferenceEvent
+	(*LLMStreamEvent)(nil),                         // 228: agent.LLMStreamEvent
+	(*ServingRouteInfo)(nil),                       // 229: agent.ServingRouteInfo
+	(*CloudProfileStructure)(nil),                  // 230: agent.CloudProfileStructure
+	(*RuntimeRequestAccounting)(nil),               // 231: agent.RuntimeRequestAccounting
+	(*CloudReauthenticationRequest)(nil),           // 232: agent.CloudReauthenticationRequest
+	(*CloudLoginEvent)(nil),                        // 233: agent.CloudLoginEvent
+	(*CredentialFailure)(nil),                      // 234: agent.CredentialFailure
+	(*AuthenticationRequired)(nil),                 // 235: agent.AuthenticationRequired
+	(*AuthenticationDecisionRequest)(nil),          // 236: agent.AuthenticationDecisionRequest
+	(*WorkerAuthenticationRequest)(nil),            // 237: agent.WorkerAuthenticationRequest
+	(*WorkerAuthenticationResponse)(nil),           // 238: agent.WorkerAuthenticationResponse
+	(*AuthenticationDecisionResponse)(nil),         // 239: agent.AuthenticationDecisionResponse
+	(*RuntimeRestartToolRequest)(nil),              // 240: agent.RuntimeRestartToolRequest
+	(*RuntimeRestartToolResponse)(nil),             // 241: agent.RuntimeRestartToolResponse
+	(*McpToolDescriptor)(nil),                      // 242: agent.McpToolDescriptor
+	(*McpCallRequest)(nil),                         // 243: agent.McpCallRequest
+	(*McpCallResponse)(nil),                        // 244: agent.McpCallResponse
+	(*AutonomyLedgerRequest)(nil),                  // 245: agent.AutonomyLedgerRequest
+	(*AutonomyLedgerResponse)(nil),                 // 246: agent.AutonomyLedgerResponse
+	(*DispatchEventRequest)(nil),                   // 247: agent.DispatchEventRequest
+	(*DispatchEventResponse)(nil),                  // 248: agent.DispatchEventResponse
+	(*ResetSetupRequest)(nil),                      // 249: agent.ResetSetupRequest
+	(*ResetSetupResponse)(nil),                     // 250: agent.ResetSetupResponse
+	(*AccountingAttemptObservation)(nil),           // 251: agent.AccountingAttemptObservation
+	(*WorkerAccountingBatch)(nil),                  // 252: agent.WorkerAccountingBatch
+	(*WorkerAccountingReceipt)(nil),                // 253: agent.WorkerAccountingReceipt
+	(*WorkerAccountingHealth)(nil),                 // 254: agent.WorkerAccountingHealth
+	(*AccountingWork)(nil),                         // 255: agent.AccountingWork
+	(*GetTokenMetricsRequest)(nil),                 // 256: agent.GetTokenMetricsRequest
+	(*TokenMetricCount)(nil),                       // 257: agent.TokenMetricCount
+	(*TokenMetricTotals)(nil),                      // 258: agent.TokenMetricTotals
+	(*TokenMetricBucket)(nil),                      // 259: agent.TokenMetricBucket
+	(*TokenMetricBreakdown)(nil),                   // 260: agent.TokenMetricBreakdown
+	(*TokenMetricsHealth)(nil),                     // 261: agent.TokenMetricsHealth
+	(*GetTokenMetricsResponse)(nil),                // 262: agent.GetTokenMetricsResponse
+	(*SessionChatRoute)(nil),                       // 263: agent.SessionChatRoute
+	(*SessionModelRequest)(nil),                    // 264: agent.SessionModelRequest
+	(*SessionModelResponse)(nil),                   // 265: agent.SessionModelResponse
+	(*EnterpriseLoginRequest)(nil),                 // 266: agent.EnterpriseLoginRequest
+	(*EnterpriseControlRequest)(nil),               // 267: agent.EnterpriseControlRequest
+	(*EnterpriseStatus)(nil),                       // 268: agent.EnterpriseStatus
+	(*EnterprisePolicy)(nil),                       // 269: agent.EnterprisePolicy
+	(*TaskControlRequest)(nil),                     // 270: agent.TaskControlRequest
+	(*TaskControlResponse)(nil),                    // 271: agent.TaskControlResponse
+	(*TaskProgressCursor)(nil),                     // 272: agent.TaskProgressCursor
+	(*SubscribeTasksRequest)(nil),                  // 273: agent.SubscribeTasksRequest
+	(*GetTaskMessagesRequest)(nil),                 // 274: agent.GetTaskMessagesRequest
+	(*GetTaskMessagesResponse)(nil),                // 275: agent.GetTaskMessagesResponse
+	(*TaskMessage)(nil),                            // 276: agent.TaskMessage
+	(*StopOwnedTaskRequest)(nil),                   // 277: agent.StopOwnedTaskRequest
+	(*StopOwnedTaskResponse)(nil),                  // 278: agent.StopOwnedTaskResponse
+	(*TaskLifecycleSnapshot)(nil),                  // 279: agent.TaskLifecycleSnapshot
+	(*TaskProgressRecord)(nil),                     // 280: agent.TaskProgressRecord
+	(*TaskSubscriptionEvent)(nil),                  // 281: agent.TaskSubscriptionEvent
+	(*GetCredentialPolicyRequest)(nil),             // 282: agent.GetCredentialPolicyRequest
+	(*GetCredentialPolicyResponse)(nil),            // 283: agent.GetCredentialPolicyResponse
+	(*GetDevelopmentHostIdentityRequest)(nil),      // 284: agent.GetDevelopmentHostIdentityRequest
+	(*GetDevelopmentHostIdentityResponse)(nil),     // 285: agent.GetDevelopmentHostIdentityResponse
+	(*CheckRetainedSessionRequest)(nil),            // 286: agent.CheckRetainedSessionRequest
+	(*CheckRetainedSessionResponse)(nil),           // 287: agent.CheckRetainedSessionResponse
+	(*LifecycleIdentity)(nil),                      // 288: agent.LifecycleIdentity
+	(*LifecycleOwner)(nil),                         // 289: agent.LifecycleOwner
+	(*LifecycleControlRequest)(nil),                // 290: agent.LifecycleControlRequest
+	(*LifecycleControlResponse)(nil),               // 291: agent.LifecycleControlResponse
+	(*ConversationHistoryRequest)(nil),             // 292: agent.ConversationHistoryRequest
+	(*ConversationHistoryResponse)(nil),            // 293: agent.ConversationHistoryResponse
+	(*ReopenSubAgentRequest)(nil),                  // 294: agent.ReopenSubAgentRequest
+	(*ReopenSubAgentResponse)(nil),                 // 295: agent.ReopenSubAgentResponse
+	(*LifecycleRecoverRequest)(nil),                // 296: agent.LifecycleRecoverRequest
+	(*LifecycleRecoverySelection)(nil),             // 297: agent.LifecycleRecoverySelection
+	(*LifecycleOriginalRecovery)(nil),              // 298: agent.LifecycleOriginalRecovery
+	(*ObserveTerminalCloseRequest)(nil),            // 299: agent.ObserveTerminalCloseRequest
+	(*ObserveTerminalCloseResponse)(nil),           // 300: agent.ObserveTerminalCloseResponse
+	(*LookupConversationOwnerRequest)(nil),         // 301: agent.LookupConversationOwnerRequest
+	(*LookupConversationOwnerResponse)(nil),        // 302: agent.LookupConversationOwnerResponse
+	(*InputRequest)(nil),                           // 303: agent.InputRequest
+	(*InputRequestState)(nil),                      // 304: agent.InputRequestState
+	(*WorkerInputOperation)(nil),                   // 305: agent.WorkerInputOperation
+	(*WorkerInputResponse)(nil),                    // 306: agent.WorkerInputResponse
+	(*McpRegistrationRequest)(nil),                 // 307: agent.McpRegistrationRequest
+	(*SetMcpRegistrationEnabledRequest)(nil),       // 308: agent.SetMcpRegistrationEnabledRequest
+	(*SetMcpRegistrationEnabledResponse)(nil),      // 309: agent.SetMcpRegistrationEnabledResponse
+	(*CompareAndUpdateRoutingRequest)(nil),         // 310: agent.CompareAndUpdateRoutingRequest
+	nil,                                            // 311: agent.ListRuntimeModelsResponse.RecommendedOpenModelsEntry
+	nil,                                            // 312: agent.GetConfigResponse.ModelTiersEntry
+	nil,                                            // 313: agent.McpServerInfo.EnvEntry
+	nil,                                            // 314: agent.AddMcpServerRequest.EnvEntry
+	nil,                                            // 315: agent.ProfileModelChoices.TierOverridesEntry
+	nil,                                            // 316: agent.RoutingAssignments.TasksEntry
+	nil,                                            // 317: agent.CloudProfileInfo.EffectiveQualityModelsEntry
+	nil,                                            // 318: agent.CloudProfileInfo.RecommendedQualityModelsEntry
 }
 var file_agent_proto_depIdxs = []int32{
 	18,  // 0: agent.StreamProcessResponse.progress:type_name -> agent.ProgressUpdate
 	26,  // 1: agent.StreamProcessResponse.final_response:type_name -> agent.ProcessRequestResponse
 	11,  // 2: agent.StreamProcessResponse.token_delta:type_name -> agent.TokenDelta
-	153, // 3: agent.StreamProcessResponse.tool_use_start:type_name -> agent.ToolUseStart
-	154, // 4: agent.StreamProcessResponse.tool_use_stop:type_name -> agent.ToolUseStop
-	155, // 5: agent.StreamProcessResponse.tool_exec_start:type_name -> agent.ToolExecStart
-	156, // 6: agent.StreamProcessResponse.tool_exec_complete:type_name -> agent.ToolExecComplete
-	157, // 7: agent.StreamProcessResponse.permission_required:type_name -> agent.PermissionRequired
+	154, // 3: agent.StreamProcessResponse.tool_use_start:type_name -> agent.ToolUseStart
+	155, // 4: agent.StreamProcessResponse.tool_use_stop:type_name -> agent.ToolUseStop
+	156, // 5: agent.StreamProcessResponse.tool_exec_start:type_name -> agent.ToolExecStart
+	157, // 6: agent.StreamProcessResponse.tool_exec_complete:type_name -> agent.ToolExecComplete
+	158, // 7: agent.StreamProcessResponse.permission_required:type_name -> agent.PermissionRequired
 	16,  // 8: agent.StreamProcessResponse.route_selected:type_name -> agent.RouteSelected
 	17,  // 9: agent.StreamProcessResponse.watchdog_event:type_name -> agent.WatchdogEvent
 	19,  // 10: agent.StreamProcessResponse.sub_agent_event:type_name -> agent.SubAgentEvent
 	15,  // 11: agent.StreamProcessResponse.rollover_offered:type_name -> agent.RolloverOffered
 	14,  // 12: agent.StreamProcessResponse.task_change:type_name -> agent.TaskChange
-	234, // 13: agent.StreamProcessResponse.authentication_required:type_name -> agent.AuthenticationRequired
-	303, // 14: agent.StreamProcessResponse.input_requests:type_name -> agent.InputRequestState
+	235, // 13: agent.StreamProcessResponse.authentication_required:type_name -> agent.AuthenticationRequired
+	304, // 14: agent.StreamProcessResponse.input_requests:type_name -> agent.InputRequestState
 	13,  // 15: agent.TaskNode.children:type_name -> agent.TaskNode
 	13,  // 16: agent.TaskChange.task:type_name -> agent.TaskNode
 	0,   // 17: agent.ProgressUpdate.kind:type_name -> agent.ProgressKind
@@ -25685,15 +25920,15 @@ var file_agent_proto_depIdxs = []int32{
 	28,  // 20: agent.ProcessRequestResponse.routing_metadata:type_name -> agent.RoutingMetadata
 	1,   // 21: agent.FileChange.action:type_name -> agent.FileAction
 	30,  // 22: agent.ListModelsResponse.models:type_name -> agent.ModelInfo
-	192, // 23: agent.RuntimeModel.metadata:type_name -> agent.CatalogMetadata
-	193, // 24: agent.RuntimeModel.account_observations:type_name -> agent.CatalogAccountObservation
+	193, // 23: agent.RuntimeModel.metadata:type_name -> agent.CatalogMetadata
+	194, // 24: agent.RuntimeModel.account_observations:type_name -> agent.CatalogAccountObservation
 	32,  // 25: agent.GetRuntimeStatusResponse.models:type_name -> agent.RuntimeModel
 	33,  // 26: agent.GetRuntimeStatusResponse.instances:type_name -> agent.RuntimeInstance
 	34,  // 27: agent.GetRuntimeStatusResponse.endpoints:type_name -> agent.RuntimeEndpoint
 	35,  // 28: agent.GetRuntimeStatusResponse.logs:type_name -> agent.RuntimeLogEntry
-	194, // 29: agent.ListRuntimeModelsResponse.catalog_account_status:type_name -> agent.CatalogAccountStatus
+	195, // 29: agent.ListRuntimeModelsResponse.catalog_account_status:type_name -> agent.CatalogAccountStatus
 	32,  // 30: agent.ListRuntimeModelsResponse.models:type_name -> agent.RuntimeModel
-	308, // 31: agent.ListRuntimeModelsResponse.recommended_open_models:type_name -> agent.ListRuntimeModelsResponse.RecommendedOpenModelsEntry
+	311, // 31: agent.ListRuntimeModelsResponse.recommended_open_models:type_name -> agent.ListRuntimeModelsResponse.RecommendedOpenModelsEntry
 	40,  // 32: agent.ListRuntimeModelsResponse.gpus:type_name -> agent.GPUMemory
 	34,  // 33: agent.ListRuntimeEndpointsResponse.endpoints:type_name -> agent.RuntimeEndpoint
 	33,  // 34: agent.StartRuntimeModelResponse.instance:type_name -> agent.RuntimeInstance
@@ -25712,389 +25947,392 @@ var file_agent_proto_depIdxs = []int32{
 	95,  // 47: agent.ExportTrajectoryEvent.failed:type_name -> agent.ExportTrajectoryFailed
 	101, // 48: agent.GetConversationTurnsResponse.turns:type_name -> agent.ContextTurn
 	106, // 49: agent.ListToolsResponse.tools:type_name -> agent.BuiltinTool
-	309, // 50: agent.GetConfigResponse.model_tiers:type_name -> agent.GetConfigResponse.ModelTiersEntry
-	116, // 51: agent.ListSkillsResponse.skills:type_name -> agent.SkillInfo
-	130, // 52: agent.ClientEvent.permission_mode_changed:type_name -> agent.PermissionModeChanged
-	132, // 53: agent.ClientEvent.config_changed:type_name -> agent.ConfigChanged
-	134, // 54: agent.ClientEvent.open_runtime_status_changed:type_name -> agent.OpenRuntimeStatusChanged
-	131, // 55: agent.ClientEvent.session_profile_changed:type_name -> agent.SessionProfileChanged
-	133, // 56: agent.OpenRuntimeStatusChanged.status:type_name -> agent.OpenRuntimeStatus
-	133, // 57: agent.GetOpenRuntimeStatusResponse.status:type_name -> agent.OpenRuntimeStatus
-	310, // 58: agent.McpServerInfo.env:type_name -> agent.McpServerInfo.EnvEntry
-	158, // 59: agent.ListMcpServersResponse.servers:type_name -> agent.McpServerInfo
-	311, // 60: agent.AddMcpServerRequest.env:type_name -> agent.AddMcpServerRequest.EnvEntry
-	312, // 61: agent.ProfileModelChoices.tier_overrides:type_name -> agent.ProfileModelChoices.TierOverridesEntry
-	313, // 62: agent.RoutingAssignments.tasks:type_name -> agent.RoutingAssignments.TasksEntry
-	169, // 63: agent.RoutingSnapshot.assignments:type_name -> agent.RoutingAssignments
-	171, // 64: agent.RoutingSnapshot.profiles:type_name -> agent.CloudProfileInfo
-	167, // 65: agent.CloudProfileInfo.model_choices:type_name -> agent.ProfileModelChoices
-	314, // 66: agent.CloudProfileInfo.effective_quality_models:type_name -> agent.CloudProfileInfo.EffectiveQualityModelsEntry
-	315, // 67: agent.CloudProfileInfo.recommended_quality_models:type_name -> agent.CloudProfileInfo.RecommendedQualityModelsEntry
-	171, // 68: agent.GetCloudProfilesResponse.profiles:type_name -> agent.CloudProfileInfo
-	171, // 69: agent.CloudProvider.profiles:type_name -> agent.CloudProfileInfo
-	174, // 70: agent.GetCloudProvidersResponse.providers:type_name -> agent.CloudProvider
-	171, // 71: agent.GetCloudProvidersResponse.custom_profiles:type_name -> agent.CloudProfileInfo
-	169, // 72: agent.GetCloudProvidersResponse.assignments:type_name -> agent.RoutingAssignments
-	169, // 73: agent.UpdateRoutingAssignmentsRequest.assignments:type_name -> agent.RoutingAssignments
-	167, // 74: agent.UpsertCloudProfileRequest.model_choices:type_name -> agent.ProfileModelChoices
-	229, // 75: agent.UpsertCloudProfileRequest.structure:type_name -> agent.CloudProfileStructure
-	192, // 76: agent.CloudModelInfo.metadata:type_name -> agent.CatalogMetadata
-	193, // 77: agent.CloudModelInfo.account_observations:type_name -> agent.CatalogAccountObservation
-	189, // 78: agent.ListCloudProfileModelsResponse.models:type_name -> agent.CloudModelInfo
-	2,   // 79: agent.CatalogMetadata.chat:type_name -> agent.CatalogCapability
-	2,   // 80: agent.CatalogMetadata.tools:type_name -> agent.CatalogCapability
-	2,   // 81: agent.CatalogMetadata.vision:type_name -> agent.CatalogCapability
-	2,   // 82: agent.CatalogMetadata.reasoning:type_name -> agent.CatalogCapability
-	192, // 83: agent.CatalogAccountObservation.metadata:type_name -> agent.CatalogMetadata
-	205, // 84: agent.HostToWorker.start:type_name -> agent.StartTurn
-	211, // 85: agent.HostToWorker.perm_response:type_name -> agent.PermissionResponse
-	218, // 86: agent.HostToWorker.cancel:type_name -> agent.Cancel
-	222, // 87: agent.HostToWorker.cred_response:type_name -> agent.CredentialResponse
-	226, // 88: agent.HostToWorker.open_event:type_name -> agent.OpenInferenceEvent
-	213, // 89: agent.HostToWorker.profile_response:type_name -> agent.SessionProfileResponse
-	237, // 90: agent.HostToWorker.auth_response:type_name -> agent.WorkerAuthenticationResponse
-	240, // 91: agent.HostToWorker.runtime_response:type_name -> agent.RuntimeRestartToolResponse
-	243, // 92: agent.HostToWorker.mcp_response:type_name -> agent.McpCallResponse
-	203, // 93: agent.HostToWorker.perm_update:type_name -> agent.PermissionUpdate
-	245, // 94: agent.HostToWorker.autonomy_response:type_name -> agent.AutonomyLedgerResponse
-	247, // 95: agent.HostToWorker.dispatch_event_response:type_name -> agent.DispatchEventResponse
-	264, // 96: agent.HostToWorker.session_model_response:type_name -> agent.SessionModelResponse
-	207, // 97: agent.HostToWorker.model_authorization_response:type_name -> agent.WorkerModelAuthorizationResponse
-	270, // 98: agent.HostToWorker.task_control_response:type_name -> agent.TaskControlResponse
-	292, // 99: agent.HostToWorker.history_response:type_name -> agent.ConversationHistoryResponse
-	305, // 100: agent.HostToWorker.input_response:type_name -> agent.WorkerInputResponse
-	209, // 101: agent.WorkerToHost.event:type_name -> agent.WorkerEvent
-	210, // 102: agent.WorkerToHost.perm_request:type_name -> agent.PermissionRequest
-	214, // 103: agent.WorkerToHost.persist:type_name -> agent.PersistTurn
-	216, // 104: agent.WorkerToHost.done:type_name -> agent.TurnDone
-	217, // 105: agent.WorkerToHost.error:type_name -> agent.TurnError
-	221, // 106: agent.WorkerToHost.cred_request:type_name -> agent.CredentialRequest
-	215, // 107: agent.WorkerToHost.ensure_subagent:type_name -> agent.EnsureSubagentConversation
-	223, // 108: agent.WorkerToHost.open_request:type_name -> agent.OpenInferenceRequest
-	212, // 109: agent.WorkerToHost.profile_request:type_name -> agent.SessionProfileRequest
-	230, // 110: agent.WorkerToHost.request_accounting:type_name -> agent.RuntimeRequestAccounting
-	236, // 111: agent.WorkerToHost.auth_request:type_name -> agent.WorkerAuthenticationRequest
-	239, // 112: agent.WorkerToHost.runtime_request:type_name -> agent.RuntimeRestartToolRequest
-	242, // 113: agent.WorkerToHost.mcp_request:type_name -> agent.McpCallRequest
-	244, // 114: agent.WorkerToHost.autonomy_request:type_name -> agent.AutonomyLedgerRequest
-	246, // 115: agent.WorkerToHost.dispatch_event:type_name -> agent.DispatchEventRequest
-	263, // 116: agent.WorkerToHost.session_model_request:type_name -> agent.SessionModelRequest
-	206, // 117: agent.WorkerToHost.model_authorization_request:type_name -> agent.WorkerModelAuthorizationRequest
-	269, // 118: agent.WorkerToHost.task_control_request:type_name -> agent.TaskControlRequest
-	291, // 119: agent.WorkerToHost.history_request:type_name -> agent.ConversationHistoryRequest
-	304, // 120: agent.WorkerToHost.input_operation:type_name -> agent.WorkerInputOperation
-	254, // 121: agent.StartTurn.accounting:type_name -> agent.AccountingWork
-	21,  // 122: agent.StartTurn.images:type_name -> agent.InlineImage
-	219, // 123: agent.StartTurn.config:type_name -> agent.ConfigSnapshot
-	208, // 124: agent.StartTurn.history:type_name -> agent.LLMMessage
-	241, // 125: agent.StartTurn.mcp_tools:type_name -> agent.McpToolDescriptor
-	262, // 126: agent.StartTurn.chat_route:type_name -> agent.SessionChatRoute
-	3,   // 127: agent.WorkerEvent.kind:type_name -> agent.WorkerEventKind
-	228, // 128: agent.WorkerEvent.route:type_name -> agent.ServingRouteInfo
-	0,   // 129: agent.WorkerEvent.progress_kind:type_name -> agent.ProgressKind
-	208, // 130: agent.PersistTurn.message:type_name -> agent.LLMMessage
-	228, // 131: agent.TurnDone.route:type_name -> agent.ServingRouteInfo
-	220, // 132: agent.ConfigSnapshot.model_metadata:type_name -> agent.ModelMetadataEntry
-	170, // 133: agent.ConfigSnapshot.routing:type_name -> agent.RoutingSnapshot
-	8,   // 134: agent.ModelMetadataEntry.vision:type_name -> agent.ModelMetadataEntry.Vision
-	233, // 135: agent.CredentialResponse.failure:type_name -> agent.CredentialFailure
-	224, // 136: agent.OpenInferenceRequest.request:type_name -> agent.LLMChatRequest
-	208, // 137: agent.LLMChatRequest.messages:type_name -> agent.LLMMessage
-	225, // 138: agent.LLMChatRequest.tools:type_name -> agent.LLMTool
-	227, // 139: agent.OpenInferenceEvent.event:type_name -> agent.LLMStreamEvent
-	228, // 140: agent.LLMStreamEvent.route:type_name -> agent.ServingRouteInfo
-	234, // 141: agent.WorkerAuthenticationRequest.challenge:type_name -> agent.AuthenticationRequired
-	250, // 142: agent.WorkerAccountingBatch.observations:type_name -> agent.AccountingAttemptObservation
-	253, // 143: agent.WorkerAccountingBatch.health:type_name -> agent.WorkerAccountingHealth
-	256, // 144: agent.TokenMetricTotals.input:type_name -> agent.TokenMetricCount
-	256, // 145: agent.TokenMetricTotals.output:type_name -> agent.TokenMetricCount
-	256, // 146: agent.TokenMetricTotals.cache_read:type_name -> agent.TokenMetricCount
-	256, // 147: agent.TokenMetricTotals.cache_write:type_name -> agent.TokenMetricCount
-	256, // 148: agent.TokenMetricTotals.reasoning:type_name -> agent.TokenMetricCount
-	257, // 149: agent.TokenMetricBucket.totals:type_name -> agent.TokenMetricTotals
-	257, // 150: agent.TokenMetricBreakdown.totals:type_name -> agent.TokenMetricTotals
-	257, // 151: agent.GetTokenMetricsResponse.totals:type_name -> agent.TokenMetricTotals
-	258, // 152: agent.GetTokenMetricsResponse.buckets:type_name -> agent.TokenMetricBucket
-	259, // 153: agent.GetTokenMetricsResponse.breakdowns:type_name -> agent.TokenMetricBreakdown
-	260, // 154: agent.GetTokenMetricsResponse.health:type_name -> agent.TokenMetricsHealth
-	271, // 155: agent.SubscribeTasksRequest.cursors:type_name -> agent.TaskProgressCursor
-	275, // 156: agent.GetTaskMessagesResponse.messages:type_name -> agent.TaskMessage
-	278, // 157: agent.TaskSubscriptionEvent.task:type_name -> agent.TaskLifecycleSnapshot
-	279, // 158: agent.TaskSubscriptionEvent.progress:type_name -> agent.TaskProgressRecord
-	4,   // 159: agent.CheckRetainedSessionResponse.state:type_name -> agent.RetainedSessionState
-	287, // 160: agent.LifecycleControlRequest.target:type_name -> agent.LifecycleIdentity
-	287, // 161: agent.LifecycleControlRequest.source:type_name -> agent.LifecycleIdentity
-	288, // 162: agent.LifecycleControlRequest.owner:type_name -> agent.LifecycleOwner
-	287, // 163: agent.LifecycleControlRequest.destination:type_name -> agent.LifecycleIdentity
-	287, // 164: agent.LifecycleControlRequest.requester:type_name -> agent.LifecycleIdentity
-	287, // 165: agent.LifecycleControlResponse.identity:type_name -> agent.LifecycleIdentity
-	288, // 166: agent.LifecycleControlResponse.owner:type_name -> agent.LifecycleOwner
-	288, // 167: agent.LifecycleControlResponse.retained:type_name -> agent.LifecycleOwner
-	288, // 168: agent.LifecycleControlResponse.open_owners:type_name -> agent.LifecycleOwner
-	287, // 169: agent.LifecycleControlResponse.source:type_name -> agent.LifecycleIdentity
-	297, // 170: agent.LifecycleControlResponse.original_recovery:type_name -> agent.LifecycleOriginalRecovery
-	287, // 171: agent.LifecycleRecoverRequest.target:type_name -> agent.LifecycleIdentity
-	288, // 172: agent.LifecycleRecoverRequest.expected_owner:type_name -> agent.LifecycleOwner
-	287, // 173: agent.LifecycleRecoverySelection.identity:type_name -> agent.LifecycleIdentity
-	289, // 174: agent.LifecycleOriginalRecovery.operation:type_name -> agent.LifecycleControlRequest
-	296, // 175: agent.LifecycleOriginalRecovery.selection:type_name -> agent.LifecycleRecoverySelection
-	287, // 176: agent.ObserveTerminalCloseRequest.target:type_name -> agent.LifecycleIdentity
-	288, // 177: agent.ObserveTerminalCloseRequest.owner:type_name -> agent.LifecycleOwner
-	5,   // 178: agent.ObserveTerminalCloseResponse.state:type_name -> agent.TerminalCloseState
-	287, // 179: agent.LookupConversationOwnerRequest.target:type_name -> agent.LifecycleIdentity
-	287, // 180: agent.LookupConversationOwnerResponse.identity:type_name -> agent.LifecycleIdentity
-	6,   // 181: agent.LookupConversationOwnerResponse.state:type_name -> agent.ConversationOwnerState
-	288, // 182: agent.LookupConversationOwnerResponse.owner:type_name -> agent.LifecycleOwner
-	287, // 183: agent.LookupConversationOwnerResponse.owner_identity:type_name -> agent.LifecycleIdentity
-	157, // 184: agent.InputRequest.permission:type_name -> agent.PermissionRequired
-	234, // 185: agent.InputRequest.authentication:type_name -> agent.AuthenticationRequired
-	302, // 186: agent.InputRequestState.opened:type_name -> agent.InputRequest
-	169, // 187: agent.CompareAndUpdateRoutingRequest.expected:type_name -> agent.RoutingAssignments
-	169, // 188: agent.CompareAndUpdateRoutingRequest.assignments:type_name -> agent.RoutingAssignments
-	168, // 189: agent.RoutingAssignments.TasksEntry.value:type_name -> agent.TaskModelAssignment
-	289, // 190: agent.Agent.LifecycleResume:input_type -> agent.LifecycleControlRequest
-	289, // 191: agent.Agent.LifecycleAcquire:input_type -> agent.LifecycleControlRequest
-	289, // 192: agent.Agent.LifecycleRelease:input_type -> agent.LifecycleControlRequest
-	298, // 193: agent.Agent.ObserveTerminalClose:input_type -> agent.ObserveTerminalCloseRequest
-	289, // 194: agent.Agent.CancelClosingTasks:input_type -> agent.LifecycleControlRequest
-	289, // 195: agent.Agent.LifecyclePrepare:input_type -> agent.LifecycleControlRequest
-	289, // 196: agent.Agent.LifecycleValidateReceipt:input_type -> agent.LifecycleControlRequest
-	289, // 197: agent.Agent.LifecycleRelinquish:input_type -> agent.LifecycleControlRequest
-	295, // 198: agent.Agent.LifecycleRecover:input_type -> agent.LifecycleRecoverRequest
-	289, // 199: agent.Agent.LifecycleForceRelinquish:input_type -> agent.LifecycleControlRequest
-	289, // 200: agent.Agent.LifecycleClaim:input_type -> agent.LifecycleControlRequest
-	289, // 201: agent.Agent.LifecycleList:input_type -> agent.LifecycleControlRequest
-	289, // 202: agent.Agent.LifecycleRetire:input_type -> agent.LifecycleControlRequest
-	283, // 203: agent.Agent.GetDevelopmentHostIdentity:input_type -> agent.GetDevelopmentHostIdentityRequest
-	285, // 204: agent.Agent.CheckRetainedSession:input_type -> agent.CheckRetainedSessionRequest
-	300, // 205: agent.Agent.LookupConversationOwner:input_type -> agent.LookupConversationOwnerRequest
-	281, // 206: agent.Agent.GetCredentialPolicy:input_type -> agent.GetCredentialPolicyRequest
-	263, // 207: agent.Agent.SessionModel:input_type -> agent.SessionModelRequest
-	263, // 208: agent.Agent.ChangeOwnedSessionModel:input_type -> agent.SessionModelRequest
-	20,  // 209: agent.Agent.ProcessRequest:input_type -> agent.ProcessRequestRequest
-	20,  // 210: agent.Agent.StreamProcessRequest:input_type -> agent.ProcessRequestRequest
-	201, // 211: agent.Agent.AttachConversation:input_type -> agent.AttachConversationRequest
-	272, // 212: agent.Agent.SubscribeTasks:input_type -> agent.SubscribeTasksRequest
-	273, // 213: agent.Agent.GetTaskMessages:input_type -> agent.GetTaskMessagesRequest
-	276, // 214: agent.Agent.StopOwnedTask:input_type -> agent.StopOwnedTaskRequest
-	22,  // 215: agent.Agent.UpdateConfig:input_type -> agent.UpdateConfigRequest
-	248, // 216: agent.Agent.ResetSetup:input_type -> agent.ResetSetupRequest
-	24,  // 217: agent.Agent.ShutdownAgent:input_type -> agent.ShutdownAgentRequest
-	113, // 218: agent.Agent.GetConfig:input_type -> agent.GetConfigRequest
-	62,  // 219: agent.Agent.ListConversations:input_type -> agent.ListConversationsRequest
-	64,  // 220: agent.Agent.ResumeConversation:input_type -> agent.ResumeConversationRequest
-	64,  // 221: agent.Agent.StreamResumeConversation:input_type -> agent.ResumeConversationRequest
-	67,  // 222: agent.Agent.StreamResumeConversationViewportFirst:input_type -> agent.ResumeConversationViewportFirstRequest
-	69,  // 223: agent.Agent.DeleteConversation:input_type -> agent.DeleteConversationRequest
-	71,  // 224: agent.Agent.RenameConversation:input_type -> agent.RenameConversationRequest
-	73,  // 225: agent.Agent.SetConversationArchived:input_type -> agent.SetConversationArchivedRequest
-	75,  // 226: agent.Agent.GetConversation:input_type -> agent.GetConversationRequest
-	76,  // 227: agent.Agent.ListSubAgents:input_type -> agent.ListSubAgentsRequest
-	78,  // 228: agent.Agent.DismissSubAgent:input_type -> agent.DismissSubAgentRequest
-	293, // 229: agent.Agent.ReopenSubAgent:input_type -> agent.ReopenSubAgentRequest
-	81,  // 230: agent.Agent.GetContextUsage:input_type -> agent.GetContextUsageRequest
-	255, // 231: agent.Agent.GetTokenMetrics:input_type -> agent.GetTokenMetricsRequest
-	85,  // 232: agent.Agent.GetCompactionState:input_type -> agent.GetCompactionStateRequest
-	87,  // 233: agent.Agent.ElideContext:input_type -> agent.ElideContextRequest
-	83,  // 234: agent.Agent.SuggestNextPrompt:input_type -> agent.SuggestNextPromptRequest
-	135, // 235: agent.Agent.GetOpenRuntimeStatus:input_type -> agent.GetOpenRuntimeStatusRequest
-	137, // 236: agent.Agent.InstallOpenRuntime:input_type -> agent.InstallOpenRuntimeRequest
-	139, // 237: agent.Agent.RegenerateContext:input_type -> agent.RegenerateContextRequest
-	89,  // 238: agent.Agent.ExportContext:input_type -> agent.ExportContextRequest
-	91,  // 239: agent.Agent.ExportTrajectory:input_type -> agent.ExportTrajectoryRequest
-	97,  // 240: agent.Agent.GetConversationTurns:input_type -> agent.GetConversationTurnsRequest
-	99,  // 241: agent.Agent.GetToolCall:input_type -> agent.GetToolCallRequest
-	107, // 242: agent.Agent.ListTools:input_type -> agent.ListToolsRequest
-	109, // 243: agent.Agent.InvokeTool:input_type -> agent.InvokeToolRequest
-	111, // 244: agent.Agent.InvokeCapability:input_type -> agent.InvokeCapabilityRequest
-	29,  // 245: agent.Agent.ListModels:input_type -> agent.ListModelsRequest
-	36,  // 246: agent.Agent.GetRuntimeStatus:input_type -> agent.GetRuntimeStatusRequest
-	38,  // 247: agent.Agent.ListRuntimeModels:input_type -> agent.ListRuntimeModelsRequest
-	45,  // 248: agent.Agent.ListRuntimeEndpoints:input_type -> agent.ListRuntimeEndpointsRequest
-	47,  // 249: agent.Agent.StartRuntimeModel:input_type -> agent.StartRuntimeModelRequest
-	49,  // 250: agent.Agent.StopRuntimeModel:input_type -> agent.StopRuntimeModelRequest
-	51,  // 251: agent.Agent.RestartRuntime:input_type -> agent.RestartRuntimeRequest
-	53,  // 252: agent.Agent.DownloadRuntimeModel:input_type -> agent.DownloadRuntimeModelRequest
-	55,  // 253: agent.Agent.CancelRuntimeModelDownload:input_type -> agent.CancelRuntimeModelDownloadRequest
-	57,  // 254: agent.Agent.DeleteRuntimeModel:input_type -> agent.DeleteRuntimeModelRequest
-	43,  // 255: agent.Agent.RefreshOnlineCatalog:input_type -> agent.RefreshOnlineCatalogRequest
-	41,  // 256: agent.Agent.GetModelRAMEstimate:input_type -> agent.GetModelRAMEstimateRequest
-	59,  // 257: agent.Agent.StreamRuntimeLogs:input_type -> agent.StreamRuntimeLogsRequest
-	115, // 258: agent.Agent.ListSkills:input_type -> agent.ListSkillsRequest
-	118, // 259: agent.Agent.GetSkill:input_type -> agent.GetSkillRequest
-	120, // 260: agent.Agent.SetPermissionMode:input_type -> agent.SetPermissionModeRequest
-	122, // 261: agent.Agent.GetPermissionMode:input_type -> agent.GetPermissionModeRequest
-	124, // 262: agent.Agent.SetSessionProfile:input_type -> agent.SetSessionProfileRequest
-	126, // 263: agent.Agent.GetSessionProfile:input_type -> agent.GetSessionProfileRequest
-	128, // 264: agent.Agent.SubscribeEvents:input_type -> agent.SubscribeEventsRequest
-	141, // 265: agent.Agent.AllowToolCall:input_type -> agent.AllowToolCallRequest
-	143, // 266: agent.Agent.DecideToolPrompt:input_type -> agent.DecideToolPromptRequest
-	145, // 267: agent.Agent.DenyToolCall:input_type -> agent.DenyToolCallRequest
-	147, // 268: agent.Agent.AcceptRollover:input_type -> agent.AcceptRolloverRequest
-	149, // 269: agent.Agent.DeclineRollover:input_type -> agent.DeclineRolloverRequest
-	151, // 270: agent.Agent.GetProviderCapabilities:input_type -> agent.GetProviderCapabilitiesRequest
-	102, // 271: agent.Agent.ProposeContextEdit:input_type -> agent.ProposeContextEditRequest
-	104, // 272: agent.Agent.DeleteConversationTurns:input_type -> agent.DeleteConversationTurnsRequest
-	159, // 273: agent.Agent.ListMcpServers:input_type -> agent.ListMcpServersRequest
-	161, // 274: agent.Agent.AddMcpServer:input_type -> agent.AddMcpServerRequest
-	163, // 275: agent.Agent.RemoveMcpServer:input_type -> agent.RemoveMcpServerRequest
-	165, // 276: agent.Agent.RestartMcpServer:input_type -> agent.RestartMcpServerRequest
-	172, // 277: agent.Agent.GetCloudProfiles:input_type -> agent.GetCloudProfilesRequest
-	175, // 278: agent.Agent.GetCloudProviders:input_type -> agent.GetCloudProvidersRequest
-	177, // 279: agent.Agent.UpdateRoutingAssignments:input_type -> agent.UpdateRoutingAssignmentsRequest
-	179, // 280: agent.Agent.SetActiveCloudProfile:input_type -> agent.SetActiveCloudProfileRequest
-	181, // 281: agent.Agent.SetBackupCloudProfile:input_type -> agent.SetBackupCloudProfileRequest
-	183, // 282: agent.Agent.SetCloudProfileKey:input_type -> agent.SetCloudProfileKeyRequest
-	185, // 283: agent.Agent.UpsertCloudProfile:input_type -> agent.UpsertCloudProfileRequest
-	187, // 284: agent.Agent.RemoveCloudProfile:input_type -> agent.RemoveCloudProfileRequest
-	190, // 285: agent.Agent.ListCloudProfileModels:input_type -> agent.ListCloudProfileModelsRequest
-	195, // 286: agent.Agent.StartChatGPTLogin:input_type -> agent.StartChatGPTLoginRequest
-	197, // 287: agent.Agent.StartClaudeLogin:input_type -> agent.StartClaudeLoginRequest
-	199, // 288: agent.Agent.SubmitClaudeLoginCode:input_type -> agent.SubmitClaudeLoginCodeRequest
-	231, // 289: agent.Agent.ReauthenticateCloud:input_type -> agent.CloudReauthenticationRequest
-	235, // 290: agent.Agent.ResolveAuthentication:input_type -> agent.AuthenticationDecisionRequest
-	9,   // 291: agent.Agent.ExportImage:input_type -> agent.ExportImageRequest
-	201, // 292: agent.Agent.ObserveReply:input_type -> agent.AttachConversationRequest
-	161, // 293: agent.Agent.CreateMcpServer:input_type -> agent.AddMcpServerRequest
-	306, // 294: agent.Agent.RemoveMcpRegistration:input_type -> agent.McpRegistrationRequest
-	306, // 295: agent.Agent.RestartMcpRegistration:input_type -> agent.McpRegistrationRequest
-	307, // 296: agent.Agent.CompareAndUpdateRouting:input_type -> agent.CompareAndUpdateRoutingRequest
-	252, // 297: agent.Worker.Accounting:input_type -> agent.WorkerAccountingReceipt
-	202, // 298: agent.Worker.RunTurn:input_type -> agent.HostToWorker
-	202, // 299: agent.Worker.RunTurnWithAuthentication:input_type -> agent.HostToWorker
-	202, // 300: agent.Worker.RunManagedTurn:input_type -> agent.HostToWorker
-	202, // 301: agent.Worker.RunManagedTurnWithSettings:input_type -> agent.HostToWorker
-	202, // 302: agent.Worker.RunManagedTurnWithSelection:input_type -> agent.HostToWorker
-	265, // 303: agent.Enterprise.Login:input_type -> agent.EnterpriseLoginRequest
-	266, // 304: agent.Enterprise.GetStatus:input_type -> agent.EnterpriseControlRequest
-	266, // 305: agent.Enterprise.Synchronize:input_type -> agent.EnterpriseControlRequest
-	266, // 306: agent.Enterprise.GetPolicy:input_type -> agent.EnterpriseControlRequest
-	266, // 307: agent.Enterprise.Logout:input_type -> agent.EnterpriseControlRequest
-	266, // 308: agent.Enterprise.UseStandalone:input_type -> agent.EnterpriseControlRequest
-	290, // 309: agent.Agent.LifecycleResume:output_type -> agent.LifecycleControlResponse
-	290, // 310: agent.Agent.LifecycleAcquire:output_type -> agent.LifecycleControlResponse
-	290, // 311: agent.Agent.LifecycleRelease:output_type -> agent.LifecycleControlResponse
-	299, // 312: agent.Agent.ObserveTerminalClose:output_type -> agent.ObserveTerminalCloseResponse
-	290, // 313: agent.Agent.CancelClosingTasks:output_type -> agent.LifecycleControlResponse
-	290, // 314: agent.Agent.LifecyclePrepare:output_type -> agent.LifecycleControlResponse
-	290, // 315: agent.Agent.LifecycleValidateReceipt:output_type -> agent.LifecycleControlResponse
-	290, // 316: agent.Agent.LifecycleRelinquish:output_type -> agent.LifecycleControlResponse
-	290, // 317: agent.Agent.LifecycleRecover:output_type -> agent.LifecycleControlResponse
-	290, // 318: agent.Agent.LifecycleForceRelinquish:output_type -> agent.LifecycleControlResponse
-	290, // 319: agent.Agent.LifecycleClaim:output_type -> agent.LifecycleControlResponse
-	290, // 320: agent.Agent.LifecycleList:output_type -> agent.LifecycleControlResponse
-	290, // 321: agent.Agent.LifecycleRetire:output_type -> agent.LifecycleControlResponse
-	284, // 322: agent.Agent.GetDevelopmentHostIdentity:output_type -> agent.GetDevelopmentHostIdentityResponse
-	286, // 323: agent.Agent.CheckRetainedSession:output_type -> agent.CheckRetainedSessionResponse
-	301, // 324: agent.Agent.LookupConversationOwner:output_type -> agent.LookupConversationOwnerResponse
-	282, // 325: agent.Agent.GetCredentialPolicy:output_type -> agent.GetCredentialPolicyResponse
-	264, // 326: agent.Agent.SessionModel:output_type -> agent.SessionModelResponse
-	264, // 327: agent.Agent.ChangeOwnedSessionModel:output_type -> agent.SessionModelResponse
-	26,  // 328: agent.Agent.ProcessRequest:output_type -> agent.ProcessRequestResponse
-	12,  // 329: agent.Agent.StreamProcessRequest:output_type -> agent.StreamProcessResponse
-	12,  // 330: agent.Agent.AttachConversation:output_type -> agent.StreamProcessResponse
-	280, // 331: agent.Agent.SubscribeTasks:output_type -> agent.TaskSubscriptionEvent
-	274, // 332: agent.Agent.GetTaskMessages:output_type -> agent.GetTaskMessagesResponse
-	277, // 333: agent.Agent.StopOwnedTask:output_type -> agent.StopOwnedTaskResponse
-	23,  // 334: agent.Agent.UpdateConfig:output_type -> agent.UpdateConfigResponse
-	249, // 335: agent.Agent.ResetSetup:output_type -> agent.ResetSetupResponse
-	25,  // 336: agent.Agent.ShutdownAgent:output_type -> agent.ShutdownAgentResponse
-	114, // 337: agent.Agent.GetConfig:output_type -> agent.GetConfigResponse
-	63,  // 338: agent.Agent.ListConversations:output_type -> agent.ListConversationsResponse
-	65,  // 339: agent.Agent.ResumeConversation:output_type -> agent.ResumeConversationResponse
-	66,  // 340: agent.Agent.StreamResumeConversation:output_type -> agent.ResumeConversationChunk
-	68,  // 341: agent.Agent.StreamResumeConversationViewportFirst:output_type -> agent.ResumeConversationViewportFirstEvent
-	70,  // 342: agent.Agent.DeleteConversation:output_type -> agent.DeleteConversationResponse
-	72,  // 343: agent.Agent.RenameConversation:output_type -> agent.RenameConversationResponse
-	74,  // 344: agent.Agent.SetConversationArchived:output_type -> agent.SetConversationArchivedResponse
-	60,  // 345: agent.Agent.GetConversation:output_type -> agent.Conversation
-	77,  // 346: agent.Agent.ListSubAgents:output_type -> agent.ListSubAgentsResponse
-	79,  // 347: agent.Agent.DismissSubAgent:output_type -> agent.DismissSubAgentResponse
-	294, // 348: agent.Agent.ReopenSubAgent:output_type -> agent.ReopenSubAgentResponse
-	82,  // 349: agent.Agent.GetContextUsage:output_type -> agent.GetContextUsageResponse
-	261, // 350: agent.Agent.GetTokenMetrics:output_type -> agent.GetTokenMetricsResponse
-	86,  // 351: agent.Agent.GetCompactionState:output_type -> agent.GetCompactionStateResponse
-	88,  // 352: agent.Agent.ElideContext:output_type -> agent.ElideContextResponse
-	84,  // 353: agent.Agent.SuggestNextPrompt:output_type -> agent.SuggestNextPromptResponse
-	136, // 354: agent.Agent.GetOpenRuntimeStatus:output_type -> agent.GetOpenRuntimeStatusResponse
-	138, // 355: agent.Agent.InstallOpenRuntime:output_type -> agent.InstallProgress
-	140, // 356: agent.Agent.RegenerateContext:output_type -> agent.RegenerateContextProgress
-	90,  // 357: agent.Agent.ExportContext:output_type -> agent.ExportContextResponse
-	96,  // 358: agent.Agent.ExportTrajectory:output_type -> agent.ExportTrajectoryEvent
-	98,  // 359: agent.Agent.GetConversationTurns:output_type -> agent.GetConversationTurnsResponse
-	100, // 360: agent.Agent.GetToolCall:output_type -> agent.GetToolCallResponse
-	108, // 361: agent.Agent.ListTools:output_type -> agent.ListToolsResponse
-	110, // 362: agent.Agent.InvokeTool:output_type -> agent.InvokeToolResponse
-	112, // 363: agent.Agent.InvokeCapability:output_type -> agent.InvokeCapabilityResponse
-	31,  // 364: agent.Agent.ListModels:output_type -> agent.ListModelsResponse
-	37,  // 365: agent.Agent.GetRuntimeStatus:output_type -> agent.GetRuntimeStatusResponse
-	39,  // 366: agent.Agent.ListRuntimeModels:output_type -> agent.ListRuntimeModelsResponse
-	46,  // 367: agent.Agent.ListRuntimeEndpoints:output_type -> agent.ListRuntimeEndpointsResponse
-	48,  // 368: agent.Agent.StartRuntimeModel:output_type -> agent.StartRuntimeModelResponse
-	50,  // 369: agent.Agent.StopRuntimeModel:output_type -> agent.StopRuntimeModelResponse
-	52,  // 370: agent.Agent.RestartRuntime:output_type -> agent.RestartRuntimeResponse
-	54,  // 371: agent.Agent.DownloadRuntimeModel:output_type -> agent.DownloadRuntimeModelResponse
-	56,  // 372: agent.Agent.CancelRuntimeModelDownload:output_type -> agent.CancelRuntimeModelDownloadResponse
-	58,  // 373: agent.Agent.DeleteRuntimeModel:output_type -> agent.DeleteRuntimeModelResponse
-	44,  // 374: agent.Agent.RefreshOnlineCatalog:output_type -> agent.RefreshOnlineCatalogResponse
-	42,  // 375: agent.Agent.GetModelRAMEstimate:output_type -> agent.GetModelRAMEstimateResponse
-	35,  // 376: agent.Agent.StreamRuntimeLogs:output_type -> agent.RuntimeLogEntry
-	117, // 377: agent.Agent.ListSkills:output_type -> agent.ListSkillsResponse
-	119, // 378: agent.Agent.GetSkill:output_type -> agent.GetSkillResponse
-	121, // 379: agent.Agent.SetPermissionMode:output_type -> agent.SetPermissionModeResponse
-	123, // 380: agent.Agent.GetPermissionMode:output_type -> agent.GetPermissionModeResponse
-	125, // 381: agent.Agent.SetSessionProfile:output_type -> agent.SetSessionProfileResponse
-	127, // 382: agent.Agent.GetSessionProfile:output_type -> agent.GetSessionProfileResponse
-	129, // 383: agent.Agent.SubscribeEvents:output_type -> agent.ClientEvent
-	142, // 384: agent.Agent.AllowToolCall:output_type -> agent.AllowToolCallResponse
-	144, // 385: agent.Agent.DecideToolPrompt:output_type -> agent.DecideToolPromptResponse
-	146, // 386: agent.Agent.DenyToolCall:output_type -> agent.DenyToolCallResponse
-	148, // 387: agent.Agent.AcceptRollover:output_type -> agent.AcceptRolloverResponse
-	150, // 388: agent.Agent.DeclineRollover:output_type -> agent.DeclineRolloverResponse
-	152, // 389: agent.Agent.GetProviderCapabilities:output_type -> agent.GetProviderCapabilitiesResponse
-	103, // 390: agent.Agent.ProposeContextEdit:output_type -> agent.ProposeContextEditResponse
-	105, // 391: agent.Agent.DeleteConversationTurns:output_type -> agent.DeleteConversationTurnsResponse
-	160, // 392: agent.Agent.ListMcpServers:output_type -> agent.ListMcpServersResponse
-	162, // 393: agent.Agent.AddMcpServer:output_type -> agent.AddMcpServerResponse
-	164, // 394: agent.Agent.RemoveMcpServer:output_type -> agent.RemoveMcpServerResponse
-	166, // 395: agent.Agent.RestartMcpServer:output_type -> agent.RestartMcpServerResponse
-	173, // 396: agent.Agent.GetCloudProfiles:output_type -> agent.GetCloudProfilesResponse
-	176, // 397: agent.Agent.GetCloudProviders:output_type -> agent.GetCloudProvidersResponse
-	178, // 398: agent.Agent.UpdateRoutingAssignments:output_type -> agent.UpdateRoutingAssignmentsResponse
-	180, // 399: agent.Agent.SetActiveCloudProfile:output_type -> agent.SetActiveCloudProfileResponse
-	182, // 400: agent.Agent.SetBackupCloudProfile:output_type -> agent.SetBackupCloudProfileResponse
-	184, // 401: agent.Agent.SetCloudProfileKey:output_type -> agent.SetCloudProfileKeyResponse
-	186, // 402: agent.Agent.UpsertCloudProfile:output_type -> agent.UpsertCloudProfileResponse
-	188, // 403: agent.Agent.RemoveCloudProfile:output_type -> agent.RemoveCloudProfileResponse
-	191, // 404: agent.Agent.ListCloudProfileModels:output_type -> agent.ListCloudProfileModelsResponse
-	196, // 405: agent.Agent.StartChatGPTLogin:output_type -> agent.StartChatGPTLoginEvent
-	198, // 406: agent.Agent.StartClaudeLogin:output_type -> agent.StartClaudeLoginEvent
-	200, // 407: agent.Agent.SubmitClaudeLoginCode:output_type -> agent.SubmitClaudeLoginCodeResponse
-	232, // 408: agent.Agent.ReauthenticateCloud:output_type -> agent.CloudLoginEvent
-	238, // 409: agent.Agent.ResolveAuthentication:output_type -> agent.AuthenticationDecisionResponse
-	10,  // 410: agent.Agent.ExportImage:output_type -> agent.ExportImageResponse
-	12,  // 411: agent.Agent.ObserveReply:output_type -> agent.StreamProcessResponse
-	162, // 412: agent.Agent.CreateMcpServer:output_type -> agent.AddMcpServerResponse
-	164, // 413: agent.Agent.RemoveMcpRegistration:output_type -> agent.RemoveMcpServerResponse
-	166, // 414: agent.Agent.RestartMcpRegistration:output_type -> agent.RestartMcpServerResponse
-	178, // 415: agent.Agent.CompareAndUpdateRouting:output_type -> agent.UpdateRoutingAssignmentsResponse
-	251, // 416: agent.Worker.Accounting:output_type -> agent.WorkerAccountingBatch
-	204, // 417: agent.Worker.RunTurn:output_type -> agent.WorkerToHost
-	204, // 418: agent.Worker.RunTurnWithAuthentication:output_type -> agent.WorkerToHost
-	204, // 419: agent.Worker.RunManagedTurn:output_type -> agent.WorkerToHost
-	204, // 420: agent.Worker.RunManagedTurnWithSettings:output_type -> agent.WorkerToHost
-	204, // 421: agent.Worker.RunManagedTurnWithSelection:output_type -> agent.WorkerToHost
-	267, // 422: agent.Enterprise.Login:output_type -> agent.EnterpriseStatus
-	267, // 423: agent.Enterprise.GetStatus:output_type -> agent.EnterpriseStatus
-	267, // 424: agent.Enterprise.Synchronize:output_type -> agent.EnterpriseStatus
-	268, // 425: agent.Enterprise.GetPolicy:output_type -> agent.EnterprisePolicy
-	267, // 426: agent.Enterprise.Logout:output_type -> agent.EnterpriseStatus
-	267, // 427: agent.Enterprise.UseStandalone:output_type -> agent.EnterpriseStatus
-	309, // [309:428] is the sub-list for method output_type
-	190, // [190:309] is the sub-list for method input_type
-	190, // [190:190] is the sub-list for extension type_name
-	190, // [190:190] is the sub-list for extension extendee
-	0,   // [0:190] is the sub-list for field type_name
+	312, // 50: agent.GetConfigResponse.model_tiers:type_name -> agent.GetConfigResponse.ModelTiersEntry
+	115, // 51: agent.GetConfigResponse.edit_permissions:type_name -> agent.ConfigEditPermissions
+	117, // 52: agent.ListSkillsResponse.skills:type_name -> agent.SkillInfo
+	131, // 53: agent.ClientEvent.permission_mode_changed:type_name -> agent.PermissionModeChanged
+	133, // 54: agent.ClientEvent.config_changed:type_name -> agent.ConfigChanged
+	135, // 55: agent.ClientEvent.open_runtime_status_changed:type_name -> agent.OpenRuntimeStatusChanged
+	132, // 56: agent.ClientEvent.session_profile_changed:type_name -> agent.SessionProfileChanged
+	134, // 57: agent.OpenRuntimeStatusChanged.status:type_name -> agent.OpenRuntimeStatus
+	134, // 58: agent.GetOpenRuntimeStatusResponse.status:type_name -> agent.OpenRuntimeStatus
+	313, // 59: agent.McpServerInfo.env:type_name -> agent.McpServerInfo.EnvEntry
+	159, // 60: agent.ListMcpServersResponse.servers:type_name -> agent.McpServerInfo
+	314, // 61: agent.AddMcpServerRequest.env:type_name -> agent.AddMcpServerRequest.EnvEntry
+	315, // 62: agent.ProfileModelChoices.tier_overrides:type_name -> agent.ProfileModelChoices.TierOverridesEntry
+	316, // 63: agent.RoutingAssignments.tasks:type_name -> agent.RoutingAssignments.TasksEntry
+	170, // 64: agent.RoutingSnapshot.assignments:type_name -> agent.RoutingAssignments
+	172, // 65: agent.RoutingSnapshot.profiles:type_name -> agent.CloudProfileInfo
+	168, // 66: agent.CloudProfileInfo.model_choices:type_name -> agent.ProfileModelChoices
+	317, // 67: agent.CloudProfileInfo.effective_quality_models:type_name -> agent.CloudProfileInfo.EffectiveQualityModelsEntry
+	318, // 68: agent.CloudProfileInfo.recommended_quality_models:type_name -> agent.CloudProfileInfo.RecommendedQualityModelsEntry
+	172, // 69: agent.GetCloudProfilesResponse.profiles:type_name -> agent.CloudProfileInfo
+	172, // 70: agent.CloudProvider.profiles:type_name -> agent.CloudProfileInfo
+	175, // 71: agent.GetCloudProvidersResponse.providers:type_name -> agent.CloudProvider
+	172, // 72: agent.GetCloudProvidersResponse.custom_profiles:type_name -> agent.CloudProfileInfo
+	170, // 73: agent.GetCloudProvidersResponse.assignments:type_name -> agent.RoutingAssignments
+	170, // 74: agent.UpdateRoutingAssignmentsRequest.assignments:type_name -> agent.RoutingAssignments
+	168, // 75: agent.UpsertCloudProfileRequest.model_choices:type_name -> agent.ProfileModelChoices
+	230, // 76: agent.UpsertCloudProfileRequest.structure:type_name -> agent.CloudProfileStructure
+	193, // 77: agent.CloudModelInfo.metadata:type_name -> agent.CatalogMetadata
+	194, // 78: agent.CloudModelInfo.account_observations:type_name -> agent.CatalogAccountObservation
+	190, // 79: agent.ListCloudProfileModelsResponse.models:type_name -> agent.CloudModelInfo
+	2,   // 80: agent.CatalogMetadata.chat:type_name -> agent.CatalogCapability
+	2,   // 81: agent.CatalogMetadata.tools:type_name -> agent.CatalogCapability
+	2,   // 82: agent.CatalogMetadata.vision:type_name -> agent.CatalogCapability
+	2,   // 83: agent.CatalogMetadata.reasoning:type_name -> agent.CatalogCapability
+	193, // 84: agent.CatalogAccountObservation.metadata:type_name -> agent.CatalogMetadata
+	206, // 85: agent.HostToWorker.start:type_name -> agent.StartTurn
+	212, // 86: agent.HostToWorker.perm_response:type_name -> agent.PermissionResponse
+	219, // 87: agent.HostToWorker.cancel:type_name -> agent.Cancel
+	223, // 88: agent.HostToWorker.cred_response:type_name -> agent.CredentialResponse
+	227, // 89: agent.HostToWorker.open_event:type_name -> agent.OpenInferenceEvent
+	214, // 90: agent.HostToWorker.profile_response:type_name -> agent.SessionProfileResponse
+	238, // 91: agent.HostToWorker.auth_response:type_name -> agent.WorkerAuthenticationResponse
+	241, // 92: agent.HostToWorker.runtime_response:type_name -> agent.RuntimeRestartToolResponse
+	244, // 93: agent.HostToWorker.mcp_response:type_name -> agent.McpCallResponse
+	204, // 94: agent.HostToWorker.perm_update:type_name -> agent.PermissionUpdate
+	246, // 95: agent.HostToWorker.autonomy_response:type_name -> agent.AutonomyLedgerResponse
+	248, // 96: agent.HostToWorker.dispatch_event_response:type_name -> agent.DispatchEventResponse
+	265, // 97: agent.HostToWorker.session_model_response:type_name -> agent.SessionModelResponse
+	208, // 98: agent.HostToWorker.model_authorization_response:type_name -> agent.WorkerModelAuthorizationResponse
+	271, // 99: agent.HostToWorker.task_control_response:type_name -> agent.TaskControlResponse
+	293, // 100: agent.HostToWorker.history_response:type_name -> agent.ConversationHistoryResponse
+	306, // 101: agent.HostToWorker.input_response:type_name -> agent.WorkerInputResponse
+	210, // 102: agent.WorkerToHost.event:type_name -> agent.WorkerEvent
+	211, // 103: agent.WorkerToHost.perm_request:type_name -> agent.PermissionRequest
+	215, // 104: agent.WorkerToHost.persist:type_name -> agent.PersistTurn
+	217, // 105: agent.WorkerToHost.done:type_name -> agent.TurnDone
+	218, // 106: agent.WorkerToHost.error:type_name -> agent.TurnError
+	222, // 107: agent.WorkerToHost.cred_request:type_name -> agent.CredentialRequest
+	216, // 108: agent.WorkerToHost.ensure_subagent:type_name -> agent.EnsureSubagentConversation
+	224, // 109: agent.WorkerToHost.open_request:type_name -> agent.OpenInferenceRequest
+	213, // 110: agent.WorkerToHost.profile_request:type_name -> agent.SessionProfileRequest
+	231, // 111: agent.WorkerToHost.request_accounting:type_name -> agent.RuntimeRequestAccounting
+	237, // 112: agent.WorkerToHost.auth_request:type_name -> agent.WorkerAuthenticationRequest
+	240, // 113: agent.WorkerToHost.runtime_request:type_name -> agent.RuntimeRestartToolRequest
+	243, // 114: agent.WorkerToHost.mcp_request:type_name -> agent.McpCallRequest
+	245, // 115: agent.WorkerToHost.autonomy_request:type_name -> agent.AutonomyLedgerRequest
+	247, // 116: agent.WorkerToHost.dispatch_event:type_name -> agent.DispatchEventRequest
+	264, // 117: agent.WorkerToHost.session_model_request:type_name -> agent.SessionModelRequest
+	207, // 118: agent.WorkerToHost.model_authorization_request:type_name -> agent.WorkerModelAuthorizationRequest
+	270, // 119: agent.WorkerToHost.task_control_request:type_name -> agent.TaskControlRequest
+	292, // 120: agent.WorkerToHost.history_request:type_name -> agent.ConversationHistoryRequest
+	305, // 121: agent.WorkerToHost.input_operation:type_name -> agent.WorkerInputOperation
+	255, // 122: agent.StartTurn.accounting:type_name -> agent.AccountingWork
+	21,  // 123: agent.StartTurn.images:type_name -> agent.InlineImage
+	220, // 124: agent.StartTurn.config:type_name -> agent.ConfigSnapshot
+	209, // 125: agent.StartTurn.history:type_name -> agent.LLMMessage
+	242, // 126: agent.StartTurn.mcp_tools:type_name -> agent.McpToolDescriptor
+	263, // 127: agent.StartTurn.chat_route:type_name -> agent.SessionChatRoute
+	3,   // 128: agent.WorkerEvent.kind:type_name -> agent.WorkerEventKind
+	229, // 129: agent.WorkerEvent.route:type_name -> agent.ServingRouteInfo
+	0,   // 130: agent.WorkerEvent.progress_kind:type_name -> agent.ProgressKind
+	209, // 131: agent.PersistTurn.message:type_name -> agent.LLMMessage
+	229, // 132: agent.TurnDone.route:type_name -> agent.ServingRouteInfo
+	221, // 133: agent.ConfigSnapshot.model_metadata:type_name -> agent.ModelMetadataEntry
+	171, // 134: agent.ConfigSnapshot.routing:type_name -> agent.RoutingSnapshot
+	8,   // 135: agent.ModelMetadataEntry.vision:type_name -> agent.ModelMetadataEntry.Vision
+	234, // 136: agent.CredentialResponse.failure:type_name -> agent.CredentialFailure
+	225, // 137: agent.OpenInferenceRequest.request:type_name -> agent.LLMChatRequest
+	209, // 138: agent.LLMChatRequest.messages:type_name -> agent.LLMMessage
+	226, // 139: agent.LLMChatRequest.tools:type_name -> agent.LLMTool
+	228, // 140: agent.OpenInferenceEvent.event:type_name -> agent.LLMStreamEvent
+	229, // 141: agent.LLMStreamEvent.route:type_name -> agent.ServingRouteInfo
+	235, // 142: agent.WorkerAuthenticationRequest.challenge:type_name -> agent.AuthenticationRequired
+	251, // 143: agent.WorkerAccountingBatch.observations:type_name -> agent.AccountingAttemptObservation
+	254, // 144: agent.WorkerAccountingBatch.health:type_name -> agent.WorkerAccountingHealth
+	257, // 145: agent.TokenMetricTotals.input:type_name -> agent.TokenMetricCount
+	257, // 146: agent.TokenMetricTotals.output:type_name -> agent.TokenMetricCount
+	257, // 147: agent.TokenMetricTotals.cache_read:type_name -> agent.TokenMetricCount
+	257, // 148: agent.TokenMetricTotals.cache_write:type_name -> agent.TokenMetricCount
+	257, // 149: agent.TokenMetricTotals.reasoning:type_name -> agent.TokenMetricCount
+	258, // 150: agent.TokenMetricBucket.totals:type_name -> agent.TokenMetricTotals
+	258, // 151: agent.TokenMetricBreakdown.totals:type_name -> agent.TokenMetricTotals
+	258, // 152: agent.GetTokenMetricsResponse.totals:type_name -> agent.TokenMetricTotals
+	259, // 153: agent.GetTokenMetricsResponse.buckets:type_name -> agent.TokenMetricBucket
+	260, // 154: agent.GetTokenMetricsResponse.breakdowns:type_name -> agent.TokenMetricBreakdown
+	261, // 155: agent.GetTokenMetricsResponse.health:type_name -> agent.TokenMetricsHealth
+	272, // 156: agent.SubscribeTasksRequest.cursors:type_name -> agent.TaskProgressCursor
+	276, // 157: agent.GetTaskMessagesResponse.messages:type_name -> agent.TaskMessage
+	279, // 158: agent.TaskSubscriptionEvent.task:type_name -> agent.TaskLifecycleSnapshot
+	280, // 159: agent.TaskSubscriptionEvent.progress:type_name -> agent.TaskProgressRecord
+	4,   // 160: agent.CheckRetainedSessionResponse.state:type_name -> agent.RetainedSessionState
+	288, // 161: agent.LifecycleControlRequest.target:type_name -> agent.LifecycleIdentity
+	288, // 162: agent.LifecycleControlRequest.source:type_name -> agent.LifecycleIdentity
+	289, // 163: agent.LifecycleControlRequest.owner:type_name -> agent.LifecycleOwner
+	288, // 164: agent.LifecycleControlRequest.destination:type_name -> agent.LifecycleIdentity
+	288, // 165: agent.LifecycleControlRequest.requester:type_name -> agent.LifecycleIdentity
+	288, // 166: agent.LifecycleControlResponse.identity:type_name -> agent.LifecycleIdentity
+	289, // 167: agent.LifecycleControlResponse.owner:type_name -> agent.LifecycleOwner
+	289, // 168: agent.LifecycleControlResponse.retained:type_name -> agent.LifecycleOwner
+	289, // 169: agent.LifecycleControlResponse.open_owners:type_name -> agent.LifecycleOwner
+	288, // 170: agent.LifecycleControlResponse.source:type_name -> agent.LifecycleIdentity
+	298, // 171: agent.LifecycleControlResponse.original_recovery:type_name -> agent.LifecycleOriginalRecovery
+	288, // 172: agent.LifecycleRecoverRequest.target:type_name -> agent.LifecycleIdentity
+	289, // 173: agent.LifecycleRecoverRequest.expected_owner:type_name -> agent.LifecycleOwner
+	288, // 174: agent.LifecycleRecoverySelection.identity:type_name -> agent.LifecycleIdentity
+	290, // 175: agent.LifecycleOriginalRecovery.operation:type_name -> agent.LifecycleControlRequest
+	297, // 176: agent.LifecycleOriginalRecovery.selection:type_name -> agent.LifecycleRecoverySelection
+	288, // 177: agent.ObserveTerminalCloseRequest.target:type_name -> agent.LifecycleIdentity
+	289, // 178: agent.ObserveTerminalCloseRequest.owner:type_name -> agent.LifecycleOwner
+	5,   // 179: agent.ObserveTerminalCloseResponse.state:type_name -> agent.TerminalCloseState
+	288, // 180: agent.LookupConversationOwnerRequest.target:type_name -> agent.LifecycleIdentity
+	288, // 181: agent.LookupConversationOwnerResponse.identity:type_name -> agent.LifecycleIdentity
+	6,   // 182: agent.LookupConversationOwnerResponse.state:type_name -> agent.ConversationOwnerState
+	289, // 183: agent.LookupConversationOwnerResponse.owner:type_name -> agent.LifecycleOwner
+	288, // 184: agent.LookupConversationOwnerResponse.owner_identity:type_name -> agent.LifecycleIdentity
+	158, // 185: agent.InputRequest.permission:type_name -> agent.PermissionRequired
+	235, // 186: agent.InputRequest.authentication:type_name -> agent.AuthenticationRequired
+	303, // 187: agent.InputRequestState.opened:type_name -> agent.InputRequest
+	170, // 188: agent.CompareAndUpdateRoutingRequest.expected:type_name -> agent.RoutingAssignments
+	170, // 189: agent.CompareAndUpdateRoutingRequest.assignments:type_name -> agent.RoutingAssignments
+	169, // 190: agent.RoutingAssignments.TasksEntry.value:type_name -> agent.TaskModelAssignment
+	290, // 191: agent.Agent.LifecycleResume:input_type -> agent.LifecycleControlRequest
+	290, // 192: agent.Agent.LifecycleAcquire:input_type -> agent.LifecycleControlRequest
+	290, // 193: agent.Agent.LifecycleRelease:input_type -> agent.LifecycleControlRequest
+	299, // 194: agent.Agent.ObserveTerminalClose:input_type -> agent.ObserveTerminalCloseRequest
+	290, // 195: agent.Agent.CancelClosingTasks:input_type -> agent.LifecycleControlRequest
+	290, // 196: agent.Agent.LifecyclePrepare:input_type -> agent.LifecycleControlRequest
+	290, // 197: agent.Agent.LifecycleValidateReceipt:input_type -> agent.LifecycleControlRequest
+	290, // 198: agent.Agent.LifecycleRelinquish:input_type -> agent.LifecycleControlRequest
+	296, // 199: agent.Agent.LifecycleRecover:input_type -> agent.LifecycleRecoverRequest
+	290, // 200: agent.Agent.LifecycleForceRelinquish:input_type -> agent.LifecycleControlRequest
+	290, // 201: agent.Agent.LifecycleClaim:input_type -> agent.LifecycleControlRequest
+	290, // 202: agent.Agent.LifecycleList:input_type -> agent.LifecycleControlRequest
+	290, // 203: agent.Agent.LifecycleRetire:input_type -> agent.LifecycleControlRequest
+	284, // 204: agent.Agent.GetDevelopmentHostIdentity:input_type -> agent.GetDevelopmentHostIdentityRequest
+	286, // 205: agent.Agent.CheckRetainedSession:input_type -> agent.CheckRetainedSessionRequest
+	301, // 206: agent.Agent.LookupConversationOwner:input_type -> agent.LookupConversationOwnerRequest
+	282, // 207: agent.Agent.GetCredentialPolicy:input_type -> agent.GetCredentialPolicyRequest
+	264, // 208: agent.Agent.SessionModel:input_type -> agent.SessionModelRequest
+	264, // 209: agent.Agent.ChangeOwnedSessionModel:input_type -> agent.SessionModelRequest
+	20,  // 210: agent.Agent.ProcessRequest:input_type -> agent.ProcessRequestRequest
+	20,  // 211: agent.Agent.StreamProcessRequest:input_type -> agent.ProcessRequestRequest
+	202, // 212: agent.Agent.AttachConversation:input_type -> agent.AttachConversationRequest
+	273, // 213: agent.Agent.SubscribeTasks:input_type -> agent.SubscribeTasksRequest
+	274, // 214: agent.Agent.GetTaskMessages:input_type -> agent.GetTaskMessagesRequest
+	277, // 215: agent.Agent.StopOwnedTask:input_type -> agent.StopOwnedTaskRequest
+	22,  // 216: agent.Agent.UpdateConfig:input_type -> agent.UpdateConfigRequest
+	249, // 217: agent.Agent.ResetSetup:input_type -> agent.ResetSetupRequest
+	24,  // 218: agent.Agent.ShutdownAgent:input_type -> agent.ShutdownAgentRequest
+	113, // 219: agent.Agent.GetConfig:input_type -> agent.GetConfigRequest
+	62,  // 220: agent.Agent.ListConversations:input_type -> agent.ListConversationsRequest
+	64,  // 221: agent.Agent.ResumeConversation:input_type -> agent.ResumeConversationRequest
+	64,  // 222: agent.Agent.StreamResumeConversation:input_type -> agent.ResumeConversationRequest
+	67,  // 223: agent.Agent.StreamResumeConversationViewportFirst:input_type -> agent.ResumeConversationViewportFirstRequest
+	69,  // 224: agent.Agent.DeleteConversation:input_type -> agent.DeleteConversationRequest
+	71,  // 225: agent.Agent.RenameConversation:input_type -> agent.RenameConversationRequest
+	73,  // 226: agent.Agent.SetConversationArchived:input_type -> agent.SetConversationArchivedRequest
+	75,  // 227: agent.Agent.GetConversation:input_type -> agent.GetConversationRequest
+	76,  // 228: agent.Agent.ListSubAgents:input_type -> agent.ListSubAgentsRequest
+	78,  // 229: agent.Agent.DismissSubAgent:input_type -> agent.DismissSubAgentRequest
+	294, // 230: agent.Agent.ReopenSubAgent:input_type -> agent.ReopenSubAgentRequest
+	81,  // 231: agent.Agent.GetContextUsage:input_type -> agent.GetContextUsageRequest
+	256, // 232: agent.Agent.GetTokenMetrics:input_type -> agent.GetTokenMetricsRequest
+	85,  // 233: agent.Agent.GetCompactionState:input_type -> agent.GetCompactionStateRequest
+	87,  // 234: agent.Agent.ElideContext:input_type -> agent.ElideContextRequest
+	83,  // 235: agent.Agent.SuggestNextPrompt:input_type -> agent.SuggestNextPromptRequest
+	136, // 236: agent.Agent.GetOpenRuntimeStatus:input_type -> agent.GetOpenRuntimeStatusRequest
+	138, // 237: agent.Agent.InstallOpenRuntime:input_type -> agent.InstallOpenRuntimeRequest
+	140, // 238: agent.Agent.RegenerateContext:input_type -> agent.RegenerateContextRequest
+	89,  // 239: agent.Agent.ExportContext:input_type -> agent.ExportContextRequest
+	91,  // 240: agent.Agent.ExportTrajectory:input_type -> agent.ExportTrajectoryRequest
+	97,  // 241: agent.Agent.GetConversationTurns:input_type -> agent.GetConversationTurnsRequest
+	99,  // 242: agent.Agent.GetToolCall:input_type -> agent.GetToolCallRequest
+	107, // 243: agent.Agent.ListTools:input_type -> agent.ListToolsRequest
+	109, // 244: agent.Agent.InvokeTool:input_type -> agent.InvokeToolRequest
+	111, // 245: agent.Agent.InvokeCapability:input_type -> agent.InvokeCapabilityRequest
+	29,  // 246: agent.Agent.ListModels:input_type -> agent.ListModelsRequest
+	36,  // 247: agent.Agent.GetRuntimeStatus:input_type -> agent.GetRuntimeStatusRequest
+	38,  // 248: agent.Agent.ListRuntimeModels:input_type -> agent.ListRuntimeModelsRequest
+	45,  // 249: agent.Agent.ListRuntimeEndpoints:input_type -> agent.ListRuntimeEndpointsRequest
+	47,  // 250: agent.Agent.StartRuntimeModel:input_type -> agent.StartRuntimeModelRequest
+	49,  // 251: agent.Agent.StopRuntimeModel:input_type -> agent.StopRuntimeModelRequest
+	51,  // 252: agent.Agent.RestartRuntime:input_type -> agent.RestartRuntimeRequest
+	53,  // 253: agent.Agent.DownloadRuntimeModel:input_type -> agent.DownloadRuntimeModelRequest
+	55,  // 254: agent.Agent.CancelRuntimeModelDownload:input_type -> agent.CancelRuntimeModelDownloadRequest
+	57,  // 255: agent.Agent.DeleteRuntimeModel:input_type -> agent.DeleteRuntimeModelRequest
+	43,  // 256: agent.Agent.RefreshOnlineCatalog:input_type -> agent.RefreshOnlineCatalogRequest
+	41,  // 257: agent.Agent.GetModelRAMEstimate:input_type -> agent.GetModelRAMEstimateRequest
+	59,  // 258: agent.Agent.StreamRuntimeLogs:input_type -> agent.StreamRuntimeLogsRequest
+	116, // 259: agent.Agent.ListSkills:input_type -> agent.ListSkillsRequest
+	119, // 260: agent.Agent.GetSkill:input_type -> agent.GetSkillRequest
+	121, // 261: agent.Agent.SetPermissionMode:input_type -> agent.SetPermissionModeRequest
+	123, // 262: agent.Agent.GetPermissionMode:input_type -> agent.GetPermissionModeRequest
+	125, // 263: agent.Agent.SetSessionProfile:input_type -> agent.SetSessionProfileRequest
+	127, // 264: agent.Agent.GetSessionProfile:input_type -> agent.GetSessionProfileRequest
+	129, // 265: agent.Agent.SubscribeEvents:input_type -> agent.SubscribeEventsRequest
+	142, // 266: agent.Agent.AllowToolCall:input_type -> agent.AllowToolCallRequest
+	144, // 267: agent.Agent.DecideToolPrompt:input_type -> agent.DecideToolPromptRequest
+	146, // 268: agent.Agent.DenyToolCall:input_type -> agent.DenyToolCallRequest
+	148, // 269: agent.Agent.AcceptRollover:input_type -> agent.AcceptRolloverRequest
+	150, // 270: agent.Agent.DeclineRollover:input_type -> agent.DeclineRolloverRequest
+	152, // 271: agent.Agent.GetProviderCapabilities:input_type -> agent.GetProviderCapabilitiesRequest
+	102, // 272: agent.Agent.ProposeContextEdit:input_type -> agent.ProposeContextEditRequest
+	104, // 273: agent.Agent.DeleteConversationTurns:input_type -> agent.DeleteConversationTurnsRequest
+	160, // 274: agent.Agent.ListMcpServers:input_type -> agent.ListMcpServersRequest
+	162, // 275: agent.Agent.AddMcpServer:input_type -> agent.AddMcpServerRequest
+	164, // 276: agent.Agent.RemoveMcpServer:input_type -> agent.RemoveMcpServerRequest
+	166, // 277: agent.Agent.RestartMcpServer:input_type -> agent.RestartMcpServerRequest
+	173, // 278: agent.Agent.GetCloudProfiles:input_type -> agent.GetCloudProfilesRequest
+	176, // 279: agent.Agent.GetCloudProviders:input_type -> agent.GetCloudProvidersRequest
+	178, // 280: agent.Agent.UpdateRoutingAssignments:input_type -> agent.UpdateRoutingAssignmentsRequest
+	180, // 281: agent.Agent.SetActiveCloudProfile:input_type -> agent.SetActiveCloudProfileRequest
+	182, // 282: agent.Agent.SetBackupCloudProfile:input_type -> agent.SetBackupCloudProfileRequest
+	184, // 283: agent.Agent.SetCloudProfileKey:input_type -> agent.SetCloudProfileKeyRequest
+	186, // 284: agent.Agent.UpsertCloudProfile:input_type -> agent.UpsertCloudProfileRequest
+	188, // 285: agent.Agent.RemoveCloudProfile:input_type -> agent.RemoveCloudProfileRequest
+	191, // 286: agent.Agent.ListCloudProfileModels:input_type -> agent.ListCloudProfileModelsRequest
+	196, // 287: agent.Agent.StartChatGPTLogin:input_type -> agent.StartChatGPTLoginRequest
+	198, // 288: agent.Agent.StartClaudeLogin:input_type -> agent.StartClaudeLoginRequest
+	200, // 289: agent.Agent.SubmitClaudeLoginCode:input_type -> agent.SubmitClaudeLoginCodeRequest
+	232, // 290: agent.Agent.ReauthenticateCloud:input_type -> agent.CloudReauthenticationRequest
+	236, // 291: agent.Agent.ResolveAuthentication:input_type -> agent.AuthenticationDecisionRequest
+	9,   // 292: agent.Agent.ExportImage:input_type -> agent.ExportImageRequest
+	202, // 293: agent.Agent.ObserveReply:input_type -> agent.AttachConversationRequest
+	162, // 294: agent.Agent.CreateMcpServer:input_type -> agent.AddMcpServerRequest
+	307, // 295: agent.Agent.RemoveMcpRegistration:input_type -> agent.McpRegistrationRequest
+	307, // 296: agent.Agent.RestartMcpRegistration:input_type -> agent.McpRegistrationRequest
+	308, // 297: agent.Agent.SetMcpRegistrationEnabled:input_type -> agent.SetMcpRegistrationEnabledRequest
+	310, // 298: agent.Agent.CompareAndUpdateRouting:input_type -> agent.CompareAndUpdateRoutingRequest
+	253, // 299: agent.Worker.Accounting:input_type -> agent.WorkerAccountingReceipt
+	203, // 300: agent.Worker.RunTurn:input_type -> agent.HostToWorker
+	203, // 301: agent.Worker.RunTurnWithAuthentication:input_type -> agent.HostToWorker
+	203, // 302: agent.Worker.RunManagedTurn:input_type -> agent.HostToWorker
+	203, // 303: agent.Worker.RunManagedTurnWithSettings:input_type -> agent.HostToWorker
+	203, // 304: agent.Worker.RunManagedTurnWithSelection:input_type -> agent.HostToWorker
+	266, // 305: agent.Enterprise.Login:input_type -> agent.EnterpriseLoginRequest
+	267, // 306: agent.Enterprise.GetStatus:input_type -> agent.EnterpriseControlRequest
+	267, // 307: agent.Enterprise.Synchronize:input_type -> agent.EnterpriseControlRequest
+	267, // 308: agent.Enterprise.GetPolicy:input_type -> agent.EnterpriseControlRequest
+	267, // 309: agent.Enterprise.Logout:input_type -> agent.EnterpriseControlRequest
+	267, // 310: agent.Enterprise.UseStandalone:input_type -> agent.EnterpriseControlRequest
+	291, // 311: agent.Agent.LifecycleResume:output_type -> agent.LifecycleControlResponse
+	291, // 312: agent.Agent.LifecycleAcquire:output_type -> agent.LifecycleControlResponse
+	291, // 313: agent.Agent.LifecycleRelease:output_type -> agent.LifecycleControlResponse
+	300, // 314: agent.Agent.ObserveTerminalClose:output_type -> agent.ObserveTerminalCloseResponse
+	291, // 315: agent.Agent.CancelClosingTasks:output_type -> agent.LifecycleControlResponse
+	291, // 316: agent.Agent.LifecyclePrepare:output_type -> agent.LifecycleControlResponse
+	291, // 317: agent.Agent.LifecycleValidateReceipt:output_type -> agent.LifecycleControlResponse
+	291, // 318: agent.Agent.LifecycleRelinquish:output_type -> agent.LifecycleControlResponse
+	291, // 319: agent.Agent.LifecycleRecover:output_type -> agent.LifecycleControlResponse
+	291, // 320: agent.Agent.LifecycleForceRelinquish:output_type -> agent.LifecycleControlResponse
+	291, // 321: agent.Agent.LifecycleClaim:output_type -> agent.LifecycleControlResponse
+	291, // 322: agent.Agent.LifecycleList:output_type -> agent.LifecycleControlResponse
+	291, // 323: agent.Agent.LifecycleRetire:output_type -> agent.LifecycleControlResponse
+	285, // 324: agent.Agent.GetDevelopmentHostIdentity:output_type -> agent.GetDevelopmentHostIdentityResponse
+	287, // 325: agent.Agent.CheckRetainedSession:output_type -> agent.CheckRetainedSessionResponse
+	302, // 326: agent.Agent.LookupConversationOwner:output_type -> agent.LookupConversationOwnerResponse
+	283, // 327: agent.Agent.GetCredentialPolicy:output_type -> agent.GetCredentialPolicyResponse
+	265, // 328: agent.Agent.SessionModel:output_type -> agent.SessionModelResponse
+	265, // 329: agent.Agent.ChangeOwnedSessionModel:output_type -> agent.SessionModelResponse
+	26,  // 330: agent.Agent.ProcessRequest:output_type -> agent.ProcessRequestResponse
+	12,  // 331: agent.Agent.StreamProcessRequest:output_type -> agent.StreamProcessResponse
+	12,  // 332: agent.Agent.AttachConversation:output_type -> agent.StreamProcessResponse
+	281, // 333: agent.Agent.SubscribeTasks:output_type -> agent.TaskSubscriptionEvent
+	275, // 334: agent.Agent.GetTaskMessages:output_type -> agent.GetTaskMessagesResponse
+	278, // 335: agent.Agent.StopOwnedTask:output_type -> agent.StopOwnedTaskResponse
+	23,  // 336: agent.Agent.UpdateConfig:output_type -> agent.UpdateConfigResponse
+	250, // 337: agent.Agent.ResetSetup:output_type -> agent.ResetSetupResponse
+	25,  // 338: agent.Agent.ShutdownAgent:output_type -> agent.ShutdownAgentResponse
+	114, // 339: agent.Agent.GetConfig:output_type -> agent.GetConfigResponse
+	63,  // 340: agent.Agent.ListConversations:output_type -> agent.ListConversationsResponse
+	65,  // 341: agent.Agent.ResumeConversation:output_type -> agent.ResumeConversationResponse
+	66,  // 342: agent.Agent.StreamResumeConversation:output_type -> agent.ResumeConversationChunk
+	68,  // 343: agent.Agent.StreamResumeConversationViewportFirst:output_type -> agent.ResumeConversationViewportFirstEvent
+	70,  // 344: agent.Agent.DeleteConversation:output_type -> agent.DeleteConversationResponse
+	72,  // 345: agent.Agent.RenameConversation:output_type -> agent.RenameConversationResponse
+	74,  // 346: agent.Agent.SetConversationArchived:output_type -> agent.SetConversationArchivedResponse
+	60,  // 347: agent.Agent.GetConversation:output_type -> agent.Conversation
+	77,  // 348: agent.Agent.ListSubAgents:output_type -> agent.ListSubAgentsResponse
+	79,  // 349: agent.Agent.DismissSubAgent:output_type -> agent.DismissSubAgentResponse
+	295, // 350: agent.Agent.ReopenSubAgent:output_type -> agent.ReopenSubAgentResponse
+	82,  // 351: agent.Agent.GetContextUsage:output_type -> agent.GetContextUsageResponse
+	262, // 352: agent.Agent.GetTokenMetrics:output_type -> agent.GetTokenMetricsResponse
+	86,  // 353: agent.Agent.GetCompactionState:output_type -> agent.GetCompactionStateResponse
+	88,  // 354: agent.Agent.ElideContext:output_type -> agent.ElideContextResponse
+	84,  // 355: agent.Agent.SuggestNextPrompt:output_type -> agent.SuggestNextPromptResponse
+	137, // 356: agent.Agent.GetOpenRuntimeStatus:output_type -> agent.GetOpenRuntimeStatusResponse
+	139, // 357: agent.Agent.InstallOpenRuntime:output_type -> agent.InstallProgress
+	141, // 358: agent.Agent.RegenerateContext:output_type -> agent.RegenerateContextProgress
+	90,  // 359: agent.Agent.ExportContext:output_type -> agent.ExportContextResponse
+	96,  // 360: agent.Agent.ExportTrajectory:output_type -> agent.ExportTrajectoryEvent
+	98,  // 361: agent.Agent.GetConversationTurns:output_type -> agent.GetConversationTurnsResponse
+	100, // 362: agent.Agent.GetToolCall:output_type -> agent.GetToolCallResponse
+	108, // 363: agent.Agent.ListTools:output_type -> agent.ListToolsResponse
+	110, // 364: agent.Agent.InvokeTool:output_type -> agent.InvokeToolResponse
+	112, // 365: agent.Agent.InvokeCapability:output_type -> agent.InvokeCapabilityResponse
+	31,  // 366: agent.Agent.ListModels:output_type -> agent.ListModelsResponse
+	37,  // 367: agent.Agent.GetRuntimeStatus:output_type -> agent.GetRuntimeStatusResponse
+	39,  // 368: agent.Agent.ListRuntimeModels:output_type -> agent.ListRuntimeModelsResponse
+	46,  // 369: agent.Agent.ListRuntimeEndpoints:output_type -> agent.ListRuntimeEndpointsResponse
+	48,  // 370: agent.Agent.StartRuntimeModel:output_type -> agent.StartRuntimeModelResponse
+	50,  // 371: agent.Agent.StopRuntimeModel:output_type -> agent.StopRuntimeModelResponse
+	52,  // 372: agent.Agent.RestartRuntime:output_type -> agent.RestartRuntimeResponse
+	54,  // 373: agent.Agent.DownloadRuntimeModel:output_type -> agent.DownloadRuntimeModelResponse
+	56,  // 374: agent.Agent.CancelRuntimeModelDownload:output_type -> agent.CancelRuntimeModelDownloadResponse
+	58,  // 375: agent.Agent.DeleteRuntimeModel:output_type -> agent.DeleteRuntimeModelResponse
+	44,  // 376: agent.Agent.RefreshOnlineCatalog:output_type -> agent.RefreshOnlineCatalogResponse
+	42,  // 377: agent.Agent.GetModelRAMEstimate:output_type -> agent.GetModelRAMEstimateResponse
+	35,  // 378: agent.Agent.StreamRuntimeLogs:output_type -> agent.RuntimeLogEntry
+	118, // 379: agent.Agent.ListSkills:output_type -> agent.ListSkillsResponse
+	120, // 380: agent.Agent.GetSkill:output_type -> agent.GetSkillResponse
+	122, // 381: agent.Agent.SetPermissionMode:output_type -> agent.SetPermissionModeResponse
+	124, // 382: agent.Agent.GetPermissionMode:output_type -> agent.GetPermissionModeResponse
+	126, // 383: agent.Agent.SetSessionProfile:output_type -> agent.SetSessionProfileResponse
+	128, // 384: agent.Agent.GetSessionProfile:output_type -> agent.GetSessionProfileResponse
+	130, // 385: agent.Agent.SubscribeEvents:output_type -> agent.ClientEvent
+	143, // 386: agent.Agent.AllowToolCall:output_type -> agent.AllowToolCallResponse
+	145, // 387: agent.Agent.DecideToolPrompt:output_type -> agent.DecideToolPromptResponse
+	147, // 388: agent.Agent.DenyToolCall:output_type -> agent.DenyToolCallResponse
+	149, // 389: agent.Agent.AcceptRollover:output_type -> agent.AcceptRolloverResponse
+	151, // 390: agent.Agent.DeclineRollover:output_type -> agent.DeclineRolloverResponse
+	153, // 391: agent.Agent.GetProviderCapabilities:output_type -> agent.GetProviderCapabilitiesResponse
+	103, // 392: agent.Agent.ProposeContextEdit:output_type -> agent.ProposeContextEditResponse
+	105, // 393: agent.Agent.DeleteConversationTurns:output_type -> agent.DeleteConversationTurnsResponse
+	161, // 394: agent.Agent.ListMcpServers:output_type -> agent.ListMcpServersResponse
+	163, // 395: agent.Agent.AddMcpServer:output_type -> agent.AddMcpServerResponse
+	165, // 396: agent.Agent.RemoveMcpServer:output_type -> agent.RemoveMcpServerResponse
+	167, // 397: agent.Agent.RestartMcpServer:output_type -> agent.RestartMcpServerResponse
+	174, // 398: agent.Agent.GetCloudProfiles:output_type -> agent.GetCloudProfilesResponse
+	177, // 399: agent.Agent.GetCloudProviders:output_type -> agent.GetCloudProvidersResponse
+	179, // 400: agent.Agent.UpdateRoutingAssignments:output_type -> agent.UpdateRoutingAssignmentsResponse
+	181, // 401: agent.Agent.SetActiveCloudProfile:output_type -> agent.SetActiveCloudProfileResponse
+	183, // 402: agent.Agent.SetBackupCloudProfile:output_type -> agent.SetBackupCloudProfileResponse
+	185, // 403: agent.Agent.SetCloudProfileKey:output_type -> agent.SetCloudProfileKeyResponse
+	187, // 404: agent.Agent.UpsertCloudProfile:output_type -> agent.UpsertCloudProfileResponse
+	189, // 405: agent.Agent.RemoveCloudProfile:output_type -> agent.RemoveCloudProfileResponse
+	192, // 406: agent.Agent.ListCloudProfileModels:output_type -> agent.ListCloudProfileModelsResponse
+	197, // 407: agent.Agent.StartChatGPTLogin:output_type -> agent.StartChatGPTLoginEvent
+	199, // 408: agent.Agent.StartClaudeLogin:output_type -> agent.StartClaudeLoginEvent
+	201, // 409: agent.Agent.SubmitClaudeLoginCode:output_type -> agent.SubmitClaudeLoginCodeResponse
+	233, // 410: agent.Agent.ReauthenticateCloud:output_type -> agent.CloudLoginEvent
+	239, // 411: agent.Agent.ResolveAuthentication:output_type -> agent.AuthenticationDecisionResponse
+	10,  // 412: agent.Agent.ExportImage:output_type -> agent.ExportImageResponse
+	12,  // 413: agent.Agent.ObserveReply:output_type -> agent.StreamProcessResponse
+	163, // 414: agent.Agent.CreateMcpServer:output_type -> agent.AddMcpServerResponse
+	165, // 415: agent.Agent.RemoveMcpRegistration:output_type -> agent.RemoveMcpServerResponse
+	167, // 416: agent.Agent.RestartMcpRegistration:output_type -> agent.RestartMcpServerResponse
+	309, // 417: agent.Agent.SetMcpRegistrationEnabled:output_type -> agent.SetMcpRegistrationEnabledResponse
+	179, // 418: agent.Agent.CompareAndUpdateRouting:output_type -> agent.UpdateRoutingAssignmentsResponse
+	252, // 419: agent.Worker.Accounting:output_type -> agent.WorkerAccountingBatch
+	205, // 420: agent.Worker.RunTurn:output_type -> agent.WorkerToHost
+	205, // 421: agent.Worker.RunTurnWithAuthentication:output_type -> agent.WorkerToHost
+	205, // 422: agent.Worker.RunManagedTurn:output_type -> agent.WorkerToHost
+	205, // 423: agent.Worker.RunManagedTurnWithSettings:output_type -> agent.WorkerToHost
+	205, // 424: agent.Worker.RunManagedTurnWithSelection:output_type -> agent.WorkerToHost
+	268, // 425: agent.Enterprise.Login:output_type -> agent.EnterpriseStatus
+	268, // 426: agent.Enterprise.GetStatus:output_type -> agent.EnterpriseStatus
+	268, // 427: agent.Enterprise.Synchronize:output_type -> agent.EnterpriseStatus
+	269, // 428: agent.Enterprise.GetPolicy:output_type -> agent.EnterprisePolicy
+	268, // 429: agent.Enterprise.Logout:output_type -> agent.EnterpriseStatus
+	268, // 430: agent.Enterprise.UseStandalone:output_type -> agent.EnterpriseStatus
+	311, // [311:431] is the sub-list for method output_type
+	191, // [191:311] is the sub-list for method input_type
+	191, // [191:191] is the sub-list for extension type_name
+	191, // [191:191] is the sub-list for extension extendee
+	0,   // [0:191] is the sub-list for field type_name
 }
 
 func init() { file_agent_proto_init() }
@@ -26125,16 +26363,17 @@ func file_agent_proto_init() {
 		(*ExportTrajectoryEvent_Completed)(nil),
 		(*ExportTrajectoryEvent_Failed)(nil),
 	}
-	file_agent_proto_msgTypes[120].OneofWrappers = []any{
+	file_agent_proto_msgTypes[121].OneofWrappers = []any{
 		(*ClientEvent_PermissionModeChanged)(nil),
 		(*ClientEvent_ConfigChanged)(nil),
 		(*ClientEvent_OpenRuntimeStatusChanged)(nil),
 		(*ClientEvent_SessionProfileChanged)(nil),
 	}
-	file_agent_proto_msgTypes[134].OneofWrappers = []any{}
-	file_agent_proto_msgTypes[176].OneofWrappers = []any{}
-	file_agent_proto_msgTypes[183].OneofWrappers = []any{}
-	file_agent_proto_msgTypes[193].OneofWrappers = []any{
+	file_agent_proto_msgTypes[135].OneofWrappers = []any{}
+	file_agent_proto_msgTypes[150].OneofWrappers = []any{}
+	file_agent_proto_msgTypes[177].OneofWrappers = []any{}
+	file_agent_proto_msgTypes[184].OneofWrappers = []any{}
+	file_agent_proto_msgTypes[194].OneofWrappers = []any{
 		(*HostToWorker_Start)(nil),
 		(*HostToWorker_PermResponse)(nil),
 		(*HostToWorker_Cancel)(nil),
@@ -26153,7 +26392,7 @@ func file_agent_proto_init() {
 		(*HostToWorker_HistoryResponse)(nil),
 		(*HostToWorker_InputResponse)(nil),
 	}
-	file_agent_proto_msgTypes[195].OneofWrappers = []any{
+	file_agent_proto_msgTypes[196].OneofWrappers = []any{
 		(*WorkerToHost_Event)(nil),
 		(*WorkerToHost_PermRequest)(nil),
 		(*WorkerToHost_Persist)(nil),
@@ -26175,16 +26414,16 @@ func file_agent_proto_init() {
 		(*WorkerToHost_HistoryRequest)(nil),
 		(*WorkerToHost_InputOperation)(nil),
 	}
-	file_agent_proto_msgTypes[215].OneofWrappers = []any{}
-	file_agent_proto_msgTypes[217].OneofWrappers = []any{
+	file_agent_proto_msgTypes[216].OneofWrappers = []any{}
+	file_agent_proto_msgTypes[218].OneofWrappers = []any{
 		(*OpenInferenceEvent_Event)(nil),
 		(*OpenInferenceEvent_Error)(nil),
 		(*OpenInferenceEvent_Done)(nil),
 	}
-	file_agent_proto_msgTypes[241].OneofWrappers = []any{}
-	file_agent_proto_msgTypes[244].OneofWrappers = []any{}
-	file_agent_proto_msgTypes[246].OneofWrappers = []any{}
-	file_agent_proto_msgTypes[271].OneofWrappers = []any{
+	file_agent_proto_msgTypes[242].OneofWrappers = []any{}
+	file_agent_proto_msgTypes[245].OneofWrappers = []any{}
+	file_agent_proto_msgTypes[247].OneofWrappers = []any{}
+	file_agent_proto_msgTypes[272].OneofWrappers = []any{
 		(*TaskSubscriptionEvent_Task)(nil),
 		(*TaskSubscriptionEvent_Progress)(nil),
 		(*TaskSubscriptionEvent_SnapshotComplete)(nil),
@@ -26195,7 +26434,7 @@ func file_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_proto_rawDesc), len(file_agent_proto_rawDesc)),
 			NumEnums:      9,
-			NumMessages:   307,
+			NumMessages:   310,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

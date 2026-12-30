@@ -52,7 +52,7 @@ internal sealed partial class RuntimeSettings
     private void UpdateLlama()
     {
         llama.IsVisible = runtime.SelectedItem as string == "llama_server";
-        llama.IsEnabled = runtime.IsEnabled && baseline != null;
+        llama.IsEnabled = runtime.IsEnabled && baseline != null && Allows("llama_context_size", "llama_gpu_layers");
         saveLlama.IsEnabled = llama.IsEnabled && contextSize.SelectedItem is Option size &&
             gpuLayers.SelectedItem is Option gpu && baseline != (size.Value, gpu.Value);
     }

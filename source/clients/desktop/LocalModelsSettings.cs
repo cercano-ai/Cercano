@@ -224,8 +224,13 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
                 var loaded = await LocalModelTiers.ReadAsync(config, session, result, request.Token);
                 if (!StillCurrent()) return;
                 tiers = loaded;
-                tierEditable = true;
-                tierStatus.Text = loaded == null ? "Model tiers are unavailable on this agent." : "";
+                tierEditable = loaded?.Editable == true;
+                tierStatus.Text = loaded switch
+                {
+                    null => "Model tiers are unavailable on this agent.",
+                    { Editable: false } => "This agent does not accept model tier changes.",
+                    _ => ""
+                };
                 if (loaded != null)
                 {
                     activeRuntime.Text = $"Active runtime: {loaded.Runtime}";

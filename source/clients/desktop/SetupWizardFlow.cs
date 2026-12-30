@@ -219,6 +219,9 @@ internal sealed class SetupWizardFlow
     internal static string ModelName(Wire.RuntimeModel model) =>
         model.DisplayName.Length == 0 ? model.Id : model.DisplayName;
 
+    public string AccountLabel(string name) =>
+        Profiles.FirstOrDefault(p => p.Name == name)?.ProfileLabel is { Length: > 0 } label ? label : name;
+
     public IEnumerable<string> BalancedSecondaryAccounts() => profilesLoaded
         ? Profiles.Where(IsBalancedSecondaryAccount).Select(p => p.Name)
         : [];

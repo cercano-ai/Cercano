@@ -6,6 +6,7 @@ import (
 	"cercano/source/server/internal/routingwire"
 	"cercano/source/server/internal/runtimecontrol"
 	"cercano/source/server/internal/workadmission"
+	"cercano/source/server/pkg/accountidentity"
 	"cercano/source/server/pkg/approvaldisclosure"
 	"context"
 	"encoding/json"
@@ -520,7 +521,7 @@ func (s *Server) ListMcpServers(ctx context.Context, _ *proto.ListMcpServersRequ
 	for _, st := range mgr.List() {
 		out.Servers = append(out.Servers, &proto.McpServerInfo{
 			RegistrationId: st.RegistrationID, Name: st.Name, State: string(st.State), ToolCount: int32(st.ToolCount), Error: st.Err,
-			Command: st.Command, Args: st.Args, Env: st.Env,
+			Command: st.Command, Args: st.Args, Env: st.Env, Enabled: &st.Enabled, Transport: st.Transport,
 		})
 	}
 	return out, nil
@@ -590,6 +591,30 @@ func (s *Server) RestartMcpRegistration(ctx context.Context, req *proto.McpRegis
 		return &proto.RestartMcpServerResponse{Error: err.Error()}, nil
 	}
 	return &proto.RestartMcpServerResponse{Ok: true, ToolCount: int32(count)}, nil
+}
+
+// SetMcpRegistrationEnabled saves whether a listed server may run and applies it now.
+func (s *Server) SetMcpRegistrationEnabled(ctx context.Context, req *proto.SetMcpRegistrationEnabledRequest) (*proto.SetMcpRegistrationEnabledResponse, error) {
+	if req.GetEnabled() { // Like restart, enabling launches a process. Disabling must stay available.
+		workCtx, work, err := s.beginOrdinaryServiceWork(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+		defer work.finish()
+		ctx = workCtx
+	}
+	mgr := s.mcpMgr()
+	if mgr == nil {
+		return &proto.SetMcpRegistrationEnabledResponse{Error: "mcp host not enabled"}, nil
+	}
+	err := mgr.SetRegistrationEnabled(ctx, req.GetName(), req.GetRegistrationId(), req.GetEnabled())
+	if errors.Is(err, mcphost.ErrStaleRegistration) {
+		return nil, grpcstatus.Error(codes.FailedPrecondition, err.Error())
+	}
+	if err != nil {
+		return &proto.SetMcpRegistrationEnabledResponse{Error: err.Error()}, nil
+	}
+	return &proto.SetMcpRegistrationEnabledResponse{Ok: true}, nil
 }
 
 // RemoveMcpServer implements proto.AgentServer — stops an MCP server and removes it from config.
@@ -1198,6 +1223,24 @@ func knownFlavor(f string) bool {
 	return false
 }
 
+// profileLabel validates a display name. Labels must not be mistaken for another
+// account, and a label equal to the profile name is stored as no label.
+func profileLabel(c config.Config, name, label string) (string, error) {
+	label = accountidentity.Clean(label)
+	if label == "" || label == name {
+		return "", nil
+	}
+	if strings.EqualFold(label, config.ProfileNameLocal) {
+		return "", fmt.Errorf("%q is reserved for the local runtime", label)
+	}
+	for _, p := range c.CloudProfiles {
+		if p.Name != name && (strings.EqualFold(p.Name, label) || strings.EqualFold(p.Label, label)) {
+			return "", fmt.Errorf("account name %q is already in use", label)
+		}
+	}
+	return label, nil
+}
+
 // UpsertCloudProfile implements proto.AgentServer — creates or updates a profile's
 // metadata (the API key is managed separately via SetCloudProfileKey).
 func (s *Server) UpsertCloudProfile(ctx context.Context, req *proto.UpsertCloudProfileRequest) (*proto.UpsertCloudProfileResponse, error) {
@@ -1258,6 +1301,13 @@ func (s *Server) UpsertCloudProfile(ctx context.Context, req *proto.UpsertCloudP
 	if np.Flavor == cloudfactory.FlavorChatCompletions && strings.TrimSpace(np.BaseURL) == "" {
 		return &proto.UpsertCloudProfileResponse{Error: "base_url is required for chat_completions"}, nil
 	}
+	if req.ProfileLabel != nil {
+		label, err := profileLabel(c, name, req.GetProfileLabel())
+		if err != nil {
+			return &proto.UpsertCloudProfileResponse{Error: err.Error()}, nil
+		}
+		np.Label = label
+	}
 	np.Model = ""
 	np.ModelPinned = false
 	if err := routingwire.ApplyChoices(&np, req.ModelChoices); err != nil {
@@ -1286,7 +1336,10 @@ func (s *Server) UpsertCloudProfile(ctx context.Context, req *proto.UpsertCloudP
 
 	s.invalidateMistralLocked(name)
 	releaseCatalog()
-	if c.ReferencesProfile(name) {
+	unlabeled := np.Clone()
+	unlabeled.Label = previous.Label
+	// A rename changes no provider state, so running providers stay as they are.
+	if c.ReferencesProfile(name) && !(np.Label != previous.Label && unlabeled.Equal(previous)) {
 		if err := s.rebuildCloud(); err != nil {
 			// active is set, but the provider couldn't be built — report it, keep going.
 			return &proto.UpsertCloudProfileResponse{Ok: true, Warning: "configuration saved but not applied: " + err.Error()}, nil
@@ -3003,6 +3056,7 @@ func (s *Server) GetConfig(ctx context.Context, req *proto.GetConfigRequest) (*p
 		LlamaContextSize:          llamaContextSize,
 		LlamaGpuLayers:            llamaGPULayers,
 		SupportsLlamaSettings:     true,
+		EditPermissions:           s.configEditPermissions(),
 		OllamaUrl:                 cfg.OllamaURL,
 		OpenModel:                 s.openModels.Model(config.TierEveryday),
 		EmbeddingModel:            s.openModels.Model(config.TierEmbedding),

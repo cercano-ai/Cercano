@@ -57,7 +57,22 @@ func runtimeConfigRows(cfg *agentclient.Config) []runtimeDashboardActionRow {
 	if runtime == "mistralrs" {
 		rows = append(rows, mistralRuntimeRows(cfg)...)
 	}
+	for i := range rows {
+		if field := runtimeActionFields[rows[i].Action.Kind]; field != "" && !cfg.CanEdit(field) {
+			rows[i].Hint, rows[i].Action = readOnlySettingHint, runtimeDashboardAction{}
+		}
+	}
 	return rows
+}
+
+// runtimeActionFields maps each edit to its UpdateConfigRequest field.
+var runtimeActionFields = map[string]string{
+	runtimeActionOpenRuntimePick:     "open_runtime",
+	runtimeActionOllamaURL:           "ollama_url",
+	runtimeActionMistralPagedAttn:    "mistralrs_paged_attn",
+	runtimeActionMistralPAMemoryFrac: "mistralrs_pa_memory_fraction",
+	runtimeActionMistralPAMemoryMB:   "mistralrs_pa_memory_mb",
+	runtimeActionMistralISQ:          "mistralrs_isq",
 }
 
 // mistralRuntimeRows builds the three mistral.rs launch-flag rows: paged

@@ -26,13 +26,20 @@ var ErrServerExists = errors.New("MCP server already exists")
 
 var ErrStaleRegistration = errors.New("MCP registration missing or changed; refresh the server list")
 
+// ErrServerDisabled means a restart was requested for a disabled server.
+var ErrServerDisabled = errors.New("MCP server is disabled; enable it first")
+
+// TransportStdio is the only transport ServerConfig supports.
+const TransportStdio = "stdio"
+
 // ServerState describes the lifecycle state of a hosted MCP server.
 type ServerState string
 
 const (
-	StateWarming ServerState = "warming"
-	StateReady   ServerState = "ready"
-	StateFailed  ServerState = "failed"
+	StateWarming  ServerState = "warming"
+	StateReady    ServerState = "ready"
+	StateFailed   ServerState = "failed"
+	StateDisabled ServerState = "disabled" // saved but never launched
 )
 
 // ServerStatus is a point-in-time view of one hosted server. It includes the
@@ -47,6 +54,8 @@ type ServerStatus struct {
 	Command        string
 	Args           []string
 	Env            map[string]string
+	Enabled        bool
+	Transport      string
 }
 
 // serverHandle tracks the live state of one hosted server.
@@ -121,10 +130,12 @@ func (m *Manager) stdioDial(ctx context.Context, cfg ServerConfig) (*conn, error
 	return dial(ctx, &mcp.CommandTransport{Command: cmd})
 }
 
-// startServer publishes and connects a server synchronously.
+// startServer publishes a server and, if enabled, connects it synchronously.
 func (m *Manager) startServer(ctx context.Context, name string, cfg ServerConfig) {
 	cctx, h := m.publish(ctx, name, cfg)
-	m.connect(cctx, h)
+	if cfg.IsEnabled() {
+		m.connect(cctx, h)
+	}
 }
 
 // publish reserves the name before background startup can race a mutation.
@@ -132,6 +143,10 @@ func (m *Manager) publish(ctx context.Context, name string, cfg ServerConfig) (c
 	cfg.Args = slices.Clone(cfg.Args)
 	cfg.Env = maps.Clone(cfg.Env)
 	h := &serverHandle{registrationID: rand.Text(), name: name, cfg: cfg, state: StateWarming, readyCh: make(chan struct{})}
+	if !cfg.IsEnabled() {
+		h.state = StateDisabled
+		close(h.readyCh) // connect never runs for this handle
+	}
 	// Derive a cancellable context so teardown can abort a slow dial/listTools.
 	// h.cancel is set before publishing h to m.servers, so teardown always finds it set.
 	cctx, cancel := context.WithCancel(ctx)
@@ -157,7 +172,7 @@ func (m *Manager) publish(ctx context.Context, name string, cfg ServerConfig) (c
 // inside the same h.mu.Lock() block (if/else). One close per handle, guaranteed.
 func (m *Manager) connect(cctx context.Context, h *serverHandle) {
 	name, cfg := h.name, h.cfg
-	log.Printf("[mcphost] %q: connecting (command=%q args=%v)", name, cfg.Command, cfg.Args)
+	log.Printf("[mcphost] %q: connecting", name) // launch config may contain secrets
 
 	c, err := m.dialFn(cctx, cfg) // path 1 on error
 	if err != nil {
@@ -265,6 +280,8 @@ func (m *Manager) List() []ServerStatus {
 			Command:   h.cfg.Command,
 			Args:      slices.Clone(h.cfg.Args),
 			Env:       maps.Clone(h.cfg.Env),
+			Enabled:   h.cfg.IsEnabled(),
+			Transport: TransportStdio,
 		})
 		h.mu.Unlock()
 	}
@@ -289,7 +306,7 @@ func (m *Manager) Stop() {
 	}
 }
 
-// Start connects to every configured server in the background. Returns
+// Start connects to every enabled server in the background. Returns
 // immediately; tools appear in the registry as each server finishes listing.
 func (m *Manager) Start(ctx context.Context) {
 	m.mutationMu.Lock()
@@ -304,7 +321,9 @@ func (m *Manager) Start(ctx context.Context) {
 			continue
 		}
 		cctx, h := m.publish(ctx, name, sc)
-		go m.connect(cctx, h)
+		if sc.IsEnabled() {
+			go m.connect(cctx, h)
+		}
 	}
 }
 
@@ -389,7 +408,7 @@ func (m *Manager) checkRegistrationLocked(name, id string) (Config, error) {
 	}
 	c, err := LoadConfig(m.dir)
 	sc, ok := c.Servers[name]
-	if err != nil || !ok || sc.Command != h.cfg.Command || !slices.Equal(sc.Args, h.cfg.Args) || !maps.Equal(sc.Env, h.cfg.Env) {
+	if err != nil || !ok || sc.Command != h.cfg.Command || !slices.Equal(sc.Args, h.cfg.Args) || !maps.Equal(sc.Env, h.cfg.Env) || sc.IsEnabled() != h.cfg.IsEnabled() {
 		return Config{}, ErrStaleRegistration
 	}
 	return c, nil
@@ -422,6 +441,33 @@ func (m *Manager) RestartRegistration(ctx context.Context, name, id string) (int
 	return m.status(name).ToolCount, nil
 }
 
+// SetRegistrationEnabled saves the setting before starting or stopping the
+// server, so a failed write never leaves a launch the config does not allow.
+func (m *Manager) SetRegistrationEnabled(ctx context.Context, name, id string, enabled bool) error {
+	m.mutationMu.Lock()
+	defer m.mutationMu.Unlock()
+	c, err := m.checkRegistrationLocked(name, id)
+	if err != nil {
+		return err
+	}
+	cfg := c.Servers[name]
+	if cfg.IsEnabled() == enabled {
+		return nil
+	}
+	cfg.Enabled = nil
+	if !enabled {
+		cfg.Enabled = &enabled
+	}
+	c.Servers[name] = cfg
+	if err := m.writeYAML(c); err != nil {
+		return err
+	}
+	log.Printf("[mcphost] %q: enabled=%t", name, enabled)
+	m.removeLocked(name)
+	m.startServer(ctx, name, cfg)
+	return nil
+}
+
 // Remove stops a server, unregisters its tools, and drops it from mcp.yaml.
 func (m *Manager) Remove(ctx context.Context, name string) error {
 	m.mutationMu.Lock()
@@ -432,7 +478,7 @@ func (m *Manager) Remove(ctx context.Context, name string) error {
 }
 
 func (m *Manager) removeLocked(name string) {
-	log.Printf("[mcphost] Remove %q requested", name)
+	log.Printf("[mcphost] %q: stopping", name)
 	m.mu.Lock()
 	h := m.servers[name]
 	delete(m.servers, name)
@@ -456,6 +502,9 @@ func (m *Manager) restartLocked(ctx context.Context, name string) error {
 	if h == nil {
 		log.Printf("[mcphost] Restart %q: no such server", name)
 		return os.ErrNotExist
+	}
+	if !h.cfg.IsEnabled() {
+		return ErrServerDisabled
 	}
 	log.Printf("[mcphost] Restart %q requested", name)
 	cfg := h.cfg

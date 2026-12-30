@@ -173,7 +173,7 @@ public sealed class OllamaAddressTests
         {
             token.ThrowIfCancellationRequested();
             if (Patches.Count > 0) Readbacks.Add(OllamaUrl);
-            return Task.FromResult(new Agent.GetConfigResponse { OpenRuntime = "ollama", OllamaUrl = OllamaUrl });
+            return Task.FromResult(new Agent.GetConfigResponse { OpenRuntime = "ollama", OllamaUrl = OllamaUrl, EditPermissions = new() { AllFields = true } });
         }
 
         public Task<Agent.UpdateConfigResponse> UpdateGeneralConfigAsync(Agent.UpdateConfigRequest patch, CancellationToken token)

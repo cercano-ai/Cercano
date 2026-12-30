@@ -34,6 +34,7 @@ public sealed class LocalModelTiersTests
     public async Task VisionSetIsSparseAndVerifiedByEffectiveValue()
     {
         var agent = new Fixture { IsPinned = true, After = Config("llama_server", "New vision") };
+        agent.Config.EditPermissions = agent.After.EditPermissions = new() { AllFields = true };
         var snapshot = await agent.ReadAsync();
         var result = await ApplyAsync(agent, snapshot, snapshot.Candidates(Vision).Single());
 

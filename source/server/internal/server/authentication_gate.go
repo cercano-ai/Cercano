@@ -110,6 +110,10 @@ func (s *Server) ResolveAuthentication(ctx context.Context, req *proto.Authentic
 // Credentials are deliberately absent: completing login must not invalidate
 // its own gate. Compare routing configuration, not provider error prose.
 func authenticationRoutingIdentity(c config.Config) [32]byte {
+	c = c.Clone()
+	for i := range c.CloudProfiles {
+		c.CloudProfiles[i].Label = "" // Display only: renaming an account is not a routing change.
+	}
 	data, _ := json.Marshal(map[string]any{"active": c.ActiveCloudProfile, "backup": c.BackupCloudProfile, "profiles": c.CloudProfiles, "models": c.ModelProfiles, "runtime": c.OpenRuntime, "ollama_url": c.OllamaURL})
 	return sha256.Sum256(data)
 }

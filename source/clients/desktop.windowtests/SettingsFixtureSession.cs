@@ -8,7 +8,7 @@ namespace Cercano.Desktop.WindowTests;
 // no personal names, emails, keys, real hosts or file paths. Every write path refuses.
 internal sealed class SettingsFixtureSession : IAgentSession, ITurnSession, IUsageSession, IRoutingSession,
     IGeneralConfigSession, IApprovalSession, ICloudLoginSession, ICloudInventory, ICloudActivation, ICloudRemoval,
-    ICloudModelCatalogSession, ILocalModelsSession, ILocalEmbeddingModelsSession, IRuntimeControlSession, IMcpSession,
+    ICloudModelCatalogSession, ICloudAccountEdit, ILocalModelsSession, ILocalEmbeddingModelsSession, IRuntimeControlSession, IMcpSession,
     IOllamaEndpoint, IRuntimeProbe, IRuntimeInstaller, IContextMaintenanceSession, IContextEditSession, IContextReview
 {
     internal static readonly ChatSummary[] Chats =
@@ -88,7 +88,8 @@ internal sealed class SettingsFixtureSession : IAgentSession, ITurnSession, IUsa
     // ---- Cloud accounts ----------------------------------------------------------------
     public Task<IReadOnlyList<CloudAccount>> AccountsAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<CloudAccount>>(
     [
-        new("work", "OpenAI", Active: true, AcceptsKey: true),
+        new("work", "OpenAI", Active: true, AcceptsKey: true,
+            Quality: new(new("", "gpt-6-astra"), new("gpt-5.5", "gpt-5.5"), new("", "gpt-5-mini"))),
         new("studio", "Anthropic", Active: false, AcceptsKey: false),
         new("research", "DeepInfra", Active: false, AcceptsKey: true),
     ]);
@@ -97,6 +98,8 @@ internal sealed class SettingsFixtureSession : IAgentSession, ITurnSession, IUsa
     public Task<bool> SubmitCodeAsync(string id, string code, CancellationToken token) => throw Refused();
     public Task<bool> ActivateAsync(string name, CancellationToken token) => throw Refused();
     public Task<bool> RemoveAccountAsync(string name, CancellationToken token) => throw Refused();
+    public Task<CloudEditResult> RenameAccountAsync(string name, string label, CancellationToken token) => throw Refused();
+    public Task<CloudEditResult> SaveQualityAsync(string name, CloudQuality expected, CloudQuality draft, CancellationToken token) => throw Refused();
 
     public Task<CloudModelCatalogResult> ModelsAsync(string profile, CancellationToken token) => Task.FromResult(
         new CloudModelCatalogResult(
@@ -177,8 +180,8 @@ internal sealed class SettingsFixtureSession : IAgentSession, ITurnSession, IUsa
     // ---- MCP ---------------------------------------------------------------------------
     public Task<IReadOnlyList<McpEntry>> ListServersAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<McpEntry>>(
     [
-        new("Filesystem", "ready", 11, "fixture-filesystem"),
-        new("Documentation", "warming", 4, "fixture-documentation"),
+        new("Filesystem", "ready", 11, "fixture-filesystem", true, "stdio"),
+        new("Documentation", "warming", 4, "fixture-documentation", true, "stdio"),
     ]);
 
     public Task<McpOutcome> ChangeServerAsync(McpEntry entry, McpAction action, CancellationToken token) => throw Refused();

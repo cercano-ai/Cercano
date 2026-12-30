@@ -67,7 +67,7 @@ internal sealed class McpSettings : UserControl, ISettingsPage
 
     private static Control ServerCard(McpEntry entry, Action<McpEntry, McpAction> review)
     {
-        var (state, ink) = entry.State switch
+        var (state, ink) = entry.Enabled == false ? ("○ Disabled", "Muted") : entry.State switch
         {
             "ready" => ("● Ready", "Lime"),
             "warming" => ("● Warming", "Warning"),
@@ -75,16 +75,32 @@ internal sealed class McpSettings : UserControl, ISettingsPage
             _ => ("○ Unknown", "Muted")
         };
         var detail = $"{entry.ToolCount} {(entry.ToolCount == 1 ? "tool" : "tools")}";
+        if (entry.Transport.Length != 0) detail = $"{entry.Transport}  ·  {detail}";
         var controls = Inline(8, Label(state, ink));
         if (string.IsNullOrWhiteSpace(entry.RegistrationId)) detail += "  ·  Update the agent to enable Restart and Remove.";
         else
+        {
+            if (entry.Enabled is { } enabled)
+            {
+                var toggle = new ToggleSwitch { IsChecked = enabled, OnContent = "", OffContent = "" };
+                AutomationProperties.SetName(toggle, $"Enable {entry.Name}");
+                toggle.IsCheckedChanged += (_, _) =>
+                {
+                    if (toggle.IsChecked == enabled) return;
+                    toggle.IsChecked = enabled; // Shows the saved setting until the agent confirms a change.
+                    review(entry, enabled ? McpAction.Disable : McpAction.Enable);
+                };
+                controls.Children.Add(toggle);
+            }
             foreach (var action in new[] { McpAction.Restart, McpAction.Remove })
             {
+                if (action == McpAction.Restart && entry.Enabled == false) continue;
                 var button = ActionButton(new Button { Content = action.ToString(), Command = new ActionCommand(() => review(entry, action)) },
                     action == McpAction.Remove ? "Error" : "Gold");
                 AutomationProperties.SetName(button, $"{action} {entry.Name}");
                 controls.Children.Add(button);
             }
+        }
         return Card(Row(entry.Name, detail, controls));
     }
 
@@ -143,9 +159,13 @@ internal sealed class McpSettings : UserControl, ISettingsPage
             servers.IsEnabled = form.IsEnabled = add.IsEnabled = refresh.IsEnabled = false;
             ShowConfirmation();
             confirm.Content = $"Confirm {action}";
-            status.Text = $"{action} {entry.Name} on {session.Address}? " + (action == McpAction.Remove
-                ? "This stops the server and deletes its saved settings for all clients."
-                : "This interrupts current use and runs the saved command again on the agent.");
+            status.Text = $"{action} {entry.Name} on {session.Address}? " + action switch
+            {
+                McpAction.Remove => "This stops the server and deletes its saved settings for all clients.",
+                McpAction.Enable => "The agent runs the saved command now and on future launches. Only enable servers you trust.",
+                McpAction.Disable => "This stops the server for all clients and keeps its saved settings.",
+                _ => "This interrupts current use and runs the saved command again on the agent."
+            };
             confirm.Command = new ActionCommand(() =>
             {
                 if (Current() && confirm.IsVisible) _ = Execute(ct => session.ChangeServerAsync(entry, action, ct), action);
@@ -170,7 +190,13 @@ internal sealed class McpSettings : UserControl, ISettingsPage
             await RefreshAsync(token);
             if (token.IsCancellationRequested || revision != current + 1 || !scope.Matches(workspace.CaptureGeneralScope())) return;
             status.Text = (outcome switch {
-                McpOutcome.Changed => action == McpAction.Remove ? "Server removed." : "Server restarted. Check its connection state.",
+                McpOutcome.Changed => action switch
+                {
+                    McpAction.Remove => "Server removed.",
+                    McpAction.Enable => "Server enabled. Check its connection state.",
+                    McpAction.Disable => "Server disabled.",
+                    _ => "Server restarted. Check its connection state."
+                },
                 McpOutcome.Created => "Server added. Check its connection state.",
                 McpOutcome.Duplicate => Duplicate,
                 McpOutcome.Unsupported when action != null => "Update the agent to change this server.",
