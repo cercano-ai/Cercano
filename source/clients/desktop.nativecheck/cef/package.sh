@@ -15,7 +15,13 @@ mkdir -p "$app/Contents/Resources"
 cp "$root/CREDITS.html" "$root/LICENSE.txt" "$app/Contents/Resources/"
 dotnet publish "$here/../../desktop.cefcheck/Probe.csproj" -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -o "$mac"
 mv "$mac/Probe" "$mac/cefsimple"
-clang++ -std=c++20 -dynamiclib -fobjc-arc -framework Cocoa -I"$root" "$here/probe.mm" \
+# Signed hosts use dedicated OSCrypt names; only a valid fingerprint enables them.
+# An invalid value still fails at the signing guard below.
+signed_flags=()
+if [[ ${CEF_CHECK_SIGN_ID+x} == x && $CEF_CHECK_SIGN_ID =~ ^[A-Fa-f0-9]{40}$ ]]; then
+  signed_flags=(-DCEF_CHECK_SIGNED=1)
+fi
+clang++ -std=c++20 -dynamiclib -fobjc-arc -framework Cocoa ${signed_flags[@]+"${signed_flags[@]}"} -I"$root" "$here/probe.mm" \
   "$root/build/libcef_dll_wrapper/Release/libcef_dll_wrapper.a" -o "$mac/libprobe.dylib"
 # Optional source-built Avalonia for this isolated probe only. Check the
 # exported interface against the package before replacing the staging copy.

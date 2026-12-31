@@ -199,8 +199,16 @@ extern "C" int probe_start_view(NSView* view, const char* profile, void (*closed
   CefSettings settings;
   // OSCrypt's defaults are shared with Chromium regardless of profile path.
   // Never reuse these probe names for a distributed app or existing data.
+#if CEF_CHECK_SIGNED
+  // Certificate-signed host: stable dedicated names, separate from ad hoc runs.
+  constexpr char service[] = "ai.cercano.desktop.cefcheck.Signed.SafeStorage";
+  constexpr char account[] = "Cercano Signed CEF Check";
+  StartupTrace("OSCrypt mode: signed (dedicated names)");
+#else
   constexpr char service[] = "ai.cercano.desktop.cefcheck.SafeStorage";
   constexpr char account[] = "Cercano CEF Check";
+  StartupTrace("OSCrypt mode: ad hoc (dedicated names)");
+#endif
   CefString(&settings.keychain_service_name) = service;
   CefString(&settings.keychain_account_name) = account;
   if (CefString(&settings.keychain_service_name) != service ||
@@ -289,7 +297,19 @@ extern "C" void probe_detach_view() {
 }
 extern "C" int probe_pump(int close) {
   if (close) RequestClose("CEF close requested");
+  static bool firstPump = true;
+  static long waitingPumps = 0;
+  const bool first = firstPump;
+  firstPump = false;
+  const bool waiting = started && !browser && state == 0;
+  if (first) StartupTrace("first pump entry");
   CefDoMessageLoopWork();
+  if (first) StartupTrace("first pump return");
+  if (waiting && ++waitingPumps % 100 == 0) {
+    char line[64];
+    snprintf(line, sizeof line, "%ld pumps waiting for browser", waitingPumps);
+    StartupTrace(line);
+  }
   return state;
 }
 // Opens a Chromium save dialog from the host (not the page). Interactive only.
