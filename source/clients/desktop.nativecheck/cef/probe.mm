@@ -19,8 +19,21 @@ CefScopedLibraryLoader loader;
 CefRefPtr<CefBrowser> browser;
 int state = 0;
 void (*notifyClosed)();
-class Client final : public CefClient, public CefLifeSpanHandler, public CefLoadHandler {
+class Client final : public CefClient, public CefLifeSpanHandler, public CefLoadHandler, public CefRequestHandler {
+  const std::string target;
  public:
+  explicit Client(const std::string& page) : target(page) {}
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+  bool OnCertificateError(CefRefPtr<CefBrowser>, cef_errorcode_t error,
+                          const CefString& url, CefRefPtr<CefSSLInfo>,
+                          CefRefPtr<CefCallback>) override {
+    fprintf(stderr, "Certificate error %d\n", error);
+    if (error == ERR_CERT_AUTHORITY_INVALID && url.ToString() == target &&
+        target.starts_with("https://127.0.0.1:")) {
+      fprintf(stderr, "Rejected untrusted certificate\n");
+    }
+    return false; // Cancel immediately. Never continue a certificate error.
+  }
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   void OnAfterCreated(CefRefPtr<CefBrowser> b) override { browser = b; }
@@ -30,7 +43,7 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
   void OnLoadError(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, ErrorCode code,
                    const CefString&, const CefString& url) override {
     fprintf(stderr,"Load error %d %s\n", code, url.ToString().c_str());
-    if (frame->IsMain() && url.ToString().starts_with("https://127.0.0.1:") &&
+    if (frame->IsMain() && url.ToString() == target && target.starts_with("https://127.0.0.1:") &&
         code == ERR_CERT_AUTHORITY_INVALID) {
       fprintf(stderr, "Rejected untrusted certificate\n");
     }
@@ -60,7 +73,7 @@ extern "C" int probe_start(NSWindow* window, const char* profile, void (*closed)
     if (port.empty() || port.size() > 5 || port.find_first_not_of("0123456789") != std::string::npos) return 0;
     page = "https://127.0.0.1:" + port + "/";
   }
-  return CefBrowserHost::CreateBrowser(info, new Client(), page, CefBrowserSettings(), nullptr, nullptr);
+  return CefBrowserHost::CreateBrowser(info, new Client(page), page, CefBrowserSettings(), nullptr, nullptr);
 }
 extern "C" int probe_pump(int close) {
   static bool closing = false;

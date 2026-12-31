@@ -1,7 +1,7 @@
 """Run only against the isolated executable built by package.sh."""
 import ctypes
 import os
-import socket
+import socketserver
 import ssl
 import subprocess as sp
 import sys
@@ -61,7 +61,7 @@ def check(port=None):
         print(output)
         expected = 'Rejected untrusted certificate' if port else 'Fixture loaded'
         if expected not in output or proc.returncode != (1 if port else 0):
-            raise RuntimeError('Unexpected browser result')
+            raise RuntimeError(f'Missing {expected!r} or unexpected exit {proc.returncode}')
         for pid in children:
             if sp.run(['ps', '-p', pid], stdout=sp.DEVNULL).returncode == 0:
                 raise RuntimeError('Helper still alive: ' + pid)
@@ -69,21 +69,28 @@ def check(port=None):
 
 
 check()
-with tempfile.TemporaryDirectory() as tmp, socket.socket() as server:
+with tempfile.TemporaryDirectory() as tmp:
     sp.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
             '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1',
             '-keyout', 'key', '-out', 'cert'], cwd=tmp, check=True, stderr=sp.DEVNULL)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(tmp + '/cert', tmp + '/key')
-    server.bind(('127.0.0.1', 0))
-    server.listen()
+    accepted = threading.Event()
 
-    def serve():
-        with server.accept()[0] as conn:
+    class CertificateFixture(socketserver.BaseRequestHandler):
+        def handle(self):
+            self.request.settimeout(5)
             try:
-                context.wrap_socket(conn, server_side=True).close()
-            except ssl.SSLError:
-                pass
+                with context.wrap_socket(self.request, server_side=True):
+                    accepted.set()
+            except OSError as error:
+                print('Local handshake:', error, flush=True)
 
-    threading.Thread(target=serve, daemon=True).start()
-    check(server.getsockname()[1])
+    with socketserver.ThreadingTCPServer(('127.0.0.1', 0), CertificateFixture) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check(server.server_address[1])
+        finally:
+            server.shutdown()
+    if accepted.is_set():
+        raise RuntimeError('Unexpected successful handshake with untrusted certificate')
