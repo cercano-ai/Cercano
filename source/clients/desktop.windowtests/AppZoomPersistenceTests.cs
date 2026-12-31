@@ -169,6 +169,34 @@ public sealed class AppZoomPersistenceTests
         }
     });
 
+    // At 100% there is nothing to rescale, but owned dialogs must still be recentered on the owner's frame once
+    // open, as at other zooms. Headless has no title bar, so a handler that runs first moves the dialog away and
+    // the test checks the dialog-zoom recentering brings it back.
+    [AvaloniaFact]
+    public void DialogsAreRecenteredOnTheOwnerAtOneHundredPercent() => WithFolder(path =>
+    {
+        var owner = Open(path);
+        var dialog = new TakeoverDialog("chat-id");
+        var away = new PixelPoint(3, 5);
+        dialog.Opened += (_, _) => dialog.Position = away;
+        try
+        {
+            _ = dialog.ShowDialog<bool>(owner);
+            Settle(dialog);
+            var size = PixelSize.FromSize(dialog.FrameSize ?? dialog.ClientSize, dialog.DesktopScaling);
+            var expected = new PixelRect(owner.Position, PixelSize.FromSize(owner.FrameSize ?? owner.ClientSize, owner.DesktopScaling))
+                .CenterRect(new PixelRect(size)).Position;
+            Assert.NotEqual(away, expected);
+            Assert.Equal(expected, dialog.Position);
+            Assert.True(Find<Button>(dialog, "Cancel").IsFocused, "takeover@100: focus");
+        }
+        finally
+        {
+            foreach (var owned in owner.OwnedWindows.ToArray()) owned.Close();
+            owner.Close();
+        }
+    });
+
     [AvaloniaTheory]
     [InlineData("rename")]
     [InlineData("takeover")]

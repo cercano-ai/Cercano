@@ -52,7 +52,12 @@ public partial class MainWindow
             dialog.Content = new LayoutTransformControl { LayoutTransform = zoom.Transform, Child = content };
         }
         var scale = main.AppScale;
-        if (scale == zoom.Scale) return;
+        if (scale == zoom.Scale)
+        {
+            // Nothing to resize at 100%, but CenterOwner still centers by client size; recenter by frame.
+            if (opening) RecenterWhenOpened(dialog, main, null);
+            return;
+        }
         var ratio = scale / zoom.Scale;
         zoom.Scale = scale;
         zoom.Transform.ScaleX = zoom.Transform.ScaleY = scale;
@@ -73,13 +78,20 @@ public partial class MainWindow
 
         // Show sized the window before it had an owner and writes that size back to Width and Height
         // after this point. Reapply the zoomed size once it opens, then center on the owner again.
-        var size = (dialog.Width, dialog.Height);
+        RecenterWhenOpened(dialog, main, (dialog.Width, dialog.Height));
+    }
+
+    private static void RecenterWhenOpened(Window dialog, MainWindow main, (double Width, double Height)? size)
+    {
         void Opened(object? sender, EventArgs e)
         {
             dialog.Opened -= Opened;
-            dialog.Width = size.Width;
-            if (!dialog.SizeToContent.HasFlag(SizeToContent.Height)) dialog.Height = size.Height;
-            dialog.UpdateLayout();
+            if (size is { } zoomed)
+            {
+                dialog.Width = zoomed.Width;
+                if (!dialog.SizeToContent.HasFlag(SizeToContent.Height)) dialog.Height = zoomed.Height;
+                dialog.UpdateLayout();
+            }
             if (dialog.WindowStartupLocation == WindowStartupLocation.CenterOwner) CenterOn(dialog, main);
         }
         dialog.Opened += Opened;
