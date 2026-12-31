@@ -19,7 +19,7 @@ xcodebuild -quiet -project "$src/native/Avalonia.Native/src/OSX/Avalonia.Native.
 bash package.sh "$cef" "$src/patched"
 ```
 
-[Avalonia pull request 23403](https://github.com/AvaloniaUI/Avalonia/pull/23403) contains the rename. The desktop project still uses the official package. The patched test app now checks both Save dialogs. The staged copy passed bundle and class checks. Live checks remain pending.
+Avalonia merged [pull request 23403](https://github.com/AvaloniaUI/Avalonia/pull/23403) into `main` on 2026-12-31 (`213e7a9b9de7`). It uses the same `AVNExtensionDropdownHandler` rename as the local test patch. The pull request has no release milestone. When a compatible official package includes the fix, rebuild the probe without the local patch. Repeat the bundle and duplicate-class checks, then verify both Save dialogs and focus return in the isolated account before retiring the patch. The earlier results apply to the locally patched probe only.
 
 The refreshed `sh /tmp/cef` shortcut targets `/Users/Shared/CercanoCheck.yyT4eV/run.command` on the test Mac only. The pre-loop test failed immediately in probe_start_view. A separate Avalonia-only test with the same ProbeView and patched Mac library measured a 720 × 440 arranged pane but a 0 × 0 NSView after UpdateLayout. Running queued dispatcher jobs brought the NSView to 720 × 440 before the loop. Both timer ticks then ran. This build includes that change and passed static verification. Live Chromium results are pending.
 
