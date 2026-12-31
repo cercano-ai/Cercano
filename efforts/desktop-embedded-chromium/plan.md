@@ -8,7 +8,7 @@ Use the approved [specification](spec.md) as the acceptance contract. Paths belo
 
 | Phase | Evidence so far | What remains |
 |---|---|---|
-| 1. Native compatibility | [Test record, Dec 31](isolated-session.md): close during creation, loading and after load; simulated timeout cleanup; certificate rejection and dialog cancellation. The user confirmed file dialog and filter changes, form entry and resizing without a Keychain prompt. | Verify renderer recovery, composition, scrolling, display scaling, overlays and tab switching. |
+| 1. Native compatibility | [Test record, Dec 31](isolated-session.md): close during creation, loading and after load; simulated timeout cleanup; certificate rejection and dialog cancellation. The user confirmed file dialog and filter changes, form entry and resizing without a Keychain prompt. The isolated recovery test replaced a renderer, restored the page and closed once with zero processes left. | Verify composition, scrolling, display scaling, overlays and tab switching. |
 | 2. Preview pane | Two headless tests exercised the real window layout with a simulated browser view. Native rendering worked in a separate test app. | Connect the native surface behind `IBrowserSurface` after the safety checks pass. Verify actual origins, input, focus and resizing in the desktop pane. |
 | 3. Generated pages | Offline tests cover authorized in-memory resources, exact origin grants and address checks. | Bind trusted file access and enforce the policy on every native request. Verify that denied traffic never reaches a controlled receiver. |
 | 4. Sessions | The signed probe uses a separate Keychain item and an in-memory browser context. A repeat launch without a credential prompt was reported. | Verify encryption, isolation between conversations, data clearing and behavior across updates. Keep retention disabled. |
@@ -40,7 +40,7 @@ Objective: verify a maintained Chromium Embedded Framework (CEF) integration bef
 
 - [x] Verify current Avalonia and .NET versions, upstream CEF security support, binding compatibility, licensing, helper layout and signing requirements. Record versions, sources, notices and verified artifact hashes. Keep binary build output out of Git.
 - [x] Build a minimal packaged native window using the same Avalonia startup and packaging conventions as desktop. Use a local synthetic page only. Confirm sandbox enforcement in the actual child processes, certificate validation and absence of public debugging ports.
-- [-] Exercise keyboard and composition input, pointer, scrolling, focus return, resize, display scale changes, overlays, tab hide/show, renderer failure, recreation and termination. Record process counts before launch and after teardown.
+- [~] Exercise keyboard and composition input, pointer, scrolling, focus return, resize, display scale changes, overlays, tab hide/show, renderer failure, recreation and termination. Record process counts before launch and after teardown.
 - [ ] Stop for review if a maintained binding, sandboxed helpers or native integration cannot meet the specification. Do not proceed with an obsolete engine, disabled protection or a substitute engine.
   The original isolated test rejected the self-signed certificate (-202) and detected no listening TCP sockets at sampling time. The user denied the original Keychain requests. The later restricted shutdown runs did not repeat the certificate or dialog checks. See the status above for current results.
 

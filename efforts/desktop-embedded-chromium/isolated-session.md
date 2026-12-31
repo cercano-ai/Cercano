@@ -89,7 +89,11 @@ The next diagnostic (`cef-view`) samples weak references to the host and browser
 
 The next `sh /tmp/cef` screenshot showed restored content but no verified turnover: 94335 was the only initial renderer and both 94335 and 94353 were present after retry. The runner stopped before finish. An offline regression reproduced this outcome when the page renderer started after the first sample. The runner now samples after ready and before interrupt. All 35 offline tests passed. The isolated copy was updated without changing the shortcut, binary, or turnover requirements. The following isolated run verified renderer replacement (3701 exited, 3720 appeared, 3700 stayed) and restored the page. DoClose ran once, but the host and child remained attached outside the window through tick 500 with creation no longer pending. OnBeforeClose did not run before the 20-second timeout.
 
-The recovery-only test now removes the observed direct browser child from its original host after DoClose if the child is no longer in a window. Expect `remove-recovered-child` followed by OnBeforeClose and helper exit. Native verification pending. Offline: 35 tests passed, signed package verified, duplicate-class check clean.
+The recovery-only test now removes the observed direct browser child from its original host after DoClose if the child is no longer in a window. Offline: 35 tests passed, signed package verified, duplicate-class check clean.
+
+### Isolated recovery and shutdown passed — 2026-12-31
+
+User terminal screenshot (`sh /tmp/cef`): renderer 10849 was replaced by 10859 while 10848 stayed. The main frame reported restored. Five sandboxed children were sampled before and after retry, with no listening TCP sockets detected. After `native-do-close` and window closure, `remove-recovered-child` preceded `OnBeforeClose` and managed confirmation. The loop exited at tick 1 with one close request and one close callback. Test processes: 0 before launch, 0 after shutdown. The runner reported `Recovery checks passed`. This verifies one isolated recovery run, not visual behavior or desktop integration.
 
 ### Setup before the interactive run — 2026-12-30
 
