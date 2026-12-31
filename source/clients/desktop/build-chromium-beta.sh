@@ -132,6 +132,12 @@ export CERCANO_CHROMIUM_BETA=1
 if [[ ${1:-} == --browser-check ]]; then
     export CERCANO_DISABLE_CREDENTIALS=1
     echo 'Browser check: local test chat only. Click Example Domain in the transcript.' >&2
+elif [[ $# -eq 0 ]] || [[ $# -eq 1 && $1 == --daylight ]]; then
+    # Match cercano_d: prefer the published host, never override explicit targets.
+    state_dir="${CERCANO_DEVELOPMENT_STATE:-${XDG_CONFIG_HOME:-$HOME/.config}/cercano}"
+    if [[ -f "$state_dir/current-target.json" ]]; then
+        set -- "$@" --dev-host
+    fi
 fi
 exec "$exe" "$@"
 LAUNCH

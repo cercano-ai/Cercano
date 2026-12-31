@@ -42,12 +42,15 @@ internal static class ChromiumBeta
     internal static void Connect(WorkspaceViewModel model)
     {
         if (!prepared || stopping) return;
-        // The isolated check always needs CEF. Register its CFRunLoop observers
-        // before Avalonia enters the loop, not midway through a click event.
         var args = Environment.GetCommandLineArgs().Skip(1).ToArray();
         if (ChromiumCheckSession.Requested(args) &&
             (!ChromiumCheckSession.ValidArgs(args) ||
-             Environment.GetEnvironmentVariable("CERCANO_DISABLE_CREDENTIALS") != "1" || !Start())) return;
+             Environment.GetEnvironmentVariable("CERCANO_DISABLE_CREDENTIALS") != "1")) return;
+        // Register CEF run-loop observers before Avalonia enters the Mac event
+        // loop. Individual browser views still wait for an explicit link click.
+        try { if (!Start()) return; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EntryPointNotFoundException)
+        { Trace.TraceWarning("Chromium beta initialization failed."); return; }
         model.BrowserBeta = true;
         model.Browsers = new BrowserTabs((_, _) => new Surface());
     }
