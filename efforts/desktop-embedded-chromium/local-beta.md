@@ -1,16 +1,36 @@
 # Local Apple Silicon Chromium beta — 2026-12-31
 
-Local opt-in only. Chromium 156.0.8078.149 (CEF 156.0.35) has unverified coverage of later security fixes. Do not distribute, sign in, enter sensitive information or use untrusted sites. Stop on unexpected Keychain requests. Recheck the supported engine and official Avalonia package before release.
+Internal developer beta only, on Apple Silicon (arm64). It is **not approved for distribution**. Chromium 156.0.8078.149 (CEF 156.0.35) may be missing later security fixes; nobody has checked. Do not distribute, sign in, enter sensitive information or use untrusted sites. Stop on unexpected Keychain requests. Recheck the supported engine and official Avalonia package before any release.
 
-## Launch
+## Launch (integrated internal beta)
 
-On the build Mac with .NET 10, from Terminal:
+Launch the desktop app the usual way: run `~/bin/cercano_d`, or use **Rebuild & Relaunch**. No environment variable, separate launcher or opt-in prompt is needed. `build-mac-app.sh` packages the installed Chromium inputs into the app bundle.
 
-```sh
-bash "${TMPDIR%/}/cercano-chromium-beta.rpdP9S/launch-chromium-beta.sh"
+Normal desktop authentication settings apply. Regular chats open links in the embedded browser.
+
+## Chromium input cache (for other developers)
+
+`build-mac-app.sh` reads the Chromium/CEF inputs from a per-user cache. It does not download them during the build:
+
+```
+$HOME/Library/Application Support/Cercano/ChromiumBeta/
+└── 156.0.35/        # CEF version; arm64 inputs only
 ```
 
-This temporary folder can be cleaned by macOS. Read the warning before accepting. The bundle is named `cefsimple.app` for helper discovery; use the launcher for opt-in. For regular chats, use the normal desktop authentication settings. For the isolated sample conversation, append `--browser-check`; the launcher disables credentials in that mode. Normal desktop builds use the existing external link behavior.
+- There is one folder per CEF version. The folder name must match the version the build expects, currently `156.0.35`.
+- Only arm64 inputs are supported. Intel Macs are not covered by this beta.
+- The cache is outside the repository and is not checked in. Each developer must install the inputs at this path on their own Mac before running `build-mac-app.sh`.
+- Moving to a new CEF version means adding a new version folder. Do not overwrite `156.0.35` in place.
+
+## Integrated version — not yet tested
+
+This integrated launch path (`cercano_d` / Rebuild & Relaunch with inputs packaged from the cache) has **not been launched or verified**. None of the evidence below applies to it. All of that evidence comes from the earlier opt-in launcher build. Record results for the integrated version in a new dated section. Do not edit the historical sections below.
+
+---
+
+# Historical evidence — earlier opt-in launcher build (2026-12-31)
+
+The results below are for the earlier opt-in build. It was launched with `bash "${TMPDIR%/}/cercano-chromium-beta.rpdP9S/launch-chromium-beta.sh"` from a temporary folder (bundle named `cefsimple.app`), with `--browser-check` for the isolated sample conversation. That launcher and temporary folder are superseded and may no longer exist.
 
 ## Automated evidence
 
@@ -28,4 +48,4 @@ The regular beta showed a connection error with `CERCANO_DISABLE_CREDENTIALS=1`.
 
 ## Remaining checks
 
-Record the beta results here, not from the standalone probe. Check the warning and correct origin in regular chats; back/forward/reload; switching between conversations; same-site temporary data isolation with a synthetic marker; explicit external opening; close during load, retry after failure, renderer recovery and helper exit on quit. Do not infer live isolation or successful teardown from static checks. Cross-display scaling remains deferred.
+These checks are still open and now apply to the integrated version. First confirm that the integrated build launches and renders through `cercano_d` and Rebuild & Relaunch. Record results from the integrated beta, not from the standalone probe or the earlier launcher. Check the warning and correct origin in regular chats; back/forward/reload; switching between conversations; same-site temporary data isolation with a synthetic marker; explicit external opening; close during load, retry after failure, renderer recovery and helper exit on quit. Do not infer live isolation or successful teardown from static checks. Cross-display scaling remains deferred.

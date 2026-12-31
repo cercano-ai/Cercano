@@ -393,6 +393,10 @@ extern "C" int beta_init(const char* tempProfile) {
   char offline[] = "--disable-background-networking";
   char* argv[] = {name, offline, nullptr};
   CefSettings settings;
+  NSString* helper = [[[NSBundle mainBundle] privateFrameworksPath]
+      stringByAppendingPathComponent:@"Cercano.Desktop Helper.app/Contents/MacOS/Cercano.Desktop Helper"];
+  if (!helper || ![[NSFileManager defaultManager] isExecutableFileAtPath:helper]) return 0;
+  CefString(&settings.browser_subprocess_path) = [helper UTF8String];
   settings.no_sandbox = false;           // Sandboxed helper processes.
   settings.remote_debugging_port = 0;    // No DevTools endpoint.
   settings.log_severity = LOGSEVERITY_DISABLE;

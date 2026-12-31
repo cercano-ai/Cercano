@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail-closed static check of the local Cercano Chromium beta bundle.
 
-Usage: verify-chromium-beta.py <cefsimple.app> <extracted-cef-root> <patched-libAvalonia.Native.OSX.dylib>
+Usage: verify-chromium-beta.py <Cercano.app> <extracted-cef-root> <patched-libAvalonia.Native.OSX.dylib>
 
 Reuses the CEF probe checks (helpers, framework resources, versions, notices,
 architecture, signature). Passing is not release approval: the pinned runtime
@@ -15,8 +15,14 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "desktop.nativecheck" / "cef"))
 import verify_bundle as vb  # noqa: E402
 
+EXE = "Cercano.Desktop"
+BUNDLE_ID = "ai.cercano.desktop"
+# CEF resolves sandboxed helpers as "<main executable> Helper*.app", so the
+# sample helpers are renamed from "cefsimple Helper..." to match EXE.
+HELPERS = {EXE + h[len("cefsimple"):] for h in vb.HELPERS}
+assert len(HELPERS) == len(vb.HELPERS) and all(h.startswith("cefsimple Helper") for h in vb.HELPERS)
 REQUIRED_MACOS = [
-    "cefsimple",
+    EXE,
     "desktop-launch",
     "libCercanoChromium.dylib",
     "libCercanoAlerts.dylib",
@@ -35,12 +41,12 @@ def verify(app, root, patched):
     mac = contents / "MacOS"
     frameworks = contents / "Frameworks"
     fw = frameworks / vb.FRAMEWORK
-    need(app.is_dir() and app.name == "cefsimple.app", f"bundle must be cefsimple.app to match helpers: {app}")
+    need(app.is_dir() and app.name == "Cercano.app", f"bundle must be Cercano.app: {app}")
     need(root.is_dir(), f"missing extracted root: {root}")
     for name in REQUIRED_MACOS:
         need((mac / name).is_file(), f"missing {name}")
-    need(not (mac / "Cercano.Desktop").exists(), "unrenamed apphost present")
-    exe = (mac / "cefsimple").read_bytes()
+    need(not (mac / "cefsimple").exists(), "sample executable present")
+    exe = (mac / EXE).read_bytes()
     for name in EMBEDDED_IN_EXE:
         need(name in exe, f"single-file apphost does not embed {name.decode()}")
     loose = sorted(p.name for p in mac.iterdir() if p.suffix in (".dll", ".pdb") or p.name.endswith(".runtimeconfig.json"))
@@ -56,10 +62,10 @@ def verify(app, root, patched):
 
     with open(contents / "Info.plist", "rb") as f:
         info = plistlib.load(f)
-    need(info.get("CFBundleExecutable") == "cefsimple", "CFBundleExecutable must be cefsimple")
-    need(info.get("CFBundleIdentifier") == "ai.cercano.desktop.chromiumbeta", "unexpected bundle identifier")
+    need(info.get("CFBundleExecutable") == EXE, f"CFBundleExecutable must be {EXE}")
+    need(info.get("CFBundleIdentifier") == BUNDLE_ID, "unexpected bundle identifier")
 
-    for name in ["cefsimple", "libCercanoChromium.dylib", "libCercanoAlerts.dylib", "libAvaloniaNative.dylib"]:
+    for name in [EXE, "libCercanoChromium.dylib", "libCercanoAlerts.dylib", "libAvaloniaNative.dylib"]:
         vb.arm64_only(mac / name)
     vb.arm64_only(fw / "Chromium Embedded Framework")
 
@@ -77,13 +83,20 @@ def verify(app, root, patched):
     need("_OBJC_CLASS_$_AVNExtensionDropdownHandler" in syms.stdout.split(), "Avalonia patch symbol missing")
 
     found = {p.name for p in frameworks.iterdir()} if frameworks.is_dir() else set()
-    expected = {f"{h}.app" for h in vb.HELPERS} | {vb.FRAMEWORK}
+    expected = {f"{h}.app" for h in HELPERS} | {vb.FRAMEWORK}
     need(found == expected, f"unexpected Frameworks contents: extra={sorted(found - expected)} missing={sorted(expected - found)}")
-    for helper in sorted(vb.HELPERS):
-        hmac = frameworks / f"{helper}.app" / "Contents" / "MacOS"
+    for helper in sorted(HELPERS):
+        hcontents = frameworks / f"{helper}.app" / "Contents"
+        hmac = hcontents / "MacOS"
         names = sorted(p.name for p in hmac.iterdir()) if hmac.is_dir() else []
         need(names == [helper], f"unexpected helper executables for {helper}: {names}")
         vb.arm64_only(hmac / helper)
+        with open(hcontents / "Info.plist", "rb") as f:
+            hinfo = plistlib.load(f)
+        for key in ("CFBundleExecutable", "CFBundleName", "CFBundleDisplayName"):
+            need(hinfo.get(key) == helper, f"helper {key} mismatch for {helper}: {hinfo.get(key)}")
+        hid = hinfo.get("CFBundleIdentifier") or ""
+        need(hid.startswith(BUNDLE_ID + ".helper"), f"unexpected helper identifier for {helper}: {hid}")
 
     for name in vb.RESOURCES:
         p = fw / "Resources" / name

@@ -31,9 +31,7 @@ internal static class ChromiumBeta
 
     internal static void Prepare()
     {
-        if (!OperatingSystem.IsMacOS() || RuntimeInformation.ProcessArchitecture != Architecture.Arm64 ||
-            Environment.GetEnvironmentVariable("CERCANO_CHROMIUM_BETA") != "1") return;
-        Environment.SetEnvironmentVariable("CERCANO_CHROMIUM_BETA", null);
+        if (!OperatingSystem.IsMacOS() || RuntimeInformation.ProcessArchitecture != Architecture.Arm64) return;
         try { prepared = beta_prepare() == 1; }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         { Trace.TraceWarning("Chromium beta library unavailable."); }
