@@ -104,6 +104,16 @@ internal static class Palette
     private static Color Blend(Color a, Color b, double t) => Color.FromRgb(
         (byte)Math.Round(a.R + (b.R - a.R) * t), (byte)Math.Round(a.G + (b.G - a.G) * t), (byte)Math.Round(a.B + (b.B - a.B) * t));
 
+    // Selected chat row: the theme's sidebar base pulled toward Cercano's own Cyan. The hue is fixed
+    // because several palettes map "Cyan" to teal or purple, and "Lime" belongs to the attention pulse.
+    // Light bases are first lifted toward white so warm paper backgrounds read as blue, not grey.
+    internal static SolidColorBrush SelectionTint(string sidebar, bool light)
+    {
+        var baseColor = Color.Parse(sidebar);
+        if (light) baseColor = Blend(baseColor, Colors.White, 0.6);
+        return new(Blend(baseColor, Color.Parse(light ? "#1763A0" : "#00C8E8"), light ? 0.22 : 0.25));
+    }
+
     // Map the CLI roles in internal/theme/builtins.go to the desktop resource keys.
     private static ResourceDictionary FromCli(bool light,
         string bgDeep, string surface, string borderDim,
@@ -138,8 +148,8 @@ internal static class Palette
         ["Selected"] = Brush("#58829E"), // SelectionBg is shared by these CLI palettes.
         // Text selection highlight (SelectableTextBlock/TextBox SelectionBrush in Fluent).
         ["TextControlSelectionHighlightColor"] = Brush("#58829E"),
-        // Sidebar selected chat: a quiet fill between the surface and its border color.
-        ["SidebarSelected"] = new SolidColorBrush(Blend(Color.Parse(surface), Color.Parse(borderDim), light ? 0.55 : 0.6)),
+        // Sidebar selected chat: a blue tint from Cercano's Cyan, never the attention green.
+        ["SidebarSelected"] = SelectionTint(surface, light),
         // Hovered (not active) chat: a lighter step toward the selected fill.
         ["SidebarHover"] = new SolidColorBrush(Blend(Color.Parse(surface), Color.Parse(borderDim), light ? 0.28 : 0.3)),
         ["Canvas"] = Brush(bgDeep),
@@ -182,8 +192,8 @@ internal static class Palette
             ["Selected"] = Brush(daylight ? "#E6D7B0" : "#393939"),
             // Text selection highlight (SelectableTextBlock/TextBox SelectionBrush in Fluent).
             ["TextControlSelectionHighlightColor"] = Brush(daylight ? "#E6D7B0" : "#393939"),
-            // Approved sidebar design B: rounded charcoal fill behind the selected chat.
-            ["SidebarSelected"] = Brush(daylight ? "#E9DCBA" : "#303439"),
+            // Sidebar design B: rounded fill behind the selected chat, tinted from Cyan.
+            ["SidebarSelected"] = SelectionTint(daylight ? "#F6EDD7" : "#202020", daylight),
             ["SidebarHover"] = Brush(daylight ? "#F0E5C9" : "#282A2C"),
             ["Canvas"] = Brush(daylight ? "#F8EFD9" : "#121212"),
             // Primary action button hover: daylight's Orange is dark brown ink, so both

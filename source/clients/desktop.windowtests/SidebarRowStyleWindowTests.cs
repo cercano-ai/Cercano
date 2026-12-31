@@ -50,7 +50,7 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         Assert.Equal(Color(window, "Chat"), SolidColor(inactiveTitle.Foreground));
 
         // Rounded, inset charcoal fill on the selected row only.
-        Assert.Equal(Avalonia.Media.Color.Parse("#303439"), SolidColor(selectedRow.Background));
+        Assert.Equal(Avalonia.Media.Color.Parse("#184A52"), SolidColor(selectedRow.Background));
         Assert.Equal(Color(window, "SidebarSelected"), SolidColor(selectedRow.Background));
         Assert.True(inactiveRow.Background is null || SolidColor(inactiveRow.Background).A == 0);
         Assert.True(selectedRow.CornerRadius.TopLeft >= 4);
@@ -95,7 +95,7 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         var pixels = Pixels(frame);
         var railBox = InWindow(window, rail);
         Assert.Equal(Color(window, "Orange"), pixels.At(railBox.Center));
-        Assert.Equal(Avalonia.Media.Color.Parse("#303439"), pixels.At(new Point(rowBox.Right - 3, rowBox.Center.Y)));
+        Assert.Equal(Avalonia.Media.Color.Parse("#184A52"), pixels.At(new Point(rowBox.Right - 3, rowBox.Center.Y)));
         var inactiveBox = InWindow(window, inactiveRow);
         Assert.Equal(Color(window, "Sidebar"), pixels.At(new Point(inactiveBox.Right - 3, inactiveBox.Center.Y)));
         Assert.Equal(Color(window, "Sidebar"), pixels.At(new Point(inactiveBox.Left + 1.5, inactiveBox.Center.Y)));
@@ -194,7 +194,7 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         Park(window);
         var row = Row(window, Selected);
         Assert.Equal(Color(window, "SidebarSelected"), SolidColor(row.Background));
-        Assert.NotEqual(Avalonia.Media.Color.Parse("#303439"), SolidColor(row.Background));
+        Assert.NotEqual(Avalonia.Media.Color.Parse("#184A52"), SolidColor(row.Background));
         Assert.Equal(Color(window, "Orange"), SolidColor(Rail(row).Background));
         Assert.Equal(Color(window, "Strong"), SolidColor(Title(window, Selected).Foreground));
         AssertCollapsed(ActionStrip(Actions(window, Inactive)));
