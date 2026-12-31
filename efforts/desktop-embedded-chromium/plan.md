@@ -2,6 +2,16 @@
 
 Use the approved [specification](spec.md) as the acceptance contract. Paths below are relative to source/clients/ unless stated otherwise. Use synthetic sites, disposable profiles and isolated test workspaces. Keep existing link behavior until the relevant protections pass. Record native results separately from headless results. This plan does not authorize distribution.
 
+**Execution workspace:** `../Cercano-desktop-embedded-chromium`. Use the progress and task status in that worktree’s copy of this plan. Resume from the three successful restricted post-load shutdown tests, not from the original checklist below.
+
+**Next steps, in order**
+
+1. **Close during startup.** In `desktop.cefcheck/` and `desktop.nativecheck/cef/`, close the pane after Chromium accepts creation but before `OnAfterCreated`, then repeat during loading. Record callback order. Pass when no callback touches a detached view, each created browser closes once, and no helpers or temporary profiles remain.
+2. **Recover from a shutdown timeout.** Simulate a missing close confirmation. Require exit code 3 without a crash. Keep the disposable profile while any test process can use it. Verify the runner removes only that profile after all test processes exit and reports any cleanup failure.
+3. **Recover from renderer failure.** In the isolated test app, interrupt the test renderer. Verify the host stays responsive, old callbacks cannot update the replacement, and explicit retry creates a working sandboxed renderer. Check process counts before launch and after teardown.
+4. **Finish native interaction checks.** On the isolated desktop, verify typing and composition, pointer and scrolling, focus return, resize across display scales, overlays and hide/show. Confirm the browser stays below the trusted header. Repeat certificate rejection and sandbox checks on this build. Record visual results separately from automated checks.
+5. **Test the actual Cercano pane.** After the native, engine and storage prerequisites pass, connect `IBrowserSurface` in a test-only workspace with synthetic chats. Verify tab and chat switching, crash recovery, retry and shutdown. Confirm document-only chats start no browser processes. Keep production link routing unchanged until the later security checks pass.
+
 ## Phase 1 — Prove native compatibility on Apple Silicon
 
 Objective: verify a maintained Chromium Embedded Framework (CEF) integration before coupling it to the workspace. Files: desktop.nativecheck/, desktop/Cercano.Desktop.csproj, desktop/build-mac-app.sh, new browser build manifest and native check fixtures. Tests: native sandbox, input, rendering, shutdown and process failure checks.
