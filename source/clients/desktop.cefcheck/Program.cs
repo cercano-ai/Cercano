@@ -94,31 +94,31 @@ internal class Probe : Application
         // keeps it retained until OnBeforeClose and never touches it again.
         pane.Detaching += () => { detached = true; if (started) probe_detach_view(); };
         window.Show();
+        // Isolate startup order: create the browser before entering the
+        // dispatcher loop, as in the successful whole-window probe.
+        window.UpdateLayout();
+        if (closing || detached || pane.AttachedHandle == 0 || !pane.IsArrangeValid ||
+            pane.Bounds.Width < 1 || pane.Bounds.Height < 1)
+        {
+            Console.Error.WriteLine("Pane not ready before dispatcher startup");
+            if (window.IsVisible) window.Close();
+            profile.Delete(true);
+            return 1;
+        }
+        started = true;
+        Console.Error.WriteLine("Probe: starting before dispatcher loop");
+        if (probe_start_view(pane.AttachedHandle, profile.FullName, onClose) != 1)
+            throw new InvalidOperationException("Browser startup failed (probe_start_view)");
+        probe_pump(0);
 
         if (interactive) Console.WriteLine($"Manual input mode: close the window or wait {closeAfter} s");
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
         bool loaded = false;
         // Dialog check: 0 not started, 1 Avalonia open, 2 Chromium open, 3 passed, -1 failed.
         int dialogs = 0;
-        bool paneAttached = false, startFailed = false, reportedFollowup = false;
+        bool paneAttached = false, reportedFollowup = false;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
         timer.Tick += async (_, _) => {
-            if (!started)
-            {
-                // Start only on a dispatcher tick after the real NSView is attached and laid out.
-                if (closing || detached || elapsed.Elapsed.TotalSeconds >= 5) { timeout.Cancel(); return; }
-                if (pane.AttachedHandle == 0 || !pane.IsArrangeValid || pane.Bounds.Width < 1 || pane.Bounds.Height < 1) return;
-                started = true;
-                if (probe_start_view(pane.AttachedHandle, profile.FullName, onClose) != 1)
-                {
-                    startFailed = true; closing = true; timeout.Cancel(); return;
-                }
-                // Diagnostic: distinguish a missing second timer tick from a
-                // first CEF pump that never returns. Keep the normal cadence.
-                Console.Error.WriteLine("Probe: startup returned to Avalonia");
-                probe_pump(0);
-                return;
-            }
             if (!reportedFollowup)
             {
                 reportedFollowup = true;
@@ -151,8 +151,6 @@ internal class Probe : Application
         Dispatcher.UIThread.MainLoop(timeout.Token);
         GC.KeepAlive(onClose);
         timer.Stop();
-        if (startFailed) throw new InvalidOperationException("Browser startup failed (probe_start_view)");
-        if (!started) { if (window.IsVisible) window.Close(); profile.Delete(true); Console.Error.WriteLine("Pane never attached; browser not started"); return 1; }
         if (!closed) throw new TimeoutException("Browser did not close");
         probe_shutdown();
         if (window.IsVisible) window.Close();
