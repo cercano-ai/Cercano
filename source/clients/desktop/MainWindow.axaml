@@ -1100,7 +1100,7 @@
                 </StackPanel>
                 <Button Grid.Column="2" Classes="action-primary" IsVisible="{Binding !CanStop}" IsEnabled="{Binding CanSubmit}" Click="ReturnSendFocusToComposer" Command="{Binding Submit}" HorizontalAlignment="Right"
                         FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7"
-                        Content="{OnPlatform macOS='Send  ⌘↵', Default='Send  Ctrl ↵'}"/>
+                        Content="{Binding #Composer.SendGesture, Converter={x:Static vm:SendShortcutLabel.Converter}}"/>
               </Grid>
             </Grid>
           </Border>

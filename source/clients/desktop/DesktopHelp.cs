@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 
@@ -26,6 +27,21 @@ internal static class DesktopShortcuts
         });
         return string.Join('+', parts);
     }
+}
+
+public static class SendShortcutLabel
+{
+    // Send button caption for the composer's live gesture: plain Enter shows only ↵,
+    // the configured modifier chord keeps its symbol, and no gesture shows just "Send".
+    public static readonly IValueConverter Converter = new FuncValueConverter<KeyGesture?, string>(gesture =>
+        gesture switch
+        {
+            null => "Send",
+            { KeyModifiers: KeyModifiers.None } => "Send  ↵",
+            { KeyModifiers: KeyModifiers.Meta } when OperatingSystem.IsMacOS() => "Send  ⌘↵",
+            { KeyModifiers: KeyModifiers.Control } => "Send  Ctrl ↵",
+            _ => "Send  " + DesktopShortcuts.Label(gesture),
+        });
 }
 
 public partial class MainWindow
