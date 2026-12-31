@@ -22,6 +22,30 @@ GOOD_OUTPUT = '\n'.join([
 ])
 
 
+class RecoveryBaselineTests(unittest.TestCase):
+    def test_renderer_started_during_load_is_in_interrupt_baseline(self):
+        monitor = mock.Mock()
+        live = {'spare'}
+        commands = []
+
+        def wait(marker, timeout):
+            if marker == 'Recovery: ready':
+                live.add('page')
+
+        def send(command):
+            commands.append(command)
+            if command == 'interrupt':
+                live.remove('page')
+            elif command == 'retry':
+                live.add('replacement')
+
+        monitor.wait.side_effect = wait
+        original, _ = check.run_recovery_sequence(
+            send, monitor, live.copy, lambda original: (live.copy(), live.copy()))
+        self.assertEqual({'spare', 'page'}, original)
+        self.assertEqual(['interrupt', 'retry', 'finish'], commands)
+
+
 class FakeProbe:
     """Emits scripted stderr lines in response to stdin commands."""
 

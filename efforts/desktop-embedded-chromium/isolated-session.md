@@ -85,7 +85,9 @@ The next user screenshot shows zero test processes at startup, one termination, 
 
 Diagnostic build `/Users/Shared/CercanoRecovery.I6flEQ` logs detach, close counters, event processing and loop exit in recovery mode only. No timeout changes. Signed bundle, duplicate-class check and 34 offline tests passed. The isolated screenshot from `cef-close` shows one close request at +739 ms, window closure, detach returning at tick 1 and pump returns through tick 500. OnBeforeClose count remained zero. The runner timed out at 20 seconds. Event processing did not stop with the window.
 
-The next diagnostic (`cef-view`) samples weak references to the host and browser child at finish and after detach. If a surviving host still owns the child, both and their attachment should remain visible at tick 500. If both disappear, investigate native close processing instead. The DoClose marker delegates to the default handler. No timeout or close policy change. Signed bundle verification, duplicate-class scan and 34 offline tests passed; live evidence pending.
+The next diagnostic (`cef-view`) samples weak references to the host and browser child at finish and after detach. If a surviving host still owns the child, both and their attachment should remain visible at tick 500. If both disappear, investigate native close processing instead. The DoClose marker delegates to the default handler. No timeout or close policy change. Signed bundle verification, duplicate-class scan and 34 offline tests passed.
+
+The next `sh /tmp/cef` screenshot showed restored content but no verified turnover: 94335 was the only initial renderer and both 94335 and 94353 were present after retry. The runner stopped before finish. An offline regression reproduced this outcome when the page renderer started after the first sample. The runner now samples after ready and before interrupt. All 35 offline tests passed. The isolated copy was updated without changing the shortcut, binary, or turnover requirements. Native shutdown evidence is still pending.
 
 ### Setup before the interactive run — 2026-12-30
 

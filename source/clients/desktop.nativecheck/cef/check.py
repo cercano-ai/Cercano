@@ -213,8 +213,9 @@ class RecoveryMonitor:
 
 def run_recovery_sequence(send, monitor, after_ready, after_restored, timeouts=RECOVERY_TIMEOUTS):
     """Drive interrupt/retry/finish; returns the replacement children."""
-    original = after_ready()
     monitor.wait('Recovery: ready', timeouts['Recovery: ready'])
+    # A spare renderer can appear before the fixture's renderer starts.
+    original = after_ready()
     send('interrupt')
     monitor.wait('Recovery: terminated', timeouts['Recovery: terminated'])
     send('retry')
