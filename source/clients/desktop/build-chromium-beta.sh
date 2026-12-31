@@ -124,8 +124,10 @@ WARNING: Cercano Chromium beta (local, unsupported)
 - Not reviewed for release; do not browse untrusted or sensitive sites.
 WARN
 [[ -t 0 ]] || { echo 'Refusing: acceptance must be typed interactively.' >&2; exit 1; }
-read -r -p 'Type "I ACCEPT THE RISK" to continue: ' answer
-[[ $answer == 'I ACCEPT THE RISK' ]] || { echo 'Not accepted; not launching.' >&2; exit 1; }
+read -r -p 'Type "i accept the risk" (any capitalization) to continue: ' answer
+shopt -s nocasematch
+[[ $answer == 'i accept the risk' ]] || { echo 'Not accepted; not launching.' >&2; exit 1; }
+shopt -u nocasematch
 export CERCANO_CHROMIUM_BETA=1
 if [[ ${1:-} == --browser-check ]]; then
     export CERCANO_DISABLE_CREDENTIALS=1
