@@ -12,6 +12,10 @@ public sealed class DesktopApp : Application
     public static void Main(string[] args)
     {
         CrashReport.Install();
+#if CERCANO_CHROMIUM_BETA
+        // Main thread becomes the Avalonia UI thread; opt-in is handled inside.
+        ChromiumBeta.Prepare();
+#endif
         BuildAvaloniaApp().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
     }
 
@@ -38,6 +42,9 @@ public sealed class DesktopApp : Application
             RequestedThemeVariant = desktop.Args?.Contains("--daylight") == true
                 ? ThemeVariant.Light : ThemeVariant.Dark;
             var model = new WorkspaceViewModel { Diagnostics = new(CrashReport.LogRoot) };
+#if CERCANO_CHROMIUM_BETA
+            ChromiumBeta.Connect(model);
+#endif
             var window = new MainWindow { DataContext = model };
             model.Alerts = MacAlerts.For(window);
             window.LoadAppearance(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -73,10 +80,20 @@ public sealed class DesktopApp : Application
                 try { lifetime.Cancel(); }
                 finally { model.DisposeRetainedSessions(); session?.Dispose(); }
                 lifetime.Dispose();
+#if CERCANO_CHROMIUM_BETA
+                // MainWindow's own Closed handler (subscribed in its constructor,
+                // so it runs first) has already called model.ShutdownBrowsers().
+                try { ChromiumBeta.Shutdown(); }
+                finally
+                {
+#endif
                 // Exit with the main window. Without an explicit shutdown the
                 // process can linger and keep the development terminal
                 // attached, forcing takeover prompts on the next launch.
                 desktop.Shutdown();
+#if CERCANO_CHROMIUM_BETA
+                }
+#endif
             };
             window.Opened += async (_, _) =>
             {
