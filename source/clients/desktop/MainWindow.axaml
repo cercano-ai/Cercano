@@ -1118,7 +1118,13 @@
             </StackPanel>
           </Grid>
         </Border>
-        <Border x:Name="PreviewImageArea" Grid.Row="1" Background="{DynamicResource Canvas}" Padding="14" IsVisible="{Binding ShowingImagePreview}">
+        <Border x:Name="PreviewImageArea" Grid.Row="1" Padding="14" IsVisible="{Binding ShowingImagePreview}"
+                Classes.empty="{Binding PreviewImage, Converter={x:Static ObjectConverters.IsNull}}">
+          <!-- Empty preview matches the workspace (Deep); a loaded image keeps the darker Canvas well. -->
+          <Border.Styles>
+            <Style Selector="Border#PreviewImageArea"><Setter Property="Background" Value="{DynamicResource Canvas}"/></Style>
+            <Style Selector="Border#PreviewImageArea.empty"><Setter Property="Background" Value="{DynamicResource Deep}"/></Style>
+          </Border.Styles>
           <vm:ImageSurface x:Name="PreviewSurface" Block="{Binding PreviewImage}" Focusable="True"
                            AutomationProperties.Name="Image preview" AutomationProperties.HelpText="Press Enter to open larger"/>
         </Border>
