@@ -61,3 +61,7 @@ Ran `desktop.nativecheck/cef/close_check.py` on the signed restricted copy with 
 - Timeout: after native closure the test suppressed the managed confirmation. Exit 3. The runner waited for the process group and bundle helpers to exit, then removed the private run directory containing one retained profile.
 
 Each run started and ended with zero matching processes. Three separate runner tests passed (live group, detached helper, unavailable process list). These are not renderer recovery or interaction results.
+
+### Interactive checks pending — 2026-12-30
+
+The latest signed full test is `/Users/Shared/CercanoCheck.Az5WiI/run.command` on the test Mac. Use this path instead of earlier shortcuts. The package passed static bundle, signature and duplicate-class checks. The dedicated test desktop was not active. No interactive result is recorded for this build. Test only synthetic input, including composition, scrolling, pointer and focus changes, resizing and scaling where available. Cancel both save dialogs. Decline any Keychain prompt. Renderer recovery remains unverified.
