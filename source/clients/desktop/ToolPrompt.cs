@@ -63,7 +63,7 @@ public sealed partial class ToolPrompt(string heading, string details, Func<Tool
         var heading = $"{risk}Allow {request.ToolName} once?";
 
         // Free-form disclosures are not evidence that an argument is shown.
-        var review = request.ToolName is "request_plan_approval" or "request_autonomous_execution" or SuggestAutonomousTool;
+        var review = request.ToolName is "request_plan_approval" or "request_autonomous_execution" or SuggestAutonomousTool or AutoExitTool;
         if ((!request.Destructive && (review || request.ToolName == "suggest_plan")) || request.ToolName == "plan_experiment")
         {
             try
@@ -74,6 +74,10 @@ public sealed partial class ToolPrompt(string heading, string details, Func<Tool
                     if (request.ToolName == SuggestAutonomousTool)
                     {
                         if (ReadSuggestAutonomousReview(fields, disclosure, decide) is { } brief) return brief;
+                    }
+                    else if (request.ToolName == AutoExitTool)
+                    {
+                        if (ReadAutoExitReview(fields, disclosure, decide) is { } exit) return exit;
                     }
                     else if (review && ReadApprovalReview(request.ToolName == "request_plan_approval", fields, disclosure, decide) is { } native)
                         return native;
