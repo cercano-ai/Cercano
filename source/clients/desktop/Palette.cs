@@ -68,6 +68,9 @@ internal static class Palette
         foreach (var (role, key) in ActivityRoles.Concat(ChatBanner.Roles))
             palette[key] = Brush(custom?.GetValueOrDefault(role) ?? roles[role]);
 
+        // Derived after custom overrides so the selected fill uses the active Sidebar and Cyan.
+        DeriveSelection(palette);
+
         // All palettes supply the same keys, so switching replaces every override.
         foreach (var entry in palette)
             window.Resources[entry.Key] = entry.Value;
@@ -104,14 +107,27 @@ internal static class Palette
     private static Color Blend(Color a, Color b, double t) => Color.FromRgb(
         (byte)Math.Round(a.R + (b.R - a.R) * t), (byte)Math.Round(a.G + (b.G - a.G) * t), (byte)Math.Round(a.B + (b.B - a.B) * t));
 
-    // Selected chat row: the theme's sidebar base pulled toward Cercano's own Cyan. The hue is fixed
-    // because several palettes map "Cyan" to teal or purple, and "Lime" belongs to the attention pulse.
-    // Light bases are first lifted toward white so warm paper backgrounds read as blue, not grey.
-    internal static SolidColorBrush SelectionTint(string sidebar, bool light)
+    // Selected chat row: the active palette's own Sidebar pulled toward its own Cyan (custom themes
+    // included), so the fill follows the theme; "Lime" stays reserved for the attention pulse.
+    // The pull backs off if needed so the selected title (Strong) keeps 4.5:1 contrast.
+    private static void DeriveSelection(ResourceDictionary palette)
     {
-        var baseColor = Color.Parse(sidebar);
-        if (light) baseColor = Blend(baseColor, Colors.White, 0.6);
-        return new(Blend(baseColor, Color.Parse(light ? "#1763A0" : "#00C8E8"), light ? 0.22 : 0.25));
+        Color Of(string key) => ((ISolidColorBrush)palette[key]!).Color;
+        var (sidebar, cyan, strong) = (Of("Sidebar"), Of("Cyan"), Of("Strong"));
+        var t = 0.25;
+        while (t > 0.1 && Contrast(strong, Blend(sidebar, cyan, t)) < 4.5) t -= 0.025;
+        palette["SidebarSelected"] = new SolidColorBrush(Blend(sidebar, cyan, t));
+    }
+
+    private static double Contrast(Color a, Color b)
+    {
+        static double L(Color c)
+        {
+            static double C(byte v) { var s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+            return 0.2126 * C(c.R) + 0.7152 * C(c.G) + 0.0722 * C(c.B);
+        }
+        var (x, y) = (L(a), L(b));
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
     }
 
     // Map the CLI roles in internal/theme/builtins.go to the desktop resource keys.
@@ -148,8 +164,6 @@ internal static class Palette
         ["Selected"] = Brush("#58829E"), // SelectionBg is shared by these CLI palettes.
         // Text selection highlight (SelectableTextBlock/TextBox SelectionBrush in Fluent).
         ["TextControlSelectionHighlightColor"] = Brush("#58829E"),
-        // Sidebar selected chat: a blue tint from Cercano's Cyan, never the attention green.
-        ["SidebarSelected"] = SelectionTint(surface, light),
         // Hovered (not active) chat: a lighter step toward the selected fill.
         ["SidebarHover"] = new SolidColorBrush(Blend(Color.Parse(surface), Color.Parse(borderDim), light ? 0.28 : 0.3)),
         ["Canvas"] = Brush(bgDeep),
@@ -192,8 +206,6 @@ internal static class Palette
             ["Selected"] = Brush(daylight ? "#E6D7B0" : "#393939"),
             // Text selection highlight (SelectableTextBlock/TextBox SelectionBrush in Fluent).
             ["TextControlSelectionHighlightColor"] = Brush(daylight ? "#E6D7B0" : "#393939"),
-            // Sidebar design B: rounded fill behind the selected chat, tinted from Cyan.
-            ["SidebarSelected"] = SelectionTint(daylight ? "#F6EDD7" : "#202020", daylight),
             ["SidebarHover"] = Brush(daylight ? "#F0E5C9" : "#282A2C"),
             ["Canvas"] = Brush(daylight ? "#F8EFD9" : "#121212"),
             // Primary action button hover: daylight's Orange is dark brown ink, so both
@@ -202,6 +214,7 @@ internal static class Palette
             ["ApproveHoverInk"] = Brush("#1A1A1A"),
         };
         foreach (var (role, key) in ActivityRoles.Concat(ChatBanner.Roles)) dictionary[key] = Brush(roles[role]);
+        DeriveSelection(dictionary); // Sidebar design B: rounded fill behind the selected chat.
         return dictionary;
     }
 }
