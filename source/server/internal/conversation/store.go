@@ -42,6 +42,9 @@ type Info struct {
 	LastTurnAt  time.Time
 	TurnCount   int
 	Archived    bool // Metadata only; archived conversations remain visible.
+	// AutonomyPaused reports a valid recorded blocker on the running autonomous
+	// run. Set only by List.
+	AutonomyPaused bool
 
 	Recap          string
 	RecapUpdatedAt time.Time
@@ -473,6 +476,9 @@ func initializeConversationSchema(db *sql.DB) error {
 	if err := migrateConversationArchive(context.Background(), db); err != nil {
 		return err
 	}
+	if err := migrateProjects(context.Background(), db); err != nil {
+		return err
+	}
 	if err := migrateContentJSON(db); err != nil {
 		return fmt.Errorf("migrate content_json: %w", err)
 	}
@@ -790,7 +796,9 @@ func (s *sqliteStore) List(ctx context.Context, projectDir string, limit int) ([
 	query := `
 		SELECT c.id, c.title, c.project_dir, c.model, c.started_at, c.last_turn_at,
 		       c.recap, c.recap_updated_at, c.dev_work_dir, c.archived,
-		       (SELECT COUNT(*) FROM turns t WHERE t.conversation_id = c.id) AS turn_count
+		       (SELECT COUNT(*) FROM turns t WHERE t.conversation_id = c.id) AS turn_count,
+		       COALESCE((SELECT r.blocker_json FROM autonomy_runs r
+		                 WHERE r.conversation_id = c.id AND r.state = 'running'), '') AS blocker_json
 		FROM conversations c
 		WHERE (? = '' OR c.project_dir = ?) AND c.kind = 'main'
 		  AND EXISTS (SELECT 1 FROM turns t WHERE t.conversation_id = c.id)
@@ -811,10 +819,12 @@ func (s *sqliteStore) List(ctx context.Context, projectDir string, limit int) ([
 	for rows.Next() {
 		var info Info
 		var startedAt, lastTurnAt, recapAt int64
+		var run AutonomyRun
 		if err := rows.Scan(&info.ID, &info.Title, &info.ProjectDir, &info.Model,
-			&startedAt, &lastTurnAt, &info.Recap, &recapAt, &info.DevWorkDir, &info.Archived, &info.TurnCount); err != nil {
+			&startedAt, &lastTurnAt, &info.Recap, &recapAt, &info.DevWorkDir, &info.Archived, &info.TurnCount, &run.BlockerJSON); err != nil {
 			return nil, err
 		}
+		_, info.AutonomyPaused = run.ActiveBlocker()
 		info.StartedAt = time.Unix(startedAt, 0)
 		info.LastTurnAt = time.Unix(lastTurnAt, 0)
 		if recapAt > 0 {

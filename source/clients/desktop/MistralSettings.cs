@@ -22,7 +22,7 @@ internal sealed partial class RuntimeSettings
     private readonly TextBox fraction = Field(new() { Name = "MistralMemoryFraction", PlaceholderText = "Not set" });
     private readonly TextBox megabytes = Field(new() { Name = "MistralMemoryMb", PlaceholderText = "Not set" });
     private readonly TextBox isq = Field(new() { Name = "MistralIsq", PlaceholderText = "Not set", MaxLength = 32 });
-    private readonly Button saveMistral = ActionButton(new() { Content = "Save mistral.rs settings" }, "Gold", "Create");
+    private readonly Button saveMistral = ActionButton(new() { Content = "Save mistral.rs settings" }, ActionKind.Primary);
     private MistralValues? mistralBaseline;
 
     private void InitializeMistral()

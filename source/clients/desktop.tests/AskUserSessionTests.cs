@@ -230,6 +230,186 @@ public sealed class AskUserSessionTests : IAsyncLifetime
         }
     }
 
+    // Exact agent shapes: the ID is "question-" plus 64 hex digits, and summarizeResult caps the
+    // ask_user result at 80 runes, which cuts that ID after 50 digits.
+    private static string AskedId(char digit) => "question-" + new string(digit, 64);
+    private const string Instructions = "Rotate the key, then confirm. **Do not paste the key here.**\n\n" +
+        "```sh\ncercano keys rotate --staging\n```\n\nSteps: [runbook](docs/runbook.md)";
+    private const string PauseReason = "The staging key was rejected.";
+
+    private static async Task ToolAsync(Microsoft.AspNetCore.Http.HttpResponse response, string id, string name,
+        string args, string summary, CancellationToken token)
+    {
+        summary = summary.Length > 80 ? summary[..80] + "…" : summary;
+        foreach (var message in new Wire.StreamProcessResponse[]
+        {
+            new() { ToolUseStart = new() { ToolUseId = id, ToolName = name } },
+            new() { ToolUseStop = new() { ToolUseId = id, ArgsSummary = args } },
+            new() { ToolExecStart = new() { ToolUseId = id } },
+            new() { ToolExecComplete = new() { ToolUseId = id, Summary = summary } }
+        }) await LoopbackAgent.WriteMessageAsync(response, message, token);
+        await response.Body.FlushAsync(token);
+    }
+
+    private static Task AskAsync(Microsoft.AspNetCore.Http.HttpResponse response, char digit, CancellationToken token) =>
+        ToolAsync(response, "ask-" + digit, "ask_user", "{\"question\":\"q\"}",
+            $"Question recorded as {AskedId(digit)}. Continue without waiting for the answer.", token);
+
+    private static Task BlockAsync(Microsoft.AspNetCore.Http.HttpResponse response, CancellationToken token) =>
+        ToolAsync(response, "block", "report_autonomous_blocker", JsonSerializer.Serialize(new { reason = PauseReason }),
+            "Autonomous run paused: blocker recorded (the run stays active). The host will not run further turns on its own", token);
+
+    private static async Task DoneAsync(Microsoft.AspNetCore.Http.HttpResponse response, CancellationToken token)
+    {
+        await LoopbackAgent.WriteMessageAsync(response, new Wire.StreamProcessResponse { FinalResponse = new() { Output = "Done" } }, token);
+        await response.Body.FlushAsync(token);
+    }
+
+    private static Wire.InputRequest Asked(char digit, string question) => new() { Id = AskedId(digit), Question = question, Kind = "prose" };
+
+    private static TranscriptRow[] Notices(WorkspaceViewModel vm) => Enumerable.Range(0, vm.Transcript.Display.Count)
+        .Select(i => vm.Transcript.Display[i]).Where(r => r.Kind is TranscriptKind.Error or TranscriptKind.Info).ToArray();
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public Task PausedRunAndItsQuestionShowOneAlertInAnyOrder(bool askFirst, bool questionBeforeTurnEnds) =>
+        UiThread.Run(() => PausedRunAndItsQuestion(askFirst, questionBeforeTurnEnds));
+
+    // The question watcher rebuilds the transcript; as in the app, it shares one thread with the reads.
+    private sealed class UiThread : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.BlockingCollection<(SendOrPostCallback, object?)> work = [];
+        private UiThread() => new Thread(() =>
+        {
+            SetSynchronizationContext(this);
+            foreach (var (call, state) in work.GetConsumingEnumerable()) call(state);
+        }) { IsBackground = true }.Start();
+        public override void Post(SendOrPostCallback call, object? state)
+        {
+            try { work.Add((call, state)); } catch (InvalidOperationException) { } // finished
+        }
+        public static async Task Run(Func<Task> body)
+        {
+            var ui = new UiThread();
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            ui.Post(async _ =>
+            {
+                try { await body(); done.SetResult(); }
+                catch (Exception e) { done.SetException(e); }
+            }, null);
+            try { await done.Task; }
+            finally { ui.work.CompleteAdding(); }
+        }
+    }
+
+    private async Task PausedRunAndItsQuestion(bool askFirst, bool questionBeforeTurnEnds)
+    {
+        var changes = Channel.CreateUnbounded<Wire.InputRequestState>();
+        await StartAsync(new(State(true)) { Changes = changes, Turn = async (response, send, token) =>
+        {
+            if (send.Input == "go")
+            {
+                if (!askFirst) await BlockAsync(response, token);
+                if (questionBeforeTurnEnds) await changes.Writer.WriteAsync(State(false, Asked('a', Instructions)), token);
+                await AskAsync(response, 'a', token);
+                if (askFirst) await BlockAsync(response, token);
+            }
+            await DoneAsync(response, token);
+        } });
+        var vm = await LoadAsync();
+        vm.Draft = "go";
+        await vm.Send().WaitAsync(timeout.Token);
+        if (!questionBeforeTurnEnds) await changes.Writer.WriteAsync(State(false, Asked('a', Instructions)), timeout.Token);
+        await UntilAsync(() => vm.Transcript.Find("q:" + AskedId('a')) != null);
+
+        var alert = Assert.Single(Notices(vm));
+        Assert.Equal(TranscriptKind.Error, alert.Kind);
+        Assert.StartsWith(Instructions, alert.Text);
+        Assert.True(alert.Text.IndexOf(PauseReason, StringComparison.Ordinal) > Instructions.Length);
+        Assert.EndsWith("Reply in this chat to resume the run.", alert.Text);
+        Assert.DoesNotContain("Next step:", alert.Text);
+        Assert.True(vm.NeedsInput(Chat));
+
+        // Reopening rebuilds the same single alert.
+        vm.Selected = vm.Chats.Single(c => c.Id == "other-chat");
+        await vm.HistoryLoaded;
+        Assert.Empty(Notices(vm));
+        vm.Selected = vm.Chats.Single(c => c.Id == Chat);
+        await vm.HistoryLoaded;
+        Assert.StartsWith(Instructions, Assert.Single(Notices(vm)).Text);
+
+        // A reply resumes the run; the question closes only when the agent closes it.
+        vm.Draft = "rotated";
+        await vm.Send().WaitAsync(timeout.Token);
+        alert = Assert.Single(Notices(vm));
+        Assert.Contains("You replied.", alert.Text);
+        Assert.DoesNotContain("no longer pending", alert.Text);
+        Assert.True(vm.NeedsInput(Chat));
+        await changes.Writer.WriteAsync(new() { ConversationId = Chat, ClosedId = AskedId('a') }, timeout.Token);
+        await UntilAsync(() => alert.Text.Contains("*Question no longer pending.*", StringComparison.Ordinal));
+        Assert.StartsWith(Instructions, alert.Text);
+        Assert.Contains(PauseReason, alert.Text);
+        await UntilAsync(() => !vm.NeedsInput(Chat));
+        Assert.Same(alert, Assert.Single(Notices(vm)));
+    }
+
+    [Theory]
+    [InlineData("older turn")]
+    [InlineData("chained turn")]
+    [InlineData("later turn")]
+    [InlineData("other source")]
+    [InlineData("two questions")]
+    [InlineData("withdrawn question")]
+    public async Task PauseStaysSeparateFromQuestionsItCannotBeTiedTo(string scenario)
+    {
+        var changes = Channel.CreateUnbounded<Wire.InputRequestState>();
+        await StartAsync(new(State(true)) { Changes = changes, Turn = async (response, send, token) =>
+        {
+            if (send.Input == "before") await AskAsync(response, 'a', token);
+            else if (scenario == "later turn")
+            {
+                await BlockAsync(response, token);
+                await DoneAsync(response, token);
+                await AskAsync(response, 'a', token);
+            }
+            else
+            {
+                if (scenario is "chained turn" or "two questions" or "withdrawn question") await AskAsync(response, 'a', token);
+                if (scenario == "chained turn") await DoneAsync(response, token);
+                await BlockAsync(response, token);
+                if (scenario == "two questions") await AskAsync(response, 'b', token);
+            }
+            await DoneAsync(response, token);
+        } });
+        var vm = await LoadAsync();
+        await changes.Writer.WriteAsync(scenario == "two questions"
+            ? State(false, Asked('a', "First?"), Asked('b', "Second?")) : State(false, Asked('a', "First?")), timeout.Token);
+        if (scenario == "older turn")
+        {
+            vm.Draft = "before";
+            await vm.Send().WaitAsync(timeout.Token);
+        }
+        vm.Draft = "go";
+        await vm.Send().WaitAsync(timeout.Token);
+        await UntilAsync(() => vm.Transcript.Find("q:" + AskedId('a')) != null);
+        if (scenario == "withdrawn question")
+        {
+            await changes.Writer.WriteAsync(new() { ConversationId = Chat, ClosedId = AskedId('a') }, timeout.Token);
+            await UntilAsync(() => vm.Transcript.Find("q:" + AskedId('a'))!.Text.Contains("no longer pending"));
+        }
+        var notices = Notices(vm);
+        var pause = Assert.Single(notices, r => r.Kind == TranscriptKind.Error);
+        Assert.StartsWith(PauseReason, pause.Text);
+        Assert.Contains("Next step:", pause.Text);
+        Assert.DoesNotContain("First?", pause.Text);
+        Assert.Equal(scenario == "two questions" ? new[] { "First?", "Second?" }
+            : scenario == "withdrawn question" ? ["First?\n\n*Question no longer pending.*"] : ["First?"],
+            notices.Where(r => r.Kind == TranscriptKind.Info).Select(r => r.Text).Order());
+    }
+
     [Fact]
     public async Task ReplacementTransportReconcilesSnapshotWithoutResending()
     {

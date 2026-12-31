@@ -733,6 +733,7 @@ func (x *svc) ListConversations(ctx context.Context, req *proto.ListConversation
 			Recap:          i.Recap,
 			RecapUpdatedAt: i.RecapUpdatedAt.Unix(),
 			Archived:       i.Archived,
+			AutonomyPaused: i.AutonomyPaused,
 		})
 	}
 	return out, nil

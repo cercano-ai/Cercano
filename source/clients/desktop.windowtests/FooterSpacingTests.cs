@@ -54,8 +54,13 @@ public sealed class FooterSpacingTests
             var runtime = window.GetVisualDescendants().OfType<TextBlock>()
                 .Single(t => ToolTip.GetTip(t) as string == "Agent runtime readiness, not model process activity");
             var statusRight = statusLeft + status.Bounds.Width;
-            var runtimeLeft = runtime.TranslatePoint(new Point(0, 0), window)!.Value.X;
-            Assert.True(statusRight <= runtimeLeft + 0.5, $"status {statusRight:0.##} overlaps runtime {runtimeLeft:0.##}");
+            // An empty runtime label is collapsed (no stray gap), so its position is
+            // meaningless; then the status must simply stay inside the footer grid.
+            var grid = (Visual)status.Parent!;
+            var limit = runtime.IsVisible
+                ? runtime.TranslatePoint(new Point(0, 0), window)!.Value.X
+                : grid.TranslatePoint(new Point(grid.Bounds.Width, 0), window)!.Value.X;
+            Assert.True(statusRight <= limit + 0.5, $"status {statusRight:0.##} overlaps right neighbour {limit:0.##}");
         }
         finally
         {

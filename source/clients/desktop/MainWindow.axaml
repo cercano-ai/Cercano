@@ -364,6 +364,7 @@
       <Grid.Styles>
         <Style Selector="TextBlock.wordmark"><Setter Property="Foreground" Value="{DynamicResource Orange}"/></Style>
         <Style Selector="SelectableTextBlock#ChatTitle"><Setter Property="Foreground" Value="{DynamicResource Cyan}"/></Style>
+        <Style Selector="TextBlock.title-bookend"><Setter Property="Foreground" Value="{DynamicResource Cyan}"/></Style>
         <Style Selector="TextBlock#SettingsTitle"><Setter Property="Foreground" Value="{DynamicResource Muted}"/></Style>
         <Style Selector="Button#HelpButton"><Setter Property="Foreground" Value="{DynamicResource Muted}"/></Style>
         <Style Selector="Button#BackButton"><Setter Property="Foreground" Value="{DynamicResource Gold}"/></Style>
@@ -391,9 +392,19 @@
             <TextBlock Classes="label wordmark" Text=" CERCANO   " FontSize="17"/>
           </StackPanel>
         </StackPanel>
-        <SelectableTextBlock Grid.Column="1" x:Name="ChatTitle" Classes="label" Text="{Binding Title}" FontSize="17"
-                             TextTrimming="CharacterEllipsis" HorizontalAlignment="Left"
-                             IsVisible="{Binding !#SettingsRoot.IsVisible}"/>
+        <!-- Display-only "░▒▓ title ▓▒░" bookends: the trail docks after the title so it hugs short
+             titles, and long titles ellipsize between them. Title, selection and names stay plain. -->
+        <DockPanel Grid.Column="1" HorizontalAlignment="Left">
+          <TextBlock x:Name="ChatTitleLead" DockPanel.Dock="Left" Classes="label title-bookend" Text="░▒▓ " FontSize="17"
+                     Margin="0,-2,0,2" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
+                     IsVisible="{Binding #ChatTitle.IsVisible}"/>
+          <TextBlock x:Name="ChatTitleTrail" DockPanel.Dock="Right" Classes="label title-bookend" Text=" ▓▒░" FontSize="17"
+                     Margin="0,-2,0,2" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
+                     IsVisible="{Binding #ChatTitle.IsVisible}"/>
+          <SelectableTextBlock x:Name="ChatTitle" Classes="label" Text="{Binding Title}" FontSize="17"
+                               TextTrimming="CharacterEllipsis" HorizontalAlignment="Left"
+                               IsVisible="{Binding !#SettingsRoot.IsVisible}"/>
+        </DockPanel>
         <TextBlock Grid.Column="1" x:Name="SettingsTitle" Classes="label"
                    TextTrimming="CharacterEllipsis" IsHitTestVisible="False" IsVisible="{Binding #SettingsRoot.IsVisible}"/>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="14">
@@ -483,6 +494,70 @@
               <TextBlock Text="{Binding ChatAction}" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
+          <Button x:Name="SidebarNewProject" Click="NewProject" IsVisible="{Binding CanOrganizeProjects}"
+                  IsEnabled="{Binding !ChangingProjects}" Content="New project"
+                  AutomationProperties.Name="New project"
+                  AutomationProperties.HelpText="Create a named project. Right-click a project or press Shift+F10 to rename it, set its default directory or delete it. Drag a chat onto a project to file it."
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="0"
+                  Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                  Foreground="{DynamicResource Chat}" Padding="28,4,11,4" CornerRadius="6" FontSize="13">
+            <Button.Styles>
+              <Style Selector="Button#SidebarNewProject:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button#SidebarNewProject:pressed /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="{DynamicResource SidebarHover}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Chat}"/>
+                <Setter Property="BorderBrush" Value="Transparent"/>
+              </Style>
+              <Style Selector="Button#SidebarNewProject:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="BorderBrush" Value="{DynamicResource Muted}"/>
+              </Style>
+            </Button.Styles>
+          </Button>
+          <!-- Phase 5 item 1: lasting Organize projects entry point (also on the Unfiled header menu) and the one-time invitation. -->
+          <Button x:Name="SidebarOrganizeProjects" Click="OrganizeProjectsClick" IsVisible="{Binding CanOrganizeProjects}"
+                  IsEnabled="{Binding CanOpenProjectOrganizer}" Content="Organize projects…"
+                  AutomationProperties.Name="Organize projects"
+                  AutomationProperties.HelpText="Review suggested projects for unfiled chats. Nothing is analyzed or changed until you ask."
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="0"
+                  Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                  Foreground="{DynamicResource Chat}" Padding="28,4,11,4" CornerRadius="6" FontSize="13"/>
+          <Border x:Name="OrganizerInvitation" IsVisible="{Binding ShowOrganizerInvitation}" Margin="4,4,4,2" Padding="10,8"
+                  CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource Muted}">
+            <StackPanel Spacing="6">
+              <TextBlock x:Name="OrganizerInvitationText" Text="{Binding OrganizerInvitationText}" TextWrapping="Wrap" FontSize="12"
+                         Foreground="{DynamicResource Chat}"/>
+              <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                <Button x:Name="OrganizerInvitationNotNow" Classes="action-secondary" Content="Not now" Click="DismissOrganizerInvitation"
+                        AutomationProperties.Name="Not now" FontSize="12" Padding="8,3"/>
+                <Button x:Name="OrganizerInvitationAccept" Classes="action-primary" Content="Organize projects…" Click="AcceptOrganizerInvitation"
+                        IsEnabled="{Binding CanOpenProjectOrganizer}" AutomationProperties.Name="Organize projects now"
+                        AutomationProperties.HelpText="{Binding OrganizerInvitationText}" FontSize="12" Padding="8,3"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+          <!-- Phase 3 item 4: labeled project Undo (newest shared project action only). No key binding: Ctrl/Cmd+Z stays with text editors. -->
+          <StackPanel x:Name="ProjectUndoArea" IsVisible="{Binding CanOrganizeProjects}">
+            <Button x:Name="SidebarProjectUndo" Click="UndoProject" Content="{Binding ProjectUndoLabel}"
+                    IsVisible="{Binding ProjectUndoLabel, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                    IsEnabled="{Binding !ChangingProjects}"
+                    AutomationProperties.Name="{Binding ProjectUndoLabel}"
+                    AutomationProperties.HelpText="Reverses the most recent project change from any client. Text editing Undo is unaffected."
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="0"
+                    Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                    Foreground="{DynamicResource Chat}" Padding="28,4,11,4" CornerRadius="6" FontSize="13">
+              <Button.Styles>
+                <Style Selector="Button#SidebarProjectUndo:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button#SidebarProjectUndo:pressed /template/ ContentPresenter#PART_ContentPresenter">
+                  <Setter Property="Background" Value="{DynamicResource SidebarHover}"/>
+                  <Setter Property="Foreground" Value="{DynamicResource Chat}"/>
+                  <Setter Property="BorderBrush" Value="Transparent"/>
+                </Style>
+                <Style Selector="Button#SidebarProjectUndo:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+                  <Setter Property="BorderBrush" Value="{DynamicResource Muted}"/>
+                </Style>
+              </Button.Styles>
+            </Button>
+            <TextBlock x:Name="ProjectUndoFeedback" IsVisible="False" Margin="12,2,12,0" TextWrapping="Wrap" FontSize="12"
+                       Foreground="{DynamicResource Chat}"/>
+          </StackPanel>
           <TextBlock x:Name="SidebarNewChatFeedback" Margin="12,2,12,0" TextWrapping="Wrap" FontSize="12"
                      Foreground="{DynamicResource Chat}" Text="{Binding SidebarNewChatFeedback}"
                      IsVisible="{Binding SidebarNewChatFeedback, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
@@ -577,18 +652,9 @@
             <Style Selector="Border.chat-row Button:focus-visible">
               <Setter Property="Tag"><x:Boolean>True</x:Boolean></Setter>
             </Style>
-            <Style Selector="Button.chat-actions">
-              <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
-            </Style>
-            <Style Selector="Border.chat-row.input-pending Button.chat-actions">
-              <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
-            </Style>
             <!-- Hover is not selection; the active row keeps its rail, fill and bold title. -->
             <Style Selector="Border.chat-row:pointerover:not(.selected)">
               <Setter Property="Background" Value="{DynamicResource SidebarHover}"/>
-            </Style>
-            <Style Selector="Border.chat-row Button.chat-actions:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-              <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
             </Style>
             <Style Selector="TextBlock.project-name">
               <!-- Keep the original project header height with Menlo's taller metrics. -->
@@ -604,6 +670,11 @@
               <Setter Property="FontWeight" Value="SemiBold"/>
               <Setter Property="VerticalAlignment" Value="Center"/>
               <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
+            </Style>
+            <!-- A named project or Unfiled header under a dragged chat. -->
+            <Style Selector="Button.project-drop-target">
+              <Setter Property="BorderBrush" Value="{DynamicResource Gold}"/>
+              <Setter Property="BorderThickness" Value="1"/>
             </Style>
             <!-- Bare icons with a full-width hit target and a stable slot in both states. -->
             <Style Selector="Button.pin, Button.chat-archive">
@@ -644,6 +715,9 @@
                       HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,5" Margin="8,8,8,2"
                       Background="Transparent" CornerRadius="6"
                       AutomationProperties.Name="{Binding FoldAction}" ToolTip.Tip="{Binding FoldAction}">
+                <Button.ContextMenu>
+                  <ContextMenu Opening="SidebarMenuOpening"/>
+                </Button.ContextMenu>
                 <Grid ColumnDefinitions="Auto,Auto,*">
                   <!-- Vector chevron: text glyphs (⌄ ›) come from fallback fonts that sit low and
                        enlarge the line box; a symmetric stroked path centers on the name's x-height/cap band. -->
@@ -675,6 +749,9 @@
                   <Button x:Name="ChatOpen" Classes="chat-open" Classes.working="{Binding #ChatWorkingGlyph.IsVisible}"
                           Click="OpenSidebarChat" HorizontalAlignment="Stretch" Padding="12,5" Background="Transparent"
                           AutomationProperties.Name="{Binding Label}">
+                    <Button.ContextMenu>
+                      <ContextMenu Opening="SidebarMenuOpening"/>
+                    </Button.ContextMenu>
                     <Button.Styles>
                       <Style Selector="Button.working">
                         <Setter Property="AutomationProperties.ItemStatus" Value="Working"/>
@@ -689,13 +766,12 @@
                                           HorizontalAlignment="Left" VerticalAlignment="Center"
                                           AutomationProperties.AccessibilityView="Raw"/>
                   <Grid Grid.Column="1" Classes="chat-action-strip"
-                        Classes.keyboard-actions="{Binding $self.Tag}" ColumnDefinitions="Auto,Auto,Auto" ClipToBounds="True">
+                        Classes.keyboard-actions="{Binding $self.Tag}" ColumnDefinitions="Auto,Auto" ClipToBounds="True">
                     <Grid.Tag>
                       <MultiBinding Converter="{x:Static conv:BoolConverters.Or}">
                         <Binding Path="#ChatOpen.Tag"/>
                         <Binding Path="#ChatPin.Tag"/>
                         <Binding Path="#ChatArchive.Tag"/>
-                        <Binding Path="#ChatActions.Tag"/>
                       </MultiBinding>
                     </Grid.Tag>
                     <Button x:Name="ChatPin" Classes="pin" Classes.pinned="{Binding Pinned}" Command="{Binding TogglePin}"
@@ -711,16 +787,6 @@
                         <Path IsVisible="{Binding Archived}" Data="M3 8H21V3H3Z M5 8V21H19V8 M12 18V11 M9 14L12 11L15 14"
                               Width="13" Height="13" Stretch="Uniform"/>
                       </Panel>
-                    </Button>
-                    <Button x:Name="ChatActions" Grid.Column="2" Classes="chat-actions" Padding="6,2" Margin="0,0,4,0" Background="Transparent"
-                            AutomationProperties.Name="Chat actions" ToolTip.Tip="Chat actions" Content="…">
-                      <Button.Flyout>
-                        <MenuFlyout>
-                          <MenuItem Header="{Binding PinLabel}" Command="{Binding TogglePin}"/>
-                          <MenuItem Header="{Binding Model.PlanMenuLabel}" Click="TogglePlanMenu"/>
-                          <MenuItem Header="Rename…" Click="RenameChat"/>
-                        </MenuFlyout>
-                      </Button.Flyout>
                     </Button>
                   </Grid>
                 </Grid>
@@ -832,7 +898,7 @@
                         </ScrollViewer>
                         <TextBlock x:Name="ModelPopoverStatus" Margin="16,6,16,12" TextWrapping="Wrap" FontSize="12"
                                    AutomationProperties.LiveSetting="Polite"/>
-                        <Button x:Name="ModelRetry" Content="Check again" Margin="16,0,16,14" IsVisible="False"/>
+                        <Button x:Name="ModelRetry" Classes="action-secondary" Content="Check again" Margin="16,0,16,14" IsVisible="False"/>
                         <Border Height="1" Background="{DynamicResource Line}"/>
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="16,14">
                           <Path Data="M12 3A9 9 0 1 1 11.99 3Z M12 11V16.5 M12 7.5V7.6" Width="14" Height="14" Stretch="Uniform"
@@ -866,8 +932,8 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
               </StackPanel>
-              <Button Content="Resume chat" IsVisible="{Binding CanResumeChat}" Click="ResumeChat"/>
-              <Button IsVisible="{Binding TaskFeedLost}" Content="Task status unknown · Retry" Command="{Binding RetryTasks}"/>
+              <Button Classes="action-primary" Content="Resume chat" IsVisible="{Binding CanResumeChat}" Click="ResumeChat"/>
+              <Button Classes="action-secondary" IsVisible="{Binding TaskFeedLost}" Content="Task status unknown · Retry" Command="{Binding RetryTasks}"/>
             </StackPanel>
           </ScrollViewer>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
@@ -894,9 +960,9 @@
         <Grid IsEnabled="{Binding !ChangingChat}" Grid.Row="2" IsVisible="{Binding !MainVisible}" RowDefinitions="Auto,*,Auto">
           <StackPanel Margin="12" Spacing="8">
             <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Content="Progress" Command="{Binding ShowProgress}"/>
-              <Button Content="Saved messages" Command="{Binding ShowTaskMessages}"/>
-              <Button Content="Stop…" IsVisible="{Binding CanStopTask}" Click="StopTask"
+              <Button Classes="action-secondary" Content="Progress" Command="{Binding ShowProgress}"/>
+              <Button Classes="action-secondary" Content="Saved messages" Command="{Binding ShowTaskMessages}"/>
+              <Button Classes="action-danger" Content="Stop…" IsVisible="{Binding CanStopTask}" Click="StopTask"
                       AutomationProperties.Name="Stop active task"/>
             </StackPanel>
             <TextBlock Text="{Binding TaskStopStatus}" IsVisible="{Binding TaskStopStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
@@ -912,7 +978,7 @@
           <vm:MainChatHistoryView x:Name="MainHistory" Approval="{Binding $parent[Window].((vm:WorkspaceViewModel)DataContext).CurrentPrompt}" DataContext="{Binding Transcript}"/>
           <Grid x:Name="ProjectContextOverlay" RowDefinitions="Auto,*" IsVisible="{Binding ShowingProjectContext}" Background="{DynamicResource Deep}">
             <DockPanel Margin="16,8">
-              <Button DockPanel.Dock="Right" Content="Close" Command="{Binding CloseProjectContext}"/>
+              <Button DockPanel.Dock="Right" Classes="action-secondary" Content="Close" Command="{Binding CloseProjectContext}"/>
               <TextBlock Classes="label" Text="Project context · Local file"/>
             </DockPanel>
             <ScrollViewer Grid.Row="1" Padding="16"><SelectableTextBlock TextWrapping="Wrap" Text="{Binding ProjectContextText}"/></ScrollViewer>
@@ -928,11 +994,11 @@
                   <TextBlock Text="{Binding Reason}" TextWrapping="Wrap"/>
                   <TextBlock IsVisible="{Binding HasPreview}" Foreground="{DynamicResource Muted}" Text="{Binding Preview}" TextWrapping="Wrap"/>
                   <StackPanel IsVisible="{Binding !Pinned}" Orientation="Horizontal" Spacing="8">
-                    <Button Tag="true" Click="DecideRollover">Start fresh session</Button>
-                    <Button Tag="false" Click="DecideRollover">Stay here</Button>
+                    <Button Classes="action-primary" Tag="true" Click="DecideRollover">Start fresh session</Button>
+                    <Button Classes="action-secondary" Tag="false" Click="DecideRollover">Stay here</Button>
                   </StackPanel>
                   <StackPanel IsVisible="{Binding Pinned}" Orientation="Horizontal" Spacing="8">
-                    <Button Tag="false" Click="DecideRollover">Dismiss</Button>
+                    <Button Classes="action-secondary" Tag="false" Click="DecideRollover">Dismiss</Button>
                   </StackPanel>
                   <TextBlock IsVisible="{Binding Pinned}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
                              Text="The client holds this chat's pin, so the fresh session will appear in the sidebar; open it there with Resume chat."/>
@@ -977,8 +1043,10 @@
                     </ScrollViewer>
                   </StackPanel>
                   <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Command="{Binding Deny}" Content="{Binding DenyLabel}" IsDefault="False"/>
-                    <Button Command="{Binding AllowOnce}" Content="{Binding AllowLabel}" IsDefault="False"/>
+                    <Button Classes="action-secondary" Command="{Binding Deny}" Content="{Binding DenyLabel}" IsDefault="False"/>
+                    <Button Command="{Binding AllowOnce}" Content="{Binding AllowLabel}" IsDefault="False"
+                            Classes.action-primary="{Binding !Destructive}" Classes.action-danger="{Binding Destructive}"
+                            Classes.run="{Binding StartsRun}"/>
                   </StackPanel>
                 </StackPanel>
               </DataTemplate>
@@ -1055,19 +1123,17 @@
                            IsVisible="{Binding ComposerAccessStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                            VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"
                            FontSize="12" Foreground="{DynamicResource Cyan}" AutomationProperties.LiveSetting="Polite"/>
-                <Button IsEnabled="{Binding !ChangingChat}" IsVisible="{Binding !CanCheckHistory}" Click="ChooseImages"
-                        Background="Transparent" Foreground="{DynamicResource Cyan}"
-                        FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" MinHeight="32" CornerRadius="5">+ Image</Button>
-                <Button IsEnabled="{Binding !ChangingChat}" IsVisible="{Binding CanCheckHistory}" Command="{Binding CheckHistory}">Check saved messages</Button>
+                <Button Classes="action-secondary" IsEnabled="{Binding !ChangingChat}" IsVisible="{Binding !CanCheckHistory}" Click="ChooseImages"
+                        FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7">+ Image</Button>
+                <Button Classes="action-secondary" IsEnabled="{Binding !ChangingChat}" IsVisible="{Binding CanCheckHistory}" Command="{Binding CheckHistory}">Check saved messages</Button>
                 <StackPanel Grid.Column="2" IsEnabled="{Binding !ChangingChat}" IsVisible="{Binding CanStop}" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
-                  <Button Command="{Binding Stop}">Stop</Button>
-                  <Button Command="{Binding Submit}" Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}"
+                  <Button Classes="action-danger" Command="{Binding Stop}">Stop</Button>
+                  <Button Classes="action-primary" Command="{Binding Submit}"
                           IsEnabled="{Binding CanQueue}" ToolTip.Tip="Add this prompt to the queue" Content="Queue"/>
                 </StackPanel>
-                <Button Grid.Column="2" IsVisible="{Binding !CanStop}" IsEnabled="{Binding CanSubmit}" Click="ReturnSendFocusToComposer" Command="{Binding Submit}" HorizontalAlignment="Right"
-                        Background="{DynamicResource Gold}" Foreground="{DynamicResource Deep}"
-                        FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7" MinHeight="32" CornerRadius="5"
-                        Content="{OnPlatform macOS='Send  ⌘↵', Default='Send  Ctrl ↵'}"/>
+                <Button Grid.Column="2" Classes="action-primary" IsVisible="{Binding !CanStop}" IsEnabled="{Binding CanSubmit}" Click="ReturnSendFocusToComposer" Command="{Binding Submit}" HorizontalAlignment="Right"
+                        FontFamily="Menlo, Consolas, monospace" FontSize="13" Padding="10,7"
+                        Content="{Binding #Composer.SendGesture, Converter={x:Static vm:SendShortcutLabel.Converter}}"/>
               </Grid>
             </Grid>
           </Border>
@@ -1140,7 +1206,13 @@
             </StackPanel>
           </Grid>
         </Border>
-        <Border x:Name="PreviewImageArea" Grid.Row="1" Background="{DynamicResource Canvas}" Padding="14" IsVisible="{Binding ShowingImagePreview}">
+        <Border x:Name="PreviewImageArea" Grid.Row="1" Padding="14" IsVisible="{Binding ShowingImagePreview}"
+                Classes.empty="{Binding PreviewImage, Converter={x:Static ObjectConverters.IsNull}}">
+          <!-- Empty preview matches the workspace (Deep); a loaded image keeps the darker Canvas well. -->
+          <Border.Styles>
+            <Style Selector="Border#PreviewImageArea"><Setter Property="Background" Value="{DynamicResource Canvas}"/></Style>
+            <Style Selector="Border#PreviewImageArea.empty"><Setter Property="Background" Value="{DynamicResource Deep}"/></Style>
+          </Border.Styles>
           <vm:ImageSurface x:Name="PreviewSurface" Block="{Binding PreviewImage}" Focusable="True"
                            AutomationProperties.Name="Image preview" AutomationProperties.HelpText="Press Enter to open larger"/>
         </Border>
@@ -1230,7 +1302,9 @@
           </ItemsControl>
         </ScrollViewer>
       </Grid>
-      <Border IsEnabled="{Binding !ChangingChat}" Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="7">
+      <!-- Footer rhythm: 16 between independent groups (each right-hand group owns
+           its leading gap, so hidden or empty groups add none), 6 within a group. -->
+      <Border IsEnabled="{Binding !ChangingChat}" Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="12,7">
         <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" Margin="0,0,16,0" IsVisible="{Binding HasContextMeter}">
             <TextBlock Classes="label" Text="ctx" VerticalAlignment="Center"/>
@@ -1239,18 +1313,22 @@
             <TextBlock Classes="label" Text="{Binding ContextMax}" VerticalAlignment="Center"/>
           </StackPanel>
           <TextBlock Grid.Column="1" Classes="label" Text="{Binding Status}" ToolTip.Tip="{Binding Status}"
-                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MinWidth="0" Margin="0,0,12,0"
+                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MinWidth="0"
                      Foreground="{DynamicResource Muted}"/>
           <TextBlock Grid.Column="2" Classes="label" Text="{Binding RuntimeLabel}" Foreground="{DynamicResource Muted}"
+                     IsVisible="{Binding RuntimeLabel, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Margin="16,0,0,0"
                      ToolTip.Tip="Agent runtime readiness, not model process activity"/>
           <TextBlock x:Name="ProfileChip" Grid.Column="3" Classes="label" Text="{Binding ProfileLabel}"
-                     IsVisible="{Binding HasProfile}" Foreground="{DynamicResource Gold}"
+                     IsVisible="{Binding HasProfile}" Foreground="{DynamicResource Gold}" Margin="16,0,0,0"
                      ToolTip.Tip="Session profile for this chat"/>
           <TextBlock Grid.Column="4" Classes="label" Text="{Binding WorkingFolder}" ToolTip.Tip="{Binding WorkingFolder}"
-                     MaxWidth="180" TextTrimming="CharacterEllipsis" Margin="8,0,0,0" Foreground="{DynamicResource Muted}"/>
-          <Button Grid.Column="5" Padding="6,0" MinHeight="0" Content="Review approval" IsVisible="{Binding HasHiddenApproval}" Command="{Binding ReviewApproval}"/>
-          <ItemsControl Grid.Column="6" ItemsSource="{Binding ModelSlots}">
-            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="10"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                     IsVisible="{Binding WorkingFolder, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                     MaxWidth="180" TextTrimming="CharacterEllipsis" Margin="16,0,0,0" Foreground="{DynamicResource Muted}"/>
+          <Button Grid.Column="5" Classes="action-primary" Padding="6,0" MinHeight="0" Margin="16,0,0,0" VerticalAlignment="Center" Content="Review approval"
+                  IsVisible="{Binding HasHiddenApproval}" Command="{Binding ReviewApproval}"/>
+          <ItemsControl Grid.Column="6" ItemsSource="{Binding ModelSlots}" IsVisible="{Binding !!ModelSlots.Count}"
+                        Margin="16,0,0,0" VerticalAlignment="Center">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:ModelSlot">
                 <StackPanel Orientation="Horizontal" Spacing="6" ToolTip.Tip="{Binding ToolTip}"
@@ -1317,10 +1395,13 @@
             <TextBlock x:Name="HelpSettings" TextWrapping="Wrap"/>
             <TextBlock TextWrapping="Wrap" Text="Close task tab (×) hides the tab in this window without stopping the task. Use Reopen closed task tabs (far right of the tab strip) to bring it back."/>
             <TextBlock TextWrapping="Wrap" Text="Stop… on a task asks for confirmation before requesting a stop. It appears only when stopping is available to you, and does not close the tab."/>
+            <TextBlock x:Name="HelpProjects" TextWrapping="Wrap" Text="Projects: New project creates a named project on the agent. Drag a chat onto a project or Unfiled, or open a chat's menu (right-click, Shift+F10 or the Menu key) and choose Move to project. A project's menu offers New chat in project…, Rename project…, Default directory… and Delete project…. Deleting a project moves its chats to Unfiled. Filing never changes a chat's folder, owner or running reply."/>
+            <TextBlock x:Name="HelpProjectUndo" TextWrapping="Wrap" Text="The sidebar Undo button names the most recent project change from any client and reverses only that one. Cmd/Ctrl+Z still undoes text. If projects changed elsewhere, Undo is refused and nothing changes."/>
+            <TextBlock x:Name="HelpProjectOrganizer" TextWrapping="Wrap" Text="Organize projects… (below Projects, in the Unfiled menu, or in the one-time invitation) suggests projects for unfiled chats. Nothing is analyzed until you choose Analyze. It uses the Project organizer route in Settings › Routing. Only chat titles, folder names and project names are sent, plus archived chats or saved recaps if you include them for that run. Transcripts and files are never read. In Review suggestions you can include or exclude groups, rename new projects, merge groups and move chats. Needs review chats stay unfiled. If projects change elsewhere, the review is updated; check it again. Apply makes all the changes in one step, and the sidebar Undo button reverses it."/>
             <TextBlock x:Name="HelpVersion" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
             <StackPanel x:Name="HelpUpdate" Spacing="6" IsVisible="{Binding ShowRestartWithUpdate}">
               <TextBlock TextWrapping="Wrap" Text="Restart with Update builds this checkout, then closes and reopens Cercano on your chat. It runs only when you choose it."/>
-              <Button x:Name="HelpRestartWithUpdate" Content="Restart with Update" HorizontalAlignment="Left"
+              <Button x:Name="HelpRestartWithUpdate" Classes="action-primary" Content="Restart with Update" HorizontalAlignment="Left"
                       Command="{Binding RestartWithUpdate}" IsEnabled="{Binding CanRestartWithUpdate}"
                       AutomationProperties.Name="Restart with Update"
                       ToolTip.Tip="Build the update, then close and reopen Cercano on your chat"/>
@@ -1335,7 +1416,7 @@
             <ProgressBar x:Name="UpdateProgress" IsVisible="{Binding Updating}" IsIndeterminate="{Binding Updating}"
                          Height="4" Foreground="{DynamicResource Lime}" AutomationProperties.Name="Update in progress"/>
           </StackPanel>
-          <Button Grid.Column="1" x:Name="HelpClose" Content="Close help" HorizontalAlignment="Right"/>
+          <Button Grid.Column="1" x:Name="HelpClose" Classes="action-secondary" Content="Close help" HorizontalAlignment="Right"/>
         </Grid>
       </Grid>
     </Border>

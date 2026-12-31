@@ -30,6 +30,7 @@ public sealed class MainWindowTests
         using var agent = new HistorySession();
         var model = new WorkspaceViewModel();
         await model.LoadAsync(agent, "fixture", timeout.Token);
+        model.ToggleProject(""); // Open the folded No project group to click its chats.
         var window = new MainWindow { DataContext = model };
         window.Show();
         try
@@ -123,6 +124,13 @@ public sealed class MainWindowTests
         {
             await model.LoadAsync(agent, "fixture", timeout.Token);
             await model.ConfigureNavigationAsync("fixture", new ChatNavigation(path));
+            // Folders start folded: nothing is saved until the user explicitly opens one.
+            Assert.True(model.Sidebar.Single(e => e.ProjectKey == "Project A").Collapsed);
+            Assert.True(model.Sidebar.Single(e => e.ProjectKey == "").Collapsed);
+            Assert.False(File.Exists(path));
+            model.ToggleProject("Project A");
+            model.ToggleProject("");
+            Assert.Equal(["Project A", ""], new ChatNavigation(path).Get(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("fixture")))).ExpandedProjects);
             model.Sidebar.Single(e => e.Chat?.Id == "pin").TogglePin();
             model.Sidebar.Single(e => e.Chat?.Id == "other").Open();
             await model.HistoryLoaded.WaitAsync(timeout.Token);
@@ -145,7 +153,7 @@ public sealed class MainWindowTests
             Assert.Equal(1, CountChatButtons("Unassigned chat"));
             Click(window, Header("Collapse No project"));
             Assert.Equal(0, CountChatButtons("Unassigned chat"));
-            Assert.Equal(["Project A", ""], SavedCollapsed());
+            Assert.Empty(SavedExpanded());
             var folded = File.ReadAllText(path);
 
             search.Text = "Image";
@@ -164,17 +172,18 @@ public sealed class MainWindowTests
             Assert.Same(transcript, model.Transcript);
             Assert.Equal("Keep this draft", model.Draft);
 
-            // Only the explicitly folded project is added to saved preferences; pins and
-            // recents are unchanged and no titles or paths are written.
+            // Only the explicitly opened project is saved; pins and recents are unchanged,
+            // no legacy Collapsed list is written, and no titles or paths are written.
             using (var before = JsonDocument.Parse(preferences))
             {
                 var original = Assert.Single(before.RootElement.EnumerateObject()).Value;
                 Assert.False(original.TryGetProperty("Collapsed", out _));
+                Assert.False(SavedAgent().TryGetProperty("Collapsed", out _));
                 var current = SavedAgent();
                 Assert.Equal(original.GetProperty("Pins").GetRawText(), current.GetProperty("Pins").GetRawText());
                 Assert.Equal(original.GetProperty("Recents").GetRawText(), current.GetProperty("Recents").GetRawText());
             }
-            Assert.Equal([""], SavedCollapsed());
+            Assert.Equal(["Project A"], SavedExpanded());
             var saved = File.ReadAllText(path);
             foreach (var title in new[] { "Image chat", "Other chat", "Pinned chat", "Unassigned chat", "No project" })
                 Assert.DoesNotContain(title, saved);
@@ -194,8 +203,8 @@ public sealed class MainWindowTests
                 using var document = JsonDocument.Parse(File.ReadAllText(path));
                 return Assert.Single(document.RootElement.EnumerateObject()).Value.Clone();
             }
-            string[] SavedCollapsed() =>
-                SavedAgent().GetProperty("Collapsed").EnumerateArray().Select(e => e.GetString()!).ToArray();
+            string[] SavedExpanded() => SavedAgent().TryGetProperty("Expanded", out var expanded)
+                ? expanded.EnumerateArray().Select(e => e.GetString()!).ToArray() : [];
 
             IEnumerable<Button> VisibleButtons()
             {
@@ -383,6 +392,7 @@ public sealed class MainWindowTests
         using var agent = new HistorySession(true);
         var model = new WorkspaceViewModel();
         await model.LoadAsync(agent, "fixture", timeout.Token);
+        model.ToggleProject("");
         var window = new MainWindow { DataContext = model };
         window.Show();
         try

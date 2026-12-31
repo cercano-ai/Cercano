@@ -30,7 +30,8 @@ public partial class MainWindow
         DataContextChanged += (_, _) => WatchInputPulse(DataContext as WorkspaceViewModel);
         PropertyChanged += (_, e) =>
         {
-            if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty) UpdateInputPulse();
+            if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty || e.Property == IsActiveProperty)
+                UpdateInputPulse();
         };
     }
 
@@ -60,8 +61,11 @@ public partial class MainWindow
         }
         else if (!run && InputPulseRunning) inputPulseTimer.Stop();
 
-        HeaderDragSurface.Background = run ? inputPulseBrush : Brushes.Transparent;
-        AppHeader.Classes.Set("input-pending", run);
+        // The title bar calls for attention only from the background; a focused window keeps its
+        // normal title while the sidebar rows keep pulsing. Focus never clears the pending state.
+        bool header = run && !IsActive;
+        HeaderDragSurface.Background = header ? inputPulseBrush : Brushes.Transparent;
+        AppHeader.Classes.Set("input-pending", header);
         foreach (var (row, layer) in inputPulseRows) UpdateInputPulseRow(row, layer);
     }
 

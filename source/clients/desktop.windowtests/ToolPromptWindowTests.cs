@@ -154,6 +154,295 @@ public class ToolPromptWindowTests
             Button(window, "Approve plan");
         }, disclosure: "");
 
+    // Approved design B: tinted orange outline at rest; solid orange with dark text on hover.
+    [AvaloniaTheory]
+    [InlineData(true, "cr4k3r_j4x")]
+    [InlineData(false, "cr4k3r_j4x")]
+    [InlineData(true, "daylight")]
+    [InlineData(false, "daylight")]
+    public Task ReviewApproveHoverGoesSolidAndLeaveRestoresTint(bool autonomous, string theme) =>
+        WithPrompt(autonomous ? "request_autonomous_execution" : "request_plan_approval",
+            autonomous ? AutonomousArgs : PlanApprovalArgs, false, (fixture, _, window) =>
+        {
+            Palette.Apply(window, theme);
+            window.UpdateLayout();
+            var approve = Button(window, autonomous ? "Start autonomous run" : "Approve plan");
+            var decline = Button(window, autonomous ? "Not now" : "Keep planning");
+            Assert.Contains("action-primary", approve.Classes);
+            Assert.Contains("action-secondary", decline.Classes);
+            Assert.Equal(autonomous, approve.Classes.Contains("run"));
+            Assert.False(approve.IsDefault);
+            var play = approve.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single(p => p.Name == "PART_Play");
+            Assert.Equal(autonomous, play.IsVisible);
+            Assert.DoesNotContain(decline.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>(), p => p.IsVisible);
+            var orange = Brush(window, "Orange");
+            var deep = Brush(window, "ApproveHoverInk");
+            var solid = Brush(window, "ApproveHover");
+            // Both default themes hover to the same solid orange with dark ink (daylight's Orange is brown).
+            Assert.Equal(Color.Parse("#EA8212"), solid);
+            Assert.Equal(Color.Parse("#1A1A1A"), deep);
+            var restBox = approve.Bounds;
+            var declineBox = decline.TranslatePoint(default, window);
+
+            window.MouseMove(new Point(5, 5));
+            window.UpdateLayout();
+            var rest = Frame(window);
+            AssertRest();
+            var restText = TextPixel(rest, window, approve);
+
+            Hover(window, approve);
+            Assert.True(approve.IsPointerOver);
+            Assert.Equal(deep, SolidColor(approve.Foreground));
+            if (autonomous)
+            {
+                Assert.Equal(deep, SolidColor(play.Fill));
+                Assert.Equal(deep, SolidColor(play.Stroke));
+            }
+            var hover = Frame(window);
+            Assert.Equal(solid, hover.At(Inside(window, approve)));
+            Assert.Equal(solid, SolidColor(approve.BorderBrush));
+            Assert.Equal(restBox.Size, approve.Bounds.Size);
+            Assert.Equal(declineBox, decline.TranslatePoint(default, window));
+            Assert.NotEqual(restText, TextPixel(hover, window, approve));
+
+            window.MouseMove(new Point(5, 5));
+            window.UpdateLayout();
+            Assert.False(approve.IsPointerOver);
+            AssertRest();
+            Assert.Equal(rest.At(Inside(window, approve)), Frame(window).At(Inside(window, approve)));
+
+            Hover(window, decline);
+            Assert.Equal(Brush(window, "Strong"), SolidColor(decline.Foreground));
+            Assert.Equal(orange, SolidColor(approve.Foreground));
+            window.MouseMove(new Point(5, 5));
+            window.UpdateLayout();
+            Assert.Equal(Brush(window, "Body"), SolidColor(decline.Foreground));
+            Assert.Empty(fixture.Decisions);
+
+            if (autonomous && Directory.Exists(MockupDir))
+                SaveSideBySide(window, approve, decline, Path.Combine(MockupDir,
+                    theme == "daylight" ? "autonomy-buttons-b-actual-daylight.png" : "autonomy-buttons-b-actual.png"));
+
+            void AssertRest()
+            {
+                Assert.Equal(orange, SolidColor(approve.Foreground));
+                Assert.Equal(orange, SolidColor(approve.BorderBrush));
+                var tint = Frame(window).At(Inside(window, approve));
+                Assert.NotEqual(orange, tint);
+                Assert.NotEqual(Frame(window).At(new Point(declineBox!.Value.X - 4, declineBox.Value.Y + 2)), tint);
+                if (autonomous)
+                {
+                    Assert.Equal(orange, SolidColor(play.Stroke));
+                    Assert.Equal(Colors.Transparent, SolidColor(play.Fill));
+                }
+            }
+        }, disclosure: "");
+
+    [AvaloniaFact]
+    public Task ReviewDecisionButtonsShowKeyboardFocusAndDisabledStates() =>
+        WithPrompt("request_autonomous_execution", AutonomousArgs, false, (fixture, _, window) =>
+        {
+            var approve = Button(window, "Start autonomous run");
+            var decline = Button(window, "Not now");
+            foreach (var button in new[] { decline, approve })
+            {
+                var ring = button.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Focus");
+                Assert.True(button.Focus(NavigationMethod.Tab));
+                window.UpdateLayout();
+                Assert.Equal(Brush(window, "Gold"), SolidColor(ring.BorderBrush));
+            }
+            Assert.Empty(fixture.Decisions);
+            approve.IsEnabled = false;
+            window.UpdateLayout();
+            Assert.Equal(0.7, approve.Opacity, 3);
+            Hover(window, approve);
+            Assert.Equal(Brush(window, "Orange"), SolidColor(approve.Foreground));
+            Click(window, approve);
+            Assert.Empty(fixture.Decisions);
+        }, disclosure: "");
+
+    // suggest_plan uses the same decision row and design B (without the run glyph).
+    [AvaloniaTheory]
+    [InlineData("cr4k3r_j4x")]
+    [InlineData("daylight")]
+    public Task PlanModePromptUsesReviewDecisionStyle(string theme) =>
+        WithPrompt("suggest_plan", Args, false, (fixture, chat, window) =>
+        {
+            Palette.Apply(window, theme);
+            window.UpdateLayout();
+            var approve = Button(window, "Enter plan mode");
+            var decline = Button(window, "Deny");
+            var orange = Brush(window, "Orange");
+            var solid = Brush(window, "ApproveHover");
+            var ink = Brush(window, "ApproveHoverInk");
+            window.MouseMove(new Point(5, 5));
+            window.UpdateLayout();
+            var rest = Frame(window);
+            var tint = rest.At(Inside(window, approve));
+            var declineFill = rest.At(Inside(window, decline));
+            var declineOrigin = decline.TranslatePoint(default, window)!.Value;
+            var page = rest.At(new Point(declineOrigin.X - 4, declineOrigin.Y + 2));
+            var probe = $"[{theme}] approve fg={approve.Foreground} border={approve.BorderBrush} fill={tint}; " +
+                $"decline fg={decline.Foreground} fill={declineFill} page={page}";
+            Assert.True(approve.Classes.Contains("action-primary") && decline.Classes.Contains("action-secondary"), probe);
+            Assert.DoesNotContain("run", approve.Classes);
+            Assert.False(approve.IsDefault);
+            Assert.False(decline.IsDefault);
+            Assert.False(approve.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single(p => p.Name == "PART_Play").IsVisible);
+            Assert.Equal(orange, SolidColor(approve.Foreground));
+            Assert.Equal(orange, SolidColor(approve.BorderBrush));
+            Assert.NotEqual(orange, tint);
+            Assert.NotEqual(page, tint);
+            Assert.Equal(page, declineFill); // neutral transparent secondary
+            Assert.Equal(Brush(window, "Body"), SolidColor(decline.Foreground));
+
+            Hover(window, approve);
+            Assert.Equal(ink, SolidColor(approve.Foreground));
+            Assert.Equal(solid, Frame(window).At(Inside(window, approve)));
+            window.MouseMove(new Point(5, 5));
+            window.UpdateLayout();
+            Assert.Equal(orange, SolidColor(approve.Foreground));
+            Assert.Equal(tint, Frame(window).At(Inside(window, approve)));
+
+            Hover(window, decline);
+            Assert.Equal(Brush(window, "Strong"), SolidColor(decline.Foreground));
+            window.MouseMove(new Point(5, 5));
+            window.UpdateLayout();
+            Assert.Equal(Brush(window, "Body"), SolidColor(decline.Foreground));
+
+            Assert.True(approve.Focus(NavigationMethod.Tab));
+            window.UpdateLayout();
+            Assert.Equal(Brush(window, "Gold"), SolidColor(approve.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Focus").BorderBrush));
+            Assert.Empty(fixture.Decisions);
+        });
+
+    [AvaloniaTheory]
+    [InlineData("request_plan_approval", PlanApprovalArgs, true)]
+    [InlineData("suggest_plan", Args, true)]
+    [InlineData("suggest_plan", "opaque prompt", false)]
+    [InlineData("other_tool", Args, false)]
+    public Task GenericAndDestructivePromptsUseSharedActionStyles(string tool, string args, bool destructive) =>
+        WithPrompt(tool, args, destructive, (fixture, _, window) =>
+        {
+            var allow = Button(window, "Allow once");
+            var deny = Button(window, "Deny");
+            Assert.False(allow.IsDefault);
+            Assert.DoesNotContain("run", allow.Classes);
+            foreach (var theme in new[] { "cr4k3r_j4x", "daylight" })
+            {
+                Palette.Apply(window, theme);
+                window.UpdateLayout();
+                ActionButtonProbe.Check(window, allow, destructive ? "action-danger" : "action-primary");
+                ActionButtonProbe.Check(window, deny, "action-secondary");
+            }
+            Assert.Empty(fixture.Decisions);
+        });
+
+    [AvaloniaFact]
+    public Task NarrowWindowKeepsReviewDecisionsVisibleAndClickable() =>
+        WithPrompt("request_autonomous_execution", AutonomousArgs, false, (fixture, chat, window) =>
+        {
+            window.Width = window.MinWidth; // narrowest supported window
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var approve = Button(window, "Start autonomous run");
+            var decline = Button(window, "Not now");
+            foreach (var button in new[] { approve, decline })
+            {
+                var origin = button.TranslatePoint(default, window)!.Value;
+                Assert.InRange(origin.X + button.Bounds.Width, 0, window.Bounds.Width);
+                Assert.True(button.Bounds.Height >= 32);
+            }
+            Click(window, approve);
+            Assert.Equal((chat, "tool-1", "prompt-1", true, fixture.Proof), Assert.Single(fixture.Decisions));
+        }, disclosure: "");
+
+    private static readonly string MockupDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "mockups"));
+
+    private static void Hover(MainWindow window, Control control)
+    {
+        window.MouseMove(Inside(window, control));
+        window.UpdateLayout();
+    }
+
+    // A point inside the button fill, away from the label, glyph and border.
+    private static Point Inside(MainWindow window, Control control) =>
+        control.TranslatePoint(new Point(control.Bounds.Width - 5, control.Bounds.Height / 2), window)!.Value;
+
+    private static Color Brush(MainWindow window, string key) =>
+        window.TryFindResource(key, window.ActualThemeVariant, out var value) && value is ISolidColorBrush b
+            ? b.Color : throw new Xunit.Sdk.XunitException($"missing brush {key}");
+
+    private static Color SolidColor(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+
+    // The brightest/most saturated label pixel differs between orange-on-tint and dark-on-orange.
+    private static Color TextPixel(PixelGrid frame, MainWindow window, Control control)
+    {
+        var origin = control.TranslatePoint(default, window)!.Value;
+        var counts = new Dictionary<Color, int>();
+        for (var y = origin.Y + 4; y < origin.Y + control.Bounds.Height - 4; y += 1)
+            for (var x = origin.X + 8; x < origin.X + control.Bounds.Width - 8; x += 1)
+            {
+                var c = frame.At(new Point(x, y));
+                counts[c] = counts.GetValueOrDefault(c) + 1;
+            }
+        return counts.OrderByDescending(p => p.Value).Skip(1).First().Key;
+    }
+
+    private sealed record PixelGrid(byte[] Data, int Width, int Height, int Stride, double Scale, bool Bgra)
+    {
+        public Color At(Point p)
+        {
+            var (x, y) = ((int)(p.X * Scale), (int)(p.Y * Scale));
+            var i = y * Stride + x * 4;
+            return Bgra ? Color.FromRgb(Data[i + 2], Data[i + 1], Data[i]) : Color.FromRgb(Data[i], Data[i + 1], Data[i + 2]);
+        }
+    }
+
+    private static PixelGrid Frame(MainWindow window)
+    {
+        window.UpdateLayout();
+        using var frame = window.CaptureRenderedFrame()!;
+        using var buffer = frame.Lock();
+        var bgra = buffer.Format == Avalonia.Platform.PixelFormat.Bgra8888;
+        Assert.True(bgra || buffer.Format == Avalonia.Platform.PixelFormat.Rgba8888, $"format {buffer.Format}");
+        var data = new byte[buffer.RowBytes * buffer.Size.Height];
+        System.Runtime.InteropServices.Marshal.Copy(buffer.Address, data, 0, data.Length);
+        return new(data, buffer.Size.Width, buffer.Size.Height, buffer.RowBytes, buffer.Size.Width / frame.Size.Width, bgra);
+    }
+
+    // Crops the decision row at rest and on hover and places them side by side.
+    private static void SaveSideBySide(MainWindow window, Control approve, Control decline, string path)
+    {
+        var left = decline.TranslatePoint(default, window)!.Value;
+        var right = approve.TranslatePoint(new Point(approve.Bounds.Width, approve.Bounds.Height), window)!.Value;
+        var crop = new Rect(left.X - 16, left.Y - 16, right.X - left.X + 32, right.Y - left.Y + 32);
+        window.MouseMove(new Point(5, 5));
+        var rest = Frame(window);
+        Hover(window, approve);
+        var hover = Frame(window);
+        window.MouseMove(new Point(5, 5));
+        window.UpdateLayout();
+        var (x0, y0) = ((int)(crop.X * rest.Scale), (int)(crop.Y * rest.Scale));
+        var (w, h) = ((int)(crop.Width * rest.Scale), (int)(crop.Height * rest.Scale));
+        const int gap = 24;
+        using var output = new Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(w * 2 + gap, h), new Vector(96, 96),
+            rest.Bgra ? Avalonia.Platform.PixelFormat.Bgra8888 : Avalonia.Platform.PixelFormat.Rgba8888, Avalonia.Platform.AlphaFormat.Premul);
+        using (var target = output.Lock())
+        {
+            var row = new byte[target.RowBytes];
+            for (var y = 0; y < h; y++)
+            {
+                Array.Fill(row, (byte)0x12);
+                for (var i = 3; i < row.Length; i += 4) row[i] = 0xFF;
+                Array.Copy(rest.Data, (y0 + y) * rest.Stride + x0 * 4, row, 0, w * 4);
+                Array.Copy(hover.Data, (y0 + y) * hover.Stride + x0 * 4, row, (w + gap) * 4, w * 4);
+                System.Runtime.InteropServices.Marshal.Copy(row, 0, target.Address + y * target.RowBytes, row.Length);
+            }
+        }
+        output.Save(path, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+    }
+
     private static string LongBrief()
     {
         var brief = JsonNode.Parse(AutonomousArgs)!.AsObject();

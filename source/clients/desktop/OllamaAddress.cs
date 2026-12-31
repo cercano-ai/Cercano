@@ -12,7 +12,7 @@ public sealed partial class AgentSession : IOllamaEndpoint { }
 internal sealed partial class RuntimeSettings
 {
     private readonly TextBox endpoint = Field(new() { Name = "OllamaAddress", PlaceholderText = "http://localhost:11434", IsUndoEnabled = false }, 260);
-    private readonly Button reviewAddress = ActionButton(new() { Content = "Review address" }, "Cyan");
+    private readonly Button reviewAddress = ActionButton(new() { Content = "Review address" });
     private readonly StackPanel ollama = new() { Spacing = 10, IsVisible = false };
     private string savedAddress = "";
 
@@ -53,8 +53,8 @@ internal sealed partial class RuntimeSettings
         if (!Current()) return;
         Lock();
         status.Text = "";
-        var confirm = ActionButton(new() { Content = "Confirm address" }, "Gold", "Create");
-        var cancel = ActionButton(new() { Content = "Cancel" }, "Body");
+        var confirm = ActionButton(new() { Content = "Confirm address" }, ActionKind.Primary);
+        var cancel = ActionButton(new() { Content = "Cancel" });
         review.Children.Add(Text($"Change the Ollama destination on {agentAddress} to {target}? This affects all clients. Prompts may go to that server. Saving does not switch runtimes.", 14, "Body"));
         review.Children.Add(cancel);
         review.Children.Add(confirm);

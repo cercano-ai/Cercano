@@ -17,7 +17,7 @@ namespace Cercano.Desktop.WindowTests;
 /// The active chat stays visible: an actual selection or resume through the model unfolds its
 /// collapsed project and scrolls the row into view; hover and list refreshes never move the
 /// list, and an explicit collapse or search afterwards wins. The active row keeps the orange
-/// rail and bold title while another hovered row only gets a lighter fill and its … menu.
+/// rail and bold title while another hovered row only gets a lighter fill and its row actions.
 /// </summary>
 public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
 {
@@ -504,6 +504,10 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
             await model.LoadAsync(new Session(twoChats ? chats.Take(2).ToArray() : chats, resumable ? "mine" : null, secondHistoryGate),
                 "fixture", CancellationToken.None);
             await model.ConfigureNavigationAsync("fixture", new ChatNavigation(System.IO.Path.Combine(root.FullName, "navigation.json")));
+            // Folders start folded; these scenarios explicitly open every project first.
+            foreach (var project in new[] { "alpha", "beta", "gamma" }.Select(p => System.IO.Path.Combine(parent, p)))
+                if (model.Sidebar.Any(e => e.ProjectKey == project)) model.ToggleProject(project);
+            Assert.DoesNotContain(model.Sidebar, e => e.ProjectHeader && e.Collapsed);
             model.Selected = model.Chats.Single(c => c.Id == "a1");
             await model.HistoryLoaded;
             var window = new MainWindow { DataContext = model, Width = 1440, Height = 700 };

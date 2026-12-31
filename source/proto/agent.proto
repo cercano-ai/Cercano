@@ -103,6 +103,43 @@ service Agent {
   rpc SetConversationArchived (SetConversationArchivedRequest) returns (SetConversationArchivedResponse) {}
   rpc GetConversation (GetConversationRequest) returns (Conversation) {}
 
+  // Named projects. Membership is organization metadata only: filing never
+  // changes a chat's directories, content, ownership or running work. All
+  // calls use the agent's own conversation store; actions are attributed to
+  // one stable server-side actor (clients cannot choose it), so every client
+  // shares one chronological Undo history. Older agents return UNIMPLEMENTED;
+  // clients must then keep directory navigation and report nothing saved.
+  // GetProjectSnapshot returns every project (including empty ones) with
+  // member counts, all memberships, the revision and the next labeled Undo,
+  // independent of ListConversations paging.
+  rpc GetProjectSnapshot (GetProjectSnapshotRequest) returns (ProjectSnapshot) {}
+  // MutateProjects applies one project action. expected_revision must equal
+  // the current revision (ABORTED otherwise: refresh and retry). Retrying
+  // with the same action_id and request returns the stored result.
+  rpc MutateProjects (ProjectMutationRequest) returns (ProjectMutationResponse) {}
+  // UndoProjectAction reverses the newest undoable action, which must be
+  // target_action_id (the label the user saw).
+  rpc UndoProjectAction (UndoProjectActionRequest) returns (ProjectMutationResponse) {}
+  // CreateProjectChat creates an ordinary chat row inside a project, using
+  // the explicit work_dir or else the project's default directory.
+  rpc CreateProjectChat (CreateProjectChatRequest) returns (CreateProjectChatResponse) {}
+
+  // Project organizer. Suggestions are review-only; only
+  // ApplyOrganizerReview writes, as one batch action (one Undo step).
+  // GetOrganizerCounts counts eligible unfiled chats without any model call.
+  rpc GetOrganizerCounts (GetOrganizerCountsRequest) returns (OrganizerCounts) {}
+  // AnalyzeProjectOrganization reads bounded metadata (titles, folder base
+  // names, project names; archived chats and saved recaps only when
+  // requested) and asks the Project organizer route for suggestions. It
+  // writes nothing and returns an expiring review bound to the caller and
+  // the agent's store.
+  rpc AnalyzeProjectOrganization (AnalyzeProjectOrganizationRequest) returns (OrganizerReview) {}
+  // ApplyOrganizerReview applies the user's edited review atomically. Stale,
+  // unknown, archived or changed chats reject the whole request (ABORTED or
+  // INVALID_ARGUMENT, nothing written). Retrying with the same review_id,
+  // action_id and request returns the stored result.
+  rpc ApplyOrganizerReview (ApplyOrganizerReviewRequest) returns (ProjectMutationResponse) {}
+
   // ListSubAgents returns the persisted sub-agent (dispatch) conversations
   // spawned under a parent conversation, in spawn order. The CLI calls this on
   // resume to reopen each sub-agent chat tab, populated from the persisted
@@ -1003,6 +1040,9 @@ message Conversation {
   int64  recap_updated_at = 9;
   string dev_work_dir = 10; // explicit persisted development-mode repository
   bool archived = 11;
+  // The chat's running autonomous run has a recorded blocker and waits for the
+  // user. Set only by ListConversations; older agents leave it false.
+  bool autonomy_paused = 12;
 }
 
 // PersistedTurn is one stored role-emission returned by Resume.
@@ -3073,4 +3113,213 @@ message SetMcpRegistrationEnabledResponse { bool ok = 1; string error = 2; }
 message CompareAndUpdateRoutingRequest {
   RoutingAssignments expected = 1;
   RoutingAssignments assignments = 2;
+}
+
+// ---- Named projects ----
+
+message GetProjectSnapshotRequest {}
+
+message ProjectSummary {
+  string id = 1;          // Stable; independent of name and directories.
+  string name = 2;
+  string default_dir = 3; // Optional absolute starting directory for new chats.
+  int32 member_count = 4; // Chats filed in the project; 0 for empty projects.
+}
+
+message ProjectMembership {
+  string conversation_id = 1;
+  string project_id = 2;
+}
+
+// The action the next Undo reverses; label is user-facing ("Undo ...").
+message ProjectUndoStep {
+  string action_id = 1;
+  string kind = 2;
+  string label = 3;
+  int64 seq = 4;
+}
+
+// A consistent read. Chats without a membership are Unfiled.
+message ProjectSnapshot {
+  int64 revision = 1;
+  repeated ProjectSummary projects = 2;
+  repeated ProjectMembership memberships = 3;
+  ProjectUndoStep next_undo = 4; // Unset when nothing can be undone.
+}
+
+message ProjectCreate {
+  string name = 1;
+  string default_dir = 2;
+}
+message ProjectRename {
+  string project_id = 1;
+  string name = 2;
+}
+message ProjectSetDefaultDir {
+  string project_id = 1;
+  string default_dir = 2; // Empty clears it.
+}
+// Deletes the project only; its chats return to Unfiled.
+message ProjectDelete {
+  string project_id = 1;
+}
+// Files conversation_id into project_id, or into the batch's new_project_key.
+// Both empty moves the chat to Unfiled.
+message ProjectMove {
+  string conversation_id = 1;
+  string project_id = 2;
+  string new_project_key = 3; // Batch only.
+}
+message ProjectNewProject {
+  string key = 1; // Request-local handle referenced by moves.
+  string name = 2;
+  string default_dir = 3;
+}
+// An approved set applied atomically as one Undo step.
+message ProjectBatch {
+  repeated ProjectNewProject new_projects = 1;
+  repeated ProjectMove moves = 2;
+}
+
+message ProjectMutationRequest {
+  string action_id = 1;        // Client-generated; reuse it on retry.
+  int64 expected_revision = 2; // From the latest snapshot.
+  oneof change {
+    ProjectCreate create = 10;
+    ProjectRename rename = 11;
+    ProjectSetDefaultDir set_default_dir = 12;
+    ProjectDelete delete = 13;
+    ProjectMove move = 14;
+    ProjectBatch batch = 15;
+  }
+}
+
+message ProjectActionResult {
+  string action_id = 1;
+  string kind = 2;
+  string label = 3;
+  int64 seq = 4;      // History position; 0 for a no-op.
+  int64 revision = 5; // Revision after the action.
+  bool no_op = 6;     // Nothing changed; no Undo step was added.
+  bool replayed = 7;  // A retry of an already applied action.
+  string project_id = 8;
+  map<string, string> created_projects = 9; // Batch key -> project ID.
+  string undone_action_id = 10;
+  repeated string retained_projects = 11; // Batch projects kept by Undo.
+}
+
+message ProjectMutationResponse {
+  // Unset when Undo is refused (undo_conflict_reasons set; nothing changed
+  // and the action stays undoable).
+  ProjectActionResult result = 1;
+  // Fresh state after the call; unset if it could not be read (call
+  // GetProjectSnapshot).
+  ProjectSnapshot snapshot = 2;
+  repeated string undo_conflict_reasons = 3;
+}
+
+message UndoProjectActionRequest {
+  string action_id = 1;        // Identity of this Undo; reuse it on retry.
+  string target_action_id = 2; // ProjectUndoStep.action_id the user saw.
+}
+
+message CreateProjectChatRequest {
+  string action_id = 1;
+  int64 expected_revision = 2;
+  string project_id = 3;
+  string conversation_id = 4; // Client-generated ID of the new chat; reuse it on retry.
+  string work_dir = 5;        // Optional override; else the project's default directory.
+}
+
+message CreateProjectChatResponse {
+  string conversation_id = 1;
+  string work_dir = 2; // The validated directory the chat was created with.
+  ProjectActionResult result = 3;
+  ProjectSnapshot snapshot = 4;
+}
+
+// ---- Project organizer ----
+
+message GetOrganizerCountsRequest {}
+
+message OrganizerCounts {
+  int64 revision = 1;
+  int32 unfiled_chats = 2;          // Eligible unfiled chats that are not archived.
+  int32 archived_unfiled_chats = 3; // Eligible unfiled archived chats (analyzed only on request).
+  int32 projects = 4;               // Existing projects, including empty ones.
+  bool truncated = 5;               // More eligible chats exist than one analysis covers.
+}
+
+// Both include_* options are off unless set and apply to this analysis only.
+// At least one of suggest_new_projects and match_existing_projects is required.
+message AnalyzeProjectOrganizationRequest {
+  bool suggest_new_projects = 1;
+  bool match_existing_projects = 2;
+  bool include_archived = 3;
+  bool include_recaps = 4;
+}
+
+// One unfiled chat in a review. ref is the review-local handle used by Apply;
+// conversation_id is for display correlation only.
+message OrganizerCandidate {
+  string ref = 1;
+  string conversation_id = 2;
+  string title = 3;  // Bounded title.
+  string folder = 4; // Folder base name only.
+  bool archived = 5;
+}
+
+// An existing project that Apply may target by ref.
+message OrganizerProject {
+  string ref = 1;
+  string project_id = 2;
+  string name = 3;
+}
+
+message OrganizerExistingGroup {
+  string project_ref = 1;
+  repeated string chat_refs = 2;
+}
+
+message OrganizerNewGroup {
+  string label = 1; // Suggested name; the user may edit it before Apply.
+  repeated string chat_refs = 2;
+}
+
+// A review-only proposal. Every candidate appears in exactly one of
+// existing_groups, new_groups or needs_review. Empty review_id: nothing to organize.
+message OrganizerReview {
+  string review_id = 1;
+  int64 expires_at_unix_ms = 2;
+  int64 revision = 3; // Project revision the review was built at.
+  bool suggest_new_projects = 4;
+  bool match_existing_projects = 5;
+  bool include_archived = 6;
+  bool include_recaps = 7;
+  repeated OrganizerCandidate candidates = 8;
+  repeated OrganizerProject projects = 9;
+  repeated OrganizerExistingGroup existing_groups = 10;
+  repeated OrganizerNewGroup new_groups = 11;
+  repeated string needs_review = 12; // Chat refs left for the user to decide.
+  bool truncated = 13;
+  int32 chunks = 14;
+  int32 rejected_chunks = 15; // Invalid suggestions; those chats went to needs_review.
+  int32 failed_chunks = 16;   // Failed or timed-out calls; those chats went to needs_review.
+  int32 filtered_labels = 17; // Withheld new-project names; those chats went to needs_review.
+}
+
+// Files chat_ref into project_ref (an OrganizerProject.ref) or into
+// new_project_key (a new project in the same request); exactly one is set.
+// Chats without an assignment stay unfiled.
+message OrganizerAssignment {
+  string chat_ref = 1;
+  string project_ref = 2;
+  string new_project_key = 3;
+}
+
+message ApplyOrganizerReviewRequest {
+  string review_id = 1;
+  string action_id = 2; // Client-generated; reuse it on retry.
+  repeated ProjectNewProject new_projects = 3;
+  repeated OrganizerAssignment assignments = 4;
 }

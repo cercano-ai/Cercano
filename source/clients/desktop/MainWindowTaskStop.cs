@@ -18,8 +18,8 @@ public partial class MainWindow
     private async Task<bool> ConfirmTaskStopAsync(TaskStopTarget target, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var stop = new Button { Content = "Request stop" };
-        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var stop = new Button { Content = "Request stop" }.As(ActionKind.Danger);
+        var cancel = new Button { Content = "Cancel", IsCancel = true }.As(ActionKind.Secondary);
         var dialog = new Window
         {
             Title = "Stop task?", Width = 460, SizeToContent = SizeToContent.Height,

@@ -59,7 +59,7 @@ internal sealed class TranscriptPresentation
         for (int i = 0; i < source.Count; i++)
         {
             var row = source[i];
-            if (row.HiddenPendingApproval) continue;
+            if (row.HiddenPendingApproval || row.ShownIn != null) continue;
             // Later assistant rows of the same turn (after tools, notices or errors) get no new header.
             if (row.Kind is TranscriptKind.User or TranscriptKind.Recap) replied = false;
             else if (row.Kind == TranscriptKind.Assistant)
@@ -111,6 +111,7 @@ internal sealed class TranscriptPresentation
     {
         Ensure();
         if (row == null) return -1;
+        if (row.ShownIn is { } block) return IndexFor(block);
         if (positions.TryGetValue(row, out var index)) return index;
         if (owners.TryGetValue(row, out var group) && positions.TryGetValue(group, out index)) return index;
         // A summary row whose run changed shape: fall back to where its first call is now.
@@ -261,7 +262,8 @@ internal sealed class TranscriptPresentation
                     }
         }
         catch (System.Text.Json.JsonException) { }
-        return nameless ? "details" : "Tool result";
+        // Nameless: no salient arg means no suffix; the caret already offers the full detail.
+        return nameless ? "" : "Tool result";
     }
 
     /// <summary>Muted trailing status: running, failure and duration where known; empty otherwise.</summary>

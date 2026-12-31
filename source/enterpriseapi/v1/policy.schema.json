@@ -37,7 +37,7 @@
       "type": "object", "additionalProperties": false,
       "required": ["task", "destination", "quality", "route_id", "fallback_route_ids", "allow_developer_override"],
       "properties": {
-        "task": {"enum": ["chat", "compaction", "dispatch", "reconnaissance", "mechanical_development", "investigation", "implementation", "review", "research", "git_land", "watchdog"]},
+        "task": {"enum": ["chat", "compaction", "project_organizer", "dispatch", "reconnaissance", "mechanical_development", "investigation", "implementation", "review", "research", "git_land", "watchdog"]},
         "destination": {"enum": ["primary", "secondary", "local"]}, "quality": {"enum": ["economy", "standard", "premium"]},
         "route_id": {"$ref": "#/$defs/id"}, "fallback_route_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
         "allow_developer_override": {"type": "boolean"}

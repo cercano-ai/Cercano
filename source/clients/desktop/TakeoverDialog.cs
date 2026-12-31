@@ -14,8 +14,8 @@ internal sealed class TakeoverDialog : Window
         Width = 560;
         Height = 420;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var cancel = new Button { Content = "Cancel" };
-        var confirm = new Button { Content = "Take over here" };
+        var cancel = new Button { Content = "Cancel" }.As(ActionKind.Secondary);
+        var confirm = new Button { Content = "Take over here" }.As(ActionKind.Primary);
         cancel.Click += (_, _) => Close(false);
         confirm.Click += (_, _) => Close(true);
         Opened += (_, _) => cancel.Focus();

@@ -34,6 +34,7 @@ public sealed class ReplyImageWindowTests
         using var agent = new Session(saved);
         var model = new WorkspaceViewModel();
         await model.LoadAsync(agent, "fixture", timeout.Token);
+        model.ToggleProject(""); // Open the folded No project group to click its chat.
         var window = new MainWindow { DataContext = model };
         window.Show();
         try
@@ -143,7 +144,11 @@ public sealed class ReplyImageWindowTests
         Assert.True(visible.Width > 0 && visible.Height > 0, $"{control} must be visible.");
         var point = visible.Center;
         Dispatcher.UIThread.RunJobs();
-        AvaloniaHeadlessPlatform.ForceRenderTimerTick(); // hit testing reads the rendered scene
+        // Hit testing reads the rendered scene. While an earlier batch is unrendered the render pass
+        // skips committing, so the first tick renders that batch and the second renders this layout.
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         Assert.True(window.InputHitTest(point) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(control),
             $"{control} must receive the click at {point}.");
         window.MouseMove(point);

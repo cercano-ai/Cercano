@@ -19,16 +19,19 @@ public sealed class SidebarRenameWindowTests(ITestOutputHelper output)
     [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task UnselectedDuplicateRenameSurvivesBackgroundRefresh(bool recents)
+    public async Task DuplicateRowRenameSurvivesBackgroundRefresh(bool recents)
     {
         await using var fixture = await Fixture.StartAsync();
         var (window, model, session) = (fixture.Window, fixture.Model, fixture.Session);
+        Assert.Equal(2, VisibleRows(window).Count(t => t == SelfHost));
+
+        // Double-click rename opens the chat first; the rename must not disturb it afterwards.
+        var dialog = OpenRename(window, SelfHost, recents);
+        await model.HistoryLoaded;
+        Assert.Equal("self", model.Selected?.Id);
         var selected = model.Selected;
         var transcript = model.Transcript;
         var history = model.HistoryLoaded;
-        Assert.Equal(2, VisibleRows(window).Count(t => t == SelfHost));
-
-        var dialog = OpenRename(window, SelfHost, recents);
         var box = Box(dialog);
         Assert.Equal(SelfHost, box.Text);
         Assert.False(Save(dialog).IsEnabled);
@@ -69,11 +72,11 @@ public sealed class SidebarRenameWindowTests(ITestOutputHelper output)
 
         Assert.Equal("Renamed Self Host", model.Chats.Single(c => c.Id == "self").Title);
         Assert.Equal(2, VisibleRows(window).Count(t => t == "Renamed Self Host"));
-        Assert.Same(selected, model.Selected);
+        Assert.Equal(selected?.Id, model.Selected?.Id);
         Assert.Same(transcript, model.Transcript);
         Assert.Same(history, model.HistoryLoaded);
-        Assert.Equal("Synthetic Selected", model.Title);
-        Assert.Equal("selected draft", model.Draft);
+        Assert.Equal("Renamed Self Host", model.Title);
+        Assert.Equal("unselected draft", model.Draft);
         Assert.Contains("Other refreshed", VisibleRows(window));
 
         await model.RefreshMetadataAsync();
@@ -259,17 +262,16 @@ public sealed class SidebarRenameWindowTests(ITestOutputHelper output)
     }
 
     [AvaloniaFact]
-    public async Task DoubleClickOnChatActionsDoesNotOpenRename()
+    public async Task DoubleClickOnRowPinDoesNotOpenRename()
     {
         await using var fixture = await Fixture.StartAsync();
         var window = fixture.Window;
-        var actions = ActionsButton(window, "Synthetic Other", recents: false);
-        var flyout = Assert.IsType<MenuFlyout>(actions.Flyout);
-        var point = Center(actions, window);
+        var row = RowButtons(window, "Synthetic Other", recents: false);
+        Assert.DoesNotContain(row, b => b.Flyout != null || AutomationProperties.GetName(b) == "Chat actions");
+        var point = Center(Assert.Single(row, b => b.Classes.Contains("pin")), window);
         window.MouseMove(point);
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
-        Assert.True(flyout.IsOpen);
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
         Settle(window);
@@ -277,22 +279,20 @@ public sealed class SidebarRenameWindowTests(ITestOutputHelper output)
         Assert.Equal("sel", fixture.Model.Selected?.Id);
     }
 
+    // Rows have no … menu; a double left click on the title is the sidebar rename path.
     private Window OpenRename(Window window, string title, bool recents = false)
     {
-        var actions = ActionsButton(window, title, recents);
-        var flyout = Assert.IsType<MenuFlyout>(actions.Flyout);
-        Click(actions);
+        var row = ChatButton(window, title, recents);
+        var context = Assert.IsType<SidebarEntry>(row.DataContext);
+        output.WriteLine($"Rename target: id={context.Chat?.Id}; title={context.Chat?.Title}; recents copy={context.HasProjectCopy}");
+        var point = Center(row, window);
+        window.MouseMove(point);
+        for (var i = 0; i < 2; i++)
+        {
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+        }
         Settle(window);
-        Assert.True(flyout.IsOpen, "Clicking … opens the menu");
-        var rename = flyout.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "Rename…"));
-        var context = Assert.IsType<SidebarEntry>(rename.DataContext);
-        var clicks = 0;
-        rename.Click += (_, _) => clicks++;
-        output.WriteLine($"Rename target: id={context.Chat?.Id}; title={context.Chat?.Title}; recents copy={context.HasProjectCopy}; root={TopLevel.GetTopLevel(rename)?.GetType().Name}");
-        Click(rename);
-        Settle(window);
-        Assert.Equal(1, clicks);
-        Assert.False(flyout.IsOpen);
         var dialog = Assert.Single(window.OwnedWindows);
         Assert.Equal("Rename chat", dialog.Title);
         return dialog;
@@ -340,13 +340,13 @@ public sealed class SidebarRenameWindowTests(ITestOutputHelper output)
                 b.DataContext is SidebarEntry entry && entry.HasProjectCopy == recents);
     }
 
-    private static Button ActionsButton(Window window, string title, bool recents)
+    private static Button[] RowButtons(Window window, string title, bool recents)
     {
         var row = ChatButton(window, title, recents);
         window.MouseMove(Center(row, window));
         Settle(window);
         return row.GetVisualAncestors().OfType<Border>().First(b => b.Classes.Contains("chat-row"))
-            .GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Chat actions");
+            .GetVisualDescendants().OfType<Button>().ToArray();
     }
 
     private sealed class Fixture : IAsyncDisposable

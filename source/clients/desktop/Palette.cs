@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -8,6 +9,12 @@ internal static class Palette
 {
     internal static readonly string[] Names =
         ["cr4k3r_j4x", "phosphor", "synthwave", "daylight", "meadow", "dawnwave"];
+
+    // Owned windows do not inherit their owner's resources, so every dialog copies the palette when it gets an owner.
+    static Palette() => WindowBase.OwnerProperty.Changed.AddClassHandler<Window>((dialog, change) =>
+    {
+        if (change.NewValue is Window owner) CopyTo(owner, dialog);
+    });
 
     internal static ResourceDictionary Dark => Create(false);
     internal static ResourceDictionary Daylight => Create(true);
@@ -65,7 +72,23 @@ internal static class Palette
         foreach (var entry in palette)
             window.Resources[entry.Key] = entry.Value;
         window.RequestedThemeVariant = light ? ThemeVariant.Light : ThemeVariant.Dark;
+        foreach (var owned in window.OwnedWindows) CopyTo(window, owned);
     }
+
+    private static void CopyTo(Window owner, Window dialog)
+    {
+        // Without an applied palette, both windows use the application defaults.
+        if (!owner.Resources.ContainsKey("Deep")) return;
+        foreach (var key in Keys)
+            if (owner.Resources.TryGetValue(key, out var value)) dialog.Resources[key] = value;
+        dialog.RequestedThemeVariant = owner.RequestedThemeVariant;
+        foreach (var owned in dialog.OwnedWindows) CopyTo(dialog, owned);
+    }
+
+    // Stop and destructive buttons: a true red on every theme. Error stays the theme's own text color, which can be pink.
+    private static SolidColorBrush Danger(bool light) => Brush(light ? "#A50E0E" : "#DC2626");
+    // Red text is too dim on dark backgrounds, so dark themes use white.
+    private static SolidColorBrush DangerInk(bool light) => Brush(light ? "#A50E0E" : "#FFFFFF");
 
     internal static readonly (string Role, string Key)[] ActivityRoles =
     [
@@ -73,10 +96,23 @@ internal static class Palette
         ("spinner_base", "SpinnerBase"), ("spinner_peak", "SpinnerPeak"),
     ];
 
+    // Declared after ActivityRoles: Create reads it, and static fields initialize in order.
+    private static readonly object[] Keys = [.. Create(false).Keys];
+
     private static SolidColorBrush Brush(string color) => new(Color.Parse(color));
 
     private static Color Blend(Color a, Color b, double t) => Color.FromRgb(
         (byte)Math.Round(a.R + (b.R - a.R) * t), (byte)Math.Round(a.G + (b.G - a.G) * t), (byte)Math.Round(a.B + (b.B - a.B) * t));
+
+    // Selected chat row: the theme's sidebar base pulled toward Cercano's own Cyan. The hue is fixed
+    // because several palettes map "Cyan" to teal or purple, and "Lime" belongs to the attention pulse.
+    // Light bases are first lifted toward white so warm paper backgrounds read as blue, not grey.
+    internal static SolidColorBrush SelectionTint(string sidebar, bool light)
+    {
+        var baseColor = Color.Parse(sidebar);
+        if (light) baseColor = Blend(baseColor, Colors.White, 0.6);
+        return new(Blend(baseColor, Color.Parse(light ? "#1763A0" : "#00C8E8"), light ? 0.22 : 0.25));
+    }
 
     // Map the CLI roles in internal/theme/builtins.go to the desktop resource keys.
     private static ResourceDictionary FromCli(bool light,
@@ -98,6 +134,8 @@ internal static class Palette
         ["Body"] = Brush(light ? primary : bright),
         ["Strong"] = Brush(light ? primary : bright),
         ["Error"] = Brush(error),
+        ["Danger"] = Danger(light),
+        ["DangerInk"] = DangerInk(light),
         ["Warning"] = Brush(warn),
         ["Success"] = Brush(success),
         ["Attachment"] = Brush(bufferCode),
@@ -110,11 +148,14 @@ internal static class Palette
         ["Selected"] = Brush("#58829E"), // SelectionBg is shared by these CLI palettes.
         // Text selection highlight (SelectableTextBlock/TextBox SelectionBrush in Fluent).
         ["TextControlSelectionHighlightColor"] = Brush("#58829E"),
-        // Sidebar selected chat: a quiet fill between the surface and its border color.
-        ["SidebarSelected"] = new SolidColorBrush(Blend(Color.Parse(surface), Color.Parse(borderDim), light ? 0.55 : 0.6)),
+        // Sidebar selected chat: a blue tint from Cercano's Cyan, never the attention green.
+        ["SidebarSelected"] = SelectionTint(surface, light),
         // Hovered (not active) chat: a lighter step toward the selected fill.
         ["SidebarHover"] = new SolidColorBrush(Blend(Color.Parse(surface), Color.Parse(borderDim), light ? 0.28 : 0.3)),
         ["Canvas"] = Brush(bgDeep),
+        // Primary action button hover (ActionButtonStyles.axaml): solid primary with background-colored ink.
+        ["ApproveHover"] = Brush(primary),
+        ["ApproveHoverInk"] = Brush(bgDeep),
     };
 
     private static ResourceDictionary Create(bool daylight)
@@ -135,6 +176,8 @@ internal static class Palette
             ["Body"] = Brush(daylight ? "#3B3020" : "#F2E8D9"),
             ["Strong"] = Brush(daylight ? "#3B3020" : "#FFFFFF"),
             ["Error"] = Brush(daylight ? "#B23A3A" : "#FF7878"),
+            ["Danger"] = Danger(daylight),
+            ["DangerInk"] = DangerInk(daylight),
             ["Warning"] = Brush(daylight ? "#9A2D00" : "#FFD24D"),
             ["Success"] = Brush(daylight ? "#1E7A3C" : "#A9CE21"),
             ["Attachment"] = Brush(daylight ? "#174E7A" : "#D9F4FF"),
@@ -149,10 +192,14 @@ internal static class Palette
             ["Selected"] = Brush(daylight ? "#E6D7B0" : "#393939"),
             // Text selection highlight (SelectableTextBlock/TextBox SelectionBrush in Fluent).
             ["TextControlSelectionHighlightColor"] = Brush(daylight ? "#E6D7B0" : "#393939"),
-            // Approved sidebar design B: rounded charcoal fill behind the selected chat.
-            ["SidebarSelected"] = Brush(daylight ? "#E9DCBA" : "#303439"),
+            // Sidebar design B: rounded fill behind the selected chat, tinted from Cyan.
+            ["SidebarSelected"] = SelectionTint(daylight ? "#F6EDD7" : "#202020", daylight),
             ["SidebarHover"] = Brush(daylight ? "#F0E5C9" : "#282A2C"),
             ["Canvas"] = Brush(daylight ? "#F8EFD9" : "#121212"),
+            // Primary action button hover: daylight's Orange is dark brown ink, so both
+            // variants use the solid orange fill with dark text instead.
+            ["ApproveHover"] = Brush("#EA8212"),
+            ["ApproveHoverInk"] = Brush("#1A1A1A"),
         };
         foreach (var (role, key) in ActivityRoles.Concat(ChatBanner.Roles)) dictionary[key] = Brush(roles[role]);
         return dictionary;

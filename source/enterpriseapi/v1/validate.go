@@ -186,7 +186,7 @@ func (p Policy) Validate(expected Scope, now time.Time) error {
 
 func validTask(task string) bool {
 	switch task {
-	case "chat", "compaction", "dispatch", "reconnaissance", "mechanical_development", "investigation", "implementation", "review", "research", "git_land", "watchdog":
+	case "chat", "compaction", "project_organizer", "dispatch", "reconnaissance", "mechanical_development", "investigation", "implementation", "review", "research", "git_land", "watchdog":
 		return true
 	}
 	return false

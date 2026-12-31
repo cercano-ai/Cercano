@@ -20,7 +20,12 @@ public sealed partial class LocalModelsSettings
             ReferenceEquals(row, inventory.SelectedItem) && transferPanel.Children.Contains(button);
         void Offer(string title, ModelAction action)
         {
-            var button = new Button { Content = title };
+            var button = SettingsUi.ActionButton(new() { Content = title }, action switch
+            {
+                ModelAction.Delete => ActionKind.Danger,
+                ModelAction.Download => ActionKind.Primary,
+                _ => ActionKind.Secondary
+            });
             transferPanel.Children.Add(button);
             button.Click += async (_, _) =>
             {
@@ -31,8 +36,8 @@ public sealed partial class LocalModelsSettings
                     return;
                 }
                 transferPanel.Children.Clear();
-                var confirm = new Button { Content = "Delete permanently" };
-                var cancel = new Button { Content = "Keep files" };
+                var confirm = SettingsUi.ActionButton(new() { Content = "Delete permanently" }, ActionKind.Danger);
+                var cancel = SettingsUi.ActionButton(new() { Content = "Keep files" });
                 transferPanel.Children.Add(Label($"Delete {row.Name} ({row.Runtime}) from {service.Address}? All parts of this download will be removed for every client of this agent. This cannot be undone.", 15, "Body"));
                 transferPanel.Children.Add(cancel);
                 transferPanel.Children.Add(confirm);

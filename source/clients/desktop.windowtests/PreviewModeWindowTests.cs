@@ -311,6 +311,21 @@ public sealed class PreviewModeWindowTests
     });
 
     [AvaloniaFact]
+    public Task ClosingTheLastPreviewRestoresTheWorkspaceBackground() => Run(async f =>
+    {
+        Palette.Apply(f.Window, Palette.Names[0]);
+        await f.OpenImage();
+        var area = f.Get<Border>("PreviewImageArea");
+        Assert.Equal(((Avalonia.Media.ISolidColorBrush)f.Window.Resources["Canvas"]!).Color,
+            ((Avalonia.Media.ISolidColorBrush)area.Background!).Color);
+        f.Model.ClosePreviewTab(Assert.Single(f.Model.PreviewTabs));
+        f.Layout();
+        var deep = ((Avalonia.Media.ISolidColorBrush)f.Window.Resources["Deep"]!).Color;
+        Assert.Equal(new SKColor(deep.R, deep.G, deep.B),
+            EmptyPreviewBackgroundWindowTests.PaneBodyPixel(f.Window, f.Get<Grid>("PreviewPane")));
+    });
+
+    [AvaloniaFact]
     public Task HelpAboveTheOverlayClosesFirst() => Run(async f =>
     {
         await f.OpenImage();

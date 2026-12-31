@@ -7,7 +7,8 @@ namespace Cercano.Desktop;
 /// <summary>
 /// Display-only projection of transcript rows into Markdown blocks. Row text is
 /// never mutated; rendering goes through the same text/run controls as
-/// assistant Markdown (no HTML, no images, no hyperlinks launched).
+/// assistant Markdown (no HTML, no images). Info links use the transcript's safe
+/// link routing; tool rows launch no hyperlinks.
 /// </summary>
 internal static partial class TranscriptDisplay
 {
@@ -26,14 +27,29 @@ internal static partial class TranscriptDisplay
 
     /// Whether the row renders through Markdown blocks rather than the flat body.
     internal static bool UsesBlocks(TranscriptRow row) => row.Blocks == null &&
-        (row.Kind == TranscriptKind.Info || (row.Kind == TranscriptKind.Tool && row.ToolUseId != null));
+        (row.Kind == TranscriptKind.Info || IsPause(row) || (row.Kind == TranscriptKind.Tool && row.ToolUseId != null));
+
+    // A pause block can gain or lose its question while shown, so it always gets a block panel.
+    private static bool IsPause(TranscriptRow row) => row is { Kind: TranscriptKind.Error, Heading: not null };
 
     /// Blocks for a row; null keeps the literal monospace body (collapsed tool rows).
     internal static IReadOnlyList<MarkdownBlock>? Blocks(TranscriptRow row) => row.Kind switch
     {
         TranscriptKind.Info => Info(row.Text),
+        TranscriptKind.Error when row.Alert is { } alert => Alert(alert),
         _ => null
     };
+
+    // Parsed separately, so unclosed Markdown in the question cannot swallow the rest. The
+    // reason stays literal, as in a pause without a question.
+    private static IReadOnlyList<MarkdownBlock> Alert(PauseAlert alert)
+    {
+        var blocks = new List<MarkdownBlock>(Info(alert.Question));
+        if (alert.Reason.Length != 0)
+            blocks.Add(new MarkdownParagraph([new(PauseAlert.ReasonLabel, MarkdownStyle.Strong), new(alert.Reason)]));
+        blocks.Add(new MarkdownParagraph([new(alert.Status)]));
+        return blocks;
+    }
 
     internal static IReadOnlyList<MarkdownBlock> Info(string text)
     {

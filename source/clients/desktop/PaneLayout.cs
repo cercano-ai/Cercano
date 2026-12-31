@@ -24,6 +24,7 @@ public sealed class PaneLayout
     private double _previewWidth = DefaultPreviewWidth;
     private bool? _projectsOverride;
     private bool? _previewOverride;
+    private SidePane _lastShown;
 
     public PaneSizes Measure(double width)
     {
@@ -45,6 +46,7 @@ public sealed class PaneLayout
     {
         // Toggling back to the automatic choice hands control back to resizing.
         var before = Visibility(width);
+        if (!(pane == SidePane.Projects ? before.Projects : before.Preview)) _lastShown = pane;
         if (pane == SidePane.Projects)
         {
             _projectsOverride = null;
@@ -64,6 +66,7 @@ public sealed class PaneLayout
     {
         var current = Visibility(width);
         if (pane == SidePane.Projects ? current.Projects : current.Preview) return;
+        _lastShown = pane;
         if (pane == SidePane.Projects) _projectsOverride = true;
         else _previewOverride = true;
     }
@@ -98,6 +101,9 @@ public sealed class PaneLayout
         }
         if (width < required && preview && _previewOverride is null)
             preview = false;
+        // A zoomed-in window can be too narrow for both minimum widths; keep the pane shown last.
+        if (projects && preview && width < ProjectsMinimum + PreviewMinimum + 2 * SplitterWidth)
+            return (_lastShown == SidePane.Projects, _lastShown == SidePane.Preview);
         return (projects, preview);
     }
 }

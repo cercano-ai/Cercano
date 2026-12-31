@@ -1,5 +1,7 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
@@ -31,6 +33,16 @@ public sealed class DesktopApp : Application
     public override void Initialize()
     {
         Styles.Add(new FluentTheme());
+        Styles.Add(new ActionButtonStyles());
+        // Dialogs use the same page and text colors as the main window.
+        Styles.Add(new Style(x => x.OfType<Window>())
+        {
+            Setters =
+            {
+                new Setter(Window.BackgroundProperty, new DynamicResourceExtension("Deep")),
+                new Setter(Window.ForegroundProperty, new DynamicResourceExtension("Body")),
+            }
+        });
         Resources.ThemeDictionaries[ThemeVariant.Dark] = Palette.Dark;
         Resources.ThemeDictionaries[ThemeVariant.Light] = Palette.Daylight;
     }
@@ -80,6 +92,8 @@ public sealed class DesktopApp : Application
                 "Cercano", "appearance.json"), desktop.Args?.Contains("--daylight") == true);
             window.LoadWindowSize(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Cercano", "window.json"));
+            window.LoadAppZoom(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Cercano", "zoom.json"));
             window.ApplyUpdatePlacement();
             var lifetime = new CancellationTokenSource();
             var token = lifetime.Token;

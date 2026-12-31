@@ -34,8 +34,8 @@ public sealed partial class GeneralSettings
 {
     private static readonly string[] ApprovalModes = ["strict", "permissive", "bypass"];
     private readonly ComboBox approval = Choice(new() { Name = "ApprovalMode", ItemsSource = new[] { "Strict", "Permissive", "Bypass" } });
-    private readonly Button review = ActionButton(new() { Content = "Review change" }, "Cyan"),
-        confirm = ActionButton(new() { Content = "Confirm change" }, "Gold", "Create"), cancel = ActionButton(new() { Content = "Cancel" }, "Body");
+    private readonly Button review = ActionButton(new() { Content = "Review change" }),
+        confirm = ActionButton(new() { Content = "Confirm change" }, ActionKind.Primary), cancel = ActionButton(new() { Content = "Cancel" });
     private readonly TextBlock approvalStatus = Text("");
     private WorkspaceViewModel approvalWorkspace = null!;
     private GeneralScope approvalScope;

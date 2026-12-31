@@ -100,7 +100,70 @@ func acquireOwnership(ctx context.Context, store Store, id, host, handover strin
 	return acquireOwnershipFrom(ctx, store, id, host, handover, "", "")
 }
 
+// ErrConversationNotFresh: AcquireFreshOwnership found an existing chat row or
+// any ownership record (owned, reserved or released) for the ID. Nothing changed.
+var ErrConversationNotFresh = errors.New("conversation id already exists")
+
+// AcquireFreshOwnership acquires only a genuinely new ID: no conversation row
+// and no ownership record of any state, checked in the acquiring transaction.
+// It never acquires, recovers or re-owns an existing chat.
+func AcquireFreshOwnership(ctx context.Context, store Store, conversationID, hostInstance string) (*Ownership, error) {
+	return acquireOwnershipChecked(ctx, store, conversationID, hostInstance, "", "", "", true)
+}
+
+// AbandonFresh undoes a fresh acquisition whose initialization was proven not
+// to have written: it deletes the exact owned record only while no
+// conversation row exists, then unlocks. Any failure retains the lock and the
+// capability stays unusable; callers must then treat the record as unresolved.
+func (o *Ownership) AbandonFresh(ctx context.Context) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.lock == nil {
+		return fmt.Errorf("ownership capability is closed")
+	}
+	o.usable.Store(false)
+	tx, err := o.store.beginWrite(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = o.store.checkOwnershipContract(ctx, tx); err != nil {
+		return err
+	}
+	var rows int
+	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM conversations WHERE id=?`, o.conversation).Scan(&rows); err != nil {
+		return err
+	}
+	if rows != 0 {
+		return fmt.Errorf("conversation %q exists; fresh acquisition cannot be abandoned", o.conversation)
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM conversation_ownership WHERE conversation_id=? AND owner=? AND epoch=? AND state='owned' AND handover=''`, o.conversation, o.owner, o.epoch)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		if err == nil {
+			err = fmt.Errorf("stale ownership epoch")
+		}
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("abandonment commit uncertain; lock retained; inspect durable state: %w", err)
+	}
+	for _, f := range o.recoveryLocks {
+		f.Close()
+	}
+	o.recoveryLocks = nil
+	err = o.lock.Close()
+	o.lock = nil
+	return err
+}
+
 func acquireOwnershipFrom(ctx context.Context, store Store, id, host, handover, sourceHost, sourceEpoch string) (*Ownership, error) {
+	return acquireOwnershipChecked(ctx, store, id, host, handover, sourceHost, sourceEpoch, false)
+}
+
+func acquireOwnershipChecked(ctx context.Context, store Store, id, host, handover, sourceHost, sourceEpoch string, fresh bool) (*Ownership, error) {
 	s, err := ownershipStore(store)
 	if err != nil {
 		return nil, err
@@ -139,6 +202,15 @@ func acquireOwnershipFrom(ctx context.Context, store Store, id, host, handover, 
 	err = tx.QueryRowContext(ctx, `SELECT state,destination,handover,owner,epoch FROM conversation_ownership WHERE conversation_id=?`, id).Scan(&state, &destination, &pending, &owner, &epoch)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
+	}
+	if fresh {
+		var rows int
+		if qerr := tx.QueryRowContext(ctx, `SELECT count(*) FROM conversations WHERE id=?`, id).Scan(&rows); qerr != nil {
+			return nil, qerr
+		}
+		if err == nil || rows != 0 {
+			return nil, &OwnershipConflict{Cause: fmt.Errorf("%w: %q", ErrConversationNotFresh, id)}
+		}
 	}
 	if handover == "" {
 		if err == nil && state != "released" {

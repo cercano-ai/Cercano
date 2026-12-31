@@ -16,7 +16,7 @@ using Avalonia.VisualTree;
 namespace Cercano.Desktop;
 
 /// <summary>Workspace composer. Inherits the WorkspaceViewModel as its DataContext and owns its Child.</summary>
-public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChangedEventArgs>
+public sealed partial class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChangedEventArgs>
 {
     public static readonly StyledProperty<KeyGesture?> SendGestureProperty =
         AvaloniaProperty.Register<ChatEditor, KeyGesture?>(nameof(SendGesture),
@@ -53,21 +53,27 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
     {
         ListenForKeys(this);
         DragDrop.SetAllowDrop(this, true);
-        DragDrop.AddDragOverHandler(this, (_, e) =>
-        {
-            if (!e.DataTransfer.Contains(DataFormat.File)) return;
-            e.DragEffects &= DragDropEffects.Copy;
-            e.Handled = true;
-        });
-        DragDrop.AddDropHandler(this, async (_, e) =>
-        {
-            if (!e.DataTransfer.Contains(DataFormat.File)) return;
-            e.Handled = true;
-            e.DragEffects &= DragDropEffects.Copy;
-            if (e.DragEffects == DragDropEffects.Copy)
-                await AttachFilesAsync(() => Task.FromResult<IReadOnlyList<IStorageItem>>(
-                    e.DataTransfer.TryGetFiles()?.ToArray() ?? []));
-        });
+        DragDrop.AddDragOverHandler(this, (_, e) => DragOverFiles(e));
+        DragDrop.AddDropHandler(this, async (_, e) => await DropFilesAsync(e));
+    }
+
+    // Shared by the prompt and the rest of the Main conversation area so every drop
+    // is handled once and attaches through the same guarded path as + Image.
+    internal static void DragOverFiles(DragEventArgs e)
+    {
+        if (!e.DataTransfer.Contains(DataFormat.File)) return;
+        e.DragEffects &= DragDropEffects.Copy;
+        e.Handled = true;
+    }
+
+    internal async Task DropFilesAsync(DragEventArgs e)
+    {
+        if (!e.DataTransfer.Contains(DataFormat.File)) return;
+        e.Handled = true;
+        e.DragEffects &= DragDropEffects.Copy;
+        if (e.DragEffects == DragDropEffects.Copy)
+            await AttachFilesAsync(() => Task.FromResult<IReadOnlyList<IStorageItem>>(
+                e.DataTransfer.TryGetFiles()?.ToArray() ?? []));
     }
 
     internal void FocusDraftForSidebarSwitch()
@@ -141,6 +147,8 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
         {
             editor = new DraftBox(id) { FontSize = textSize };
             editor.PastingFromClipboard += Paste;
+            editor.ImageMarkerDeleted += image => { if (IsCurrent(model, editor)) model.DetachImage(image); };
+            editor.CuttingToClipboard += (_, _) => { if (IsCurrent(model, editor)) model.DeletingSelection(); };
             editor.Bind(TextBox.BackgroundProperty, new DynamicResourceExtension("Surface"));
             // Capture the owner and key, never give a retained TextBox a TwoWay binding
             // to a Draft path whose target changes with the workspace selection.
@@ -163,6 +171,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
 
         // Avoid resetting native undo/selection by echoing unchanged text when switching chats.
         if (editor.Text != model.Draft) editor.Text = model.Draft;
+        editor.Images = model.Thumbnails;
         if (!IsCurrent(model, editor) && ReferenceEquals(model, workspace) && id == DraftId(model))
         {
             var restoreFocus = Child?.IsFocused == true;
@@ -267,6 +276,8 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
         var firstDown = down.Add(KeyIdentity(e));
         if (e.Handled || workspace is not { } model || e.Source is not DraftBox editor ||
             !IsCurrent(model, editor)) return;
+        if (e.Key is Key.Back or Key.Delete && editor.SelectionStart != editor.SelectionEnd && !editor.IsReadOnly &&
+            editor.CanInterceptSend) model.DeletingSelection();
         // Tab accepts the follow-up prompt exactly as the terminal does: it only
         // fills the draft, it never sends. With a non-empty draft Tab is unchanged.
         if (e.Key == Key.Tab && e.KeyModifiers == KeyModifiers.None && editor.CanInterceptSend && !model.ChangingChat)
@@ -312,6 +323,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
             e.Handled = true;
             if (!firstDown || string.IsNullOrEmpty(editor.Text)) return;
             // Replace the selection rather than assign Text so the clear stays undoable.
+            model.DeletingSelection();
             editor.SelectAll();
             editor.SelectedText = "";
             return;
@@ -335,6 +347,20 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
     private sealed class DraftBox : TextBox
     {
         private TextPresenter? presenter;
+        private IReadOnlyList<DraftImage> images = [];
+
+        /// The images attached to the current text.
+        internal IReadOnlyList<DraftImage> Images
+        {
+            get => images;
+            set
+            {
+                if (images.SequenceEqual(value)) return;
+                images = value;
+                (presenter as DraftPresenter)?.RefreshMarkers();
+            }
+        }
+        internal event Action<DraftImage>? ImageMarkerDeleted;
 
         public DraftBox(string draftId)
         {
@@ -347,6 +373,7 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
             MinHeight = 68;
             MaxHeight = 170;
             BorderThickness = new Thickness(0);
+            Template = DraftPresenter.BoxTemplate;
         }
 
         internal string DraftId { get; }
@@ -359,6 +386,28 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
         {
             base.OnApplyTemplate(e);
             presenter = e.NameScope.Find<TextPresenter>("PART_TextPresenter");
+        }
+
+        // Select the attached marker beside the caret and let the native key delete it,
+        // which keeps the caret and undo handling identical to any other deletion.
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            DraftImage? deleted = null;
+            if (e.Key is Key.Back or Key.Delete && !IsReadOnly && CanInterceptSend && SelectionStart == SelectionEnd &&
+                Application.Current?.PlatformSettings?.HotkeyConfiguration.Cut.Any(cut => cut.Matches(e)) != true)
+            {
+                var caret = CaretIndex;
+                foreach (var (start, length, image) in WorkspaceViewModel.ImageMarkers(Text, images))
+                {
+                    if (caret != (e.Key == Key.Back ? start + length : start)) continue;
+                    SelectionStart = e.Key == Key.Back ? start : start + length;
+                    SelectionEnd = caret;
+                    deleted = image;
+                    break;
+                }
+            }
+            base.OnKeyDown(e);
+            if (deleted != null) ImageMarkerDeleted?.Invoke(deleted);
         }
     }
 }

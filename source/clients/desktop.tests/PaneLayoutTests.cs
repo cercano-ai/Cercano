@@ -93,6 +93,18 @@ public sealed class PaneLayoutTests
         Assert.Equal(saved, layout.Measure(1440));
     }
 
+    [Fact]
+    public void PaneShownLastWinsWhenZoomLeavesNoRoomForBoth()
+    {
+        var layout = new PaneLayout();
+        layout.Toggle(SidePane.Projects, 400);
+        Assert.Equal((true, false), (layout.Measure(400).ProjectsVisible, layout.Measure(400).PreviewVisible));
+        layout.Toggle(SidePane.Preview, 400);
+        Assert.Equal((false, true), (layout.Measure(400).ProjectsVisible, layout.Measure(400).PreviewVisible));
+        // Both return once the minimum widths fit again.
+        Assert.Equal((true, true), (layout.Measure(800).ProjectsVisible, layout.Measure(800).PreviewVisible));
+    }
+
     private static bool IsVisible(PaneSizes sizes, SidePane pane) =>
         pane == SidePane.Projects ? sizes.ProjectsVisible : sizes.PreviewVisible;
 

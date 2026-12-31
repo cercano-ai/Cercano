@@ -45,7 +45,7 @@ internal sealed class ContextMaintenance : StackPanel
             button.Click += (_, _) => _ = RunAsync(command);
             row.Children.Add(SettingsUi.ActionButton(button));
         }
-        row.Children.Add(SettingsUi.ActionButton(cancel, "Muted"));
+        row.Children.Add(SettingsUi.ActionButton(cancel));
         Children.Add(SettingsUi.Heading("Context maintenance"));
         Children.Add(SettingsUi.Card(SettingsUi.Stack(12,
             SettingsUi.Text("Rebuild, compact, clear or elide the agent's context for this chat. Saved messages are never deleted."),

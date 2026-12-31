@@ -29,10 +29,10 @@ internal sealed class SetupWizardWindow : Window
     private readonly TextBlock stepText = new() { TextWrapping = TextWrapping.Wrap, MaxWidth = 520 };
     private readonly StackPanel choices = new() { Spacing = 8, MaxWidth = 520 };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, MaxWidth = 520 };
-    private readonly Button backButton = new() { Content = "Back" };
-    private readonly Button nextButton = new() { Content = "Next" };
-    private readonly Button applyButton = new() { Content = "Apply setup", IsVisible = false };
-    private readonly Button cancelButton = new() { Content = "Cancel" };
+    private readonly Button backButton = new Button { Content = "Back" }.As(ActionKind.Secondary);
+    private readonly Button nextButton = new Button { Content = "Next" }.As(ActionKind.Primary);
+    private readonly Button applyButton = new Button { Content = "Apply setup", IsVisible = false }.As(ActionKind.Primary);
+    private readonly Button cancelButton = new Button { Content = "Cancel" }.As(ActionKind.Secondary);
 
     public SetupWizardWindow(ISetupWizardSession session, SetupWizardFlow flow)
     {
@@ -158,7 +158,7 @@ internal sealed class SetupWizardWindow : Window
             {
                 Content = $"Use {flow.AccountLabel(accountName)}" + (accountName == flow.ActiveProfile ? " (active)" : ""),
                 Tag = accountName,
-            };
+            }.As(ActionKind.Secondary);
             button.Click += (_, _) =>
             {
                 flow.SelectExistingAccount(accountName);
@@ -169,9 +169,9 @@ internal sealed class SetupWizardWindow : Window
         }
         if (choices.Children.Count == 0)
             stepText.Text = "No connected cloud accounts yet. Connected accounts stay connected even if you cancel.";
-        var claude = new Button { Content = "Add account (Claude sign-in)", IsEnabled = session.CanLogin && !session.IsPinned };
+        var claude = new Button { Content = "Add account (Claude sign-in)", IsEnabled = session.CanLogin && !session.IsPinned }.As(ActionKind.Secondary);
         claude.Click += async (_, _) => await RunLoginAsync(claude: true);
-        var chatgpt = new Button { Content = "Add account (ChatGPT sign-in)", IsEnabled = session.CanLogin && !session.IsPinned };
+        var chatgpt = new Button { Content = "Add account (ChatGPT sign-in)", IsEnabled = session.CanLogin && !session.IsPinned }.As(ActionKind.Secondary);
         chatgpt.Click += async (_, _) => await RunLoginAsync(claude: false);
         choices.Children.Add(claude);
         choices.Children.Add(chatgpt);
@@ -196,7 +196,7 @@ internal sealed class SetupWizardWindow : Window
             PlaceholderText = "API key", PasswordChar = '•', IsUndoEnabled = false, IsEnabled = false,
         };
         keyField = field;
-        var connect = new Button { Content = "Connect", IsEnabled = false };
+        var connect = new Button { Content = "Connect", IsEnabled = false }.As(ActionKind.Primary);
         void UpdateConnect() => connect.IsEnabled = field.IsEnabled && !string.IsNullOrWhiteSpace(field.Text) &&
             (!custom.IsVisible || (!string.IsNullOrWhiteSpace(name.Text) &&
                 SetupWizardFlow.IsCustomEndpoint(endpoint.Text?.Trim() ?? "")));
@@ -257,7 +257,7 @@ internal sealed class SetupWizardWindow : Window
         var profile = flow.Profiles.FirstOrDefault(p => p.Name == flow.State.CloudProfile && p.HasKey);
         if (profile is null || !session.CanLogin || session.IsPinned ||
             profile.Flavor is not ("chat_completions" or "messages" or "responses")) return;
-        var edit = new Button { Content = "Edit provider quality models" };
+        var edit = new Button { Content = "Edit provider quality models" }.As(ActionKind.Secondary);
         choices.Children.Add(edit);
         edit.Click += (_, _) =>
         {
@@ -349,7 +349,7 @@ internal sealed class SetupWizardWindow : Window
             ClearLoginCode();
             choices.Children.Clear();
             choices.IsEnabled = true;
-            var cancel = new Button { Content = "Cancel sign-in" };
+            var cancel = new Button { Content = "Cancel sign-in" }.As(ActionKind.Secondary);
             cancel.Click += (_, _) => { ClearLoginCode(); choices.IsEnabled = false; attempt.Cancel(); };
             choices.Children.Add(cancel);
             if (step is null) return;
@@ -362,7 +362,7 @@ internal sealed class SetupWizardWindow : Window
             AddPage(manual, "Open manual sign-in page (paste the returned code below)");
             var code = new TextBox { PlaceholderText = "Sign-in code", PasswordChar = '•', IsUndoEnabled = false };
             loginCode = code;
-            var submit = new Button { Content = "Submit code", IsEnabled = false };
+            var submit = new Button { Content = "Submit code", IsEnabled = false }.As(ActionKind.Primary);
             code.TextChanging += (_, _) => submit.IsEnabled = !string.IsNullOrWhiteSpace(code.Text);
             submit.Click += async (_, _) =>
             {
@@ -385,7 +385,7 @@ internal sealed class SetupWizardWindow : Window
         void AddPage(Uri? page, string label)
         {
             if (page is null) return;
-            var open = new Button { Content = label };
+            var open = new Button { Content = label }.As(ActionKind.Secondary);
             open.Click += async (_, _) =>
             {
                 if (token.IsCancellationRequested) return;
@@ -410,7 +410,7 @@ internal sealed class SetupWizardWindow : Window
         var accounts = flow.Profiles.Where(p => p.HasKey).ToList();
         if (accounts.Count > 0)
         {
-            var cloud = new Button { Content = "Cloud processing" };
+            var cloud = new Button { Content = "Cloud processing" }.As(ActionKind.Secondary);
             cloud.Click += (_, _) =>
             {
                 flow.ChoosePreference("cloud_open", useLocal: false, secondary: "");
@@ -431,7 +431,7 @@ internal sealed class SetupWizardWindow : Window
                 choices.Children.Add(new TextBlock { Text = "Secondary cloud account for Cloud + local helpers" });
                 choices.Children.Add(secondary);
             }
-            var balanced = new Button { Content = "Cloud + local helpers" };
+            var balanced = new Button { Content = "Cloud + local helpers" }.As(ActionKind.Secondary);
             balanced.Click += (_, _) =>
             {
                 flow.ChoosePreference("balanced", useLocal: true,
@@ -441,7 +441,7 @@ internal sealed class SetupWizardWindow : Window
             choices.Children.Add(balanced);
         }
         var localBlock = flow.LocalResourceBlock();
-        var local = new Button { Content = "Local only", IsEnabled = localBlock.Length == 0 };
+        var local = new Button { Content = "Local only", IsEnabled = localBlock.Length == 0 }.As(ActionKind.Secondary);
         local.Click += (_, _) =>
         {
             flow.ChoosePreference("local", useLocal: true, secondary: "");

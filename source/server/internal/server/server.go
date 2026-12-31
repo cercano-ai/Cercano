@@ -238,6 +238,7 @@ type Server struct {
 	taskWakeWG              sync.WaitGroup
 	backgroundWorkAdmission func(context.Context) (context.Context, func(), error)
 	taskWakePending         map[string]bool
+	organizerReviews        organizerReviewRegistry
 }
 
 // beginTurn delegates to the turn broker. It registers a new turn for conv,

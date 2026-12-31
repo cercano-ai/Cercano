@@ -481,6 +481,12 @@
       "quality": "economy"
     },
     {
+      "id": "project_organizer",
+      "label": "Project organizer",
+      "destination": "secondary",
+      "quality": "economy"
+    },
+    {
       "id": "dispatch",
       "label": "Default dispatch",
       "destination": "secondary",

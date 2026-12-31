@@ -33,7 +33,7 @@ public sealed record ApprovalSection(string Label, string? Text, IReadOnlyList<s
 public sealed record ApprovalReview(string Approve, string Decline, IReadOnlyList<ApprovalSection> Sections, string Consequences);
 
 // The command captures the rendered request, never a mutable 'current request' ID.
-public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, bool, Task> decide)
+public sealed partial class ToolPrompt(string heading, string details, Func<ToolPrompt, bool, Task> decide)
 {
     public string Heading => heading;
     public string Details => details;
@@ -42,8 +42,12 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
     public string? AdditionalArguments { get; private init; }
     public ApprovalReview? Review { get; private init; }
     public bool HasReview => Review != null;
+    // Only the autonomous review's approve action starts a run (and shows the play glyph).
+    public bool StartsRun { get; private init; }
     public string DenyLabel => Review?.Decline ?? "Deny";
     public bool HasPlanSummary => PlanReason != null;
+    // Every approval row uses the shared action styles; allowing a destructive request is red.
+    public bool Destructive { get; private init; }
     public bool HasPlanEffort => PlanEffort != null;
     public bool HasDetails => Details.Length != 0;
     public bool ShowLegacyAdditionalArguments => !HasReview && AdditionalArguments != null;
@@ -59,7 +63,7 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
         var heading = $"{risk}Allow {request.ToolName} once?";
 
         // Free-form disclosures are not evidence that an argument is shown.
-        var review = request.ToolName is "request_plan_approval" or "request_autonomous_execution";
+        var review = request.ToolName is "request_plan_approval" or "request_autonomous_execution" or SuggestAutonomousTool or AutoExitTool;
         if ((!request.Destructive && (review || request.ToolName == "suggest_plan")) || request.ToolName == "plan_experiment")
         {
             try
@@ -67,7 +71,15 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
                 using var doc = JsonDocument.Parse(args);
                 if (doc.RootElement.ValueKind == JsonValueKind.Object && ReadFields(doc.RootElement) is { } fields)
                 {
-                    if (review && ReadApprovalReview(request.ToolName == "request_plan_approval", fields, disclosure, decide) is { } native)
+                    if (request.ToolName == SuggestAutonomousTool)
+                    {
+                        if (ReadSuggestAutonomousReview(fields, disclosure, decide) is { } brief) return brief;
+                    }
+                    else if (request.ToolName == AutoExitTool)
+                    {
+                        if (ReadAutoExitReview(fields, disclosure, decide) is { } exit) return exit;
+                    }
+                    else if (review && ReadApprovalReview(request.ToolName == "request_plan_approval", fields, disclosure, decide) is { } native)
                         return native;
                     if (request.ToolName == "suggest_plan" && StringField(fields, "reason") is { } reason)
                     {
@@ -82,6 +94,7 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
                     else if (request.ToolName == "plan_experiment" && ExperimentArgumentsShown(fields, disclosure))
                         return new(heading, disclosure, decide)
                         {
+                            Destructive = request.Destructive,
                             AdditionalArguments = RemainingFields(fields, ["package", "test"])
                         };
                 }
@@ -94,7 +107,7 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
         }
 
         var details = string.IsNullOrEmpty(disclosure) ? args : string.IsNullOrEmpty(args) ? disclosure : disclosure + "\n" + args;
-        return new(heading, details, decide);
+        return new(heading, details, decide) { Destructive = request.Destructive };
     }
 
     private static Dictionary<string, JsonProperty>? ReadFields(JsonElement obj)
@@ -188,7 +201,8 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
                     "In Git, approval commits only the spec and plan on the current branch. If the commit fails, you stay in plan mode. Outside Git, no commit is made.")
                 : new("Start autonomous run", "Not now", sections,
                     "Tool permissions still apply. If you choose Not now, the plan stays approved and this turn ends."),
-            AdditionalArguments = RemainingFields(fields, represented)
+            AdditionalArguments = RemainingFields(fields, represented),
+            StartsRun = !plan
         };
     }
 

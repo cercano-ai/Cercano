@@ -27,6 +27,7 @@ public sealed class ProjectHeaderChevronWindowTests(ITestOutputHelper output)
         var model = new WorkspaceViewModel();
         await model.LoadAsync(session, "fixture", CancellationToken.None);
         await model.ConfigureNavigationAsync("fixture", new ChatNavigation(Path.Combine(root.FullName, "navigation.json")));
+        model.ToggleProject(project); // Folders start folded; open it to probe both states.
         var window = new MainWindow { DataContext = model, Width = 1440, Height = 860 };
         Palette.Apply(window, Palette.Names[0]);
         try

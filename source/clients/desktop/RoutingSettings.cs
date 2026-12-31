@@ -18,8 +18,8 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
     private readonly Action? openRuntime;
     private readonly TextBlock status = Text("");
     private readonly TextBlock validation = Text("", 14, "Error");
-    private readonly Button save = ActionButton(new() { Content = "Save routing", IsEnabled = false }, "Gold", "Create");
-    private readonly Button refresh = ActionButton(new() { Content = "Refresh", IsEnabled = false }, "Cyan");
+    private readonly Button save = ActionButton(new() { Content = "Save routing", IsEnabled = false }, ActionKind.Primary);
+    private readonly Button refresh = ActionButton(new() { Content = "Refresh", IsEnabled = false });
     private readonly StackPanel editor = new() { Spacing = 26 };
     private GeneralScope scope;
     private CancellationTokenSource? visit;
@@ -161,7 +161,8 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
     // Stable task keys from config.TaskDefinitions. Empty values inherit agent defaults;
     // never materialize defaults or replace unknown task/assignment data on unrelated edits.
     private static readonly (string Key, string Label)[] Tasks = [
-        ("chat", "Chat"), ("compaction", "Compaction & recap"), ("dispatch", "Default dispatch"),
+        ("chat", "Chat"), ("compaction", "Compaction & recap"), ("project_organizer", "Project organizer"),
+        ("dispatch", "Default dispatch"),
         ("reconnaissance", "Reconnaissance"), ("mechanical_development", "Mechanical development"),
         ("investigation", "Investigation"), ("implementation", "Implementation"), ("review", "Review"),
         ("research", "Research"), ("git_land", "Git land"), ("watchdog", "Watchdog")
@@ -218,7 +219,7 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
         }
         foreach (var (key, value) in routes.Tasks.Where(pair => !Tasks.Any(t => t.Key == pair.Key)))
             rows.Children.Add(TaskRow(Text(key + " (read-only)"), Text(value.Destination), Text(value.Quality)));
-        var reset = ActionButton(new Button { Content = "Reset task defaults" }, "Cyan");
+        var reset = ActionButton(new Button { Content = "Reset task defaults" });
         reset.Click += (_, _) =>
         {
             if (!Current || busy || !editor.IsEnabled || draft != routes) return;
@@ -287,7 +288,7 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
     private Control LocalRuntime()
     {
         if (openRuntime == null) return Text("Configured in Runtime", 14, "Body");
-        var link = ActionButton(new Button(), "Body");
+        var link = ActionButton(new Button());
         link.HorizontalAlignment = HorizontalAlignment.Stretch;
         link.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         link.Content = Columns("*,Auto", Text("Configured in Runtime", 14, "Body"), Label("Runtime  ↗", "Cyan", 12));

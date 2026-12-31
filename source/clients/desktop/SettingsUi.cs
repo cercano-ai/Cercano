@@ -29,6 +29,12 @@ internal static class SettingsUi
     {
         page.Margin = new(40, 32, 40, 48);
         page.MaxWidth = 1020 - 80;
+        UseBodyFont(page);
+    }
+
+    /// <summary>Body copy inherits the sans face; fields keep the monospace one.</summary>
+    internal static void UseBodyFont(Control page)
+    {
         if (Body == null) return;
         page.SetValue(TextElement.FontFamilyProperty, Body);
         // Field values are model names, addresses, keys and colors; the composer sample previews the Menlo composer.
@@ -140,17 +146,14 @@ internal static class SettingsUi
         return box;
     }
 
-    /// <summary>Monospace action button. Use the "Create" fill for a section's main action.</summary>
-    internal static Button ActionButton(Button button, string ink = "Gold", string fill = "Deep")
+    /// <summary>Settings-sized monospace button in a shared action style. Use Primary for a section's main action.</summary>
+    internal static Button ActionButton(Button button, ActionKind kind = ActionKind.Secondary)
     {
         button.FontFamily = Mono;
         button.FontSize = 13;
-        button.CornerRadius = new(5);
         button.Padding = new(10, 7);
         button.VerticalAlignment = VerticalAlignment.Center;
-        button.Bind(Button.ForegroundProperty, new DynamicResourceExtension(ink));
-        button.Bind(Button.BackgroundProperty, new DynamicResourceExtension(fill));
-        return button;
+        return button.As(kind);
     }
 
     internal static StackPanel Stack(double spacing, params Control[] children)

@@ -657,7 +657,7 @@ internal sealed class SetupWizardFlow
             var destination = State.Preference switch
             {
                 "local" => "local",
-                "balanced" when task is "compaction" or "watchdog" => "local",
+                "balanced" when task is "compaction" or "project_organizer" or "watchdog" => "local",
                 "balanced" when task is "dispatch" or "reconnaissance" or "mechanical_development" or "git_land" => "secondary",
                 _ => "primary",
             };
@@ -668,7 +668,7 @@ internal sealed class SetupWizardFlow
 
     internal static readonly string[] TaskNames =
     [
-        "chat", "compaction", "dispatch", "reconnaissance", "mechanical_development",
+        "chat", "compaction", "project_organizer", "dispatch", "reconnaissance", "mechanical_development",
         "investigation", "implementation", "review", "research", "git_land", "watchdog",
     ];
 

@@ -44,6 +44,63 @@ public sealed class SetupWizardNavigationTests
         Assert.False(app.Store.Exists);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WizardButtonsUseSharedActionStyles(bool daylight)
+    {
+        using var app = new Fixture();
+        var wizard = await app.OpenAsync();
+        wizard.RequestedThemeVariant = daylight ? Avalonia.Styling.ThemeVariant.Light : Avalonia.Styling.ThemeVariant.Dark;
+        wizard.UpdateLayout();
+        ActionButtonProbe.Check(wizard, ButtonFor(wizard, "Next"), "action-primary");
+        ActionButtonProbe.Check(wizard, ButtonFor(wizard, "Cancel"), "action-secondary");
+        ActionButtonProbe.Check(wizard, ButtonFor(wizard, "Use fixture (active)"), "action-secondary");
+        Assert.Empty(app.Agent.Writes);
+    }
+
+    // Like the theme, the app zoom reaches the wizard and follows changes while it is open, without stacking.
+    [AvaloniaFact]
+    public async Task WizardFollowsTheOwnerZoom()
+    {
+        using var app = new Fixture();
+        var zoom = typeof(MainWindow).GetMethod("SetZoom", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        zoom.Invoke(app.Owner, [200]);
+        var wizard = await app.OpenAsync();
+        double Scale() => Avalonia.VisualExtensions.TransformToVisual(ButtonFor(wizard, "Next"), wizard)!.Value.M11;
+        Assert.Equal(2, Scale(), 6);
+        Assert.Equal(1040, wizard.MinWidth); // 520 at 100%.
+        zoom.Invoke(app.Owner, [110]);
+        wizard.UpdateLayout();
+        Assert.Equal(1.1, Scale(), 6);
+        Assert.Equal(572, wizard.MinWidth, 6);
+        zoom.Invoke(app.Owner, [100]);
+        wizard.UpdateLayout();
+        Assert.Equal(1, Scale(), 6);
+        Assert.Equal((520d, 420d), (wizard.MinWidth, wizard.MinHeight));
+        Click(wizard, "Use fixture (active)");
+        Click(wizard, "Next");
+        Assert.Empty(app.Agent.Writes);
+    }
+
+    // The wizard is not modal, so the theme can change while it is open.
+    [AvaloniaFact]
+    public async Task WizardFollowsTheOwnerTheme()
+    {
+        using var app = new Fixture();
+        Palette.Apply(app.Owner, "synthwave");
+        var wizard = await app.OpenAsync();
+        DialogThemeTests.AssertPalette(app.Owner, wizard, "synthwave");
+        foreach (var theme in Palette.Names)
+        {
+            Palette.Apply(app.Owner, theme);
+            wizard.UpdateLayout();
+            DialogThemeTests.AssertPalette(app.Owner, wizard, theme);
+            ActionButtonProbe.Check(wizard, ButtonFor(wizard, "Next"), "action-primary");
+            ActionButtonProbe.Check(wizard, ButtonFor(wizard, "Cancel"), "action-secondary");
+        }
+    }
+
     [AvaloniaFact]
     public async Task LocalTierPickersFilterModelsAndResumeBeforeApplying()
     {

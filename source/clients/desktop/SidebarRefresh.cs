@@ -73,9 +73,11 @@ public sealed partial class WorkspaceViewModel
             var token = lifetime;
             var version = inventoryVersion;
             if (session == null || Viewing || token.IsCancellationRequested) return;
+            var projects = RefreshProjectsAsync(); // other clients' filing; never touches chat rows
             var titles = history.ToDictionary(c => c.Id, c => TitleEdit(c.Id));
             var writes = history.ToDictionary(c => c.Id, c => metadataWrites.GetValueOrDefault(c.Id));
             var archives = history.ToDictionary(c => c.Id, c => ArchiveEdit(c.Id));
+            var pauseEdits = PauseEdits();
             IReadOnlyList<ChatSummary> listed;
             try { listed = await session.ListAsync(token); }
             catch (Exception ex) when (ex is Grpc.Core.RpcException or OperationCanceledException or IOException or InvalidOperationException)
@@ -85,6 +87,8 @@ public sealed partial class WorkspaceViewModel
             if (listed == null || token.IsCancellationRequested || !ReferenceEquals(agent, session) ||
                 inventoryVersion != version || Viewing) return;
             ApplyInventory(listed, titles, writes, archives);
+            ApplyListedPauses(listed, pauseEdits);
+            await projects;
         }
     }
 

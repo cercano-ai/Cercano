@@ -115,7 +115,7 @@ public sealed partial class WorkspaceViewModel
         DraftHandoffPending = true;
         Changed(nameof(DraftHandoffPending));
         return drafts.Keys.Union(draftImages.Keys).Union(queues.Keys).Select(id => new HandoffChat(id,
-            drafts.GetValueOrDefault(id, ""), SaveImages(draftImages.GetValueOrDefault(id)),
+            drafts.GetValueOrDefault(id, ""), SaveImages(AttachedImages(id)),
             queues.TryGetValue(id, out var queue) ? queue.Select(p => new HandoffPrompt(p.Text, SaveImages(p.Images))).ToArray() : []))
             .Where(chat => chat.Text.Length != 0 || chat.Images.Length != 0 || chat.Queue.Length != 0).ToArray();
 

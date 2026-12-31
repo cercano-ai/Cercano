@@ -310,6 +310,10 @@ public sealed class MarkdownLinkWindowTests
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
+        // Hit tests read the rendered scene. While an earlier batch is unrendered the render pass
+        // skips committing, so the first tick renders that batch and the second renders this layout.
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
     }
 

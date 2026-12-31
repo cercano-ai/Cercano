@@ -26,7 +26,6 @@ public sealed class SessionProfileWorkspaceTests
         await vm.HistoryLoaded;
         await WaitFor(() => vm.ProfileLabel == "PLAN", timeout.Token);
         Assert.True(vm.HasProfile);
-        Assert.Equal("Leave plan mode", vm.PlanMenuLabel);
         Assert.Equal(0, session.Calls);
     }
 
@@ -64,7 +63,6 @@ public sealed class SessionProfileWorkspaceTests
         Assert.Equal("plan", session.LastSet);
         await WaitFor(() => vm.ProfileLabel == "PLAN", timeout.Token);
         Assert.Equal("Profile PLAN is on. The agent can only read and plan.", vm.Status);
-        Assert.Equal("Leave plan mode", vm.PlanMenuLabel);
         Assert.Equal(0, session.Calls);
     }
 
@@ -88,7 +86,7 @@ public sealed class SessionProfileWorkspaceTests
         Assert.Equal("default", session.LastSet);
         await WaitFor(() => vm.ProfileLabel == "", timeout.Token);
         Assert.Equal("Plan mode is off.", vm.Status);
-        Assert.Equal("Plan mode", vm.PlanMenuLabel);
+        Assert.False(vm.HasProfile);
         Assert.Equal(0, session.Calls);
     }
 
@@ -163,7 +161,6 @@ public sealed class SessionProfileWorkspaceTests
         await WaitFor(() => vm.ProfileLabel == "FOCUS-MODE", timeout.Token);
         await session.Changes.Writer.WriteAsync("plan");
         await WaitFor(() => vm.ProfileLabel == "PLAN", timeout.Token);
-        Assert.Equal("Leave plan mode", vm.PlanMenuLabel);
         Assert.Equal(0, session.Calls);
     }
 

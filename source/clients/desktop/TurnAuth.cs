@@ -66,9 +66,9 @@ public sealed partial class CloudAccounts
         BindLoginActions();
         Reset("");
         var request = prompt.Request;
-        var signIn = new Button { Content = "Sign in again", IsVisible = request.Provider is "anthropic" or "openai-responses" };
-        var fallback = new Button { Content = $"Use {request.Fallback}", IsVisible = request.RetrySafe && !string.IsNullOrWhiteSpace(request.Fallback) };
-        var stop = new Button { Content = "Cancel request" };
+        var signIn = new Button { Content = "Sign in again", IsVisible = request.Provider is "anthropic" or "openai-responses" }.As(ActionKind.Primary);
+        var fallback = new Button { Content = $"Use {request.Fallback}", IsVisible = request.RetrySafe && !string.IsNullOrWhiteSpace(request.Fallback) }.As(ActionKind.Secondary);
+        var stop = new Button { Content = "Cancel request" }.As(ActionKind.Danger);
         var actions = new WrapPanel { Children = { signIn, fallback, stop } };
         Content = new StackPanel { Spacing = 6, Margin = new(12), Children =
         {
@@ -78,7 +78,9 @@ public sealed partial class CloudAccounts
         }};
         bool Current() => !token.IsCancellationRequested && workspace.CurrentAuth == prompt && workspace.LoginSession == session;
         token.Register(() => Avalonia.Threading.Dispatcher.UIThread.Post(() => Reset("")));
-        cancel.Content = "Stop sign-in";
+        open.As(ActionKind.Secondary);
+        submit.As(ActionKind.Primary);
+        cancel.As(ActionKind.Secondary).Content = "Stop sign-in";
         cancel.Click += (_, _) => Reset("Sign-in stopped.");
         signIn.Click += async (_, _) =>
         {

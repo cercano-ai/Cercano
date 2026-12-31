@@ -1,0 +1,106 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Cercano.Desktop.ActionButtonStyles">
+  <!-- The one source for ordinary action buttons (approved design B), loaded by DesktopApp so every window,
+       dialog and headless test shares it. Use one class per button:
+         action-primary    the main action: orange tint and outline, solid orange with dark text on hover
+         action-secondary  Cancel, Deny and other neutral actions: transparent with a neutral outline
+         action-danger     Stop and destructive actions: the primary recipe in true red (Danger, not the Error text color)
+       Set sizes locally where needed, but not colors: local values would override the hover states.
+       The fill is a separate layer whose opacity tints at rest and goes solid on hover, so every palette
+       stays readable. The play glyph lives in the template and shows only with the extra "run" class. -->
+  <Style Selector="Button.action-primary, Button.action-secondary, Button.action-danger">
+    <Setter Property="MinHeight" Value="32"/>
+    <Setter Property="Padding" Value="14,6"/>
+    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <!-- Templated controls clip by default, which would hide the focus ring outside the frame. -->
+    <Setter Property="ClipToBounds" Value="False"/>
+    <!-- PART_Focus is the focus ring; Fluent's black and white one would cover the outline. -->
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    <!-- Fluent shrinks pressed buttons (scale 0.98, animated), which blurs the 1px outline below 3:1 on some
+         palettes. The tint opacity already marks the press, so action buttons keep their size. -->
+    <Setter Property="RenderTransform" Value="{x:Null}"/>
+    <Setter Property="Transitions" Value="{x:Null}"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <!-- The cursor is set here, not in a Setter, because app styles can load before the platform has cursors. -->
+        <Panel Background="Transparent" Cursor="Hand">
+          <Border x:Name="PART_Tint" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"/>
+          <Border x:Name="PART_Frame" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+            <Grid ColumnDefinitions="Auto,*" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center">
+              <Path x:Name="PART_Play" IsVisible="False" Width="10" Height="12" Margin="0,0,8,0" Stretch="Uniform" VerticalAlignment="Center"
+                    Data="M1,1 L11,7 L1,13 Z" StrokeThickness="1.5" StrokeJoin="Round" Fill="Transparent"/>
+              <ContentPresenter x:Name="PART_Label" Grid.Column="1" Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
+          <Border x:Name="PART_Focus" Margin="-3" BorderThickness="2" BorderBrush="Transparent" CornerRadius="8" IsHitTestVisible="False"/>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="Button.action-primary">
+    <Setter Property="Background" Value="{DynamicResource Orange}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Orange}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Orange}"/>
+  </Style>
+  <Style Selector="Button.action-primary:pointerover:not(:disabled), Button.action-primary:pressed:not(:disabled)">
+    <Setter Property="Background" Value="{DynamicResource ApproveHover}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ApproveHover}"/>
+    <Setter Property="Foreground" Value="{DynamicResource ApproveHoverInk}"/>
+  </Style>
+  <Style Selector="Button.action-primary.run /template/ Path#PART_Play">
+    <Setter Property="IsVisible" Value="True"/>
+    <Setter Property="Stroke" Value="{DynamicResource Orange}"/>
+  </Style>
+  <Style Selector="Button.action-primary.run:pointerover:not(:disabled) /template/ Path#PART_Play, Button.action-primary.run:pressed:not(:disabled) /template/ Path#PART_Play">
+    <Setter Property="Stroke" Value="{DynamicResource ApproveHoverInk}"/>
+    <Setter Property="Fill" Value="{DynamicResource ApproveHoverInk}"/>
+  </Style>
+
+  <Style Selector="Button.action-danger">
+    <Setter Property="Background" Value="{DynamicResource Danger}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Danger}"/>
+    <Setter Property="Foreground" Value="{DynamicResource DangerInk}"/>
+  </Style>
+  <Style Selector="Button.action-danger:pointerover:not(:disabled), Button.action-danger:pressed:not(:disabled)">
+    <Setter Property="Foreground" Value="White"/>
+  </Style>
+
+  <Style Selector="Button.action-primary /template/ Border#PART_Tint"><Setter Property="Opacity" Value="0.14"/></Style>
+  <Style Selector="Button.action-danger /template/ Border#PART_Tint"><Setter Property="Opacity" Value="0.16"/></Style>
+  <Style Selector="Button.action-primary:pointerover:not(:disabled) /template/ Border#PART_Tint, Button.action-danger:pointerover:not(:disabled) /template/ Border#PART_Tint">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="Button.action-primary:pressed:not(:disabled) /template/ Border#PART_Tint, Button.action-danger:pressed:not(:disabled) /template/ Border#PART_Tint">
+    <Setter Property="Opacity" Value="0.85"/>
+  </Style>
+
+  <Style Selector="Button.action-secondary">
+    <Setter Property="Background" Value="{DynamicResource Line}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Muted}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Body}"/>
+  </Style>
+  <Style Selector="Button.action-secondary:pointerover:not(:disabled), Button.action-secondary:pressed:not(:disabled)">
+    <Setter Property="BorderBrush" Value="{DynamicResource Strong}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
+  </Style>
+  <Style Selector="Button.action-secondary /template/ Border#PART_Tint"><Setter Property="Opacity" Value="0"/></Style>
+  <Style Selector="Button.action-secondary:pointerover:not(:disabled) /template/ Border#PART_Tint"><Setter Property="Opacity" Value="0.45"/></Style>
+  <Style Selector="Button.action-secondary:pressed:not(:disabled) /template/ Border#PART_Tint"><Setter Property="Opacity" Value="0.7"/></Style>
+
+  <Style Selector="Button.action-primary:focus-visible /template/ Border#PART_Focus, Button.action-secondary:focus-visible /template/ Border#PART_Focus, Button.action-danger:focus-visible /template/ Border#PART_Focus">
+    <Setter Property="BorderBrush" Value="{DynamicResource Gold}"/>
+  </Style>
+  <Style Selector="Button.action-primary:disabled, Button.action-secondary:disabled, Button.action-danger:disabled">
+    <Setter Property="Opacity" Value="0.7"/>
+  </Style>
+  <!-- Disabled buttons lose their tint, so the dimmed label stays readable. -->
+  <Style Selector="Button.action-primary:disabled /template/ Border#PART_Tint, Button.action-danger:disabled /template/ Border#PART_Tint">
+    <Setter Property="Opacity" Value="0"/>
+  </Style>
+</Styles>

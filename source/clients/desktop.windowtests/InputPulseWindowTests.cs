@@ -126,7 +126,7 @@ public sealed class InputPulseWindowTests
     }
 
     [AvaloniaFact]
-    public async Task PendingRowsKeepSelectionAndMenuAndFollowRealizedEntries()
+    public async Task PendingRowsKeepSelectionAndActionsAndFollowRealizedEntries()
     {
         await WithWindow(async f =>
         {
@@ -151,16 +151,14 @@ public sealed class InputPulseWindowTests
             window.MouseMove(Swatch(window, target));
             Settle(window);
             Assert.Equal(Resource(window, "SidebarHover"), Assert.IsAssignableFrom<ISolidColorBrush>(target.Background).Color);
-            var actions = target.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ChatActions");
-            var point = actions.TranslatePoint(new Point(actions.Bounds.Width / 2, actions.Bounds.Height / 2), window)!.Value;
+            // Rows have no … menu; hovering the pending row's pin keeps the actions shown without selecting.
+            Assert.DoesNotContain(target.GetVisualDescendants().OfType<Button>(), b => b.Flyout != null);
+            var pin = target.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ChatPin");
+            var point = pin.TranslatePoint(new Point(pin.Bounds.Width / 2, pin.Bounds.Height / 2), window)!.Value;
             window.MouseMove(point);
-            window.MouseDown(point, MouseButton.Left);
-            window.MouseUp(point, MouseButton.Left);
             Settle(window);
-            var menu = Assert.IsType<MenuFlyout>(actions.Flyout);
-            Assert.True(menu.IsOpen);
+            Assert.Equal(1, Assert.IsType<Grid>(pin.Parent).Opacity);
             Assert.Equal(Other, f.Model.Selected?.Id);
-            menu.Hide();
             window.MouseMove(new Point(window.Bounds.Width - 2, 14));
 
             f.Model.Query = "Other chat";
@@ -176,10 +174,117 @@ public sealed class InputPulseWindowTests
         });
     }
 
+    [AvaloniaFact]
+    public async Task ListedPausePaintsHeaderAndAnUnopenedChatThenClears()
+    {
+        Wire.Conversation[] listed =
+        [
+            new() { Id = Pending, Title = "Paused before restart", AutonomyPaused = true },
+            new() { Id = Other, Title = "Other chat" }
+        ];
+        await WithWindow(async f =>
+        {
+            var window = f.Window;
+            var row = Assert.Single(Rows(window, Pending)); // only the folder copy: never opened
+            var other = Rows(window, Other)[0];
+            Assert.True(window.InputPulseRunning);
+            var left = new Point(2, 14);
+            using (var active = window.CaptureRenderedFrame()!)
+            {
+                Assert.NotEqual(Resource(window, "Deep"), Pixel(active, left));
+                Assert.Equal(Pixel(active, left), Pixel(active, Swatch(window, row)));
+                Assert.NotEqual(Pixel(active, left), Pixel(active, Swatch(window, other)));
+            }
+
+            listed[0].AutonomyPaused = false; // answered in another client
+            await f.Model.RefreshMetadataAsync();
+            Settle(window);
+            Assert.False(window.InputPulseRunning);
+            using (var idle = window.CaptureRenderedFrame()!)
+                Assert.Equal(Resource(window, "Deep"), Pixel(idle, left));
+            Assert.All(Rows(window, Pending), r => Assert.Null(PulseLayer(r).Background));
+
+            listed[0].AutonomyPaused = true;
+            await f.Model.RefreshMetadataAsync();
+            Settle(window);
+            Assert.True(window.InputPulseRunning);
+            Assert.NotNull(PulseLayer(Assert.Single(Rows(window, Pending))).Background);
+        }, listed);
+    }
+
+    [AvaloniaFact]
+    public async Task HeaderPulsesOnlyWhileInactiveAndSidebarKeepsPulsing()
+    {
+        await WithWindow(async f =>
+        {
+            var window = f.Window;
+            var header = window.FindControl<Border>("HeaderDragSurface")!;
+            var app = window.FindControl<Grid>("AppHeader")!;
+            var left = new Point(2, 14);
+            var rows = Rows(window, Pending);
+            Assert.Equal(2, rows.Length);
+            Focus(window, true);
+            using var idle = window.CaptureRenderedFrame()!;
+            await f.Open();
+            Settle(window);
+
+            // Focused: normal title bar, but the sidebar copies still pulse with the shared brush.
+            Assert.True(window.InputPulseRunning);
+            AssertHeader(false);
+            Assert.All(rows, row => Assert.Same(PulseBrush(), PulseLayer(row).Background));
+            Assert.All(rows, row => Assert.Contains("input-pending", row.Classes));
+
+            // Deactivation switches the header on at once, without any model change.
+            Focus(window, false);
+            AssertHeader(true);
+            Assert.True(f.Model.NeedsInput(Pending));
+            Assert.All(rows, row => Assert.Same(PulseBrush(), PulseLayer(row).Background));
+
+            // Reactivation restores the normal title at once and does not clear the attention.
+            Focus(window, true);
+            AssertHeader(false);
+            Assert.True(window.InputPulseRunning);
+            Assert.True(f.Model.NeedsInput(Pending));
+            Assert.All(rows, row => Assert.Same(PulseBrush(), PulseLayer(row).Background));
+
+            // Resolving while inactive clears both surfaces.
+            Focus(window, false);
+            AssertHeader(true);
+            await f.Clear();
+            await Until(() => !window.InputPulseRunning, "Resolving the request did not stop the pulse.");
+            AssertHeader(false);
+            Assert.All(rows, row => Assert.Null(PulseLayer(row).Background));
+            Focus(window, true);
+            AssertHeader(false);
+
+            ISolidColorBrush PulseBrush() => Assert.IsAssignableFrom<ISolidColorBrush>(PulseLayer(rows[0]).Background);
+            void AssertHeader(bool pulsing)
+            {
+                Assert.Equal(pulsing, app.Classes.Contains("input-pending"));
+                if (pulsing) Assert.Same(PulseLayer(rows[0]).Background, header.Background);
+                else Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(header.Background).Color);
+                using var frame = window.CaptureRenderedFrame()!;
+                Assert.Equal(!pulsing, Pixel(frame, left) == Pixel(idle, left));
+            }
+        });
+    }
+
+    // Raise the platform's own activation callback, as an OS focus change would. Headless
+    // Activate() on another window does not deactivate this one.
+    private static void Focus(Window window, bool active)
+    {
+        var callback = typeof(IWindowBaseImpl).GetProperty(active ? "Activated" : "Deactivated")!
+            .GetValue(window.PlatformImpl) as Action;
+        Assert.NotNull(callback);
+        callback();
+        Settle((MainWindow)window);
+        Assert.Equal(active, window.IsActive);
+    }
+
     private static Border PulseLayer(Border row) => row.GetVisualDescendants().OfType<Border>()
         .Single(b => b.Classes.Contains("input-pulse-layer"));
 
-    private static async Task WithWindow(Func<Fixture, Task> test)
+    private static async Task WithWindow(Func<Fixture, Task> test, Wire.Conversation[]? listed = null)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var root = Directory.CreateTempSubdirectory("desktop-input-pulse-");
@@ -188,7 +293,7 @@ public sealed class InputPulseWindowTests
             var changes = Channel.CreateUnbounded<Wire.InputRequestState>();
             await using var agent = await LoopbackAgent.StartAsync(deadline.Token, credentialsDisabled: true,
                 viewer: new(new() { HostInstance = "fixture", Contract = "contract", SchemaVersion = 1 }),
-                inputs: new(new Wire.InputRequestState { ConversationId = Pending, Snapshot = true }) { Changes = changes });
+                inputs: new(new Wire.InputRequestState { ConversationId = Pending, Snapshot = true }) { Changes = changes }, conversations: listed);
             var identity = new Wire.LifecycleIdentity
             { Host = "fixture", Contract = "contract", Schema = 1, Build = "a", Store = Path.Combine(root.FullName, "store") };
             var tokenFile = Path.Combine(root.FullName, "token");
@@ -196,12 +301,12 @@ public sealed class InputPulseWindowTests
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(tokenFile, UnixFileMode.UserRead);
             var selection = Path.Combine(root.FullName, "owner.json");
             File.WriteAllText(selection, JsonSerializer.Serialize(new { Identity = identity, Endpoint = agent.Address,
-                TokenFile = tokenFile, Conversation = Pending, Epoch = "current" }));
+                TokenFile = tokenFile, Conversation = listed == null ? Pending : Other, Epoch = "current" }));
             using var session = await AgentSession.AttachPinnedAsync(selection, deadline.Token);
             var model = new WorkspaceViewModel();
             await model.LoadAsync(session, agent.Address, deadline.Token);
             await model.ConfigureNavigationAsync("fixture", new ChatNavigation(Path.Combine(root.FullName, "navigation.json")));
-            model.OpenChat(model.Chats.Single(c => c.Id == Pending));
+            if (listed == null) model.OpenChat(model.Chats.Single(c => c.Id == Pending));
             model.Selected = model.Chats.Single(c => c.Id == Other);
             await model.HistoryLoaded;
             var window = new MainWindow { DataContext = model };
@@ -210,6 +315,7 @@ public sealed class InputPulseWindowTests
             {
                 window.Show();
                 Settle(window);
+                Focus(window, false); // The title bar pulse is for a background window.
                 await test(new(window, model, session, changes.Writer));
             }
             finally { window.Close(); }

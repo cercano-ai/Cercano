@@ -43,6 +43,9 @@ public sealed class TranscriptRow : INotifyPropertyChanged
 
     public string Id { get; }
     public TranscriptKind Kind { get; }
+    internal string? Heading { get; init; } // replaces the kind's label on Error-styled rows that are not errors
+    internal PauseAlert? Alert { get; set; } // a paused run's block that also shows its question
+    internal TranscriptRow? ShownIn { get; set; } // the block that shows this row's content instead
     public string Text => snapshot ??= buffer!.ToString();
     public IReadOnlyList<SavedBlock>? Blocks { get; }
 
@@ -243,6 +246,14 @@ public sealed class TranscriptRows
     internal void MarkApprovalCall(TranscriptRow row)
     {
         row.ApprovalCall = true;
+        InvalidateDisplay();
+    }
+
+    // Folds a row's content into another block, or gives it its own place again.
+    internal void ShowIn(TranscriptRow row, TranscriptRow? block)
+    {
+        if (ReferenceEquals(row.ShownIn, block)) return;
+        row.ShownIn = block;
         InvalidateDisplay();
     }
 

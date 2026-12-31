@@ -51,17 +51,17 @@ public sealed partial class CloudAccounts : UserControl, ISettingsPage
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         reviewCard.Child = review;
         Fill(reviewCard, "Surface");
-        var signIn = Flow(ActionButton(open), ActionButton(submit), ActionButton(cancel, "Muted"));
+        var signIn = Flow(ActionButton(open), ActionButton(submit, ActionKind.Primary), ActionButton(cancel));
         signIn.Bind(IsVisibleProperty, cancel.GetObservable(IsVisibleProperty)); // No gap while idle.
         var page = Page("Cloud accounts", "Choose the models each account uses for Premium, Standard and Light tasks.",
             inventory, reviewCard,
             Group("Add account",
                 Row("Account name", "", profile),
-                Stack(12, Ink(destination), Flow(ActionButton(chat, fill: "Create"), ActionButton(claude, fill: "Create")))),
+                Stack(12, Ink(destination), Flow(ActionButton(chat, ActionKind.Primary), ActionButton(claude, ActionKind.Primary)))),
             Stack(12, Ink(status, "Body"), Ink(device, "Strong"), Ink(link, "Link"), code, signIn));
         if (openRouting != null)
         {
-            var routing = ActionButton(new Button { Content = "Configure task routing  →" }, "Cyan");
+            var routing = ActionButton(new Button { Content = "Configure task routing  →" });
             routing.Click += (_, _) => openRouting();
             page.Children.Add(routing);
         }

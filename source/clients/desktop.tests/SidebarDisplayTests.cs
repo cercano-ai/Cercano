@@ -50,6 +50,7 @@ public sealed class SidebarDisplayTests : IDisposable
         var nearCutoff = Chat("near-cutoff", Beta, now.AddDays(-29));
         var beyondCutoff = Chat("beyond-cutoff", Beta, now.AddDays(-31));
         var vm = await Start([unknown, old, .. recent.Reverse(), active, beyondCutoff, nearCutoff]);
+        OpenFolders(vm, Alpha, Beta); // Folders start folded; paging applies to opened ones.
         var sorted = recent.Reverse().OrderByDescending(c => c.LastActivity).Select(c => c.Id).ToArray();
         Assert.Equal(sorted.Take(10), Rows(vm, Alpha));
         Assert.Equal([nearCutoff.Id], Rows(vm, Beta));
@@ -75,6 +76,7 @@ public sealed class SidebarDisplayTests : IDisposable
         var now = DateTimeOffset.UtcNow;
         var older = Enumerable.Range(0, 21).Select(i => Chat($"a{i}", Alpha, now.AddDays(-31 - i))).ToArray();
         var vm = await Start([Chat("unknown", Alpha), .. older.Reverse(), Chat("quiet", Beta)]);
+        OpenFolders(vm, Alpha, Beta);
         Assert.Equal(["unknown"], Rows(vm, Alpha));
         Assert.Equal(["quiet"], Rows(vm, Beta));
         Assert.Equal("Show 10 more · 21 hidden", Page(vm, Alpha).Label);
@@ -110,6 +112,7 @@ public sealed class SidebarDisplayTests : IDisposable
         var older = Enumerable.Range(0, 11).Select(i => Chat($"old{i}", Alpha, now.AddDays(-31 - i))).ToArray();
         var unknown = Enumerable.Range(0, 9).Select(i => Chat($"unknown{i}", Alpha)).ToArray();
         var vm = await Start([.. unknown, recent[1], .. older.Reverse(), recent[0]]);
+        OpenFolders(vm, Alpha);
         var baseIds = recent.Concat(unknown.Take(8)).Select(c => c.Id).ToArray();
         Assert.Equal(baseIds, Rows(vm, Alpha));
         Assert.Equal("Show 10 more · 12 hidden", Page(vm, Alpha).Label);
@@ -156,6 +159,15 @@ public sealed class SidebarDisplayTests : IDisposable
     private static string[] Rows(WorkspaceViewModel vm, string section) => vm.Sidebar
         .SkipWhile(r => !r.Header || r.Label != section).Skip(1).TakeWhile(r => !r.Header)
         .Where(r => r.IsChat).Select(r => r.Chat!.Id).ToArray();
+
+    private static void OpenFolders(WorkspaceViewModel vm, params string[] projects)
+    {
+        foreach (var project in projects)
+        {
+            Assert.True(vm.Sidebar.Single(r => r.ProjectKey == project).Collapsed);
+            vm.ToggleProject(project);
+        }
+    }
 
     private static SidebarEntry Page(WorkspaceViewModel vm, string? project, bool fewer = false) =>
         vm.Sidebar.Single(r => r.Paging && r.PagingProject == project && r.ShowFewer == fewer);

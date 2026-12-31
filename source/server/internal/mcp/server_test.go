@@ -234,6 +234,22 @@ func (m *mockAgentClient) DecideToolPrompt(context.Context, *proto.DecideToolPro
 	return &proto.DecideToolPromptResponse{}, nil
 }
 
+func (m *mockAgentClient) GetProjectSnapshot(context.Context, *proto.GetProjectSnapshotRequest, ...grpc.CallOption) (*proto.ProjectSnapshot, error) {
+	return &proto.ProjectSnapshot{}, nil
+}
+
+func (m *mockAgentClient) MutateProjects(context.Context, *proto.ProjectMutationRequest, ...grpc.CallOption) (*proto.ProjectMutationResponse, error) {
+	return &proto.ProjectMutationResponse{}, nil
+}
+
+func (m *mockAgentClient) UndoProjectAction(context.Context, *proto.UndoProjectActionRequest, ...grpc.CallOption) (*proto.ProjectMutationResponse, error) {
+	return &proto.ProjectMutationResponse{}, nil
+}
+
+func (m *mockAgentClient) CreateProjectChat(context.Context, *proto.CreateProjectChatRequest, ...grpc.CallOption) (*proto.CreateProjectChatResponse, error) {
+	return &proto.CreateProjectChatResponse{}, nil
+}
+
 func (m *mockAgentClient) AllowToolCall(ctx context.Context, in *proto.AllowToolCallRequest, opts ...grpc.CallOption) (*proto.AllowToolCallResponse, error) {
 	return &proto.AllowToolCallResponse{}, nil
 }

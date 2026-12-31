@@ -20,6 +20,8 @@ Use the approved [specification](spec.md) as the acceptance contract. Paths belo
 
 **Native results — restricted local page:** The user approved a separate signed test on the current account with JavaScript disabled and external resources blocked. Processing queued layout work before initialization gave the Mac view its correct size (`8807a9bd4cba`). Releasing the detached view let Chromium confirm closure (`ce568469fb6c`). Three consecutive runs loaded the page, checked five sandboxed helpers each, received `OnBeforeClose`, exited 0 and left no matching processes or temporary profiles. Cleanup took 0.05, 1.15 and 0.05 seconds. These results cover closing after load only.
 
+**Execution workspace:** `../Cercano-desktop-embedded-chromium`. Use the progress and task status in that worktree’s copy of this plan. Resume from the three successful restricted post-load shutdown tests, not from the original checklist below.
+
 **Next steps, in order**
 
 1. **Close during startup.** In `desktop.cefcheck/` and `desktop.nativecheck/cef/`, close the pane after Chromium accepts creation but before `OnAfterCreated`, then repeat during loading. Record callback order. Pass when no callback touches a detached view, each created browser closes once, and no helpers or temporary profiles remain.

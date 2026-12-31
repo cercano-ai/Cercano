@@ -69,7 +69,10 @@ internal sealed class TranscriptTemplate : Border
         else if (TranscriptDisplay.Blocks(row) is { } blocks)
         {
             CrashReport.Mark(CrashStage.Rendering);
-            BuildMarkdown(panel, blocks, default, ink, proseSize, proseLine);
+            // Info callouts and paused-run alerts (ask_user questions) get the same safe transcript link
+            // routing as replies; tool rows stay display-only.
+            BuildMarkdown(panel, blocks, row.Kind is TranscriptKind.Info or TranscriptKind.Error ? new(LinkRow: row) : default,
+                ink, proseSize, proseLine);
         }
         else
         {
@@ -125,7 +128,7 @@ internal sealed class TranscriptTemplate : Border
             TranscriptKind.Assistant => ("▒▒  CERCANO", "Orange"),
             TranscriptKind.Tool => (null, "Lime"), // inline actions: no TOOL label
             TranscriptKind.Warning => ("⚠  Warning", "Warning"),
-            TranscriptKind.Error => ("⚠  Error", "Error"),
+            TranscriptKind.Error => (row.Heading ?? "⚠  Error", "Error"),
             TranscriptKind.Info => ("ⓘ  Info", "Cyan"),
             TranscriptKind.Attachment => ("Attachment", "Attachment"),
             TranscriptKind.Recap => ("recap", "Lime"),
@@ -243,7 +246,7 @@ internal sealed class TranscriptTemplate : Border
                 host.Children.Add(text);
                 if (SavedBlocks.NeedsReplacement(block))
                 {
-                    var replace = new Button { Content = "Attach replacement to draft…" };
+                    var replace = new Button { Content = "Attach replacement to draft…" }.As(ActionKind.Secondary);
                     replace.Click += (_, args) =>
                     {
                         if (TopLevel.GetTopLevel(replace) is MainWindow { DataContext: WorkspaceViewModel { ShowComposer: true } } window)

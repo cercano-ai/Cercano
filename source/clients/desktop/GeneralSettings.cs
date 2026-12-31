@@ -253,8 +253,8 @@ public sealed partial class GeneralSettings : UserControl, ISettingsPage
     private readonly ToggleSwitch shutdown = Switch(), enabled = Switch(), echo = Switch();
     private readonly ComboBox mode = Choice(new() { ItemsSource = new[] { "Challenge and justify", "Strict" } });
     private readonly NumericUpDown escalation = new() { Minimum = 1, Maximum = 99, Width = 100, FormatString = "0", Increment = 1 };
-    private readonly Button apply = ActionButton(new() { Content = "Apply changes" }, "Gold", "Create"),
-        refresh = ActionButton(new() { Content = "Refresh" }, "Cyan");
+    private readonly Button apply = ActionButton(new() { Content = "Apply changes" }, ActionKind.Primary),
+        refresh = ActionButton(new() { Content = "Refresh" });
     private readonly TextBlock status = Text(""), agentSupport = Text(""), watchdogSupport = Text(""),
         accessNote = Text("");
     private CancellationToken shellToken = new(true);
@@ -265,7 +265,7 @@ public sealed partial class GeneralSettings : UserControl, ISettingsPage
         ArgumentNullException.ThrowIfNull(workspace);
         config = new(workspace, Render);
         escalation.Bind(NumericUpDown.BackgroundProperty, new DynamicResourceExtension("Deep"));
-        var setup = ActionButton(new() { Content = "Processing setup…" }, "Cyan");
+        var setup = ActionButton(new() { Content = "Processing setup…" });
         setup.Click += (_, _) => workspace.OpenSetup?.Invoke();
         Content = Page("General", "Manage tool permissions, agent lifetime and execution checks.",
             Row("Processing setup", "Discover resources, then review and apply a plan.", setup),

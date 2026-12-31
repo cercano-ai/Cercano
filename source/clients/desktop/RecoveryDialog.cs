@@ -14,8 +14,8 @@ internal sealed class RecoveryDialog : Window
         Width = 590;
         Height = 490;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var cancel = new Button { Content = "Cancel" };
-        var confirm = new Button { Content = "Terminate old host and recover" };
+        var cancel = new Button { Content = "Cancel" }.As(ActionKind.Secondary);
+        var confirm = new Button { Content = "Terminate old host and recover" }.As(ActionKind.Danger);
         cancel.Click += (_, _) => Close(false);
         confirm.Click += (_, _) => Close(true);
         Opened += (_, _) => cancel.Focus();

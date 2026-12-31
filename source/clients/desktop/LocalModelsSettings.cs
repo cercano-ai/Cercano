@@ -35,7 +35,7 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
     private readonly WorkspaceViewModel workspace;
     private readonly TextBox search = SettingsUi.Field(new() { PlaceholderText = "Search models", MaxLength = 100 }, double.NaN);
     private readonly ComboBox runtime = SettingsUi.Choice(new() { ItemsSource = new[] { "All runtimes", "Ollama", "llama.cpp", "Mistral.rs", "Other" }, SelectedIndex = 0 }, 170);
-    private readonly Button refresh = SettingsUi.ActionButton(new() { Content = "Refresh", IsEnabled = false }, "Cyan");
+    private readonly Button refresh = SettingsUi.ActionButton(new() { Content = "Refresh", IsEnabled = false });
     private readonly TextBlock summary = Label("");
     private readonly TextBlock status = Label("");
     // The settings shell measures pages inside a ScrollViewer. Bound the inner viewport
@@ -60,8 +60,8 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
         PlaceholderText = "Choose a downloaded model", MaxDropDownHeight = 320, Width = 320,
         ItemTemplate = new FuncDataTemplate<LocalModelTiers.Candidate>((candidate, _) => Label(candidate is null ? "" : CandidateLabel(candidate)))
     };
-    private readonly Button assign = SettingsUi.ActionButton(new() { Content = "Set model", IsEnabled = false }, "Gold", "Create");
-    private readonly Button clear = SettingsUi.ActionButton(new() { Content = "Clear override", IsEnabled = false }, "Body");
+    private readonly Button assign = SettingsUi.ActionButton(new() { Content = "Set model", IsEnabled = false }, ActionKind.Primary);
+    private readonly Button clear = SettingsUi.ActionButton(new() { Content = "Clear override", IsEnabled = false });
     // Runtime process controls (start/stop/restart/estimate/online catalog refresh),
     // mirroring the terminal /m dashboard. Offered only when the agent session
     // exposes IRuntimeControlSession and the 3s status snapshot succeeded, so a
@@ -69,7 +69,7 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
     private readonly StackPanel runtimePanel = new() { Spacing = 6 };
     private readonly TextBlock runtimeResult = Label("");
     private readonly StackPanel catalogPanel = new() { Spacing = 6 };
-    private readonly Button catalogRefresh = SettingsUi.ActionButton(new() { Content = "Refresh online catalog", IsEnabled = false }, "Cyan");
+    private readonly Button catalogRefresh = SettingsUi.ActionButton(new() { Content = "Refresh online catalog", IsEnabled = false });
     private readonly Dictionary<string, Wire.RuntimeInstance> runningByKey = new(StringComparer.Ordinal);
     private bool controlsReady;
     private bool controlling;
@@ -109,7 +109,7 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
             tierSection);
         if (openRuntime != null)
         {
-            var configure = SettingsUi.ActionButton(new() { Content = "Configure runtime  →" }, "Cyan");
+            var configure = SettingsUi.ActionButton(new() { Content = "Configure runtime  →" });
             configure.HorizontalAlignment = HorizontalAlignment.Left;
             configure.Click += (_, _) => openRuntime();
             layout.Children.Add(configure);
@@ -270,7 +270,7 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
         var buttons = new List<Button>();
         if (running is null)
         {
-            var start = new Button { Content = "Start server" };
+            var start = SettingsUi.ActionButton(new() { Content = "Start server" }, ActionKind.Primary);
             start.Click += async (_, _) => await RunControl(start,
                 (service, token) => service.StartModelAsync(target.Runtime, target.Id, token));
             buttons.Add(start);
@@ -279,14 +279,14 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
         {
             if (running.State != "stopped" && running.Id.Length > 0)
             {
-                var stop = new Button { Content = "Stop server" };
+                var stop = SettingsUi.ActionButton(new() { Content = "Stop server" }, ActionKind.Danger);
                 stop.Click += async (_, _) => await RunControl(stop,
                     (service, token) => service.StopModelAsync(running.Id, token));
                 buttons.Add(stop);
             }
             if (running.Runtime.Length > 0 && running.ModelId.Length > 0)
             {
-                var restart = new Button { Content = "Restart server" };
+                var restart = SettingsUi.ActionButton(new() { Content = "Restart server" });
                 restart.Click += async (_, _) => await RunControl(restart, (service, token) =>
                     service.RestartModelAsync(running.Id, running.Runtime, target.Id, token));
                 buttons.Add(restart);
@@ -527,12 +527,12 @@ public sealed partial class LocalModelsSettings : UserControl, ISettingsPage
         // Enabled by default; RequestEstimate re-validates Current(), the session
         // capability and the downloaded state at click time, so a stale or
         // read-only page simply ignores the click.
-        var estimate = new Button
+        var estimate = SettingsUi.ActionButton(new()
         {
             Content = "Estimate RAM",
             HorizontalAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(0, 6, 0, 0)
-        };
+        });
         estimate.Click += async (_, _) =>
         {
             var page = estimate.GetVisualAncestors().OfType<LocalModelsSettings>().FirstOrDefault();

@@ -4,7 +4,8 @@ using System.Runtime.CompilerServices;
 
 namespace Cercano.Desktop;
 
-public sealed record ChatSummary(string Id, string Title, string Project, string Recap, DateTimeOffset? LastActivity = null, bool Archived = false);
+// Paused is what one list read reported; NeedsInput has the current state.
+public sealed record ChatSummary(string Id, string Title, string Project, string Recap, DateTimeOffset? LastActivity = null, bool Archived = false, bool Paused = false);
 
 public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
 {
@@ -38,12 +39,16 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     public async Task LoadAsync(IAgentSession session, string address, CancellationToken token)
     {
         Status = $"Connecting to {address}…";
+        var edits = PauseEdits();
         var chats = await session.ListAsync(token);
         if (token.IsCancellationRequested) return;
         endpoint = address;
         agent = session;
         lifetime = token;
         inventoryVersion++;
+        ApplyListedPauses(chats, edits);
+        ResetProjects();
+        _ = RefreshProjectsAsync(); // independent of the chat list; older agents fall back to folders
         _ = WatchControlAsync();
         FollowInputQuestions();
         _ = FollowRuntimeAsync();
@@ -53,6 +58,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         ClearSuggestion(); // a freshly loaded session owns different chats
         connectedStatus = $"{address}  ·  {chats.Count} chats";
         history = chats;
+        OrganizerHistoryDiscovered(chats); // Phase 5: the invitation counts only pre-existing chats
         ChatSummary? owner = null;
         if (session is ITurnSession { PinnedConversation: { } id })
         {
@@ -242,7 +248,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     }
     public IEnumerable<ChatSummary> Chats => history.Where(c =>
         c.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-        c.Project.Contains(query, StringComparison.OrdinalIgnoreCase));
+        c.Project.Contains(query, StringComparison.OrdinalIgnoreCase) || ProjectNameMatches(c.Id, query));
     private string? OwnerId => (agent as ITurnSession)?.PinnedConversation;
     private bool Owns(string id) => OwnerId is { } pin ? pin == id && IsLiveOwner(agent!) : startedHere.Contains(id);
     internal Func<CancellationToken, Task<IAgentSession>>? AcquireChat { get; set; }
@@ -353,6 +359,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         if (next is AgentSession connected) endpoint = connected.Address;
         agent = next;
         inventoryVersion++;
+        RebindProjects();
         if (previousId != null && IsLiveOwner(previous!)) retained.Add(previousId, previous!);
         else previous?.Dispose();
         recapRequests.Clear();
@@ -490,6 +497,10 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         }
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         // Selection, recap refreshes and renames all republish the sidebar.
-        if (name == nameof(Sidebar)) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarRecap)));
+        if (name == nameof(Sidebar))
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarRecap)));
+            if (organizerDiscovered || organizerInvitationShown) RefreshOrganizerInvitation();
+        }
     }
 }
