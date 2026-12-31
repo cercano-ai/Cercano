@@ -56,6 +56,8 @@ public sealed class DesktopApp : Application
                 "Cercano", "appearance.json"), desktop.Args?.Contains("--daylight") == true);
             window.LoadWindowSize(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Cercano", "window.json"));
+            window.LoadAppZoom(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Cercano", "zoom.json"));
             window.ApplyUpdatePlacement();
             var lifetime = new CancellationTokenSource();
             var token = lifetime.Token;

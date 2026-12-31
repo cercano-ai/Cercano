@@ -22,8 +22,12 @@ public partial class MainWindow
 
     // Popups live in their own top level. Let menus, drop-downs and tooltips follow their target's scale.
     // Tooltips and flyouts create theirs in code, but every popup gets its child before it opens.
-    static MainWindow() => Popup.ChildProperty.Changed.AddClassHandler<Popup>((popup, _) =>
-        popup.SetCurrentValue(Popup.InheritsTransformProperty, true));
+    static MainWindow()
+    {
+        Popup.ChildProperty.Changed.AddClassHandler<Popup>((popup, _) =>
+            popup.SetCurrentValue(Popup.InheritsTransformProperty, true));
+        FollowOwners(); // DialogZoom.cs: owned dialogs use the same scale.
+    }
 
     private void InitializeAppZoom()
     {
@@ -72,6 +76,7 @@ public partial class MainWindow
         zoomTransform.ScaleX = zoomTransform.ScaleY = AppScale;
         FitZoomedChrome();
         applyPaneLayout();
+        ZoomChanged(); // AppZoomSettings.cs: remember the level and rescale owned dialogs.
     }
 
     // Fixed sizes that suit the 800x650 minimum window give way only when zoom leaves less room than that.
