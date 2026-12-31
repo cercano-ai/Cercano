@@ -42,6 +42,12 @@ internal static class ChromiumBeta
     internal static void Connect(WorkspaceViewModel model)
     {
         if (!prepared || stopping) return;
+        // The isolated check always needs CEF. Register its CFRunLoop observers
+        // before Avalonia enters the loop, not midway through a click event.
+        var args = Environment.GetCommandLineArgs().Skip(1).ToArray();
+        if (ChromiumCheckSession.Requested(args) &&
+            (!ChromiumCheckSession.ValidArgs(args) ||
+             Environment.GetEnvironmentVariable("CERCANO_DISABLE_CREDENTIALS") != "1" || !Start())) return;
         model.BrowserBeta = true;
         model.Browsers = new BrowserTabs((_, _) => new Surface());
     }
