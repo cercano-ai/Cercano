@@ -8,12 +8,19 @@ internal interface IBrowserSurface : IDisposable
 {
     void SetVisible(bool visible);
     void Navigate(Uri destination, Action<BrowserState> report);
+
+    // committed reports the URL the engine actually committed (after redirects),
+    // never the requested one. Surfaces that cannot report it show no origin.
+    void Navigate(Uri destination, Action<BrowserState> report, Action<Uri> committed) => Navigate(destination, report);
 }
 
 /// Owns browser resources, not the workspace's tab list. Selecting an ordinary
 /// tab only hides the browser. Only explicit Open and Retry can start one.
-internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> create) : IDisposable
+internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> create, string host = "desktop",
+    string? epoch = null) : IDisposable
 {
+    private readonly string epoch = string.IsNullOrWhiteSpace(epoch) ? Guid.NewGuid().ToString("N") : epoch;
+
     private sealed class Entry(string chat, PreviewTab tab, Uri destination)
     {
         public readonly string Chat = chat;
@@ -22,16 +29,73 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
         public IBrowserSurface? Surface;
         public BrowserState State = BrowserState.Loading;
         public long Generation;
+        // Increments on every navigation and commit; the binding's navigation value.
+        public long Document;
+        public Uri? Committed;
+        public BrowserControlLease? Lease;
+        // One temporary session per live surface; disposed with it.
+        public TemporaryBrowserSession? Session;
     }
 
     private readonly Dictionary<PreviewTab, Entry> entries = new();
     private Entry? visible;
     private bool disposed;
 
+    /// Raised on the UI thread after any state, origin or control change.
+    internal event Action? Changed;
+    private void Notify() => Changed?.Invoke();
+
     private Entry? Find(string chat, PreviewTab? tab) =>
         tab != null && entries.TryGetValue(tab, out var entry) && entry.Chat == chat ? entry : null;
 
     internal BrowserState? State(string chat, PreviewTab tab) => Find(chat, tab)?.State;
+
+    /// The actual committed page URL for a live surface; null before commit and after release.
+    internal Uri? Committed(string chat, PreviewTab tab) => Find(chat, tab) is { Surface: not null } entry ? entry.Committed : null;
+
+    internal bool AgentControls(string chat, PreviewTab tab) => Find(chat, tab)?.Lease is { Active: true };
+
+    // The trusted binding for the visible, ready tab's current committed HTTPS origin,
+    // navigation and live session. Null when any part is missing.
+    internal BrowserTarget? Target(string chat, PreviewTab tab, string taskId)
+    {
+        if (disposed || string.IsNullOrWhiteSpace(taskId) || Find(chat, tab) is not { } entry || entry != visible ||
+            entry is not { Surface: not null, State: BrowserState.Ready, Committed: { } committed, Session: { } session } ||
+            session.Lifetime.IsCancellationRequested || session.Owner.Conversation != chat ||
+            BrowserRoute.Origin(committed) is not { } origin) return null;
+        return new BrowserTarget(session.Owner, taskId, tab, session, origin, entry.Document);
+    }
+
+    /// Records an agent control lease bound to the current target of one visible, ready tab.
+    /// Rejects stale or mismatched bindings and a second active controller. Rejection leaves the lease untouched.
+    internal bool Grant(string chat, PreviewTab tab, BrowserControlLease lease)
+    {
+        var entry = Find(chat, tab);
+        var target = lease.Target;
+        if (!lease.Active || entry == null || entry.Lease is { Active: true } ||
+            Target(chat, tab, target.TaskId) is not { } current || !BrowserControlLease.Matches(target, current) ||
+            !ReferenceEquals(target.Tab, tab) || !ReferenceEquals(target.Session, entry.Session))
+            return false;
+        entry.Lease = lease;
+        Notify();
+        return true;
+    }
+
+    /// The user takes the tab back: the agent lease is revoked immediately.
+    internal void TakeControl(string chat, PreviewTab tab)
+    {
+        if (Find(chat, tab) is not { } entry) return;
+        Revoke(entry);
+        Notify();
+    }
+
+    private static void Revoke(Entry entry)
+    {
+        var lease = entry.Lease;
+        entry.Lease = null;
+        try { lease?.Revoke(); }
+        catch (Exception) { System.Diagnostics.Trace.TraceWarning("Browser control revocation failed."); }
+    }
 
     internal void Select(string chat, PreviewTab? tab)
     {
@@ -44,10 +108,20 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
         if (next != null && next == visible) Show(next, true);
     }
 
-    private static void Show(Entry entry, bool show)
+    private void Show(Entry entry, bool show)
     {
+        // Control is only for the visible tab; hiding or switching ends it.
+        if (!show && entry.Lease != null)
+        {
+            Revoke(entry);
+            Notify();
+        }
         try { entry.Surface?.SetVisible(show); }
-        catch (Exception) { Fail(entry, BrowserState.Failed); }
+        catch (Exception)
+        {
+            Fail(entry, BrowserState.Failed);
+            Notify();
+        }
     }
 
     internal void Open(string chat, PreviewTab tab, Uri destination)
@@ -62,12 +136,16 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
         entries.Add(tab, entry);
         Select(chat, tab);
         Start(entry);
+        Notify();
     }
 
     internal void Retry(string chat, PreviewTab tab)
     {
         if (Find(chat, tab) is { State: BrowserState.Failed or BrowserState.Crashed } entry && entry == visible)
+        {
             Start(entry);
+            Notify();
+        }
     }
 
     private void Start(Entry entry)
@@ -82,6 +160,7 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
                 return;
             }
             entry.Surface = surface;
+            entry.Session = new TemporaryBrowserSession(new BrowserOwner(entry.Chat, host, epoch));
             Show(entry, visible == entry);
             Navigate(entry.Chat, entry.Tab, entry.Destination);
         }
@@ -91,17 +170,38 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
     internal void Navigate(string chat, PreviewTab tab, Uri destination)
     {
         if (Find(chat, tab) is not { Surface: { } surface } entry) return;
+        // A new navigation ends control bound to the previous one.
+        Revoke(entry);
         var generation = ++entry.Generation;
+        entry.Document++;
         entry.Destination = destination;
+        entry.Committed = null;
         entry.State = BrowserState.Loading;
         void Report(BrowserState state)
         {
             if (entry.Generation != generation) return;
             if (state is BrowserState.Crashed or BrowserState.Failed) Fail(entry, state);
-            else entry.State = state;
+            else
+            {
+                if (state != BrowserState.Ready) Revoke(entry);
+                entry.State = state;
+            }
+            Notify();
         }
-        try { surface.Navigate(destination, Report); }
+        void Commit(Uri url)
+        {
+            if (entry.Generation != generation || !url.IsAbsoluteUri) return;
+            // Any later commit (including a redirect) is a different document.
+            Revoke(entry);
+            entry.Document++;
+            entry.Committed = url;
+            // Control waits for this document to report Ready.
+            entry.State = BrowserState.Loading;
+            Notify();
+        }
+        try { surface.Navigate(destination, Report, Commit); }
         catch (Exception) { Report(BrowserState.Failed); }
+        Notify();
     }
 
     private static void Fail(Entry entry, BrowserState state)
@@ -114,6 +214,12 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
     {
         // Invalidate callbacks before Dispose, which may itself report a crash.
         entry.Generation++;
+        entry.Committed = null;
+        // Session loss ends any agent control; grants never survive a surface.
+        Revoke(entry);
+        var session = entry.Session;
+        entry.Session = null;
+        session?.Dispose();
         var surface = entry.Surface;
         entry.Surface = null;
         try { surface?.Dispose(); }
@@ -126,6 +232,7 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
         entries.Remove(tab);
         if (visible == entry) visible = null;
         Release(entry);
+        Notify();
     }
 
     public void Dispose()

@@ -88,7 +88,7 @@ public sealed partial class WorkspaceViewModel
     private DocumentPreview? previewDocument;
     public DocumentPreview? PreviewDocument => previewDocument;
     public bool ShowingDocumentPreview => previewDocument != null;
-    public bool ShowingImagePreview => !ShowingDocumentPreview && !ShowingToolPreview;
+    public bool ShowingImagePreview => !ShowingDocumentPreview && !ShowingToolPreview && !ShowingBrowserPreview;
 
     private void ShowDocument(ChatSummary chat, string folder, WorkspaceDocument document)
     {

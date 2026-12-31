@@ -24,7 +24,8 @@ public sealed class PreviewTab(string name, string turnId, int blockIndex, bool 
     }
     public bool IsTool => BlockIndex == WorkspaceViewModel.ToolPreviewBlock;
     public bool IsDocument => Document != null;
-    public bool IsImage => !IsTool && !IsDocument;
+    public bool IsBrowser => BlockIndex == WorkspaceViewModel.BrowserPreviewBlock;
+    public bool IsImage => !IsTool && !IsDocument && !IsBrowser;
     internal DocumentPreview? Document { get; set; }
     public event PropertyChangedEventHandler? PropertyChanged;
 }
@@ -93,12 +94,14 @@ public sealed partial class WorkspaceViewModel
         items.RemoveAt(index);
         if (stored.IsImage && stored.Reference is { } reference) replyImages.Remove((stored.TurnId, reference));
         if (stored.BlockIndex == ToolPreviewBlock && toolPreviews.TryGetValue(chat.Id, out var groups)) groups.Remove(stored.TurnId);
+        CloseBrowserTab(chat.Id, stored);
         // The study hands focus to the previous tab when the active one closes.
         if (ReferenceEquals(activePreview, stored))
         {
             activePreview = items.Count == 0 ? null : items[Math.Clamp(index - 1, 0, items.Count - 1)];
             PublishActiveBlock();
         }
+        else SyncBrowserSelection();
         Changed(nameof(PreviewTabs));
     }
 
@@ -117,6 +120,7 @@ public sealed partial class WorkspaceViewModel
     {
         PublishToolPreview();
         PublishDocumentPreview();
+        SyncBrowserSelection();
         Changed(nameof(PreviewTabs));
         if (ReferenceEquals(previewImage, image)) return;
         previewImage = image;

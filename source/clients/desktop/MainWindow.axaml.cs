@@ -136,6 +136,7 @@ public partial class MainWindow : Window
             var opening = setupOpening;
             setupOpening = null;
             opening?.Cancel();
+            (DataContext as WorkspaceViewModel)?.ShutdownBrowsers();
         };
         DataContextChanged += (_, _) =>
         {
@@ -229,6 +230,15 @@ public partial class MainWindow : Window
         if (sender is Button { DataContext: PreviewTab tab } && DataContext is WorkspaceViewModel vm)
             vm.ClosePreviewTab(tab);
     }
+
+    private void RetryBrowser(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
+        (DataContext as WorkspaceViewModel)?.RetryBrowser();
+
+    private void TakeBrowserControl(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
+        (DataContext as WorkspaceViewModel)?.TakeBrowserControl();
+
+    private void CloseBrowser(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
+        (DataContext as WorkspaceViewModel)?.CloseBrowser();
 
     private void ToggleToolPreviewDetails(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
     {
