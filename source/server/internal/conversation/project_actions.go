@@ -29,6 +29,9 @@ var (
 	ErrProjectInvalid              = errors.New("invalid project request")
 	ErrProjectNotFound             = errors.New("project not found")
 	ErrProjectConversationNotFound = errors.New("conversation not found or not fileable")
+	// ErrProjectConversationExists: a new project chat's ID already names a
+	// conversation. Nothing was written and the existing chat is untouched.
+	ErrProjectConversationExists = errors.New("conversation_id already names a different chat")
 	// ErrProjectActionReused: the actor already used this action ID for a
 	// different request. Nothing was written.
 	ErrProjectActionReused  = errors.New("action id reused with a different request")
@@ -105,6 +108,9 @@ type ProjectActionResult struct {
 	// kept because another writer renamed them or filed other chats in them.
 	UndoneActionID   string   `json:",omitempty"`
 	RetainedProjects []string `json:",omitempty"`
+	// New project chat: the created conversation and its directory.
+	ConversationID string `json:",omitempty"`
+	WorkDir        string `json:",omitempty"`
 }
 
 // ProjectInfo is one project in a listing snapshot; empty projects included.
@@ -141,6 +147,7 @@ type ProjectStore interface {
 	DeleteProject(ctx context.Context, req ProjectRequest, projectID string) (ProjectActionResult, StorageResult)
 	MoveConversation(ctx context.Context, req ProjectRequest, conversationID, projectID string) (ProjectActionResult, StorageResult)
 	ApplyProjectBatch(ctx context.Context, req ProjectRequest, batch ProjectBatch) (ProjectActionResult, StorageResult)
+	CreateProjectConversation(ctx context.Context, req ProjectRequest, conversationID, projectID, requestedDir string, resolveDir func(defaultDir string) (string, error)) (ProjectActionResult, StorageResult)
 	UndoProjectAction(ctx context.Context, actor, actionID, targetActionID string) (ProjectActionResult, StorageResult)
 }
 
@@ -580,6 +587,55 @@ func (s *sqliteStore) MoveConversation(ctx context.Context, req ProjectRequest, 
 			p.images.Members = []memberImage{{ConversationID: conversationID, Before: cur, After: projectID}}
 		}
 		return p, nil
+	})
+}
+
+// CreateProjectConversation creates a new, empty ordinary chat and files it in
+// projectID as one transaction and one Undo step (kind "move", so Undo only
+// unfiles it and never deletes the chat). The chat row, membership, revision
+// and action record commit together or not at all, so a failure never leaves
+// a row to clean up. An existing conversation ID is refused, never attached.
+// requestedDir is the caller's raw directory ("" for the project default) and
+// is part of the request identity; resolveDir maps it, given the project's
+// default directory read in the same transaction, to the validated directory.
+// A retry with the same identity replays the stored result (including
+// WorkDir) even if the project's default directory changed since.
+func (s *sqliteStore) CreateProjectConversation(ctx context.Context, req ProjectRequest, conversationID, projectID, requestedDir string, resolveDir func(defaultDir string) (string, error)) (ProjectActionResult, StorageResult) {
+	if err := validateIdentity(req.Actor, req.ActionID); err != nil {
+		return ProjectActionResult{}, notEntered(err)
+	}
+	if conversationID == "" || projectID == "" || resolveDir == nil {
+		return ProjectActionResult{}, notEntered(invalid("conversation id, project id and directory resolver required"))
+	}
+	digest := requestDigest("create_chat", []any{req.ExpectedRevision, conversationID, projectID, requestedDir})
+	return s.runProjectAction(ctx, req.Actor, req.ActionID, "move", digest, req.ExpectedRevision, []string{conversationID}, func(ctx context.Context, tx *sql.Tx) (actionPlan, error) {
+		dest, err := readProject(ctx, tx, projectID)
+		if err != nil {
+			return actionPlan{}, err
+		}
+		if dest == nil {
+			return actionPlan{}, ErrProjectNotFound
+		}
+		var exists int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM conversations WHERE id=?`, conversationID).Scan(&exists); err != nil {
+			return actionPlan{}, err
+		}
+		if exists != 0 {
+			return actionPlan{}, ErrProjectConversationExists
+		}
+		dir, err := resolveDir(dest.DefaultDir)
+		if err != nil {
+			return actionPlan{}, err
+		}
+		now := time.Now().Unix()
+		if _, err := tx.ExecContext(ctx, `INSERT INTO conversations (id, project_dir, model, title_source, started_at, last_turn_at) VALUES (?, ?, '', 'auto', ?, ?)`, conversationID, dir, now, now); err != nil {
+			return actionPlan{}, mutationError(err)
+		}
+		return actionPlan{
+			label:  "Move chat to " + quoteName(dest.Name),
+			images: actionImages{Members: []memberImage{{ConversationID: conversationID, After: projectID}}},
+			result: ProjectActionResult{ProjectID: projectID, ConversationID: conversationID, WorkDir: dir},
+		}, nil
 	})
 }
 
