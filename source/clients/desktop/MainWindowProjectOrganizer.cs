@@ -1,13 +1,20 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Styling;
+using ShapePath = Avalonia.Controls.Shapes.Path;
 
 namespace Cercano.Desktop;
 
@@ -85,6 +92,7 @@ public partial class MainWindow
             Child = grid, Tag = "organizer-card",
         };
         SettingsUi.UseBodyFont(organizerCard);
+        QuietButton.AddStyles(organizerCard.Styles);
         KeyboardNavigation.SetIsTabStop(organizerCard, false);
         organizerCard.Bind(Border.BackgroundProperty, organizerCard.GetResourceObservable("Deep"));
         organizerCard.Bind(Border.BorderBrushProperty, organizerCard.GetResourceObservable("Line"));
@@ -99,7 +107,7 @@ public partial class MainWindow
         DataContextChanged += OrganizerContextChanged;
     }
 
-    // Zoom and small windows leave less room: give it to the content, and stack each row's actions.
+    // Zoom and small windows leave less room: give it to the content.
     private void FitOrganizer(Size size)
     {
         var tight = size.Width < 560 || size.Height < 480;
@@ -209,7 +217,11 @@ public partial class MainWindow
 
     private void RenderOrganizer(WorkspaceViewModel model, bool keepFocus)
     {
-        var next = organizerNextFocus ?? (keepFocus && (FocusManager?.GetFocusedElement() as Control)?.Tag is string tag ? [tag] : []);
+        var focused = keepFocus ? FocusManager?.GetFocusedElement() as Control : null;
+        var next = organizerNextFocus ?? (focused?.Tag is string tag ? [tag] : []);
+        // A mouse click that redraws keeps focus on its control without turning on the keyboard ring.
+        var method = organizerNextFocus == null && focused is QuietButton && !focused.Classes.Contains(":focus-visible")
+            ? NavigationMethod.Unspecified : NavigationMethod.Tab;
         var moved = organizerNextFocus != null;
         organizerNextFocus = null;
         renderedStep = model.OrganizerStep;
@@ -231,7 +243,7 @@ public partial class MainWindow
         {
             foreach (var tag in next)
             {
-                if (Find(organizerCard!, tag) is not { } again || !again.Focus(NavigationMethod.Tab)) continue;
+                if (Find(organizerCard!, tag) is not { } again || !again.Focus(method)) continue;
                 if (moved && again is TextBox box) box.SelectAll();
                 return;
             }
@@ -265,6 +277,109 @@ public partial class MainWindow
         return button;
     }
 
+    private static readonly Geometry ArrowRight = Geometry.Parse("M6,3.5 L10.5,8 L6,12.5");
+    private static readonly Geometry ArrowDown = Geometry.Parse("M3.5,6 L8,10.5 L12.5,6");
+    private static readonly Geometry EllipsisIcon = Geometry.Parse(
+        "M2,8 a1,1 0 1 0 2,0 a1,1 0 1 0 -2,0 Z M7,8 a1,1 0 1 0 2,0 a1,1 0 1 0 -2,0 Z M12,8 a1,1 0 1 0 2,0 a1,1 0 1 0 -2,0 Z");
+    private static readonly Geometry MoveToFolderIcon = Geometry.Parse(
+        "M1.5,13 V3 H6 L7.5,5 H14.5 V13 Z M5,9 H11 M8.8,6.8 L11,9 L8.8,11.2");
+
+    // An arrow (right when closed, down when open) and a label; clicking anywhere on them toggles.
+    private static Button Disclosure(Control label, bool open, string name, string tip, string tag, Action toggle)
+    {
+        var content = SettingsUi.Columns("Auto,*", Icon(open ? ArrowDown : ArrowRight), label);
+        content.ColumnSpacing = 8;
+        return Quiet(new QuietButton { Content = content, Expanded = open }, name, tip, tag, toggle);
+    }
+
+    private static Button IconAction(Geometry icon, string tip, string name, string tag) =>
+        Quiet(new QuietButton { Content = Icon(icon) }, name, tip, tag);
+
+    private static Button Quiet(QuietButton button, string name, string tip, string tag, Action? click = null)
+    {
+        button.Tag = tag;
+        AutomationProperties.SetName(button, name);
+        ToolTip.SetTip(button, tip);
+        if (click != null) button.Click += (_, _) => click();
+        return button;
+    }
+
+    // Stroke colors come from QuietButton's styles, so icons follow the theme and hover.
+    private static ShapePath Icon(Geometry data) => new()
+    {
+        Data = data, Width = 16, Height = 16, StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
+        VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+    };
+
+    // A button with nothing drawn around it at rest. Hover tints it; keyboard focus draws a ring inside
+    // its own bounds, because the shared action style's ring sits 3px outside and the scroller clips it.
+    private sealed class QuietButton : Button
+    {
+        private const double Ring = 2, Pad = 6;
+        internal const double LabelInset = Ring + Pad + 16 + 8; // ring, padding, arrow, gap
+
+        private static readonly FuncControlTemplate<Button> Bare = new((_, scope) => new Panel
+        {
+            Background = Brushes.Transparent, // the whole area is clickable
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Children =
+            {
+                new Border { Name = "PART_Tint", CornerRadius = new(5) }.RegisterInNameScope(scope),
+                new Border
+                {
+                    Name = "PART_Ring", CornerRadius = new(5), BorderThickness = new(Ring), Padding = new(Pad, 4),
+                    Child = new ContentPresenter { Name = "PART_Label", VerticalAlignment = VerticalAlignment.Center, [!ContentPresenter.ContentProperty] = new TemplateBinding(ContentProperty) }
+                        .RegisterInNameScope(scope),
+                }.RegisterInNameScope(scope),
+            },
+        });
+
+        /// <summary>Open or closed for a disclosure; null for a plain action.</summary>
+        internal bool? Expanded { get; init; }
+
+        protected override Type StyleKeyOverride => typeof(Button);
+
+        internal QuietButton()
+        {
+            Classes.Add("organizer-quiet");
+            Template = Bare;
+            MinWidth = MinHeight = 32;
+            VerticalAlignment = VerticalAlignment.Center;
+            HorizontalAlignment = HorizontalAlignment.Stretch;
+            FocusAdorner = null;
+            RenderTransform = null; // Fluent shrinks pressed buttons
+        }
+
+        protected override AutomationPeer OnCreateAutomationPeer() =>
+            Expanded == null ? base.OnCreateAutomationPeer() : new DisclosurePeer(this);
+
+        internal static void AddStyles(Styles styles)
+        {
+            static Selector Self(Selector? x, string state = "") =>
+                state.Length == 0 ? x.OfType<Button>().Class("organizer-quiet") : x.OfType<Button>().Class("organizer-quiet").Class(state);
+            void Add(Func<Selector?, Selector> selector, AvaloniaProperty property, object value) =>
+                styles.Add(new Style(selector) { Setters = { new Setter(property, value) } });
+            var (muted, strong) = (new DynamicResourceExtension("Muted"), new DynamicResourceExtension("Strong"));
+            Add(x => Self(x).Descendant().OfType<ShapePath>(), ShapePath.StrokeProperty, muted);
+            Add(x => Self(x).Template().Name("PART_Tint"), Border.BackgroundProperty, new DynamicResourceExtension("Line"));
+            Add(x => Self(x).Template().Name("PART_Tint"), OpacityProperty, 0d);
+            foreach (var state in new[] { ":pointerover", ":focus-visible" })
+                Add(x => Self(x, state).Descendant().OfType<ShapePath>(), ShapePath.StrokeProperty, strong);
+            Add(x => Self(x, ":pointerover").Template().Name("PART_Tint"), OpacityProperty, 0.45);
+            Add(x => Self(x, ":pressed").Template().Name("PART_Tint"), OpacityProperty, 0.7);
+            Add(x => Self(x, ":focus-visible").Template().Name("PART_Ring"), Border.BorderBrushProperty, new DynamicResourceExtension("Gold"));
+        }
+
+        // Tells assistive technology that the button opens and closes a section, and which it is now.
+        private sealed class DisclosurePeer(QuietButton owner) : ButtonAutomationPeer(owner), IExpandCollapseProvider
+        {
+            public ExpandCollapseState ExpandCollapseState => owner.Expanded == true ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed;
+            public bool ShowsMenu => false;
+            public void Expand() { if (owner.Expanded == false) owner.OnClick(); }
+            public void Collapse() { if (owner.Expanded == true) owner.OnClick(); }
+        }
+    }
+
     private static TextBlock OrganizerText(string text, bool muted = false) => SettingsUi.Text(text, ink: muted ? "Muted" : "Body");
 
     // ---- scope ----
@@ -289,7 +404,7 @@ public partial class MainWindow
                 " It never reads transcripts or files."),
             OrganizerText("You review every suggestion first. Nothing changes until you choose Apply.")));
         var open = model.OrganizerAdvanced;
-        var advanced = OrganizerAction(open ? "▾ Advanced" : "▸ Advanced", open ? "Hide advanced options" : "Show advanced options", "scope-advanced", () =>
+        var advanced = Disclosure(OrganizerText("Advanced"), open, "Advanced options", open ? "Hide advanced options" : "Show advanced options", "scope-advanced", () =>
         {
             model.OrganizerAdvanced = !model.OrganizerAdvanced;
             RenderOrganizer(model, keepFocus: true);
@@ -340,8 +455,8 @@ public partial class MainWindow
     {
         organizerHeading!.Text = "Review suggestions";
         if (model.OrganizerReview is not { } review) return null;
-        var panel = SettingsUi.Stack(18, OrganizerText("These are suggested projects for your unfiled chats. Show a project’s chats to check them, " +
-            "or use More to rename, merge or exclude it. Nothing changes until you choose Apply."));
+        var panel = SettingsUi.Stack(18, OrganizerText("These are suggested projects for your unfiled chats. Select a project to show or hide its chats. " +
+            "Use the ellipsis icon to rename, merge or exclude a project, and the folder icon to move a chat. Nothing changes until you choose Apply."));
         if (review.Truncated) panel.Children.Add(OrganizerText("Only part of your history was analyzed. Run again later for the rest.", muted: true));
         void AddGroups(string title, IEnumerable<OrganizerGroup> groups)
         {
@@ -390,29 +505,24 @@ public partial class MainWindow
         var display = OrganizerReview.DisplayName(group);
         var isNew = group.Kind == OrganizerGroupKind.New;
         var detail = SettingsUi.Text($"{(isNew ? "New" : "Existing")} · {Chats(group.Chats.Count)}" + (group.Included ? "" : " · Excluded, stays unfiled"));
-        var expand = OrganizerAction(group.Expanded ? "Hide chats" : "Show chats", $"{(group.Expanded ? "Hide" : "Show")} chats in {display}", $"expand:{group.Key}", () =>
+        var more = IconAction(EllipsisIcon, "More actions", $"More actions for {display}", $"more:{group.Key}");
+        // Items are read when the menu opens, so a rename typed since the last redraw shows.
+        Menu(more, () => GroupActions(model, review, group));
+        // The arrow and the whole label toggle the chat list. While renaming, the name is a field above.
+        var label = group.RenameFrom != null ? (Control)detail
+            : SettingsUi.Stack(4, SettingsUi.Text(display, 16, group.Included ? "Strong" : "Muted"), detail);
+        var expand = Disclosure(label, group.Expanded, $"Chats in {display}", group.Expanded ? "Hide chats" : "Show chats", $"expand:{group.Key}", () =>
         {
             group.Expanded = !group.Expanded;
             model.OrganizerEdited();
         });
-        var more = OrganizerAction("More…", $"More actions for {display}", $"more:{group.Key}");
-        // Items are read when the menu opens, so a rename typed since the last redraw shows.
-        Menu(more, () => GroupActions(model, review, group));
-        var actions = SettingsUi.Flow(expand, more);
-        Control row;
-        if (group.RenameFrom != null)
-            row = SettingsUi.Stack(8, RenameField(model, review, group), Header(detail));
-        else
-        {
-            var name = SettingsUi.Text(display, 16, group.Included ? "Strong" : "Muted");
-            row = Header(SettingsUi.Stack(4, name, detail));
-        }
+        AutomationProperties.SetHelpText(expand, detail.Text);
+        Control row = SettingsUi.Columns("*,Auto", expand, more);
+        if (group.RenameFrom != null) row = SettingsUi.Stack(8, RenameField(model, review, group), row);
         if (!group.Expanded) return row;
         var chats = SettingsUi.Stack(6, group.Chats.Select(c => ChatRow(model, review, c)).ToArray());
-        chats.Margin = new(organizerNarrow ? 0 : 18, 0, 0, 0);
+        chats.Margin = new(organizerNarrow ? 0 : QuietButton.LabelInset, 0, 0, 0); // in line with the label
         return SettingsUi.Stack(12, row, chats);
-
-        Control Header(Control text) => organizerNarrow ? SettingsUi.Stack(8, text, actions) : SettingsUi.Columns("*,Auto", text, actions);
     }
 
     private IEnumerable<MenuEntry> GroupActions(WorkspaceViewModel model, OrganizerReview review, OrganizerGroup group)
@@ -488,7 +598,7 @@ public partial class MainWindow
     {
         var title = review.Title(chatId);
         var folder = review.Chat(chatId)?.Project is { Length: > 0 } dir ? Path.GetFileName(dir.TrimEnd('/', '\\')) : "";
-        var move = OrganizerAction("Move…", $"Move {title}", $"move:{chatId}");
+        var move = IconAction(MoveToFolderIcon, "Move chat", $"Move {title}", $"move:{chatId}");
         Menu(move, () => review.Destinations(chatId).Select(d => new MenuEntry(d.Label, () => MoveChat(model, review, chatId, d))));
         var label = OrganizerText(folder.Length == 0 ? title : $"{title} · {folder}");
         label.Margin = new(0, 0, 12, 0);
