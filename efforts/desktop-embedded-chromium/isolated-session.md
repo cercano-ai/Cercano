@@ -1,4 +1,10 @@
-# Isolated Mac session — test-only build passes static checks; no launch yet
+# Isolated Mac session — patched probe passed the automated checks
+
+## Native results, 2026-12-30
+
+The user ran the patched probe under the test account and reported no Keychain prompts. The terminal screenshot shows three runs, each with a dedicated in-memory browser context, five sandboxed children, no listening TCP sockets detected and zero test processes before and after. Chromium rejected the self-signed loopback certificate (-202) as expected. The class check passed. Both Avalonia and Chromium Save dialogs returned cancellation, and focus returned to the browser. The interactive screenshot shows typed text and a checked box.
+
+This is evidence for the standalone probe only. The screenshots do not establish filter switching, composition, scrolling, resizing, display scaling, renderer recovery, encryption availability or production integration. The sections below describe the setup and earlier stock-build failure.
 
 ## Local Avalonia fix (2026-12-30)
 
