@@ -7,7 +7,8 @@ namespace Cercano.Desktop;
 /// <summary>
 /// Display-only projection of transcript rows into Markdown blocks. Row text is
 /// never mutated; rendering goes through the same text/run controls as
-/// assistant Markdown (no HTML, no images, no hyperlinks launched).
+/// assistant Markdown (no HTML, no images). Info links use the transcript's safe
+/// link routing; tool rows launch no hyperlinks.
 /// </summary>
 internal static partial class TranscriptDisplay
 {

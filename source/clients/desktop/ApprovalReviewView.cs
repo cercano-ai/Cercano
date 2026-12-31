@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 namespace Cercano.Desktop;
 
@@ -29,6 +30,7 @@ internal sealed class ApprovalReviewView : Border
             var group = new StackPanel { Spacing = 3 };
             group.Children.Add(Text(section.Label, "Chat", 13, FontWeight.SemiBold));
             if (section.Text != null) group.Children.Add(Text(section.Text, "Body"));
+            if (section.Label is "Spec path" or "Plan path") AddDocumentLink(group, section);
             if (section.Bullets != null)
                 foreach (var bullet in section.Bullets)
                 {
@@ -62,6 +64,42 @@ internal sealed class ApprovalReviewView : Border
             content.Children.Add(toggle);
             content.Children.Add(details);
         }
+    }
+
+    // Opens the plan/spec in the embedded preview only; never answers or dismisses the review.
+    private void AddDocumentLink(StackPanel group, ApprovalSection section)
+    {
+        var kind = section.Label == "Spec path" ? "spec" : "plan";
+        var title = kind == "spec" ? "Spec" : "Plan";
+        if (ApprovalReviewLinks.PreviewPath(section.Text) is not { } path)
+        {
+            group.Children.Add(Text("Preview unavailable for this path.", "Muted", 13));
+            return;
+        }
+        var link = new Button
+        {
+            Content = "Open preview", HorizontalAlignment = HorizontalAlignment.Left,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(6, 2),
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+        };
+        link.Bind(Button.ForegroundProperty, new DynamicResourceExtension("Lime"));
+        AutomationProperties.SetName(link, $"Open {kind} preview");
+        AutomationProperties.SetHelpText(link, $"Shows {path} in the preview pane without answering this request.");
+        ToolTip.SetTip(link, $"Preview {path}");
+        var status = Text("", "Muted", 13);
+        status.IsVisible = false;
+        link.Click += async (_, _) =>
+        {
+            status.IsVisible = false;
+            if (!this.IsAttachedToVisualTree() || TopLevel.GetTopLevel(this) is not { DataContext: WorkspaceViewModel vm })
+                return;
+            var outcome = await vm.OpenApprovalDocumentAsync(Prompt, path);
+            if (outcome != ApprovalLinkOutcome.Unavailable || !this.IsAttachedToVisualTree()) return;
+            status.Text = $"{title} preview unavailable. The file may be missing, outside the workspace, or unsupported.";
+            status.IsVisible = true;
+        };
+        group.Children.Add(link);
+        group.Children.Add(status);
     }
 
     private static SelectableTextBlock Text(string value, string role, double size = 15, FontWeight weight = FontWeight.Normal)

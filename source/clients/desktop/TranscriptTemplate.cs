@@ -69,7 +69,10 @@ internal sealed class TranscriptTemplate : Border
         else if (TranscriptDisplay.Blocks(row) is { } blocks)
         {
             CrashReport.Mark(CrashStage.Rendering);
-            BuildMarkdown(panel, blocks, default, ink, proseSize, proseLine);
+            // Info callouts (ask_user questions) get the same safe transcript link
+            // routing as replies; tool rows stay display-only.
+            BuildMarkdown(panel, blocks, row.Kind == TranscriptKind.Info ? new(LinkRow: row) : default,
+                ink, proseSize, proseLine);
         }
         else
         {
