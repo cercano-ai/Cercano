@@ -38,6 +38,19 @@ bool started = false;
 bool parentDetached = false;
 bool closeRequested = false;
 bool paneVerified = false;
+// Creation accepted by CEF but OnAfterCreated not yet received. While set,
+// the supplied view must stay alive and attached (the host defers window
+// close) and a detach keeps the native reference until OnAfterCreated.
+bool createPending = false;
+// A close arrived while creation was pending; honored in OnAfterCreated.
+bool closePending = false;
+// Test-only close-stage instrumentation (PROBE_CLOSE_STAGE). Phase markers
+// are exact "Phase: ..." lines on stderr. Counters are read via probe_stage_counts.
+// Main-frame load phase: 0 none, 1 started (not ended), 2 ended.
+int loadPhase = 0;
+int createdCount = 0, beforeCloseCount = 0, closeCalls = 0, loadStartCount = 0, attachFailures = 0;
+void (*notifyLoadStart)() = nullptr;
+void Phase(const char* name) { fprintf(stderr, "Phase: %s\n", name); }
 id frameObserver = nil;
 id keyObserver = nil;
 void StopObserving() {
@@ -58,9 +71,17 @@ void RequestClose(const char* why) {
     reported = true;
     StartupTrace(browser ? "close requested with browser" : "close requested before creation");
   }
-  if (!browser || closeRequested) return;
+  if (!browser) {
+    // Creation still pending: remember the close and honor it once the
+    // browser exists, without attaching to the supplied view.
+    if (createPending && !closePending) { closePending = true; Phase("close-pending-creation"); }
+    return;
+  }
+  if (closeRequested) return;
   closeRequested = true;
   fprintf(stderr, "%s\n", why);
+  ++closeCalls;
+  Phase("close-requested");
   browser->GetHost()->CloseBrowser(true);
 }
 // Save-dialog cancellation check (PROBE_INPUT=1 only). 0 idle, 1 open,
@@ -84,6 +105,7 @@ class SaveDialogCallback final : public CefRunFileDialogCallback {
 void AttachView(CefRefPtr<CefBrowser> b) {
   NSView* view = (__bridge NSView*)b->GetHost()->GetWindowHandle();
   if (!view || !parentView || parentDetached || view.superview != parentView) {
+    ++attachFailures;
     fprintf(stderr, "Pane child not inside supplied view\n");
     RequestClose("CEF close requested (pane attach failed)");
     return;
@@ -144,25 +166,47 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   void OnAfterCreated(CefRefPtr<CefBrowser> b) override {
     StartupTrace("browser created");
+    Phase("after-created");
+    ++createdCount;
     browser = b;
+    createPending = false;
     auto actual = b->GetHost()->GetRequestContext();
     auto global = CefRequestContext::GetGlobalContext();
     if (!actual || !global || actual->IsGlobal() || actual->IsSharingWith(global) ||
         !actual->GetCachePath().empty()) {
       fprintf(stderr, "Unexpected browser storage context\n");
       closeRequested = true;
+      ++closeCalls;
+      Phase("close-requested");
       b->GetHost()->CloseBrowser(true);
+      if (parentDetached) parentView = nil;
       return;
     }
     fprintf(stderr, "Dedicated in-memory browser context\n");
-    if (parentDetached) { RequestClose("CEF close requested (pane detached)"); return; }
+    if (parentDetached) {
+      // Detached while creation was pending: the view was kept alive until
+      // now. Request close, then release it (holding it blocks OnBeforeClose).
+      RequestClose("CEF close requested (pane detached)");
+      parentView = nil;
+      return;
+    }
+    if (closePending) { RequestClose("CEF close requested (pending before creation)"); return; }
     AttachView(b);
   }
   void OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus status,
                                  int, const CefString&) override {
     fprintf(stderr, "Renderer terminated: %d\n", static_cast<int>(status));
   }
+  void OnLoadStart(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, TransitionType) override {
+    if (!frame->IsMain()) return;
+    ++loadStartCount;
+    if (loadPhase == 0) loadPhase = 1;
+    Phase("load-start-main");
+    // Test-only: the host requests close synchronously, before OnLoadEnd.
+    if (notifyLoadStart && loadStartCount == 1) notifyLoadStart();
+  }
   void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int) override {
+    if (frame->IsMain()) { loadPhase = 2; Phase("load-end-main"); }
     if (frame->IsMain() && frame->GetURL().ToString().starts_with("data:text/html,")) state = 1;
   }
   void OnLoadError(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, ErrorCode code,
@@ -175,6 +219,8 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
   }
   void OnBeforeClose(CefRefPtr<CefBrowser>) override {
     fprintf(stderr,"OnBeforeClose\n");
+    ++beforeCloseCount;
+    Phase("before-close");
     StopObserving();
     browser = nullptr;
     parentView = nil; // Release here if the browser closed before any detach.
@@ -257,8 +303,12 @@ extern "C" int probe_start_view(NSView* view, const char* profile, void (*closed
   auto context = CefRequestContext::CreateContext(CefRequestContextSettings(), nullptr);
   if (!context) return 0;
   StartupTrace("requesting browser");
+  // Set before the call: OnAfterCreated clears it and must never race a later set.
+  createPending = true;
   const bool accepted = CefBrowserHost::CreateBrowser(info, new Client(page), page, CefBrowserSettings(), nullptr, context);
+  if (!accepted) createPending = false;
   StartupTrace(accepted ? "request accepted" : "request refused");
+  if (accepted) Phase("creation-accepted");
   return accepted;
 }
 // Legacy whole-window entry point, kept for compatibility with earlier checks.
@@ -295,7 +345,31 @@ extern "C" void probe_detach_view() {
   parentDetached = true;
   StopObserving();
   if (browser) RequestClose("CEF close requested (pane detached)");
+  if (createPending) {
+    // CEF still holds the supplied view as the pending parent. Keep it
+    // alive until OnAfterCreated, which requests close and then releases it.
+    Phase("detach-deferred-pending-creation");
+    RequestClose("CEF close requested (pane detached)");
+    return;
+  }
   parentView = nil;
+}
+// 1 while creation is accepted but OnAfterCreated has not run. The host must
+// keep the supplied view attached (defer window close) while this is 1.
+extern "C" int probe_create_pending() { return createPending ? 1 : 0; }
+// Test-only (PROBE_CLOSE_STAGE=loading): called synchronously from the first
+// main-frame OnLoadStart. Register before probe_start_view.
+extern "C" void probe_set_load_start(void (*callback)()) { notifyLoadStart = callback; }
+// Main-frame load phase: 0 none, 1 started and not ended, 2 ended.
+extern "C" int probe_load_phase() { return loadPhase; }
+// Test-only counters: created, OnBeforeClose, native close calls, main-frame
+// load starts, attach failures, close-pending-before-creation flag.
+extern "C" int probe_stage_counts(int* out, int length) {
+  const int values[] = {createdCount, beforeCloseCount, closeCalls, loadStartCount, attachFailures, closePending ? 1 : 0};
+  const int n = static_cast<int>(sizeof values / sizeof values[0]);
+  if (!out || length < n) return 0;
+  for (int i = 0; i < n; ++i) out[i] = values[i];
+  return n;
 }
 extern "C" int probe_pump(int close) {
   if (close) RequestClose("CEF close requested");
@@ -304,7 +378,7 @@ extern "C" int probe_pump(int close) {
   const bool first = firstPump;
   firstPump = false;
   const bool waiting = started && !browser && state == 0;
-  if (first) StartupTrace("first pump entry");
+  if (first) { StartupTrace("first pump entry"); Phase("first-pump"); }
   CefDoMessageLoopWork();
   if (first) StartupTrace("first pump return");
   if (waiting && ++waitingPumps % 100 == 0) {

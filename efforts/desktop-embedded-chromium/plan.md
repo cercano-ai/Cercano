@@ -20,7 +20,13 @@ Use the approved [specification](spec.md) as the acceptance contract. Paths belo
 
 **Native results — restricted local page:** The user approved a separate signed test on the current account with JavaScript disabled and external resources blocked. Processing queued layout work before initialization gave the Mac view its correct size (`8807a9bd4cba`). Releasing the detached view let Chromium confirm closure (`ce568469fb6c`). Three consecutive runs loaded the page, checked five sandboxed helpers each, received `OnBeforeClose`, exited 0 and left no matching processes or temporary profiles. Cleanup took 0.05, 1.15 and 0.05 seconds. These results cover closing after load only.
 
-**Next:** Close the pane while Chromium is still creating the browser and verify safe teardown. Exercise the timeout path: it now returns 3 instead of throwing, but leaves the profile in place to avoid deleting files in use. Verify cleanup only after all processes exit. Then test renderer failure and recovery and the remaining native interactions.
+**Next steps, in order**
+
+1. **Close during startup.** In `desktop.cefcheck/` and `desktop.nativecheck/cef/`, close the pane after Chromium accepts creation but before `OnAfterCreated`, then repeat during loading. Record callback order. Pass when no callback touches a detached view, each created browser closes once, and no helpers or temporary profiles remain.
+2. **Recover from a shutdown timeout.** Simulate a missing close confirmation. Require exit code 3 without a crash. Keep the disposable profile while any test process can use it. Verify the runner removes only that profile after all test processes exit and reports any cleanup failure.
+3. **Recover from renderer failure.** In the isolated test app, interrupt the test renderer. Verify the host stays responsive, old callbacks cannot update the replacement, and explicit retry creates a working sandboxed renderer. Check process counts before launch and after teardown.
+4. **Finish native interaction checks.** On the isolated desktop, verify typing and composition, pointer and scrolling, focus return, resize across display scales, overlays and hide/show. Confirm the browser stays below the trusted header. Repeat certificate rejection and sandbox checks on this build. Record visual results separately from automated checks.
+5. **Test the actual Cercano pane.** After the native, engine and storage prerequisites pass, connect `IBrowserSurface` in a test-only workspace with synthetic chats. Verify tab and chat switching, crash recovery, retry and shutdown. Confirm document-only chats start no browser processes. Keep production link routing unchanged until the later security checks pass.
 
 **Scope:** The [Avalonia patch](https://github.com/AvaloniaUI/Avalonia/pull/23403) resolves the duplicate class in the test package only. The desktop still uses the official library. The full interactive test requires the isolated account. Keep live integration and link changes disabled pending the remaining native, storage and engine checks. See the [native test record](isolated-session.md).
 
@@ -34,7 +40,7 @@ Objective: verify a maintained Chromium Embedded Framework (CEF) integration bef
 
 - [x] Verify current Avalonia and .NET versions, upstream CEF security support, binding compatibility, licensing, helper layout and signing requirements. Record versions, sources, notices and verified artifact hashes. Keep binary build output out of Git.
 - [x] Build a minimal packaged native window using the same Avalonia startup and packaging conventions as desktop. Use a local synthetic page only. Confirm sandbox enforcement in the actual child processes, certificate validation and absence of public debugging ports.
-- [-] Exercise keyboard and composition input, pointer, scrolling, focus return, resize, display scale changes, overlays, tab hide/show, renderer failure, recreation and termination. Record process counts before launch and after teardown.
+- [~] Exercise keyboard and composition input, pointer, scrolling, focus return, resize, display scale changes, overlays, tab hide/show, renderer failure, recreation and termination. Record process counts before launch and after teardown.
 - [ ] Stop for review if a maintained binding, sandboxed helpers or native integration cannot meet the specification. Do not proceed with an obsolete engine, disabled protection or a substitute engine.
   The original isolated test rejected the self-signed certificate (-202) and detected no listening TCP sockets at sampling time. The user denied the original Keychain requests. The later restricted shutdown runs did not repeat the certificate or dialog checks. See the status above for current results.
 

@@ -16,6 +16,23 @@ internal class Probe : Application
     [DllImport("probe")] static extern int probe_can_close();
     [DllImport("probe")] static extern int probe_run_save_dialog();
     [DllImport("probe")] static extern int probe_dialog_state();
+    [DllImport("probe")] static extern int probe_create_pending();
+    [DllImport("probe")] static extern void probe_set_load_start(Action callback);
+    [DllImport("probe")] static extern int probe_load_phase();
+    [DllImport("probe")] static extern int probe_stage_counts(int[] values, int length);
+
+    // Test-only close-stage callback; rooted for the process lifetime.
+    static Action loadStartHook;
+
+    // Native counters: created, OnBeforeClose, close calls, main-frame load
+    // starts, attach failures, close-pending-before-creation.
+    static int[] StageCounts()
+    {
+        var values = new int[6];
+        return probe_stage_counts(values, values.Length) == values.Length ? values : new int[6];
+    }
+
+    static void Phase(string name) => Console.Error.WriteLine($"Phase: {name}");
 
     // Interactive-only save-dialog cancellation check. A returned file is
     // never opened, read, written or logged; selecting one fails the check.
@@ -65,6 +82,16 @@ internal class Probe : Application
         bool interactive = inputMode == "1";
         if (interactive && Environment.GetEnvironmentVariable("PROBE_TLS_PORT") is not null)
         { Console.Error.WriteLine("PROBE_INPUT cannot be combined with PROBE_TLS_PORT."); return 2; }
+        // Test-only early-close modes (PROBE_CLOSE_STAGE):
+        //   creating: request window close after creation is accepted, before the first pump.
+        //   loading:  request window close from the first main-frame OnLoadStart, before OnLoadEnd.
+        //   timeout:  after native OnBeforeClose, suppress the managed confirmation; exit 3
+        //             without CefShutdown and leave the temporary profile for the runner.
+        var stage = Environment.GetEnvironmentVariable("PROBE_CLOSE_STAGE");
+        if (stage is not null and not ("creating" or "loading" or "timeout"))
+        { Console.Error.WriteLine("PROBE_CLOSE_STAGE must be creating, loading, timeout or unset."); return 2; }
+        if (stage is not null && interactive)
+        { Console.Error.WriteLine("PROBE_CLOSE_STAGE cannot be combined with PROBE_INPUT."); return 2; }
         var closeAfter = interactive ? 90 : 8;
         var profile = Directory.CreateTempSubdirectory("cef-check-");
         probe_prepare();
@@ -86,10 +113,47 @@ internal class Probe : Application
         var pane = new ProbeView();
         window.Content = new DockPanel { LastChildFill = true, Children = { header, pane } };
         bool closing = false, closed = false, started = false, detached = false;
-        window.Closing += (_, e) => { closing = true; e.Cancel = started && !closed && probe_can_close() == 0; Console.WriteLine($"cancel={e.Cancel}"); };
+        // Keep the window (and so the supplied NSView) alive while creation is
+        // pending: CEF holds it as the pending parent until OnAfterCreated.
+        window.Closing += (_, e) => {
+            closing = true;
+            e.Cancel = started && !closed && (probe_create_pending() == 1 || probe_can_close() == 0);
+            Console.WriteLine($"cancel={e.Cancel}");
+        };
         window.Closed += (_, _) => Console.WriteLine("Window closed");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(closeAfter + 12));
-        Action onClose = () => { closed = true; timeout.Cancel(); };
+        // Stage bookkeeping: the request must occur in the matching phase.
+        bool stageRequested = false, stageMatched = false, lateTrigger = false, suppressed = false;
+        Action onClose = () => {
+            if (stage == "timeout")
+            {
+                // Native close happened; simulate the confirmation never arriving.
+                suppressed = true;
+                Phase("managed-close-confirmation-suppressed");
+                timeout.CancelAfter(TimeSpan.FromSeconds(2));
+                return;
+            }
+            Phase("managed-close-confirmed");
+            closed = true; timeout.Cancel();
+        };
+        if (stage == "loading")
+        {
+            loadStartHook = () => {
+                // Called synchronously from native OnLoadStart (main frame).
+                bool inLoad = probe_load_phase() == 1;
+                if (stageRequested || closing || !inLoad)
+                {
+                    lateTrigger = true;
+                    Phase("loading-trigger-rejected");
+                    return;
+                }
+                stageRequested = true;
+                stageMatched = true;
+                Phase("managed-close-request (loading)");
+                window.Close();
+            };
+            probe_set_load_start(loadStartHook);
+        }
         // Stop native use of the view before Avalonia destroys it; detach
         // requests browser close and releases the native reference to it.
         pane.Detaching += () => { detached = true; if (started) probe_detach_view(); };
@@ -112,7 +176,16 @@ internal class Probe : Application
         Console.Error.WriteLine("Probe: starting before dispatcher loop");
         if (probe_start_view(pane.AttachedHandle, profile.FullName, onClose) != 1)
             throw new InvalidOperationException("Browser startup failed (probe_start_view)");
-        probe_pump(0);
+        if (stage == "creating")
+        {
+            // Creation accepted; OnAfterCreated cannot have run before any pump.
+            stageRequested = true;
+            stageMatched = probe_create_pending() == 1;
+            Phase(stageMatched ? "managed-close-request (creating)" : "creating-trigger-rejected");
+            window.Close();
+        }
+        // A pending close reaches native before the first message-loop work.
+        probe_pump(closing || stage == "creating" ? 1 : 0);
 
         if (interactive) Console.WriteLine($"Manual input mode: close the window or wait {closeAfter} s");
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
@@ -154,15 +227,41 @@ internal class Probe : Application
         Dispatcher.UIThread.MainLoop(timeout.Token);
         GC.KeepAlive(onClose);
         timer.Stop();
+        GC.KeepAlive(loadStartHook);
+        var counts = StageCounts();
+        if (stage is not null)
+            Console.Error.WriteLine($"Stage counts: created={counts[0]} beforeClose={counts[1]} closeCalls={counts[2]} " +
+                                    $"mainLoadStarts={counts[3]} attachFailures={counts[4]} closePendingCreation={counts[5]}");
         if (!closed)
         {
             // Never call CefShutdown or delete the profile with a live browser.
             Console.Error.WriteLine("Browser did not close; skipping unsafe shutdown");
+            if (stage == "timeout")
+            {
+                Phase(suppressed && counts[1] == 1
+                    ? "timeout-simulated (exit 3, profile retained)"
+                    : "timeout-unexpected (exit 3, profile retained)");
+                // The runner removes only this directory after all test processes exit.
+                Console.Error.WriteLine($"Profile retained: {profile.FullName}");
+            }
             return 3;
         }
         probe_shutdown();
         if (window.IsVisible) window.Close();
         profile.Delete(true);
+        if (stage is "creating" or "loading")
+        {
+            profile.Refresh();
+            bool cleaned = !profile.Exists;
+            Phase(cleaned ? "cleanup-complete" : "cleanup-failed");
+            bool verified = stageRequested && stageMatched && !lateTrigger && cleaned &&
+                            counts[0] == 1 && counts[1] == 1 && counts[4] == 0 &&
+                            (stage != "creating" || counts[5] == 1) &&
+                            (stage != "loading" || counts[3] >= 1);
+            if (!verified) { Console.Error.WriteLine($"Early close ({stage}) not verified"); return 1; }
+            Console.WriteLine($"Early close verified ({stage})");
+            return 0;
+        }
         if (interactive && dialogs != 3) { Console.Error.WriteLine("Dialog cancellation check did not pass"); return 1; }
         return loaded ? 0 : 1;
     }

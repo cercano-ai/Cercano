@@ -51,3 +51,13 @@ The signature, bundle and duplicate-class checks passed. From child view startup
 The signed, temporary current-account test accepted only a fixed data page with JavaScript disabled and `default-src 'none'`. The full test still requires the isolated desktop. The window closed and the pane detached, but the retained Mac host still had one child after 100 more message pumps. Releasing the host triggered `OnBeforeClose`. The probe now releases it on detach after stopping observation and requesting close. A timeout reports failure (3) instead of throwing or calling `CefShutdown` with a live browser.
 
 Native verification: one attempt stopped when a sampled child exited during the sandbox check. A later check at 0.8 seconds after exit found a helper that subsequently exited. Sampling live helpers at two seconds and polling for cleanup for up to five seconds gave three consecutive passes. Each loaded the page, checked five sandboxed helpers, received `OnBeforeClose`, exited 0 and left no matching processes or disposable profiles. Cleanup took 0.05, 1.15 and 0.05 seconds. No separate headless run. The full account-restricted bundle and other test modes were not exercised by these runs.
+
+### 2026-12-30 — Closing during creation and loading
+
+Ran `desktop.nativecheck/cef/close_check.py` on the signed restricted copy with the fixed local page, scripts disabled and other navigation blocked. The full probe retains the test-account requirement.
+
+- Creation: the window requested close before the first pump. Chromium created one browser, skipped attachment and closed once. Exit 0.
+- Loading: the window requested close between main-frame load start and end. Native close followed load end. This checks a close request during loading, not cancellation of a slow network transfer. Exit 0.
+- Timeout: after native closure the test suppressed the managed confirmation. Exit 3. The runner waited for the process group and bundle helpers to exit, then removed the private run directory containing one retained profile.
+
+Each run started and ended with zero matching processes. Three separate runner tests passed (live group, detached helper, unavailable process list). These are not renderer recovery or interaction results.
