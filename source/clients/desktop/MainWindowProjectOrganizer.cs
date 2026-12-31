@@ -292,6 +292,20 @@ public partial class MainWindow
         return Quiet(new QuietButton { Content = content, Expanded = open }, name, tip, tag, toggle);
     }
 
+    // Only an arrow and a label, in every state: no tint, ring, outline or fill when open, hovered,
+    // pressed or focused. Keyboard focus underlines the label; the whole area stays clickable.
+    private static Button PlainDisclosure(Control label, bool open, string name, string tip, string tag, Action toggle)
+    {
+        var underline = new Border { Name = QuietButton.UnderlineName, Height = 2, Margin = new(0, 1, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch, IsHitTestVisible = false };
+        var text = new Grid { RowDefinitions = new("Auto,Auto"), VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetRow(underline, 1);
+        text.Children.Add(label);
+        text.Children.Add(underline);
+        var content = SettingsUi.Columns("Auto,Auto", Icon(open ? ArrowDown : ArrowRight), text);
+        content.ColumnSpacing = 8;
+        return Quiet(new QuietButton(plain: true) { Content = content, Expanded = open }, name, tip, tag, toggle);
+    }
+
     private static Button IconAction(Geometry icon, string tip, string name, string tag) =>
         Quiet(new QuietButton { Content = Icon(icon) }, name, tip, tag);
 
@@ -334,15 +348,33 @@ public partial class MainWindow
             },
         });
 
+        // No tint and no ring at all: the same padding and hit area, but nothing to draw a box with.
+        private static readonly FuncControlTemplate<Button> Plain = new((_, scope) => new Panel
+        {
+            Background = Brushes.Transparent, // the whole area is clickable
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Children =
+            {
+                new ContentPresenter
+                {
+                    Name = "PART_Label", Margin = new(Ring + Pad, Ring + 4), VerticalAlignment = VerticalAlignment.Center,
+                    [!ContentPresenter.ContentProperty] = new TemplateBinding(ContentProperty),
+                }.RegisterInNameScope(scope),
+            },
+        });
+
+        internal const string UnderlineName = "PART_Underline";
+
         /// <summary>Open or closed for a disclosure; null for a plain action.</summary>
         internal bool? Expanded { get; init; }
 
         protected override Type StyleKeyOverride => typeof(Button);
 
-        internal QuietButton()
+        internal QuietButton(bool plain = false)
         {
             Classes.Add("organizer-quiet");
-            Template = Bare;
+            if (plain) Classes.Add("organizer-plain");
+            Template = plain ? Plain : Bare;
             MinWidth = MinHeight = 32;
             VerticalAlignment = VerticalAlignment.Center;
             HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -368,6 +400,8 @@ public partial class MainWindow
             Add(x => Self(x, ":pointerover").Template().Name("PART_Tint"), OpacityProperty, 0.45);
             Add(x => Self(x, ":pressed").Template().Name("PART_Tint"), OpacityProperty, 0.7);
             Add(x => Self(x, ":focus-visible").Template().Name("PART_Ring"), Border.BorderBrushProperty, new DynamicResourceExtension("Gold"));
+            // A plain disclosure shows keyboard focus only as a line beneath its label.
+            Add(x => Self(x, ":focus-visible").Class("organizer-plain").Descendant().Name(UnderlineName), Border.BackgroundProperty, new DynamicResourceExtension("Gold"));
         }
 
         // Tells assistive technology that the button opens and closes a section, and which it is now.
@@ -404,7 +438,7 @@ public partial class MainWindow
                 " It never reads transcripts or files."),
             OrganizerText("You review every suggestion first. Nothing changes until you choose Apply.")));
         var open = model.OrganizerAdvanced;
-        var advanced = Disclosure(OrganizerText("Advanced"), open, "Advanced options", open ? "Hide advanced options" : "Show advanced options", "scope-advanced", () =>
+        var advanced = PlainDisclosure(OrganizerText("Advanced"), open, "Advanced options", open ? "Hide advanced options" : "Show advanced options", "scope-advanced", () =>
         {
             model.OrganizerAdvanced = !model.OrganizerAdvanced;
             RenderOrganizer(model, keepFocus: true);
