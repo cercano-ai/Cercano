@@ -12,7 +12,7 @@ import time
 
 
 def wait_for_renderer(proc):
-    sandbox = ctypes.CDLL('/usr/lib/libsandbox.dylib').sandbox_check
+    sandbox = ctypes.CDLL('/usr/lib/libsandbox.dylib', use_errno=True).sandbox_check
     deadline = time.monotonic() + 12
     while time.monotonic() < deadline:
         if proc.poll() is not None:
@@ -22,11 +22,27 @@ def wait_for_renderer(proc):
             raise RuntimeError('pgrep: ' + result.stderr)
         children = result.stdout.split()
         if children:
-            args = sp.check_output(['ps', '-p', ','.join(children), '-o', 'command='], text=True)
-            if '--type=renderer' in args:
+            listing = sp.check_output(['ps', '-p', ','.join(children), '-o', 'pid=,command='], text=True)
+            roles = {}
+            for line in listing.splitlines():
+                pid, command = line.split(None, 1)
+                role = next((arg[7:] for arg in command.split() if arg.startswith('--type=')), '')
+                roles[pid] = role if role in ('renderer', 'utility', 'gpu-process', 'zygote') else 'other'
+            if 'renderer' in roles.values():
                 for pid in children:
-                    if sandbox(int(pid), None, 0) != 1:
-                        raise RuntimeError('Unsandboxed child ' + pid)
+                    ctypes.set_errno(0)
+                    result = sandbox(int(pid), None, 0)
+                    error = ctypes.get_errno()
+                    child = sp.run(['ps', '-p', pid, '-o', 'ppid=,comm='], capture_output=True, text=True)
+                    parts = child.stdout.strip().split(None, 1)
+                    if child.returncode or len(parts) != 2 or parts[0] != str(proc.pid) or pid not in roles:
+                        raise RuntimeError(f'Cannot confirm live child {pid}; sandbox result={result}')
+                    label = Path(parts[1]).name
+                    print(f'Child {pid}: {label} ({roles[pid]}), sandbox={result}', flush=True)
+                    if result == 0:
+                        raise RuntimeError(f'Unsandboxed child {pid} ({roles[pid]})')
+                    if result != 1:
+                        raise RuntimeError(f'Sandbox query failed for {pid}: result={result}, errno={error}')
                 return children
         time.sleep(0.25)
     raise RuntimeError('app running but no renderer detected within 12 seconds')
