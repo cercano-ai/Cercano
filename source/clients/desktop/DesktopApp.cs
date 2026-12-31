@@ -41,9 +41,38 @@ public sealed class DesktopApp : Application
         {
             RequestedThemeVariant = desktop.Args?.Contains("--daylight") == true
                 ? ThemeVariant.Light : ThemeVariant.Dark;
-            var model = new WorkspaceViewModel { Diagnostics = new(CrashReport.LogRoot) };
 #if CERCANO_CHROMIUM_BETA
+            // Explicit local browser check: synthetic read-only chat, never an agent.
+            var browserCheck = ChromiumCheckSession.Requested(desktop.Args ?? []);
+            var model = browserCheck ? new WorkspaceViewModel() : new WorkspaceViewModel { Diagnostics = new(CrashReport.LogRoot) };
             ChromiumBeta.Connect(model);
+            if (browserCheck)
+            {
+                var checkWindow = new MainWindow { DataContext = model };
+                var checkLifetime = new CancellationTokenSource();
+                var checkToken = checkLifetime.Token;
+                checkWindow.Closed += (_, _) =>
+                {
+                    try { checkLifetime.Cancel(); }
+                    finally
+                    {
+                        checkLifetime.Dispose();
+                        try { ChromiumBeta.Shutdown(); }
+                        finally { desktop.Shutdown(); }
+                    }
+                };
+                checkWindow.Opened += async (_, _) =>
+                {
+                    try { await ChromiumCheckSession.StartAsync(model, desktop.Args ?? [], checkToken); }
+                    catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or ArgumentException)
+                    { if (!checkToken.IsCancellationRequested) model.ReportStatus(ChromiumCheckSession.Unavailable); }
+                };
+                desktop.MainWindow = checkWindow;
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
+#else
+            var model = new WorkspaceViewModel { Diagnostics = new(CrashReport.LogRoot) };
 #endif
             var window = new MainWindow { DataContext = model };
             model.Alerts = MacAlerts.For(window);

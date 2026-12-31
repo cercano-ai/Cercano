@@ -127,6 +127,10 @@ WARN
 read -r -p 'Type "I ACCEPT THE RISK" to continue: ' answer
 [[ $answer == 'I ACCEPT THE RISK' ]] || { echo 'Not accepted; not launching.' >&2; exit 1; }
 export CERCANO_CHROMIUM_BETA=1
+if [[ ${1:-} == --browser-check ]]; then
+    export CERCANO_DISABLE_CREDENTIALS=1
+    echo 'Browser check: local test chat only. Click Example Domain in the transcript.' >&2
+fi
 exec "$exe" "$@"
 LAUNCH
 chmod +x "$launcher"
