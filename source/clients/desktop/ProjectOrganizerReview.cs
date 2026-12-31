@@ -23,7 +23,27 @@ public sealed record OrganizerSuggestions(
     IReadOnlyList<OrganizerExistingSuggestion> Existing,
     IReadOnlyList<OrganizerNewSuggestion> New,
     IReadOnlyList<string> NeedsReview,
-    bool Truncated = false);
+    bool Truncated = false,
+    OrganizerApplyBinding? Binding = null)
+{
+    /// <summary>An answer the adapter could not map; <see cref="OrganizerReview.From"/> rejects it.</summary>
+    public static OrganizerSuggestions Unusable { get; } = new(-1, [], [], []);
+}
+
+/// <summary>A chat the agent analyzed, as shown in the review (bounded title and folder base name).</summary>
+public sealed record OrganizerCandidateInfo(string Title, string Folder, bool Archived);
+
+/// <summary>
+/// The agent-side review an Apply must name: its id, expiry and the review-local references for each
+/// chat and project. Null for sessions that apply through a plain project batch.
+/// </summary>
+public sealed record OrganizerApplyBinding(
+    string ReviewId,
+    long Revision,
+    DateTimeOffset ExpiresAt,
+    IReadOnlyDictionary<string, string> ChatRefs,
+    IReadOnlyDictionary<string, string> ProjectRefs,
+    IReadOnlyDictionary<string, OrganizerCandidateInfo> Candidates);
 
 public enum OrganizerGroupKind { Existing, New }
 
@@ -90,6 +110,28 @@ public sealed class OrganizerReview
     public long Revision { get; private set; }
     public OrganizerScope Scope { get; }
     public bool Truncated { get; private init; }
+    /// <summary>The agent review Apply submits against, or null for a plain project batch.</summary>
+    public OrganizerApplyBinding? Binding { get; private init; }
+    /// <summary>The agent-side review has expired; Apply needs a fresh analysis.</summary>
+    public bool Expired(DateTimeOffset now) => Binding is { } b && b.ExpiresAt <= now;
+    /// <summary>
+    /// The agent applies a review only against the project state it analyzed. Once projects change or
+    /// the review expires, edits stay visible but Apply needs a fresh analysis.
+    /// </summary>
+    public bool NeedsAnalysis => expired || changed || (Binding is { } b && b.Revision != Revision);
+    private bool expired, changed;
+    public bool ExpiredByAgent => expired;
+    /// <summary>The agent refused this review: expired or unknown, or a chat in it changed.</summary>
+    internal void RequireAnalysis(bool expiredReview)
+    {
+        if (expiredReview) expired = true;
+        else changed = true;
+    }
+
+    // A bound review can only target projects the agent gave references for, and only when the
+    // run allowed matching existing projects.
+    private bool CanTarget(string projectId) =>
+        Binding == null || (Scope.MatchExisting && Binding.ProjectRefs.ContainsKey(projectId));
     /// <summary>Chats dropped by the last refresh because they were filed elsewhere or disappeared.</summary>
     public int DroppedByRefresh { get; private set; }
 
@@ -123,7 +165,19 @@ public sealed class OrganizerReview
         if (suggestions.New.Any(g => string.IsNullOrWhiteSpace(g.Name))) return null;
         var byId = new Dictionary<string, ChatSummary>(StringComparer.Ordinal);
         foreach (var c in history) byId.TryAdd(c.Id, c);
-        var r = new OrganizerReview(suggestions.Revision, scope, state.Projects, byId) { Truncated = suggestions.Truncated };
+        if (suggestions.Binding is { } binding)
+        {
+            // Every suggested chat must have a reference Apply can name.
+            if (string.IsNullOrWhiteSpace(binding.ReviewId) || seen.Any(id => !binding.ChatRefs.ContainsKey(id)) ||
+                suggestions.Existing.Any(g => !binding.ProjectRefs.ContainsKey(g.ProjectId))) return null;
+            // The agent analyzes whole history; chats this client has not listed yet use the agent's metadata.
+            foreach (var (id, info) in binding.Candidates)
+                byId.TryAdd(id, new ChatSummary(id, info.Title, info.Folder, "", Archived: info.Archived));
+        }
+        var r = new OrganizerReview(suggestions.Revision, scope, state.Projects, byId)
+        {
+            Truncated = suggestions.Truncated, Binding = suggestions.Binding,
+        };
         bool Eligible(string id) => byId.TryGetValue(id, out var c) && state.ProjectOf(id) == null && (scope.IncludeArchived || !c.Archived);
         foreach (var s in suggestions.Existing)
         {
@@ -201,7 +255,7 @@ public sealed class OrganizerReview
         foreach (var g in groups.Where(g => g.Key != current))
             list.Add(new(g.Kind == OrganizerGroupKind.New ? $"{DisplayName(g)} (new)" : g.Name, g.Key, g.ProjectId, OrganizerPlace.Group));
         // Any existing project may be chosen by hand, even one the model did not suggest.
-        foreach (var p in projects.Where(p => groups.All(g => g.ProjectId != p.Id))
+        foreach (var p in projects.Where(p => groups.All(g => g.ProjectId != p.Id) && CanTarget(p.Id))
                      .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id, StringComparer.Ordinal))
             list.Add(new(p.Name, null, p.Id, OrganizerPlace.ExistingProject));
         if (current != NeedsReviewKey) list.Add(new("Needs review", null, null, OrganizerPlace.NeedsReview));
@@ -227,7 +281,8 @@ public sealed class OrganizerReview
                 if ((target = Group(to.GroupKey ?? "")) == null || target.Key == from) return false;
                 break;
             case OrganizerPlace.ExistingProject:
-                if (projects.FirstOrDefault(p => p.Id == to.ProjectId) is not { } project) return false;
+                if (projects.FirstOrDefault(p => p.Id == to.ProjectId) is not { } project ||
+                    !CanTarget(project.Id)) return false;
                 target = Group(ExistingKey(project.Id)) ?? AddGroup(OrganizerGroupKind.Existing, project.Id, project.Name);
                 break;
             case OrganizerPlace.NeedsReview when from == NeedsReviewKey:
@@ -275,6 +330,8 @@ public sealed class OrganizerReview
         }
         foreach (var dup in create.Where(g => Clean(g.Name).Length != 0).GroupBy(g => Clean(g.Name), StringComparer.CurrentCultureIgnoreCase).Where(d => d.Count() > 1))
             problems.Add($"Two new projects are named “{dup.Key}”. Merge them or rename one.");
+        if (expired) problems.Add("This review expired. Go Back and analyze again to apply.");
+        else if (NeedsAnalysis && Binding != null) problems.Add("Projects changed since this analysis. Go Back and analyze again to apply.");
         var excluded = groups.Where(g => !g.Included).Sum(g => g.Members.Count);
         var moves = included.Sum(g => g.Members.Count);
         return new(
@@ -302,13 +359,52 @@ public sealed class OrganizerReview
     }
 
     /// <summary>
+    /// The agent request for a bound review, using its review-local references; the same deterministic
+    /// keys as <see cref="ToChange"/>. Null when unbound or a chat or project has no reference.
+    /// </summary>
+    internal global::Agent.ApplyOrganizerReviewRequest? ToApplyRequest()
+    {
+        if (Binding is not { } b) return null;
+        var request = new global::Agent.ApplyOrganizerReviewRequest { ReviewId = b.ReviewId };
+        var keys = new Dictionary<string, string>(StringComparer.Ordinal);
+        var included = groups.Where(g => g.Included && g.Members.Count != 0).ToList();
+        foreach (var g in included.Where(g => g.Kind == OrganizerGroupKind.New))
+        {
+            var key = "new-" + (keys.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            keys[g.Key] = key;
+            request.NewProjects.Add(new global::Agent.ProjectNewProject { Key = key, Name = Clean(g.Name) });
+        }
+        foreach (var g in included)
+        {
+            string projectRef = "";
+            if (g.Kind == OrganizerGroupKind.Existing && !b.ProjectRefs.TryGetValue(g.ProjectId ?? "", out projectRef!)) return null;
+            foreach (var chat in g.Members)
+            {
+                if (!b.ChatRefs.TryGetValue(chat, out var chatRef)) return null;
+                request.Assignments.Add(new global::Agent.OrganizerAssignment
+                {
+                    ChatRef = chatRef, ProjectRef = projectRef,
+                    NewProjectKey = g.Kind == OrganizerGroupKind.New ? keys[g.Key] : "",
+                });
+            }
+        }
+        return request;
+    }
+
+    /// <summary>
     /// Re-checks the edited review against a newer snapshot, keeping the user's edits: chats filed
     /// elsewhere or gone are dropped, groups whose project was deleted go to Needs review, and existing
     /// project names are refreshed. The review then targets the new revision.
     /// </summary>
     public void Rebase(ProjectState state, IReadOnlyList<ChatSummary> history)
     {
-        var known = history.ToDictionary(c => c.Id, StringComparer.Ordinal);
+        // Chats known only from the agent's review stay known; membership still decides eligibility,
+        // and the agent re-checks every chat at Apply.
+        var known = new Dictionary<string, ChatSummary>(StringComparer.Ordinal);
+        foreach (var c in history) known.TryAdd(c.Id, c);
+        if (Binding != null)
+            foreach (var id in AllChats)
+                if (!known.ContainsKey(id) && chats.TryGetValue(id, out var c)) known[id] = c;
         var dropped = 0;
         bool Keep(string id)
         {

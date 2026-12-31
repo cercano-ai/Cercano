@@ -19,6 +19,8 @@ public sealed partial class WorkspaceViewModel
     internal const string OrganizerChangedDuringAnalysis = "Projects changed during analysis. Nothing changed. Analyze again.";
     internal const string OrganizerRefreshed = "Projects changed elsewhere. The review was updated; check it before applying.";
     internal const string OrganizerNothingToFile = "Every chat in scope is already in a project.";
+    internal const string OrganizerReanalyze = "Projects changed since this analysis. Nothing changed. Your edits are kept; go Back and analyze again to apply.";
+    internal const string OrganizerExpired = "This review expired. Nothing changed. Go Back and analyze again.";
     internal const string OrganizerLost = "The agent connection changed. The organizer closed; nothing was saved.";
 
     private OrganizerStep organizerStep;
@@ -38,7 +40,8 @@ public sealed partial class WorkspaceViewModel
     /// <summary>The last analysis failed; the Analyze action reads "Try again".</summary>
     public bool OrganizerCanRetry => organizerFailedLast;
     /// <summary>An Apply answer was lost; applying again resends the same action.</summary>
-    public bool OrganizerApplyPending => organizerReview != null && pendingMutation is { } p && organizerReview.ToChange().SameAs(p);
+    public bool OrganizerApplyPending => organizerReview is { } r &&
+        (r.Binding != null ? OrganizerApplyMatches(r) : pendingMutation is { } p && r.ToChange().SameAs(p));
     public bool CanUseProjectOrganizer => CanOrganizeProjects && !organizerUnsupported && agent is IProjectOrganizerSession;
 
     /// <summary>Choices for the next analysis. Archived chats and recaps reset to off each time the organizer opens.</summary>
@@ -55,7 +58,15 @@ public sealed partial class WorkspaceViewModel
     }
 
     /// <summary>Unfiled chats the current scope would send (titles and folder names only).</summary>
-    public int OrganizerCandidateCount => OrganizerCandidates(organizerScope).Count();
+    public int OrganizerCandidateCount => ScopeCandidateCount(organizerScope);
+
+    // The agent's whole-history count, when it reports one, covers chats this list has not loaded.
+    private int ScopeCandidateCount(OrganizerScope scope)
+    {
+        var local = OrganizerCandidates(scope).Count();
+        if (agentOrganizerCounts is not { } counts) return local;
+        return Math.Max(local, counts.Unfiled + (scope.IncludeArchived ? counts.ArchivedUnfiled : 0));
+    }
 
     private IEnumerable<ChatSummary> OrganizerCandidates(OrganizerScope scope) =>
         history.Where(c => projectState.ProjectOf(c.Id) == null && (scope.IncludeArchived || !c.Archived));
@@ -102,6 +113,7 @@ public sealed partial class WorkspaceViewModel
     private void ResetOrganizer(string? status)
     {
         StopOrganizerAnalysis();
+        pendingOrganizerApply = null;
         organizerReview = null;
         organizerMessage = null;
         organizerFailedLast = false;
@@ -196,13 +208,14 @@ public sealed partial class WorkspaceViewModel
             return false;
         }
         var scope = organizerScope;
-        if (!OrganizerCandidates(scope).Any())
+        if (ScopeCandidateCount(scope) == 0)
         {
             SetOrganizerMessage(OrganizerNothingToFile);
             return false;
         }
         var token = lifetime;
         var run = CancellationTokenSource.CreateLinkedTokenSource(token);
+        pendingOrganizerApply = null;
         organizerAnalysis = run;
         organizerStep = OrganizerStep.Analyzing;
         organizerMessage = null;
@@ -254,7 +267,7 @@ public sealed partial class WorkspaceViewModel
         organizerReview = review;
         organizerFailedLast = false;
         organizerStep = OrganizerStep.Review;
-        organizerMessage = refreshed ? OrganizerRefreshed : null;
+        organizerMessage = !refreshed ? null : review.NeedsAnalysis ? OrganizerReanalyze : OrganizerRefreshed;
         OrganizerChanged();
         return true;
 
@@ -297,6 +310,7 @@ public sealed partial class WorkspaceViewModel
             OrganizerChanged();
             return ProjectOutcome.Unavailable;
         }
+        if (review.Binding != null) return await ApplyBoundReviewAsync(review);
         var change = review.ToChange();
         var retrying = pendingMutation is { } pending && change.SameAs(pending);
         // ChangeProjectsAsync targets the latest snapshot; the review must have been checked against it.
@@ -362,9 +376,9 @@ public sealed partial class WorkspaceViewModel
 
     private bool RebaseOrganizerIfStale()
     {
-        if (organizerReview is not { } review || review.Revision == projectState.Revision || pendingMutation != null) return false;
+        if (organizerReview is not { } review || review.Revision == projectState.Revision || pendingMutation != null || pendingOrganizerApply != null) return false;
         review.Rebase(projectState, history);
-        organizerMessage = OrganizerRefreshed;
+        organizerMessage = review.NeedsAnalysis ? OrganizerReanalyze : OrganizerRefreshed;
         return true;
     }
 }
