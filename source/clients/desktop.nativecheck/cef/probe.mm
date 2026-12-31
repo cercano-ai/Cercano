@@ -142,6 +142,18 @@ void AttachView(CefRefPtr<CefBrowser> b) {
 // Dedicated desktop only. No arbitrary navigation or debug command input.
 enum class Recovery { Off, Loading, Ready, Interrupting, Terminated, Retrying, Restored, Finished, Failed };
 Recovery recovery = Recovery::Off;
+// Observe destruction without extending either view's lifetime across pumps.
+__weak NSView* observedHost = nil;
+__weak NSView* observedChild = nil;
+void TraceRecoveryViews(int tick) {
+  @autoreleasepool {
+    NSView* host = observedHost;
+    NSView* child = observedChild;
+    fprintf(stderr, "Shutdown: native tick=%d host=%d child=%d attached=%d inWindow=%d pending=%d\n",
+            tick, host != nil, child != nil, child && host && child.superview == host,
+            child.window != nil, createPending);
+  }
+}
 constexpr char restoredPage[] = "data:text/html,%3Cmeta%20http-equiv%3D%22Content-Security-Policy%22%20content%3D%22default-src%20%27none%27%22%3ERecovered";
 void FailRecovery() {
   recovery = Recovery::Failed;
@@ -165,6 +177,9 @@ void PumpRecovery() {
     recovery = Recovery::Retrying;
     frame->LoadURL(restoredPage);
   } else if (command == "finish" && recovery == Recovery::Restored) {
+    observedHost = parentView;
+    observedChild = BrowserView();
+    TraceRecoveryViews(0);
     recovery = Recovery::Finished;
     RequestClose("CEF close requested");
   } else return FailRecovery();
@@ -267,6 +282,10 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
         code == ERR_CERT_AUTHORITY_INVALID) {
       fprintf(stderr, "Rejected untrusted certificate\n");
     }
+  }
+  bool DoClose(CefRefPtr<CefBrowser> b) override {
+    if (recovery == Recovery::Finished) Phase("native-do-close");
+    return CefLifeSpanHandler::DoClose(b);
   }
   void OnBeforeClose(CefRefPtr<CefBrowser>) override {
     fprintf(stderr,"OnBeforeClose\n");
@@ -438,6 +457,12 @@ extern "C" int probe_pump(int close) {
   if (first) { StartupTrace("first pump entry"); Phase("first-pump"); }
   CefDoMessageLoopWork();
   PumpRecovery();
+  if (recovery == Recovery::Finished && parentDetached) {
+    static int detachedTicks = 0;
+    ++detachedTicks;
+    if (detachedTicks == 1 || detachedTicks == 100 || detachedTicks == 500)
+      TraceRecoveryViews(detachedTicks);
+  }
   if (first) StartupTrace("first pump return");
   if (waiting && ++waitingPumps % 100 == 0) {
     char line[64];

@@ -83,7 +83,9 @@ Offline reproduction: the old rule rejected even a new renderer if another origi
 
 The next user screenshot shows zero test processes at startup, one termination, a restored main frame, and renderer 87689 replaced by 87699 while 87688 survived. All five sampled children were sandboxed before and after. The runner reached finish after its listener checks. Close was requested at +1055 ms. The window closed but the runner timed out after 20 seconds without a recorded OnBeforeClose or managed confirmation. Clean teardown remains unverified.
 
-Diagnostic build `/Users/Shared/CercanoRecovery.I6flEQ` logs detach, close counters, event processing and loop exit in recovery mode only. No timeout changes. Signed bundle, duplicate-class check and 34 offline tests passed. A live trace is pending.
+Diagnostic build `/Users/Shared/CercanoRecovery.I6flEQ` logs detach, close counters, event processing and loop exit in recovery mode only. No timeout changes. Signed bundle, duplicate-class check and 34 offline tests passed. The isolated screenshot from `cef-close` shows one close request at +739 ms, window closure, detach returning at tick 1 and pump returns through tick 500. OnBeforeClose count remained zero. The runner timed out at 20 seconds. Event processing did not stop with the window.
+
+The next diagnostic (`cef-view`) samples weak references to the host and browser child at finish and after detach. If a surviving host still owns the child, both and their attachment should remain visible at tick 500. If both disappear, investigate native close processing instead. The DoClose marker delegates to the default handler. No timeout or close policy change. Signed bundle verification, duplicate-class scan and 34 offline tests passed; live evidence pending.
 
 ### Setup before the interactive run — 2026-12-30
 
