@@ -80,6 +80,22 @@ public partial class MainWindow
         KeyboardNavigation.SetTabNavigation(organizerOverlay, KeyboardNavigationMode.Cycle);
         organizerOverlay.AddHandler(KeyDownEvent, OrganizerKeyDown, RoutingStrategies.Tunnel);
         ((Panel)MainSurface.Parent!).Children.Add(organizerOverlay);
+        DataContextChanged += OrganizerContextChanged;
+    }
+
+    // The overlay belongs to the workspace it was opened for. Switching workspaces hides it without
+    // closing that workspace's run, so its review and edits are still there when it comes back;
+    // a workspace that already has an organizer open shows it from its own state.
+    private void OrganizerContextChanged(object? sender, EventArgs e)
+    {
+        var next = DataContext as WorkspaceViewModel;
+        if (ReferenceEquals(next, organizerModel)) return;
+        if (organizerModel != null) organizerModel.PropertyChanged -= OrganizerModelChanged;
+        organizerModel = null;
+        HideOrganizer(); // focus returns to the opener when it is still usable, else the chat list
+        if (next is not { OrganizerStep: not OrganizerStep.Closed }) return;
+        Watch(next);
+        ShowOrganizer(next);
     }
 
     private void Watch(WorkspaceViewModel model)
