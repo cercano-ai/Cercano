@@ -33,7 +33,7 @@ public sealed record ApprovalSection(string Label, string? Text, IReadOnlyList<s
 public sealed record ApprovalReview(string Approve, string Decline, IReadOnlyList<ApprovalSection> Sections, string Consequences);
 
 // The command captures the rendered request, never a mutable 'current request' ID.
-public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, bool, Task> decide)
+public sealed partial class ToolPrompt(string heading, string details, Func<ToolPrompt, bool, Task> decide)
 {
     public string Heading => heading;
     public string Details => details;
@@ -63,7 +63,7 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
         var heading = $"{risk}Allow {request.ToolName} once?";
 
         // Free-form disclosures are not evidence that an argument is shown.
-        var review = request.ToolName is "request_plan_approval" or "request_autonomous_execution";
+        var review = request.ToolName is "request_plan_approval" or "request_autonomous_execution" or SuggestAutonomousTool;
         if ((!request.Destructive && (review || request.ToolName == "suggest_plan")) || request.ToolName == "plan_experiment")
         {
             try
@@ -71,7 +71,11 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
                 using var doc = JsonDocument.Parse(args);
                 if (doc.RootElement.ValueKind == JsonValueKind.Object && ReadFields(doc.RootElement) is { } fields)
                 {
-                    if (review && ReadApprovalReview(request.ToolName == "request_plan_approval", fields, disclosure, decide) is { } native)
+                    if (request.ToolName == SuggestAutonomousTool)
+                    {
+                        if (ReadSuggestAutonomousReview(fields, disclosure, decide) is { } brief) return brief;
+                    }
+                    else if (review && ReadApprovalReview(request.ToolName == "request_plan_approval", fields, disclosure, decide) is { } native)
                         return native;
                     if (request.ToolName == "suggest_plan" && StringField(fields, "reason") is { } reason)
                     {
