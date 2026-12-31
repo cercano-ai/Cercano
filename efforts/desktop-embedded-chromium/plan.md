@@ -6,16 +6,17 @@ Use the approved [specification](spec.md) as the acceptance contract. Paths belo
 
 Objective: verify a maintained Chromium Embedded Framework (CEF) integration before coupling it to the workspace. Files: desktop.nativecheck/, desktop/Cercano.Desktop.csproj, desktop/build-mac-app.sh, new browser build manifest and native check fixtures. Tests: native sandbox, input, rendering, shutdown and process failure checks.
 
-- [-] Verify current Avalonia and .NET versions, upstream CEF security support, binding compatibility, licensing, helper layout and signing requirements. Record versions, sources, notices and verified artifact hashes. Keep binary build output out of Git.
-- [ ] Build a minimal packaged native window using the same Avalonia startup and packaging conventions as desktop. Use a local synthetic page only. Confirm sandbox enforcement in the actual child processes, certificate validation and absence of public debugging ports.
+- [x] Verify current Avalonia and .NET versions, upstream CEF security support, binding compatibility, licensing, helper layout and signing requirements. Record versions, sources, notices and verified artifact hashes. Keep binary build output out of Git.
+- [-] Build a minimal packaged native window using the same Avalonia startup and packaging conventions as desktop. Use a local synthetic page only. Confirm sandbox enforcement in the actual child processes, certificate validation and absence of public debugging ports.
 - [ ] Exercise keyboard and composition input, pointer, scrolling, focus return, resize, display scale changes, overlays, tab hide/show, renderer failure, recreation and termination. Record process counts before launch and after teardown.
 - [ ] Stop for review if a maintained binding, sandboxed helpers or native integration cannot meet the specification. Do not proceed with an obsolete engine, disabled protection or a substitute engine.
+  Execution update (2026-12-30): At the user's request defer live browser and interactive checks. Continue independent headless work in phase order. No browser launches, account switching or Keychain prompts. The local probe prompted for Chromium Safe Storage despite a disposable profile. Certificate rejection, reliable shutdown, native interaction and the duplicate Mac class warning remain unresolved. Do not connect the native runtime to the workspace, enable links or treat headless results as native evidence until the corresponding checks pass.
 
 ## Phase 2 — Add the browser lifecycle to preview tabs
 
 Objective: add a browser surface without changing existing link defaults. Files: desktop/WorkspaceImages.cs, PaneLayout.cs, MainWindow.axaml and code-behind, DesktopApp.cs, new browser runtime and tab types, desktop.tests/ and desktop.windowtests/. Tests: fake runtime lifecycle and real Avalonia pane interactions.
 
-- [ ] Test lazy startup, per-chat tab identity, switching, stale callbacks, close during load, crash, retry and shutdown. Verify no browser processes for chats with only documents, images and tool output.
+- [~] Test lazy startup, per-chat tab identity, switching, stale callbacks, close during load, crash, retry and shutdown. Verify no browser processes for chats with only documents, images and tool output.
 - [ ] Integrate the proven runtime behind a testable browser interface. Bind events to the owning conversation, tab and current navigation. Release browser resources on closure and ignore late results.
 - [ ] Add trusted header controls outside page content for actual origin, session state, control status, takeover, close and error recovery. Do not show a permanent navigation bar. Keep unavailable actions disabled.
 - [ ] Verify existing previews, chat draft, text selection, reading position and keyboard focus survive tab changes and a browser failure.
