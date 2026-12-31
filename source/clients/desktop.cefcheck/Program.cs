@@ -62,6 +62,9 @@ internal class Probe : Application
         return stat.ExitCode == 0 && owner == "cercanotest";
     }
 
+    [System.Runtime.InteropServices.DllImport("probe")]
+    static extern int probe_recovered();
+
     [STAThread]
     public static int Main()
     {
@@ -92,7 +95,10 @@ internal class Probe : Application
         { Console.Error.WriteLine("PROBE_CLOSE_STAGE must be creating, loading, timeout or unset."); return 2; }
         if (stage is not null && interactive)
         { Console.Error.WriteLine("PROBE_CLOSE_STAGE cannot be combined with PROBE_INPUT."); return 2; }
-        var closeAfter = interactive ? 90 : 8;
+        var recovery = Environment.GetEnvironmentVariable("PROBE_RECOVERY");
+        if (recovery != null && (recovery != "1" || !Console.IsInputRedirected || interactive || stage != null ||
+            Environment.GetEnvironmentVariable("PROBE_TLS_PORT") != null)) return 2;
+        var closeAfter = interactive ? 90 : recovery != null ? 30 : 8;
         var profile = Directory.CreateTempSubdirectory("cef-check-");
         probe_prepare();
         AppBuilder.Configure<Probe>().UsePlatformDetect().SetupWithoutStarting();
@@ -246,6 +252,7 @@ internal class Probe : Application
             }
             return 3;
         }
+        bool recovered = recovery == null || probe_recovered() == 1;
         probe_shutdown();
         if (window.IsVisible) window.Close();
         profile.Delete(true);
@@ -263,6 +270,6 @@ internal class Probe : Application
             return 0;
         }
         if (interactive && dialogs != 3) { Console.Error.WriteLine("Dialog cancellation check did not pass"); return 1; }
-        return loaded ? 0 : 1;
+        return loaded && recovered ? 0 : 1;
     }
 }

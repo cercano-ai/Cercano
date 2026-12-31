@@ -15,6 +15,8 @@
 @end
 
 #include <chrono>
+#include <poll.h>
+#include <unistd.h>
 
 namespace {
 void StartupTrace(const char* event) {
@@ -137,6 +139,37 @@ void AttachView(CefRefPtr<CefBrowser> b) {
   b->GetHost()->SetFocus(true);
   fprintf(stderr, "Interactive mode ready\n");
 }
+// Dedicated desktop only. No arbitrary navigation or debug command input.
+enum class Recovery { Off, Loading, Ready, Interrupting, Terminated, Retrying, Restored, Finished, Failed };
+Recovery recovery = Recovery::Off;
+constexpr char restoredPage[] = "data:text/html,%3Cmeta%20http-equiv%3D%22Content-Security-Policy%22%20content%3D%22default-src%20%27none%27%22%3ERecovered";
+void FailRecovery() {
+  recovery = Recovery::Failed;
+  RequestClose("Recovery protocol failed");
+}
+void PumpRecovery() {
+  if (recovery == Recovery::Off || closeRequested || parentDetached || !BrowserView()) return;
+  static std::string command;
+  pollfd input{STDIN_FILENO, POLLIN, 0};
+  if (poll(&input, 1, 0) == 0) return;
+  char ch;
+  if (!(input.revents & POLLIN) || read(STDIN_FILENO, &ch, 1) != 1 || command.size() > 9)
+    return FailRecovery();
+  if (ch != '\n') { command += ch; return; }
+  if (command == "interrupt" && recovery == Recovery::Ready && paneVerified) {
+    recovery = Recovery::Interrupting;
+    if (!browser->GetHost()->ExecuteDevToolsMethod(0, "Page.crash", nullptr)) return FailRecovery();
+  } else if (command == "retry" && recovery == Recovery::Terminated) {
+    auto frame = browser->GetMainFrame();
+    if (!frame) return FailRecovery();
+    recovery = Recovery::Retrying;
+    frame->LoadURL(restoredPage);
+  } else if (command == "finish" && recovery == Recovery::Restored) {
+    recovery = Recovery::Finished;
+    RequestClose("CEF close requested");
+  } else return FailRecovery();
+  command.clear();
+}
 class Client final : public CefClient, public CefLifeSpanHandler, public CefLoadHandler, public CefRequestHandler,
                      public CefFocusHandler {
   const std::string target;
@@ -196,6 +229,11 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
   void OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus status,
                                  int, const CefString&) override {
     fprintf(stderr, "Renderer terminated: %d\n", static_cast<int>(status));
+    if (recovery == Recovery::Off) return;
+    if (recovery != Recovery::Interrupting || closeRequested || parentDetached) return FailRecovery();
+    recovery = Recovery::Terminated;
+    state = 0;
+    fprintf(stderr, "Recovery: terminated\n");
   }
   void OnLoadStart(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, TransitionType) override {
     if (!frame->IsMain()) return;
@@ -206,6 +244,19 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
     if (notifyLoadStart && loadStartCount == 1) notifyLoadStart();
   }
   void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int) override {
+    if (recovery != Recovery::Off) {
+      if (!frame->IsMain() || parentDetached || closeRequested || !browser) return;
+      auto current = browser->GetMainFrame();
+      if (!current || !frame->IsValid() || frame->GetIdentifier() != current->GetIdentifier()) return;
+      const auto url = frame->GetURL().ToString();
+      if (recovery == Recovery::Loading && url.starts_with("data:text/html,")) {
+        recovery = Recovery::Ready;
+        fprintf(stderr, "Recovery: ready\n");
+      } else if (recovery == Recovery::Retrying && url == restoredPage) {
+        recovery = Recovery::Restored;
+        fprintf(stderr, "Recovery: restored\n");
+      } else return; // Late events from the first document never restore the pane.
+    }
     if (frame->IsMain()) { loadPhase = 2; Phase("load-end-main"); }
     if (frame->IsMain() && frame->GetURL().ToString().starts_with("data:text/html,")) state = 1;
   }
@@ -237,6 +288,11 @@ extern "C" void probe_prepare() { [ProbeApplication sharedApplication]; }
 extern "C" int probe_start_view(NSView* view, const char* profile, void (*closed)()) {
   StartupTrace("starting child view");
   if (started || !view || !view.window || NSIsEmptyRect(view.bounds)) return 0;
+  if (const char* mode = getenv("PROBE_RECOVERY")) {
+    if (strcmp(mode, "1") || getenv("PROBE_INPUT") || getenv("PROBE_TLS_PORT") ||
+        getenv("PROBE_CLOSE_STAGE") || isatty(STDIN_FILENO)) return 0;
+    recovery = Recovery::Loading;
+  }
   started = true;
   notifyClosed = closed;
   if (!loader.LoadInMain()) return 0;
@@ -371,6 +427,7 @@ extern "C" int probe_stage_counts(int* out, int length) {
   for (int i = 0; i < n; ++i) out[i] = values[i];
   return n;
 }
+extern "C" int probe_recovered() { return recovery == Recovery::Finished; }
 extern "C" int probe_pump(int close) {
   if (close) RequestClose("CEF close requested");
   static bool firstPump = true;
@@ -380,6 +437,7 @@ extern "C" int probe_pump(int close) {
   const bool waiting = started && !browser && state == 0;
   if (first) { StartupTrace("first pump entry"); Phase("first-pump"); }
   CefDoMessageLoopWork();
+  PumpRecovery();
   if (first) StartupTrace("first pump return");
   if (waiting && ++waitingPumps % 100 == 0) {
     char line[64];

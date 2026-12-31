@@ -68,6 +68,12 @@ Three user-supplied terminal screenshots from `sh /tmp/cef` show the class check
 
 The user confirmed that the page worked, including opening the file dialog, changing the filter, entering form data and resizing. No Keychain prompt appeared in this run. This does not establish storage encryption. Input composition, scrolling, display scaling, overlays, tab switching and renderer recovery were not individually confirmed. No headless tests were run for this record.
 
+### Renderer recovery prepared — 2026-12-31
+
+The dedicated test account has a separate `--recovery` runner at `/Users/Shared/CercanoRecovery.W5EPU5/run.command`. It requests one deliberate failure on the local fixture through a fixed in-process `Page.crash` call, without a debugging port. A separate retry command must load the distinct recovery page. The runner checks for a new sandboxed renderer, no original renderers remaining, no sampled listeners and clean shutdown. A surviving spare renderer can cause an inconclusive failure. Ordinary modes still reject any renderer termination.
+
+Offline: 19 runner tests passed. A stand-in process exchanged the three commands with process checks mocked. Static: Objective-C++ syntax, managed Release build, signed package, bundle and duplicate-class checks passed. No native recovery result yet. Do not use this test package in the desktop app.
+
 ### Setup before the interactive run — 2026-12-30
 
 The latest signed full test is `/Users/Shared/CercanoCheck.Az5WiI/run.command` on the test Mac. Use this path instead of earlier shortcuts. The package passed static bundle, signature and duplicate-class checks. The dedicated test desktop was not active. No interactive result is recorded for this build. Test only synthetic input, including composition, scrolling, pointer and focus changes, resizing and scaling where available. Cancel both save dialogs. Decline any Keychain prompt. Renderer recovery remains unverified.
