@@ -23,6 +23,16 @@ const (
 	oversizedTaskMessage   = "[Oversized saved message omitted]"
 )
 
+// taskTextTurn holds when a turn's block array has a plain text block with
+// non-blank text: an object with exactly type and text keys. CASE keeps the
+// JSON functions away from malformed content. decodeTaskBlock stays the
+// authority for what is shown; this only selects candidate turns.
+const taskTextTurn = `CASE WHEN json_valid(h.content_json) AND json_type(h.content_json)='array' THEN EXISTS(
+ SELECT 1 FROM json_each(h.content_json) b WHERE b.type='object'
+ AND json_type(b.value,'$.type')='text' AND json_extract(b.value,'$.type')='text'
+ AND json_type(b.value,'$.text')='text' AND trim(json_extract(b.value,'$.text'),' '||char(9,10,13))<>''
+ AND (SELECT count(*) FROM json_each(b.value))=2) ELSE 0 END`
+
 func (s *sqliteStore) RecentTaskMessages(ctx context.Context, parent, task, child string) ([]SavedTaskMessage, bool, bool, error) {
 	// Verify task membership and the stored child relationship in the same
 	// statement as the history read. A left join distinguishes an authorized
@@ -32,8 +42,11 @@ func (s *sqliteStore) RecentTaskMessages(ctx context.Context, parent, task, chil
  WHERE t.id=?2 AND t.child_id=?3 AND c.dismissed=0
  AND c.id<>?1 AND c.id IN (SELECT id FROM descendants) LIMIT 1
 ), recent AS (
+ -- The window counts only turns that can show text, so tool-only turns
+ -- (including oversized image results) never consume it or become rows.
  SELECT h.rowid AS turn_rowid, h.created_at
  FROM authorized a CROSS JOIN turns h ON h.conversation_id=a.child_id
+ WHERE h.role IN ('user','assistant') AND `+taskTextTurn+`
  ORDER BY h.created_at DESC, h.rowid DESC LIMIT ?5
 )
  SELECT COALESCE(h.role,''),
@@ -87,7 +100,7 @@ func filterTaskMessage(role, blocks string) (string, bool) {
 	}
 	var out strings.Builder
 	for _, block := range raw {
-		text := taskBlockText(role, block)
+		text := taskBlockText(block)
 		if strings.TrimSpace(text) == "" {
 			continue
 		}
@@ -106,9 +119,20 @@ func filterTaskMessage(role, blocks string) (string, bool) {
 	return out.String(), false
 }
 
-func taskBlockText(role string, raw json.RawMessage) string {
+// taskBlockText shows only plain text. Tool calls, tool results, images and
+// every other block are omitted without a generated placeholder.
+func taskBlockText(raw json.RawMessage) string {
+	if kind, text := decodeTaskBlock(raw); kind == "text" {
+		return text
+	}
+	return ""
+}
+
+// decodeTaskBlock returns a block's type, and its text only for a plain text
+// block. The type is empty when the block is malformed or ambiguous.
+func decodeTaskBlock(raw json.RawMessage) (typ, value string) {
 	if len(raw) == 0 || raw[0] != '{' {
-		return ""
+		return "", ""
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	_, _ = d.Token() // raw is a valid JSON object from the enclosing array.
@@ -117,16 +141,16 @@ func taskBlockText(role string, raw json.RawMessage) string {
 	for d.More() {
 		key, err := d.Token()
 		if err != nil {
-			return ""
+			return "", ""
 		}
 		var value json.RawMessage
 		if err := d.Decode(&value); err != nil {
-			return ""
+			return "", ""
 		}
 		switch key {
 		case "type":
 			if kind != nil {
-				return ""
+				return "", ""
 			}
 			kind = value
 		case "text":
@@ -136,27 +160,15 @@ func taskBlockText(role string, raw json.RawMessage) string {
 			plain = false
 		}
 	}
-	var typ, value string
 	if json.Unmarshal(kind, &typ) != nil {
-		return ""
+		return "", ""
 	}
-	switch typ {
-	case "text":
-		// A text block has only exact type/text keys. Mixed or ambiguous
-		// blocks never participate in the projection.
-		if plain && json.Unmarshal(text, &value) == nil {
-			return value
-		}
-	case "tool_use":
-		if role == "assistant" {
-			return "[Tool call omitted]"
-		}
-	case "tool_result":
-		if role == "user" {
-			return "[Tool result omitted]"
-		}
+	// A text block has only exact type/text keys. Mixed or ambiguous
+	// blocks never participate in the projection.
+	if typ == "text" && (!plain || json.Unmarshal(text, &value) != nil) {
+		return typ, ""
 	}
-	return ""
+	return typ, value
 }
 
 var _ TaskMessageStore = (*sqliteStore)(nil)

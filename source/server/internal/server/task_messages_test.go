@@ -83,6 +83,9 @@ func TestGetTaskMessagesPreparedGRPC(t *testing.T) {
 		{Type: llm.BlockText, Text: "saved answer"},
 		{Type: llm.BlockToolUse, ToolName: "private tool", ToolInput: []byte(`{"secret":true}`)},
 	}})
+	s.persistSvc.PersistTurn(grandCtx, "grandchild", llm.Message{Role: llm.RoleUser, Blocks: []llm.Block{
+		{Type: llm.BlockToolResult, ToolUseRef: "call", Content: "private result"},
+	}})
 	if err := finishGrand(nil); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +93,7 @@ func TestGetTaskMessagesPreparedGRPC(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, err := st.GetTurns(t.Context(), "grandchild")
-	if err != nil || len(before) != 1 {
+	if err != nil || len(before) != 2 {
 		t.Fatalf("saved turns: %v %v", before, err)
 	}
 
@@ -131,7 +134,7 @@ func TestGetTaskMessagesPreparedGRPC(t *testing.T) {
 	stale.Set(agentclient.PinnedEpochMetadata, "stale-epoch")
 	deny(metadata.NewOutgoingContext(base, stale), req, codes.Unknown)
 	resp, err := client.GetTaskMessages(bound, req)
-	if err != nil || resp.GetTruncated() || len(resp.GetMessages()) != 1 || resp.Messages[0].Role != "assistant" || resp.Messages[0].Text != "saved answer\n[Tool call omitted]" {
+	if err != nil || resp.GetTruncated() || len(resp.GetMessages()) != 1 || resp.Messages[0].Role != "assistant" || resp.Messages[0].Text != "saved answer" {
 		t.Fatalf("filtered gRPC response: %v %v", resp, err)
 	}
 	attachment.Detach()
