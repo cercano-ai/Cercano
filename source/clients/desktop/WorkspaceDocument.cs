@@ -36,20 +36,8 @@ internal sealed record WorkspaceDocument(string Path, string Text, int? Line, bo
         {
             using var handle = path == null ? OpenRegularFile(folder, relative, token) : OpenAbsoluteFile(path, token);
             if (handle is null) return null;
-
-            using var stream = new FileStream(handle, FileAccess.Read, bufferSize: 1);
-            var length = stream.Length;
-            if (length < 0 || length > MaxBytes) return null;
-            var bytes = new byte[(int)length];
-            for (var offset = 0; offset < bytes.Length;)
-            {
-                token.ThrowIfCancellationRequested();
-                var count = Math.Min(16 * 1024, bytes.Length - offset);
-                stream.ReadExactly(bytes.AsSpan(offset, count));
-                offset += count;
-            }
-            token.ThrowIfCancellationRequested();
-            if (stream.ReadByte() != -1 || stream.Length != length) return null;
+            var bytes = ReadBounded(handle, MaxBytes, token);
+            if (bytes is null) return null;
 
             var content = bytes.AsSpan();
             if (content.StartsWith("\uFEFF"u8)) content = content[3..];
@@ -63,6 +51,65 @@ internal sealed record WorkspaceDocument(string Path, string Text, int? Line, bo
         {
             return null;
         }
+    }
+
+    /// Reads a whole regular file of at most maxBytes, rejecting growth or shrinkage during the read.
+    private static byte[]? ReadBounded(SafeFileHandle handle, long maxBytes, CancellationToken token)
+    {
+        using var stream = new FileStream(handle, FileAccess.Read, bufferSize: 1);
+        var length = stream.Length;
+        if (length < 0 || length > maxBytes || length > Array.MaxLength) return null;
+        var bytes = new byte[(int)length];
+        for (var offset = 0; offset < bytes.Length;)
+        {
+            token.ThrowIfCancellationRequested();
+            var count = Math.Min(16 * 1024, bytes.Length - offset);
+            stream.ReadExactly(bytes.AsSpan(offset, count));
+            offset += count;
+        }
+        token.ThrowIfCancellationRequested();
+        if (stream.ReadByte() != -1 || stream.Length != length) return null;
+        return bytes;
+    }
+
+    /// Reads raw bytes of one workspace-relative regular file with the same no-follow walk
+    /// as previews. Also refuses hard-linked files, which would alias content outside the
+    /// declared name. Returns null on any refusal or I/O failure; cancellation propagates.
+    internal static byte[]? ReadRegularFileBytes(string folder, string relative, long maxBytes, CancellationToken token)
+    {
+        if (maxBytes < 0) return null;
+        try
+        {
+            using var handle = OpenRegularFile(folder, relative, token);
+            if (handle is null || !HasSingleLink(handle)) return null;
+            return ReadBounded(handle, maxBytes, token);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or
+            NotSupportedException or System.Security.SecurityException or DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private static bool HasSingleLink(SafeFileHandle handle)
+    {
+        if (OperatingSystem.IsWindows())
+            return GetStandardInfo(handle, 1, out StandardInfo info, (uint)Marshal.SizeOf<StandardInfo>()) &&
+                info.NumberOfLinks == 1;
+        var fd = (int)handle.DangerousGetHandle();
+        FileStatus status;
+        if (OperatingSystem.IsMacOS())
+        {
+            var result = RuntimeInformation.ProcessArchitecture == Architecture.X64
+                ? DarwinFStat64(fd, out status) : DarwinFStat(fd, out status);
+            GC.KeepAlive(handle);
+            return result == 0 && status.DarwinLinks == 1;
+        }
+        if (!OperatingSystem.IsLinux()) return false;
+        const uint statxNlink = 4;
+        var ok = LinuxStatX(fd, "", 0x1000, statxNlink, out status) == 0; // AT_EMPTY_PATH
+        GC.KeepAlive(handle);
+        return ok && (status.LinuxMask & statxNlink) != 0 && status.LinuxLinks == 1;
     }
 
     /// Opens a regular file without following links in the workspace path or the relative path.
@@ -148,7 +195,7 @@ internal sealed record WorkspaceDocument(string Path, string Text, int? Line, bo
         int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out line) && line > 0 &&
         digits.IndexOfAnyExceptInRange('0', '9') < 0;
 
-    private static bool IsSafeComponent(string part)
+    internal static bool IsSafeComponent(string part)
     {
         if (part.Length == 0 || part[^1] is '.' or ' ') return false;
         var name = part.AsSpan();
@@ -272,7 +319,9 @@ internal sealed record WorkspaceDocument(string Path, string Text, int? Line, bo
     private struct FileStatus
     {
         [FieldOffset(4)] public ushort DarwinMode;
+        [FieldOffset(6)] public ushort DarwinLinks;
         [FieldOffset(0)] public uint LinuxMask;
+        [FieldOffset(16)] public uint LinuxLinks;
         [FieldOffset(28)] public ushort LinuxMode;
     }
 
@@ -290,6 +339,13 @@ internal sealed record WorkspaceDocument(string Path, string Text, int? Line, bo
     private struct IoStatusBlock { public IntPtr Status, Information; }
     [StructLayout(LayoutKind.Sequential)]
     private struct AttributeTagInfo { public FileAttributes Attributes; public uint ReparseTag; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StandardInfo
+    {
+        public long AllocationSize, EndOfFile;
+        public uint NumberOfLinks;
+        public byte DeletePending, Directory;
+    }
 
     [DllImport("libc", EntryPoint = "open")]
     private static extern int UnixOpen(string path, int flags);
@@ -316,6 +372,10 @@ internal sealed record WorkspaceDocument(string Path, string Text, int? Line, bo
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int infoClass,
         out AttributeTagInfo info, uint size);
+    [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetStandardInfo(SafeFileHandle handle, int infoClass,
+        out StandardInfo info, uint size);
     [DllImport("ntdll.dll", ExactSpelling = true)]
     private static extern int NtOpenFile(out IntPtr handle, uint access, ref ObjectAttributes attributes,
         out IoStatusBlock status, uint share, uint options);

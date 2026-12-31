@@ -232,7 +232,7 @@ internal sealed class GeneratedPreviewPolicy : IDisposable
         return true;
     }
 
-    private static string? MimeFor(string path)
+    internal static string? MimeFor(string path)
     {
         var slash = path.LastIndexOf('/');
         var dot = path.LastIndexOf('.');
