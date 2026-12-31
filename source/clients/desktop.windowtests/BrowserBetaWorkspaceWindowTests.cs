@@ -59,7 +59,6 @@ public sealed class BrowserBetaWorkspaceWindowTests
         Assert.Equal(AlphaUrl, Assert.Single(a.Navigations).Destination.AbsoluteUri);
         Assert.True(model.ShowingBrowserPreview);
         Assert.Same(a.Page, area.Child);
-        Assert.True(window.FindControl<TextBlock>("BrowserBetaWarning")!.IsEffectivelyVisible);
         Assert.Equal("", model.BrowserOrigin);
         Assert.False(window.FindControl<TextBlock>("BrowserOrigin")!.IsEffectivelyVisible);
 
@@ -135,10 +134,40 @@ public sealed class BrowserBetaWorkspaceWindowTests
         Assert.Equal(1, a.DisposeCount);
         Assert.Null(area.Child);
         Assert.False(model.ShowingBrowserPreview);
-        Assert.False(model.ShowBrowserBetaWarning);
         Assert.DoesNotContain(model.PreviewTabs, t => t.IsBrowser);
         Assert.Equal(2, created.Count);
         Assert.Empty(external);
+    });
+
+    // Regression: the retired beta banner stays gone and the header uses icon buttons that keep
+    // a tooltip and an accessible name; Retry only appears after a failure.
+    [AvaloniaFact]
+    public Task ReadyHeaderHasNoBannerAndIconButtons() => WithBetaWorkspace(async (window, model, created, _, token) =>
+    {
+        Click(window, Glyph(window, Text(window, Sentence), "See ".Length + 2));
+        var a = await WaitForSurface(window, created, 1, token);
+        Load(a, AlphaUrl);
+        Settle(window);
+        Assert.Equal("Loaded", window.FindControl<TextBlock>("BrowserStatus")!.Text);
+
+        Assert.Null(window.FindControl<Control>("BrowserBetaBanner"));
+        Assert.Null(window.FindControl<Control>("BrowserBetaWarning"));
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible &&
+            (Avalonia.Automation.AutomationProperties.GetName(t) == "Browser beta warning" ||
+             t.Text?.Contains("security updates pending", StringComparison.Ordinal) == true));
+
+        foreach (var name in new[] { "BrowserBack", "BrowserForward", "BrowserReload", "BrowserOpenExternal", "BrowserClose" })
+        {
+            var button = window.FindControl<Button>(name);
+            Assert.True(button is { IsEffectivelyVisible: true }, $"{name} not visible");
+            Assert.True(button!.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()
+                .Any(p => p.IsEffectivelyVisible && p.Data != null), $"{name} has no Path icon");
+            Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(button) as string), $"{name} has no tooltip");
+            Assert.False(string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetName(button)),
+                $"{name} has no accessible name");
+        }
+
+        Assert.False(window.FindControl<Button>("BrowserRetry")!.IsEffectivelyVisible);
     });
 
     private static async Task WithBetaWorkspace(

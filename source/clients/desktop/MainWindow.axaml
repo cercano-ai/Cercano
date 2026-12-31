@@ -1219,49 +1219,56 @@
         <vm:DocumentPreviewSurface x:Name="DocumentPreview" Grid.Row="1" Document="{Binding PreviewDocument}"
                                    IsVisible="{Binding ShowingDocumentPreview}" Focusable="True" AutomationProperties.Name="Workspace document"
                                    AutomationProperties.HelpText="Press Enter to open larger"/>
-        <!-- Browser preview: trusted application header outside page content. It shows the
-             committed origin only (never the requested URL) and no address bar. Beta adds a persistent
-             warning plus back/forward/reload and open-in-system-browser buttons, and hides agent controls. -->
+        <!-- Keep the committed origin and browser actions outside page content. -->
         <DockPanel x:Name="BrowserPreview" Grid.Row="1" IsVisible="{Binding ShowingBrowserPreview}">
-          <!-- Beta warning: application-owned, outside page content, shown for as long as a beta tab is visible. -->
-          <Border x:Name="BrowserBetaBanner" DockPanel.Dock="Top" Background="{DynamicResource Surface}" Padding="8,4"
-                  IsVisible="{Binding ShowBrowserBetaWarning}">
-            <TextBlock x:Name="BrowserBetaWarning" Classes="label" Foreground="{DynamicResource Warning}" TextWrapping="Wrap"
-                       Text="{Binding BrowserBetaWarning}" AutomationProperties.Name="Browser beta warning"/>
-          </Border>
-          <Border x:Name="BrowserHeader" DockPanel.Dock="Top" Background="{DynamicResource Surface}" Padding="8,4">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <StackPanel Grid.Column="0" Spacing="1">
+          <Border x:Name="BrowserHeader" DockPanel.Dock="Top" Background="{DynamicResource Surface}" Padding="6,4">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+              <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                <StackPanel x:Name="BrowserNavigation" Orientation="Horizontal" Spacing="2" IsVisible="{Binding ShowBrowserNavigation}">
+                  <Button x:Name="BrowserBack" Classes="icon" Click="GoBackBrowser" IsEnabled="{Binding CanGoBackBrowser}"
+                          ToolTip.Tip="Back" AutomationProperties.Name="Back">
+                    <Path Data="M20 12H4 M11 5L4 12L11 19"/>
+                  </Button>
+                  <Button x:Name="BrowserForward" Classes="icon" Click="GoForwardBrowser" IsEnabled="{Binding CanGoForwardBrowser}"
+                          ToolTip.Tip="Forward" AutomationProperties.Name="Forward">
+                    <Path Data="M4 12H20 M13 5L20 12L13 19"/>
+                  </Button>
+                  <Button x:Name="BrowserReload" Classes="icon" Click="ReloadBrowser" IsEnabled="{Binding CanReloadBrowser}"
+                          IsVisible="{Binding !CanRetryBrowser}" ToolTip.Tip="Reload page" AutomationProperties.Name="Reload page">
+                    <Path Data="M20 10A8 8 0 1 0 19.5 15 M20 4V10H14"/>
+                  </Button>
+                </StackPanel>
+                <Button x:Name="BrowserRetry" Classes="icon" Click="RetryBrowser" IsVisible="{Binding CanRetryBrowser}"
+                        ToolTip.Tip="Retry page" AutomationProperties.Name="Retry page">
+                  <Path Data="M4 10A8 8 0 1 1 4.5 15 M4 4V10H10"/>
+                </Button>
+              </StackPanel>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
                 <TextBlock x:Name="BrowserOrigin" Classes="label" Text="{Binding BrowserOrigin}" IsVisible="{Binding HasBrowserOrigin}"
-                           TextTrimming="CharacterEllipsis" AutomationProperties.Name="Page origin"/>
-                <TextBlock x:Name="BrowserSession" Classes="label" Foreground="{DynamicResource Muted}" Text="Temporary session"/>
-                <TextBlock x:Name="BrowserStatus" Classes="label" Foreground="{DynamicResource Muted}" Text="{Binding BrowserStatus}" TextWrapping="Wrap"/>
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding BrowserOrigin}" AutomationProperties.Name="Page origin"/>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                  <TextBlock x:Name="BrowserSession" Classes="label" Foreground="{DynamicResource Muted}" Text="Temporary session"/>
+                  <TextBlock x:Name="BrowserStatus" Grid.Column="1" Classes="label" Foreground="{DynamicResource Muted}"
+                             Text="{Binding BrowserStatus}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding BrowserStatus}"/>
+                </Grid>
                 <TextBlock x:Name="BrowserControlStatus" Classes="label" Foreground="{DynamicResource Muted}" Text="{Binding BrowserControlStatus}"
                            IsVisible="{Binding ShowBrowserAgentControls}"/>
               </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                <StackPanel x:Name="BrowserNavigation" Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowBrowserNavigation}">
-                  <Button x:Name="BrowserBack" Classes="quiet" Content="Back" Click="GoBackBrowser" IsEnabled="{Binding CanGoBackBrowser}"
-                          AutomationProperties.Name="Back"/>
-                  <Button x:Name="BrowserForward" Classes="quiet" Content="Forward" Click="GoForwardBrowser" IsEnabled="{Binding CanGoForwardBrowser}"
-                          AutomationProperties.Name="Forward"/>
-                  <Button x:Name="BrowserReload" Classes="quiet" Content="Reload" Click="ReloadBrowser" IsEnabled="{Binding CanReloadBrowser}"
-                          AutomationProperties.Name="Reload page"/>
-                  <Button x:Name="BrowserOpenExternal" Classes="quiet" Content="Open in browser" Click="OpenBrowserExternally"
-                          IsEnabled="{Binding CanOpenBrowserExternally}" AutomationProperties.Name="Open page in system browser"/>
-                </StackPanel>
-                <Button x:Name="BrowserRetry" Classes="quiet" Content="Retry" Click="RetryBrowser" IsEnabled="{Binding CanRetryBrowser}"
-                        AutomationProperties.Name="Retry page"/>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                <Button x:Name="BrowserOpenExternal" Classes="icon" Click="OpenBrowserExternally" IsVisible="{Binding ShowBrowserNavigation}"
+                        IsEnabled="{Binding CanOpenBrowserExternally}" ToolTip.Tip="Open in system browser" AutomationProperties.Name="Open page in system browser">
+                  <Path Data="M10 4H5Q4 4 4 5V19Q4 20 5 20H19Q20 20 20 19V14 M14 4H20V10 M20 4L11 13"/>
+                </Button>
                 <Button x:Name="BrowserTakeControl" Classes="quiet" Content="Take control" Click="TakeBrowserControl"
                         IsEnabled="{Binding CanTakeBrowserControl}" IsVisible="{Binding ShowBrowserAgentControls}"
                         AutomationProperties.Name="Take control"/>
-                <Button x:Name="BrowserClose" Classes="quiet" Content="Close" Click="CloseBrowser" IsEnabled="{Binding CanCloseBrowser}"
-                        AutomationProperties.Name="Close browser"/>
+                <Button x:Name="BrowserClose" Classes="icon" Click="CloseBrowser" IsEnabled="{Binding CanCloseBrowser}"
+                        ToolTip.Tip="Close browser tab" AutomationProperties.Name="Close browser">
+                  <Path Width="12" Height="12" Data="M5 5L19 19 M19 5L5 19"/>
+                </Button>
               </StackPanel>
             </Grid>
           </Border>
-          <!-- Content host: code-behind places only the selected, healthy surface's View here.
-               No production runtime is connected in this phase. -->
           <Border x:Name="BrowserSurfaceArea" Background="{DynamicResource Canvas}"/>
         </DockPanel>
         <Border x:Name="PreviewFooter" Grid.Row="2" Background="{DynamicResource Surface}" Padding="8,4"

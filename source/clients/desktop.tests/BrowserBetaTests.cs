@@ -66,8 +66,7 @@ public sealed class BrowserBetaTests
     {
         var vm = new WorkspaceViewModel();
         Assert.False(vm.BrowserBeta);
-        Assert.False(vm.ShowBrowserBetaWarning);
-        Assert.Equal("", vm.BrowserBetaWarning);
+        Assert.False(vm.ShowBrowserNavigation);
     }
 
     [Fact]
@@ -126,21 +125,17 @@ public sealed class BrowserBetaTests
     }
 
     [Fact]
-    public async Task WarningPersistsWhileBrowsingAndOriginIsCommittedOnly()
+    public async Task OriginIsCommittedOnly()
     {
         var (vm, created, row, _) = Workspace();
         await vm.OpenMarkdownLinkAsync(row, "https://example.test/start?token=secret");
-        Assert.True(vm.ShowBrowserBetaWarning);
-        Assert.Equal("Local Chromium beta — security updates pending. Avoid sensitive sites.", vm.BrowserBetaWarning);
         Assert.Equal("", vm.BrowserOrigin);
         Load(created[0], "https://landing.test:8443/after?x=1");
         Assert.Equal("https://landing.test:8443", vm.BrowserOrigin);
-        Assert.True(vm.ShowBrowserBetaWarning);
         created[0].Navigations[0].Report(BrowserState.Crashed);
-        Assert.True(vm.ShowBrowserBetaWarning);
         vm.CloseBrowser();
-        Assert.False(vm.ShowBrowserBetaWarning);
-        Assert.Equal("", vm.BrowserBetaWarning);
+        Assert.False(vm.ShowingBrowserPreview);
+        Assert.Equal("", vm.BrowserOrigin);
     }
 
     [Fact]
@@ -243,12 +238,12 @@ public sealed class BrowserBetaTests
     }
 
     [Fact]
-    public async Task SwitchingChatsHidesWarningAndCommands()
+    public async Task SwitchingChatsHidesCommands()
     {
         var (vm, created, row, _) = Workspace();
         await vm.OpenMarkdownLinkAsync(row, "https://example.test/");
         vm.Selected = Chat("two");
-        Assert.False(vm.ShowBrowserBetaWarning);
+        Assert.False(vm.ShowBrowserNavigation);
         Assert.False(vm.CanReloadBrowser);
         Assert.False(vm.CommandBrowser(BrowserCommandForTests.Back));
         Assert.Empty(created[0].Commands);

@@ -7,8 +7,6 @@ public sealed partial class WorkspaceViewModel
     internal const int BrowserPreviewBlock = -4;
     internal const string BrowserSessionText = "Temporary session";
 
-    internal const string BrowserBetaWarningText = "Local Chromium beta — security updates pending. Avoid sensitive sites.";
-
     private BrowserTabs? browsers;
     private bool browserBeta;
 
@@ -26,10 +24,6 @@ public sealed partial class WorkspaceViewModel
             RefreshBrowserHeader();
         }
     }
-
-    /// Persistent trusted warning in the application header while a beta browser tab is shown.
-    public bool ShowBrowserBetaWarning => browserBeta && ShowingBrowserPreview;
-    public string BrowserBetaWarning => ShowBrowserBetaWarning ? BrowserBetaWarningText : "";
 
     private bool CanCommandBrowser => ActiveBrowserTab() is { } tab && Selected is { } chat &&
         browsers?.CanNavigate(chat.Id, tab) == true;
@@ -232,8 +226,6 @@ public sealed partial class WorkspaceViewModel
         Changed(nameof(CanTakeBrowserControl));
         Changed(nameof(CanCloseBrowser));
         Changed(nameof(ShowBrowserAgentControls));
-        Changed(nameof(ShowBrowserBetaWarning));
-        Changed(nameof(BrowserBetaWarning));
         Changed(nameof(ShowBrowserNavigation));
         Changed(nameof(CanGoBackBrowser));
         Changed(nameof(CanGoForwardBrowser));
