@@ -217,7 +217,7 @@ public partial class MainWindow
         return block;
     }
 
-    private static TextBlock Heading(string text)
+    private static TextBlock OrganizerHeading(string text)
     {
         var block = new TextBlock { Text = text, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new(0, 8, 0, 0) };
         AutomationProperties.SetHeadingLevel(block, 2);
@@ -245,10 +245,10 @@ public partial class MainWindow
             {
                 OrganizerText("Organize projects suggests where unfiled chats belong. Nothing changes until you review the suggestions and choose Apply."),
                 OrganizerText(model.OrganizerCandidateCount == 1 ? "1 unfiled chat is in scope." : $"{model.OrganizerCandidateCount} unfiled chats are in scope."),
-                Heading("Suggestions"),
+                OrganizerHeading("Suggestions"),
                 matching,
                 Option("Suggest new projects", "scope-new", scope.SuggestNew, (s, v) => s with { SuggestNew = v }),
-                Heading("What the model can see"),
+                OrganizerHeading("What the model can see"),
                 OrganizerText("Chat titles and folder names. Transcripts and files are never read.", muted: true),
                 Option("Include archived chats", "scope-archived", scope.IncludeArchived, (s, v) => s with { IncludeArchived = v }),
                 Option("Include saved recaps", "scope-recaps", scope.IncludeRecaps, (s, v) => s with { IncludeRecaps = v }),
@@ -291,14 +291,14 @@ public partial class MainWindow
         Control? first = null;
         var existing = review.ExistingGroups.ToArray();
         var created = review.NewGroups.ToArray();
-        if (existing.Length != 0) panel.Children.Add(Heading("Existing projects"));
+        if (existing.Length != 0) panel.Children.Add(OrganizerHeading("Existing projects"));
         // Every group is drawn; only the first one's control is kept for initial focus.
         foreach (var group in existing)
         {
             var control = AddGroup(panel, model, review, group);
             first ??= control;
         }
-        if (created.Length != 0) panel.Children.Add(Heading("New projects"));
+        if (created.Length != 0) panel.Children.Add(OrganizerHeading("New projects"));
         foreach (var group in created)
         {
             var control = AddGroup(panel, model, review, group);
@@ -383,7 +383,7 @@ public partial class MainWindow
     private void AddLoose(StackPanel panel, WorkspaceViewModel model, OrganizerReview review, string title, string note, IReadOnlyList<string> chats)
     {
         if (chats.Count == 0) return;
-        panel.Children.Add(Heading($"{title} ({chats.Count})"));
+        panel.Children.Add(OrganizerHeading($"{title} ({chats.Count})"));
         panel.Children.Add(OrganizerText(note, muted: true));
         foreach (var chat in chats.ToArray()) panel.Children.Add(ChatRow(model, review, chat));
     }
@@ -440,12 +440,12 @@ public partial class MainWindow
         var panel = new StackPanel { Spacing = 6 };
         if (summary.ProjectsToCreate.Count != 0)
         {
-            panel.Children.Add(Heading($"Create {(summary.ProjectsToCreate.Count == 1 ? "1 project" : $"{summary.ProjectsToCreate.Count} projects")}"));
+            panel.Children.Add(OrganizerHeading($"Create {(summary.ProjectsToCreate.Count == 1 ? "1 project" : $"{summary.ProjectsToCreate.Count} projects")}"));
             foreach (var name in summary.ProjectsToCreate) panel.Children.Add(OrganizerText("• " + name));
         }
-        panel.Children.Add(Heading($"Move {Chats(summary.ChatsToMove)}"));
+        panel.Children.Add(OrganizerHeading($"Move {Chats(summary.ChatsToMove)}"));
         foreach (var (name, chats, isNew) in summary.Destinations) panel.Children.Add(OrganizerText($"• {name}{(isNew ? " (new)" : "")}: {Chats(chats)}"));
-        panel.Children.Add(Heading("Not moved"));
+        panel.Children.Add(OrganizerHeading("Not moved"));
         panel.Children.Add(OrganizerText($"Needs review: {Chats(summary.NeedsReview)}. Excluded: {Chats(summary.Excluded)}. " +
             $"In total {Chats(summary.LeftUnfiled)} stay unfiled."));
         panel.Children.Add(OrganizerText("Apply makes these changes as one step. The sidebar Undo button can reverse it.", muted: true));
