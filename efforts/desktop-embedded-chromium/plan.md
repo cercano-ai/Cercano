@@ -2,13 +2,13 @@
 
 Use the approved [specification](spec.md) as the acceptance contract. Paths below are relative to source/clients/ unless stated otherwise. Use synthetic sites, disposable profiles and isolated test workspaces. Keep existing link behavior until the relevant protections pass. Record native results separately from headless results. This plan does not authorize distribution.
 
-## Status and next steps — 2026-12-30
+## Status and next steps — 2026-12-31
 
 **The desktop preview pane works with simulated browser tabs only.** The standalone test app can render a page, but Cercano does not load Chromium. Existing links still open as before. No runtime is approved for release.
 
 | Phase | Evidence so far | What remains |
 |---|---|---|
-| 1. Native compatibility | [Test record, Dec 31](isolated-session.md): close during creation, loading and after load; simulated timeout cleanup; certificate rejection and dialog cancellation. The user confirmed file dialog and filter changes, form entry and resizing without a Keychain prompt. The isolated recovery test replaced a renderer, restored the page and closed once with zero processes left. | Verify composition, scrolling, display scaling, overlays and tab switching. |
+| 1. Native compatibility | [Test record, Dec 31](isolated-session.md): close during creation, loading and after load; simulated timeout cleanup; certificate rejection and dialog cancellation. The user confirmed file dialog and filter changes, form entry and resizing without a Keychain prompt. The isolated recovery test replaced a renderer, restored the page and closed once with zero processes left. The user confirmed the isolated input, scroll, hide/show, overlay and resize checks. | Confirm whether display scale changed and check the final runner result. Real tab switching needs the desktop pane. |
 | 2. Preview pane | Two headless tests exercised the real window layout with a simulated browser view. Native rendering worked in a separate test app. | Connect the native surface behind `IBrowserSurface` after the safety checks pass. Verify actual origins, input, focus and resizing in the desktop pane. |
 | 3. Generated pages | Offline tests cover authorized in-memory resources, exact origin grants and address checks. | Bind trusted file access and enforce the policy on every native request. Verify that denied traffic never reaches a controlled receiver. |
 | 4. Sessions | The signed probe uses a separate Keychain item and an in-memory browser context. A repeat launch without a credential prompt was reported. | Verify encryption, isolation between conversations, data clearing and behavior across updates. Keep retention disabled. |
@@ -30,7 +30,7 @@ Use the approved [specification](spec.md) as the acceptance contract. Paths belo
 
 **Scope:** The [Avalonia patch](https://github.com/AvaloniaUI/Avalonia/pull/23403) resolves the duplicate class in the test package only. The desktop still uses the official library. The full interactive test requires the isolated account. Keep live integration and link changes disabled pending the remaining native, storage and engine checks. See the [native test record](isolated-session.md).
 
-**Deferred upgrade:** After the Mac upgrade, recheck supported Apple Silicon binaries before building from source. The test archive uses Chromium `156.0.8078.149`; coverage of applicable `.159` fixes was not verified. Require a current, verified build before release. Reassess maintained Avalonia packages at each engine update.
+**Deferred upgrade:** On Dec 31 the [CEF build index](https://cef-builds.spotifycdn.com/index.json) still listed `156.0.35+gee5e2fa` as the newest stable macosarm64 build. `approvedRuntime` remains null. After the Mac upgrade, recheck supported Apple Silicon binaries before building from source. The test archive uses Chromium `156.0.8078.149`; coverage of applicable `.159` fixes was not verified. Require a current, verified build before release. Reassess maintained Avalonia packages at each engine update.
 
 Evidence: [engine and binding review](phase-1.md) · [offline test record](offline-verification.md) · [Keychain investigation and static bundle checks](native-storage.md). The offline tests and package checks do not count as native acceptance.
 
