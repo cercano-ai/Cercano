@@ -312,6 +312,30 @@ public sealed class ProjectSessionTests
         Assert.False(vm.HasPendingProjectRetry);
     }
 
+    [Fact]
+    public async Task HandoverDuringTheFirstSnapshotReadsProjectsAgain()
+    {
+        // After a desktop update the previous chat is resumed at once, possibly before the first answer.
+        using var home = new IsolatedHome();
+        var store = new FakeProjectStore();
+        store.AddProject("Alpha");
+        using var first = Session(store);
+        first.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resumed = new ProjectWorkspaceSession(store) { PinnedConversation = "other", Chats = [Mine, Other] };
+        var vm = new WorkspaceViewModel { LateTitleDelays = [], AdoptChat = _ => { } };
+        vm.ResumeOwner = (_, _) => Task.FromResult<IAgentSession>(resumed);
+        await vm.LoadAsync(first, "fixture", default);
+        await vm.HistoryLoaded;
+        Assert.Equal(ProjectSupport.Unknown, vm.ProjectSupport);
+
+        await vm.RestoreUpdatedChatAsync("other");
+        Assert.Equal("other", vm.Selected?.Id);
+        first.Hold.SetResult(); // the replaced session's answer is still ignored
+        for (var i = 0; i < 100 && vm.ProjectSupport == ProjectSupport.Unknown; i++) await Task.Delay(20);
+        Assert.Equal(ProjectSupport.Supported, vm.ProjectSupport);
+        Assert.Equal("Alpha", Assert.Single(vm.Projects.Projects).Name);
+    }
+
     // ---- labeled Undo ----
 
     [Fact]

@@ -72,6 +72,8 @@ public sealed partial class WorkspaceViewModel
         projectRefresh = null;
         projectSession = agent as IProjectSession;
         if (projectSession == null) MarkProjectsUnsupported();
+        // The first snapshot was still on its way through the previous session: read it again.
+        else if (projectSupport == ProjectSupport.Unknown) _ = RefreshProjectsAsync();
     }
 
     private void ProjectsChanged()
