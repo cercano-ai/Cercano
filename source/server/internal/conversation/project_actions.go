@@ -642,6 +642,13 @@ func (s *sqliteStore) CreateProjectConversation(ctx context.Context, req Project
 // ApplyProjectBatch applies an approved set of creations and moves as one
 // transaction and one history step. Any invalid entry rejects the whole batch.
 func (s *sqliteStore) ApplyProjectBatch(ctx context.Context, req ProjectRequest, batch ProjectBatch) (ProjectActionResult, StorageResult) {
+	return s.applyProjectBatch(ctx, req, batch, "batch", nil, nil)
+}
+
+// applyProjectBatch is ApplyProjectBatch with an optional per-chat check run
+// inside the same transaction (after the chat's current membership is read).
+// digestKind and digestExtra keep differently guarded requests distinct.
+func (s *sqliteStore) applyProjectBatch(ctx context.Context, req ProjectRequest, batch ProjectBatch, digestKind string, digestExtra any, check func(ctx context.Context, tx *sql.Tx, conversationID, current string) error) (ProjectActionResult, StorageResult) {
 	if err := validateIdentity(req.Actor, req.ActionID); err != nil {
 		return ProjectActionResult{}, notEntered(err)
 	}
@@ -680,7 +687,11 @@ func (s *sqliteStore) ApplyProjectBatch(ctx context.Context, req ProjectRequest,
 		}
 		members = append(members, m.ConversationID)
 	}
-	digest := requestDigest("batch", []any{req.ExpectedRevision, news, batch.Moves})
+	payload := []any{req.ExpectedRevision, news, batch.Moves}
+	if digestExtra != nil {
+		payload = append(payload, digestExtra)
+	}
+	digest := requestDigest(digestKind, payload)
 	return s.runProjectAction(ctx, req.Actor, req.ActionID, "batch", digest, req.ExpectedRevision, members, func(ctx context.Context, tx *sql.Tx) (actionPlan, error) {
 		created := map[string]string{}
 		p := actionPlan{result: ProjectActionResult{CreatedProjects: created}}
@@ -698,6 +709,11 @@ func (s *sqliteStore) ApplyProjectBatch(ctx context.Context, req ProjectRequest,
 			}
 			if !ok {
 				return actionPlan{}, fmt.Errorf("%w: %s", ErrProjectConversationNotFound, m.ConversationID)
+			}
+			if check != nil {
+				if err := check(ctx, tx, m.ConversationID, cur); err != nil {
+					return actionPlan{}, err
+				}
 			}
 			dest := m.ProjectID
 			if m.NewProjectKey != "" {
