@@ -275,7 +275,37 @@ public sealed class AskUserSessionTests : IAsyncLifetime
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(false, false)]
-    public async Task PausedRunAndItsQuestionShowOneAlertInAnyOrder(bool askFirst, bool questionBeforeTurnEnds)
+    public Task PausedRunAndItsQuestionShowOneAlertInAnyOrder(bool askFirst, bool questionBeforeTurnEnds) =>
+        UiThread.Run(() => PausedRunAndItsQuestion(askFirst, questionBeforeTurnEnds));
+
+    // The question watcher rebuilds the transcript; as in the app, it shares one thread with the reads.
+    private sealed class UiThread : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.BlockingCollection<(SendOrPostCallback, object?)> work = [];
+        private UiThread() => new Thread(() =>
+        {
+            SetSynchronizationContext(this);
+            foreach (var (call, state) in work.GetConsumingEnumerable()) call(state);
+        }) { IsBackground = true }.Start();
+        public override void Post(SendOrPostCallback call, object? state)
+        {
+            try { work.Add((call, state)); } catch (InvalidOperationException) { } // finished
+        }
+        public static async Task Run(Func<Task> body)
+        {
+            var ui = new UiThread();
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            ui.Post(async _ =>
+            {
+                try { await body(); done.SetResult(); }
+                catch (Exception e) { done.SetException(e); }
+            }, null);
+            try { await done.Task; }
+            finally { ui.work.CompleteAdding(); }
+        }
+    }
+
+    private async Task PausedRunAndItsQuestion(bool askFirst, bool questionBeforeTurnEnds)
     {
         var changes = Channel.CreateUnbounded<Wire.InputRequestState>();
         await StartAsync(new(State(true)) { Changes = changes, Turn = async (response, send, token) =>
