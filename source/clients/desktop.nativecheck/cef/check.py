@@ -37,6 +37,13 @@ def process_count():
     return sum('/cefsimple.app/Contents/' in line for line in listing.splitlines())
 
 
+def verify_dialogs(output):
+    lines = output.splitlines()
+    for name in ('Avalonia', 'Chromium'):
+        if lines.count(name + ' dialog canceled') != 1:
+            raise RuntimeError(f'{name} dialog cancellation not confirmed')
+
+
 def check(port=None, manual=False):
     count = process_count()
     print('Test processes before launch:', count, flush=True)
@@ -79,6 +86,8 @@ def check(port=None, manual=False):
         expected = 'Rejected untrusted certificate' if port else 'Fixture loaded'
         if expected not in output or proc.returncode != (1 if port else 0):
             raise RuntimeError(f'Missing {expected!r} or unexpected exit {proc.returncode}')
+        if manual:
+            verify_dialogs(output)
         for pid in children:
             if sp.run(['ps', '-p', pid], stdout=sp.DEVNULL).returncode == 0:
                 raise RuntimeError('Helper still alive: ' + pid)
@@ -122,6 +131,6 @@ with tempfile.TemporaryDirectory() as tmp:
         raise RuntimeError('Unexpected successful handshake with untrusted certificate')
 
 if sys.argv[2:] == ['--input']:
-    print('Test typing, composition, clicks, scrolling, focus and resize. Close within 90 seconds.', flush=True)
+    print('Change the filter in each Save dialog and click Cancel. Do not save. Then test typing, focus, scrolling and resize. Close within 90 seconds.', flush=True)
     check(manual=True)
 print('Automated checks passed. Record visual observations separately.')

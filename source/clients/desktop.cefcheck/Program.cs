@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 
@@ -11,6 +12,27 @@ internal class Probe : Application
     [DllImport("probe")] static extern int probe_pump(int close);
     [DllImport("probe")] static extern void probe_shutdown();
     [DllImport("probe")] static extern int probe_can_close();
+    [DllImport("probe")] static extern int probe_run_save_dialog();
+    [DllImport("probe")] static extern int probe_dialog_state();
+
+    // Interactive-only save-dialog cancellation check. A returned file is
+    // never opened, read, written or logged; selecting one fails the check.
+    static async Task<bool> AvaloniaSaveCanceled(Window window)
+    {
+        var file = await window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Cancel this save dialog",
+            FileTypeChoices =
+            [
+                new FilePickerFileType("Text files") { Patterns = ["*.txt"] },
+                new FilePickerFileType("PNG images") { Patterns = ["*.png"] },
+            ],
+        });
+        if (file is null) { Console.WriteLine("Avalonia dialog canceled"); return true; }
+        file.Dispose();
+        Console.Error.WriteLine("Avalonia dialog selection rejected; cancel is required");
+        return false;
+    }
 
     static bool TestDesktopActive()
     {
@@ -64,11 +86,30 @@ internal class Probe : Application
         if (interactive) Console.WriteLine($"Manual input mode: close the window or wait {closeAfter} s");
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
         bool loaded = false;
+        // Dialog check: 0 not started, 1 Avalonia open, 2 Chromium open, 3 passed, -1 failed.
+        int dialogs = 0;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
-        timer.Tick += (_, _) => {
-            int state = probe_pump(closing || elapsed.Elapsed.TotalSeconds >= closeAfter ? 1 : 0);
+        timer.Tick += async (_, _) => {
+            int state = probe_pump(closing || dialogs < 0 || elapsed.Elapsed.TotalSeconds >= closeAfter ? 1 : 0);
             if (state == 1 && !loaded) { loaded = true; Console.WriteLine("Fixture loaded"); }
-
+            if (interactive && loaded && state == 1 && !closing && dialogs == 0)
+            {
+                dialogs = 1;
+                Console.WriteLine("Dialog check: press Cancel in the Avalonia save dialog");
+                bool ok;
+                try { ok = await AvaloniaSaveCanceled(window); }
+                catch (Exception ex) { Console.Error.WriteLine($"Avalonia dialog failed: {ex.GetType().Name}"); ok = false; }
+                if (!ok || closing) { dialogs = -1; return; }
+                Console.WriteLine("Dialog check: press Cancel in the Chromium save dialog");
+                dialogs = probe_run_save_dialog() == 1 ? 2 : -1;
+                if (dialogs < 0) Console.Error.WriteLine("Chromium dialog failed to open");
+            }
+            else if (dialogs == 2)
+            {
+                int d = probe_dialog_state();
+                if (d == 2) { dialogs = 3; Console.WriteLine("Dialog check passed; continue manual input checks"); }
+                else if (d == 3) dialogs = -1;
+            }
         };
         timer.Start();
         Dispatcher.UIThread.MainLoop(timeout.Token);
@@ -78,6 +119,7 @@ internal class Probe : Application
         probe_shutdown();
         if (window.IsVisible) window.Close();
         profile.Delete(true);
+        if (interactive && dialogs != 3) { Console.Error.WriteLine("Dialog cancellation check did not pass"); return 1; }
         return loaded ? 0 : 1;
     }
 }

@@ -13,9 +13,9 @@ xcodebuild -quiet -project "$src/native/Avalonia.Native/src/OSX/Avalonia.Native.
 bash package.sh "$cef" "$src/patched"
 ```
 
-Before proposing this change upstream, test the Avalonia and Chromium file dialogs, including save filters and cancellation, in an approved isolated session. No patched dependency is used by the desktop project.
+[Avalonia pull request 23403](https://github.com/AvaloniaUI/Avalonia/pull/23403) contains the rename. The desktop project still uses the official package. The patched test app now checks both Save dialogs. The staged copy passed bundle and class checks. Live checks remain pending.
 
-Do not use the old shared shortcut. It runs an older package. No user switch is needed now.
+The refreshed `sh /tmp/cef` shortcut targets `/Users/Shared/CercanoCheck.UZYR8w/run.command` on the test Mac only. In the dedicated account, change the file type in each Save dialog, then click Cancel. Do not save a file. Both cancellations must be recorded. The 90-second limit includes both dialogs. If a Keychain prompt appears, deny it and stop the run. The test-specific storage settings can create an item in the test account.
 
 ## Compatibility finding
 

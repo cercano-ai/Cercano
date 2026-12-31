@@ -28,6 +28,23 @@ void StopObserving() {
   if (keyObserver) [[NSNotificationCenter defaultCenter] removeObserver:keyObserver];
   resizeObserver = keyObserver = nil;
 }
+// Save-dialog cancellation check (PROBE_INPUT=1 only). 0 idle, 1 open,
+// 2 canceled, 3 selection rejected. Selected paths are never logged, used,
+// written, read or passed to the page.
+int dialogState = 0;
+class SaveDialogCallback final : public CefRunFileDialogCallback {
+ public:
+  void OnFileDialogDismissed(const std::vector<CefString>& file_paths) override {
+    if (file_paths.empty()) {
+      dialogState = 2;
+      fprintf(stderr, "Chromium dialog canceled\n");
+    } else {
+      dialogState = 3;
+      fprintf(stderr, "Chromium dialog selection rejected; cancel is required\n");
+    }
+  }
+  IMPLEMENT_REFCOUNTING(SaveDialogCallback);
+};
 void AttachInteractive(CefRefPtr<CefBrowser> b) {
   NSView* view = (__bridge NSView*)b->GetHost()->GetWindowHandle();
   NSWindow* window = view.window;
@@ -179,6 +196,16 @@ extern "C" int probe_pump(int close) {
   CefDoMessageLoopWork();
   return state;
 }
+// Opens a Chromium save dialog from the host (not the page). Interactive only.
+extern "C" int probe_run_save_dialog() {
+  if (!interactive || !browser || dialogState != 0) return 0;
+  dialogState = 1;
+  std::vector<CefString> filters = {"Text files|.txt", "PNG images|.png"};
+  browser->GetHost()->RunFileDialog(FILE_DIALOG_SAVE, "Cancel this save dialog", CefString(),
+                                    filters, new SaveDialogCallback());
+  return 1;
+}
+extern "C" int probe_dialog_state() { return dialogState; }
 extern "C" void probe_shutdown() { CefShutdown(); }
 extern "C" int probe_can_close() {
   return browser && browser->GetHost()->TryCloseBrowser();
