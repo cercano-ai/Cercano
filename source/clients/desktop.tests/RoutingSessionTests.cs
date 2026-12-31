@@ -218,7 +218,9 @@ public sealed class RoutingSessionTests
         Tasks =
         {
             { "dispatch", new Wire.TaskModelAssignment { Destination = "secondary", Quality = "premium" } },
-            { "watchdog", new Wire.TaskModelAssignment { Destination = "primary", Quality = "standard" } }
+            { "watchdog", new Wire.TaskModelAssignment { Destination = "primary", Quality = "standard" } },
+            // Project organizer travels as its own sparse route, separate from compaction.
+            { "project_organizer", new Wire.TaskModelAssignment { Quality = "standard" } }
         }
     };
 }

@@ -161,7 +161,8 @@ public sealed class RoutingSettings : UserControl, ISettingsPage
     // Stable task keys from config.TaskDefinitions. Empty values inherit agent defaults;
     // never materialize defaults or replace unknown task/assignment data on unrelated edits.
     private static readonly (string Key, string Label)[] Tasks = [
-        ("chat", "Chat"), ("compaction", "Compaction & recap"), ("dispatch", "Default dispatch"),
+        ("chat", "Chat"), ("compaction", "Compaction & recap"), ("project_organizer", "Project organizer"),
+        ("dispatch", "Default dispatch"),
         ("reconnaissance", "Reconnaissance"), ("mechanical_development", "Mechanical development"),
         ("investigation", "Investigation"), ("implementation", "Implementation"), ("review", "Review"),
         ("research", "Research"), ("git_land", "Git land"), ("watchdog", "Watchdog")

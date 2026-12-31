@@ -27,6 +27,7 @@ type Task string
 const (
 	TaskChat                  Task = "chat"
 	TaskCompaction            Task = "compaction"
+	TaskProjectOrganizer      Task = "project_organizer"
 	TaskDispatch              Task = "dispatch"
 	TaskReconnaissance        Task = "reconnaissance"
 	TaskMechanicalDevelopment Task = "mechanical_development"
@@ -55,6 +56,7 @@ type TaskDefinition struct {
 var taskDefinitions = [...]TaskDefinition{
 	{TaskChat, "Chat", TaskAssignment{DestinationPrimary, CostPremium}},
 	{TaskCompaction, "Compaction", TaskAssignment{DestinationSecondary, CostEconomy}},
+	{TaskProjectOrganizer, "Project organizer", TaskAssignment{DestinationSecondary, CostEconomy}},
 	{TaskDispatch, "Default dispatch", TaskAssignment{DestinationSecondary, CostStandard}},
 	{TaskReconnaissance, "Reconnaissance", TaskAssignment{DestinationLocal, CostEconomy}},
 	{TaskMechanicalDevelopment, "Mechanical development", TaskAssignment{DestinationLocal, CostStandard}},
@@ -536,4 +538,22 @@ func (q CostTier) Label() string {
 		return "Premium"
 	}
 	return string(q)
+}
+
+// seedProjectOrganizerRoute copies the saved Compaction override into Project
+// organizer exactly once per configuration. An existing organizer choice is
+// never replaced, the copy is sparse (defaults are not materialized), and the
+// persisted marker prevents any later edit, reset or restart from relinking
+// the two routes. Global redirects are applied later by ResolveDestination.
+func seedProjectOrganizerRoute(c *Config) {
+	if c.ProjectOrganizerRouteSeeded {
+		return
+	}
+	c.ProjectOrganizerRouteSeeded = true
+	if _, explicit := c.TaskAssignments[TaskProjectOrganizer]; explicit {
+		return
+	}
+	if saved, ok := c.TaskAssignments[TaskCompaction]; ok && saved != (TaskAssignment{}) {
+		c.TaskAssignments[TaskProjectOrganizer] = saved
+	}
 }

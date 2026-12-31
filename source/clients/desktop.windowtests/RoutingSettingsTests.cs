@@ -165,6 +165,41 @@ public class RoutingSettingsTests
         Assert.Equal(desired, fixture.Written);
     }
 
+    [AvaloniaFact]
+    public async Task ProjectOrganizerRouteIsIndependentOfCompactionAndChat()
+    {
+        using var fixture = new Fixture();
+        fixture.Snapshot.Assignments.Tasks["compaction"] = new() { Destination = "local", Quality = "premium" };
+        fixture.Snapshot.Assignments.SecondaryRedirect = "local";
+        var original = fixture.Snapshot.Assignments.Clone();
+        await fixture.OpenAsync();
+        // Inherits the agent default (Secondary / Light), never Compaction's saved choice.
+        Assert.Equal("Default", fixture.Field("Project organizer tier").SelectedItem);
+        Assert.Equal("Default", fixture.Field("Project organizer quality").SelectedItem);
+        Assert.False(fixture.Save.IsEnabled);
+        fixture.Field("Compaction & recap tier").SelectedItem = "1: Primary";
+        fixture.Field("Chat tier").SelectedItem = "3: Local";
+        Assert.Equal("Default", fixture.Field("Project organizer tier").SelectedItem);
+        fixture.Field("Project organizer quality").SelectedItem = "Standard";
+        fixture.Click(fixture.Save);
+        var desired = original.Clone();
+        desired.Tasks["compaction"].Destination = "primary";
+        desired.Tasks["chat"].Destination = "local";
+        desired.Tasks["project_organizer"] = new() { Quality = "standard" };
+        Assert.Equal(desired, fixture.Written);
+
+        // Reset clears the organizer override; it does not relink to Compaction.
+        fixture.Click(fixture.Button("Reset task defaults"));
+        fixture.Click(fixture.Save);
+        Assert.False(fixture.Written!.Tasks.ContainsKey("project_organizer"));
+        Assert.Equal("Default", fixture.Field("Project organizer tier").SelectedItem);
+        Assert.Equal("Default", fixture.Field("Project organizer quality").SelectedItem);
+    }
+
+    [Fact]
+    public void SetupWizardIncludesProjectOrganizerRoute() =>
+        Assert.Contains("project_organizer", SetupWizardFlow.TaskNames);
+
     private sealed class Fixture : IAgentSession, IRoutingSession
     {
         public WorkspaceViewModel Workspace { get; } = new();

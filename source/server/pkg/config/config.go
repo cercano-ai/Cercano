@@ -401,6 +401,10 @@ type Config struct {
 	// configurations.
 	SecondaryBackupCloudProfiles []string                `yaml:"secondary_backup_cloud_profiles,omitempty"`
 	TaskAssignments             map[Task]TaskAssignment `yaml:"task_assignments,omitempty"`
+	// ProjectOrganizerRouteSeeded records that the one-time copy of saved
+	// Compaction overrides into Project organizer already ran. It is not a
+	// setup-owned key, so setup reset never re-arms the copy.
+	ProjectOrganizerRouteSeeded bool `yaml:"project_organizer_route_seeded,omitempty"`
 	// Empty redirects use the destination's own configuration, not fallback.
 	SecondaryRedirect Destination `yaml:"secondary_redirect,omitempty"`
 	LocalRedirect     Destination `yaml:"local_redirect,omitempty"`
@@ -1047,6 +1051,7 @@ func LoadWithOptions(path string, options secrets.Options) (Config, error) {
 				// No config file — use defaults + env vars
 				applyEnvOverrides(&cfg)
 				finalizeModelTiers(&cfg)
+				seedProjectOrganizerRoute(&cfg)
 				return cfg, nil
 			}
 			return cfg, fmt.Errorf("configuration %q: cannot read file; check file type and permissions and reload: %w", path, err)
@@ -1095,6 +1100,7 @@ func LoadWithOptions(path string, options secrets.Options) (Config, error) {
 	migrateCloudProfiles(&cfg)
 	collapseLegacySubscriptionAliases(&cfg)
 	normalizeCloudModelDefaults(&cfg)
+	seedProjectOrganizerRoute(&cfg)
 	if err := cfg.Delegation.Validate(); err != nil {
 		return cfg, err
 	}
