@@ -182,6 +182,25 @@ public sealed class WorkspaceQueueTests
     }
 
     [Fact]
+    public async Task UnstagingMakesRoomByForgettingRemovedImages()
+    {
+        static SavedBlock Large() => new("", "image/png", new byte[20 << 20]);
+        var (session, vm, first) = await Busy();
+        var queued = vm.Draft = vm.RegisterImages([Large()])!;
+        await vm.Submit();
+        var removed = vm.Draft = vm.RegisterImages([Large()])!;
+        vm.Draft = "";
+        Assert.True(vm.TryUnstageLast());
+        Assert.Equal(queued, vm.Draft);
+        Assert.Single(vm.Thumbnails);
+        vm.Draft = queued + removed;
+        Assert.Equal(queued, Assert.Single(vm.Thumbnails).Marker);
+        vm.Draft = "";
+        session.Finish(0);
+        await first.WaitAsync(TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
     public async Task QueuesAndDraftsStayPerChat()
     {
         var (session, vm, first) = await Busy();
