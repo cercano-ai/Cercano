@@ -70,7 +70,7 @@ public partial class MainWindow
 
     private void OpenHelp()
     {
-        if (HelpOverlay.IsVisible) return;
+        if (HelpOverlay.IsVisible || ProjectOrganizerOpen) return; // never opens underneath the organizer
         helpReturnFocus = FocusManager?.GetFocusedElement();
         HelpSend.Text = Composer.SendGesture is { } send
             ? $"Send a message: click Send or press {DesktopShortcuts.Label(send)} in the composer. Shift+Enter adds a line."

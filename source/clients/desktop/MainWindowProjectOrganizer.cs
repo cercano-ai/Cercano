@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 
 namespace Cercano.Desktop;
@@ -20,58 +21,72 @@ public partial class MainWindow
     private TextBlock? organizerHeading;
     private TextBlock? organizerMessage;
     private ContentControl? organizerBody;
-    private StackPanel? organizerButtons;
+    private WrapPanel? organizerButtons;
     private TextBlock? organizerSummary;
     private Button? organizerContinue;
     private IInputElement? organizerReturnFocus;
     private WorkspaceViewModel? organizerModel;
     private OrganizerStep renderedStep = OrganizerStep.Closed;
     private bool organizerEditing;
+    private bool organizerNarrow;
+    private string[]? organizerNextFocus; // where a menu action leaves focus after the redraw, best first
 
     internal Panel? ProjectOrganizerOverlay => organizerOverlay;
     internal bool ProjectOrganizerOpen => organizerOverlay?.IsVisible == true;
 
     /// <summary>Opens the organizer on its scope step. Does not analyze; that waits for the user.</summary>
-    public void OpenProjectOrganizer()
+    public void OpenProjectOrganizer(bool welcome = false)
     {
         if (DataContext is not WorkspaceViewModel model) return;
         if (model.OrganizerStep == OrganizerStep.Closed)
         {
             organizerReturnFocus = FocusManager?.GetFocusedElement();
-            if (!model.OpenProjectOrganizer()) return;
+            if (!model.OpenProjectOrganizer(welcome)) return;
         }
         EnsureOrganizerOverlay();
         Watch(model);
         ShowOrganizer(model);
+        // However it was opened, the user has now seen it: do not offer it again for this agent.
+        if (model.ShowOrganizerInvitation) model.AnswerOrganizerInvitation();
     }
 
     private void EnsureOrganizerOverlay()
     {
         if (organizerOverlay != null) return;
-        organizerHeading = new TextBlock { FontSize = 20, TextWrapping = TextWrapping.Wrap };
-        organizerHeading.Bind(TextBlock.ForegroundProperty, organizerHeading.GetResourceObservable("Gold"));
+        organizerHeading = SettingsUi.Label("", "Strong", 20);
+        organizerHeading.FontWeight = FontWeight.SemiBold;
         AutomationProperties.SetHeadingLevel(organizerHeading, 1);
-        organizerMessage = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        organizerMessage = SettingsUi.Text("", ink: "Warning");
+        organizerMessage.IsVisible = false;
         AutomationProperties.SetLiveSetting(organizerMessage, AutomationLiveSetting.Polite);
         AutomationProperties.SetName(organizerMessage, "Organizer status");
         organizerBody = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        organizerButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        var grid = new Grid { RowDefinitions = new("Auto,Auto,*,Auto"), RowSpacing = 12 };
+        organizerSummary = SettingsUi.Text("", ink: "Body");
+        organizerSummary.IsVisible = false;
+        AutomationProperties.SetLiveSetting(organizerSummary, AutomationLiveSetting.Polite);
+        organizerButtons = SettingsUi.Flow();
+        organizerButtons.HorizontalAlignment = HorizontalAlignment.Right;
+        var grid = new Grid { RowDefinitions = new("Auto,Auto,*,Auto,Auto"), RowSpacing = 12 };
         grid.Children.Add(organizerHeading);
         Grid.SetRow(organizerMessage, 1);
         grid.Children.Add(organizerMessage);
         var scroll = new ScrollViewer { Content = organizerBody, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         Grid.SetRow(scroll, 2);
         grid.Children.Add(scroll);
-        Grid.SetRow(organizerButtons, 3);
+        // Outside the scroller: the effect of an edit, or why Continue is off, is always in view.
+        Grid.SetRow(organizerSummary, 3);
+        grid.Children.Add(organizerSummary);
+        Grid.SetRow(organizerButtons, 4);
         grid.Children.Add(organizerButtons);
         organizerCard = new Border
         {
             BorderThickness = new(1), CornerRadius = new(8), Padding = new(20), Margin = new(24),
             MaxWidth = 720, MaxHeight = 640, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Child = grid,
+            Child = grid, Tag = "organizer-card",
         };
-        organizerCard.Bind(Border.BackgroundProperty, organizerCard.GetResourceObservable("Surface"));
+        SettingsUi.UseBodyFont(organizerCard);
+        KeyboardNavigation.SetIsTabStop(organizerCard, false);
+        organizerCard.Bind(Border.BackgroundProperty, organizerCard.GetResourceObservable("Deep"));
         organizerCard.Bind(Border.BorderBrushProperty, organizerCard.GetResourceObservable("Line"));
         AutomationProperties.SetName(organizerCard, "Organize projects");
         var dim = new Border { Opacity = 0.7 };
@@ -79,8 +94,24 @@ public partial class MainWindow
         organizerOverlay = new Panel { Name = "ProjectOrganizerOverlay", IsVisible = false, Children = { dim, organizerCard } };
         KeyboardNavigation.SetTabNavigation(organizerOverlay, KeyboardNavigationMode.Cycle);
         organizerOverlay.AddHandler(KeyDownEvent, OrganizerKeyDown, RoutingStrategies.Tunnel);
+        organizerOverlay.SizeChanged += (_, e) => FitOrganizer(e.NewSize);
         ((Panel)MainSurface.Parent!).Children.Add(organizerOverlay);
         DataContextChanged += OrganizerContextChanged;
+    }
+
+    // Zoom and small windows leave less room: give it to the content, and stack each row's actions.
+    private void FitOrganizer(Size size)
+    {
+        var tight = size.Width < 560 || size.Height < 480;
+        organizerCard!.Margin = new(tight ? 8 : 24);
+        organizerCard.Padding = new(tight ? 12 : 20);
+        var narrow = size.Width < 560;
+        if (narrow == organizerNarrow) return;
+        organizerNarrow = narrow;
+        Dispatch(() =>
+        {
+            if (ProjectOrganizerOpen && organizerModel is { OrganizerStep: OrganizerStep.Review } model) RenderOrganizer(model, keepFocus: true);
+        });
     }
 
     // The overlay belongs to the workspace it was opened for. Switching workspaces hides it without
@@ -156,6 +187,15 @@ public partial class MainWindow
         if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || organizerModel is not { } model) return;
         // A menu opened from the card closes itself first.
         if (e.Source is Control { ContextMenu.IsOpen: true }) return;
+        // Escape in an inline rename restores the name and keeps the organizer open.
+        if (e.Source is Control { Tag: string tag } && tag.StartsWith("name:", StringComparison.Ordinal) &&
+            model.OrganizerReview?.Group(tag["name:".Length..]) is { RenameFrom: { } before } group)
+        {
+            model.OrganizerReview.Rename(group.Key, before);
+            EndRename(model, group);
+            e.Handled = true;
+            return;
+        }
         if (model.OrganizerStep == OrganizerStep.Analyzing) model.CancelOrganizerAnalysis();
         else CloseOrganizer();
         e.Handled = true;
@@ -169,11 +209,14 @@ public partial class MainWindow
 
     private void RenderOrganizer(WorkspaceViewModel model, bool keepFocus)
     {
-        var focusedTag = keepFocus ? (FocusManager?.GetFocusedElement() as Control)?.Tag as string : null;
+        var next = organizerNextFocus ?? (keepFocus && (FocusManager?.GetFocusedElement() as Control)?.Tag is string tag ? [tag] : []);
+        var moved = organizerNextFocus != null;
+        organizerNextFocus = null;
         renderedStep = model.OrganizerStep;
         organizerButtons!.Children.Clear();
-        organizerSummary = null;
+        organizerSummary!.IsVisible = false;
         organizerContinue = null;
+        organizerCard!.Focusable = model is { OrganizerStep: OrganizerStep.Scope, OrganizerWelcome: true };
         SetOrganizerMessage(model.OrganizerMessage);
         Control? first;
         switch (model.OrganizerStep)
@@ -186,7 +229,12 @@ public partial class MainWindow
         }
         Dispatch(() =>
         {
-            if (focusedTag != null && Find(organizerCard!, focusedTag) is { } again && again.Focus(NavigationMethod.Tab)) return;
+            foreach (var tag in next)
+            {
+                if (Find(organizerCard!, tag) is not { } again || !again.Focus(NavigationMethod.Tab)) continue;
+                if (moved && again is TextBox box) box.SelectAll();
+                return;
+            }
             first?.Focus(NavigationMethod.Tab);
         });
     }
@@ -203,26 +251,21 @@ public partial class MainWindow
 
     private Button OrganizerButton(string text, ActionKind kind, string tag, Action click, bool enabled = true)
     {
-        var button = new Button { Content = text, Tag = tag, IsEnabled = enabled }.As(kind);
-        AutomationProperties.SetName(button, text);
-        button.Click += (_, _) => click();
+        var button = OrganizerAction(text, text, tag, click);
+        button.As(kind).IsEnabled = enabled;
         organizerButtons!.Children.Add(button);
         return button;
     }
 
-    private static TextBlock OrganizerText(string text, bool muted = false)
+    private static Button OrganizerAction(string text, string name, string tag, Action? click = null)
     {
-        var block = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
-        if (muted) block.Bind(TextBlock.ForegroundProperty, block.GetResourceObservable("Muted"));
-        return block;
+        var button = SettingsUi.ActionButton(new Button { Content = text, Tag = tag });
+        AutomationProperties.SetName(button, name);
+        if (click != null) button.Click += (_, _) => click();
+        return button;
     }
 
-    private static TextBlock OrganizerHeading(string text)
-    {
-        var block = new TextBlock { Text = text, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new(0, 8, 0, 0) };
-        AutomationProperties.SetHeadingLevel(block, 2);
-        return block;
-    }
+    private static TextBlock OrganizerText(string text, bool muted = false) => SettingsUi.Text(text, ink: muted ? "Muted" : "Body");
 
     // ---- scope ----
 
@@ -230,40 +273,52 @@ public partial class MainWindow
     {
         organizerHeading!.Text = "Organize projects";
         var scope = model.OrganizerScope;
-        CheckBox Option(string label, string tag, bool value, Func<OrganizerScope, bool, OrganizerScope> set)
+        Control Option(string label, string detail, string tag, bool value, Func<OrganizerScope, bool, OrganizerScope> set)
         {
-            var box = new CheckBox { Content = label, IsChecked = value, Tag = tag };
-            AutomationProperties.SetName(box, label);
-            box.IsCheckedChanged += (_, _) => model.OrganizerScope = set(model.OrganizerScope, box.IsChecked == true);
-            return box;
+            var toggle = new ToggleSwitch { IsChecked = value, Tag = tag, OnContent = "", OffContent = "" };
+            toggle.IsCheckedChanged += (_, _) => model.OrganizerScope = set(model.OrganizerScope, toggle.IsChecked == true);
+            return SettingsUi.Row(label, detail, toggle);
         }
-        var matching = Option("Match chats to existing projects", "scope-existing", scope.MatchExisting, (s, v) => s with { MatchExisting = v });
-        var panel = new StackPanel
+        var panel = SettingsUi.Stack(14, OrganizerText(model.OrganizerWelcome ? model.OrganizerWelcomeText
+            : "Organize projects suggests where unfiled chats belong."));
+        // The welcome already gives the count; repeat it only once the user widens the scope.
+        if (!model.OrganizerWelcome || scope.IncludeArchived)
+            panel.Children.Add(OrganizerText(model.OrganizerCandidateCount == 1 ? "1 unfiled chat is in scope." : $"{model.OrganizerCandidateCount} unfiled chats are in scope."));
+        panel.Children.Add(SettingsUi.Group("Privacy and review",
+            OrganizerText((scope.IncludeRecaps ? "The model sees chat titles, folder names, project names and saved recaps." : "The model sees only chat titles, folder names and project names.") +
+                " It never reads transcripts or files."),
+            OrganizerText("You review every suggestion first. Nothing changes until you choose Apply.")));
+        var open = model.OrganizerAdvanced;
+        var advanced = OrganizerAction(open ? "▾ Advanced" : "▸ Advanced", open ? "Hide advanced options" : "Show advanced options", "scope-advanced", () =>
         {
-            Spacing = 8,
-            Children =
-            {
-                OrganizerText("Organize projects suggests where unfiled chats belong. Nothing changes until you review the suggestions and choose Apply."),
-                OrganizerText(model.OrganizerCandidateCount == 1 ? "1 unfiled chat is in scope." : $"{model.OrganizerCandidateCount} unfiled chats are in scope."),
-                OrganizerHeading("Suggestions"),
-                matching,
-                Option("Suggest new projects", "scope-new", scope.SuggestNew, (s, v) => s with { SuggestNew = v }),
-                OrganizerHeading("What the model can see"),
-                OrganizerText("Chat titles and folder names. Transcripts and files are never read.", muted: true),
-                Option("Include archived chats", "scope-archived", scope.IncludeArchived, (s, v) => s with { IncludeArchived = v }),
-                Option("Include saved recaps", "scope-recaps", scope.IncludeRecaps, (s, v) => s with { IncludeRecaps = v }),
-                OrganizerText("These two choices apply to this run only.", muted: true),
-            },
-        };
-        if (!scope.Valid) panel.Children.Add(OrganizerText("Choose at least one kind of suggestion."));
+            model.OrganizerAdvanced = !model.OrganizerAdvanced;
+            RenderOrganizer(model, keepFocus: true);
+        });
+        advanced.HorizontalAlignment = HorizontalAlignment.Left;
+        panel.Children.Add(advanced);
+        if (open)
+            panel.Children.Add(SettingsUi.Group("For this run only",
+                Option("Match chats to existing projects", "", "scope-existing", scope.MatchExisting, (s, v) => s with { MatchExisting = v }),
+                Option("Suggest new projects", "", "scope-new", scope.SuggestNew, (s, v) => s with { SuggestNew = v }),
+                Option("Include archived chats", "", "scope-archived", scope.IncludeArchived, (s, v) => s with { IncludeArchived = v }),
+                Option("Include saved recaps", "Lets the model see the short recaps saved with your chats.", "scope-recaps", scope.IncludeRecaps, (s, v) => s with { IncludeRecaps = v })));
+        if (!scope.Valid) panel.Children.Add(SettingsUi.Text("Choose at least one kind of suggestion.", ink: "Warning"));
         organizerBody!.Content = panel;
-        OrganizerButton("Cancel", ActionKind.Secondary, "organizer-cancel", CloseOrganizer);
+        OrganizerButton(model.OrganizerWelcome ? "Skip" : "Cancel", ActionKind.Secondary, "organizer-cancel", CloseOrganizer);
         if (model.OrganizerReview != null)
             OrganizerButton("Back to review", ActionKind.Secondary, "organizer-resume", () => model.ResumeOrganizerReview());
         var analyze = OrganizerButton(model.OrganizerCanRetry ? "Try again" : "Analyze", ActionKind.Primary, "organizer-analyze",
             () => _ = model.AnalyzeProjectsAsync(), scope.Valid && model.OrganizerCandidateCount > 0 && model.CanUseProjectOrganizer);
+        // The welcome opens unasked, perhaps mid-keystroke: focus the card, so a stray Enter or
+        // Space neither starts an analysis nor skips. Tab reaches the buttons.
+        if (model.OrganizerWelcome)
+        {
+            AutomationProperties.SetHelpText(organizerCard!, model.OrganizerWelcomeText);
+            return organizerCard;
+        }
+        AutomationProperties.SetHelpText(organizerCard!, null);
         analyze.IsDefault = true;
-        return analyze.IsEnabled ? analyze : matching;
+        return analyze.IsEnabled ? analyze : advanced;
     }
 
     private Control? RenderAnalyzing(WorkspaceViewModel model)
@@ -274,7 +329,7 @@ public partial class MainWindow
         organizerBody!.Content = new StackPanel
         {
             Spacing = 8,
-            Children = { OrganizerText("Looking at chat titles and folder names. Nothing changes until you apply."), progress },
+            Children = { OrganizerText("Looking for projects that fit your chats. You review every suggestion, and nothing changes until you choose Apply."), progress },
         };
         return OrganizerButton("Cancel analysis", ActionKind.Secondary, "organizer-cancel-analysis", model.CancelOrganizerAnalysis);
     }
@@ -285,139 +340,195 @@ public partial class MainWindow
     {
         organizerHeading!.Text = "Review suggestions";
         if (model.OrganizerReview is not { } review) return null;
-        var panel = new StackPanel { Spacing = 6 };
-        panel.Children.Add(OrganizerText("Rename, merge, include or exclude groups, and move chats. Only Apply changes projects."));
+        var panel = SettingsUi.Stack(18, OrganizerText("These are suggested projects for your unfiled chats. Show a project’s chats to check them, " +
+            "or use More to rename, merge or exclude it. Nothing changes until you choose Apply."));
         if (review.Truncated) panel.Children.Add(OrganizerText("Only part of your history was analyzed. Run again later for the rest.", muted: true));
-        Control? first = null;
-        var existing = review.ExistingGroups.ToArray();
-        var created = review.NewGroups.ToArray();
-        if (existing.Length != 0) panel.Children.Add(OrganizerHeading("Existing projects"));
-        // Every group is drawn; only the first one's control is kept for initial focus.
-        foreach (var group in existing)
+        void AddGroups(string title, IEnumerable<OrganizerGroup> groups)
         {
-            var control = AddGroup(panel, model, review, group);
-            first ??= control;
+            var rows = groups.Select(g => GroupRow(model, review, g)).ToArray();
+            if (rows.Length != 0) panel.Children.Add(SettingsUi.Group(title, rows));
         }
-        if (created.Length != 0) panel.Children.Add(OrganizerHeading("New projects"));
-        foreach (var group in created)
+        AddGroups("Existing projects", review.ExistingGroups);
+        AddGroups("New projects", review.NewGroups);
+        if (review.NeedsReview.Count != 0)
         {
-            var control = AddGroup(panel, model, review, group);
-            first ??= control;
+            var section = LooseGroup(model, review, "Needs review", "Cercano could not place these chats. They stay unfiled unless you move them.", review.NeedsReview);
+            // Set apart from the suggestions: these chats are not part of what Apply moves.
+            SettingsUi.Ink((TextBlock)section.Children[0], "Warning");
+            var card = (Border)section.Children[1];
+            card.BorderThickness = new(1);
+            card.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("Warning"));
+            panel.Children.Add(section);
         }
-        AddLoose(panel, model, review, "Needs review", "Chats the model could not place. They stay unfiled unless you move them.", review.NeedsReview);
-        AddLoose(panel, model, review, "Left unfiled", "Chats you chose to leave out.", review.LeftUnfiled);
-        organizerSummary = OrganizerText("");
-        AutomationProperties.SetLiveSetting(organizerSummary, AutomationLiveSetting.Polite);
-        panel.Children.Add(organizerSummary);
+        if (review.LeftUnfiled.Count != 0)
+            panel.Children.Add(LooseGroup(model, review, "Left unfiled", "You chose to leave these chats out. They stay unfiled.", review.LeftUnfiled));
         organizerBody!.Content = panel;
         OrganizerButton("Back", ActionKind.Secondary, "organizer-back", () => model.OrganizerBack());
         OrganizerButton("Cancel", ActionKind.Secondary, "organizer-cancel", CloseOrganizer);
         organizerContinue = OrganizerButton("Continue", ActionKind.Primary, "organizer-continue", () => model.OrganizerContinue());
         UpdateReviewSummary(review);
-        return first ?? organizerContinue;
+        var first = review.Groups.FirstOrDefault();
+        return (first == null ? null : Find(panel, first.RenameFrom == null ? $"expand:{first.Key}" : $"name:{first.Key}")) ?? organizerContinue;
     }
 
     private void UpdateReviewSummary(OrganizerReview review)
     {
         var summary = review.Summarize();
         organizerContinue!.IsEnabled = summary.CanApply;
-        organizerSummary!.Text = summary.Problems.Count != 0 ? string.Join(" ", summary.Problems)
+        organizerSummary!.IsVisible = true;
+        SettingsUi.Ink(organizerSummary, summary.CanApply ? "Body" : "Warning");
+        organizerSummary.Text = summary.Problems.Count != 0 ? string.Join(" ", summary.Problems)
             : summary.ChatsToMove == 0 ? "No chats would move. Include a group or move a chat to continue."
             : $"{Chats(summary.ChatsToMove)} would move; {Chats(summary.LeftUnfiled)} would stay unfiled.";
     }
 
     private static string Chats(int n) => n == 1 ? "1 chat" : $"{n} chats";
 
-    private Control AddGroup(StackPanel panel, WorkspaceViewModel model, OrganizerReview review, OrganizerGroup group)
+    // One destination: its name, kind and chat count, with the chat list and other edits a step away.
+    private Control GroupRow(WorkspaceViewModel model, OrganizerReview review, OrganizerGroup group)
     {
         var display = OrganizerReview.DisplayName(group);
-        var include = new CheckBox { IsChecked = group.Included, Tag = $"include:{group.Key}" };
-        AutomationProperties.SetName(include, $"Include {display}");
-        include.IsCheckedChanged += (_, _) =>
-        {
-            review.SetIncluded(group.Key, include.IsChecked == true);
-            model.OrganizerEdited();
-        };
-        Control name;
-        if (group.Kind == OrganizerGroupKind.New)
-        {
-            var box = new TextBox { Text = group.Name, PlaceholderText = "Project name", MinWidth = 220, Tag = $"name:{group.Key}" };
-            AutomationProperties.SetName(box, "New project name");
-            box.TextChanged += (_, _) =>
-            {
-                review.Rename(group.Key, box.Text ?? "");
-                organizerEditing = true;
-                try { model.OrganizerEdited(); } finally { organizerEditing = false; }
-                UpdateReviewSummary(review);
-            };
-            name = box;
-        }
-        else name = new TextBlock { Text = display, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
-        var count = OrganizerText(group.Kind == OrganizerGroupKind.New ? $"new · {Chats(group.Chats.Count)}" : Chats(group.Chats.Count), muted: true);
-        count.VerticalAlignment = VerticalAlignment.Center;
-        var expand = new Button { Content = group.Expanded ? "Hide chats" : "Show chats", Tag = $"expand:{group.Key}" }.As(ActionKind.Secondary);
-        AutomationProperties.SetName(expand, $"{(group.Expanded ? "Hide" : "Show")} chats in {display}");
-        expand.Click += (_, _) =>
+        var isNew = group.Kind == OrganizerGroupKind.New;
+        var detail = SettingsUi.Text($"{(isNew ? "New" : "Existing")} · {Chats(group.Chats.Count)}" + (group.Included ? "" : " · Excluded, stays unfiled"));
+        var expand = OrganizerAction(group.Expanded ? "Hide chats" : "Show chats", $"{(group.Expanded ? "Hide" : "Show")} chats in {display}", $"expand:{group.Key}", () =>
         {
             group.Expanded = !group.Expanded;
             model.OrganizerEdited();
-        };
-        var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { include, name, count, expand } };
-        var targets = review.Groups.Where(g => g.Key != group.Key).ToArray();
-        if (targets.Length != 0)
+        });
+        var more = OrganizerAction("More…", $"More actions for {display}", $"more:{group.Key}");
+        // Items are read when the menu opens, so a rename typed since the last redraw shows.
+        Menu(more, () => GroupActions(model, review, group));
+        var actions = SettingsUi.Flow(expand, more);
+        Control row;
+        if (group.RenameFrom != null)
+            row = SettingsUi.Stack(8, RenameField(model, review, group), Header(detail));
+        else
         {
-            var merge = new Button { Content = "Merge into…", Tag = $"merge:{group.Key}" }.As(ActionKind.Secondary);
-            AutomationProperties.SetName(merge, $"Merge {display} into another project");
-            // Labels are read when the menu opens, so a rename typed since the last redraw shows.
-            Menu(merge, () => review.Groups.Where(t => t.Key != group.Key).Select(t =>
-                (t.Kind == OrganizerGroupKind.New ? $"{OrganizerReview.DisplayName(t)} (new)" : t.Name,
-                (Action)(() => { review.Merge(group.Key, t.Key); model.OrganizerEdited(); }))));
-            header.Children.Add(merge);
+            var name = SettingsUi.Text(display, 16, group.Included ? "Strong" : "Muted");
+            row = Header(SettingsUi.Stack(4, name, detail));
         }
-        panel.Children.Add(header);
-        if (group.Expanded)
-            foreach (var chat in group.Chats.ToArray()) panel.Children.Add(ChatRow(model, review, chat));
-        return group.Kind == OrganizerGroupKind.New ? name : include;
+        if (!group.Expanded) return row;
+        var chats = SettingsUi.Stack(6, group.Chats.Select(c => ChatRow(model, review, c)).ToArray());
+        chats.Margin = new(organizerNarrow ? 0 : 18, 0, 0, 0);
+        return SettingsUi.Stack(12, row, chats);
+
+        Control Header(Control text) => organizerNarrow ? SettingsUi.Stack(8, text, actions) : SettingsUi.Columns("*,Auto", text, actions);
     }
 
-    private void AddLoose(StackPanel panel, WorkspaceViewModel model, OrganizerReview review, string title, string note, IReadOnlyList<string> chats)
+    private IEnumerable<MenuEntry> GroupActions(WorkspaceViewModel model, OrganizerReview review, OrganizerGroup group)
     {
-        if (chats.Count == 0) return;
-        panel.Children.Add(OrganizerHeading($"{title} ({chats.Count})"));
-        panel.Children.Add(OrganizerText(note, muted: true));
-        foreach (var chat in chats.ToArray()) panel.Children.Add(ChatRow(model, review, chat));
+        if (group.Kind == OrganizerGroupKind.New && group.RenameFrom == null)
+            yield return new("Rename…", () =>
+            {
+                group.RenameFrom = group.Name;
+                Edited(model, $"name:{group.Key}");
+            });
+        var targets = review.Groups.Where(t => t.Key != group.Key).Select(t => new MenuEntry(
+            t.Kind == OrganizerGroupKind.New ? $"{OrganizerReview.DisplayName(t)} (new)" : t.Name,
+            () =>
+            {
+                review.Merge(group.Key, t.Key);
+                Edited(model, $"more:{t.Key}");
+            })).ToArray();
+        if (targets.Length != 0) yield return new("Merge into", null, targets);
+        yield return new(group.Included ? "Exclude" : "Include", () =>
+        {
+            review.SetIncluded(group.Key, !group.Included);
+            Edited(model, $"more:{group.Key}");
+        });
     }
+
+    private Control RenameField(WorkspaceViewModel model, OrganizerReview review, OrganizerGroup group)
+    {
+        var box = SettingsUi.Field(new TextBox { Text = group.Name, PlaceholderText = "Project name", Tag = $"name:{group.Key}", Margin = new(0, 0, 8, 0) }, double.NaN);
+        AutomationProperties.SetName(box, "New project name");
+        AutomationProperties.SetHelpText(box, "Enter keeps the name. Escape restores the previous one.");
+        // Typing updates the summary without a redraw, which would lose the caret.
+        box.TextChanged += (_, _) =>
+        {
+            if (group.RenameFrom == null) return;
+            review.Rename(group.Key, box.Text ?? "");
+            organizerEditing = true;
+            try { model.OrganizerEdited(); } finally { organizerEditing = false; }
+            if (organizerContinue != null) UpdateReviewSummary(review);
+        };
+        void Done()
+        {
+            review.Rename(group.Key, box.Text ?? "");
+            if (!string.IsNullOrWhiteSpace(group.Name)) EndRename(model, group);
+            else box.Focus(); // a name is required; the summary says so
+        }
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
+            e.Handled = true;
+            Done();
+        };
+        return SettingsUi.Columns("*,Auto", box, OrganizerAction("Done", "Done renaming", $"rename-done:{group.Key}", Done));
+    }
+
+    private void EndRename(WorkspaceViewModel model, OrganizerGroup group)
+    {
+        group.RenameFrom = null;
+        Edited(model, $"more:{group.Key}");
+    }
+
+    // Redraws after an edit made from a menu or field that is gone by then, and says where focus goes.
+    private void Edited(WorkspaceViewModel model, params string[] focus)
+    {
+        organizerNextFocus = focus;
+        model.OrganizerEdited();
+        organizerNextFocus = null;
+    }
+
+    private StackPanel LooseGroup(WorkspaceViewModel model, OrganizerReview review, string title, string note, IReadOnlyList<string> chats) =>
+        SettingsUi.Group($"{title} ({chats.Count})", OrganizerText(note), SettingsUi.Stack(6, chats.Select(c => ChatRow(model, review, c)).ToArray()));
 
     private Control ChatRow(WorkspaceViewModel model, OrganizerReview review, string chatId)
     {
         var title = review.Title(chatId);
         var folder = review.Chat(chatId)?.Project is { Length: > 0 } dir ? Path.GetFileName(dir.TrimEnd('/', '\\')) : "";
-        var move = new Button { Content = "Move…", Tag = $"move:{chatId}" }.As(ActionKind.Secondary);
-        AutomationProperties.SetName(move, $"Move {title}");
-        Menu(move, () => review.Destinations(chatId).Select(d => (d.Label,
-            (Action)(() => { review.Move(chatId, d); model.OrganizerEdited(); }))));
+        var move = OrganizerAction("Move…", $"Move {title}", $"move:{chatId}");
+        Menu(move, () => review.Destinations(chatId).Select(d => new MenuEntry(d.Label, () => MoveChat(model, review, chatId, d))));
         var label = OrganizerText(folder.Length == 0 ? title : $"{title} · {folder}");
-        label.VerticalAlignment = VerticalAlignment.Center;
-        var row = new DockPanel { Margin = new(24, 0, 0, 0), Children = { move, label } };
-        DockPanel.SetDock(move, Dock.Right);
-        return row;
+        label.Margin = new(0, 0, 12, 0);
+        return SettingsUi.Columns("*,Auto", label, move);
     }
+
+    // Focus stays in the list being worked through, else follows the chat.
+    private void MoveChat(WorkspaceViewModel model, OrganizerReview review, string chatId, OrganizerDestination to)
+    {
+        var from = review.PlaceOf(chatId);
+        var list = (from == OrganizerReview.NeedsReviewKey ? review.NeedsReview : from == OrganizerReview.UnfiledKey ? review.LeftUnfiled
+            : review.Group(from ?? "")?.Chats ?? []).ToList();
+        var index = list.IndexOf(chatId);
+        list.Remove(chatId);
+        review.Move(chatId, to);
+        var focus = new List<string>();
+        if (list.Count != 0) focus.Add($"move:{list[Math.Clamp(index, 0, list.Count - 1)]}");
+        focus.AddRange([$"move:{chatId}", $"expand:{review.PlaceOf(chatId)}"]);
+        Edited(model, [.. focus]);
+    }
+
+    private sealed record MenuEntry(string Label, Action? Pick, IReadOnlyList<MenuEntry>? Children = null);
 
     // Attaches a menu to the button whose items are rebuilt from current review data each time it
     // opens (button activation or the platform context gesture). Nothing is redrawn, so focus stays put.
-    private static void Menu(Button button, Func<IEnumerable<(string Label, Action Pick)>> items)
+    private static void Menu(Button button, Func<IEnumerable<MenuEntry>> items)
     {
         var menu = new ContextMenu();
+        static MenuItem Build(MenuEntry entry)
+        {
+            var item = new MenuItem { Header = entry.Label };
+            AutomationProperties.SetName(item, entry.Label);
+            foreach (var child in entry.Children ?? []) item.Items.Add(Build(child));
+            if (entry.Pick is { } pick) item.Click += (_, _) => pick();
+            return item;
+        }
         void Fill()
         {
             menu.Items.Clear();
-            foreach (var (label, pick) in items())
-            {
-                var item = new MenuItem { Header = label };
-                AutomationProperties.SetName(item, label);
-                item.Click += (_, _) => pick();
-                menu.Items.Add(item);
-            }
+            foreach (var entry in items()) menu.Items.Add(Build(entry));
         }
         Fill();
         menu.Opening += (_, _) => Fill();
@@ -437,15 +548,15 @@ public partial class MainWindow
         organizerHeading!.Text = applying ? "Applying…" : "Confirm changes";
         if (model.OrganizerReview is not { } review) return null;
         var summary = review.Summarize();
-        var panel = new StackPanel { Spacing = 6 };
+        var panel = SettingsUi.Stack(8);
         if (summary.ProjectsToCreate.Count != 0)
         {
-            panel.Children.Add(OrganizerHeading($"Create {(summary.ProjectsToCreate.Count == 1 ? "1 project" : $"{summary.ProjectsToCreate.Count} projects")}"));
+            panel.Children.Add(SettingsUi.Heading($"Create {(summary.ProjectsToCreate.Count == 1 ? "1 project" : $"{summary.ProjectsToCreate.Count} projects")}"));
             foreach (var name in summary.ProjectsToCreate) panel.Children.Add(OrganizerText("• " + name));
         }
-        panel.Children.Add(OrganizerHeading($"Move {Chats(summary.ChatsToMove)}"));
+        panel.Children.Add(SettingsUi.Heading($"Move {Chats(summary.ChatsToMove)}"));
         foreach (var (name, chats, isNew) in summary.Destinations) panel.Children.Add(OrganizerText($"• {name}{(isNew ? " (new)" : "")}: {Chats(chats)}"));
-        panel.Children.Add(OrganizerHeading("Not moved"));
+        panel.Children.Add(SettingsUi.Heading("Not moved"));
         panel.Children.Add(OrganizerText($"Needs review: {Chats(summary.NeedsReview)}. Excluded: {Chats(summary.Excluded)}. " +
             $"In total {Chats(summary.LeftUnfiled)} stay unfiled."));
         panel.Children.Add(OrganizerText("Apply makes these changes as one step. The sidebar Undo button can reverse it.", muted: true));

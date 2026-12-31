@@ -43,7 +43,7 @@ public partial class MainWindow
 
     private void FindKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || HelpOverlay.IsVisible || PreviewOverlay.IsVisible || !WorkspaceGrid.IsVisible || SettingsRoot.IsVisible || DataContext is not WorkspaceViewModel { ChangingChat: false }) return;
+        if (e.Handled || ProjectOrganizerOpen || HelpOverlay.IsVisible || PreviewOverlay.IsVisible || !WorkspaceGrid.IsVisible || SettingsRoot.IsVisible || DataContext is not WorkspaceViewModel { ChangingChat: false }) return;
         if (DesktopShortcuts.Find.Matches(e))
         {
             OpenFindBar("");

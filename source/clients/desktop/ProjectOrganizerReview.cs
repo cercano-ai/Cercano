@@ -67,6 +67,8 @@ public sealed class OrganizerGroup
     /// <summary>Excluded groups keep their chats in the list, but Apply leaves them unfiled.</summary>
     public bool Included { get; internal set; } = true;
     public bool Expanded { get; set; }
+    /// <summary>The name before an open inline rename, or null when no rename is open.</summary>
+    internal string? RenameFrom { get; set; }
     internal List<string> Members { get; } = [];
     public IReadOnlyList<string> Chats => Members;
 }

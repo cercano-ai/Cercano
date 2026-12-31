@@ -21,7 +21,7 @@ namespace Cercano.Desktop.WindowTests;
 // Context switching, the invitation, the wire contract and the end-to-end Undo run are covered by
 // OrganizerContextTests, OrganizerInvitationWindowTests, OrganizerApplyWireTests and
 // OrganizerEndToEndWindowTests.
-public sealed class OrganizerEditingTests
+public sealed partial class OrganizerEditingTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
     private static readonly ChatSummary[] Chats =
@@ -51,7 +51,7 @@ public sealed class OrganizerEditingTests
         Assert.True(Tagged<Button>(w, "organizer-analyze").Focus(NavigationMethod.Tab));
         Press(w, PhysicalKey.Enter);
         await WaitAsync(w, () => f.Model.OrganizerStep == OrganizerStep.Review);
-        await WaitAsync(w, () => Focused(w)?.Tag as string == "include:existing:p-docs"); // first group gets focus
+        await WaitAsync(w, () => Focused(w)?.Tag as string == "expand:existing:p-docs"); // first group gets focus
         AssertTabCycles(w);
 
         Assert.True(Tagged<Button>(w, "organizer-continue").Focus(NavigationMethod.Tab));
@@ -78,6 +78,7 @@ public sealed class OrganizerEditingTests
         OpenFromEntry(f);
         Assert.Contains("7 unfiled chats are in scope.", OverlayTexts(w));
 
+        Press(w, Tagged<Button>(w, "scope-advanced"), PhysicalKey.Enter);
         Toggle(w, "scope-archived");
         Toggle(w, "scope-recaps");
         Assert.Equal(new OrganizerScope(IncludeArchived: true, IncludeRecaps: true), f.Model.OrganizerScope);
@@ -101,9 +102,11 @@ public sealed class OrganizerEditingTests
         Assert.False(w.ProjectOrganizerOpen);
         OpenFromEntry(f);
         Assert.Equal(new OrganizerScope(), f.Model.OrganizerScope); // archived and recaps are off again
-        Assert.False(Tagged<CheckBox>(w, "scope-archived").IsChecked);
-        Assert.False(Tagged<CheckBox>(w, "scope-recaps").IsChecked);
-        Assert.True(Tagged<CheckBox>(w, "scope-existing").IsChecked);
+        Assert.DoesNotContain(OverlayTexts(w), t => t == "Include archived chats"); // Advanced is collapsed again
+        Press(w, Tagged<Button>(w, "scope-advanced"), PhysicalKey.Enter);
+        Assert.False(Tagged<ToggleSwitch>(w, "scope-archived").IsChecked);
+        Assert.False(Tagged<ToggleSwitch>(w, "scope-recaps").IsChecked);
+        Assert.True(Tagged<ToggleSwitch>(w, "scope-existing").IsChecked);
         Assert.Contains("7 unfiled chats are in scope.", OverlayTexts(w));
         Assert.DoesNotContain(OverlayButtons(w), b => b.Tag as string == "organizer-resume"); // no review kept across runs
         Assert.Equal(0, f.Store.Applies);
@@ -135,8 +138,7 @@ public sealed class OrganizerEditingTests
         Assert.Equal("Finance", billing.Name);
 
         // Merge Infra into Finance from the keyboard.
-        var menu = OpenButtonMenu(w, $"merge:{infra.Key}");
-        Assert.Equal(2, Items(menu).Length);
+        var menu = Merge(OpenButtonMenu(w, $"more:{infra.Key}"));
         // Renaming skips the redraw to keep focus in the name box; the menu still shows the new name
         // because its labels are read from the review when it opens.
         Assert.Equal(["Docs", "Finance (new)"], Items(menu).Select(i => AutomationProperties.GetName(i)!).ToArray());
@@ -158,7 +160,7 @@ public sealed class OrganizerEditingTests
         Assert.Equal("6 chats would move; 1 chat would stay unfiled.", Summary(w));
 
         // Exclude Docs: its chat stays in the list but is left unfiled.
-        Press(w, Tagged<CheckBox>(w, "include:existing:p-docs"), PhysicalKey.Space);
+        Pick(w, "more:existing:p-docs", "Exclude");
         Assert.False(review.Group("existing:p-docs")!.Included);
         Assert.Equal("5 chats would move; 2 chats would stay unfiled.", Summary(w));
 
@@ -222,12 +224,12 @@ public sealed class OrganizerEditingTests
             Settle(w);
         }
         Assert.Null(review.Group(infra.Key));
-        Assert.DoesNotContain(OverlayTexts(w), t => t == "new · 2 chats");
+        Assert.DoesNotContain(OverlayTexts(w), t => t == "New · 2 chats");
         Assert.Equal("4 chats would move; 3 chats would stay unfiled.", Summary(w));
 
         // Nothing left to move: Continue is disabled with guidance.
-        Press(w, Tagged<CheckBox>(w, "include:existing:p-docs"), PhysicalKey.Space);
-        Press(w, Tagged<CheckBox>(w, $"include:{billing.Key}"), PhysicalKey.Space);
+        Pick(w, "more:existing:p-docs", "Exclude");
+        Pick(w, $"more:{billing.Key}", "Exclude");
         Assert.Equal("No chats would move. Include a group or move a chat to continue.", Summary(w));
         Assert.False(Tagged<Button>(w, "organizer-continue").IsEnabled);
         Assert.False(f.Model.OrganizerContinue());
@@ -244,14 +246,14 @@ public sealed class OrganizerEditingTests
         await ReviewAsync(f);
         var billing = f.Model.OrganizerReview!.NewGroups.Single(g => g.Name == "Billing");
         Rename(w, billing.Key, "Finance");
-        Press(w, Tagged<CheckBox>(w, "include:existing:p-docs"), PhysicalKey.Space);
+        Pick(w, "more:existing:p-docs", "Exclude");
         Press(w, Tagged<Button>(w, "organizer-continue"), PhysicalKey.Enter);
         Assert.Equal(OrganizerStep.Confirm, f.Model.OrganizerStep);
 
         Press(w, Tagged<Button>(w, "organizer-back"), PhysicalKey.Enter);
         Assert.Equal(OrganizerStep.Review, f.Model.OrganizerStep);
         Assert.Equal("Finance", Tagged<TextBox>(w, $"name:{billing.Key}").Text);
-        Assert.False(Tagged<CheckBox>(w, "include:existing:p-docs").IsChecked);
+        Assert.Contains("Existing · 1 chat · Excluded, stays unfiled", OverlayTexts(w));
         Assert.Equal("5 chats would move; 2 chats would stay unfiled.", Summary(w));
 
         Press(w, Tagged<Button>(w, "organizer-back"), PhysicalKey.Enter);
@@ -424,6 +426,9 @@ public sealed class OrganizerEditingTests
         Assert.Single(((MainWindow)w).ProjectOrganizerOverlay!.GetVisualDescendants().OfType<T>(),
             c => c.Tag as string == tag && c.IsEffectivelyVisible);
 
+    private static bool OverlayTagged(Window w, string tag) =>
+        ((MainWindow)w).ProjectOrganizerOverlay!.GetVisualDescendants().OfType<Control>().Any(c => c.Tag as string == tag && c.IsEffectivelyVisible);
+
     private static Button[] OverlayButtons(Window w) =>
         ((MainWindow)w).ProjectOrganizerOverlay!.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && b is not CheckBox).ToArray();
 
@@ -444,10 +449,11 @@ public sealed class OrganizerEditingTests
             t.StartsWith("Name every", StringComparison.Ordinal) || t.StartsWith("Two new projects", StringComparison.Ordinal)));
     }
 
-    private static void Toggle(Window w, string tag) => Press(w, Tagged<CheckBox>(w, tag), PhysicalKey.Space);
+    private static void Toggle(Window w, string tag) => Press(w, Tagged<ToggleSwitch>(w, tag), PhysicalKey.Space);
 
     private static void Rename(Window w, string key, string name)
     {
+        if (!OverlayTagged(w, $"name:{key}")) Pick(w, $"more:{key}", "Rename…");
         var box = Tagged<TextBox>(w, $"name:{key}");
         Assert.True(box.Focus(NavigationMethod.Tab));
         box.SelectAll();
@@ -465,7 +471,21 @@ public sealed class OrganizerEditingTests
         return menu;
     }
 
-    private static MenuItem[] Items(ContextMenu menu) => menu.Items.OfType<MenuItem>().ToArray();
+    private static void Pick(Window w, string tag, string item)
+    {
+        Activate(Items(OpenButtonMenu(w, tag)).Single(i => AutomationProperties.GetName(i) == item));
+        Settle(w);
+    }
+
+    private static MenuItem Merge(ContextMenu menu)
+    {
+        var merge = Items(menu).Single(i => (string?)i.Header == "Merge into");
+        merge.IsSubMenuOpen = true;
+        Settle(merge);
+        return merge;
+    }
+
+    private static MenuItem[] Items(ItemsControl menu) => menu.Items.OfType<MenuItem>().ToArray();
 
     private static void Activate(MenuItem item)
     {
@@ -527,18 +547,22 @@ public sealed class OrganizerEditingTests
         public WorkspaceViewModel Model { get; } = new() { LateTitleDelays = [] };
         public MainWindow Window { get; private set; } = null!;
 
-        public static async Task<Fixture> StartAsync()
+        public string InvitationPath => Path.Combine(home.Folder.FullName, "nav", OrganizerInvitationStore.FileName);
+
+        public static async Task<Fixture> StartAsync(bool welcome = false, Action<MainWindow>? prepare = null, double width = 1440, double height = 860, IReadOnlyList<ChatSummary>? chats = null)
         {
             var f = new Fixture();
             try
             {
-                f.Session = new Session(f.Store);
+                f.Session = new Session(f.Store, chats);
                 var nav = new ChatNavigation(Path.Combine(f.home.Folder.FullName, "nav", "chat-navigation.json"));
                 await f.Model.ConfigureNavigationAsync("organizer-editing", nav);
                 await f.Model.LoadAsync(f.Session, "organizer-editing", f.lifetime.Token);
                 await f.Model.HistoryLoaded;
                 await f.Model.RefreshProjectsAsync();
-                f.Window = new MainWindow { DataContext = f.Model, Width = 1440, Height = 860 };
+                if (!welcome) f.Model.AnswerOrganizerInvitation(); // most tests open the organizer themselves
+                f.Window = new MainWindow { DataContext = f.Model, Width = width, Height = height };
+                prepare?.Invoke(f.Window);
                 f.Window.Show();
                 Settle(f.Window);
                 return f;
@@ -644,17 +668,19 @@ public sealed class OrganizerEditingTests
     }
 
     // Synthetic agent: fake chats, the store above, a scripted analysis, injectable Apply faults and a hold gate.
-    private sealed class Session(Store store) : IAgentSession, IProjectSession, IProjectOrganizerSession
+    private sealed class Session(Store store, IReadOnlyList<ChatSummary>? chats = null) : IAgentSession, IProjectSession, IProjectOrganizerSession
     {
         public List<OrganizerAnalysisRequest> Requests { get; } = [];
         public List<Wire.ProjectMutationRequest> Mutations { get; } = [];
         public Queue<StatusCode> Faults { get; } = new();
         public Task? Hold { get; set; }
+        public OrganizerSuggestions? Answer { get; set; } // replaces the scripted analysis
 
         public async Task<OrganizerSuggestions> AnalyzeProjectsAsync(OrganizerAnalysisRequest request, CancellationToken token)
         {
             await Task.Yield();
             Requests.Add(request);
+            if (Answer is { } answer) return answer with { Revision = store.Revision };
             var s = request.Scope;
             var billing = s.IncludeArchived ? new[] { "b1", "b2", "b3", "arch" } : ["b1", "b2", "b3"];
             var review = new List<string> { "n1" };
@@ -682,7 +708,7 @@ public sealed class OrganizerEditingTests
             return store.Snapshot();
         }
 
-        public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummary>>(Chats);
+        public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult(chats ?? Chats);
         public Task<Wire.ProjectMutationResponse> UndoProjectActionAsync(Wire.UndoProjectActionRequest request, CancellationToken token) =>
             throw new NotSupportedException();
         public Task<Wire.CreateProjectChatResponse> CreateProjectChatAsync(Wire.CreateProjectChatRequest request, CancellationToken token) =>

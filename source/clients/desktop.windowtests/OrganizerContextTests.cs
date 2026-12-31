@@ -86,6 +86,7 @@ public sealed partial class ProjectOrganizerWindowTests
                 await model.LoadAsync(session, agent, p.lifetime.Token);
                 await model.HistoryLoaded;
                 await model.RefreshProjectsAsync();
+                model.AnswerOrganizerInvitation(); // these tests open the organizer themselves
             }
         }
 
@@ -223,6 +224,10 @@ public sealed partial class ProjectOrganizerWindowTests
         await OpenAndAnalyzeAsync(p);
         p.Late.SetResult(Suggest(p.StoreA.Revision));
         await WaitAsync(p.Window, () => p.A.OrganizerStep == OrganizerStep.Review);
+        var more = OverlayButton(p.Window, "more:new:1");
+        Click(p.Window, more);
+        Activate(Items(more.ContextMenu!).Single(i => (string?)i.Header == "Rename…"));
+        Settle(p.Window);
         var name = Assert.Single(p.Window.ProjectOrganizerOverlay!.GetVisualDescendants().OfType<TextBox>(),
             t => (t.Tag as string)?.StartsWith("name:", StringComparison.Ordinal) == true);
         name.Text = "Edited name";

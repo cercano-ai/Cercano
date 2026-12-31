@@ -38,9 +38,10 @@ public sealed class OrganizerEndToEndWindowTests
         Assert.Equal(32, model.Chats.Count());
         Assert.Null(UndoButton(window));
 
-        // ---- Run 1: open from the sidebar, analyze, review, confirm, Apply ----
-        Click(window, window.FindControl<Button>("SidebarOrganizeProjects")!);
+        // ---- Run 1: opened by the first-time invitation, analyze, review, confirm, Apply ----
+        // First launch: the scope step opens by itself with the welcome.
         await WaitAsync(window, () => model.OrganizerStep == OrganizerStep.Scope);
+        Assert.Contains(Texts(window), t => t.StartsWith("Welcome to Cercano Desktop. We found 32 unfiled chats. "));
         Assert.Equal(32, model.OrganizerCandidateCount);
         Assert.Equal(0, await agent.ProviderCallsAsync()); // counts and opening never call the model
         Click(window, Tagged(window, "organizer-analyze"));
@@ -108,6 +109,7 @@ public sealed class OrganizerEndToEndWindowTests
         // ---- Apply run 1 again so there are existing projects to match ----
         Click(window, window.FindControl<Button>("SidebarOrganizeProjects")!);
         await WaitAsync(window, () => model.OrganizerStep == OrganizerStep.Scope);
+        Assert.DoesNotContain(Texts(window), t => t.StartsWith("Welcome to")); // first time only
         Click(window, Tagged(window, "organizer-analyze"));
         await WaitAsync(window, () => model.OrganizerStep == OrganizerStep.Review);
         Click(window, Tagged(window, "organizer-continue"));

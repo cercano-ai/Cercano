@@ -17,9 +17,10 @@ public interface IOrganizerCountSession
 }
 
 // Phase 5 item 1: after a successful history discovery on an agent that stores projects, offer
-// Organize projects once for pre-existing unfiled chats. Showing it never starts analysis; only
-// the user's choice opens the organizer. "Not now", accepting, or a first discovery with nothing
-// unfiled answers it for this agent, persisted locally. The sidebar entry points stay available.
+// Organize projects once for pre-existing unfiled chats. The window opens the organizer's scope
+// step for it (MainWindowOrganizerInvitation.cs), or shows the sidebar banner while something else
+// is in the way. Neither starts analysis. Opening the organizer, "Not now", or a first discovery
+// with nothing unfiled answers it for this agent, persisted locally. The entry points stay available.
 public sealed partial class WorkspaceViewModel
 {
     private bool organizerDiscovered;
@@ -134,9 +135,10 @@ public sealed partial class WorkspaceViewModel
     private void RefreshOrganizerInvitation()
     {
         var show = false;
+        // The scope step uses these counts too, so keep them current after the invitation is answered.
+        if (organizerDiscovered && CanOrganizeProjects) ReadAgentOrganizerCounts();
         if (organizerDiscovered && CanOrganizeProjects && !OrganizerAnswered())
         {
-            ReadAgentOrganizerCounts();
             var ready = agent is not IOrganizerCountSession || agentOrganizerCounts != null || agentCountsFailed;
             if (ready)
             {
@@ -184,6 +186,7 @@ public sealed partial class WorkspaceViewModel
             agentCountsFailed = failed;
             if (counts != null) (agentOrganizerCounts, agentCountsRevision) = (counts, revision);
             RefreshOrganizerInvitation();
+            if (counts != null && organizerStep == OrganizerStep.Scope) Changed(nameof(OrganizerCandidateCount));
         }
     }
 }

@@ -30,6 +30,7 @@ public sealed partial class WorkspaceViewModel
     private bool organizerUnsupported;
     private bool organizerFailedLast;
     private bool watchingOrganizer;
+    private bool organizerWelcome;
     private CancellationToken organizerLifetime;
     private CancellationTokenSource? organizerAnalysis;
 
@@ -57,6 +58,24 @@ public sealed partial class WorkspaceViewModel
         }
     }
 
+    /// <summary>The organizer opened itself for the first-time invitation and nothing was analyzed yet.</summary>
+    public bool OrganizerWelcome => organizerWelcome;
+
+    /// <summary>First-time introduction, shown only while <see cref="OrganizerWelcome"/>.</summary>
+    public string OrganizerWelcomeText
+    {
+        get
+        {
+            var n = ScopeCandidateCount(new());
+            return $"Welcome to Cercano Desktop. We found {(n == 1 ? "1 unfiled chat" : $"{n} unfiled chats")}. " +
+                "Cercano can group chats from the command line into projects in the sidebar so they’re easier to find. " +
+                "You can skip this and choose Organize projects from the sidebar anytime.";
+        }
+    }
+
+    /// <summary>Whether the scope step's Advanced options are showing. Collapsed for every run.</summary>
+    internal bool OrganizerAdvanced { get; set; }
+
     /// <summary>Unfiled chats the current scope would send (titles and folder names only).</summary>
     public int OrganizerCandidateCount => ScopeCandidateCount(organizerScope);
 
@@ -72,7 +91,7 @@ public sealed partial class WorkspaceViewModel
         history.Where(c => projectState.ProjectOf(c.Id) == null && (scope.IncludeArchived || !c.Archived));
 
     /// <summary>Opens the organizer on the scope step with a fresh run. Returns false when unavailable.</summary>
-    public bool OpenProjectOrganizer()
+    public bool OpenProjectOrganizer(bool welcome = false)
     {
         if (organizerStep != OrganizerStep.Closed) return true;
         if (!CanUseProjectOrganizer)
@@ -87,6 +106,8 @@ public sealed partial class WorkspaceViewModel
         }
         organizerLifetime = lifetime;
         organizerScope = new(); // optional data access is chosen per run
+        organizerWelcome = welcome;
+        OrganizerAdvanced = false;
         organizerReview = null;
         organizerMessage = OrganizerCandidateCount == 0 ? OrganizerNothingToFile : null;
         organizerFailedLast = false;
@@ -117,6 +138,7 @@ public sealed partial class WorkspaceViewModel
         organizerReview = null;
         organizerMessage = null;
         organizerFailedLast = false;
+        organizerWelcome = false;
         organizerScope = new();
         var was = organizerStep;
         organizerStep = OrganizerStep.Closed;
@@ -218,6 +240,8 @@ public sealed partial class WorkspaceViewModel
         pendingOrganizerApply = null;
         organizerAnalysis = run;
         organizerStep = OrganizerStep.Analyzing;
+        organizerWelcome = false;
+        OrganizerAdvanced = false;
         organizerMessage = null;
         OrganizerChanged();
         OrganizerSuggestions suggestions;

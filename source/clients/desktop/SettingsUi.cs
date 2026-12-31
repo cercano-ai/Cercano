@@ -29,6 +29,12 @@ internal static class SettingsUi
     {
         page.Margin = new(40, 32, 40, 48);
         page.MaxWidth = 1020 - 80;
+        UseBodyFont(page);
+    }
+
+    /// <summary>Body copy inherits the sans face; fields keep the monospace one.</summary>
+    internal static void UseBodyFont(Control page)
+    {
         if (Body == null) return;
         page.SetValue(TextElement.FontFamilyProperty, Body);
         // Field values are model names, addresses, keys and colors; the composer sample previews the Menlo composer.

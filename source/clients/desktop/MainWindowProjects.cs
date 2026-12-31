@@ -23,6 +23,7 @@ public partial class MainWindow
 
     private void InitializeProjectOrganizer()
     {
+        InitializeOrganizerInvitation();
         ChatList.AddHandler(PointerPressedEvent, ProjectDragPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         ChatList.AddHandler(PointerMovedEvent, ProjectDragMoved, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
         ChatList.AddHandler(PointerReleasedEvent, ProjectDragReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
