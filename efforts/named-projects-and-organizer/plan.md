@@ -8,8 +8,8 @@ Separate follow-ups after planning, not organizer tasks: reproduce the inactive 
 
 Objective: preserve directory data and establish one authoritative record of each project action. Files: source/server/internal/conversation/store.go, adjacent migrations, new project store and tests. Tests: existing store upgrade, reopen, concurrent writers, rollback, Undo sequence.
 
-- [ ] Seed an old store with terminal chats, shared directories, worktrees, pinned and archived chats. Verify the upgrade leaves them unfiled and preserves all existing data.
-- [ ] Add stable project IDs, names, optional default directories and unique membership per chat. Keep empty projects. Do not repurpose directory fields.
+- [x] Seed an old store with terminal chats, shared directories, worktrees, pinned and archived chats. Verify the upgrade leaves them unfiled and preserves all existing data.
+- [x] Add stable project IDs, names, optional default directories and unique membership per chat. Keep empty projects. Do not repurpose directory fields.
 - [ ] Implement validated create, rename, default directory edit, delete, single move, unfile and batch changes. Delete only the project and its memberships. Treat an approved batch as one transaction.
 - [ ] Store action identity, actor scope, before and after state, conflict checks and retry results atomically with the change. Do not store model prompts or recaps in the history. Failed and no-op requests add no step.
 - [ ] Undo the most recent project action only. Validate all affected records before reversing any. Preserve unrelated writes; reject unsafe reversals without consuming the action. Track restored state so undoing later moves does not invalidate their predecessor.

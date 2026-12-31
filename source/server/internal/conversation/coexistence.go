@@ -196,6 +196,9 @@ func OpenCoexistence(ctx context.Context, path string, expected CoexistenceDecla
 		err = migrateConversationArchive(ctx, db)
 	}
 	if err == nil {
+		err = migrateProjects(ctx, db)
+	}
+	if err == nil {
 		_, err = db.ExecContext(ctx, "COMMIT")
 	}
 	if err != nil {

@@ -55,7 +55,7 @@ func newForceFixture(t *testing.T, ctx context.Context) string {
 		t.Fatal("fixture turn schema needs updating")
 	}
 	schema := strings.Replace(schemaSQL, turnDDL, turnDDL+"\n    content_json    TEXT NOT NULL DEFAULT '',", 1)
-	_, err = db.ExecContext(ctx, schema+ownershipSchema+`
+	_, err = db.ExecContext(ctx, schema+projectSchema+ownershipSchema+`
 		CREATE TABLE delegated_tasks (parent_id TEXT NOT NULL);
 		CREATE TABLE coexistence_metadata (
 			singleton INTEGER PRIMARY KEY CHECK(singleton=1), contract TEXT NOT NULL, schema_version INTEGER NOT NULL

@@ -25,6 +25,7 @@ var ownedTables = map[string]string{
 	"autonomy_runs":              "conversation_id",
 	"dispatch_events":            "conversation_id",
 	"delegated_tasks":            "parent_id",
+	"project_memberships":        "conversation_id",
 }
 
 func (s *sqliteStore) execOwned(ctx context.Context, query string, args ...any) (sql.Result, error) {
@@ -40,6 +41,14 @@ func (s *sqliteStore) beginOwned(ctx context.Context, opts *sql.TxOptions, targe
 	if len(caps) == 0 {
 		return nil, fmt.Errorf("coexistence write requires explicit ownership capability")
 	}
+	return s.beginFenced(ctx, opts, caps, targets...)
+}
+
+// beginFenced installs the per-transaction fence for exactly caps. An empty
+// set is used only by project-only changes: every conversation-owned row write
+// (including project_memberships) is then refused. Project tables additionally
+// require the temp admission row that only beginProjectChange inserts.
+func (s *sqliteStore) beginFenced(ctx context.Context, opts *sql.TxOptions, caps []*Ownership, targets ...string) (*sql.Tx, error) {
 	tx, err := s.beginWrite(ctx, opts)
 	if err != nil {
 		return nil, err
@@ -53,8 +62,16 @@ func (s *sqliteStore) beginOwned(ctx context.Context, opts *sql.TxOptions, targe
 	if err = s.checkOwnershipContract(ctx, tx); err != nil {
 		return nil, err
 	}
-	if _, err = tx.ExecContext(ctx, `CREATE TEMP TABLE IF NOT EXISTS ownership_capabilities (conversation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, epoch TEXT NOT NULL); DELETE FROM ownership_capabilities; CREATE TEMP TABLE IF NOT EXISTS child_visibility (id TEXT PRIMARY KEY); DELETE FROM child_visibility;`); err != nil {
+	if _, err = tx.ExecContext(ctx, `CREATE TEMP TABLE IF NOT EXISTS ownership_capabilities (conversation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, epoch TEXT NOT NULL); DELETE FROM ownership_capabilities; CREATE TEMP TABLE IF NOT EXISTS child_visibility (id TEXT PRIMARY KEY); DELETE FROM child_visibility; CREATE TEMP TABLE IF NOT EXISTS project_admission (singleton INTEGER PRIMARY KEY); DELETE FROM project_admission;`); err != nil {
 		return nil, err
+	}
+	for _, table := range projectTables {
+		for _, op := range []string{"INSERT", "UPDATE", "DELETE"} {
+			q := fmt.Sprintf(`CREATE TEMP TRIGGER IF NOT EXISTS project_fence_%s_%s BEFORE %s ON main.%s BEGIN %s END`, table, op, op, table, projectAdmissionCheck())
+			if _, err = tx.ExecContext(ctx, q); err != nil {
+				return nil, err
+			}
+		}
 	}
 	for _, o := range caps {
 		if o == nil {

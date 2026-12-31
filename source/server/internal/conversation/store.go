@@ -473,6 +473,9 @@ func initializeConversationSchema(db *sql.DB) error {
 	if err := migrateConversationArchive(context.Background(), db); err != nil {
 		return err
 	}
+	if err := migrateProjects(context.Background(), db); err != nil {
+		return err
+	}
 	if err := migrateContentJSON(db); err != nil {
 		return fmt.Errorf("migrate content_json: %w", err)
 	}
