@@ -26,7 +26,24 @@ CREATE TABLE IF NOT EXISTS project_state (
  singleton INTEGER PRIMARY KEY,
  revision INTEGER NOT NULL
 );
-INSERT OR IGNORE INTO project_state (singleton, revision) VALUES (1, 0);`
+INSERT OR IGNORE INTO project_state (singleton, revision) VALUES (1, 0);
+CREATE TABLE IF NOT EXISTS project_actions (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,
+ actor TEXT NOT NULL,
+ action_id TEXT NOT NULL,
+ kind TEXT NOT NULL,
+ request_digest TEXT NOT NULL,
+ label TEXT NOT NULL,
+ revision_before INTEGER NOT NULL,
+ revision_after INTEGER NOT NULL,
+ images_json TEXT NOT NULL,
+ result_json TEXT NOT NULL,
+ undoes INTEGER NOT NULL DEFAULT 0,
+ undone_by INTEGER NOT NULL DEFAULT 0,
+ created_at INTEGER NOT NULL,
+ UNIQUE(actor, action_id)
+);
+CREATE INDEX IF NOT EXISTS idx_project_actions_undo ON project_actions(actor, undone_by, seq);`
 
 // migrateProjects adds the project tables under the caller's writer admission.
 func migrateProjects(ctx context.Context, db *sql.DB) error {
@@ -40,7 +57,8 @@ func migrateProjects(ctx context.Context, db *sql.DB) error {
 // every write to them requires the admission row that only beginProjectChange
 // inserts, after which the revision is advanced in the same transaction.
 // project_memberships is additionally conversation-owned (see ownedTables).
-var projectTables = []string{"projects", "project_memberships", "project_state"}
+// project_actions is the durable action history (see project_actions.go).
+var projectTables = []string{"projects", "project_memberships", "project_state", "project_actions"}
 
 func projectAdmissionCheck() string {
 	return `SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM project_admission) THEN RAISE(ABORT,'project write requires a project change transaction') END;`

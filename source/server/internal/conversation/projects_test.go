@@ -30,7 +30,7 @@ func isolateProjectHome(t *testing.T) {
 // deterministic form, so an upgrade can be proven byte-for-byte additive.
 func dumpNonProjectTables(t *testing.T, db *sql.DB) map[string][]string {
 	t.Helper()
-	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('projects','project_memberships','project_state') ORDER BY name`)
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('projects','project_memberships','project_state','project_actions') ORDER BY name`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestProjectUpgradeLeavesLegacyStoreUnfiled(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Reduce to the pre-project schema: an old build never created these.
-	if _, err := s.db.ExecContext(ctx, `DROP TABLE project_memberships; DROP TABLE projects; DROP TABLE project_state;`); err != nil {
+	if _, err := s.db.ExecContext(ctx, `DROP TABLE project_memberships; DROP TABLE projects; DROP TABLE project_state; DROP TABLE project_actions;`); err != nil {
 		t.Fatal(err)
 	}
 	before := dumpNonProjectTables(t, s.db)
@@ -404,7 +404,7 @@ func TestProjectTablesAddedToLegacyCoexistenceStore(t *testing.T) {
 	mustCoexist(t, PrepareCoexistence(ctx, path))
 	raw, err := openCoexistenceDB(path, "rw")
 	mustCoexist(t, err)
-	_, err = raw.ExecContext(ctx, `DROP TABLE project_memberships; DROP TABLE projects; DROP TABLE project_state;`)
+	_, err = raw.ExecContext(ctx, `DROP TABLE project_memberships; DROP TABLE projects; DROP TABLE project_state; DROP TABLE project_actions;`)
 	mustCoexist(t, err)
 	before := dumpNonProjectTables(t, raw)
 	raw.Close()

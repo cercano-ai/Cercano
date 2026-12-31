@@ -275,7 +275,7 @@ func TestOwnershipFencedTablesComplete(t *testing.T) {
 		switch name {
 		case "coexistence_metadata", "conversation_ownership", "conversation_handovers":
 			continue
-		case "projects", "project_state": // store-global; fenced by project admission
+		case "projects", "project_state", "project_actions": // store-global; fenced by project admission
 			continue
 		}
 		if _, ok := ownedTables[name]; !ok {

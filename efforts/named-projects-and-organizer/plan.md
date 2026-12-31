@@ -10,16 +10,16 @@ Objective: preserve directory data and establish one authoritative record of eac
 
 - [x] Seed an old store with terminal chats, shared directories, worktrees, pinned and archived chats. Verify the upgrade leaves them unfiled and preserves all existing data.
 - [x] Add stable project IDs, names, optional default directories and unique membership per chat. Keep empty projects. Do not repurpose directory fields.
-- [ ] Implement validated create, rename, default directory edit, delete, single move, unfile and batch changes. Delete only the project and its memberships. Treat an approved batch as one transaction.
-- [ ] Store action identity, actor scope, before and after state, conflict checks and retry results atomically with the change. Do not store model prompts or recaps in the history. Failed and no-op requests add no step.
-- [ ] Undo the most recent project action only. Validate all affected records before reversing any. Preserve unrelated writes; reject unsafe reversals without consuming the action. Track restored state so undoing later moves does not invalidate their predecessor.
-- [ ] Test 30 filed chats followed by two manual moves: Undo B, Undo A, then Undo all 30 and only safe batch-created projects. Include rename, deletion, new external members, competing writers, repeated requests, injected failure and reopen.
+- [x] Implement validated create, rename, default directory edit, delete, single move, unfile and batch changes. Delete only the project and its memberships. Treat an approved batch as one transaction.
+- [x] Store action identity, actor scope, before and after state, conflict checks and retry results atomically with the change. Do not store model prompts or recaps in the history. Failed and no-op requests add no step.
+- [x] Undo the most recent project action only. Validate all affected records before reversing any. Preserve unrelated writes; reject unsafe reversals without consuming the action. Track restored state so undoing later moves does not invalidate their predecessor.
+- [x] Test 30 filed chats followed by two manual moves: Undo B, Undo A, then Undo all 30 and only safe batch-created projects. Include rename, deletion, new external members, competing writers, repeated requests, injected failure and reopen.
 
 ## Phase 2 — Agent and client contract
 
 Objective: expose organization without taking control of chats. Files: source/proto/agent.proto, source/server/pkg/proto, source/server/internal/server, source/server/pkg/agentclient, source/clients/desktop project session adapter and desktop.tests. Tests: temporary Go agent and desktop client, including version mismatch.
 
-- [ ] Add compatible project listing, membership, new-chat destination, revision, mutation and labeled Undo contracts. Regenerate bindings with repository tooling. Scope reads and writes to the authorized store and reject unauthorized requests.
+- [~] Add compatible project listing, membership, new-chat destination, revision, mutation and labeled Undo contracts. Regenerate bindings with repository tooling. Scope reads and writes to the authorized store and reject unauthorized requests.
 - [ ] Return empty projects independently of paged chat history. Refresh membership and counts after changes from another client. Keep older clients' directory fields intact; fall back to existing navigation on unsupported agents without pretending changes saved.
 - [ ] Verify ownership, active streams, drafts, queued messages and working paths are unchanged by filing. Test lost responses and retries using the same action identity.
 
