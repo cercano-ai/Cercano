@@ -1169,7 +1169,8 @@
               </StackPanel>
             </Grid>
           </Border>
-          <!-- Native surface host; no runtime is connected in this phase. -->
+          <!-- Content host: code-behind places only the selected, healthy surface's View here.
+               No production runtime is connected in this phase. -->
           <Border x:Name="BrowserSurfaceArea" Background="{DynamicResource Canvas}"/>
         </DockPanel>
         <Border x:Name="PreviewFooter" Grid.Row="2" Background="{DynamicResource Surface}" Padding="8,4"

@@ -118,6 +118,34 @@ public partial class MainWindow : Window
         }
     }
 
+    private WorkspaceViewModel? browserModel;
+
+    // Hosts only the selected chat's active, healthy browser surface below the trusted header.
+    // Any other state (failure, close, chat or tab switch, shutdown) leaves the area empty.
+    private void InitializeBrowserSurface()
+    {
+        void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is null or nameof(WorkspaceViewModel.BrowserView)) SyncBrowserSurface();
+        }
+        DataContextChanged += (_, _) =>
+        {
+            if (browserModel != null) browserModel.PropertyChanged -= Changed;
+            browserModel = DataContext as WorkspaceViewModel;
+            if (browserModel != null) browserModel.PropertyChanged += Changed;
+            SyncBrowserSurface();
+        };
+    }
+
+    private void SyncBrowserSurface()
+    {
+        var view = browserModel?.BrowserView;
+        if (ReferenceEquals(BrowserSurfaceArea.Child, view)) return;
+        BrowserSurfaceArea.Child = null;
+        // A surface control already parented elsewhere is not stolen.
+        if (view is { Parent: null }) BrowserSurfaceArea.Child = view;
+    }
+
     public MainWindow()
     {
         InitializeComponent();
@@ -137,7 +165,9 @@ public partial class MainWindow : Window
             setupOpening = null;
             opening?.Cancel();
             (DataContext as WorkspaceViewModel)?.ShutdownBrowsers();
+            BrowserSurfaceArea.Child = null;
         };
+        InitializeBrowserSurface();
         DataContextChanged += (_, _) =>
         {
             if (DataContext is WorkspaceViewModel model)

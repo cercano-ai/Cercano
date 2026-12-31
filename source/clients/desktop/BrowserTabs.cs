@@ -12,6 +12,9 @@ internal interface IBrowserSurface : IDisposable
     // committed reports the URL the engine actually committed (after redirects),
     // never the requested one. Surfaces that cannot report it show no origin.
     void Navigate(Uri destination, Action<BrowserState> report, Action<Uri> committed) => Navigate(destination, report);
+
+    // Optional content control hosted below the trusted header. Null hosts nothing.
+    Avalonia.Controls.Control? View => null;
 }
 
 /// Owns browser resources, not the workspace's tab list. Selecting an ordinary
@@ -52,6 +55,15 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
 
     /// The actual committed page URL for a live surface; null before commit and after release.
     internal Uri? Committed(string chat, PreviewTab tab) => Find(chat, tab) is { Surface: not null } entry ? entry.Committed : null;
+
+    /// The content control for the visible tab's live, healthy surface; null otherwise.
+    internal Avalonia.Controls.Control? View(string chat, PreviewTab tab)
+    {
+        if (disposed || Find(chat, tab) is not { Surface: { } surface } entry || entry != visible ||
+            entry.State is BrowserState.Failed or BrowserState.Crashed) return null;
+        try { return surface.View; }
+        catch (Exception) { return null; }
+    }
 
     internal bool AgentControls(string chat, PreviewTab tab) => Find(chat, tab)?.Lease is { Active: true };
 

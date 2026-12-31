@@ -37,6 +37,11 @@ public sealed partial class WorkspaceViewModel
 
     public bool HasBrowserOrigin => BrowserOrigin.Length != 0;
 
+    /// Content control of the selected chat's active, healthy browser tab. Null on failure,
+    /// close, chat switch, another tab and shutdown. The window hosts it below the header.
+    internal Avalonia.Controls.Control? BrowserView =>
+        ActiveBrowserTab() is { } tab && Selected is { } chat ? browsers?.View(chat.Id, tab) : null;
+
     public string BrowserStatus => ActiveBrowserState() switch
     {
         BrowserState.Loading => "Loading…",
@@ -158,5 +163,6 @@ public sealed partial class WorkspaceViewModel
         Changed(nameof(CanRetryBrowser));
         Changed(nameof(CanTakeBrowserControl));
         Changed(nameof(CanCloseBrowser));
+        Changed(nameof(BrowserView));
     }
 }
