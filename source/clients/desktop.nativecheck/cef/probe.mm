@@ -29,9 +29,10 @@ int state = 0;
 void (*notifyClosed)();
 // Test-only manual interaction mode (PROBE_INPUT=1). Never log typed content.
 bool interactive = false;
-// Supplied host view. Strongly retained (ARC) from start until OnBeforeClose so
-// the CEF child never outlives its parent. After detach it is never touched
-// again except to release it.
+// Supplied host view. Strongly retained (ARC) from start until detach (or
+// OnBeforeClose if the browser closes first). probe_detach_view releases it
+// unconditionally: holding it after detach blocks OnBeforeClose. After detach
+// it is nil and every path guards on parentDetached before using it.
 NSView* parentView = nil;
 bool started = false;
 bool parentDetached = false;
@@ -176,7 +177,7 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
     fprintf(stderr,"OnBeforeClose\n");
     StopObserving();
     browser = nullptr;
-    parentView = nil; // Release the retained host view only after the browser closed.
+    parentView = nil; // Release here if the browser closed before any detach.
     state = 2;
     notifyClosed();
   }
@@ -286,14 +287,15 @@ extern "C" int probe_verify_pane(double headerBottom) {
   fprintf(stderr, "Pane child attached\n");
   return 1;
 }
-// Called before the host view is destroyed. Stops all observation and closes
-// the browser; the view stays retained (untouched) until OnBeforeClose.
+// Called before the host view is destroyed. Stops all observation, requests
+// browser close, then releases the host view. Releasing it here is required:
+// retaining it after detach blocks OnBeforeClose. Nothing uses it afterwards.
 extern "C" void probe_detach_view() {
   if (parentDetached) return;
   parentDetached = true;
   StopObserving();
   if (browser) RequestClose("CEF close requested (pane detached)");
-  else if (state == 2 || !started) parentView = nil;
+  parentView = nil;
 }
 extern "C" int probe_pump(int close) {
   if (close) RequestClose("CEF close requested");

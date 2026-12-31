@@ -90,8 +90,8 @@ internal class Probe : Application
         window.Closed += (_, _) => Console.WriteLine("Window closed");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(closeAfter + 12));
         Action onClose = () => { closed = true; timeout.Cancel(); };
-        // Stop native use of the view before Avalonia destroys it; the browser
-        // keeps it retained until OnBeforeClose and never touches it again.
+        // Stop native use of the view before Avalonia destroys it; detach
+        // requests browser close and releases the native reference to it.
         pane.Detaching += () => { detached = true; if (started) probe_detach_view(); };
         window.Show();
         // Isolate startup order: create the browser before entering the
@@ -154,7 +154,12 @@ internal class Probe : Application
         Dispatcher.UIThread.MainLoop(timeout.Token);
         GC.KeepAlive(onClose);
         timer.Stop();
-        if (!closed) throw new TimeoutException("Browser did not close");
+        if (!closed)
+        {
+            // Never call CefShutdown or delete the profile with a live browser.
+            Console.Error.WriteLine("Browser did not close; skipping unsafe shutdown");
+            return 3;
+        }
         probe_shutdown();
         if (window.IsVisible) window.Close();
         profile.Delete(true);
