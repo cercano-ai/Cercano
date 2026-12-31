@@ -114,12 +114,15 @@ public sealed partial class WorkspaceViewModel
         if (rows == null) return;
         if (!Owns(chat) && !(retained.TryGetValue(chat, out var owner) && OwnsTurn(chat, owner))) { open = []; hasSnapshot = false; }
         ShowInputQuestions(rows, open, hasSnapshot);
+        AttachQuestion(chat, rows);
     }
+
+    private const string QuestionRowPrefix = "q:";
+    private const string QuestionClosed = "\n\n*Question no longer pending.*";
 
     internal static void ShowInputQuestions(TranscriptRows rows, Agent.InputRequest[] open, bool hasSnapshot)
     {
-        const string prefix = "q:";
-        const string closed = "\n\n*Question no longer pending.*";
+        const string prefix = QuestionRowPrefix;
         const string unavailable = "\n\n*Question status unavailable.*";
         var stillOpen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var request in open)
@@ -136,9 +139,9 @@ public sealed partial class WorkspaceViewModel
         {
             var row = rows[i];
             if (!row.Id.StartsWith(prefix, StringComparison.Ordinal) || stillOpen.Contains(row.Id) ||
-                row.Text.EndsWith(closed, StringComparison.Ordinal)) continue;
+                row.Text.EndsWith(QuestionClosed, StringComparison.Ordinal)) continue;
             var text = row.Text.EndsWith(unavailable, StringComparison.Ordinal) ? row.Text[..^unavailable.Length] : row.Text;
-            Update(row, text + (hasSnapshot ? closed : unavailable));
+            Update(row, text + (hasSnapshot ? QuestionClosed : unavailable));
         }
 
         void Update(TranscriptRow row, string text)
