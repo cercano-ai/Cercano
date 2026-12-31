@@ -36,7 +36,22 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
   }
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
-  void OnAfterCreated(CefRefPtr<CefBrowser> b) override { browser = b; }
+  void OnAfterCreated(CefRefPtr<CefBrowser> b) override {
+    browser = b;
+    auto actual = b->GetHost()->GetRequestContext();
+    auto global = CefRequestContext::GetGlobalContext();
+    if (!actual || !global || actual->IsGlobal() || actual->IsSharingWith(global) ||
+        !actual->GetCachePath().empty()) {
+      fprintf(stderr, "Unexpected browser storage context\n");
+      b->GetHost()->CloseBrowser(true);
+      return;
+    }
+    fprintf(stderr, "Dedicated in-memory browser context\n");
+  }
+  void OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus status,
+                                 int, const CefString&) override {
+    fprintf(stderr, "Renderer terminated: %d\n", static_cast<int>(status));
+  }
   void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int) override {
     if (frame->IsMain() && frame->GetURL().ToString().starts_with("data:text/html,")) state = 1;
   }
@@ -61,6 +76,14 @@ extern "C" int probe_start(NSWindow* window, const char* profile, void (*closed)
   char offline[] = "--disable-background-networking";
   char* argv[] = {name, offline, nullptr};
   CefSettings settings;
+  // OSCrypt's defaults are shared with Chromium regardless of profile path.
+  // Never reuse these probe names for a distributed app or existing data.
+  constexpr char service[] = "ai.cercano.desktop.cefcheck.SafeStorage";
+  constexpr char account[] = "Cercano CEF Check";
+  CefString(&settings.keychain_service_name) = service;
+  CefString(&settings.keychain_account_name) = account;
+  if (CefString(&settings.keychain_service_name) != service ||
+      CefString(&settings.keychain_account_name) != account) return 0;
   CefString(&settings.root_cache_path) = profile;
   if (!CefInitialize(CefMainArgs(2, argv), settings, nullptr, nullptr)) return 0;
   NSView* parent = window.contentView;
@@ -73,7 +96,11 @@ extern "C" int probe_start(NSWindow* window, const char* profile, void (*closed)
     if (port.empty() || port.size() > 5 || port.find_first_not_of("0123456789") != std::string::npos) return 0;
     page = "https://127.0.0.1:" + port + "/";
   }
-  return CefBrowserHost::CreateBrowser(info, new Client(page), page, CefBrowserSettings(), nullptr, nullptr);
+  // No cache_path: keep this browser's site data in memory. The process
+  // still has its disposable root_cache_path for installation-level files.
+  auto context = CefRequestContext::CreateContext(CefRequestContextSettings(), nullptr);
+  if (!context) return 0;
+  return CefBrowserHost::CreateBrowser(info, new Client(page), page, CefBrowserSettings(), nullptr, context);
 }
 extern "C" int probe_pump(int close) {
   static bool closing = false;

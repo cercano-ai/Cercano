@@ -10,6 +10,9 @@ mkdir -p "$mac"
 sample="$root/build/tests/cefsimple/Release/cefsimple.app/Contents"
 ditto "$sample/Frameworks" "$app/Contents/Frameworks"
 cp "$sample/Info.plist" "$app/Contents/Info.plist"
+# Ship the upstream notices unchanged alongside the runtime; added before signing.
+mkdir -p "$app/Contents/Resources"
+cp "$root/CREDITS.html" "$root/LICENSE.txt" "$app/Contents/Resources/"
 dotnet publish "$here/../../desktop.cefcheck/Probe.csproj" -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -o "$mac"
 mv "$mac/Probe" "$mac/cefsimple"
 clang++ -std=c++20 -dynamiclib -fobjc-arc -framework Cocoa -I"$root" "$here/probe.mm" \
@@ -18,4 +21,5 @@ for item in "$mac"/*.dylib "$app"/Contents/Frameworks/*.framework "$app"/Content
   codesign -s - --force "$item"
 done
 codesign --verify --deep --strict "$app"
+python3 "$here/verify_bundle.py" "$app" "$root"
 echo "$mac/cefsimple"

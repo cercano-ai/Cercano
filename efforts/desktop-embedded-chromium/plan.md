@@ -61,7 +61,7 @@ Objective: allow an agent to operate the visible tab through the shared authoriz
 
 Objective: prove that a complete and matched browser bundle can be installed and replaced safely. Files: desktop/build-mac-app.sh, update-desktop.py, UpdateLaunch.cs, browser manifest, repository .github/workflows/ci.yml and docs/features/desktop/{README,launch}.md. Tests: clean packaged launch, interrupted replacement, version checks and full desktop regression.
 
-- [ ] Package the verified runtime, helpers, resources and notices together. Validate integrity, architecture and version compatibility before activation. Ensure missing or mismatched components disable browser use without disabling chat.
+- [~] Package the verified runtime, helpers, resources and notices together. Validate integrity, architecture and version compatibility before activation. Ensure missing or mismatched components disable browser use without disabling chat.
 - [ ] Launch outside the checkout on Apple Silicon. Repeat native sandbox, isolation, navigation, input, takeover, crash and exit checks. Record any untested platform explicitly.
 - [ ] Rehearse an expedited version change with two verified bundles. Interrupt replacement, test recovery and check the installed engine and helper versions. Document advisory monitoring responsibility, urgent release steps and suspension of affected browsing when no safe build is available.
 - [ ] Run dotnet test source/clients/desktop.tests -c Release and dotnet test source/clients/desktop.windowtests -c Release from the repository root, plus affected Go service and authorization tests. Keep native checks distinct in the verification record.
