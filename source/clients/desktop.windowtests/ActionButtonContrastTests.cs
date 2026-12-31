@@ -44,14 +44,19 @@ public sealed class ActionButtonContrastTests
             void Check(string state, double minimum, bool outline = true)
             {
                 window.UpdateLayout();
+                // Measure the settled frame at the button's rendered geometry: a render transform still animating
+                // (such as Fluent's pressed shrink) made a fixed sample point pass or fail with machine load.
+                Settle(button);
+                var toWindow = button.TransformToVisual(window)!.Value;
+                Point At(double x, double y) => new Point(x, y).Transform(toWindow);
                 using var frame = new Frame(window);
                 var page = frame.At(new Point(3, 3));
-                var border = frame.At(new Point(origin.X + 0.5, center.Y));
-                var fill = frame.At(new Point(origin.X + size.Width - 5, center.Y));
+                var border = frame.At(At(0.5, size.Height / 2));
+                var fill = frame.At(At(size.Width - 5, size.Height / 2));
                 var ink = 1.0;
-                for (var y = origin.Y + 5; y < origin.Y + size.Height - 5; y++)
-                    for (var x = origin.X + 12; x < origin.X + size.Width - 12; x++)
-                        ink = Math.Max(ink, Contrast(frame.At(new Point(x, y)), fill));
+                for (var y = 5.0; y < size.Height - 5; y++)
+                    for (var x = 12.0; x < size.Width - 12; x++)
+                        ink = Math.Max(ink, Contrast(frame.At(At(x, y)), fill));
                 var where = $"{surface} {kind} {state}: page={page} border={border} fill={fill}";
                 if (ink < minimum) failures.Add($"{where} ink contrast {ink:F2} < {minimum}");
                 // Primary hover is a solid fill with its own readable label, so its outline is not measured.
@@ -87,6 +92,21 @@ public sealed class ActionButtonContrastTests
             Check("disabled", 3, outline: false);
         }
         finally { window.Close(); }
+    }
+
+    // Runs render ticks until the render transform stops changing (transitions finished), bounded at ~2 s.
+    private static void Settle(Button button)
+    {
+        Matrix? last = null;
+        for (var i = 0; i < 100; i++)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            var now = button.RenderTransform?.Value ?? Matrix.Identity;
+            if (last == now) return;
+            last = now;
+            Thread.Sleep(20);
+        }
     }
 
     internal static double Contrast(Color a, Color b)

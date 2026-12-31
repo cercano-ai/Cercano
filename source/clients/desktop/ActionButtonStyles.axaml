@@ -18,6 +18,10 @@
     <Setter Property="ClipToBounds" Value="False"/>
     <!-- PART_Focus is the focus ring; Fluent's black and white one would cover the outline. -->
     <Setter Property="FocusAdorner" Value="{x:Null}"/>
+    <!-- Fluent shrinks pressed buttons (scale 0.98, animated), which blurs the 1px outline below 3:1 on some
+         palettes. The tint opacity already marks the press, so action buttons keep their size. -->
+    <Setter Property="RenderTransform" Value="{x:Null}"/>
+    <Setter Property="Transitions" Value="{x:Null}"/>
     <Setter Property="Template">
       <ControlTemplate>
         <!-- The cursor is set here, not in a Setter, because app styles can load before the platform has cursors. -->
