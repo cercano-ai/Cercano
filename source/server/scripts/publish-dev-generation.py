@@ -28,7 +28,8 @@ Reuse API (same environment/--repo/--go/--sign for both commands):
 Fingerprint covers all source/ bytes, including ignored/untracked inputs, modes,
 VERSION, supported architecture flags, Go executable/version and publisher policy.
 Ignored outputs are conservatively included (except .git metadata); this can
-invalidate caches or enlarge snapshots. No broad build/dist/embed exclusions.
+invalidate caches or enlarge snapshots. No broad build/dist/embed exclusions;
+only the built desktop bundle source/clients/desktop/bin/Cercano.app is skipped.
 Darwin cgo fingerprints SDK and developer-toolchain contents; other cgo platforms
 fail closed pending system-header/library identity support. Trusted installations
 are assumed, not concurrent adversarial toolchain mutation.
@@ -96,6 +97,10 @@ TARGETS = (("cercano", "source/server", "./cmd/cercano/"),
 RG_TRIO = ("rg", "rg-LICENSE-MIT", "rg-UNLICENSE")
 RG_FETCH = "source/server/scripts/fetch-rg.sh"
 RG_PROVENANCE = "ripgrep-16.0.0 pinned upstream release via scripts/fetch-rg.sh"
+# The macOS desktop app published by source/clients/desktop/build-mac-app.sh is
+# not a Go input. Its embedded Chromium framework contains symlinks, which would
+# otherwise refuse every agent publication after a desktop rebuild.
+DESKTOP_APP = ("source", "clients", "desktop", "bin", "Cercano.app")
 
 
 def rename_exclusive(source, destination):
@@ -386,6 +391,7 @@ def inputs(args, snapshot=None, *, inventory=None):
     # module files, scripts). Build from these exact bytes, never the live tree.
     files = sorted(p for p in descendant_paths(repo / "source")
                    if not any(x in {".git"} for x in p.relative_to(repo).parts)
+                   and p.relative_to(repo).parts[:len(DESKTOP_APP)] != DESKTOP_APP
                    and (p.is_symlink() or not p.is_dir()))
     for path in files:
         if path.is_symlink() or not path.is_file():

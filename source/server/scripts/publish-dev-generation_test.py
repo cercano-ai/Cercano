@@ -201,6 +201,33 @@ output.chmod(0o755)
             self.assertNotEqual(first, second.stdout)
             first = second.stdout
 
+    def test_built_desktop_app_with_framework_symlinks_is_not_an_input(self):
+        # Chromium rebuilds put framework symlinks in the desktop app bundle;
+        # they must not refuse the agent publication that follows.
+        first = self.fingerprint()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        framework = (self.repo / "source/clients/desktop/bin/Cercano.app/Contents/Frameworks"
+                     / "Chromium Embedded Framework.framework")
+        (framework / "Versions/A").mkdir(parents=True)
+        (framework / "Versions/A/Chromium Embedded Framework").write_bytes(b"binary")
+        (framework / "Versions/Current").symlink_to("A")
+        (framework / "Chromium Embedded Framework").symlink_to(
+            "Versions/Current/Chromium Embedded Framework")
+        second = self.fingerprint()
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(first.stdout, second.stdout)
+        result = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Only that bundle is skipped: the same symlink elsewhere still refuses.
+        for other in ("source/clients/desktop/bin/Other.app", "source/clients/desktop/Cercano.app"):
+            link = self.repo / other / "link"
+            link.parent.mkdir(parents=True)
+            link.symlink_to("absent")
+            refused = self.fingerprint()
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("unsupported nonregular source input", refused.stderr)
+            link.unlink()
+
     def test_fingerprint_content_not_mtime(self):
         first = self.fingerprint()
         self.assertEqual(first.returncode, 0, first.stderr)
