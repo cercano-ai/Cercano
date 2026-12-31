@@ -29,9 +29,18 @@ if [[ -n ${2:-} ]]; then
   lipo "$rebuilt" -verify_arch arm64
   cp "$rebuilt" "$stock"
 fi
-for item in "$mac"/*.dylib "$app"/Contents/Frameworks/*.framework "$app"/Contents/Frameworks/*.app "$app"; do
+for item in "$mac"/*.dylib "$app"/Contents/Frameworks/*.framework "$app"/Contents/Frameworks/*.app; do
   codesign -s - --force "$item"
 done
+# Match the tested local configuration: sign only the host with the selected
+# identity. Do not select a distribution key implicitly or fall back on error.
+if [[ ${CEF_CHECK_SIGN_ID+x} != x ]]; then
+  codesign -s - --force "$app"
+else
+  identity=$CEF_CHECK_SIGN_ID
+  [[ $identity =~ ^[A-Fa-f0-9]{40}$ ]] || { echo 'Expected signing certificate SHA-1 fingerprint' >&2; exit 1; }
+  codesign --force --sign "$identity" --timestamp=none --identifier ai.cercano.desktop.cefcheck "$app"
+fi
 codesign --verify --deep --strict "$app"
 python3 "$here/verify_bundle.py" "$app" "$root"
 if [[ -n ${2:-} ]]; then
