@@ -21,7 +21,7 @@ bash package.sh "$cef" "$src/patched"
 
 [Avalonia pull request 23403](https://github.com/AvaloniaUI/Avalonia/pull/23403) contains the rename. The desktop project still uses the official package. The patched test app now checks both Save dialogs. The staged copy passed bundle and class checks. Live checks remain pending.
 
-The refreshed `sh /tmp/cef` shortcut targets `/Users/Shared/CercanoCheck.UZYR8w/run.command` on the test Mac only. In the dedicated account, change the file type in each Save dialog, then click Cancel. Do not save a file. Both cancellations must be recorded. The 90-second limit includes both dialogs. If a Keychain prompt appears, deny it and stop the run. The test-specific storage settings can create an item in the test account.
+The refreshed `sh /tmp/cef` shortcut targets `/Users/Shared/CercanoCheck.2FOhPb/run.command` on the test Mac only. This new child-view build passed static checks, not live testing. The earlier results above apply to the whole-window build. Check that the “Isolated local fixture” header stays visible above the page during resizing. The runner requires one `Pane child attached` message per launch. This is still the isolated test app, not Cercano's production window. In the dedicated account, change the file type in each Save dialog, then click Cancel. Do not save a file. Both cancellations must be recorded. The 90-second limit includes both dialogs. If a Keychain prompt appears, deny it and stop the run. The test-specific storage settings can create an item in the test account.
 
 ## Compatibility finding
 

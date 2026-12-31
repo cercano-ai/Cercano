@@ -97,6 +97,8 @@ def check(port=None, manual=False):
         log.seek(0)
         output = log.read().decode(errors="replace")
         print(output)
+        if output.splitlines().count('Pane child attached') != 1:
+            raise RuntimeError('Expected one Chromium child inside the preview area')
         if 'Dedicated in-memory browser context' not in output or 'Renderer terminated:' in output:
             raise RuntimeError('Browser context or renderer check failed')
         if any(word in output.lower() for word in ('keychain', 'encryption unavailable', 'os_crypt')):

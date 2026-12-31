@@ -21,12 +21,33 @@ int state = 0;
 void (*notifyClosed)();
 // Test-only manual interaction mode (PROBE_INPUT=1). Never log typed content.
 bool interactive = false;
-id resizeObserver = nil;
+// Supplied host view. Strongly retained (ARC) from start until OnBeforeClose so
+// the CEF child never outlives its parent. After detach it is never touched
+// again except to release it.
+NSView* parentView = nil;
+bool started = false;
+bool parentDetached = false;
+bool closeRequested = false;
+bool paneVerified = false;
+id frameObserver = nil;
 id keyObserver = nil;
 void StopObserving() {
-  if (resizeObserver) [[NSNotificationCenter defaultCenter] removeObserver:resizeObserver];
+  if (frameObserver) [[NSNotificationCenter defaultCenter] removeObserver:frameObserver];
   if (keyObserver) [[NSNotificationCenter defaultCenter] removeObserver:keyObserver];
-  resizeObserver = keyObserver = nil;
+  frameObserver = keyObserver = nil;
+}
+// The browser's view, only while it is still a direct child of the attached
+// supplied view. Returns nil after detach or close.
+NSView* BrowserView() {
+  if (!browser || !parentView || parentDetached) return nil;
+  NSView* v = (__bridge NSView*)browser->GetHost()->GetWindowHandle();
+  return v && v.superview == parentView ? v : nil;
+}
+void RequestClose(const char* why) {
+  if (!browser || closeRequested) return;
+  closeRequested = true;
+  fprintf(stderr, "%s\n", why);
+  browser->GetHost()->CloseBrowser(true);
 }
 // Save-dialog cancellation check (PROBE_INPUT=1 only). 0 idle, 1 open,
 // 2 canceled, 3 selection rejected. Selected paths are never logged, used,
@@ -45,24 +66,35 @@ class SaveDialogCallback final : public CefRunFileDialogCallback {
   }
   IMPLEMENT_REFCOUNTING(SaveDialogCallback);
 };
-void AttachInteractive(CefRefPtr<CefBrowser> b) {
+// Confine the child to the supplied view and follow only that view's frame.
+void AttachView(CefRefPtr<CefBrowser> b) {
   NSView* view = (__bridge NSView*)b->GetHost()->GetWindowHandle();
-  NSWindow* window = view.window;
-  if (!view || !window) { fprintf(stderr, "Interactive view unavailable\n"); return; }
-  // Track the parent content view; AppKit resizes the child with it.
-  view.frame = view.superview.bounds;
+  if (!view || !parentView || parentDetached || view.superview != parentView) {
+    fprintf(stderr, "Pane child not inside supplied view\n");
+    RequestClose("CEF close requested (pane attach failed)");
+    return;
+  }
+  view.frame = parentView.bounds;
   view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+  parentView.postsFrameChangedNotifications = YES;
   NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
-  resizeObserver = [center addObserverForName:NSWindowDidResizeNotification object:window queue:nil
+  frameObserver = [center addObserverForName:NSViewFrameDidChangeNotification object:parentView queue:nil
       usingBlock:^(NSNotification*) {
-        if (!browser) return;
-        NSView* v = (__bridge NSView*)browser->GetHost()->GetWindowHandle();
-        if (v.superview) v.frame = v.superview.bounds;
-        fprintf(stderr, "Resized %.0fx%.0f\n", v.frame.size.width, v.frame.size.height);
+        NSView* v = BrowserView();
+        if (!v) return;
+        v.frame = parentView.bounds;
+        if (interactive) fprintf(stderr, "Resized %.0fx%.0f\n", v.frame.size.width, v.frame.size.height);
       }];
+  if (!interactive) return;
+  NSWindow* window = parentView.window;
+  if (!window) { fprintf(stderr, "Interactive view unavailable\n"); return; }
+  __weak NSWindow* weakWindow = window;
   keyObserver = [center addObserverForName:NSWindowDidBecomeKeyNotification object:window queue:nil
       usingBlock:^(NSNotification*) {
-        if (!browser) return;
+        // Focus guard: only refocus a live, visible child of the attached pane
+        // in the window that became key.
+        NSView* v = BrowserView();
+        if (!v || closeRequested || parentView.window != weakWindow || parentView.hiddenOrHasHiddenAncestor) return;
         browser->GetHost()->SetFocus(true);
         fprintf(stderr, "Focus returned to browser\n");
       }];
@@ -80,7 +112,7 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
   }
   bool OnSetFocus(CefRefPtr<CefBrowser>, FocusSource source) override {
     fprintf(stderr, "Focus requested (source %d)\n", static_cast<int>(source));
-    return false;
+    return parentDetached; // Cancel focus once the pane is gone.
   }
   void OnGotFocus(CefRefPtr<CefBrowser>) override { fprintf(stderr, "Browser got focus\n"); }
   CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
@@ -103,11 +135,13 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
     if (!actual || !global || actual->IsGlobal() || actual->IsSharingWith(global) ||
         !actual->GetCachePath().empty()) {
       fprintf(stderr, "Unexpected browser storage context\n");
+      closeRequested = true;
       b->GetHost()->CloseBrowser(true);
       return;
     }
     fprintf(stderr, "Dedicated in-memory browser context\n");
-    if (interactive) AttachInteractive(b);
+    if (parentDetached) { RequestClose("CEF close requested (pane detached)"); return; }
+    AttachView(b);
   }
   void OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus status,
                                  int, const CefString&) override {
@@ -124,13 +158,24 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
       fprintf(stderr, "Rejected untrusted certificate\n");
     }
   }
-  void OnBeforeClose(CefRefPtr<CefBrowser>) override { fprintf(stderr,"OnBeforeClose\n"); StopObserving(); browser = nullptr; state = 2; notifyClosed(); }
+  void OnBeforeClose(CefRefPtr<CefBrowser>) override {
+    fprintf(stderr,"OnBeforeClose\n");
+    StopObserving();
+    browser = nullptr;
+    parentView = nil; // Release the retained host view only after the browser closed.
+    state = 2;
+    notifyClosed();
+  }
   IMPLEMENT_REFCOUNTING(Client);
 };
 }
 
 extern "C" void probe_prepare() { [ProbeApplication sharedApplication]; }
-extern "C" int probe_start(NSWindow* window, const char* profile, void (*closed)()) {
+// Hosts the browser inside the supplied NSView (e.g. an Avalonia
+// NativeControlHost child). The view must already be in a window and laid out.
+extern "C" int probe_start_view(NSView* view, const char* profile, void (*closed)()) {
+  if (started || !view || !view.window || NSIsEmptyRect(view.bounds)) return 0;
+  started = true;
   notifyClosed = closed;
   if (!loader.LoadInMain()) return 0;
   char name[] = "cefsimple";
@@ -147,9 +192,9 @@ extern "C" int probe_start(NSWindow* window, const char* profile, void (*closed)
       CefString(&settings.keychain_account_name) != account) return 0;
   CefString(&settings.root_cache_path) = profile;
   if (!CefInitialize(CefMainArgs(2, argv), settings, nullptr, nullptr)) return 0;
-  NSView* parent = window.contentView;
+  parentView = view;
   CefWindowInfo info;
-  info.SetAsChild((__bridge void*)parent, CefRect(0, 0, parent.bounds.size.width, parent.bounds.size.height));
+  info.SetAsChild((__bridge void*)view, CefRect(0, 0, view.bounds.size.width, view.bounds.size.height));
   const char* fixture = "data:text/html,<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'\"><h1>Local check</h1><input><div style='height:2000px'></div>";
   // Interactive fixture: local data only, CSP blocks all network and script.
   // Feedback is CSS-only (focus, click, press, width); no page-to-native bridge.
@@ -186,19 +231,49 @@ extern "C" int probe_start(NSWindow* window, const char* profile, void (*closed)
   if (!context) return 0;
   return CefBrowserHost::CreateBrowser(info, new Client(page), page, CefBrowserSettings(), nullptr, context);
 }
+// Legacy whole-window entry point, kept for compatibility with earlier checks.
+extern "C" int probe_start(NSWindow* window, const char* profile, void (*closed)()) {
+  return probe_start_view(window.contentView, profile, closed);
+}
+// Verifies the browser view is a direct child confined inside the supplied
+// view and starts at or below headerBottom (window content points, top-left
+// origin). Returns 1 verified, -1 not yet, 0 detached/closed.
+extern "C" int probe_verify_pane(double headerBottom) {
+  if (paneVerified) return 1;
+  if (parentDetached || closeRequested || state == 2) return 0;
+  NSView* v = BrowserView();
+  if (!v) return -1;
+  NSWindow* w = parentView.window;
+  NSView* content = w.contentView;
+  if (!w || !content || parentView.hiddenOrHasHiddenAncestor || v.hiddenOrHasHiddenAncestor) return -1;
+  NSRect pb = parentView.bounds, cf = v.frame;
+  if (NSIsEmptyRect(pb) || NSIsEmptyRect(cf) || !NSContainsRect(pb, cf)) return -1;
+  NSRect pIn = [parentView convertRect:pb toView:content];
+  NSRect cIn = [v convertRect:v.bounds toView:content];
+  if (!NSContainsRect(NSInsetRect(pIn, -0.5, -0.5), cIn)) return -1;
+  double top = content.isFlipped ? NSMinY(cIn) : NSHeight(content.bounds) - NSMaxY(cIn);
+  if (headerBottom <= 0 || top + 0.5 < headerBottom) return -1;
+  paneVerified = true;
+  fprintf(stderr, "Pane child attached\n");
+  return 1;
+}
+// Called before the host view is destroyed. Stops all observation and closes
+// the browser; the view stays retained (untouched) until OnBeforeClose.
+extern "C" void probe_detach_view() {
+  if (parentDetached) return;
+  parentDetached = true;
+  StopObserving();
+  if (browser) RequestClose("CEF close requested (pane detached)");
+  else if (state == 2 || !started) parentView = nil;
+}
 extern "C" int probe_pump(int close) {
-  static bool closing = false;
-  if (close && browser && !closing) {
-    closing = true;
-    fprintf(stderr, "CEF close requested\n");
-    browser->GetHost()->CloseBrowser(true);
-  }
+  if (close) RequestClose("CEF close requested");
   CefDoMessageLoopWork();
   return state;
 }
 // Opens a Chromium save dialog from the host (not the page). Interactive only.
 extern "C" int probe_run_save_dialog() {
-  if (!interactive || !browser || dialogState != 0) return 0;
+  if (!interactive || !browser || parentDetached || dialogState != 0) return 0;
   dialogState = 1;
   std::vector<CefString> filters = {"Text files|.txt", "PNG images|.png"};
   browser->GetHost()->RunFileDialog(FILE_DIALOG_SAVE, "Cancel this save dialog", CefString(),

@@ -8,7 +8,9 @@ using Avalonia.Threading;
 internal class Probe : Application
 {
     [DllImport("probe")] static extern void probe_prepare();
-    [DllImport("probe")] static extern int probe_start(nint window, string profile, Action closed);
+    [DllImport("probe")] static extern int probe_start_view(nint view, string profile, Action closed);
+    [DllImport("probe")] static extern int probe_verify_pane(double headerBottom);
+    [DllImport("probe")] static extern void probe_detach_view();
     [DllImport("probe")] static extern int probe_pump(int close);
     [DllImport("probe")] static extern void probe_shutdown();
     [DllImport("probe")] static extern int probe_can_close();
@@ -73,25 +75,50 @@ internal class Probe : Application
             Title = interactive ? "Local Chromium input check (closes after 90 s)" : "Local Chromium check",
             Width = 720, Height = 480, CanResize = true,
         };
-        bool closing = false, closed = false;
-        window.Closing += (_, e) => { closing = true; e.Cancel = !closed && probe_can_close() == 0; Console.WriteLine($"cancel={e.Cancel}"); };
+        // Trusted application header outside page content. Fixed label: this probe
+        // only ever shows the isolated local fixture, never a website.
+        var header = new Border
+        {
+            Height = 40, Padding = new Thickness(12, 0), Background = Avalonia.Media.Brushes.LightGray,
+            Child = new TextBlock { Text = "Isolated local fixture", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center },
+        };
+        DockPanel.SetDock(header, Dock.Top);
+        var pane = new ProbeView();
+        window.Content = new DockPanel { LastChildFill = true, Children = { header, pane } };
+        bool closing = false, closed = false, started = false, detached = false;
+        window.Closing += (_, e) => { closing = true; e.Cancel = started && !closed && probe_can_close() == 0; Console.WriteLine($"cancel={e.Cancel}"); };
         window.Closed += (_, _) => Console.WriteLine("Window closed");
-        window.Show();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(closeAfter + 12));
         Action onClose = () => { closed = true; timeout.Cancel(); };
-        var handle = window.TryGetPlatformHandle();
-        if (handle?.HandleDescriptor != "NSWindow" || probe_start(handle.Handle, profile.FullName, onClose) != 1)
-            throw new InvalidOperationException($"Browser startup failed ({handle?.HandleDescriptor})");
+        // Stop native use of the view before Avalonia destroys it; the browser
+        // keeps it retained until OnBeforeClose and never touches it again.
+        pane.Detaching += () => { detached = true; if (started) probe_detach_view(); };
+        window.Show();
 
         if (interactive) Console.WriteLine($"Manual input mode: close the window or wait {closeAfter} s");
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
         bool loaded = false;
         // Dialog check: 0 not started, 1 Avalonia open, 2 Chromium open, 3 passed, -1 failed.
         int dialogs = 0;
+        bool paneAttached = false, startFailed = false;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
         timer.Tick += async (_, _) => {
+            if (!started)
+            {
+                // Start only on a dispatcher tick after the real NSView is attached and laid out.
+                if (closing || detached || elapsed.Elapsed.TotalSeconds >= 5) { timeout.Cancel(); return; }
+                if (pane.AttachedHandle == 0 || !pane.IsArrangeValid || pane.Bounds.Width < 1 || pane.Bounds.Height < 1) return;
+                started = true;
+                if (probe_start_view(pane.AttachedHandle, profile.FullName, onClose) != 1)
+                {
+                    startFailed = true; closing = true; timeout.Cancel(); return;
+                }
+                return;
+            }
+            if (!paneAttached && header.TranslatePoint(new Point(0, header.Bounds.Height), window) is { } bottom &&
+                probe_verify_pane(bottom.Y) == 1) paneAttached = true;
             int state = probe_pump(closing || dialogs < 0 || elapsed.Elapsed.TotalSeconds >= closeAfter ? 1 : 0);
-            if (state == 1 && !loaded) { loaded = true; Console.WriteLine("Fixture loaded"); }
+            if (state == 1 && !loaded && paneAttached) { loaded = true; Console.WriteLine("Fixture loaded"); }
             if (interactive && loaded && state == 1 && !closing && dialogs == 0)
             {
                 dialogs = 1;
@@ -115,6 +142,8 @@ internal class Probe : Application
         Dispatcher.UIThread.MainLoop(timeout.Token);
         GC.KeepAlive(onClose);
         timer.Stop();
+        if (startFailed) throw new InvalidOperationException("Browser startup failed (probe_start_view)");
+        if (!started) { if (window.IsVisible) window.Close(); profile.Delete(true); Console.Error.WriteLine("Pane never attached; browser not started"); return 1; }
         if (!closed) throw new TimeoutException("Browser did not close");
         probe_shutdown();
         if (window.IsVisible) window.Close();
