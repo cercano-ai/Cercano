@@ -155,6 +155,15 @@ func (l *coexistenceLifecycle) acquireInitialized(ctx context.Context, id string
 	return l.acquireUsing(ctx, id, accepted, initialize, nil)
 }
 
+// acquireFreshInitialized is the normal acquireInitialized lifecycle restricted
+// to a genuinely new ID: the claim refuses any existing chat row or ownership
+// record, so an existing chat is never acquired or re-owned.
+func (l *coexistenceLifecycle) acquireFreshInitialized(ctx context.Context, id string, initialize func(context.Context, *conversation.Ownership) error) (broker.Owner, error) {
+	return l.acquireUsing(ctx, id, nil, initialize, func() (*conversation.Ownership, error) {
+		return conversation.AcquireFreshOwnership(ctx, l.store, id, l.options.Host)
+	})
+}
+
 func (l *coexistenceLifecycle) acquireUsing(ctx context.Context, id string, accepted *IncomingAcceptance, initialize func(context.Context, *conversation.Ownership) error, recover func() (*conversation.Ownership, error)) (broker.Owner, error) {
 	if l.owners[id] != nil {
 		return broker.Owner{}, broker.ErrAdmissionBusy
@@ -210,6 +219,14 @@ func (l *coexistenceLifecycle) acquireUsing(ctx context.Context, id string, acce
 	// unresolved and must not be reported as a completed acquisition.
 	if initialize != nil {
 		if e = initialize(ctx, o); e != nil {
+			if errors.Is(e, errFreshAbandoned) {
+				// The initializer proved nothing was written and durably
+				// removed this fresh record; no authority remains.
+				delete(l.owners, id)
+				delete(l.acquisitionStage, identity)
+				_ = t.Complete()
+				return broker.Owner{}, e
+			}
 			_ = t.PersistenceFailed(broker.CauseConversationCreation)
 			return broker.Owner{}, fmt.Errorf("acquired but conversation creation unresolved: %w", e)
 		}

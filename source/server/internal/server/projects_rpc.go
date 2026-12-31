@@ -3,16 +3,19 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/conversation"
 	persistsvc "cercano/source/server/internal/hostsvc/persistence"
 	"cercano/source/server/pkg/proto"
 
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
@@ -40,11 +43,129 @@ func (s *Server) projectStore() (conversation.ProjectStore, error) {
 // admitted against that chat's exact owner, and shared actions require the
 // exact terminal binding (as shared settings do). The store's ownership fence
 // additionally refuses membership changes without a live capability.
+//
+// On the ordinary-generation host every project write (project-only, move,
+// batch, delete, Undo, new chat) is admitted against the requesting chat's
+// exact, already attached terminal binding, never against the chats being
+// filed. conversationID is not used for admission there.
 func (s *Server) beginProjectWrite(ctx context.Context, conversationID string) (context.Context, *foregroundWork, error) {
 	if s.coexistence == nil {
 		return ctx, nil, nil
 	}
-	return s.beginOrdinaryServiceWork(ctx, conversationID)
+	if !s.ordinaryGeneration {
+		return s.beginOrdinaryServiceWork(ctx, conversationID)
+	}
+	md, _ := metadata.FromIncomingContext(ctx)
+	ids := md.Get("cercano-conversation-id")
+	if len(ids) != 1 || ids[0] == "" {
+		return nil, nil, status.Error(codes.FailedPrecondition, "project changes require an exact attached terminal binding")
+	}
+	owner, terminal, err := ParseTerminalBinding(ctx, ids[0])
+	if err != nil {
+		return nil, nil, err
+	}
+	l := s.coexistence
+	l.mu.Lock()
+	err = l.admission.ValidateTerminal(owner, terminal)
+	l.mu.Unlock()
+	if err != nil {
+		return nil, nil, terminalStatus(err)
+	}
+	ctx, work, err := s.beginForeground(ctx, ids[0])
+	if err != nil {
+		return nil, nil, err
+	}
+	if work == nil {
+		return nil, nil, broker.ErrAdmissionStale
+	}
+	if work.owner != owner {
+		work.finishResult(broker.ErrAdmissionStale)
+		return nil, nil, broker.ErrAdmissionStale
+	}
+	return ctx, work, nil
+}
+
+// withProjectFiling adds the filing-only grant derived from the admitted
+// chat's exact live capability. It authorizes project_memberships writes for
+// other chats in this project change only; ownership of those chats, their
+// messages, paths and every other write keep their own fences.
+func (s *Server) withProjectFiling(ctx context.Context, work *foregroundWork) (context.Context, error) {
+	if s.coexistence == nil {
+		return ctx, nil
+	}
+	if work == nil {
+		return nil, broker.ErrAdmissionStale
+	}
+	l := s.coexistence
+	l.mu.Lock()
+	capability := l.owners[work.owner.Conversation]
+	ok := capability != nil && ownerOf(capability) == work.owner && l.currentAndAdmissibleLocked(work.owner)
+	l.mu.Unlock()
+	if !ok {
+		return nil, broker.ErrAdmissionStale
+	}
+	return conversation.WithProjectFiling(conversation.WithOwnership(ctx, capability), capability), nil
+}
+
+// errFreshAbandoned: the new chat's initialization was proven not written and
+// its fresh ownership record was durably removed.
+var errFreshAbandoned = errors.New("new chat was not created")
+
+// createOwnedProjectChat acquires a genuinely new ID through the normal
+// acquisition lifecycle and creates and files the chat under its own fresh
+// capability. A proven-rolled-back creation removes the fresh record so no
+// authority leaks; an uncertain one stays an unresolved acquisition.
+func (s *Server) createOwnedProjectChat(ctx context.Context, convID string, create func(context.Context) (conversation.ProjectActionResult, conversation.StorageResult)) (conversation.ProjectActionResult, conversation.StorageResult, error) {
+	var res conversation.ProjectActionResult
+	var sr conversation.StorageResult
+	l := s.coexistence
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	owner, err := l.acquireFreshInitialized(ctx, convID, func(ctx context.Context, o *conversation.Ownership) error {
+		res, sr = create(ctx)
+		if sr.Err == nil && !res.Replayed && res.ConversationID == convID {
+			return nil
+		}
+		cause := sr.Err
+		if cause == nil {
+			cause = conversation.ErrProjectActionReused
+		}
+		if sr.Err == nil || sr.Evidence() == conversation.OutcomeRolledBack || sr.Evidence() == conversation.OutcomeNotEntered {
+			if aerr := o.AbandonFresh(context.WithoutCancel(ctx)); aerr == nil {
+				return fmt.Errorf("%w: %w", errFreshAbandoned, cause)
+			}
+		}
+		return cause
+	})
+	if err != nil {
+		return res, sr, err
+	}
+	// No client has attached yet; the idle chat must not keep a replaced host alive.
+	if l.terminalLifetimes == nil {
+		l.terminalLifetimes = make(map[broker.Owner]bool)
+	}
+	l.terminalLifetimes[owner] = true
+	return res, sr, nil
+}
+
+func projectChatAcquireStatus(err error, sr conversation.StorageResult) error {
+	if errors.Is(err, errFreshAbandoned) && sr.Err != nil {
+		return projectStatus(sr.Err, sr.Evidence())
+	}
+	if errors.Is(err, conversation.ErrConversationNotFresh) || errors.Is(err, broker.ErrAdmissionBusy) {
+		return status.Error(codes.AlreadyExists, conversation.ErrProjectConversationExists.Error())
+	}
+	if errors.Is(err, errFreshAbandoned) {
+		return status.Error(codes.AlreadyExists, conversation.ErrProjectActionReused.Error())
+	}
+	var conflict *conversation.OwnershipConflict
+	if errors.As(err, &conflict) {
+		return status.Error(codes.Aborted, "new chat is being created elsewhere; retry with the same action_id")
+	}
+	if sr.Err != nil {
+		return projectStatus(sr.Err, sr.Evidence())
+	}
+	return status.Errorf(codes.Unavailable, "new chat outcome unresolved: %v", err)
 }
 
 // GetProjectSnapshot implements proto.AgentServer.
@@ -78,6 +199,11 @@ func (s *Server) MutateProjects(ctx context.Context, req *proto.ProjectMutationR
 		return nil, err
 	}
 	defer work.finish()
+	if s.ordinaryGeneration {
+		if ctx, err = s.withProjectFiling(ctx, work); err != nil {
+			return nil, err
+		}
+	}
 	r := conversation.ProjectRequest{Actor: projectActor, ActionID: req.GetActionId(), ExpectedRevision: req.GetExpectedRevision()}
 	var res conversation.ProjectActionResult
 	var sr conversation.StorageResult
@@ -125,6 +251,11 @@ func (s *Server) UndoProjectAction(ctx context.Context, req *proto.UndoProjectAc
 		return nil, err
 	}
 	defer work.finish()
+	if s.ordinaryGeneration {
+		if ctx, err = s.withProjectFiling(ctx, work); err != nil {
+			return nil, err
+		}
+	}
 	res, sr := ps.UndoProjectAction(ctx, projectActor, req.GetActionId(), req.GetTargetActionId())
 	var conflict *conversation.ProjectUndoConflict
 	if errors.As(sr.Err, &conflict) {
@@ -146,8 +277,9 @@ func (s *Server) CreateProjectChat(ctx context.Context, req *proto.CreateProject
 		return nil, err
 	}
 	// A coexistence host binds every conversation to the terminal that owns
-	// it; a chat created here has none, so refuse (as ExecuteInNewChat does).
-	if s.coexistence != nil {
+	// it. Only the ordinary-generation host creates the chat owned from
+	// creation (normal acquisition of a fresh ID); others still refuse.
+	if s.coexistence != nil && !s.ordinaryGeneration {
 		return nil, status.Error(codes.FailedPrecondition, "new project chats are not available on a coexistence host")
 	}
 	if s.workFenced.Load() {
@@ -166,12 +298,43 @@ func (s *Server) CreateProjectChat(ctx context.Context, req *proto.CreateProject
 	// and a retry with the same action_id replays the stored result.
 	requested := req.GetWorkDir()
 	r := conversation.ProjectRequest{Actor: projectActor, ActionID: req.GetActionId(), ExpectedRevision: req.GetExpectedRevision()}
-	res, sr := ps.CreateProjectConversation(ctx, r, convID, req.GetProjectId(), requested, func(defaultDir string) (string, error) {
-		if requested != "" {
-			return validateNewChatDir(requested)
+	createChat := func(ctx context.Context) (conversation.ProjectActionResult, conversation.StorageResult) {
+		return ps.CreateProjectConversation(ctx, r, convID, req.GetProjectId(), requested, func(defaultDir string) (string, error) {
+			if requested != "" {
+				return validateNewChatDir(requested)
+			}
+			return validateNewChatDir(defaultDir)
+		})
+	}
+	var res conversation.ProjectActionResult
+	var sr conversation.StorageResult
+	if s.coexistence == nil {
+		res, sr = createChat(ctx)
+	} else {
+		ctx, work, err := s.beginProjectWrite(ctx, "")
+		if err != nil {
+			return nil, err
 		}
-		return validateNewChatDir(defaultDir)
-	})
+		defer work.finish()
+		replayer, ok := ps.(interface {
+			ReplayProjectConversation(context.Context, conversation.ProjectRequest, string, string, string) (conversation.ProjectActionResult, conversation.StorageResult, bool)
+		})
+		if !ok {
+			return nil, status.Error(codes.FailedPrecondition, "new project chats are not available on this store")
+		}
+		// A retry is answered from the recorded result before any acquisition.
+		var replayed bool
+		if res, sr, replayed = replayer.ReplayProjectConversation(ctx, r, convID, req.GetProjectId(), requested); !replayed {
+			var aerr error
+			res, sr, aerr = s.createOwnedProjectChat(ctx, convID, createChat)
+			if aerr != nil {
+				return nil, projectChatAcquireStatus(aerr, sr)
+			}
+		}
+		if err := work.check(); err != nil {
+			return nil, err
+		}
+	}
 	if sr.Err != nil {
 		return nil, projectStatus(sr.Err, sr.Evidence())
 	}

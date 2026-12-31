@@ -75,6 +75,7 @@ type projectChange struct {
 	tx       *sql.Tx
 	revision int64 // revision after this change commits
 	done     bool
+	filing   bool // project_filing was inserted; must not outlive the tx
 }
 
 // ProjectRevision reads the current project revision.
@@ -102,7 +103,23 @@ func (s *sqliteStore) beginProjectChange(ctx context.Context, expected int64, me
 		tx, err = s.db.BeginTx(ctx, nil)
 	} else {
 		caps, _ := ctx.Value(ownershipContextKey{}).([]*Ownership)
-		tx, err = s.beginFenced(ctx, nil, caps, members...)
+		targets := members
+		filing, _ := ctx.Value(projectFilingKey{}).(*Ownership)
+		if filing != nil {
+			if !containsOwnership(caps, filing) {
+				return nil, fmt.Errorf("project filing grant requires its admitting capability")
+			}
+			// The admitting chat's live, durably owned capability is the
+			// authority; members' own capabilities are not required.
+			targets = []string{filing.conversation}
+		}
+		tx, err = s.beginFenced(ctx, nil, caps, targets...)
+		if err == nil && filing != nil {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO project_filing VALUES(1)`); err != nil {
+				tx.Rollback()
+				return nil, err
+			}
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -125,7 +142,49 @@ func (s *sqliteStore) beginProjectChange(ctx context.Context, expected int64, me
 		}
 		return nil, err
 	}
-	return &projectChange{tx: tx, revision: expected + 1}, nil
+	return &projectChange{tx: tx, revision: expected + 1, filing: s.coexistencePath != "" && ctx.Value(projectFilingKey{}) != nil}, nil
+}
+
+type projectFilingKey struct{}
+
+// WithProjectFiling grants a project change permission to write
+// project_memberships rows of any chat (filing only: move, batch, delete
+// project, Undo). admitting must be the live capability of the chat whose
+// exact attached terminal was admitted; it must also be in WithOwnership and
+// is verified durably owned inside the transaction. It authorizes no other
+// conversation-owned write and changes no chat's ownership.
+func WithProjectFiling(ctx context.Context, admitting *Ownership) context.Context {
+	if admitting == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, projectFilingKey{}, admitting)
+}
+
+func containsOwnership(caps []*Ownership, o *Ownership) bool {
+	for _, c := range caps {
+		if c == o {
+			return true
+		}
+	}
+	return false
+}
+
+// ReplayProjectConversation reports a recorded CreateProjectConversation
+// result for the same action, without writing or acquiring anything, so a
+// retry can be answered before any new-chat ownership is taken.
+func (s *sqliteStore) ReplayProjectConversation(ctx context.Context, req ProjectRequest, conversationID, projectID, requestedDir string) (ProjectActionResult, StorageResult, bool) {
+	if err := validateIdentity(req.Actor, req.ActionID); err != nil {
+		return ProjectActionResult{}, notEntered(err), true
+	}
+	prior, err := lookupAction(ctx, s.db, req.Actor, req.ActionID)
+	if err != nil {
+		return ProjectActionResult{}, notEntered(err), true
+	}
+	if prior == nil {
+		return ProjectActionResult{}, StorageResult{}, false
+	}
+	res, r := replay(prior, requestDigest("create_chat", []any{req.ExpectedRevision, conversationID, projectID, requestedDir}))
+	return res, r, true
 }
 
 // Tx is the action's transaction; use it for every statement of the action.
@@ -138,6 +197,14 @@ func (c *projectChange) Revision() int64 { return c.revision }
 // reported as OutcomeUnknown, matching commitMutation.
 func (c *projectChange) commit(ctx context.Context) (int64, StorageResult) {
 	c.done = true
+	if c.filing {
+		// The filing grant lives on the shared connection's temp table; clear
+		// it in the same transaction so it never survives the commit. A
+		// rollback then also returns to this cleared state.
+		if _, err := c.tx.ExecContext(ctx, `DELETE FROM project_filing`); err != nil {
+			return 0, abortMutation(ctx, c.tx, err)
+		}
+	}
 	r := commitMutation(ctx, c.tx, OutcomeCommitted)
 	if r.Err != nil {
 		return 0, r
