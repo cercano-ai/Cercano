@@ -32,9 +32,27 @@ def wait_for_renderer(proc):
     raise RuntimeError('app running but no renderer detected within 12 seconds')
 
 
-def process_count():
-    listing = sp.check_output(['/bin/ps', '-axo', 'comm='], text=True)
-    return sum('/cefsimple.app/Contents/' in line for line in listing.splitlines())
+def probe_processes(children=()):
+    listing = sp.check_output(['/bin/ps', '-U', 'cercanotest', '-o', 'pid=,comm='], text=True)
+    prefix = str(app / 'Contents') + '/'
+    found = []
+    for line in listing.splitlines():
+        pid, command = line.split(None, 1)
+        if pid in children or command.startswith(prefix):
+            found.append(f'{pid}: {Path(command).name}')
+    return found
+
+
+def wait_for_shutdown(children):
+    deadline = time.monotonic() + 5
+    while True:
+        remaining = probe_processes(children)
+        if not remaining:
+            print('Test processes after shutdown: 0')
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Still running after 5 seconds: ' + ', '.join(remaining))
+        time.sleep(0.2)
 
 
 def verify_dialogs(output):
@@ -45,7 +63,7 @@ def verify_dialogs(output):
 
 
 def check(port=None, manual=False):
-    count = process_count()
+    count = len(probe_processes())
     print('Test processes before launch:', count, flush=True)
     if count:
         raise RuntimeError('Another probe is still running')
@@ -88,13 +106,7 @@ def check(port=None, manual=False):
             raise RuntimeError(f'Missing {expected!r} or unexpected exit {proc.returncode}')
         if manual:
             verify_dialogs(output)
-        for pid in children:
-            if sp.run(['ps', '-p', pid], stdout=sp.DEVNULL).returncode == 0:
-                raise RuntimeError('Helper still alive: ' + pid)
-        remaining = process_count()
-        print('Test processes after shutdown:', remaining)
-        if remaining:
-            raise RuntimeError('Probe processes remain')
+        wait_for_shutdown(children)
         print(f'{len(children)} sandboxed children; no TCP listeners; all exited')
 
 
