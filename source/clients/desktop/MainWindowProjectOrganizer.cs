@@ -292,9 +292,18 @@ public partial class MainWindow
         var existing = review.ExistingGroups.ToArray();
         var created = review.NewGroups.ToArray();
         if (existing.Length != 0) panel.Children.Add(Heading("Existing projects"));
-        foreach (var group in existing) first ??= AddGroup(panel, model, review, group);
+        // Every group is drawn; only the first one's control is kept for initial focus.
+        foreach (var group in existing)
+        {
+            var control = AddGroup(panel, model, review, group);
+            first ??= control;
+        }
         if (created.Length != 0) panel.Children.Add(Heading("New projects"));
-        foreach (var group in created) first ??= AddGroup(panel, model, review, group);
+        foreach (var group in created)
+        {
+            var control = AddGroup(panel, model, review, group);
+            first ??= control;
+        }
         AddLoose(panel, model, review, "Needs review", "Chats the model could not place. They stay unfiled unless you move them.", review.NeedsReview);
         AddLoose(panel, model, review, "Left unfiled", "Chats you chose to leave out.", review.LeftUnfiled);
         organizerSummary = OrganizerText("");
@@ -359,9 +368,10 @@ public partial class MainWindow
         {
             var merge = new Button { Content = "Merge into…", Tag = $"merge:{group.Key}" }.As(ActionKind.Secondary);
             AutomationProperties.SetName(merge, $"Merge {display} into another project");
-            merge.ContextMenu = Menu(targets.Select(t => (t.Kind == OrganizerGroupKind.New ? $"{OrganizerReview.DisplayName(t)} (new)" : t.Name,
+            // Labels are read when the menu opens, so a rename typed since the last redraw shows.
+            Menu(merge, () => review.Groups.Where(t => t.Key != group.Key).Select(t =>
+                (t.Kind == OrganizerGroupKind.New ? $"{OrganizerReview.DisplayName(t)} (new)" : t.Name,
                 (Action)(() => { review.Merge(group.Key, t.Key); model.OrganizerEdited(); }))));
-            merge.Click += (_, _) => merge.ContextMenu!.Open(merge);
             header.Children.Add(merge);
         }
         panel.Children.Add(header);
@@ -384,9 +394,8 @@ public partial class MainWindow
         var folder = review.Chat(chatId)?.Project is { Length: > 0 } dir ? Path.GetFileName(dir.TrimEnd('/', '\\')) : "";
         var move = new Button { Content = "Move…", Tag = $"move:{chatId}" }.As(ActionKind.Secondary);
         AutomationProperties.SetName(move, $"Move {title}");
-        move.ContextMenu = Menu(review.Destinations(chatId).Select(d => (d.Label,
+        Menu(move, () => review.Destinations(chatId).Select(d => (d.Label,
             (Action)(() => { review.Move(chatId, d); model.OrganizerEdited(); }))));
-        move.Click += (_, _) => move.ContextMenu!.Open(move);
         var label = OrganizerText(folder.Length == 0 ? title : $"{title} · {folder}");
         label.VerticalAlignment = VerticalAlignment.Center;
         var row = new DockPanel { Margin = new(24, 0, 0, 0), Children = { move, label } };
@@ -394,17 +403,30 @@ public partial class MainWindow
         return row;
     }
 
-    private static ContextMenu Menu(IEnumerable<(string Label, Action Pick)> items)
+    // Attaches a menu to the button whose items are rebuilt from current review data each time it
+    // opens (button activation or the platform context gesture). Nothing is redrawn, so focus stays put.
+    private static void Menu(Button button, Func<IEnumerable<(string Label, Action Pick)>> items)
     {
         var menu = new ContextMenu();
-        foreach (var (label, pick) in items)
+        void Fill()
         {
-            var item = new MenuItem { Header = label };
-            AutomationProperties.SetName(item, label);
-            item.Click += (_, _) => pick();
-            menu.Items.Add(item);
+            menu.Items.Clear();
+            foreach (var (label, pick) in items())
+            {
+                var item = new MenuItem { Header = label };
+                AutomationProperties.SetName(item, label);
+                item.Click += (_, _) => pick();
+                menu.Items.Add(item);
+            }
         }
-        return menu;
+        Fill();
+        menu.Opening += (_, _) => Fill();
+        button.ContextMenu = menu;
+        button.Click += (_, _) =>
+        {
+            Fill();
+            menu.Open(button);
+        };
     }
 
     // ---- confirm ----
