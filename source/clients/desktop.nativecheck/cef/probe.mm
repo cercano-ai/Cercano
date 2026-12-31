@@ -14,7 +14,15 @@
 }
 @end
 
+#include <chrono>
+
 namespace {
+void StartupTrace(const char* event) {
+  using Clock = std::chrono::steady_clock;
+  static const auto start = Clock::now();
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start);
+  fprintf(stderr, "Probe +%lld ms: %s\n", static_cast<long long>(ms.count()), event);
+}
 CefScopedLibraryLoader loader;
 CefRefPtr<CefBrowser> browser;
 int state = 0;
@@ -44,6 +52,11 @@ NSView* BrowserView() {
   return v && v.superview == parentView ? v : nil;
 }
 void RequestClose(const char* why) {
+  static bool reported = false;
+  if (!reported) {
+    reported = true;
+    StartupTrace(browser ? "close requested with browser" : "close requested before creation");
+  }
   if (!browser || closeRequested) return;
   closeRequested = true;
   fprintf(stderr, "%s\n", why);
@@ -129,6 +142,7 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   void OnAfterCreated(CefRefPtr<CefBrowser> b) override {
+    StartupTrace("browser created");
     browser = b;
     auto actual = b->GetHost()->GetRequestContext();
     auto global = CefRequestContext::GetGlobalContext();
@@ -174,6 +188,7 @@ extern "C" void probe_prepare() { [ProbeApplication sharedApplication]; }
 // Hosts the browser inside the supplied NSView (e.g. an Avalonia
 // NativeControlHost child). The view must already be in a window and laid out.
 extern "C" int probe_start_view(NSView* view, const char* profile, void (*closed)()) {
+  StartupTrace("starting child view");
   if (started || !view || !view.window || NSIsEmptyRect(view.bounds)) return 0;
   started = true;
   notifyClosed = closed;
@@ -191,7 +206,9 @@ extern "C" int probe_start_view(NSView* view, const char* profile, void (*closed
   if (CefString(&settings.keychain_service_name) != service ||
       CefString(&settings.keychain_account_name) != account) return 0;
   CefString(&settings.root_cache_path) = profile;
+  StartupTrace("initializing Chromium");
   if (!CefInitialize(CefMainArgs(2, argv), settings, nullptr, nullptr)) return 0;
+  StartupTrace("Chromium initialized");
   parentView = view;
   CefWindowInfo info;
   info.SetAsChild((__bridge void*)view, CefRect(0, 0, view.bounds.size.width, view.bounds.size.height));
@@ -227,9 +244,13 @@ extern "C" int probe_start_view(NSView* view, const char* profile, void (*closed
   }
   // No cache_path: keep this browser's site data in memory. The process
   // still has its disposable root_cache_path for installation-level files.
+  StartupTrace("creating memory context");
   auto context = CefRequestContext::CreateContext(CefRequestContextSettings(), nullptr);
   if (!context) return 0;
-  return CefBrowserHost::CreateBrowser(info, new Client(page), page, CefBrowserSettings(), nullptr, context);
+  StartupTrace("requesting browser");
+  const bool accepted = CefBrowserHost::CreateBrowser(info, new Client(page), page, CefBrowserSettings(), nullptr, context);
+  StartupTrace(accepted ? "request accepted" : "request refused");
+  return accepted;
 }
 // Legacy whole-window entry point, kept for compatibility with earlier checks.
 extern "C" int probe_start(NSWindow* window, const char* profile, void (*closed)()) {
