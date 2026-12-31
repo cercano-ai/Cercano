@@ -25,6 +25,15 @@ internal interface IBrowserNavigation
     void Command(int action);
 }
 
+// Optional surface capability: renders one generated local preview. The surface must serve
+// only what policy.Evaluate allows (entry at policy.EntryUrl, a synthetic .invalid origin)
+// and must never fall back to IBrowserSurface.Navigate, the filesystem or the network origin.
+// BrowserTabs owns the policy; the surface must not dispose or retain it past its own Dispose.
+internal interface IHtmlPreviewSurface
+{
+    void NavigateHtml(GeneratedPreviewPolicy policy, Action<BrowserState> report);
+}
+
 internal static class BrowserCommand
 {
     internal const int Back = 1, Forward = 2, Reload = 3;
@@ -52,6 +61,9 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
         public BrowserControlLease? Lease;
         // One temporary session per live surface; disposed with it.
         public TemporaryBrowserSession? Session;
+        // Generated local preview: owned here across retries, disposed at close/teardown.
+        // Such entries never use Navigate, history commands, commits, origins or agent control.
+        public GeneratedPreviewPolicy? Policy;
     }
 
     private readonly Dictionary<PreviewTab, Entry> entries = new();
@@ -67,6 +79,9 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
 
     internal BrowserState? State(string chat, PreviewTab tab) => Find(chat, tab)?.State;
 
+    /// True for a generated local preview tab (synthetic origin, no network origin).
+    internal bool IsLocalPreview(string chat, PreviewTab tab) => Find(chat, tab)?.Policy != null;
+
     /// The actual committed page URL for a live surface; null before commit and after release.
     internal Uri? Committed(string chat, PreviewTab tab) => Find(chat, tab) is { Surface: not null } entry ? entry.Committed : null;
 
@@ -81,7 +96,7 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
 
     /// True when the visible tab has a live, healthy surface that supports history commands.
     internal bool CanNavigate(string chat, PreviewTab tab) =>
-        !disposed && Find(chat, tab) is { Surface: IBrowserNavigation, State: BrowserState.Loading or BrowserState.Ready } entry &&
+        !disposed && Find(chat, tab) is { Policy: null, Surface: IBrowserNavigation, State: BrowserState.Loading or BrowserState.Ready } entry &&
         entry == visible;
 
     /// Sends back (1), forward (2) or reload (3) to the visible tab's surface. Any
@@ -111,7 +126,7 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
     // navigation and live session. Null when any part is missing.
     internal BrowserTarget? Target(string chat, PreviewTab tab, string taskId)
     {
-        if (disposed || string.IsNullOrWhiteSpace(taskId) || Find(chat, tab) is not { } entry || entry != visible ||
+        if (disposed || string.IsNullOrWhiteSpace(taskId) || Find(chat, tab) is not { Policy: null } entry || entry != visible ||
             entry is not { Surface: not null, State: BrowserState.Ready, Committed: { } committed, Session: { } session } ||
             session.Lifetime.IsCancellationRequested || session.Owner.Conversation != chat ||
             BrowserRoute.Origin(committed) is not { } origin) return null;
@@ -191,6 +206,25 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
         Notify();
     }
 
+    /// Opens a generated local preview. Takes ownership of policy in every case: it is disposed
+    /// here when refused, otherwise kept through retries and disposed at Close or Dispose.
+    internal bool OpenHtml(string chat, PreviewTab tab, GeneratedPreviewPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        if (disposed || string.IsNullOrWhiteSpace(chat) || entries.ContainsKey(tab) || policy.IsDisposed ||
+            !Uri.TryCreate(policy.EntryUrl, UriKind.Absolute, out var entryUrl))
+        {
+            policy.Dispose();
+            return false;
+        }
+        var entry = new Entry(chat, tab, entryUrl) { Policy = policy };
+        entries.Add(tab, entry);
+        Select(chat, tab);
+        Start(entry);
+        Notify();
+        return true;
+    }
+
     internal void Retry(string chat, PreviewTab tab)
     {
         if (Find(chat, tab) is { State: BrowserState.Failed or BrowserState.Crashed } entry && entry == visible)
@@ -214,14 +248,41 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
             entry.Surface = surface;
             entry.Session = new TemporaryBrowserSession(new BrowserOwner(entry.Chat, host, epoch));
             Show(entry, visible == entry);
-            Navigate(entry.Chat, entry.Tab, entry.Destination);
+            if (entry.Policy != null) NavigateHtml(entry);
+            else Navigate(entry.Chat, entry.Tab, entry.Destination);
         }
         catch (Exception) { Fail(entry, BrowserState.Failed); }
     }
 
+    // Local previews only go through IHtmlPreviewSurface; a surface without it fails closed.
+    private void NavigateHtml(Entry entry)
+    {
+        if (entry is not { Surface: { } surface, Policy: { } policy }) return;
+        var generation = ++entry.Generation;
+        entry.Document++;
+        entry.Committed = null;
+        entry.State = BrowserState.Loading;
+        void Report(BrowserState state)
+        {
+            if (entry.Generation != generation) return;
+            if (state is BrowserState.Crashed or BrowserState.Failed) Fail(entry, state);
+            else entry.State = state;
+            Notify();
+        }
+        if (surface is not IHtmlPreviewSurface html || policy.IsDisposed)
+        {
+            Report(BrowserState.Failed);
+            return;
+        }
+        try { html.NavigateHtml(policy, Report); }
+        catch (Exception) { Report(BrowserState.Failed); }
+        Notify();
+    }
+
     internal void Navigate(string chat, PreviewTab tab, Uri destination)
     {
-        if (Find(chat, tab) is not { Surface: { } surface } entry) return;
+        // Generated local previews never take ordinary navigation.
+        if (Find(chat, tab) is not { Surface: { } surface, Policy: null } entry) return;
         // A new navigation ends control bound to the previous one.
         Revoke(entry);
         var generation = ++entry.Generation;
@@ -284,7 +345,16 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
         entries.Remove(tab);
         if (visible == entry) visible = null;
         Release(entry);
+        DisposePolicy(entry);
         Notify();
+    }
+
+    // After Release, so the surface is gone before the policy it serves from ends.
+    private static void DisposePolicy(Entry entry)
+    {
+        var policy = entry.Policy;
+        entry.Policy = null;
+        policy?.Dispose();
     }
 
     public void Dispose()
@@ -294,6 +364,10 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
         var remaining = entries.Values.ToArray();
         entries.Clear();
         visible = null;
-        foreach (var entry in remaining) Release(entry);
+        foreach (var entry in remaining)
+        {
+            Release(entry);
+            DisposePolicy(entry);
+        }
     }
 }

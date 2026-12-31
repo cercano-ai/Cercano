@@ -32,7 +32,7 @@ REQUIRED_MACOS = [
 EMBEDDED_IN_EXE = [b"Cercano.Desktop.dll", b"Cercano.Desktop.runtimeconfig.json"]
 # P/Invoke entry points declared in ChromiumBeta.cs (Mach-O adds a leading underscore).
 BETA_EXPORTS = {f"_beta_{n}" for n in
-                ["prepare", "init", "create", "attach", "close", "command", "pump", "shutdown"]}
+                ["prepare", "init", "create", "create_html", "attach", "close", "command", "pump", "shutdown"]}
 
 
 def verify(app, root, patched):

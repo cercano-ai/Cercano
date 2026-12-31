@@ -60,7 +60,9 @@ public sealed partial class WorkspaceViewModel
     public bool ShowingBrowserPreview => ActiveBrowserTab() != null;
 
     /// Origin of the page the engine actually committed; empty until then. Never the requested URL.
+    /// Generated local previews show a fixed label instead of their synthetic origin.
     public string BrowserOrigin =>
+        ActiveIsLocalPreview() ? LocalPreviewLabel :
         ActiveBrowserTab() is { } tab && Selected is { } chat && browsers?.Committed(chat.Id, tab) is { } url
             ? Origin(url) : "";
 
@@ -88,7 +90,7 @@ public sealed partial class WorkspaceViewModel
     public bool CanTakeBrowserControl => ActiveBrowserTab() is { } tab && Selected is { } chat &&
         browsers?.AgentControls(chat.Id, tab) == true;
     // Agent controls are hidden in the beta; beta never grants control (see BrowserControlAvailable).
-    public bool ShowBrowserAgentControls => !browserBeta && ShowingBrowserPreview;
+    public bool ShowBrowserAgentControls => !browserBeta && ShowingBrowserPreview && !ActiveIsLocalPreview();
     public bool CanCloseBrowser => ShowingBrowserPreview;
 
     private BrowserState? ActiveBrowserState() =>
@@ -121,10 +123,59 @@ public sealed partial class WorkspaceViewModel
         return tab;
     }
 
+    internal const string LocalPreviewLabel = "Local preview";
+    private const string LocalPreviewEntry = "index.html";
+
+    internal static bool IsHtmlDocument(WorkspaceDocument document)
+    {
+        var extension = Path.GetExtension(document.Path);
+        return extension.Equals(".html", StringComparison.OrdinalIgnoreCase) ||
+            extension.Equals(".htm", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// Opens already-read, authorized workspace HTML as an isolated generated preview. The
+    /// policy is built only from the text in hand under a synthetic index.html; no filesystem
+    /// path reaches any URL, and no second read happens. Null when unavailable (caller falls back).
+    private PreviewTab? OpenHtmlPreview(WorkspaceDocument document)
+    {
+        if (!browserBeta || browsers == null || Selected is not { } chat || ChangingChat ||
+            lifetime.IsCancellationRequested || !IsHtmlDocument(document)) return null;
+        GeneratedPreviewPolicy policy;
+        try
+        {
+            policy = new GeneratedPreviewPolicy(new Dictionary<string, byte[]>(StringComparer.Ordinal)
+            {
+                [LocalPreviewEntry] = System.Text.Encoding.UTF8.GetBytes(document.Text)
+            }, LocalPreviewEntry);
+        }
+        catch (ArgumentException) { return null; }
+        var items = previewItems.TryGetValue(chat.Id, out var list) ? list : previewItems[chat.Id] = [];
+        // Label only: the file name, never its path, and no URL reference.
+        var tab = new PreviewTab($"{LocalPreviewLabel}: {Path.GetFileName(document.Path)}", "", BrowserPreviewBlock, active: false);
+        items.Add(tab);
+        activePreview = tab;
+        PublishActiveBlock();
+        // BrowserTabs owns the policy from here, including when it refuses.
+        if (!browsers.OpenHtml(chat.Id, tab, policy))
+        {
+            items.Remove(tab);
+            if (ReferenceEquals(activePreview, tab)) activePreview = items.LastOrDefault();
+            PublishActiveBlock();
+            RefreshBrowserHeader();
+            return null;
+        }
+        RefreshBrowserHeader();
+        RevealPreview?.Invoke();
+        return tab;
+    }
+
+    private bool ActiveIsLocalPreview() =>
+        ActiveBrowserTab() is { } tab && Selected is { } chat && browsers?.IsLocalPreview(chat.Id, tab) == true;
+
     /// Simulated in-tab navigation for the visible browser tab. Previous callbacks become stale.
     internal bool NavigateSimulatedBrowser(string target)
     {
-        if (ActiveBrowserTab() is not { } tab || Selected is not { } chat || browsers == null ||
+        if (ActiveBrowserTab() is not { } tab || Selected is not { } chat || browsers == null || ActiveIsLocalPreview() ||
             TryGetHttpsLink(target) is not { } url || browsers.State(chat.Id, tab) is BrowserState.Failed or BrowserState.Crashed)
             return false;
         browsers.Navigate(chat.Id, tab, url);

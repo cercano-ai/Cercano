@@ -29,6 +29,17 @@ int beta_init(const char* tempProfile);
 // Creates a tab hosted in parentNSView (non-null). url must be https://.
 // The callback must stay valid until BETA_EVENT_CLOSED for this id.
 int beta_create(int id, void* parentNSView, const char* url, beta_event_fn event);
+// Creates an offline single-page tab rendering `length` bytes of UTF-8 `html`
+// (copied before return; html may be NULL only when length == 0). `url` is
+// optional source metadata: NULL/empty or an https:// URL; it is never loaded
+// or emitted. The page is served from memory at a generated, unguessable
+// https://<32hex>.cercano-preview.invalid/index.html in a dedicated isolated
+// request context; every other request and navigation is canceled before it
+// reaches the network. JavaScript is disabled and a sandboxing CSP is applied.
+// Events never carry a URL (no BETA_EVENT_COMMITTED). BETA_BACK/FORWARD are
+// ignored; BETA_RELOAD re-serves the same in-memory page.
+int beta_create_html(int id, void* parentNSView, const char* url, const char* html, int length,
+                     beta_event_fn event);
 // Reparents the tab's view; NULL detaches (view kept alive, browser keeps running).
 void beta_attach(int id, void* parentNSView);
 void beta_close(int id);

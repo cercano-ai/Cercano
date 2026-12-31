@@ -75,6 +75,12 @@ public sealed partial class WorkspaceViewModel
             var document = absolute == null ? await MarkdownDocumentReader(folder, target, request.Token) :
                 await WorkspaceDocument.ReadExplicitAsync(absolute, request.Token);
             if (!IsCurrent()) return;
+            // Authorized, complete workspace HTML (WorkspaceDocument refuses oversized files rather
+            // than truncating) renders in an isolated local preview under BrowserBeta. Otherwise,
+            // or if the preview cannot open, the existing document tab is the fallback.
+            if (document != null && absolute == null && BrowserBeta && IsHtmlDocument(document) &&
+                OpenHtmlPreview(document) != null)
+                return;
             if (document != null)
                 ShowDocument(chat, absolute == null ? folder : Path.GetDirectoryName(absolute)!, document);
             else

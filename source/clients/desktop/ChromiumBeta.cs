@@ -16,6 +16,8 @@ internal static class ChromiumBeta
     [DllImport(Library)] private static extern int beta_prepare();
     [DllImport(Library)] private static extern int beta_init([MarshalAs(UnmanagedType.LPUTF8Str)] string profile);
     [DllImport(Library)] private static extern int beta_create(int id, nint view, [MarshalAs(UnmanagedType.LPUTF8Str)] string url, BrowserEvent callback);
+    [DllImport(Library)] private static extern int beta_create_html(int id, nint view,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string url, [In] byte[] html, int length, BrowserEvent callback);
     [DllImport(Library)] private static extern void beta_attach(int id, nint view);
     [DllImport(Library)] private static extern void beta_close(int id);
     [DllImport(Library)] private static extern void beta_command(int id, int action);
@@ -100,12 +102,13 @@ internal static class ChromiumBeta
         });
     }
 
-    private sealed class Surface : NativeControlHost, IBrowserSurface, IBrowserNavigation
+    private sealed class Surface : NativeControlHost, IBrowserSurface, IBrowserNavigation, IHtmlPreviewSurface
     {
         private nint handle;
         private int id;
         private bool shown, disposed, queued;
         private Uri? pending;
+        private GeneratedPreviewPolicy? localPage;
         private Action<BrowserState>? report;
         private Action<Uri>? commit;
         public Control View => this;
@@ -139,10 +142,35 @@ internal static class ChromiumBeta
         {
             if (disposed || BrowserRoute.Origin(destination) == null) throw new InvalidOperationException();
             Release();
+            localPage = null;
             pending = destination;
             report = changed;
             commit = committed;
             Schedule();
+        }
+
+        public void NavigateHtml(GeneratedPreviewPolicy policy, Action<BrowserState> changed)
+        {
+            if (disposed || policy.IsDisposed) throw new InvalidOperationException();
+            Release();
+            pending = null;
+            localPage = policy;
+            report = changed;
+            commit = null;
+            Schedule();
+        }
+
+        private bool CreatePage()
+        {
+            if (localPage == null)
+                return pending != null && beta_create(id, handle, pending.AbsoluteUri, callback) == 1;
+
+            var entry = localPage.EntryUrl;
+            var decision = localPage.Evaluate(entry, "GET", PreviewRequestKind.Document, null);
+            if (decision.Kind != PreviewDecisionKind.ServeLocal || decision.Resource?.MimeType != "text/html")
+                return false;
+            var bytes = decision.Resource.GetContent();
+            return beta_create_html(id, handle, entry, bytes, bytes.Length, callback) == 1;
         }
 
         private void Schedule()
@@ -154,14 +182,14 @@ internal static class ChromiumBeta
                 queued = false;
                 if (disposed || !shown || stopping || handle == 0 || Bounds.Width < 1 || Bounds.Height < 1) return;
                 if (id != 0) { beta_attach(id, handle); return; }
-                if (pending == null) return;
+                if (pending == null && localPage == null) return;
                 try
                 {
                     if (Start())
                     {
                         id = checked(++serial);
                         live.Add(id, this);
-                        if (beta_create(id, handle, pending.AbsoluteUri, callback) == 1)
+                        if (CreatePage())
                         {
                             pending = null;
                             return;
@@ -193,7 +221,7 @@ internal static class ChromiumBeta
 
         public void Command(int action)
         {
-            if (shown && id != 0 && action is >= 1 and <= 3) beta_command(id, action);
+            if (localPage == null && shown && id != 0 && action is >= 1 and <= 3) beta_command(id, action);
         }
 
         private void Release()
@@ -208,6 +236,7 @@ internal static class ChromiumBeta
         public void Dispose()
         {
             disposed = true;
+            localPage = null;
             pending = null;
             report = null;
             commit = null;
