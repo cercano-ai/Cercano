@@ -100,7 +100,7 @@ internal class Probe : Application
         bool loaded = false;
         // Dialog check: 0 not started, 1 Avalonia open, 2 Chromium open, 3 passed, -1 failed.
         int dialogs = 0;
-        bool paneAttached = false, startFailed = false;
+        bool paneAttached = false, startFailed = false, reportedFollowup = false;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
         timer.Tick += async (_, _) => {
             if (!started)
@@ -113,7 +113,16 @@ internal class Probe : Application
                 {
                     startFailed = true; closing = true; timeout.Cancel(); return;
                 }
+                // Diagnostic: distinguish a missing second timer tick from a
+                // first CEF pump that never returns. Keep the normal cadence.
+                Console.Error.WriteLine("Probe: startup returned to Avalonia");
+                probe_pump(0);
                 return;
+            }
+            if (!reportedFollowup)
+            {
+                reportedFollowup = true;
+                Console.Error.WriteLine("Probe: next Avalonia timer tick");
             }
             if (!paneAttached && header.TranslatePoint(new Point(0, header.Bounds.Height), window) is { } bottom &&
                 probe_verify_pane(bottom.Y) == 1) paneAttached = true;
