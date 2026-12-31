@@ -10,28 +10,54 @@ import threading
 import time
 
 
+def wait_for_renderer(proc):
+    sandbox = ctypes.CDLL('/usr/lib/libsandbox.dylib').sandbox_check
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise RuntimeError(f'app exited with status {proc.returncode} before renderer check')
+        result = sp.run(['pgrep', '-P', str(proc.pid)], capture_output=True, text=True)
+        if result.returncode not in (0, 1):
+            raise RuntimeError('pgrep: ' + result.stderr)
+        children = result.stdout.split()
+        if children:
+            args = sp.check_output(['ps', '-p', ','.join(children), '-o', 'command='], text=True)
+            if '--type=renderer' in args:
+                for pid in children:
+                    if sandbox(int(pid), None, 0) != 1:
+                        raise RuntimeError('Unsandboxed child ' + pid)
+                return children
+        time.sleep(0.25)
+    raise RuntimeError('app running but no renderer detected within 12 seconds')
+
+
 def check(port=None):
     env = os.environ.copy()
     env.pop('PROBE_TLS_PORT', None)
     if port:
         env['PROBE_TLS_PORT'] = str(port)
-    with sp.Popen([sys.argv[1]], stdout=sp.PIPE, stderr=sp.STDOUT, text=True, env=env) as proc:
-        time.sleep(4)
-        children = sp.check_output(['pgrep', '-P', str(proc.pid)], text=True).split()
-        sandbox = ctypes.CDLL('/usr/lib/libsandbox.dylib').sandbox_check
-        renderer = False
-        for pid in children:
-            args = sp.check_output(['ps', '-p', pid, '-o', 'command='], text=True)
-            renderer |= '--type=renderer' in args
-            if sandbox(int(pid), None, 0) != 1:
-                raise RuntimeError('Unsandboxed child ' + pid)
-        if not renderer:
-            raise RuntimeError('No renderer')
+    with tempfile.TemporaryFile() as log, sp.Popen(
+            [sys.argv[1]], stdout=log, stderr=sp.STDOUT, env=env) as proc:
+        try:
+            children = wait_for_renderer(proc)
+        except Exception as error:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except sp.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+            log.seek(0)
+            print(log.read().decode(errors='replace'), flush=True)
+            raise SystemExit(f'Browser startup failed: {error}') from None
         sockets = sp.run(['lsof', '-nP', '-a', '-p', ','.join([str(proc.pid)] + children),
                           '-iTCP', '-sTCP:LISTEN'], capture_output=True)
         if sockets.returncode != 1 or sockets.stderr or sockets.stdout:
             raise RuntimeError('Listener check failed: ' + repr(sockets))
-        output, _ = proc.communicate(timeout=35)
+        proc.wait(timeout=35)
+        log.seek(0)
+        output = log.read().decode(errors="replace")
         print(output)
         expected = 'Rejected untrusted certificate' if port else 'Fixture loaded'
         if expected not in output or proc.returncode != (1 if port else 0):
