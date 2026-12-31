@@ -364,6 +364,7 @@
       <Grid.Styles>
         <Style Selector="TextBlock.wordmark"><Setter Property="Foreground" Value="{DynamicResource Orange}"/></Style>
         <Style Selector="SelectableTextBlock#ChatTitle"><Setter Property="Foreground" Value="{DynamicResource Cyan}"/></Style>
+        <Style Selector="TextBlock.title-bookend"><Setter Property="Foreground" Value="{DynamicResource Cyan}"/></Style>
         <Style Selector="TextBlock#SettingsTitle"><Setter Property="Foreground" Value="{DynamicResource Muted}"/></Style>
         <Style Selector="Button#HelpButton"><Setter Property="Foreground" Value="{DynamicResource Muted}"/></Style>
         <Style Selector="Button#BackButton"><Setter Property="Foreground" Value="{DynamicResource Gold}"/></Style>
@@ -391,9 +392,19 @@
             <TextBlock Classes="label wordmark" Text=" CERCANO   " FontSize="17"/>
           </StackPanel>
         </StackPanel>
-        <SelectableTextBlock Grid.Column="1" x:Name="ChatTitle" Classes="label" Text="{Binding Title}" FontSize="17"
-                             TextTrimming="CharacterEllipsis" HorizontalAlignment="Left"
-                             IsVisible="{Binding !#SettingsRoot.IsVisible}"/>
+        <!-- Display-only "░▒▓ title ▓▒░" bookends: the trail docks after the title so it hugs short
+             titles, and long titles ellipsize between them. Title, selection and names stay plain. -->
+        <DockPanel Grid.Column="1" HorizontalAlignment="Left">
+          <TextBlock x:Name="ChatTitleLead" DockPanel.Dock="Left" Classes="label title-bookend" Text="░▒▓ " FontSize="17"
+                     Margin="0,-2,0,2" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
+                     IsVisible="{Binding #ChatTitle.IsVisible}"/>
+          <TextBlock x:Name="ChatTitleTrail" DockPanel.Dock="Right" Classes="label title-bookend" Text=" ▓▒░" FontSize="17"
+                     Margin="0,-2,0,2" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
+                     IsVisible="{Binding #ChatTitle.IsVisible}"/>
+          <SelectableTextBlock x:Name="ChatTitle" Classes="label" Text="{Binding Title}" FontSize="17"
+                               TextTrimming="CharacterEllipsis" HorizontalAlignment="Left"
+                               IsVisible="{Binding !#SettingsRoot.IsVisible}"/>
+        </DockPanel>
         <TextBlock Grid.Column="1" x:Name="SettingsTitle" Classes="label"
                    TextTrimming="CharacterEllipsis" IsHitTestVisible="False" IsVisible="{Binding #SettingsRoot.IsVisible}"/>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="14">
