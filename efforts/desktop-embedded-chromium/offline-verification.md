@@ -19,6 +19,10 @@ CERCANO_DISABLE_CREDENTIALS=1 dotnet test desktop.tests -c Release --no-restore 
 
 The simulated workspace tests cover retry, current origin after redirect, rejected wrong-site and stale-session grants, tab and chat changes, takeover, late callbacks and shutdown. The header compiled; tests exercise its view model, not a live window. The local host label and per-controller epoch in tests are not authenticated server identities. A real broker must also enforce exclusivity across controllers. This is a focused regression set, not the full desktop suite.
 
+## Follow-up: resource and confirmation checks
+
+On 2026-12-30 the same command with `FullyQualifiedName~GeneratedPreview` in place of `FullyQualifiedName~GeneratedPreviewPolicyTests` passed 260 tests (0 failed, 0 skipped). This includes new tests for immutable resource snapshots, link and pipe rejection on macOS, limits, cancellation and single-use confirmation bound to the element, action and arguments. Windows and Linux file checks were not run. The current permission inputs are synthetic. See [isolated session](isolated-session.md) for why the rebuilt package did not run.
+
 ## Required before native acceptance
 
 - Verify supported engine and patches, Keychain isolation without prompts, session protection, helper signatures and sandbox enforcement. Resolve the duplicate macOS class warning. Keep retention disabled. The earlier packaged probe results in plan.md do not prove these requirements.
