@@ -35,6 +35,16 @@ public sealed partial class WorkspaceViewModel
         {
             if (TryGetHttpsLink(target) is { } url)
             {
+                // Opt-in beta only: a deliberately activated link of the displayed chat's current
+                // row opens in the local browser pane. Otherwise the system browser, as before.
+                if (BrowserBeta && browsers != null &&
+                    BrowserRoute.Decide(target, chat.Id, Selected?.Id ?? "", activated: true, currentRow: IsCurrent()) is
+                        { External: false } route)
+                {
+                    if (OpenBrowserPreview(route.Destination.OriginalString) == null)
+                        ReportStatus("Could not open link in the browser pane.");
+                    return;
+                }
                 await MarkdownLinkOpener(url);
                 return;
             }

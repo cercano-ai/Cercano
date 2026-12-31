@@ -270,6 +270,20 @@ public partial class MainWindow : Window
     private void CloseBrowser(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
         (DataContext as WorkspaceViewModel)?.CloseBrowser();
 
+    private void GoBackBrowser(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
+        (DataContext as WorkspaceViewModel)?.BrowserBack();
+
+    private void GoForwardBrowser(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
+        (DataContext as WorkspaceViewModel)?.BrowserForward();
+
+    private void ReloadBrowser(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
+        (DataContext as WorkspaceViewModel)?.BrowserReload();
+
+    private async void OpenBrowserExternally(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (DataContext is WorkspaceViewModel vm) await vm.OpenBrowserExternallyAsync();
+    }
+
     private void ToggleToolPreviewDetails(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
     {
         if (sender is Button { DataContext: ToolPreviewCall call }) call.ToggleDetails();

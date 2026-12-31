@@ -1148,8 +1148,15 @@
                                    IsVisible="{Binding ShowingDocumentPreview}" Focusable="True" AutomationProperties.Name="Workspace document"
                                    AutomationProperties.HelpText="Press Enter to open larger"/>
         <!-- Browser preview: trusted application header outside page content. It shows the
-             committed origin only (never the requested URL) and no navigation bar. -->
+             committed origin only (never the requested URL) and no address bar. Beta adds a persistent
+             warning plus back/forward/reload and open-in-system-browser buttons, and hides agent controls. -->
         <DockPanel x:Name="BrowserPreview" Grid.Row="1" IsVisible="{Binding ShowingBrowserPreview}">
+          <!-- Beta warning: application-owned, outside page content, shown for as long as a beta tab is visible. -->
+          <Border x:Name="BrowserBetaBanner" DockPanel.Dock="Top" Background="{DynamicResource Surface}" Padding="8,4"
+                  IsVisible="{Binding ShowBrowserBetaWarning}">
+            <TextBlock x:Name="BrowserBetaWarning" Classes="label" Foreground="{DynamicResource Warning}" TextWrapping="Wrap"
+                       Text="{Binding BrowserBetaWarning}" AutomationProperties.Name="Browser beta warning"/>
+          </Border>
           <Border x:Name="BrowserHeader" DockPanel.Dock="Top" Background="{DynamicResource Surface}" Padding="8,4">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
               <StackPanel Grid.Column="0" Spacing="1">
@@ -1157,13 +1164,25 @@
                            TextTrimming="CharacterEllipsis" AutomationProperties.Name="Page origin"/>
                 <TextBlock x:Name="BrowserSession" Classes="label" Foreground="{DynamicResource Muted}" Text="Temporary session"/>
                 <TextBlock x:Name="BrowserStatus" Classes="label" Foreground="{DynamicResource Muted}" Text="{Binding BrowserStatus}" TextWrapping="Wrap"/>
-                <TextBlock x:Name="BrowserControlStatus" Classes="label" Foreground="{DynamicResource Muted}" Text="{Binding BrowserControlStatus}"/>
+                <TextBlock x:Name="BrowserControlStatus" Classes="label" Foreground="{DynamicResource Muted}" Text="{Binding BrowserControlStatus}"
+                           IsVisible="{Binding ShowBrowserAgentControls}"/>
               </StackPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <StackPanel x:Name="BrowserNavigation" Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowBrowserNavigation}">
+                  <Button x:Name="BrowserBack" Classes="quiet" Content="Back" Click="GoBackBrowser" IsEnabled="{Binding CanGoBackBrowser}"
+                          AutomationProperties.Name="Back"/>
+                  <Button x:Name="BrowserForward" Classes="quiet" Content="Forward" Click="GoForwardBrowser" IsEnabled="{Binding CanGoForwardBrowser}"
+                          AutomationProperties.Name="Forward"/>
+                  <Button x:Name="BrowserReload" Classes="quiet" Content="Reload" Click="ReloadBrowser" IsEnabled="{Binding CanReloadBrowser}"
+                          AutomationProperties.Name="Reload page"/>
+                  <Button x:Name="BrowserOpenExternal" Classes="quiet" Content="Open in browser" Click="OpenBrowserExternally"
+                          IsEnabled="{Binding CanOpenBrowserExternally}" AutomationProperties.Name="Open page in system browser"/>
+                </StackPanel>
                 <Button x:Name="BrowserRetry" Classes="quiet" Content="Retry" Click="RetryBrowser" IsEnabled="{Binding CanRetryBrowser}"
                         AutomationProperties.Name="Retry page"/>
                 <Button x:Name="BrowserTakeControl" Classes="quiet" Content="Take control" Click="TakeBrowserControl"
-                        IsEnabled="{Binding CanTakeBrowserControl}" AutomationProperties.Name="Take control"/>
+                        IsEnabled="{Binding CanTakeBrowserControl}" IsVisible="{Binding ShowBrowserAgentControls}"
+                        AutomationProperties.Name="Take control"/>
                 <Button x:Name="BrowserClose" Classes="quiet" Content="Close" Click="CloseBrowser" IsEnabled="{Binding CanCloseBrowser}"
                         AutomationProperties.Name="Close browser"/>
               </StackPanel>

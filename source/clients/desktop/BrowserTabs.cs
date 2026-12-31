@@ -17,6 +17,20 @@ internal interface IBrowserSurface : IDisposable
     Avalonia.Controls.Control? View => null;
 }
 
+// Optional engine history/reload commands, implemented by a surface. Actions:
+// 1 back, 2 forward, 3 reload. Results arrive through the latest Navigate callbacks
+// (report/committed) of the current navigation; the surface must not invent a URL.
+internal interface IBrowserNavigation
+{
+    void Command(int action);
+}
+
+internal static class BrowserCommand
+{
+    internal const int Back = 1, Forward = 2, Reload = 3;
+    internal static bool Valid(int action) => action is Back or Forward or Reload;
+}
+
 /// Owns browser resources, not the workspace's tab list. Selecting an ordinary
 /// tab only hides the browser. Only explicit Open and Retry can start one.
 internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> create, string host = "desktop",
@@ -63,6 +77,32 @@ internal sealed class BrowserTabs(Func<string, PreviewTab, IBrowserSurface> crea
             entry.State is BrowserState.Failed or BrowserState.Crashed) return null;
         try { return surface.View; }
         catch (Exception) { return null; }
+    }
+
+    /// True when the visible tab has a live, healthy surface that supports history commands.
+    internal bool CanNavigate(string chat, PreviewTab tab) =>
+        !disposed && Find(chat, tab) is { Surface: IBrowserNavigation, State: BrowserState.Loading or BrowserState.Ready } entry &&
+        entry == visible;
+
+    /// Sends back (1), forward (2) or reload (3) to the visible tab's surface. Any
+    /// agent lease ends, the committed origin clears until the engine commits again.
+    internal bool Command(string chat, PreviewTab tab, int action)
+    {
+        if (!BrowserCommand.Valid(action) || !CanNavigate(chat, tab) ||
+            Find(chat, tab) is not { Surface: IBrowserNavigation navigation } entry) return false;
+        Revoke(entry);
+        entry.Document++;
+        entry.Committed = null;
+        entry.State = BrowserState.Loading;
+        try { navigation.Command(action); }
+        catch (Exception)
+        {
+            Fail(entry, BrowserState.Failed);
+            Notify();
+            return false;
+        }
+        Notify();
+        return true;
     }
 
     internal bool AgentControls(string chat, PreviewTab tab) => Find(chat, tab)?.Lease is { Active: true };
