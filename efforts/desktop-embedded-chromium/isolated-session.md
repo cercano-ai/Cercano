@@ -62,6 +62,12 @@ Ran `desktop.nativecheck/cef/close_check.py` on the signed restricted copy with 
 
 Each run started and ended with zero matching processes. Three separate runner tests passed (live group, detached helper, unavailable process list). These are not renderer recovery or interaction results.
 
-### Interactive checks pending — 2026-12-30
+### Isolated interactive run — 2026-12-31
+
+Three user-supplied terminal screenshots from `sh /tmp/cef` show the class check and automated checks passed. The fixture, certificate and interactive launches each reported five sandboxed children, no TCP listeners at sampling and zero matching processes before and after. The self-signed loopback certificate was rejected (-202), as intended. Both Save dialogs returned cancellation. The browser regained focus, resize events reached 1020 × 666, and the 90-second close completed with managed confirmation.
+
+These terminal results do not establish visual layout, input composition, scrolling, display scaling, overlay behavior, tab switching, absence of prompts or renderer recovery. No headless tests were run for this record.
+
+### Setup before the interactive run — 2026-12-30
 
 The latest signed full test is `/Users/Shared/CercanoCheck.Az5WiI/run.command` on the test Mac. Use this path instead of earlier shortcuts. The package passed static bundle, signature and duplicate-class checks. The dedicated test desktop was not active. No interactive result is recorded for this build. Test only synthetic input, including composition, scrolling, pointer and focus changes, resizing and scaling where available. Cancel both save dialogs. Decline any Keychain prompt. Renderer recovery remains unverified.
