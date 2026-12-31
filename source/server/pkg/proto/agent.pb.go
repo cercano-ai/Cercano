@@ -4865,6 +4865,9 @@ type Conversation struct {
 	RecapUpdatedAt int64                  `protobuf:"varint,9,opt,name=recap_updated_at,json=recapUpdatedAt,proto3" json:"recap_updated_at,omitempty"`
 	DevWorkDir     string                 `protobuf:"bytes,10,opt,name=dev_work_dir,json=devWorkDir,proto3" json:"dev_work_dir,omitempty"` // explicit persisted development-mode repository
 	Archived       bool                   `protobuf:"varint,11,opt,name=archived,proto3" json:"archived,omitempty"`
+	// The chat's running autonomous run has a recorded blocker and waits for the
+	// user. Set only by ListConversations; older agents leave it false.
+	AutonomyPaused bool `protobuf:"varint,12,opt,name=autonomy_paused,json=autonomyPaused,proto3" json:"autonomy_paused,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -4972,6 +4975,13 @@ func (x *Conversation) GetDevWorkDir() string {
 func (x *Conversation) GetArchived() bool {
 	if x != nil {
 		return x.Archived
+	}
+	return false
+}
+
+func (x *Conversation) GetAutonomyPaused() bool {
+	if x != nil {
+		return x.AutonomyPaused
 	}
 	return false
 }
@@ -25046,7 +25056,7 @@ const file_agent_proto_rawDesc = "" +
 	"\x05error\x18\x02 \x01(\tR\x05error\"F\n" +
 	"\x18StreamRuntimeLogsRequest\x12\x12\n" +
 	"\x04tail\x18\x01 \x01(\x05R\x04tail\x12\x16\n" +
-	"\x06source\x18\x02 \x01(\tR\x06source\"\xc9\x02\n" +
+	"\x06source\x18\x02 \x01(\tR\x06source\"\xf2\x02\n" +
 	"\fConversation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1f\n" +
@@ -25064,7 +25074,8 @@ const file_agent_proto_rawDesc = "" +
 	"\fdev_work_dir\x18\n" +
 	" \x01(\tR\n" +
 	"devWorkDir\x12\x1a\n" +
-	"\barchived\x18\v \x01(\bR\barchived\"\x93\x02\n" +
+	"\barchived\x18\v \x01(\bR\barchived\x12'\n" +
+	"\x0fautonomy_paused\x18\f \x01(\bR\x0eautonomyPaused\"\x93\x02\n" +
 	"\rPersistedTurn\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12\x12\n" +

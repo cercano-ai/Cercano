@@ -29,6 +29,7 @@ public sealed partial class WorkspaceViewModel
             // Unlike approvals, a recorded blocker outlives its turn until the user replies.
             foreach (var (chat, pause) in pauses)
                 if (IsPaused(chat, pause)) next.Add(chat);
+            next.UnionWith(listedPauses);
         }
         // Publish changes to the set of chats, not just false/true transitions.
         if (inputAttention.SetEquals(next)) return;

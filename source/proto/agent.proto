@@ -1025,6 +1025,9 @@ message Conversation {
   int64  recap_updated_at = 9;
   string dev_work_dir = 10; // explicit persisted development-mode repository
   bool archived = 11;
+  // The chat's running autonomous run has a recorded blocker and waits for the
+  // user. Set only by ListConversations; older agents leave it false.
+  bool autonomy_paused = 12;
 }
 
 // PersistedTurn is one stored role-emission returned by Resume.

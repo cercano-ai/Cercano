@@ -109,6 +109,23 @@ public sealed partial class WorkspaceViewModel
     // whether its run has since resumed or ended.
     private readonly Dictionary<string, AutonomousPause> pauses = new(StringComparer.Ordinal);
 
+    // Paused chats from the agent's chat list, including chats never opened here. They need
+    // attention but have no block: the list carries no reason.
+    private readonly HashSet<string> listedPauses = new(StringComparer.Ordinal);
+    // Bumped when a reply, run exit or new blocker is seen here, so an older list can't revert it.
+    private readonly Dictionary<string, long> pauseEdits = new(StringComparer.Ordinal);
+
+    private Dictionary<string, long> PauseEdits() => new(pauseEdits, StringComparer.Ordinal);
+
+    // edits: PauseEdits() from before the list was requested.
+    private void ApplyListedPauses(IReadOnlyList<ChatSummary> listed, IReadOnlyDictionary<string, long> edits)
+    {
+        bool Unchanged(string id) => pauseEdits.GetValueOrDefault(id) == edits.GetValueOrDefault(id);
+        listedPauses.RemoveWhere(Unchanged);
+        listedPauses.UnionWith(listed.Where(c => c.Paused && Unchanged(c.Id)).Select(c => c.Id));
+        RefreshInputAttention();
+    }
+
     private bool IsPaused(string chat, AutonomousPause pause) => OwnsTurn(chat, pause.Sender) &&
         pause.Sender is not AgentSession { Closing.IsCancellationRequested: true };
 
@@ -149,7 +166,13 @@ public sealed partial class WorkspaceViewModel
     // releaseQuestion: the question outlives this block, so it goes back to its own row.
     private void EndPause(string chat, string outcome, bool releaseQuestion = false)
     {
-        if (!pauses.Remove(chat, out var pause)) return;
+        pauseEdits[chat] = pauseEdits.GetValueOrDefault(chat) + 1;
+        var listed = listedPauses.Remove(chat);
+        if (!pauses.Remove(chat, out var pause))
+        {
+            if (listed) RefreshInputAttention();
+            return;
+        }
         pause.Outcome = outcome;
         if (pause.Rows.Find(pause.RowId) != null)
         {

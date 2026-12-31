@@ -4,7 +4,8 @@ using System.Runtime.CompilerServices;
 
 namespace Cercano.Desktop;
 
-public sealed record ChatSummary(string Id, string Title, string Project, string Recap, DateTimeOffset? LastActivity = null, bool Archived = false);
+// Paused is what one list read reported; NeedsInput has the current state.
+public sealed record ChatSummary(string Id, string Title, string Project, string Recap, DateTimeOffset? LastActivity = null, bool Archived = false, bool Paused = false);
 
 public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
 {
@@ -38,12 +39,14 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     public async Task LoadAsync(IAgentSession session, string address, CancellationToken token)
     {
         Status = $"Connecting to {address}…";
+        var edits = PauseEdits();
         var chats = await session.ListAsync(token);
         if (token.IsCancellationRequested) return;
         endpoint = address;
         agent = session;
         lifetime = token;
         inventoryVersion++;
+        ApplyListedPauses(chats, edits);
         ResetProjects();
         _ = RefreshProjectsAsync(); // independent of the chat list; older agents fall back to folders
         _ = WatchControlAsync();

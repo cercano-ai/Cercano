@@ -145,6 +145,138 @@ public sealed class AutonomousPauseTests
         Assert.Null(PauseRow(vm));
     }
 
+    [Fact]
+    public async Task PauseNeedsInputAfterDesktopRestart()
+    {
+        using var before = new Scripted();
+        var chat = await Pause(await Open(before), before, "Which region?");
+
+        // A new view model and session: nothing survives but what the agent reports.
+        using var after = new Scripted();
+        after.Chats.Add(new(chat, "Paused", "", "", Paused: true));
+        after.Chats.Add(new("other", "Other", "", ""));
+        var restarted = await Open(after);
+        Assert.False(restarted.NeedsInput("other"));
+        Assert.True(restarted.NeedsInput(chat));
+        Assert.Null(restarted.Selected); // neither chat was opened
+        Assert.Equal(0, restarted.Transcript.Count);
+    }
+
+    [Fact]
+    public async Task RefreshFollowsEveryListedPauseAndKeepsOtherAttention()
+    {
+        using var session = new Scripted();
+        session.Chats.AddRange([new("a", "A", "", "", Paused: true), new("b", "B", "", "")]);
+        var vm = await Open(session);
+        var published = 0;
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.HasPendingInput)) published++; };
+        await vm.RefreshMetadataAsync();
+        Assert.Equal(0, published); // the same state is not announced again
+
+        var (live, turn) = Send(vm, "approve");
+        session.Turn(live).TryWrite(new() { PermissionRequired = new()
+        {
+            ToolName = "Write", ToolUseId = "w", InputRequestId = "p", SupportsExactDecision = true,
+            DecisionProof = Google.Protobuf.ByteString.CopyFrom(new byte[32])
+        } });
+        await Until(() => vm.NeedsInput(live));
+
+        // Answered in another client, while another chat pauses.
+        session.Chats.Clear();
+        session.Chats.AddRange([new("a", "A", "", ""), new("b", "B", "", "", Paused: true), new("new", "New", "", "", Paused: true)]);
+        await vm.RefreshMetadataAsync();
+        Assert.False(vm.NeedsInput("a"));
+        Assert.True(vm.NeedsInput("b"));
+        Assert.True(vm.NeedsInput("new"));
+        Assert.True(vm.NeedsInput(live));
+        Assert.Equal(2, published);
+
+        session.Chats.Clear();
+        session.Chats.Add(new("a", "A", "", "")); // the others completed or are gone
+        await vm.RefreshMetadataAsync();
+        Assert.False(vm.NeedsInput("b"));
+        Assert.False(vm.NeedsInput("new"));
+        Assert.True(vm.NeedsInput(live));
+        Finish(session.Turn(live));
+        await turn.WaitAsync(Limit);
+        Assert.False(vm.HasPendingInput);
+    }
+
+    [Theory]
+    [InlineData(false)] // the user replied
+    [InlineData(true)] // the run exited during the turn
+    public async Task AnOlderListCannotRestoreAnEndedPause(bool exit)
+    {
+        using var session = new Scripted();
+        var vm = await Open(session);
+        var chat = await Pause(vm, session, "Which region?");
+        session.Chats.AddRange([new(chat, "Paused", "", "", Paused: true), new("other", "Other", "", "", Paused: true)]);
+        await vm.RefreshMetadataAsync();
+        Assert.True(vm.NeedsInput(chat));
+
+        var (_, turn) = Send(vm, "west");
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task refresh;
+        if (exit)
+        {
+            Blocker(session.Turn(chat), "Which zone?", Recorded);
+            await Until(() => PauseRow(vm)?.Text.Contains("Which zone?") == true);
+            session.ListGate = gate.Task;
+            refresh = vm.RefreshMetadataAsync();
+            Tool(session.Turn(chat), "exit", "auto_exit", "{}", "Exited autonomous mode.");
+        }
+        else
+        {
+            session.ListGate = gate.Task;
+            refresh = vm.RefreshMetadataAsync();
+            session.Turn(chat).TryWrite(new() { RouteSelected = new() { Model = "m" } });
+        }
+        await Until(() => !vm.NeedsInput(chat));
+        var revived = false;
+        vm.PropertyChanged += (_, _) => revived |= vm.NeedsInput(chat);
+        gate.SetResult(); // the list was read while the chat was still paused
+        await refresh.WaitAsync(Limit);
+        Assert.False(revived || vm.NeedsInput(chat));
+        Assert.True(vm.NeedsInput("other"));
+        Finish(session.Turn(chat));
+        await turn.WaitAsync(Limit);
+        Assert.False(vm.NeedsInput(chat));
+
+        // A newer list is current again: the run paused once more.
+        await vm.RefreshMetadataAsync().WaitAsync(Limit);
+        Assert.True(vm.NeedsInput(chat));
+    }
+
+    [Fact]
+    public async Task AnAcceptedReplyClearsARestoredPause()
+    {
+        using var session = new Scripted();
+        var vm = await Open(session);
+        var (chat, first) = Send(vm, "go"); // makes the chat writable here
+        Finish(session.Turn(chat));
+        await first.WaitAsync(Limit);
+        session.Chats.Add(new(chat, "Paused", "", "", Paused: true));
+        await vm.RefreshMetadataAsync();
+        Assert.True(vm.NeedsInput(chat));
+        Assert.Null(PauseRow(vm)); // the list has no reason to show
+        var (_, turn) = Send(vm, "west");
+        Assert.True(vm.NeedsInput(chat));
+        Finish(session.Turn(chat));
+        await turn.WaitAsync(Limit);
+        Assert.False(vm.HasPendingInput);
+    }
+
+    [Fact]
+    public async Task AnAgentWithoutListedPausesKeepsTheLivePause()
+    {
+        using var session = new Scripted();
+        var vm = await Open(session);
+        var chat = await Pause(vm, session, "Which region?");
+        session.Chats.Add(new(chat, "Paused", "", "")); // an older agent never sets the field
+        await vm.RefreshMetadataAsync();
+        Assert.True(vm.NeedsInput(chat));
+    }
+
     private static async Task<string> Pause(WorkspaceViewModel vm, Scripted session, string reason)
     {
         var (chat, turn) = Send(vm, "go");
@@ -231,7 +363,13 @@ public sealed class AutonomousPauseTests
             return Task.FromResult(Detail);
         }
 
-        public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummary>>(Chats);
+        public Task ListGate { get; set; } = Task.CompletedTask;
+        public async Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token)
+        {
+            var listed = Chats.ToArray();
+            await ListGate;
+            return listed;
+        }
         public List<ChatSummary> Chats { get; } = [];
         public Task<bool> DecideAsync(string chat, string tool, string prompt, bool allow, Google.Protobuf.ByteString proof, CancellationToken token) => Task.FromResult(true);
         public List<Wire.PersistedTurn> History { get; } = [];

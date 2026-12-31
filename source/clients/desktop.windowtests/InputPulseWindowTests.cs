@@ -174,10 +174,48 @@ public sealed class InputPulseWindowTests
         });
     }
 
+    [AvaloniaFact]
+    public async Task ListedPausePaintsHeaderAndAnUnopenedChatThenClears()
+    {
+        Wire.Conversation[] listed =
+        [
+            new() { Id = Pending, Title = "Paused before restart", AutonomyPaused = true },
+            new() { Id = Other, Title = "Other chat" }
+        ];
+        await WithWindow(async f =>
+        {
+            var window = f.Window;
+            var row = Assert.Single(Rows(window, Pending)); // only the folder copy: never opened
+            var other = Rows(window, Other)[0];
+            Assert.True(window.InputPulseRunning);
+            var left = new Point(2, 14);
+            using (var active = window.CaptureRenderedFrame()!)
+            {
+                Assert.NotEqual(Resource(window, "Deep"), Pixel(active, left));
+                Assert.Equal(Pixel(active, left), Pixel(active, Swatch(window, row)));
+                Assert.NotEqual(Pixel(active, left), Pixel(active, Swatch(window, other)));
+            }
+
+            listed[0].AutonomyPaused = false; // answered in another client
+            await f.Model.RefreshMetadataAsync();
+            Settle(window);
+            Assert.False(window.InputPulseRunning);
+            using (var idle = window.CaptureRenderedFrame()!)
+                Assert.Equal(Resource(window, "Deep"), Pixel(idle, left));
+            Assert.All(Rows(window, Pending), r => Assert.Null(PulseLayer(r).Background));
+
+            listed[0].AutonomyPaused = true;
+            await f.Model.RefreshMetadataAsync();
+            Settle(window);
+            Assert.True(window.InputPulseRunning);
+            Assert.NotNull(PulseLayer(Assert.Single(Rows(window, Pending))).Background);
+        }, listed);
+    }
+
     private static Border PulseLayer(Border row) => row.GetVisualDescendants().OfType<Border>()
         .Single(b => b.Classes.Contains("input-pulse-layer"));
 
-    private static async Task WithWindow(Func<Fixture, Task> test)
+    private static async Task WithWindow(Func<Fixture, Task> test, Wire.Conversation[]? listed = null)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var root = Directory.CreateTempSubdirectory("desktop-input-pulse-");
@@ -186,7 +224,7 @@ public sealed class InputPulseWindowTests
             var changes = Channel.CreateUnbounded<Wire.InputRequestState>();
             await using var agent = await LoopbackAgent.StartAsync(deadline.Token, credentialsDisabled: true,
                 viewer: new(new() { HostInstance = "fixture", Contract = "contract", SchemaVersion = 1 }),
-                inputs: new(new Wire.InputRequestState { ConversationId = Pending, Snapshot = true }) { Changes = changes });
+                inputs: new(new Wire.InputRequestState { ConversationId = Pending, Snapshot = true }) { Changes = changes }, conversations: listed);
             var identity = new Wire.LifecycleIdentity
             { Host = "fixture", Contract = "contract", Schema = 1, Build = "a", Store = Path.Combine(root.FullName, "store") };
             var tokenFile = Path.Combine(root.FullName, "token");
@@ -194,12 +232,12 @@ public sealed class InputPulseWindowTests
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(tokenFile, UnixFileMode.UserRead);
             var selection = Path.Combine(root.FullName, "owner.json");
             File.WriteAllText(selection, JsonSerializer.Serialize(new { Identity = identity, Endpoint = agent.Address,
-                TokenFile = tokenFile, Conversation = Pending, Epoch = "current" }));
+                TokenFile = tokenFile, Conversation = listed == null ? Pending : Other, Epoch = "current" }));
             using var session = await AgentSession.AttachPinnedAsync(selection, deadline.Token);
             var model = new WorkspaceViewModel();
             await model.LoadAsync(session, agent.Address, deadline.Token);
             await model.ConfigureNavigationAsync("fixture", new ChatNavigation(Path.Combine(root.FullName, "navigation.json")));
-            model.OpenChat(model.Chats.Single(c => c.Id == Pending));
+            if (listed == null) model.OpenChat(model.Chats.Single(c => c.Id == Pending));
             model.Selected = model.Chats.Single(c => c.Id == Other);
             await model.HistoryLoaded;
             var window = new MainWindow { DataContext = model };
