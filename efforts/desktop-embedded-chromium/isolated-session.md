@@ -39,3 +39,9 @@ From `source/clients/desktop.nativecheck/cef`, run `bash build.sh /absolute/path
 2. On the dedicated desktop, from that directory run `python3 -I check.py ./cefsimple.app/Contents/MacOS/cefsimple --input`. Deny any unexpected prompt, interrupt the test and record the item name without secrets. Absence of diagnostics does not prove encryption.
 3. Check first and repeat startup, local rendering and rejection of the loopback self-signed certificate. Record sandbox, listener and before/after process counts. Record interactive results separately: use synthetic text, composition, Tab, clicks, scroll, resize across 600 points, focus return and display scaling. Close within 90 seconds. Never enter credentials.
 4. This test does not clear the production pane. Actual tab switching, overlays, renderer recovery, network enforcement, clearing, broker and release checks remain separate.
+
+### 2026-12-30 — Native initialization only, current account
+
+With permission for a dedicated test Keychain item, a temporary signed build used the patched Avalonia library and the same child view. It processed queued layout work before initialization. Its native startup function returned immediately after `CefInitialize`, without creating a browser or loading a page. The normal test account restriction is unchanged.
+
+The signature, bundle and duplicate-class checks passed. From child view startup, initialization began at 25 ms and finished at 83 ms. The first message pump and two Avalonia timer callbacks returned. Shutdown finished at 365 ms. Exit status was 0, with no test profile directories or matching processes left. Keychain contents were not inspected. This does not test renderer startup or resolve the earlier stall with a browser attached.
