@@ -1,5 +1,7 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
@@ -28,6 +30,15 @@ public sealed class DesktopApp : Application
     {
         Styles.Add(new FluentTheme());
         Styles.Add(new ActionButtonStyles());
+        // Dialogs use the same page and text colors as the main window.
+        Styles.Add(new Style(x => x.OfType<Window>())
+        {
+            Setters =
+            {
+                new Setter(Window.BackgroundProperty, new DynamicResourceExtension("Deep")),
+                new Setter(Window.ForegroundProperty, new DynamicResourceExtension("Body")),
+            }
+        });
         Resources.ThemeDictionaries[ThemeVariant.Dark] = Palette.Dark;
         Resources.ThemeDictionaries[ThemeVariant.Light] = Palette.Daylight;
     }

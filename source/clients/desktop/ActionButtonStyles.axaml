@@ -3,8 +3,8 @@
   <!-- The one source for ordinary action buttons (approved design B), loaded by DesktopApp so every window,
        dialog and headless test shares it. Use one class per button:
          action-primary    the main action: orange tint and outline, solid orange with dark text on hover
-         action-secondary  neutral and transparent
-         action-danger     Stop and destructive actions: the primary recipe in red
+         action-secondary  Cancel, Deny and other neutral actions: transparent with a neutral outline
+         action-danger     Stop and destructive actions: the primary recipe in true red (Danger, not the Error text color)
        Set sizes locally where needed, but not colors: local values would override the hover states.
        The fill is a separate layer whose opacity tints at rest and goes solid on hover, so every palette
        stays readable. The play glyph lives in the template and shows only with the extra "run" class. -->
@@ -14,6 +14,10 @@
     <Setter Property="CornerRadius" Value="6"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <!-- Templated controls clip by default, which would hide the focus ring outside the frame. -->
+    <Setter Property="ClipToBounds" Value="False"/>
+    <!-- PART_Focus is the focus ring; Fluent's black and white one would cover the outline. -->
+    <Setter Property="FocusAdorner" Value="{x:Null}"/>
     <Setter Property="Template">
       <ControlTemplate>
         <!-- The cursor is set here, not in a Setter, because app styles can load before the platform has cursors. -->
@@ -55,17 +59,16 @@
   </Style>
 
   <Style Selector="Button.action-danger">
-    <Setter Property="Background" Value="{DynamicResource Error}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource Error}"/>
-    <Setter Property="Foreground" Value="{DynamicResource Error}"/>
+    <Setter Property="Background" Value="{DynamicResource Danger}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Danger}"/>
+    <Setter Property="Foreground" Value="{DynamicResource DangerInk}"/>
   </Style>
   <Style Selector="Button.action-danger:pointerover:not(:disabled), Button.action-danger:pressed:not(:disabled)">
-    <Setter Property="Foreground" Value="{DynamicResource Deep}"/>
+    <Setter Property="Foreground" Value="White"/>
   </Style>
 
-  <Style Selector="Button.action-primary /template/ Border#PART_Tint, Button.action-danger /template/ Border#PART_Tint">
-    <Setter Property="Opacity" Value="0.16"/>
-  </Style>
+  <Style Selector="Button.action-primary /template/ Border#PART_Tint"><Setter Property="Opacity" Value="0.14"/></Style>
+  <Style Selector="Button.action-danger /template/ Border#PART_Tint"><Setter Property="Opacity" Value="0.16"/></Style>
   <Style Selector="Button.action-primary:pointerover:not(:disabled) /template/ Border#PART_Tint, Button.action-danger:pointerover:not(:disabled) /template/ Border#PART_Tint">
     <Setter Property="Opacity" Value="1"/>
   </Style>
@@ -75,11 +78,11 @@
 
   <Style Selector="Button.action-secondary">
     <Setter Property="Background" Value="{DynamicResource Line}"/>
-    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Muted}"/>
     <Setter Property="Foreground" Value="{DynamicResource Body}"/>
   </Style>
   <Style Selector="Button.action-secondary:pointerover:not(:disabled), Button.action-secondary:pressed:not(:disabled)">
-    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Strong}"/>
     <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
   </Style>
   <Style Selector="Button.action-secondary /template/ Border#PART_Tint"><Setter Property="Opacity" Value="0"/></Style>
@@ -90,6 +93,10 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Gold}"/>
   </Style>
   <Style Selector="Button.action-primary:disabled, Button.action-secondary:disabled, Button.action-danger:disabled">
-    <Setter Property="Opacity" Value="0.45"/>
+    <Setter Property="Opacity" Value="0.7"/>
+  </Style>
+  <!-- Disabled buttons lose their tint, so the dimmed label stays readable. -->
+  <Style Selector="Button.action-primary:disabled /template/ Border#PART_Tint, Button.action-danger:disabled /template/ Border#PART_Tint">
+    <Setter Property="Opacity" Value="0"/>
   </Style>
 </Styles>

@@ -59,6 +59,24 @@ public sealed class SetupWizardNavigationTests
         Assert.Empty(app.Agent.Writes);
     }
 
+    // The wizard is not modal, so the theme can change while it is open.
+    [AvaloniaFact]
+    public async Task WizardFollowsTheOwnerTheme()
+    {
+        using var app = new Fixture();
+        Palette.Apply(app.Owner, "synthwave");
+        var wizard = await app.OpenAsync();
+        DialogThemeTests.AssertPalette(app.Owner, wizard, "synthwave");
+        foreach (var theme in Palette.Names)
+        {
+            Palette.Apply(app.Owner, theme);
+            wizard.UpdateLayout();
+            DialogThemeTests.AssertPalette(app.Owner, wizard, theme);
+            ActionButtonProbe.Check(wizard, ButtonFor(wizard, "Next"), "action-primary");
+            ActionButtonProbe.Check(wizard, ButtonFor(wizard, "Cancel"), "action-secondary");
+        }
+    }
+
     [AvaloniaFact]
     public async Task LocalTierPickersFilterModelsAndResumeBeforeApplying()
     {

@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -8,6 +9,12 @@ internal static class Palette
 {
     internal static readonly string[] Names =
         ["cr4k3r_j4x", "phosphor", "synthwave", "daylight", "meadow", "dawnwave"];
+
+    // Owned windows do not inherit their owner's resources, so every dialog copies the palette when it gets an owner.
+    static Palette() => WindowBase.OwnerProperty.Changed.AddClassHandler<Window>((dialog, change) =>
+    {
+        if (change.NewValue is Window owner) CopyTo(owner, dialog);
+    });
 
     internal static ResourceDictionary Dark => Create(false);
     internal static ResourceDictionary Daylight => Create(true);
@@ -65,13 +72,32 @@ internal static class Palette
         foreach (var entry in palette)
             window.Resources[entry.Key] = entry.Value;
         window.RequestedThemeVariant = light ? ThemeVariant.Light : ThemeVariant.Dark;
+        foreach (var owned in window.OwnedWindows) CopyTo(window, owned);
     }
+
+    private static void CopyTo(Window owner, Window dialog)
+    {
+        // Without an applied palette, both windows use the application defaults.
+        if (!owner.Resources.ContainsKey("Deep")) return;
+        foreach (var key in Keys)
+            if (owner.Resources.TryGetValue(key, out var value)) dialog.Resources[key] = value;
+        dialog.RequestedThemeVariant = owner.RequestedThemeVariant;
+        foreach (var owned in dialog.OwnedWindows) CopyTo(dialog, owned);
+    }
+
+    // Stop and destructive buttons: a true red on every theme. Error stays the theme's own text color, which can be pink.
+    private static SolidColorBrush Danger(bool light) => Brush(light ? "#A50E0E" : "#DC2626");
+    // Red text is too dim on dark backgrounds, so dark themes use white.
+    private static SolidColorBrush DangerInk(bool light) => Brush(light ? "#A50E0E" : "#FFFFFF");
 
     internal static readonly (string Role, string Key)[] ActivityRoles =
     [
         ("activity_base", "ActivityBase"), ("activity_peak", "ActivityPeak"),
         ("spinner_base", "SpinnerBase"), ("spinner_peak", "SpinnerPeak"),
     ];
+
+    // Declared after ActivityRoles: Create reads it, and static fields initialize in order.
+    private static readonly object[] Keys = [.. Create(false).Keys];
 
     private static SolidColorBrush Brush(string color) => new(Color.Parse(color));
 
@@ -98,6 +124,8 @@ internal static class Palette
         ["Body"] = Brush(light ? primary : bright),
         ["Strong"] = Brush(light ? primary : bright),
         ["Error"] = Brush(error),
+        ["Danger"] = Danger(light),
+        ["DangerInk"] = DangerInk(light),
         ["Warning"] = Brush(warn),
         ["Success"] = Brush(success),
         ["Attachment"] = Brush(bufferCode),
@@ -138,6 +166,8 @@ internal static class Palette
             ["Body"] = Brush(daylight ? "#3B3020" : "#F2E8D9"),
             ["Strong"] = Brush(daylight ? "#3B3020" : "#FFFFFF"),
             ["Error"] = Brush(daylight ? "#B23A3A" : "#FF7878"),
+            ["Danger"] = Danger(daylight),
+            ["DangerInk"] = DangerInk(daylight),
             ["Warning"] = Brush(daylight ? "#9A2D00" : "#FFD24D"),
             ["Success"] = Brush(daylight ? "#1E7A3C" : "#A9CE21"),
             ["Attachment"] = Brush(daylight ? "#174E7A" : "#D9F4FF"),

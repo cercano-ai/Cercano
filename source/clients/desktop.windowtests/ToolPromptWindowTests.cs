@@ -254,7 +254,7 @@ public class ToolPromptWindowTests
             Assert.Empty(fixture.Decisions);
             approve.IsEnabled = false;
             window.UpdateLayout();
-            Assert.Equal(0.45, approve.Opacity, 3);
+            Assert.Equal(0.7, approve.Opacity, 3);
             Hover(window, approve);
             Assert.Equal(Brush(window, "Orange"), SolidColor(approve.Foreground));
             Click(window, approve);

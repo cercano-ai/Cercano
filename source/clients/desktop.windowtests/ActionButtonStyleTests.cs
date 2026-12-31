@@ -149,7 +149,7 @@ public sealed class ActionButtonStyleTests
 
             button.IsEnabled = false;
             window.UpdateLayout();
-            Assert.Equal(0.45, button.Opacity, 3);
+            Assert.Equal(0.7, button.Opacity, 3);
             window.MouseDown(center, MouseButton.Left);
             window.MouseUp(center, MouseButton.Left);
             Assert.Equal(1, clicks);
@@ -234,10 +234,12 @@ internal static class ActionButtonProbe
         var (color, solid, solidInk) = kind switch
         {
             "action-primary" => (Role("Orange"), Role("ApproveHover"), Role("ApproveHoverInk")),
-            "action-danger" => (Role("Error"), Role("Error"), Role("Deep")),
+            "action-danger" => (Role("Danger"), Role("Danger"), Colors.White),
             _ => (Role("Line"), default, Role("Strong")),
         };
         var neutral = kind == "action-secondary";
+        var restInk = neutral ? Role("Body") : kind == "action-danger" ? Role("DangerInk") : color;
+        var tint = kind == "action-danger" ? 0.16 : 0.14;
         void Expect(string state, string part, Color expected, Color actual)
         {
             if (Math.Abs(expected.R - actual.R) > 2 || Math.Abs(expected.G - actual.G) > 2 ||
@@ -249,12 +251,12 @@ internal static class ActionButtonProbe
         var size = button.Bounds.Size;
         var origin = button.TranslatePoint(default, window)!.Value;
         var inside = origin + new Point(size.Width - 5, size.Height / 2);
-        var page = Pixel(window, origin + new Point(size.Width / 2, -2));
+        var page = Pixel(window, origin + new Point(size.Width / 2, -5));
         void AtRest(string state)
         {
-            Expect(state, "fill", neutral ? page : Blend(page, color, 0.16), Pixel(window, inside));
-            Expect(state, "ink", neutral ? Role("Body") : color, Solid(button.Foreground));
-            Expect(state, "border", neutral ? Colors.Transparent : color, Solid(button.BorderBrush));
+            Expect(state, "fill", neutral ? page : Blend(page, color, tint), Pixel(window, inside));
+            Expect(state, "ink", restInk, Solid(button.Foreground));
+            Expect(state, "border", neutral ? Role("Muted") : color, Solid(button.BorderBrush));
         }
 
         AtRest("rest");
@@ -262,6 +264,7 @@ internal static class ActionButtonProbe
         Assert.True(button.IsPointerOver, $"{button.Content} is not hoverable");
         Expect("hover", "fill", neutral ? Blend(page, color, 0.45) : solid, Pixel(window, inside));
         Expect("hover", "ink", solidInk, Solid(button.Foreground));
+        Expect("hover", "border", neutral ? Role("Strong") : solid, Solid(button.BorderBrush));
         Assert.Equal(size, button.Bounds.Size);
         Move(window, Away);
         Assert.False(button.IsPointerOver);
