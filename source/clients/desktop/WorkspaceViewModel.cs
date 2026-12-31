@@ -247,7 +247,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     }
     public IEnumerable<ChatSummary> Chats => history.Where(c =>
         c.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-        c.Project.Contains(query, StringComparison.OrdinalIgnoreCase));
+        c.Project.Contains(query, StringComparison.OrdinalIgnoreCase) || ProjectNameMatches(c.Id, query));
     private string? OwnerId => (agent as ITurnSession)?.PinnedConversation;
     private bool Owns(string id) => OwnerId is { } pin ? pin == id && IsLiveOwner(agent!) : startedHere.Contains(id);
     internal Func<CancellationToken, Task<IAgentSession>>? AcquireChat { get; set; }

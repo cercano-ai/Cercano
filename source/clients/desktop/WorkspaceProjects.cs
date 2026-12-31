@@ -81,6 +81,9 @@ public sealed partial class WorkspaceViewModel
         Changed(nameof(ProjectUndoLabel));
         Changed(nameof(ProjectUndoConflicts));
         Changed(nameof(HasPendingProjectRetry));
+        FollowSelectedGroup();
+        Changed(nameof(NamedProjects));
+        Changed(nameof(CanOrganizeProjects));
         Changed(nameof(Chats)); // search also matches project names
         Changed(nameof(Sidebar));
     }

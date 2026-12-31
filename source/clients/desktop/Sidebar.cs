@@ -11,8 +11,16 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
     public bool IsChat => Chat != null;
     public bool Paging { get; init; }
     public bool ShowFewer { get; init; }
-    internal string? PagingProject { get; init; } // null is Recents; "" is the No project group.
-    public string PagingAction => $"{Label} in {(PagingProject == null ? "Recents" : PagingProject.Length == 0 ? "No project" : PagingProject)}";
+    internal string? PagingProject { get; init; } // null is Recents; otherwise the group key ("" is the No project folder group).
+    internal string? PagingGroupName { get; init; }
+    public string PagingAction => $"{Label} in {(PagingProject == null ? "Recents" : PagingGroupName ?? (PagingProject.Length == 0 ? "No project" : PagingProject))}";
+    /// <summary>A named-project group (agent membership), or Unfiled. False for folder groups.</summary>
+    public bool NamedGroup { get; init; }
+    /// <summary>The agent project ID of a named group header; null for Unfiled and folder groups.</summary>
+    public string? ProjectId { get; init; }
+    public bool UnfiledGroup => NamedGroup && ProjectId == null && ProjectKey != null;
+    /// <summary>For a chat row: its agent project, or null when Unfiled or projects are unsupported.</summary>
+    public string? ChatProjectId => Chat is { } chat && Model.NamedProjects ? Model.Projects.ProjectOf(chat.Id) : null;
     internal void ChangePage() => Model.ChangeSidebarPage(PagingProject, ShowFewer);
     public bool ProjectHeader => ProjectKey != null;
     public bool ArchiveHeader { get; init; }
@@ -24,13 +32,14 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
     public string FoldAction => CanToggleFold ? $"{(Collapsed ? "Expand" : "Collapse")} {Label}" : Label;
     // Project rows: folder name is primary, the abbreviated path is muted secondary text.
     public string ProjectHeading => $"{ProjectChevron}  {ProjectName}";
-    public string ProjectName => ProjectKey is { Length: > 0 } key && Path.GetFileName(key.TrimEnd('/', '\\')) is { Length: > 0 } name
+    public string ProjectName => !NamedGroup && ProjectKey is { Length: > 0 } key && Path.GetFileName(key.TrimEnd('/', '\\')) is { Length: > 0 } name
         ? name : Label;
     public string? ProjectPath
     {
         get
         {
-            if (ProjectKey is not { Length: > 0 } key || key == ProjectName) return null;
+            // Named groups are not folders: their key is an identity, never a path to show.
+            if (NamedGroup || ProjectKey is not { Length: > 0 } key || key == ProjectName) return null;
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             return home.Length != 0 && key.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.Ordinal)
                 ? "~" + key[home.Length..] : key;
@@ -89,8 +98,9 @@ public sealed partial class WorkspaceViewModel
             expandedProjects.Clear();
             expandedProjects.UnionWith(state.ExpandedProjects);
             revealedProjects.Clear();
+            revealedKey = null;
             // A chat already active when folds arrive stays visible.
-            if (Selected is { } active && !state.Pins.Contains(active.Id)) revealedProjects.Add(active.Project);
+            if (Selected is { } active && !state.Pins.Contains(active.Id)) revealedProjects.Add(revealedKey = SidebarGroupKey(active));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -118,14 +128,14 @@ public sealed partial class WorkspaceViewModel
             }
             var searching = Query.Length != 0;
             var cutoff = DateTimeOffset.UtcNow.AddDays(-30);
-            var projects = visible.Values.GroupBy(c => c.Project).Select(project =>
+            var projects = SidebarGroups(visible.Values, searching).Select(group =>
             {
                 // OrderBy is stable: equal activity (including unknowns) keeps inventory order.
-                var ordered = project.OrderByDescending(c => c.LastActivity).ToArray();
-                var collapsed = !searching && ProjectFolded(project.Key);
-                var extra = projectExtras.GetValueOrDefault(project.Key);
+                var ordered = group.Chats.OrderByDescending(c => c.LastActivity).ToArray();
+                var collapsed = !searching && ProjectFolded(group.Key);
+                var extra = projectExtras.GetValueOrDefault(group.Key);
                 var shown = collapsed ? [] : searching ? ordered : ProjectPage(ordered, cutoff, extra);
-                return (project.Key, Collapsed: collapsed, Shown: shown, Total: ordered.Length, Extra: extra);
+                return (group.Key, group.Label, group.Named, group.ProjectId, Collapsed: collapsed, Shown: shown, Total: ordered.Length, Extra: extra);
             }).ToArray();
             if (!searching)
             {
@@ -140,15 +150,18 @@ public sealed partial class WorkspaceViewModel
             // Search reveals all matches without changing folds or paging state.
             foreach (var project in projects)
             {
-                yield return new(project.Key.Length == 0 ? "No project" : project.Key, null, false, this)
+                yield return new(project.Label, null, false, this)
                 {
                     ProjectKey = project.Key,
-                    Collapsed = project.Collapsed
+                    Collapsed = project.Collapsed,
+                    NamedGroup = project.Named,
+                    ProjectId = project.ProjectId
                 };
                 if (project.Collapsed) continue;
                 foreach (var chat in project.Shown) yield return Entry(chat);
                 if (!searching)
-                    foreach (var control in PagingRows(project.Key, project.Total - project.Shown.Length, project.Extra))
+                    foreach (var control in PagingRows(project.Key, project.Total - project.Shown.Length, project.Extra,
+                                 project.Named ? project.Label : null))
                         yield return control;
             }
             var archived = matches.Where(c => c.Archived).OrderByDescending(c => c.LastActivity).ToArray();
@@ -186,14 +199,56 @@ public sealed partial class WorkspaceViewModel
         return ordered.Where(expanded.Contains).ToArray();
     }
 
-    private IEnumerable<SidebarEntry> PagingRows(string? project, int hidden, int extra)
+    private IEnumerable<SidebarEntry> PagingRows(string? project, int hidden, int extra, string? groupName = null)
     {
         if (hidden > 0)
             yield return new($"Show {Math.Min(PageSize, hidden)} more · {hidden} hidden", null, false, this)
-                { Paging = true, PagingProject = project };
+                { Paging = true, PagingProject = project, PagingGroupName = groupName };
         if (extra > 0)
             yield return new("Show fewer", null, false, this)
-                { Paging = true, ShowFewer = true, PagingProject = project };
+                { Paging = true, ShowFewer = true, PagingProject = project, PagingGroupName = groupName };
+    }
+
+    // Group keys share one fold/paging namespace with folder keys, so named keys carry a
+    // prefix no folder key can have (folder keys are absolute paths or "" for No project).
+    internal const string UnfiledGroupKey = "unfiled:";
+    internal static string ProjectGroupKey(string projectId) => "project:" + projectId;
+
+    /// <summary>True when the sidebar groups by agent membership; otherwise it keeps folder groups.</summary>
+    public bool NamedProjects => projectSupport == ProjectSupport.Supported;
+
+    /// <summary>The fold/paging key of the group that shows <paramref name="chat"/>.</summary>
+    internal string SidebarGroupKey(ChatSummary chat) => !NamedProjects ? chat.Project
+        : projectState.ProjectOf(chat.Id) is { } id ? ProjectGroupKey(id) : UnfiledGroupKey;
+
+    private bool ProjectNameMatches(string chatId, string text) =>
+        NamedProjects && projectState.ProjectOf(chatId) is { } id &&
+        projectState.Projects.FirstOrDefault(p => p.Id == id)?.Name.Contains(text, StringComparison.OrdinalIgnoreCase) == true;
+
+    private sealed record SidebarGroup(string Key, string Label, bool Named, string? ProjectId, IReadOnlyList<ChatSummary> Chats);
+
+    private IEnumerable<SidebarGroup> SidebarGroups(IEnumerable<ChatSummary> chats, bool searching)
+    {
+        if (!NamedProjects)
+        {
+            // Unknown (snapshot not read yet) or older agents: the original folder grouping.
+            foreach (var folder in chats.GroupBy(c => c.Project))
+                yield return new(folder.Key, folder.Key.Length == 0 ? "No project" : folder.Key, false, null, folder.ToArray());
+            yield break;
+        }
+        var members = chats.ToLookup(c => projectState.ProjectOf(c.Id) ?? "");
+        // Projects by name, then identity, so renames reorder but never lose the fold.
+        foreach (var project in projectState.Projects
+                     .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id, StringComparer.Ordinal))
+        {
+            var rows = members[project.Id].ToArray();
+            // Empty projects stay visible, except while searching for something they don't match.
+            if (searching && rows.Length == 0 && !project.Name.Contains(Query, StringComparison.OrdinalIgnoreCase)) continue;
+            yield return new(ProjectGroupKey(project.Id), string.IsNullOrWhiteSpace(project.Name) ? "Untitled project" : project.Name,
+                true, project.Id, rows);
+        }
+        var unfiled = members[""].ToArray();
+        if (unfiled.Length != 0) yield return new(UnfiledGroupKey, "Unfiled", true, null, unfiled);
     }
 
     internal void ChangeSidebarPage(string? project, bool fewer)
@@ -212,8 +267,21 @@ public sealed partial class WorkspaceViewModel
     // a later explicit collapse or a search keeps winning until the next selection.
     private void RevealSelected(ChatSummary chat)
     {
-        if (!state.Pins.Contains(chat.Id)) revealedProjects.Add(chat.Project);
+        if (!state.Pins.Contains(chat.Id)) revealedProjects.Add(revealedKey = SidebarGroupKey(chat));
         RevealSidebarChat?.Invoke(chat.Id);
+    }
+
+    // The group key the active chat was last revealed under. When the snapshot first arrives
+    // (folder → named) or the chat is filed elsewhere, the reveal follows it once; an explicit
+    // collapse of the same group still wins because the key is unchanged.
+    private string? revealedKey;
+
+    private void FollowSelectedGroup()
+    {
+        if (Selected is not { } chat || state.Pins.Contains(chat.Id) || revealedKey == null) return;
+        var key = SidebarGroupKey(chat);
+        if (key == revealedKey) return;
+        revealedProjects.Add(revealedKey = key);
     }
 
     private bool ProjectFolded(string project) =>
