@@ -37,6 +37,9 @@ public sealed class ChatNavigation
         agents = Load(this.path);
     }
 
+    /// <summary>The preferences file; sibling device-local stores (e.g. the organizer invitation) live beside it.</summary>
+    internal string FilePath => path;
+
     /// <summary>Returns a stable snapshot in pin order and newest-opened-first order.</summary>
     public ChatNavigationSnapshot Get(string agentId)
     {

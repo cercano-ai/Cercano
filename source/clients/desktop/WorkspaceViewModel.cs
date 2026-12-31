@@ -58,6 +58,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         ClearSuggestion(); // a freshly loaded session owns different chats
         connectedStatus = $"{address}  ·  {chats.Count} chats";
         history = chats;
+        OrganizerHistoryDiscovered(chats); // Phase 5: the invitation counts only pre-existing chats
         ChatSummary? owner = null;
         if (session is ITurnSession { PinnedConversation: { } id })
         {
@@ -496,6 +497,10 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         }
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         // Selection, recap refreshes and renames all republish the sidebar.
-        if (name == nameof(Sidebar)) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarRecap)));
+        if (name == nameof(Sidebar))
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarRecap)));
+            if (organizerDiscovered || organizerInvitationShown) RefreshOrganizerInvitation();
+        }
     }
 }

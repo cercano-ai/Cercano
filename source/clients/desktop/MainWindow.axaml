@@ -501,6 +501,28 @@
               </Style>
             </Button.Styles>
           </Button>
+          <!-- Phase 5 item 1: lasting Organize projects entry point (also on the Unfiled header menu) and the one-time invitation. -->
+          <Button x:Name="SidebarOrganizeProjects" Click="OrganizeProjectsClick" IsVisible="{Binding CanOrganizeProjects}"
+                  IsEnabled="{Binding CanOpenProjectOrganizer}" Content="Organize projects…"
+                  AutomationProperties.Name="Organize projects"
+                  AutomationProperties.HelpText="Review suggested projects for unfiled chats. Nothing is analyzed or changed until you ask."
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="0"
+                  Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                  Foreground="{DynamicResource Chat}" Padding="28,4,11,4" CornerRadius="6" FontSize="13"/>
+          <Border x:Name="OrganizerInvitation" IsVisible="{Binding ShowOrganizerInvitation}" Margin="4,4,4,2" Padding="10,8"
+                  CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource Muted}">
+            <StackPanel Spacing="6">
+              <TextBlock x:Name="OrganizerInvitationText" Text="{Binding OrganizerInvitationText}" TextWrapping="Wrap" FontSize="12"
+                         Foreground="{DynamicResource Chat}"/>
+              <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                <Button x:Name="OrganizerInvitationNotNow" Classes="action-secondary" Content="Not now" Click="DismissOrganizerInvitation"
+                        AutomationProperties.Name="Not now" FontSize="12" Padding="8,3"/>
+                <Button x:Name="OrganizerInvitationAccept" Classes="action-primary" Content="Organize projects…" Click="AcceptOrganizerInvitation"
+                        IsEnabled="{Binding CanOpenProjectOrganizer}" AutomationProperties.Name="Organize projects now"
+                        AutomationProperties.HelpText="{Binding OrganizerInvitationText}" FontSize="12" Padding="8,3"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
           <!-- Phase 3 item 4: labeled project Undo (newest shared project action only). No key binding: Ctrl/Cmd+Z stays with text editors. -->
           <StackPanel x:Name="ProjectUndoArea" IsVisible="{Binding CanOrganizeProjects}">
             <Button x:Name="SidebarProjectUndo" Click="UndoProject" Content="{Binding ProjectUndoLabel}"

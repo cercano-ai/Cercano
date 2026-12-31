@@ -65,7 +65,8 @@ public partial class MainWindow
         if (entry == null || DataContext is not WorkspaceViewModel { CanOrganizeProjects: true, ChangingChat: false } model) return false;
         if (entry.Chat is { } chat) BuildChatMenu(menu, chat, model);
         else if (entry is { ProjectHeader: true, NamedGroup: true, ProjectId: { } id } && model.FindProject(id) is { } project) BuildProjectMenu(menu, project, model);
-        return menu.Items.Count > 0; // Unfiled, folders, Archived and section labels have no menu.
+        else if (entry.UnfiledGroup) BuildUnfiledMenu(menu, model); // Phase 5: Organize projects
+        return menu.Items.Count > 0; // Folders, Archived and section labels have no menu.
     }
 
     private void BuildChatMenu(ContextMenu menu, ChatSummary chat, WorkspaceViewModel model)

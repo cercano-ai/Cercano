@@ -60,6 +60,9 @@ const (
 	Agent_MutateProjects_FullMethodName                        = "/agent.Agent/MutateProjects"
 	Agent_UndoProjectAction_FullMethodName                     = "/agent.Agent/UndoProjectAction"
 	Agent_CreateProjectChat_FullMethodName                     = "/agent.Agent/CreateProjectChat"
+	Agent_GetOrganizerCounts_FullMethodName                    = "/agent.Agent/GetOrganizerCounts"
+	Agent_AnalyzeProjectOrganization_FullMethodName            = "/agent.Agent/AnalyzeProjectOrganization"
+	Agent_ApplyOrganizerReview_FullMethodName                  = "/agent.Agent/ApplyOrganizerReview"
 	Agent_ListSubAgents_FullMethodName                         = "/agent.Agent/ListSubAgents"
 	Agent_DismissSubAgent_FullMethodName                       = "/agent.Agent/DismissSubAgent"
 	Agent_ReopenSubAgent_FullMethodName                        = "/agent.Agent/ReopenSubAgent"
@@ -240,6 +243,21 @@ type AgentClient interface {
 	// CreateProjectChat creates an ordinary chat row inside a project, using
 	// the explicit work_dir or else the project's default directory.
 	CreateProjectChat(ctx context.Context, in *CreateProjectChatRequest, opts ...grpc.CallOption) (*CreateProjectChatResponse, error)
+	// Project organizer. Suggestions are review-only; only
+	// ApplyOrganizerReview writes, as one batch action (one Undo step).
+	// GetOrganizerCounts counts eligible unfiled chats without any model call.
+	GetOrganizerCounts(ctx context.Context, in *GetOrganizerCountsRequest, opts ...grpc.CallOption) (*OrganizerCounts, error)
+	// AnalyzeProjectOrganization reads bounded metadata (titles, folder base
+	// names, project names; archived chats and saved recaps only when
+	// requested) and asks the Project organizer route for suggestions. It
+	// writes nothing and returns an expiring review bound to the caller and
+	// the agent's store.
+	AnalyzeProjectOrganization(ctx context.Context, in *AnalyzeProjectOrganizationRequest, opts ...grpc.CallOption) (*OrganizerReview, error)
+	// ApplyOrganizerReview applies the user's edited review atomically. Stale,
+	// unknown, archived or changed chats reject the whole request (ABORTED or
+	// INVALID_ARGUMENT, nothing written). Retrying with the same review_id,
+	// action_id and request returns the stored result.
+	ApplyOrganizerReview(ctx context.Context, in *ApplyOrganizerReviewRequest, opts ...grpc.CallOption) (*ProjectMutationResponse, error)
 	// ListSubAgents returns the persisted sub-agent (dispatch) conversations
 	// spawned under a parent conversation, in spawn order. The CLI calls this on
 	// resume to reopen each sub-agent chat tab, populated from the persisted
@@ -904,6 +922,36 @@ func (c *agentClient) CreateProjectChat(ctx context.Context, in *CreateProjectCh
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CreateProjectChatResponse)
 	err := c.cc.Invoke(ctx, Agent_CreateProjectChat_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentClient) GetOrganizerCounts(ctx context.Context, in *GetOrganizerCountsRequest, opts ...grpc.CallOption) (*OrganizerCounts, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OrganizerCounts)
+	err := c.cc.Invoke(ctx, Agent_GetOrganizerCounts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentClient) AnalyzeProjectOrganization(ctx context.Context, in *AnalyzeProjectOrganizationRequest, opts ...grpc.CallOption) (*OrganizerReview, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OrganizerReview)
+	err := c.cc.Invoke(ctx, Agent_AnalyzeProjectOrganization_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentClient) ApplyOrganizerReview(ctx context.Context, in *ApplyOrganizerReviewRequest, opts ...grpc.CallOption) (*ProjectMutationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProjectMutationResponse)
+	err := c.cc.Invoke(ctx, Agent_ApplyOrganizerReview_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1808,6 +1856,21 @@ type AgentServer interface {
 	// CreateProjectChat creates an ordinary chat row inside a project, using
 	// the explicit work_dir or else the project's default directory.
 	CreateProjectChat(context.Context, *CreateProjectChatRequest) (*CreateProjectChatResponse, error)
+	// Project organizer. Suggestions are review-only; only
+	// ApplyOrganizerReview writes, as one batch action (one Undo step).
+	// GetOrganizerCounts counts eligible unfiled chats without any model call.
+	GetOrganizerCounts(context.Context, *GetOrganizerCountsRequest) (*OrganizerCounts, error)
+	// AnalyzeProjectOrganization reads bounded metadata (titles, folder base
+	// names, project names; archived chats and saved recaps only when
+	// requested) and asks the Project organizer route for suggestions. It
+	// writes nothing and returns an expiring review bound to the caller and
+	// the agent's store.
+	AnalyzeProjectOrganization(context.Context, *AnalyzeProjectOrganizationRequest) (*OrganizerReview, error)
+	// ApplyOrganizerReview applies the user's edited review atomically. Stale,
+	// unknown, archived or changed chats reject the whole request (ABORTED or
+	// INVALID_ARGUMENT, nothing written). Retrying with the same review_id,
+	// action_id and request returns the stored result.
+	ApplyOrganizerReview(context.Context, *ApplyOrganizerReviewRequest) (*ProjectMutationResponse, error)
 	// ListSubAgents returns the persisted sub-agent (dispatch) conversations
 	// spawned under a parent conversation, in spawn order. The CLI calls this on
 	// resume to reopen each sub-agent chat tab, populated from the persisted
@@ -2145,6 +2208,15 @@ func (UnimplementedAgentServer) UndoProjectAction(context.Context, *UndoProjectA
 }
 func (UnimplementedAgentServer) CreateProjectChat(context.Context, *CreateProjectChatRequest) (*CreateProjectChatResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateProjectChat not implemented")
+}
+func (UnimplementedAgentServer) GetOrganizerCounts(context.Context, *GetOrganizerCountsRequest) (*OrganizerCounts, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetOrganizerCounts not implemented")
+}
+func (UnimplementedAgentServer) AnalyzeProjectOrganization(context.Context, *AnalyzeProjectOrganizationRequest) (*OrganizerReview, error) {
+	return nil, status.Error(codes.Unimplemented, "method AnalyzeProjectOrganization not implemented")
+}
+func (UnimplementedAgentServer) ApplyOrganizerReview(context.Context, *ApplyOrganizerReviewRequest) (*ProjectMutationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApplyOrganizerReview not implemented")
 }
 func (UnimplementedAgentServer) ListSubAgents(context.Context, *ListSubAgentsRequest) (*ListSubAgentsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListSubAgents not implemented")
@@ -3079,6 +3151,60 @@ func _Agent_CreateProjectChat_Handler(srv interface{}, ctx context.Context, dec 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AgentServer).CreateProjectChat(ctx, req.(*CreateProjectChatRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Agent_GetOrganizerCounts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetOrganizerCountsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).GetOrganizerCounts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_GetOrganizerCounts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).GetOrganizerCounts(ctx, req.(*GetOrganizerCountsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Agent_AnalyzeProjectOrganization_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AnalyzeProjectOrganizationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).AnalyzeProjectOrganization(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_AnalyzeProjectOrganization_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).AnalyzeProjectOrganization(ctx, req.(*AnalyzeProjectOrganizationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Agent_ApplyOrganizerReview_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApplyOrganizerReviewRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).ApplyOrganizerReview(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_ApplyOrganizerReview_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).ApplyOrganizerReview(ctx, req.(*ApplyOrganizerReviewRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -4448,6 +4574,18 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CreateProjectChat",
 			Handler:    _Agent_CreateProjectChat_Handler,
+		},
+		{
+			MethodName: "GetOrganizerCounts",
+			Handler:    _Agent_GetOrganizerCounts_Handler,
+		},
+		{
+			MethodName: "AnalyzeProjectOrganization",
+			Handler:    _Agent_AnalyzeProjectOrganization_Handler,
+		},
+		{
+			MethodName: "ApplyOrganizerReview",
+			Handler:    _Agent_ApplyOrganizerReview_Handler,
 		},
 		{
 			MethodName: "ListSubAgents",

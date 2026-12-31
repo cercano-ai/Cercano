@@ -124,6 +124,21 @@ service Agent {
   // the explicit work_dir or else the project's default directory.
   rpc CreateProjectChat (CreateProjectChatRequest) returns (CreateProjectChatResponse) {}
 
+  // Project organizer. Suggestions are review-only; only
+  // ApplyOrganizerReview writes, as one batch action (one Undo step).
+  // GetOrganizerCounts counts eligible unfiled chats without any model call.
+  rpc GetOrganizerCounts (GetOrganizerCountsRequest) returns (OrganizerCounts) {}
+  // AnalyzeProjectOrganization reads bounded metadata (titles, folder base
+  // names, project names; archived chats and saved recaps only when
+  // requested) and asks the Project organizer route for suggestions. It
+  // writes nothing and returns an expiring review bound to the caller and
+  // the agent's store.
+  rpc AnalyzeProjectOrganization (AnalyzeProjectOrganizationRequest) returns (OrganizerReview) {}
+  // ApplyOrganizerReview applies the user's edited review atomically. Stale,
+  // unknown, archived or changed chats reject the whole request (ABORTED or
+  // INVALID_ARGUMENT, nothing written). Retrying with the same review_id,
+  // action_id and request returns the stored result.
+  rpc ApplyOrganizerReview (ApplyOrganizerReviewRequest) returns (ProjectMutationResponse) {}
 
   // ListSubAgents returns the persisted sub-agent (dispatch) conversations
   // spawned under a parent conversation, in spawn order. The CLI calls this on
@@ -3221,4 +3236,90 @@ message CreateProjectChatResponse {
   string work_dir = 2; // The validated directory the chat was created with.
   ProjectActionResult result = 3;
   ProjectSnapshot snapshot = 4;
+}
+
+// ---- Project organizer ----
+
+message GetOrganizerCountsRequest {}
+
+message OrganizerCounts {
+  int64 revision = 1;
+  int32 unfiled_chats = 2;          // Eligible unfiled chats that are not archived.
+  int32 archived_unfiled_chats = 3; // Eligible unfiled archived chats (analyzed only on request).
+  int32 projects = 4;               // Existing projects, including empty ones.
+  bool truncated = 5;               // More eligible chats exist than one analysis covers.
+}
+
+// Both include_* options are off unless set and apply to this analysis only.
+// At least one of suggest_new_projects and match_existing_projects is required.
+message AnalyzeProjectOrganizationRequest {
+  bool suggest_new_projects = 1;
+  bool match_existing_projects = 2;
+  bool include_archived = 3;
+  bool include_recaps = 4;
+}
+
+// One unfiled chat in a review. ref is the review-local handle used by Apply;
+// conversation_id is for display correlation only.
+message OrganizerCandidate {
+  string ref = 1;
+  string conversation_id = 2;
+  string title = 3;  // Bounded title.
+  string folder = 4; // Folder base name only.
+  bool archived = 5;
+}
+
+// An existing project that Apply may target by ref.
+message OrganizerProject {
+  string ref = 1;
+  string project_id = 2;
+  string name = 3;
+}
+
+message OrganizerExistingGroup {
+  string project_ref = 1;
+  repeated string chat_refs = 2;
+}
+
+message OrganizerNewGroup {
+  string label = 1; // Suggested name; the user may edit it before Apply.
+  repeated string chat_refs = 2;
+}
+
+// A review-only proposal. Every candidate appears in exactly one of
+// existing_groups, new_groups or needs_review. Empty review_id: nothing to organize.
+message OrganizerReview {
+  string review_id = 1;
+  int64 expires_at_unix_ms = 2;
+  int64 revision = 3; // Project revision the review was built at.
+  bool suggest_new_projects = 4;
+  bool match_existing_projects = 5;
+  bool include_archived = 6;
+  bool include_recaps = 7;
+  repeated OrganizerCandidate candidates = 8;
+  repeated OrganizerProject projects = 9;
+  repeated OrganizerExistingGroup existing_groups = 10;
+  repeated OrganizerNewGroup new_groups = 11;
+  repeated string needs_review = 12; // Chat refs left for the user to decide.
+  bool truncated = 13;
+  int32 chunks = 14;
+  int32 rejected_chunks = 15; // Invalid suggestions; those chats went to needs_review.
+  int32 failed_chunks = 16;   // Failed or timed-out calls; those chats went to needs_review.
+  int32 filtered_labels = 17; // Withheld new-project names; those chats went to needs_review.
+}
+
+// Files chat_ref into project_ref (an OrganizerProject.ref) or into
+// new_project_key (a new project in the same request); exactly one is set.
+// Chats without an assignment stay unfiled.
+message OrganizerAssignment {
+  string chat_ref = 1;
+  string project_ref = 2;
+  string new_project_key = 3;
+}
+
+message ApplyOrganizerReviewRequest {
+  string review_id = 1;
+  string action_id = 2; // Client-generated; reuse it on retry.
+  repeated ProjectNewProject new_projects = 3;
+  repeated OrganizerAssignment assignments = 4;
 }

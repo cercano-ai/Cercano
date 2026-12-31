@@ -17,7 +17,7 @@ namespace Cercano.Desktop.WindowTests;
 // Move to project (including Unfiled) from the keyboard, and drag a chat onto a group header
 // with the pointer. Synthetic chats, an in-memory project store, a temporary navigation file
 // and an isolated HOME only; no agent, account or user data is touched.
-public sealed class ProjectOrganizerWindowTests
+public sealed partial class ProjectOrganizerWindowTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
     private static readonly ChatSummary[] Chats =
@@ -180,10 +180,12 @@ public sealed class ProjectOrganizerWindowTests
         Assert.True(menu.IsOpen);
         Assert.Equal(4, Items(menu).Length);
         menu.Close();
-        // Unfiled is not a project: it has no project menu.
+        // Unfiled is not a project: no project actions, only Organize projects (Phase 5 item 1).
         var unfiled = Header(window, "Expand Unfiled");
         RightClick(window, unfiled);
-        Assert.False(unfiled.ContextMenu is { IsOpen: true });
+        menu = Assert.IsType<ContextMenu>(unfiled.ContextMenu);
+        Assert.True(menu.IsOpen);
+        Assert.Equal(["Organize projects…"], Items(menu).Select(i => i.Header as string));
     }
 
     [AvaloniaFact]
