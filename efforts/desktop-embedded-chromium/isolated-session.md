@@ -78,7 +78,12 @@ Offline: 19 runner tests passed. A stand-in process exchanged the three commands
 
 The user screenshot shows two initial renderers among five sandboxed children, then ready, one termination and restored. The runner timed out after 12 seconds. It did not report the second process list, so the exact cause remains unconfirmed. No final sandbox, listener or shutdown result is available.
 
-Offline reproduction: the old rule rejected even a new renderer if another original renderer survived. The revised runner reports process sets and requires at least one original renderer to disappear and at least one live renderer after the distinct document loads. A spare can take over. A stand-in passed with process checks mocked. A new isolated run is required.
+Offline reproduction: the old rule rejected even a new renderer if another original renderer survived. The revised runner reports process sets and requires at least one original renderer to disappear and at least one live renderer after the distinct document loads. A spare can take over. A stand-in passed with process checks mocked.
+### Recovery retry — 2026-12-31
+
+The next user screenshot shows zero test processes at startup, one termination, a restored main frame, and renderer 87689 replaced by 87699 while 87688 survived. All five sampled children were sandboxed before and after. The runner reached finish after its listener checks. Close was requested at +1055 ms. The window closed but the runner timed out after 20 seconds without a recorded OnBeforeClose or managed confirmation. Clean teardown remains unverified.
+
+Diagnostic build `/Users/Shared/CercanoRecovery.I6flEQ` logs detach, close counters, event processing and loop exit in recovery mode only. No timeout changes. Signed bundle, duplicate-class check and 34 offline tests passed. A live trace is pending.
 
 ### Setup before the interactive run — 2026-12-30
 

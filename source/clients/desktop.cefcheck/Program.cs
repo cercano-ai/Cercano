@@ -126,7 +126,19 @@ internal class Probe : Application
             e.Cancel = started && !closed && (probe_create_pending() == 1 || probe_can_close() == 0);
             Console.WriteLine($"cancel={e.Cancel}");
         };
-        window.Closed += (_, _) => Console.WriteLine("Window closed");
+        bool windowClosed = false;
+        int closeTicks = 0;
+        void TraceClose(string point)
+        {
+            if (recovery == null) return;
+            var counts = StageCounts();
+            Console.Error.WriteLine($"Shutdown: {point} ticks={closeTicks} windowClosed={windowClosed} detached={detached} closeCalls={counts[2]} beforeClose={counts[1]} confirmed={closed}");
+        }
+        window.Closed += (_, _) => {
+            windowClosed = true;
+            Console.WriteLine("Window closed");
+            TraceClose("window closed");
+        };
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(closeAfter + 12));
         // Stage bookkeeping: the request must occur in the matching phase.
         bool stageRequested = false, stageMatched = false, lateTrigger = false, suppressed = false;
@@ -162,7 +174,11 @@ internal class Probe : Application
         }
         // Stop native use of the view before Avalonia destroys it; detach
         // requests browser close and releases the native reference to it.
-        pane.Detaching += () => { detached = true; if (started) probe_detach_view(); };
+        pane.Detaching += () => {
+            detached = true;
+            if (started) probe_detach_view();
+            TraceClose("detach returned");
+        };
         window.Show();
         // Isolate startup order: create the browser before entering the
         // dispatcher loop, as in the successful whole-window probe.
@@ -208,7 +224,10 @@ internal class Probe : Application
             }
             if (!paneAttached && header.TranslatePoint(new Point(0, header.Bounds.Height), window) is { } bottom &&
                 probe_verify_pane(bottom.Y) == 1) paneAttached = true;
+            bool sampleClose = recovery != null && closing && (++closeTicks is 1 or 100 or 500);
+            if (sampleClose) TraceClose("pump entry");
             int state = probe_pump(closing || dialogs < 0 || elapsed.Elapsed.TotalSeconds >= closeAfter ? 1 : 0);
+            if (sampleClose) TraceClose("pump return");
             if (state == 1 && !loaded && paneAttached) { loaded = true; Console.WriteLine("Fixture loaded"); }
             if (interactive && loaded && state == 1 && !closing && dialogs == 0)
             {
@@ -231,6 +250,7 @@ internal class Probe : Application
         };
         timer.Start();
         Dispatcher.UIThread.MainLoop(timeout.Token);
+        TraceClose("loop exit");
         GC.KeepAlive(onClose);
         timer.Stop();
         GC.KeepAlive(loadStartHook);
