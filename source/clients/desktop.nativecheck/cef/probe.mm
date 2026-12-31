@@ -143,6 +143,7 @@ void AttachView(CefRefPtr<CefBrowser> b) {
 enum class Recovery { Off, Loading, Ready, Interrupting, Terminated, Retrying, Restored, Finished, Failed };
 Recovery recovery = Recovery::Off;
 // Observe destruction without extending either view's lifetime across pumps.
+bool recoveryDoClose = false;
 __weak NSView* observedHost = nil;
 __weak NSView* observedChild = nil;
 void TraceRecoveryViews(int tick) {
@@ -284,7 +285,10 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
     }
   }
   bool DoClose(CefRefPtr<CefBrowser> b) override {
-    if (recovery == Recovery::Finished) Phase("native-do-close");
+    if (recovery == Recovery::Finished) {
+      recoveryDoClose = true;
+      Phase("native-do-close");
+    }
     return CefLifeSpanHandler::DoClose(b);
   }
   void OnBeforeClose(CefRefPtr<CefBrowser>) override {
@@ -426,6 +430,15 @@ extern "C" void probe_detach_view() {
     Phase("detach-deferred-pending-creation");
     RequestClose("CEF close requested (pane detached)");
     return;
+  }
+  // A detached Avalonia host can outlive its window. Release its ownership
+  // of the verified CEF child only after DoClose, outside the CEF callback.
+  if (recoveryDoClose && browser && parentView && parentView == observedHost) {
+    NSView* child = observedChild;
+    if (child && child.superview == parentView && !child.window) {
+      Phase("remove-recovered-child");
+      [child removeFromSuperview];
+    }
   }
   parentView = nil;
 }
