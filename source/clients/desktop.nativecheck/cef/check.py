@@ -11,6 +11,36 @@ import threading
 import time
 
 
+def timeout_trace(proc):
+    # Only inspect our own still-running probe. Do not retain paths or raw frames.
+    if proc.poll() is not None:
+        return
+    try:
+        report = sp.run(['/usr/bin/sample', str(proc.pid), '1', '20', '-file', '/dev/stdout'],
+                        stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=15, text=True, errors='replace')
+    except (OSError, sp.TimeoutExpired):
+        print('Main thread sample unavailable')
+        return
+    markers = ('libAvaloniaNative', 'Chromium Embedded Framework', 'libprobe',
+               'CefDoMessageLoopWork', 'NSApplication', 'NSRunLoop', 'CFRunLoop',
+               'dispatch_sync', 'semaphore_wait', 'mach_msg', 'pthread_mutex',
+               'pthread_cond', 'libcoreclr', 'libsystem_kernel')
+    seen = []
+    main = False
+    for line in report.stdout.splitlines():
+        if 'Thread_' in line:
+            if main:
+                break
+            main = 'com.apple.main-thread' in line
+        elif main and not line.strip():
+            break
+        elif main:
+            for marker in markers:
+                if marker in line and marker not in seen:
+                    seen.append(marker)
+    print('Main thread markers:', ', '.join(seen) or 'none available', flush=True)
+
+
 def wait_for_renderer(proc):
     sandbox = ctypes.CDLL('/usr/lib/libsandbox.dylib', use_errno=True).sandbox_check
     deadline = time.monotonic() + 12
@@ -100,6 +130,8 @@ def check(port=None, manual=False):
                 raise RuntimeError('Listener check failed: ' + repr(sockets))
             proc.wait(timeout=110 if manual else 35)
         except (Exception, KeyboardInterrupt) as error:
+            if isinstance(error, sp.TimeoutExpired) and error.cmd == proc.args:
+                timeout_trace(proc)
             if proc.poll() is None:
                 proc.terminate()
                 try:
