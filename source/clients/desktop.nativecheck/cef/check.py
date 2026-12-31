@@ -1,5 +1,6 @@
 """Run only against the isolated executable built by package.sh."""
 import ctypes
+from pathlib import Path
 import os
 import socketserver
 import ssl
@@ -31,16 +32,33 @@ def wait_for_renderer(proc):
     raise RuntimeError('app running but no renderer detected within 12 seconds')
 
 
-def check(port=None):
-    env = os.environ.copy()
-    env.pop('PROBE_TLS_PORT', None)
+def process_count():
+    listing = sp.check_output(['/bin/ps', '-axo', 'comm='], text=True)
+    return sum('/cefsimple.app/Contents/' in line for line in listing.splitlines())
+
+
+def check(port=None, manual=False):
+    count = process_count()
+    print('Test processes before launch:', count, flush=True)
+    if count:
+        raise RuntimeError('Another probe is still running')
+    env = {k: os.environ[k] for k in ('HOME', 'TMPDIR', 'USER', 'LANG') if k in os.environ}
+    env['PATH'] = '/usr/bin:/bin:/usr/sbin:/sbin'
+    if manual:
+        env['PROBE_INPUT'] = '1'
+
     if port:
         env['PROBE_TLS_PORT'] = str(port)
     with tempfile.TemporaryFile() as log, sp.Popen(
             [sys.argv[1]], stdout=log, stderr=sp.STDOUT, env=env) as proc:
         try:
             children = wait_for_renderer(proc)
-        except Exception as error:
+            sockets = sp.run(['lsof', '-nP', '-a', '-p', ','.join([str(proc.pid)] + children),
+                              '-iTCP', '-sTCP:LISTEN'], capture_output=True)
+            if sockets.returncode != 1 or sockets.stderr or sockets.stdout:
+                raise RuntimeError('Listener check failed: ' + repr(sockets))
+            proc.wait(timeout=110 if manual else 35)
+        except (Exception, KeyboardInterrupt) as error:
             if proc.poll() is None:
                 proc.terminate()
                 try:
@@ -51,23 +69,31 @@ def check(port=None):
             log.seek(0)
             print(log.read().decode(errors='replace'), flush=True)
             raise SystemExit(f'Browser startup failed: {error}') from None
-        sockets = sp.run(['lsof', '-nP', '-a', '-p', ','.join([str(proc.pid)] + children),
-                          '-iTCP', '-sTCP:LISTEN'], capture_output=True)
-        if sockets.returncode != 1 or sockets.stderr or sockets.stdout:
-            raise RuntimeError('Listener check failed: ' + repr(sockets))
-        proc.wait(timeout=35)
         log.seek(0)
         output = log.read().decode(errors="replace")
         print(output)
+        if 'Dedicated in-memory browser context' not in output or 'Renderer terminated:' in output:
+            raise RuntimeError('Browser context or renderer check failed')
+        if any(word in output.lower() for word in ('keychain', 'encryption unavailable', 'os_crypt')):
+            raise RuntimeError('Storage diagnostic detected; stop and review before another launch')
         expected = 'Rejected untrusted certificate' if port else 'Fixture loaded'
         if expected not in output or proc.returncode != (1 if port else 0):
             raise RuntimeError(f'Missing {expected!r} or unexpected exit {proc.returncode}')
         for pid in children:
             if sp.run(['ps', '-p', pid], stdout=sp.DEVNULL).returncode == 0:
                 raise RuntimeError('Helper still alive: ' + pid)
+        remaining = process_count()
+        print('Test processes after shutdown:', remaining)
+        if remaining:
+            raise RuntimeError('Probe processes remain')
         print(f'{len(children)} sandboxed children; no TCP listeners; all exited')
 
 
+app = Path(sys.argv[1]).resolve().parents[2]
+sp.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(app)], check=True)
+sp.run([sys.executable, '-I', str(Path(__file__).with_name('class_check.py')), str(app)], check=True)
+if sp.check_output(['/usr/bin/id', '-un'], text=True).strip() != 'cercanotest':
+    raise SystemExit('Use only the dedicated test account')
 check()
 with tempfile.TemporaryDirectory() as tmp:
     sp.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
@@ -94,3 +120,8 @@ with tempfile.TemporaryDirectory() as tmp:
             server.shutdown()
     if accepted.is_set():
         raise RuntimeError('Unexpected successful handshake with untrusted certificate')
+
+if sys.argv[2:] == ['--input']:
+    print('Test typing, composition, clicks, scrolling, focus and resize. Close within 90 seconds.', flush=True)
+    check(manual=True)
+print('Automated checks passed. Record visual observations separately.')

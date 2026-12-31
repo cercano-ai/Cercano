@@ -19,10 +19,53 @@ CefScopedLibraryLoader loader;
 CefRefPtr<CefBrowser> browser;
 int state = 0;
 void (*notifyClosed)();
-class Client final : public CefClient, public CefLifeSpanHandler, public CefLoadHandler, public CefRequestHandler {
+// Test-only manual interaction mode (PROBE_INPUT=1). Never log typed content.
+bool interactive = false;
+id resizeObserver = nil;
+id keyObserver = nil;
+void StopObserving() {
+  if (resizeObserver) [[NSNotificationCenter defaultCenter] removeObserver:resizeObserver];
+  if (keyObserver) [[NSNotificationCenter defaultCenter] removeObserver:keyObserver];
+  resizeObserver = keyObserver = nil;
+}
+void AttachInteractive(CefRefPtr<CefBrowser> b) {
+  NSView* view = (__bridge NSView*)b->GetHost()->GetWindowHandle();
+  NSWindow* window = view.window;
+  if (!view || !window) { fprintf(stderr, "Interactive view unavailable\n"); return; }
+  // Track the parent content view; AppKit resizes the child with it.
+  view.frame = view.superview.bounds;
+  view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+  NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+  resizeObserver = [center addObserverForName:NSWindowDidResizeNotification object:window queue:nil
+      usingBlock:^(NSNotification*) {
+        if (!browser) return;
+        NSView* v = (__bridge NSView*)browser->GetHost()->GetWindowHandle();
+        if (v.superview) v.frame = v.superview.bounds;
+        fprintf(stderr, "Resized %.0fx%.0f\n", v.frame.size.width, v.frame.size.height);
+      }];
+  keyObserver = [center addObserverForName:NSWindowDidBecomeKeyNotification object:window queue:nil
+      usingBlock:^(NSNotification*) {
+        if (!browser) return;
+        browser->GetHost()->SetFocus(true);
+        fprintf(stderr, "Focus returned to browser\n");
+      }];
+  b->GetHost()->SetFocus(true);
+  fprintf(stderr, "Interactive mode ready\n");
+}
+class Client final : public CefClient, public CefLifeSpanHandler, public CefLoadHandler, public CefRequestHandler,
+                     public CefFocusHandler {
   const std::string target;
  public:
   explicit Client(const std::string& page) : target(page) {}
+  CefRefPtr<CefFocusHandler> GetFocusHandler() override { return interactive ? this : nullptr; }
+  void OnTakeFocus(CefRefPtr<CefBrowser>, bool next) override {
+    fprintf(stderr, "Focus left browser (%s)\n", next ? "next" : "previous");
+  }
+  bool OnSetFocus(CefRefPtr<CefBrowser>, FocusSource source) override {
+    fprintf(stderr, "Focus requested (source %d)\n", static_cast<int>(source));
+    return false;
+  }
+  void OnGotFocus(CefRefPtr<CefBrowser>) override { fprintf(stderr, "Browser got focus\n"); }
   CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
   bool OnCertificateError(CefRefPtr<CefBrowser>, cef_errorcode_t error,
                           const CefString& url, CefRefPtr<CefSSLInfo>,
@@ -47,6 +90,7 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
       return;
     }
     fprintf(stderr, "Dedicated in-memory browser context\n");
+    if (interactive) AttachInteractive(b);
   }
   void OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus status,
                                  int, const CefString&) override {
@@ -63,7 +107,7 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
       fprintf(stderr, "Rejected untrusted certificate\n");
     }
   }
-  void OnBeforeClose(CefRefPtr<CefBrowser>) override { fprintf(stderr,"OnBeforeClose\n"); browser = nullptr; state = 2; notifyClosed(); }
+  void OnBeforeClose(CefRefPtr<CefBrowser>) override { fprintf(stderr,"OnBeforeClose\n"); StopObserving(); browser = nullptr; state = 2; notifyClosed(); }
   IMPLEMENT_REFCOUNTING(Client);
 };
 }
@@ -90,7 +134,30 @@ extern "C" int probe_start(NSWindow* window, const char* profile, void (*closed)
   CefWindowInfo info;
   info.SetAsChild((__bridge void*)parent, CefRect(0, 0, parent.bounds.size.width, parent.bounds.size.height));
   const char* fixture = "data:text/html,<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'\"><h1>Local check</h1><input><div style='height:2000px'></div>";
-  std::string page = fixture;
+  // Interactive fixture: local data only, CSP blocks all network and script.
+  // Feedback is CSS-only (focus, click, press, width); no page-to-native bridge.
+  const char* inputFixture = "data:text/html,<meta http-equiv='Content-Security-Policy' "
+      "content=\"default-src 'none'; style-src 'unsafe-inline'\">"
+      "<style>body{font:16px sans-serif;margin:16px}"
+      "textarea{width:90vw;height:30vh;font-size:18px;border:3px solid gray}"
+      "textarea:focus{border-color:green;background:honeydew}"
+      "label{display:inline-block;padding:8px;border:2px solid gray;margin:8px 0}"
+      "input:checked+span{color:white;background:green}"
+      "button:active{background:orange}"
+      ".bar{height:20px;background:linear-gradient(to right,steelblue,orange)}"
+      "@media (max-width:600px){.wide{display:none}}@media (min-width:601px){.narrow{display:none}}"
+      "</style><h1>Local input check</h1>"
+      "<p>Type and compose text below. Border turns green while focused.</p>"
+      "<textarea aria-label='Input check'></textarea><br>"
+      "<label><input type='checkbox'><span> Click toggles this label </span></label> "
+      "<button>Press shows orange</button>"
+      "<p class='wide'>Wide layout (over 600px)</p><p class='narrow'>Narrow layout (600px or less)</p>"
+      "<div class='bar'></div><div style='height:2000px'>Scroll down</div><p>End of page</p>";
+  const char* inputMode = getenv("PROBE_INPUT");
+  if (inputMode && strcmp(inputMode, "1") != 0) return 0;
+  interactive = inputMode != nullptr;
+  if (interactive && getenv("PROBE_TLS_PORT")) return 0;
+  std::string page = interactive ? inputFixture : fixture;
   if (const char* testPort = getenv("PROBE_TLS_PORT")) {
     std::string port(testPort);
     if (port.empty() || port.size() > 5 || port.find_first_not_of("0123456789") != std::string::npos) return 0;

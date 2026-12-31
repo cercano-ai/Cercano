@@ -32,26 +32,41 @@ internal class Probe : Application
             Console.Error.WriteLine("Use the dedicated cercanotest desktop session.");
             return 77;
         }
+        // Test-only manual interaction mode: PROBE_INPUT=1 keeps the local fixture
+        // open up to 90 s for keyboard, composition, pointer, scroll, resize and
+        // focus checks. Closing the window ends the check early. Typed contents
+        // are never read or logged.
+        var inputMode = Environment.GetEnvironmentVariable("PROBE_INPUT");
+        if (inputMode is not null and not "1") { Console.Error.WriteLine("PROBE_INPUT must be 1 or unset."); return 2; }
+        bool interactive = inputMode == "1";
+        if (interactive && Environment.GetEnvironmentVariable("PROBE_TLS_PORT") is not null)
+        { Console.Error.WriteLine("PROBE_INPUT cannot be combined with PROBE_TLS_PORT."); return 2; }
+        var closeAfter = interactive ? 90 : 8;
         var profile = Directory.CreateTempSubdirectory("cef-check-");
         probe_prepare();
         AppBuilder.Configure<Probe>().UsePlatformDetect().SetupWithoutStarting();
         Current.Styles.Add(new FluentTheme());
-        var window = new Window { Title = "Local Chromium check", Width = 720, Height = 480 };
+        var window = new Window
+        {
+            Title = interactive ? "Local Chromium input check (closes after 90 s)" : "Local Chromium check",
+            Width = 720, Height = 480, CanResize = true,
+        };
         bool closing = false, closed = false;
         window.Closing += (_, e) => { closing = true; e.Cancel = !closed && probe_can_close() == 0; Console.WriteLine($"cancel={e.Cancel}"); };
         window.Closed += (_, _) => Console.WriteLine("Window closed");
         window.Show();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(closeAfter + 12));
         Action onClose = () => { closed = true; timeout.Cancel(); };
         var handle = window.TryGetPlatformHandle();
         if (handle?.HandleDescriptor != "NSWindow" || probe_start(handle.Handle, profile.FullName, onClose) != 1)
             throw new InvalidOperationException($"Browser startup failed ({handle?.HandleDescriptor})");
 
+        if (interactive) Console.WriteLine($"Manual input mode: close the window or wait {closeAfter} s");
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
         bool loaded = false;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
         timer.Tick += (_, _) => {
-            int state = probe_pump(closing || elapsed.Elapsed.TotalSeconds >= 8 ? 1 : 0);
+            int state = probe_pump(closing || elapsed.Elapsed.TotalSeconds >= closeAfter ? 1 : 0);
             if (state == 1 && !loaded) { loaded = true; Console.WriteLine("Fixture loaded"); }
 
         };
