@@ -2,6 +2,26 @@
 
 Use the approved [specification](spec.md) as the acceptance contract. Paths below are relative to source/clients/ unless stated otherwise. Use synthetic sites, disposable profiles and isolated test workspaces. Keep existing link behavior until the relevant protections pass. Record native results separately from headless results. This plan does not authorize distribution.
 
+## Status and next steps — 2026-12-30
+
+**The desktop preview pane works with simulated browser tabs only.** The standalone test app can render a page, but Cercano does not load Chromium. Existing links still open as before. No runtime is approved for release.
+
+| Phase | Evidence so far | What remains |
+|---|---|---|
+| 1. Native compatibility | The earlier isolated test passed rendering, certificate rejection, helper sandbox and exit checks. Both launches requested the shared Keychain item. | Verify the revised storage settings on first and repeat launches. Resolve the duplicate `ExtensionDropdownHandler` warning. Test input, focus, scaling, renderer recovery and repeated shutdown. |
+| 2. Preview pane | Simulated tabs exercise selection, closure, retry, trusted origin display and takeover. | Implement the native surface behind `IBrowserSurface`. Report the actual address after redirects. Verify resizing, keyboard, scrolling and focus in the real pane. |
+| 3. Generated pages | Offline tests cover authorized in-memory resources, exact origin grants and address checks. | Bind trusted file access and enforce the policy on every native request. Verify that denied traffic never reaches a controlled receiver. |
+| 4. Sessions | Test app revision `d0fee4c3e28f` builds with dedicated Keychain names and a separate in-memory browser context. **It has not run.** | Check for unexpected prompts, encryption availability, isolation between chats and complete data clearing. Keep retention disabled. |
+| 5. Routing | Tests cover deliberate activation and stale links. Production routing is unchanged. | Connect safe destinations only after protections pass. Test real pointer and keyboard actions and the explicit system-browser option. |
+| 6. Agent access | Simulated grants reject stale or wrong-site commands and support takeover. | Bind grants to the shared authorization service, filter sensitive data and test cancellation during real actions. No agent browser access is enabled. |
+| 7. Packaging | The locally signed test bundle passed architecture, version, helper, resource, notice and signature checks. Damaged copies were rejected. | Package the actual Cercano app, verify clean installation and update recovery, run full regressions and complete release signing and notarization. |
+
+**Next milestone:** Prepare one isolated test session, not repeated manual runs. First verify the new Keychain behavior in the revised probe. The old `sh /tmp/cef` shortcut does not establish that result. Stop on an unexpected prompt. Only after the native prerequisites pass, exercise a real Cercano window with a local synthetic page in the preview pane. Do not launch on the personal desktop.
+
+**Deferred upgrade:** After the Mac upgrade, recheck supported Apple Silicon binaries before building from source. The test archive uses Chromium `156.0.8078.149`; coverage of applicable `.159` fixes was not verified. Require a current, verified build before release. Reassess maintained Avalonia packages at each engine update.
+
+Evidence: [engine and binding review](phase-1.md) · [228 focused offline tests passed](offline-verification.md) · [Keychain investigation and static bundle checks](native-storage.md). The offline tests and package checks do not count as native acceptance.
+
 ## Phase 1 — Prove native compatibility on Apple Silicon
 
 Objective: verify a maintained Chromium Embedded Framework (CEF) integration before coupling it to the workspace. Files: desktop.nativecheck/, desktop/Cercano.Desktop.csproj, desktop/build-mac-app.sh, new browser build manifest and native check fixtures. Tests: native sandbox, input, rendering, shutdown and process failure checks.
