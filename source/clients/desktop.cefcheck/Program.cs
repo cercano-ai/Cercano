@@ -117,7 +117,47 @@ internal class Probe : Application
         };
         DockPanel.SetDock(header, Dock.Top);
         var pane = new ProbeView();
-        window.Content = new DockPanel { LastChildFill = true, Children = { header, pane } };
+        Control body = pane;
+        if (interactive)
+        {
+            window.MinWidth = 480;
+            window.MinHeight = 300;
+            var placeholder = new TextBlock
+            {
+                Text = "Browser hidden — no page should be visible",
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                IsVisible = false,
+            };
+            body = new Grid { Children = { pane, placeholder } };
+            var toggle = new Button { Content = "Hide page" };
+            toggle.Click += (_, _) =>
+            {
+                pane.IsVisible = !pane.IsVisible;
+                placeholder.IsVisible = !pane.IsVisible;
+                toggle.Content = pane.IsVisible ? "Hide page" : "Show page";
+                Phase(pane.IsVisible ? "show-requested" : "hide-requested");
+            };
+            var overlay = new Flyout
+            {
+                Placement = PlacementMode.Bottom,
+                Content = new TextBlock { Text = "This panel must appear above the page.\nPress Escape to dismiss." },
+            };
+            overlay.Opened += (_, _) => Phase("overlay-opened");
+            overlay.Closed += (_, _) => Phase("overlay-closed");
+            var label = header.Child;
+            header.Child = null;
+            header.Child = new StackPanel
+            {
+                Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 12,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                Children = { label, toggle, new Button { Content = "Overlay", Flyout = overlay } },
+            };
+            void LogScale() => Console.WriteLine($"Display scale: {window.RenderScaling}");
+            window.Opened += (_, _) => LogScale();
+            window.ScalingChanged += (_, _) => LogScale();
+        }
+        window.Content = new DockPanel { LastChildFill = true, Children = { header, body } };
         bool closing = false, closed = false, started = false, detached = false;
         // Keep the window (and so the supplied NSView) alive while creation is
         // pending: CEF holds it as the pending parent until OnAfterCreated.

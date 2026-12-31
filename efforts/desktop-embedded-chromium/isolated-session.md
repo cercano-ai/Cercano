@@ -95,6 +95,10 @@ The recovery-only test now removes the observed direct browser child from its or
 
 User terminal screenshot (`sh /tmp/cef`): renderer 10849 was replaced by 10859 while 10848 stayed. The main frame reported restored. Five sandboxed children were sampled before and after retry, with no listening TCP sockets detected. After `native-do-close` and window closure, `remove-recovered-child` preceded `OnBeforeClose` and managed confirmation. The loop exited at tick 1 with one close request and one close callback. Test processes: 0 before launch, 0 after shutdown. The runner reported `Recovery checks passed`. This verifies one isolated recovery run, not visual behavior or desktop integration.
 
+### Interactive follow-up prepared — 2026-12-31
+
+`sh /tmp/cef` now targets `/Users/Shared/CercanoInput.00uOW5/run.command` in the isolated account. The signed package, duplicate-class check and staged signature passed; 35 offline recovery tests passed. No live result yet. The interactive header now has Hide page / Show page and Overlay controls. Check that the placeholder fully replaces the page, the restored page retains input and scroll position, the flyout appears above the page, and the header remains visible. Log scale changes separately from resizing. Visibility and flyout events alone are not visual evidence. This uses one browser, not multiple tabs.
+
 ### Setup before the interactive run — 2026-12-30
 
 The latest signed full test is `/Users/Shared/CercanoCheck.Az5WiI/run.command` on the test Mac. Use this path instead of earlier shortcuts. The package passed static bundle, signature and duplicate-class checks. The dedicated test desktop was not active. No interactive result is recorded for this build. Test only synthetic input, including composition, scrolling, pointer and focus changes, resizing and scaling where available. Cancel both save dialogs. Decline any Keychain prompt. Renderer recovery remains unverified.
