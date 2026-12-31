@@ -66,7 +66,7 @@ Each run started and ended with zero matching processes. Three separate runner t
 
 Three user-supplied terminal screenshots from `sh /tmp/cef` show the class check and automated checks passed. The fixture, certificate and interactive launches each reported five sandboxed children, no TCP listeners at sampling and zero matching processes before and after. The self-signed loopback certificate was rejected (-202), as intended. Both Save dialogs returned cancellation. The browser regained focus, resize events reached 1020 × 666, and the 90-second close completed with managed confirmation.
 
-These terminal results do not establish visual layout, input composition, scrolling, display scaling, overlay behavior, tab switching, absence of prompts or renderer recovery. No headless tests were run for this record.
+The user confirmed that the page worked, including opening the file dialog, changing the filter, entering form data and resizing. No Keychain prompt appeared in this run. This does not establish storage encryption. Input composition, scrolling, display scaling, overlays, tab switching and renderer recovery were not individually confirmed. No headless tests were run for this record.
 
 ### Setup before the interactive run — 2026-12-30
 
