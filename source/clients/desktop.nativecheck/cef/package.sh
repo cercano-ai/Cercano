@@ -17,9 +17,24 @@ dotnet publish "$here/../../desktop.cefcheck/Probe.csproj" -c Release -r osx-arm
 mv "$mac/Probe" "$mac/cefsimple"
 clang++ -std=c++20 -dynamiclib -fobjc-arc -framework Cocoa -I"$root" "$here/probe.mm" \
   "$root/build/libcef_dll_wrapper/Release/libcef_dll_wrapper.a" -o "$mac/libprobe.dylib"
+# Optional source-built Avalonia for this isolated probe only. Check the
+# exported interface against the package before replacing the staging copy.
+if [[ -n ${2:-} ]]; then
+  stock="$mac/libAvaloniaNative.dylib"
+  rebuilt="$2/libAvalonia.Native.OSX.dylib"
+  nm -arch arm64 -gUj "$stock" | sed 's/\$_ExtensionDropdownHandler$/$_AVNExtensionDropdownHandler/' | LC_ALL=C sort > "$out/expected"
+  nm -arch arm64 -gUj "$rebuilt" | LC_ALL=C sort > "$out/actual"
+  grep -Fxq '_OBJC_CLASS_$_AVNExtensionDropdownHandler' "$out/actual"
+  diff -u "$out/expected" "$out/actual"
+  lipo "$rebuilt" -verify_arch arm64
+  cp "$rebuilt" "$stock"
+fi
 for item in "$mac"/*.dylib "$app"/Contents/Frameworks/*.framework "$app"/Contents/Frameworks/*.app "$app"; do
   codesign -s - --force "$item"
 done
 codesign --verify --deep --strict "$app"
 python3 "$here/verify_bundle.py" "$app" "$root"
+if [[ -n ${2:-} ]]; then
+  python3 -I "$here/class_check.py" "$app"
+fi
 echo "$mac/cefsimple"

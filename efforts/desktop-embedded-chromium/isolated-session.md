@@ -1,4 +1,19 @@
-# Isolated Mac session — blocked before launch
+# Isolated Mac session — test-only build passes static checks; no launch yet
+
+## Local Avalonia fix (2026-12-30)
+
+The approved source-only test patch renames the five code references in StorageProvider.mm to AVNExtensionDropdownHandler. Both the official arm64 library and an unmodified local build exported the same 505 names. Only the class and metaclass names changed after the patch. The new test package passed signature, bundle and class checks. The stock package still fails. Neither a live test nor release use is approved by these results.
+
+To reproduce, start in `source/clients/desktop.nativecheck/cef`. Set `src` to a fresh extracted Avalonia commit `544998eebf83ef4682b3201b40118a5554f9a69d` and `cef` to the verified extracted test framework with helpers already built. Use absolute paths. Run the header generator from outside the Avalonia tree with .NET 10.0.203, as the full Avalonia repo pins .NET 11.
+
+```sh
+patch -d "$src" -p1 < avalonia-dialog.patch
+dotnet build "$src/native/Avalonia.Native/Avalonia.Native.macOS.proj" -t:GenerateMicroComItems -p:RestoreSources=https://api.nuget.org/v3/index.json
+xcodebuild -quiet -project "$src/native/Avalonia.Native/src/OSX/Avalonia.Native.OSX.xcodeproj" -configuration Release ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$src/patched"
+bash package.sh "$cef" "$src/patched"
+```
+
+Before proposing this change upstream, test the Avalonia and Chromium file dialogs, including save filters and cancellation, in an approved isolated session. No patched dependency is used by the desktop project.
 
 Do not use the old shared shortcut. It runs an older package. No user switch is needed now.
 
