@@ -97,6 +97,9 @@ internal class Probe : Application
         // Isolate startup order: create the browser before entering the
         // dispatcher loop, as in the successful whole-window probe.
         window.UpdateLayout();
+        // NativeControlHost queues the NSView resize. Layout alone leaves it
+        // at 0 x 0, which probe_start_view rejects before loading Chromium.
+        Dispatcher.UIThread.RunJobs();
         if (closing || detached || pane.AttachedHandle == 0 || !pane.IsArrangeValid ||
             pane.Bounds.Width < 1 || pane.Bounds.Height < 1)
         {
