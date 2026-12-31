@@ -122,6 +122,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         InitializeAppZoom();
+        InitializeChatDrop();
         AddHandler(PointerPressedEvent, RenameSidebarChat, RoutingStrategies.Tunnel);
         AddHandler(PointerReleasedEvent, (_, _) => sidebarTitlePress = null, RoutingStrategies.Bubble, handledEventsToo: true);
         // These overlays cover the transcript without changing its layout or scroll state.

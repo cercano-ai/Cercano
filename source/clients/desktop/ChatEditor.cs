@@ -53,21 +53,27 @@ public sealed class ChatEditor : Decorator, IWeakEventSubscriber<PropertyChanged
     {
         ListenForKeys(this);
         DragDrop.SetAllowDrop(this, true);
-        DragDrop.AddDragOverHandler(this, (_, e) =>
-        {
-            if (!e.DataTransfer.Contains(DataFormat.File)) return;
-            e.DragEffects &= DragDropEffects.Copy;
-            e.Handled = true;
-        });
-        DragDrop.AddDropHandler(this, async (_, e) =>
-        {
-            if (!e.DataTransfer.Contains(DataFormat.File)) return;
-            e.Handled = true;
-            e.DragEffects &= DragDropEffects.Copy;
-            if (e.DragEffects == DragDropEffects.Copy)
-                await AttachFilesAsync(() => Task.FromResult<IReadOnlyList<IStorageItem>>(
-                    e.DataTransfer.TryGetFiles()?.ToArray() ?? []));
-        });
+        DragDrop.AddDragOverHandler(this, (_, e) => DragOverFiles(e));
+        DragDrop.AddDropHandler(this, async (_, e) => await DropFilesAsync(e));
+    }
+
+    // Shared by the prompt and the rest of the Main conversation area so every drop
+    // is handled once and attaches through the same guarded path as + Image.
+    internal static void DragOverFiles(DragEventArgs e)
+    {
+        if (!e.DataTransfer.Contains(DataFormat.File)) return;
+        e.DragEffects &= DragDropEffects.Copy;
+        e.Handled = true;
+    }
+
+    internal async Task DropFilesAsync(DragEventArgs e)
+    {
+        if (!e.DataTransfer.Contains(DataFormat.File)) return;
+        e.Handled = true;
+        e.DragEffects &= DragDropEffects.Copy;
+        if (e.DragEffects == DragDropEffects.Copy)
+            await AttachFilesAsync(() => Task.FromResult<IReadOnlyList<IStorageItem>>(
+                e.DataTransfer.TryGetFiles()?.ToArray() ?? []));
     }
 
     internal void FocusDraftForSidebarSwitch()
