@@ -72,7 +72,13 @@ The user confirmed that the page worked, including opening the file dialog, chan
 
 The dedicated test account has a separate `--recovery` runner at `/Users/Shared/CercanoRecovery.W5EPU5/run.command`. It requests one deliberate failure on the local fixture through a fixed in-process `Page.crash` call, without a debugging port. A separate retry command must load the distinct recovery page. The runner checks for a new sandboxed renderer, no original renderers remaining, no sampled listeners and clean shutdown. A surviving spare renderer can cause an inconclusive failure. Ordinary modes still reject any renderer termination.
 
-Offline: 19 runner tests passed. A stand-in process exchanged the three commands with process checks mocked. Static: Objective-C++ syntax, managed Release build, signed package, bundle and duplicate-class checks passed. No native recovery result yet. Do not use this test package in the desktop app.
+Offline: 19 runner tests passed. A stand-in process exchanged the three commands with process checks mocked. Static: Objective-C++ syntax, managed Release build, signed package, bundle and duplicate-class checks passed. Do not use this test package in the desktop app.
+
+### Recovery attempt — 2026-12-31
+
+The user screenshot shows two initial renderers among five sandboxed children, then ready, one termination and restored. The runner timed out after 12 seconds. It did not report the second process list, so the exact cause remains unconfirmed. No final sandbox, listener or shutdown result is available.
+
+Offline reproduction: the old rule rejected even a new renderer if another original renderer survived. The revised runner reports process sets and requires at least one original renderer to disappear and at least one live renderer after the distinct document loads. A spare can take over. A stand-in passed with process checks mocked. A new isolated run is required.
 
 ### Setup before the interactive run — 2026-12-30
 

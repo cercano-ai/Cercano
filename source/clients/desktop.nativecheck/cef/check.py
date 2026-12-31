@@ -51,20 +51,17 @@ def timeout_trace(proc):
     print('Main thread markers:', ', '.join(seen) or 'none available', flush=True)
 
 
-def new_renderers(roles, original):
-    """Return live renderer PIDs only when none of them belong to the original set."""
-    renderers = [pid for pid, role in roles.items() if role == 'renderer']
-    if any(pid in original for pid in renderers):
+def recovered_renderers(roles, original):
+    # A spare may survive or take over. Require actual loss of an original
+    # renderer, not merely a new process or the exit of a utility helper.
+    if not set(original).difference(roles):
         return []
-    return renderers
+    return [pid for pid, role in roles.items() if role == 'renderer']
 
 
 def wait_for_renderer(proc, original=None, roles_out=None):
-    """Wait for a renderer and sandbox-check every child.
-
-    With original set, wait for a replacement renderer whose PID is not in the
-    original set while no original renderer remains.
-    """
+    """Sandbox-check all children after startup or renderer turnover."""
+    last = None
     sandbox = ctypes.CDLL('/usr/lib/libsandbox.dylib', use_errno=True).sandbox_check
     deadline = time.monotonic() + 12
     while time.monotonic() < deadline:
@@ -81,8 +78,11 @@ def wait_for_renderer(proc, original=None, roles_out=None):
                 pid, command = line.split(None, 1)
                 role = next((arg[7:] for arg in command.split() if arg.startswith('--type=')), '')
                 roles[pid] = role if role in ('renderer', 'utility', 'gpu-process', 'zygote') else 'other'
+            if original is not None and roles != last:
+                print(f'Recovery sample: original renderers={sorted(original)}, current children={roles}', flush=True)
+                last = roles
             ready = ('renderer' in roles.values() if original is None
-                     else bool(new_renderers(roles, set(original))))
+                     else bool(recovered_renderers(roles, original)))
             if ready:
                 for pid in children:
                     ctypes.set_errno(0)
@@ -103,7 +103,7 @@ def wait_for_renderer(proc, original=None, roles_out=None):
                 return children
         time.sleep(0.25)
     if original is not None:
-        raise RuntimeError('no replacement renderer outside the original set within 12 seconds')
+        raise RuntimeError('no verified renderer turnover within 12 seconds')
     raise RuntimeError('app running but no renderer detected within 12 seconds')
 
 
@@ -220,8 +220,8 @@ def run_recovery_sequence(send, monitor, after_ready, after_restored, timeouts=R
     send('retry')
     monitor.wait('Recovery: restored', timeouts['Recovery: restored'])
     replacement, renderers = after_restored(original)
-    if not renderers or any(pid in original for pid in renderers):
-        raise RuntimeError(f'Replacement renderer PIDs {sorted(renderers)} overlap original {sorted(original)}')
+    if not renderers or not set(renderers).issubset(replacement) or not set(original).difference(replacement):
+        raise RuntimeError(f'Invalid renderer turnover: original={sorted(original)}, current={sorted(renderers)}')
     send('finish')
     return original, replacement
 
@@ -266,17 +266,18 @@ def check_recovery():
             proc.stdin.flush()
 
         def after_ready():
-            children = wait_for_renderer(proc)
+            roles = {}
+            children = wait_for_renderer(proc, roles_out=roles)
             check_listeners(proc, children)
             seen_children.update(children)
-            return set(children)
+            return {pid for pid, role in roles.items() if role == 'renderer'}
 
         def after_restored(original):
             roles = {}
             children = wait_for_renderer(proc, original=original, roles_out=roles)
             check_listeners(proc, children)
             seen_children.update(children)
-            return set(children), set(new_renderers(roles, original))
+            return set(children), set(recovered_renderers(roles, original))
 
         try:
             original, replacement = run_recovery_sequence(send, RecoveryMonitor(lines), after_ready, after_restored)
@@ -299,7 +300,7 @@ def check_recovery():
         print(output)
         verify_recovery_output(output, proc.returncode)
         wait_for_shutdown(sorted(seen_children))
-        print(f'Recovered: {len(original)} original and {len(replacement)} replacement sandboxed children; '
+        print(f'Recovered: {len(original)} initial renderers and {len(replacement)} sandboxed children after retry; '
               'no TCP listeners; all exited')
 
 

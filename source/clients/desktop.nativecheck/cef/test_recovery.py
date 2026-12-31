@@ -103,27 +103,111 @@ class TimeoutTests(unittest.TestCase):
         self.assertTrue(0 < check.RECOVERY_EXIT_TIMEOUT <= 60)
 
 
-class PidTests(unittest.TestCase):
-    def test_new_renderers_requires_fresh_pid(self):
-        roles = {'101': 'renderer', '102': 'gpu-process'}
-        self.assertEqual(check.new_renderers(roles, {'101', '102'}), [])
-        roles = {'201': 'renderer', '102': 'gpu-process'}
-        self.assertEqual(check.new_renderers(roles, {'101', '102'}), ['201'])
+class RecoveredRendererTests(unittest.TestCase):
+    """original is the set of renderer IDs only; roles maps every current child to its role."""
 
-    def test_new_renderers_rejects_lingering_original_renderer(self):
-        roles = {'101': 'renderer', '201': 'renderer'}
-        self.assertEqual(check.new_renderers(roles, {'101'}), [])
+    def recovered(self, roles, original):
+        return sorted(check.recovered_renderers(roles, set(original)))
 
-    def test_sequence_rejects_reused_renderer_pid(self):
+    def test_old_name_removed(self):
+        self.assertFalse(hasattr(check, 'new_renderers'))
+
+    def test_replacement_alongside_surviving_renderer_allowed(self):
+        # {a,b} -> {b,c}: a is gone, b survives, c is new.
+        roles = {'b': 'renderer', 'c': 'renderer', 'g': 'gpu-process'}
+        self.assertEqual(self.recovered(roles, {'a', 'b'}), ['b', 'c'])
+
+    def test_surviving_subset_allowed(self):
+        # {a,b} -> {b}: a is gone, b survives.
+        roles = {'b': 'renderer', 'g': 'gpu-process'}
+        self.assertEqual(self.recovered(roles, {'a', 'b'}), ['b'])
+
+    def test_unchanged_denied(self):
+        roles = {'a': 'renderer', 'b': 'renderer', 'g': 'gpu-process'}
+        self.assertEqual(self.recovered(roles, {'a', 'b'}), [])
+
+    def test_superset_denied(self):
+        roles = {'a': 'renderer', 'b': 'renderer', 'c': 'renderer'}
+        self.assertEqual(self.recovered(roles, {'a', 'b'}), [])
+
+    def test_empty_denied(self):
+        self.assertEqual(self.recovered({}, {'a', 'b'}), [])
+
+    def test_no_live_renderer_denied(self):
+        # Originals gone but nothing has replaced them.
+        roles = {'g': 'gpu-process', 'u': 'utility'}
+        self.assertEqual(self.recovered(roles, {'a', 'b'}), [])
+
+    def test_no_original_denied(self):
+        roles = {'c': 'renderer', 'g': 'gpu-process'}
+        self.assertEqual(self.recovered(roles, set()), [])
+
+    def test_role_change_only_denied(self):
+        # a is still a live child, merely no longer reported as a renderer.
+        roles = {'a': 'utility', 'b': 'renderer', 'c': 'renderer'}
+        self.assertEqual(self.recovered(roles, {'a', 'b'}), [])
+
+    def test_returns_current_renderer_ids_only(self):
+        roles = {'c': 'renderer', 'g': 'gpu-process', 'u': 'utility', 'z': 'zygote', 'o': 'other'}
+        self.assertEqual(self.recovered(roles, {'a'}), ['c'])
+
+
+class RecoverySequencePidTests(unittest.TestCase):
+    """after_ready returns renderer IDs; after_restored returns (children, live renderers)."""
+
+    def run_with(self, replacement, original=frozenset({'a', 'b'})):
         probe = FakeProbe(HAPPY)
-        with self.assertRaisesRegex(RuntimeError, 'overlap original'):
-            run(probe, replacement=({'101', '102'}, {'101'}))
+        seen = []
+
+        def after_restored(orig):
+            seen.append(set(orig))
+            return set(replacement[0]), set(replacement[1])
+
+        for line in probe.script['<start>']:
+            probe.lines.put(line)
+        result = check.run_recovery_sequence(
+            probe.send, check.RecoveryMonitor(probe.lines),
+            lambda: set(original), after_restored, FAST)
+        return probe, seen, result
+
+    def assert_denied(self, replacement, original=frozenset({'a', 'b'})):
+        probe = FakeProbe(HAPPY)
+        with self.assertRaises(RuntimeError):
+            run(probe, original=original, replacement=replacement)
         self.assertNotIn('finish', probe.sent)
 
-    def test_sequence_rejects_missing_renderer(self):
-        probe = FakeProbe(HAPPY)
-        with self.assertRaisesRegex(RuntimeError, 'overlap original'):
-            run(probe, replacement=({'102'}, set()))
+    def test_after_restored_receives_original_renderer_ids(self):
+        _probe, seen, (original, replacement) = self.run_with(({'b', 'c', 'g'}, {'b', 'c'}))
+        self.assertEqual(seen, [{'a', 'b'}])
+        self.assertEqual(original, {'a', 'b'})
+        self.assertEqual(replacement, {'b', 'c', 'g'})
+
+    def test_replacement_alongside_surviving_renderer_allowed(self):
+        probe, _seen, _result = self.run_with(({'b', 'c', 'g'}, {'b', 'c'}))
+        self.assertEqual(probe.sent, ['interrupt', 'retry', 'finish'])
+
+    def test_surviving_subset_allowed(self):
+        probe, _seen, _result = self.run_with(({'b', 'g'}, {'b'}))
+        self.assertEqual(probe.sent, ['interrupt', 'retry', 'finish'])
+
+    def test_unchanged_denied(self):
+        self.assert_denied(({'a', 'b', 'g'}, {'a', 'b'}))
+
+    def test_superset_denied(self):
+        self.assert_denied(({'a', 'b', 'c', 'g'}, {'a', 'b', 'c'}))
+
+    def test_empty_renderers_denied(self):
+        self.assert_denied(({'g'}, set()))
+
+    def test_no_original_denied(self):
+        self.assert_denied(({'c', 'g'}, {'c'}), original=frozenset())
+
+    def test_role_change_only_denied(self):
+        # a remains a child (now non-renderer); no original is absent from children.
+        self.assert_denied(({'a', 'b', 'c'}, {'b', 'c'}))
+
+    def test_renderers_not_subset_of_children_denied(self):
+        self.assert_denied(({'c', 'g'}, {'c', 'd'}))
 
 
 class OutputTests(unittest.TestCase):
