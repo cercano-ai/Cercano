@@ -55,7 +55,9 @@ public sealed class AutonomousPauseWindowTests
             var heading = block.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "⚠  Autonomous run paused");
             Assert.Equal(error, Assert.IsAssignableFrom<ISolidColorBrush>(heading.Foreground).Color);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "⚠  Error");
-            Assert.True(window.FindControl<Grid>("AppHeader")!.Classes.Contains("input-pending"));
+            // The focused window keeps its normal title bar; only the sidebar row calls for attention.
+            Assert.True(window.IsActive);
+            Assert.DoesNotContain("input-pending", window.FindControl<Grid>("AppHeader")!.Classes);
             Assert.Contains(PulsingRows(window), id => id == chat);
             // The tool call stays available with its own detail toggle.
             Assert.Contains(window.GetVisualDescendants().OfType<TranscriptTemplate>(),

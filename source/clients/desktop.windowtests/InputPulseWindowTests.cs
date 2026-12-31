@@ -212,6 +212,75 @@ public sealed class InputPulseWindowTests
         }, listed);
     }
 
+    [AvaloniaFact]
+    public async Task HeaderPulsesOnlyWhileInactiveAndSidebarKeepsPulsing()
+    {
+        await WithWindow(async f =>
+        {
+            var window = f.Window;
+            var header = window.FindControl<Border>("HeaderDragSurface")!;
+            var app = window.FindControl<Grid>("AppHeader")!;
+            var left = new Point(2, 14);
+            var rows = Rows(window, Pending);
+            Assert.Equal(2, rows.Length);
+            Focus(window, true);
+            using var idle = window.CaptureRenderedFrame()!;
+            await f.Open();
+            Settle(window);
+
+            // Focused: normal title bar, but the sidebar copies still pulse with the shared brush.
+            Assert.True(window.InputPulseRunning);
+            AssertHeader(false);
+            Assert.All(rows, row => Assert.Same(PulseBrush(), PulseLayer(row).Background));
+            Assert.All(rows, row => Assert.Contains("input-pending", row.Classes));
+
+            // Deactivation switches the header on at once, without any model change.
+            Focus(window, false);
+            AssertHeader(true);
+            Assert.True(f.Model.NeedsInput(Pending));
+            Assert.All(rows, row => Assert.Same(PulseBrush(), PulseLayer(row).Background));
+
+            // Reactivation restores the normal title at once and does not clear the attention.
+            Focus(window, true);
+            AssertHeader(false);
+            Assert.True(window.InputPulseRunning);
+            Assert.True(f.Model.NeedsInput(Pending));
+            Assert.All(rows, row => Assert.Same(PulseBrush(), PulseLayer(row).Background));
+
+            // Resolving while inactive clears both surfaces.
+            Focus(window, false);
+            AssertHeader(true);
+            await f.Clear();
+            await Until(() => !window.InputPulseRunning, "Resolving the request did not stop the pulse.");
+            AssertHeader(false);
+            Assert.All(rows, row => Assert.Null(PulseLayer(row).Background));
+            Focus(window, true);
+            AssertHeader(false);
+
+            ISolidColorBrush PulseBrush() => Assert.IsAssignableFrom<ISolidColorBrush>(PulseLayer(rows[0]).Background);
+            void AssertHeader(bool pulsing)
+            {
+                Assert.Equal(pulsing, app.Classes.Contains("input-pending"));
+                if (pulsing) Assert.Same(PulseLayer(rows[0]).Background, header.Background);
+                else Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(header.Background).Color);
+                using var frame = window.CaptureRenderedFrame()!;
+                Assert.Equal(!pulsing, Pixel(frame, left) == Pixel(idle, left));
+            }
+        });
+    }
+
+    // Raise the platform's own activation callback, as an OS focus change would. Headless
+    // Activate() on another window does not deactivate this one.
+    private static void Focus(Window window, bool active)
+    {
+        var callback = typeof(IWindowBaseImpl).GetProperty(active ? "Activated" : "Deactivated")!
+            .GetValue(window.PlatformImpl) as Action;
+        Assert.NotNull(callback);
+        callback();
+        Settle((MainWindow)window);
+        Assert.Equal(active, window.IsActive);
+    }
+
     private static Border PulseLayer(Border row) => row.GetVisualDescendants().OfType<Border>()
         .Single(b => b.Classes.Contains("input-pulse-layer"));
 
@@ -246,6 +315,7 @@ public sealed class InputPulseWindowTests
             {
                 window.Show();
                 Settle(window);
+                Focus(window, false); // The title bar pulse is for a background window.
                 await test(new(window, model, session, changes.Writer));
             }
             finally { window.Close(); }
