@@ -4,7 +4,8 @@ using Grpc.Core;
 namespace Cercano.Desktop;
 
 /// <summary>Unfiled conversations eligible for the organizer: active ones, and archived ones (excluded by default).</summary>
-public sealed record OrganizerCounts(int Unfiled, int ArchivedUnfiled);
+/// <remarks>Truncated: the agent has more eligible chats than one organizer run covers.</remarks>
+public sealed record OrganizerCounts(int Unfiled, int ArchivedUnfiled, bool Truncated = false);
 
 /// <summary>
 /// Optional agent-side counts (Phase 5 count contract). Sessions that implement it answer for the
@@ -77,6 +78,8 @@ public sealed partial class WorkspaceViewModel
                 text += counts.ArchivedUnfiled == 1
                     ? " 1 archived chat is left out unless you include it."
                     : $" {counts.ArchivedUnfiled} archived chats are left out unless you include them.";
+            if (counts.Truncated)
+                text += " One run covers only part of them; run Organize projects again for the rest.";
             return text;
         }
     }
@@ -140,7 +143,13 @@ public sealed partial class WorkspaceViewModel
                 if (OrganizerCounts.Unfiled > 0) show = true;
                 // Nothing unfiled in a non-empty first discovery (or everything filed while
                 // offered): there is nothing to invite for, and later chats use the entry points.
-                else if (organizerDiscoveredIds.Count != 0 || organizerInvitationShown) MarkOrganizerAnswered();
+                // A zero counted from the discovered list after the agent's count failed may cover
+                // only part of the history, so it hides the invitation for this window only.
+                else if (organizerDiscoveredIds.Count != 0 || organizerInvitationShown)
+                {
+                    if (agent is IOrganizerCountSession && agentOrganizerCounts == null) organizerAnsweredThisSession.Add(scope);
+                    else MarkOrganizerAnswered();
+                }
             }
         }
         var changed = show != organizerInvitationShown;
