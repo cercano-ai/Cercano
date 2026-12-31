@@ -56,6 +56,10 @@ const (
 	Agent_RenameConversation_FullMethodName                    = "/agent.Agent/RenameConversation"
 	Agent_SetConversationArchived_FullMethodName               = "/agent.Agent/SetConversationArchived"
 	Agent_GetConversation_FullMethodName                       = "/agent.Agent/GetConversation"
+	Agent_GetProjectSnapshot_FullMethodName                    = "/agent.Agent/GetProjectSnapshot"
+	Agent_MutateProjects_FullMethodName                        = "/agent.Agent/MutateProjects"
+	Agent_UndoProjectAction_FullMethodName                     = "/agent.Agent/UndoProjectAction"
+	Agent_CreateProjectChat_FullMethodName                     = "/agent.Agent/CreateProjectChat"
 	Agent_ListSubAgents_FullMethodName                         = "/agent.Agent/ListSubAgents"
 	Agent_DismissSubAgent_FullMethodName                       = "/agent.Agent/DismissSubAgent"
 	Agent_ReopenSubAgent_FullMethodName                        = "/agent.Agent/ReopenSubAgent"
@@ -216,6 +220,26 @@ type AgentClient interface {
 	RenameConversation(ctx context.Context, in *RenameConversationRequest, opts ...grpc.CallOption) (*RenameConversationResponse, error)
 	SetConversationArchived(ctx context.Context, in *SetConversationArchivedRequest, opts ...grpc.CallOption) (*SetConversationArchivedResponse, error)
 	GetConversation(ctx context.Context, in *GetConversationRequest, opts ...grpc.CallOption) (*Conversation, error)
+	// Named projects. Membership is organization metadata only: filing never
+	// changes a chat's directories, content, ownership or running work. All
+	// calls use the agent's own conversation store; actions are attributed to
+	// one stable server-side actor (clients cannot choose it), so every client
+	// shares one chronological Undo history. Older agents return UNIMPLEMENTED;
+	// clients must then keep directory navigation and report nothing saved.
+	// GetProjectSnapshot returns every project (including empty ones) with
+	// member counts, all memberships, the revision and the next labeled Undo,
+	// independent of ListConversations paging.
+	GetProjectSnapshot(ctx context.Context, in *GetProjectSnapshotRequest, opts ...grpc.CallOption) (*ProjectSnapshot, error)
+	// MutateProjects applies one project action. expected_revision must equal
+	// the current revision (ABORTED otherwise: refresh and retry). Retrying
+	// with the same action_id and request returns the stored result.
+	MutateProjects(ctx context.Context, in *ProjectMutationRequest, opts ...grpc.CallOption) (*ProjectMutationResponse, error)
+	// UndoProjectAction reverses the newest undoable action, which must be
+	// target_action_id (the label the user saw).
+	UndoProjectAction(ctx context.Context, in *UndoProjectActionRequest, opts ...grpc.CallOption) (*ProjectMutationResponse, error)
+	// CreateProjectChat creates an ordinary chat row inside a project, using
+	// the explicit work_dir or else the project's default directory.
+	CreateProjectChat(ctx context.Context, in *CreateProjectChatRequest, opts ...grpc.CallOption) (*CreateProjectChatResponse, error)
 	// ListSubAgents returns the persisted sub-agent (dispatch) conversations
 	// spawned under a parent conversation, in spawn order. The CLI calls this on
 	// resume to reopen each sub-agent chat tab, populated from the persisted
@@ -840,6 +864,46 @@ func (c *agentClient) GetConversation(ctx context.Context, in *GetConversationRe
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Conversation)
 	err := c.cc.Invoke(ctx, Agent_GetConversation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentClient) GetProjectSnapshot(ctx context.Context, in *GetProjectSnapshotRequest, opts ...grpc.CallOption) (*ProjectSnapshot, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProjectSnapshot)
+	err := c.cc.Invoke(ctx, Agent_GetProjectSnapshot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentClient) MutateProjects(ctx context.Context, in *ProjectMutationRequest, opts ...grpc.CallOption) (*ProjectMutationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProjectMutationResponse)
+	err := c.cc.Invoke(ctx, Agent_MutateProjects_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentClient) UndoProjectAction(ctx context.Context, in *UndoProjectActionRequest, opts ...grpc.CallOption) (*ProjectMutationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProjectMutationResponse)
+	err := c.cc.Invoke(ctx, Agent_UndoProjectAction_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentClient) CreateProjectChat(ctx context.Context, in *CreateProjectChatRequest, opts ...grpc.CallOption) (*CreateProjectChatResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateProjectChatResponse)
+	err := c.cc.Invoke(ctx, Agent_CreateProjectChat_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1724,6 +1788,26 @@ type AgentServer interface {
 	RenameConversation(context.Context, *RenameConversationRequest) (*RenameConversationResponse, error)
 	SetConversationArchived(context.Context, *SetConversationArchivedRequest) (*SetConversationArchivedResponse, error)
 	GetConversation(context.Context, *GetConversationRequest) (*Conversation, error)
+	// Named projects. Membership is organization metadata only: filing never
+	// changes a chat's directories, content, ownership or running work. All
+	// calls use the agent's own conversation store; actions are attributed to
+	// one stable server-side actor (clients cannot choose it), so every client
+	// shares one chronological Undo history. Older agents return UNIMPLEMENTED;
+	// clients must then keep directory navigation and report nothing saved.
+	// GetProjectSnapshot returns every project (including empty ones) with
+	// member counts, all memberships, the revision and the next labeled Undo,
+	// independent of ListConversations paging.
+	GetProjectSnapshot(context.Context, *GetProjectSnapshotRequest) (*ProjectSnapshot, error)
+	// MutateProjects applies one project action. expected_revision must equal
+	// the current revision (ABORTED otherwise: refresh and retry). Retrying
+	// with the same action_id and request returns the stored result.
+	MutateProjects(context.Context, *ProjectMutationRequest) (*ProjectMutationResponse, error)
+	// UndoProjectAction reverses the newest undoable action, which must be
+	// target_action_id (the label the user saw).
+	UndoProjectAction(context.Context, *UndoProjectActionRequest) (*ProjectMutationResponse, error)
+	// CreateProjectChat creates an ordinary chat row inside a project, using
+	// the explicit work_dir or else the project's default directory.
+	CreateProjectChat(context.Context, *CreateProjectChatRequest) (*CreateProjectChatResponse, error)
 	// ListSubAgents returns the persisted sub-agent (dispatch) conversations
 	// spawned under a parent conversation, in spawn order. The CLI calls this on
 	// resume to reopen each sub-agent chat tab, populated from the persisted
@@ -2049,6 +2133,18 @@ func (UnimplementedAgentServer) SetConversationArchived(context.Context, *SetCon
 }
 func (UnimplementedAgentServer) GetConversation(context.Context, *GetConversationRequest) (*Conversation, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetConversation not implemented")
+}
+func (UnimplementedAgentServer) GetProjectSnapshot(context.Context, *GetProjectSnapshotRequest) (*ProjectSnapshot, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetProjectSnapshot not implemented")
+}
+func (UnimplementedAgentServer) MutateProjects(context.Context, *ProjectMutationRequest) (*ProjectMutationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method MutateProjects not implemented")
+}
+func (UnimplementedAgentServer) UndoProjectAction(context.Context, *UndoProjectActionRequest) (*ProjectMutationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UndoProjectAction not implemented")
+}
+func (UnimplementedAgentServer) CreateProjectChat(context.Context, *CreateProjectChatRequest) (*CreateProjectChatResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateProjectChat not implemented")
 }
 func (UnimplementedAgentServer) ListSubAgents(context.Context, *ListSubAgentsRequest) (*ListSubAgentsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListSubAgents not implemented")
@@ -2911,6 +3007,78 @@ func _Agent_GetConversation_Handler(srv interface{}, ctx context.Context, dec fu
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AgentServer).GetConversation(ctx, req.(*GetConversationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Agent_GetProjectSnapshot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetProjectSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).GetProjectSnapshot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_GetProjectSnapshot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).GetProjectSnapshot(ctx, req.(*GetProjectSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Agent_MutateProjects_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ProjectMutationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).MutateProjects(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_MutateProjects_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).MutateProjects(ctx, req.(*ProjectMutationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Agent_UndoProjectAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UndoProjectActionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).UndoProjectAction(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_UndoProjectAction_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).UndoProjectAction(ctx, req.(*UndoProjectActionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Agent_CreateProjectChat_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateProjectChatRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).CreateProjectChat(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_CreateProjectChat_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).CreateProjectChat(ctx, req.(*CreateProjectChatRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -4264,6 +4432,22 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetConversation",
 			Handler:    _Agent_GetConversation_Handler,
+		},
+		{
+			MethodName: "GetProjectSnapshot",
+			Handler:    _Agent_GetProjectSnapshot_Handler,
+		},
+		{
+			MethodName: "MutateProjects",
+			Handler:    _Agent_MutateProjects_Handler,
+		},
+		{
+			MethodName: "UndoProjectAction",
+			Handler:    _Agent_UndoProjectAction_Handler,
+		},
+		{
+			MethodName: "CreateProjectChat",
+			Handler:    _Agent_CreateProjectChat_Handler,
 		},
 		{
 			MethodName: "ListSubAgents",

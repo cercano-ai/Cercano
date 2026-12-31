@@ -44,6 +44,8 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         agent = session;
         lifetime = token;
         inventoryVersion++;
+        ResetProjects();
+        _ = RefreshProjectsAsync(); // independent of the chat list; older agents fall back to folders
         _ = WatchControlAsync();
         FollowInputQuestions();
         _ = FollowRuntimeAsync();
@@ -353,6 +355,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         if (next is AgentSession connected) endpoint = connected.Address;
         agent = next;
         inventoryVersion++;
+        RebindProjects();
         if (previousId != null && IsLiveOwner(previous!)) retained.Add(previousId, previous!);
         else previous?.Dispose();
         recapRequests.Clear();

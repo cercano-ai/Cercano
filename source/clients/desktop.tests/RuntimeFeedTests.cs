@@ -101,7 +101,11 @@ public sealed class RuntimeFeedTests
             .. Enumerable.Repeat(LoopbackAgent.GetOpenRuntimeStatusPath, attempts),
             .. Enumerable.Repeat(LoopbackAgent.SubscribeEventsPath, attempts)
         ];
-        var journal = agent.Calls.Where(call => call != LoopbackAgent.GetCloudProvidersPath);
+        // The workspace also reads the project snapshot once (read-only); this
+        // loopback agent predates projects, so UNIMPLEMENTED stops further reads.
+        const string projectSnapshot = "/agent.Agent/GetProjectSnapshot";
+        Assert.InRange(agent.Calls.Count(call => call == projectSnapshot), 0, 1);
+        var journal = agent.Calls.Where(call => call != LoopbackAgent.GetCloudProvidersPath && call != projectSnapshot);
         Assert.Equal(expected.Order(StringComparer.Ordinal), journal.Order(StringComparer.Ordinal));
     }
 }

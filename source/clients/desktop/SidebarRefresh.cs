@@ -73,6 +73,7 @@ public sealed partial class WorkspaceViewModel
             var token = lifetime;
             var version = inventoryVersion;
             if (session == null || Viewing || token.IsCancellationRequested) return;
+            var projects = RefreshProjectsAsync(); // other clients' filing; never touches chat rows
             var titles = history.ToDictionary(c => c.Id, c => TitleEdit(c.Id));
             var writes = history.ToDictionary(c => c.Id, c => metadataWrites.GetValueOrDefault(c.Id));
             var archives = history.ToDictionary(c => c.Id, c => ArchiveEdit(c.Id));
@@ -85,6 +86,7 @@ public sealed partial class WorkspaceViewModel
             if (listed == null || token.IsCancellationRequested || !ReferenceEquals(agent, session) ||
                 inventoryVersion != version || Viewing) return;
             ApplyInventory(listed, titles, writes, archives);
+            await projects;
         }
     }
 
