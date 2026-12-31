@@ -267,7 +267,7 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
                 var active = ((SidebarEntry)row.DataContext!).Chat?.Id == id;
                 Assert.Equal(active, row.Classes.Contains("selected"));
                 Assert.Equal(active, Rail(row).IsEffectivelyVisible);
-                if (active) Assert.Equal(Color(window, "SidebarSelected"), SolidColor(row.Background));
+                if (active) Assert.Equal(Color(window, "Navy"), SolidColor(row.Background));
             }
         }
 
@@ -393,7 +393,7 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
 
         var active = Row(window, "Alpha 1");
         var hovered = Row(window, "Alpha 2");
-        Assert.Equal(Color(window, "SidebarSelected"), SolidColor(active.Background));
+        Assert.Equal(Color(window, "Navy"), SolidColor(active.Background));
         Assert.True(Rail(active).IsEffectivelyVisible, "active rail");
         Assert.Equal(Color(window, "Orange"), SolidColor(Rail(active).Background));
         Assert.True(Title(window, "Alpha 1").FontWeight >= FontWeight.SemiBold);
@@ -401,8 +401,8 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
 
         var fill = SolidColor(hovered.Background);
         Assert.NotEqual(0, fill.A);
-        Assert.NotEqual(Color(window, "SidebarSelected"), fill);
-        Assert.True(Distance(fill, Color(window, "Sidebar")) < Distance(Color(window, "SidebarSelected"), Color(window, "Sidebar")),
+        Assert.NotEqual(Color(window, "Navy"), fill);
+        Assert.True(Distance(fill, Color(window, "Sidebar")) < Distance(Color(window, "Navy"), Color(window, "Sidebar")),
             $"hover fill {fill} must be lighter than the selected fill");
         Assert.False(Rail(hovered).IsEffectivelyVisible, "hovered rail");
         Assert.True(Title(window, "Alpha 2").FontWeight <= FontWeight.Normal);

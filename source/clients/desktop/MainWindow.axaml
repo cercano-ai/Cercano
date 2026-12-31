@@ -585,7 +585,7 @@
               <Setter Property="Background" Value="Transparent"/>
             </Style>
             <Style Selector="Border.chat-row.selected">
-              <Setter Property="Background" Value="{DynamicResource SidebarSelected}"/>
+              <Setter Property="Background" Value="{DynamicResource Navy}"/>
             </Style>
             <!-- Let the normal hover/selected fill show through while keeping the rail above the pulse. -->
             <Style Selector="Border.chat-row.selected Border.input-pulse-layer, Border.chat-row:pointerover Border.input-pulse-layer">

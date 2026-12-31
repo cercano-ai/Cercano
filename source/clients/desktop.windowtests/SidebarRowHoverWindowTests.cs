@@ -147,7 +147,7 @@ public sealed class SidebarRowHoverWindowTests(ITestOutputHelper output)
     {
         var row = Row(window, name);
         var title = Title(window, name);
-        Assert.Equal(Color(window, "SidebarSelected"), SolidColor(row.Background));
+        Assert.Equal(Color(window, "Navy"), SolidColor(row.Background));
         Assert.True(Rail(row).IsEffectivelyVisible, $"{name} rail");
         Assert.Equal(Color(window, "Orange"), SolidColor(Rail(row).Background));
         Assert.True(title.FontWeight >= FontWeight.SemiBold, $"{name} weight {title.FontWeight}");

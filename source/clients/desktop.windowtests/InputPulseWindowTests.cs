@@ -139,7 +139,7 @@ public sealed class InputPulseWindowTests
             Assert.Equal(2, selected.Length);
             Assert.All(selected, row =>
             {
-                Assert.Equal(Resource(window, "SidebarSelected"), Assert.IsAssignableFrom<ISolidColorBrush>(row.Background).Color);
+                Assert.Equal(Resource(window, "Navy"), Assert.IsAssignableFrom<ISolidColorBrush>(row.Background).Color);
                 Assert.NotNull(PulseLayer(row).Background);
                 Assert.True(row.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("chat-rail")).IsVisible);
             });

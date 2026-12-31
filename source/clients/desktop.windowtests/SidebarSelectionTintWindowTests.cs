@@ -23,12 +23,12 @@ public sealed class SidebarSelectionTintWindowTests(ITestOutputHelper output)
     private const string Request = "fixture-input";
 
     /// <summary>
-    /// The selected chat row renders a clear tint of the palette's own Cyan in every palette (it used to
-    /// render the surface/border blend, which is grey or green, and olive under the Lime attention pulse).
-    /// Hover keeps its own fill, the selected text stays readable, and the pulse keeps its Lime brush.
+    /// The selected chat row paints the palette's resolved Navy brush exactly, in every palette: no blend,
+    /// no derived tint. Hover keeps its own fill, the selected title stays readable, and the attention pulse
+    /// keeps its Lime brush over the Navy fill.
     /// </summary>
     [AvaloniaFact]
-    public async Task SelectedChatRendersCyanTintAcrossThemesAndUnderAttention()
+    public async Task SelectedChatRendersExactNavyAcrossThemesAndUnderAttention()
     {
         await WithWindow(async (window, model, open) =>
         {
@@ -39,12 +39,13 @@ public sealed class SidebarSelectionTintWindowTests(ITestOutputHelper output)
                 Palette.Apply(window, name);
                 Park(window);
                 var row = Rows(window, Pending)[0];
+                var navy = Resource(window, "Navy");
+                Assert.Equal(navy, Assert.IsAssignableFrom<ISolidColorBrush>(row.Background).Color);
                 using var frame = window.CaptureRenderedFrame()!;
                 var pixel = Pixel(frame, Swatch(window, row));
-                output.WriteLine($"{name}: SidebarSelected={Resource(window, "SidebarSelected")} rendered={pixel}");
-                Assert.Equal(Resource(window, "SidebarSelected"), pixel);
-                AssertTowardCyan(window, pixel, name);
-                Assert.NotEqual(Resource(window, "SidebarHover"), Resource(window, "SidebarSelected"));
+                output.WriteLine($"{name}: Navy={navy} rendered={pixel}");
+                Assert.Equal(navy, pixel);
+                Assert.NotEqual(Resource(window, "SidebarHover"), navy);
                 var title = row.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("chat-title"));
                 var ink = Assert.IsAssignableFrom<ISolidColorBrush>(title.Foreground).Color;
                 Assert.True(Contrast(ink, pixel) >= 4.5, $"{name}: title {ink} on {pixel} contrast {Contrast(ink, pixel):F2}");
@@ -58,76 +59,53 @@ public sealed class SidebarSelectionTintWindowTests(ITestOutputHelper output)
             var pulse = Assert.IsAssignableFrom<ISolidColorBrush>(PulseLayer(selected).Background);
             Assert.True(window.InputPulseRunning);
             Assert.Contains("input-pending", selected.Classes);
-            Assert.Equal(Resource(window, "SidebarSelected"), Assert.IsAssignableFrom<ISolidColorBrush>(selected.Background).Color);
+            Assert.Equal(Resource(window, "Navy"), Assert.IsAssignableFrom<ISolidColorBrush>(selected.Background).Color);
             Assert.True(pulse.Color.G > pulse.Color.B, $"pulse {pulse.Color} must keep the Lime attention hue");
             using var pending = window.CaptureRenderedFrame()!;
             var composite = Pixel(pending, Swatch(window, selected));
             output.WriteLine($"selected+attention rendered={composite} pulse={pulse.Color}");
-            Assert.NotEqual(Resource(window, "SidebarSelected"), composite); // the pulse still shows on the selected row
+            Assert.NotEqual(Resource(window, "Navy"), composite); // the pulse still shows on the selected row
         });
-
-        // The fill moves from the theme's Sidebar toward the theme's own Cyan, whatever its hue.
-        static void AssertTowardCyan(Window window, Color c, string name)
-        {
-            var (sidebar, cyan) = (Resource(window, "Sidebar"), Resource(window, "Cyan"));
-            static double D(Color a, Color b) => Math.Sqrt(Math.Pow(a.R - b.R, 2) + Math.Pow(a.G - b.G, 2) + Math.Pow(a.B - b.B, 2));
-            Assert.True(D(c, cyan) < D(sidebar, cyan) && D(c, sidebar) > 8, $"{name}: selected fill {c} is not a Cyan {cyan} tint of Sidebar {sidebar}");
-        }
     }
 
     /// <summary>
-    /// SidebarSelected is derived from the active palette's own Sidebar and Cyan resources, including
-    /// custom themes, and follows theme switches (no fixed hue, no white lift).
+    /// The selected row background is the active palette's resolved Navy brush after custom overrides
+    /// (buffer_user_bg), and it follows theme switches in both directions.
     /// </summary>
     [AvaloniaFact]
-    public void SelectedTintFollowsActivePaletteSidebarAndCyanIncludingCustom()
+    public async Task SelectedRowUsesResolvedNavyIncludingCustomAndThemeSwitches()
     {
-        var window = new MainWindow { DataContext = new WorkspaceViewModel() };
-        window.Show();
-        try
+        await WithWindow(async (window, model, _) =>
         {
+            model.Selected = model.Chats.Single(c => c.Id == Pending);
+            await model.HistoryLoaded;
             var custom = new Dictionary<string, string>
-            { ["bg_deep"] = "#101010", ["surface"] = "#302010", ["info"] = "#FF40C0", ["bright"] = "#FFFFE0" };
-            Palette.Apply(window, "mine", custom);
-            Settle(window);
-            AssertDerived(window, "custom");
-            var customSelected = Resource(window, "SidebarSelected");
-            Assert.True(customSelected.R > customSelected.B, $"custom: {customSelected} must take the magenta Cyan, not a fixed blue");
+            { ["bg_deep"] = "#101010", ["surface"] = "#302010", ["info"] = "#FF40C0", ["bright"] = "#FFFFE0",
+              ["buffer_user_bg"] = "#3A1050" };
+            var customNavy = Color.Parse("#3A1050");
 
+            Palette.Apply(window, "mine", custom);
+            AssertNavy(window, "custom", customNavy);
             foreach (var name in Palette.Names)
             {
                 Palette.Apply(window, name);
-                Settle(window);
-                AssertDerived(window, name);
-                Assert.NotEqual(customSelected, Resource(window, "SidebarSelected"));
+                AssertNavy(window, name, null);
             }
-
             Palette.Apply(window, "mine", custom);
-            Settle(window);
-            Assert.Equal(customSelected, Resource(window, "SidebarSelected"));
-        }
-        finally { window.Close(); }
+            AssertNavy(window, "custom again", customNavy);
+        });
 
-        void AssertDerived(Window w, string name)
+        void AssertNavy(MainWindow window, string name, Color? expected)
         {
-            var (sidebar, cyan, selected) = (Resource(w, "Sidebar"), Resource(w, "Cyan"), Resource(w, "SidebarSelected"));
-            output.WriteLine($"{name}: Sidebar={sidebar} Cyan={cyan} SidebarSelected={selected}");
-            Assert.NotEqual(sidebar, selected);
-            Assert.NotEqual(Resource(w, "Lime"), selected);
-            Assert.NotEqual(Resource(w, "SidebarHover"), selected);
-            // Selected lies on the Sidebar->Cyan segment, nearer the Sidebar base.
-            double t = Project(sidebar, cyan, selected);
-            Assert.True(t > 0.05 && t < 0.5, $"{name}: {selected} is {t:F2} of the way from {sidebar} to {cyan}");
-            foreach (var (s, c, v) in new[] { (sidebar.R, cyan.R, selected.R), (sidebar.G, cyan.G, selected.G), (sidebar.B, cyan.B, selected.B) })
-                Assert.True(Math.Abs(s + (c - s) * t - v) <= 2.5, $"{name}: {selected} is not a Sidebar/Cyan blend ({sidebar}, {cyan})");
-            var strong = Resource(w, "Strong");
-            Assert.True(Contrast(strong, selected) >= 4.5, $"{name}: Strong {strong} on {selected} contrast {Contrast(strong, selected):F2}");
-        }
-
-        static double Project(Color a, Color b, Color p)
-        {
-            double dx = b.R - a.R, dy = b.G - a.G, dz = b.B - a.B;
-            return ((p.R - a.R) * dx + (p.G - a.G) * dy + (p.B - a.B) * dz) / (dx * dx + dy * dy + dz * dz);
+            Park(window);
+            var navy = Resource(window, "Navy");
+            if (expected is { } e) Assert.Equal(e, navy);
+            var row = Rows(window, Pending)[0];
+            var fill = Assert.IsAssignableFrom<ISolidColorBrush>(row.Background).Color;
+            output.WriteLine($"{name}: Navy={navy} selected={fill}");
+            Assert.Equal(navy, fill);
+            var strong = Resource(window, "Strong");
+            Assert.True(Contrast(strong, navy) >= 4.5, $"{name}: Strong {strong} on {navy} contrast {Contrast(strong, navy):F2}");
         }
     }
 

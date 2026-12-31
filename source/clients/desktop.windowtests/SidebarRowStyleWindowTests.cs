@@ -49,9 +49,8 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         Assert.Equal(Color(window, "Strong"), SolidColor(selectedTitle.Foreground));
         Assert.Equal(Color(window, "Chat"), SolidColor(inactiveTitle.Foreground));
 
-        // Rounded, inset charcoal fill on the selected row only.
-        Assert.Equal(Avalonia.Media.Color.Parse("#184A52"), SolidColor(selectedRow.Background));
-        Assert.Equal(Color(window, "SidebarSelected"), SolidColor(selectedRow.Background));
+        // Rounded, inset Navy fill on the selected row only.
+        Assert.Equal(Color(window, "Navy"), SolidColor(selectedRow.Background));
         Assert.True(inactiveRow.Background is null || SolidColor(inactiveRow.Background).A == 0);
         Assert.True(selectedRow.CornerRadius.TopLeft >= 4);
         var pane = InWindow(window, Named<Grid>(window, "ProjectsPane"));
@@ -90,12 +89,12 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         Assert.Equal(13, recapBody.FontSize);
         Assert.Equal(19, recapBody.LineHeight);
 
-        // Rendered pixels: rail orange, selected fill charcoal, inactive row shows sidebar color.
+        // Rendered pixels: rail orange, selected fill Navy, inactive row shows sidebar color.
         using var frame = window.CaptureRenderedFrame()!;
         var pixels = Pixels(frame);
         var railBox = InWindow(window, rail);
         Assert.Equal(Color(window, "Orange"), pixels.At(railBox.Center));
-        Assert.Equal(Avalonia.Media.Color.Parse("#184A52"), pixels.At(new Point(rowBox.Right - 3, rowBox.Center.Y)));
+        Assert.Equal(Color(window, "Navy"), pixels.At(new Point(rowBox.Right - 3, rowBox.Center.Y)));
         var inactiveBox = InWindow(window, inactiveRow);
         Assert.Equal(Color(window, "Sidebar"), pixels.At(new Point(inactiveBox.Right - 3, inactiveBox.Center.Y)));
         Assert.Equal(Color(window, "Sidebar"), pixels.At(new Point(inactiveBox.Left + 1.5, inactiveBox.Center.Y)));
@@ -139,7 +138,7 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         Assert.Equal(rowAtRest, InWindow(window, row));
         using var frame = window.CaptureRenderedFrame()!;
         var pixels = Pixels(frame);
-        var background = Color(window, name == Selected ? "SidebarSelected" : "Sidebar");
+        var background = Color(window, name == Selected ? "Navy" : "Sidebar");
         foreach (var slot in new[] { pinSlot, menuSlot })
             for (var y = slot.Top + 2; y < slot.Bottom - 2; y++)
                 for (var x = slot.Left + 2; x < slot.Right - 2; x++)
@@ -193,7 +192,7 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         Settle(window);
         Park(window);
         var row = Row(window, Selected);
-        Assert.Equal(Color(window, "SidebarSelected"), SolidColor(row.Background));
+        Assert.Equal(Color(window, "Navy"), SolidColor(row.Background));
         Assert.NotEqual(Avalonia.Media.Color.Parse("#184A52"), SolidColor(row.Background));
         Assert.Equal(Color(window, "Orange"), SolidColor(Rail(row).Background));
         Assert.Equal(Color(window, "Strong"), SolidColor(Title(window, Selected).Foreground));
@@ -202,8 +201,8 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         {
             Palette.Apply(window, name);
             Settle(window);
-            Assert.True(window.TryFindResource("SidebarSelected", window.ActualThemeVariant, out var brush) && brush is ISolidColorBrush,
-                $"{name} must supply SidebarSelected");
+            Assert.True(window.TryFindResource("Navy", window.ActualThemeVariant, out var brush) && brush is ISolidColorBrush,
+                $"{name} must supply Navy");
         }
     }
 
