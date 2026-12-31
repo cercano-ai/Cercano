@@ -558,8 +558,8 @@ public partial class MainWindow : Window
     private async Task RenameChatAsync(ChatSummary chat, WorkspaceViewModel model)
     {
         var title = new TextBox { Text = chat.Title, PlaceholderText = "Chat title" };
-        var save = new Button { Content = "Rename", IsDefault = true, IsEnabled = false };
-        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var save = new Button { Content = "Rename", IsDefault = true, IsEnabled = false }.As(ActionKind.Primary);
+        var cancel = new Button { Content = "Cancel", IsCancel = true }.As(ActionKind.Secondary);
         var saving = false;
         var feedback = new TextBlock { IsVisible = false, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         var dialog = new Window

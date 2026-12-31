@@ -168,8 +168,8 @@ public class ToolPromptWindowTests
             window.UpdateLayout();
             var approve = Button(window, autonomous ? "Start autonomous run" : "Approve plan");
             var decline = Button(window, autonomous ? "Not now" : "Keep planning");
-            Assert.Contains("review-approve", approve.Classes);
-            Assert.Contains("review-decline", decline.Classes);
+            Assert.Contains("action-primary", approve.Classes);
+            Assert.Contains("action-secondary", decline.Classes);
             Assert.Equal(autonomous, approve.Classes.Contains("run"));
             Assert.False(approve.IsDefault);
             var play = approve.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single(p => p.Name == "PART_Play");
@@ -261,15 +261,81 @@ public class ToolPromptWindowTests
             Assert.Empty(fixture.Decisions);
         }, disclosure: "");
 
-    [AvaloniaFact]
-    public Task GenericAndDestructivePromptsKeepDefaultButtons() =>
-        WithPrompt("request_plan_approval", PlanApprovalArgs, true, (_, _, window) =>
+    // suggest_plan uses the same decision row and design B (without the run glyph).
+    [AvaloniaTheory]
+    [InlineData("cr4k3r_j4x")]
+    [InlineData("daylight")]
+    public Task PlanModePromptUsesReviewDecisionStyle(string theme) =>
+        WithPrompt("suggest_plan", Args, false, (fixture, chat, window) =>
         {
-            foreach (var label in new[] { "Allow once", "Deny" })
+            Palette.Apply(window, theme);
+            window.UpdateLayout();
+            var approve = Button(window, "Enter plan mode");
+            var decline = Button(window, "Deny");
+            var orange = Brush(window, "Orange");
+            var solid = Brush(window, "ApproveHover");
+            var ink = Brush(window, "ApproveHoverInk");
+            window.MouseMove(new Point(5, 5));
+            window.UpdateLayout();
+            var rest = Frame(window);
+            var tint = rest.At(Inside(window, approve));
+            var declineFill = rest.At(Inside(window, decline));
+            var declineOrigin = decline.TranslatePoint(default, window)!.Value;
+            var page = rest.At(new Point(declineOrigin.X - 4, declineOrigin.Y + 2));
+            var probe = $"[{theme}] approve fg={approve.Foreground} border={approve.BorderBrush} fill={tint}; " +
+                $"decline fg={decline.Foreground} fill={declineFill} page={page}";
+            Assert.True(approve.Classes.Contains("action-primary") && decline.Classes.Contains("action-secondary"), probe);
+            Assert.DoesNotContain("run", approve.Classes);
+            Assert.False(approve.IsDefault);
+            Assert.False(decline.IsDefault);
+            Assert.False(approve.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single(p => p.Name == "PART_Play").IsVisible);
+            Assert.Equal(orange, SolidColor(approve.Foreground));
+            Assert.Equal(orange, SolidColor(approve.BorderBrush));
+            Assert.NotEqual(orange, tint);
+            Assert.NotEqual(page, tint);
+            Assert.Equal(page, declineFill); // neutral transparent secondary
+            Assert.Equal(Brush(window, "Body"), SolidColor(decline.Foreground));
+
+            Hover(window, approve);
+            Assert.Equal(ink, SolidColor(approve.Foreground));
+            Assert.Equal(solid, Frame(window).At(Inside(window, approve)));
+            window.MouseMove(new Point(5, 5));
+            window.UpdateLayout();
+            Assert.Equal(orange, SolidColor(approve.Foreground));
+            Assert.Equal(tint, Frame(window).At(Inside(window, approve)));
+
+            Hover(window, decline);
+            Assert.Equal(Brush(window, "Strong"), SolidColor(decline.Foreground));
+            window.MouseMove(new Point(5, 5));
+            window.UpdateLayout();
+            Assert.Equal(Brush(window, "Body"), SolidColor(decline.Foreground));
+
+            Assert.True(approve.Focus(NavigationMethod.Tab));
+            window.UpdateLayout();
+            Assert.Equal(Brush(window, "Gold"), SolidColor(approve.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Focus").BorderBrush));
+            Assert.Empty(fixture.Decisions);
+        });
+
+    [AvaloniaTheory]
+    [InlineData("request_plan_approval", PlanApprovalArgs, true)]
+    [InlineData("suggest_plan", Args, true)]
+    [InlineData("suggest_plan", "opaque prompt", false)]
+    [InlineData("other_tool", Args, false)]
+    public Task GenericAndDestructivePromptsUseSharedActionStyles(string tool, string args, bool destructive) =>
+        WithPrompt(tool, args, destructive, (fixture, _, window) =>
+        {
+            var allow = Button(window, "Allow once");
+            var deny = Button(window, "Deny");
+            Assert.False(allow.IsDefault);
+            Assert.DoesNotContain("run", allow.Classes);
+            foreach (var theme in new[] { "cr4k3r_j4x", "daylight" })
             {
-                var button = Button(window, label);
-                Assert.DoesNotContain(button.Classes, c => c is "review-approve" or "review-decline" or "run");
+                Palette.Apply(window, theme);
+                window.UpdateLayout();
+                ActionButtonProbe.Check(window, allow, destructive ? "action-danger" : "action-primary");
+                ActionButtonProbe.Check(window, deny, "action-secondary");
             }
+            Assert.Empty(fixture.Decisions);
         });
 
     [AvaloniaFact]

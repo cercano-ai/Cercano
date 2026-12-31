@@ -9,7 +9,7 @@ public sealed partial class CloudAccounts
     {
         if (workspace.LoginSession is not { CanLogin: true } session || session is not ICloudRemoval service) return;
         var remove = new Button { Content = "Remove account" };
-        rows.Add(Row("Saved connection", "Shared by all clients of this agent.", ActionButton(remove, "Error")));
+        rows.Add(Row("Saved connection", "Shared by all clients of this agent.", ActionButton(remove, ActionKind.Danger)));
         var version = inventoryVersion;
         bool Current() => !token.IsCancellationRequested && workspace.LoginSession == session &&
             version == inventoryVersion && attempt == null;
@@ -19,7 +19,7 @@ public sealed partial class CloudAccounts
             var prompt = Text($"Remove {account.DisplayName} from {session.Address}? This removes the saved connection and its credential for all clients of this agent.", ink: "Body");
             var confirm = new Button { Content = "Confirm removal" };
             var keep = new Button { Content = "Keep account" };
-            ShowReview(prompt, Flow(ActionButton(confirm, "Error"), ActionButton(keep)));
+            ShowReview(prompt, Flow(ActionButton(confirm, ActionKind.Danger), ActionButton(keep)));
             keep.Click += (_, _) => ClearReview();
             confirm.Click += async (_, _) =>
             {

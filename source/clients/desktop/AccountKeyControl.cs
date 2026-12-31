@@ -37,7 +37,7 @@ public sealed partial class CloudAccounts
             var discard = new Button { Content = "Cancel key entry" };
             Avalonia.Automation.AutomationProperties.SetName(field, "New API key");
             var prompt = Text($"Set the key for {account.DisplayName} on {session.Address}. This replaces any saved key for all clients. If no primary account is valid, this account becomes primary. Use only a trusted connection.", ink: "Body");
-            ShowReview(prompt, field, Flow(ActionButton(save), ActionButton(discard, "Muted")));
+            ShowReview(prompt, field, Flow(ActionButton(save, ActionKind.Primary), ActionButton(discard)));
             discard.Click += (_, _) => { if (review.Children.Contains(prompt)) ClearReview(); };
             save.Click += async (_, _) =>
             {

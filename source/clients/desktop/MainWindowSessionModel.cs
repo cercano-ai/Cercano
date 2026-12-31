@@ -398,7 +398,7 @@ public partial class MainWindow
             if (Loading) Say("Loading models…");
             if (!Failed) return;
             Say("Could not read this account’s models.");
-            Retry = new() { Content = "Check again", FontSize = 12, Margin = new Thickness(36, 0, 0, 6) };
+            Retry = new Button { Content = "Check again", FontSize = 12, Margin = new Thickness(36, 0, 0, 6) }.As(ActionKind.Secondary);
             AutomationProperties.SetName(Retry, $"Check {Label} models again");
         }
 

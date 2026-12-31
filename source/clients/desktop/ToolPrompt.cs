@@ -46,6 +46,8 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
     public bool StartsRun { get; private init; }
     public string DenyLabel => Review?.Decline ?? "Deny";
     public bool HasPlanSummary => PlanReason != null;
+    // Every approval row uses the shared action styles; allowing a destructive request is red.
+    public bool Destructive { get; private init; }
     public bool HasPlanEffort => PlanEffort != null;
     public bool HasDetails => Details.Length != 0;
     public bool ShowLegacyAdditionalArguments => !HasReview && AdditionalArguments != null;
@@ -84,6 +86,7 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
                     else if (request.ToolName == "plan_experiment" && ExperimentArgumentsShown(fields, disclosure))
                         return new(heading, disclosure, decide)
                         {
+                            Destructive = request.Destructive,
                             AdditionalArguments = RemainingFields(fields, ["package", "test"])
                         };
                 }
@@ -96,7 +99,7 @@ public sealed class ToolPrompt(string heading, string details, Func<ToolPrompt, 
         }
 
         var details = string.IsNullOrEmpty(disclosure) ? args : string.IsNullOrEmpty(args) ? disclosure : disclosure + "\n" + args;
-        return new(heading, details, decide);
+        return new(heading, details, decide) { Destructive = request.Destructive };
     }
 
     private static Dictionary<string, JsonProperty>? ReadFields(JsonElement obj)

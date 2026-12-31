@@ -27,6 +27,7 @@ public sealed class DesktopApp : Application
     public override void Initialize()
     {
         Styles.Add(new FluentTheme());
+        Styles.Add(new ActionButtonStyles());
         Resources.ThemeDictionaries[ThemeVariant.Dark] = Palette.Dark;
         Resources.ThemeDictionaries[ThemeVariant.Light] = Palette.Daylight;
     }

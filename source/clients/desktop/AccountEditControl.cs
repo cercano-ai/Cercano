@@ -21,7 +21,7 @@ public sealed partial class CloudAccounts
         }
         var field = Field(new TextBox { Text = account.DisplayName, MaxLength = 128 });
         AutomationProperties.SetName(field, "Profile name");
-        var save = ActionButton(new Button { Content = "Rename", IsVisible = false, HorizontalAlignment = HorizontalAlignment.Right });
+        var save = ActionButton(new Button { Content = "Rename", IsVisible = false, HorizontalAlignment = HorizontalAlignment.Right }, ActionKind.Primary);
         rows.Add(Row("Profile name", "", Stack(8, field, save)));
         // The key that credentials, routing and saved chats use, as in the terminal's advanced settings.
         if (account.Label.Length != 0)
@@ -80,7 +80,7 @@ public sealed partial class CloudAccounts
         IReadOnlyList<CloudModelSummary> models = [];
         bool loading = false, loaded = false;
         var fills = new List<Action>();
-        var save = ActionButton(new Button { Content = "Save models" }, fill: "Create");
+        var save = ActionButton(new Button { Content = "Save models" }, ActionKind.Primary);
         void Update(CloudQuality next)
         {
             draft = next;

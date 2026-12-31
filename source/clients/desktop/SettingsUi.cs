@@ -140,17 +140,14 @@ internal static class SettingsUi
         return box;
     }
 
-    /// <summary>Monospace action button. Use the "Create" fill for a section's main action.</summary>
-    internal static Button ActionButton(Button button, string ink = "Gold", string fill = "Deep")
+    /// <summary>Settings-sized monospace button in a shared action style. Use Primary for a section's main action.</summary>
+    internal static Button ActionButton(Button button, ActionKind kind = ActionKind.Secondary)
     {
         button.FontFamily = Mono;
         button.FontSize = 13;
-        button.CornerRadius = new(5);
         button.Padding = new(10, 7);
         button.VerticalAlignment = VerticalAlignment.Center;
-        button.Bind(Button.ForegroundProperty, new DynamicResourceExtension(ink));
-        button.Bind(Button.BackgroundProperty, new DynamicResourceExtension(fill));
-        return button;
+        return button.As(kind);
     }
 
     internal static StackPanel Stack(double spacing, params Control[] children)

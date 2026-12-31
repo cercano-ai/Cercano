@@ -115,7 +115,7 @@ internal static class Palette
         // Hovered (not active) chat: a lighter step toward the selected fill.
         ["SidebarHover"] = new SolidColorBrush(Blend(Color.Parse(surface), Color.Parse(borderDim), light ? 0.28 : 0.3)),
         ["Canvas"] = Brush(bgDeep),
-        // Review approve button hover only (MainWindow.axaml): solid primary with background-colored ink.
+        // Primary action button hover (ActionButtonStyles.axaml): solid primary with background-colored ink.
         ["ApproveHover"] = Brush(primary),
         ["ApproveHoverInk"] = Brush(bgDeep),
     };
@@ -156,7 +156,7 @@ internal static class Palette
             ["SidebarSelected"] = Brush(daylight ? "#E9DCBA" : "#303439"),
             ["SidebarHover"] = Brush(daylight ? "#F0E5C9" : "#282A2C"),
             ["Canvas"] = Brush(daylight ? "#F8EFD9" : "#121212"),
-            // Review approve button hover only: daylight's Orange is dark brown ink, so both
+            // Primary action button hover: daylight's Orange is dark brown ink, so both
             // variants use the solid orange fill with dark text instead.
             ["ApproveHover"] = Brush("#EA8212"),
             ["ApproveHoverInk"] = Brush("#1A1A1A"),

@@ -118,7 +118,7 @@ internal sealed class ContextEditor : StackPanel
             review.Children.Add(SettingsUi.Text($"Permanently remove {ids.Length} saved turn(s) from {chat.Title} for all clients? This cannot be undone.", ink: "Warning"));
             var no = new Button { Content = "Keep everything" };
             var yes = new Button { Content = "Remove permanently" };
-            review.Children.Add(SettingsUi.Flow(SettingsUi.ActionButton(no), SettingsUi.ActionButton(yes, "Error")));
+            review.Children.Add(SettingsUi.Flow(SettingsUi.ActionButton(no), SettingsUi.ActionButton(yes, ActionKind.Danger)));
             no.Click += (_, _) => { if (Current()) Reset(page); };
             yes.Click += async (_, _) =>
             {

@@ -43,9 +43,9 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
     private readonly WorkspaceViewModel workspace;
     private readonly Action? openModels;
     private readonly ComboBox runtime = Choice(new() { ItemsSource = RuntimeConfig.Names });
-    private readonly Button apply = ActionButton(new() { Content = "Save runtime" }, "Gold", "Create");
+    private readonly Button apply = ActionButton(new() { Content = "Save runtime" }, ActionKind.Primary);
     private readonly TextBlock status = Text("", 14, "Body");
-    private readonly Button install = ActionButton(new() { Content = "Install llama-server…", IsVisible = false }, "Cyan");
+    private readonly Button install = ActionButton(new() { Content = "Install llama-server…", IsVisible = false });
     private readonly StackPanel review = new() { Spacing = 10 };
     private bool hiddenAddress;
     private string? previous;
@@ -68,7 +68,7 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
             review, status, ollama, llama, mistral);
         if (openModels != null)
         {
-            var models = ActionButton(new() { Content = "Local models  →" }, "Cyan");
+            var models = ActionButton(new() { Content = "Local models  →" });
             models.Click += (_, _) => openModels();
             page.Children.Add(Row("Model assignments", "Choose models for text, vision and embeddings.", models));
         }
@@ -120,8 +120,8 @@ internal sealed partial class RuntimeSettings : UserControl, ISettingsPage
             runtime.SelectedItem as string == "llama_server";
         if (!Current()) return;
         Lock();
-        var cancel = ActionButton(new() { Content = "Cancel" }, "Body");
-        var confirm = ActionButton(new() { Content = "Confirm installation" }, "Gold", "Create");
+        var cancel = ActionButton(new() { Content = "Cancel" });
+        var confirm = ActionButton(new() { Content = "Confirm installation" }, ActionKind.Primary);
         review.Children.Add(Text($"Install llama-server on {address}? The agent will run its package manager on that computer. " +
             "This can change shared runtime settings. Leaving this page can interrupt installation without undoing changes.", 14, "Body"));
         review.Children.Add(cancel);

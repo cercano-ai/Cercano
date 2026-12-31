@@ -44,6 +44,21 @@ public sealed class SetupWizardNavigationTests
         Assert.False(app.Store.Exists);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WizardButtonsUseSharedActionStyles(bool daylight)
+    {
+        using var app = new Fixture();
+        var wizard = await app.OpenAsync();
+        wizard.RequestedThemeVariant = daylight ? Avalonia.Styling.ThemeVariant.Light : Avalonia.Styling.ThemeVariant.Dark;
+        wizard.UpdateLayout();
+        ActionButtonProbe.Check(wizard, ButtonFor(wizard, "Next"), "action-primary");
+        ActionButtonProbe.Check(wizard, ButtonFor(wizard, "Cancel"), "action-secondary");
+        ActionButtonProbe.Check(wizard, ButtonFor(wizard, "Use fixture (active)"), "action-secondary");
+        Assert.Empty(app.Agent.Writes);
+    }
+
     [AvaloniaFact]
     public async Task LocalTierPickersFilterModelsAndResumeBeforeApplying()
     {

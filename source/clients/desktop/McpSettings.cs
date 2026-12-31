@@ -32,14 +32,14 @@ internal sealed class McpSettings : UserControl, ISettingsPage
         form.Children.Add(name);
         form.Children.Add(command);
         form.Children.Add(arguments);
-        form.Children.Add(ActionButton(review));
+        form.Children.Add(ActionButton(review, ActionKind.Primary));
         AutomationProperties.SetName(name, "Server name");
         AutomationProperties.SetName(command, "Executable on the agent");
         AutomationProperties.SetName(arguments, "Arguments, one per line");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         formCard = Card(form);
         formCard.IsVisible = false;
-        var decision = Flow(ActionButton(confirm, fill: "Create"), ActionButton(cancel, "Muted"));
+        var decision = Flow(ActionButton(confirm, ActionKind.Primary), ActionButton(cancel));
         decision.Bind(IsVisibleProperty, confirm.GetObservable(IsVisibleProperty)); // No gap while idle.
         notice = Stack(12, status, decision);
         add.Click += (_, _) =>
@@ -48,7 +48,7 @@ internal sealed class McpSettings : UserControl, ISettingsPage
             if (formCard.IsVisible) name.Focus();
         };
         Content = Page("MCP", "Manage connections to Model Context Protocol servers.",
-            Columns("*,Auto", Heading("Servers"), Inline(8, ActionButton(refresh, "Muted"), ActionButton(add, fill: "Create"))),
+            Columns("*,Auto", Heading("Servers"), Inline(8, ActionButton(refresh), ActionButton(add, ActionKind.Primary))),
             formCard, notice, servers);
     }
 
@@ -96,7 +96,7 @@ internal sealed class McpSettings : UserControl, ISettingsPage
             {
                 if (action == McpAction.Restart && entry.Enabled == false) continue;
                 var button = ActionButton(new Button { Content = action.ToString(), Command = new ActionCommand(() => review(entry, action)) },
-                    action == McpAction.Remove ? "Error" : "Gold");
+                    action == McpAction.Remove ? ActionKind.Danger : ActionKind.Secondary);
                 AutomationProperties.SetName(button, $"{action} {entry.Name}");
                 controls.Children.Add(button);
             }
@@ -108,7 +108,7 @@ internal sealed class McpSettings : UserControl, ISettingsPage
     {
         var current = ++revision;
         confirm.Command = null;
-        confirm.Content = "Save and start";
+        confirm.As(ActionKind.Primary).Content = "Save and start";
         servers.IsEnabled = true;
         var scope = workspace.CaptureGeneralScope();
         servers.Children.Clear();
@@ -158,7 +158,7 @@ internal sealed class McpSettings : UserControl, ISettingsPage
             if (!Current() || !servers.IsEnabled) return;
             servers.IsEnabled = form.IsEnabled = add.IsEnabled = refresh.IsEnabled = false;
             ShowConfirmation();
-            confirm.Content = $"Confirm {action}";
+            confirm.As(action == McpAction.Remove ? ActionKind.Danger : ActionKind.Primary).Content = $"Confirm {action}";
             status.Text = $"{action} {entry.Name} on {session.Address}? " + action switch
             {
                 McpAction.Remove => "This stops the server and deletes its saved settings for all clients.",

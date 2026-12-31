@@ -15,7 +15,7 @@ internal sealed partial class RuntimeSettings
     private readonly StackPanel llama = new() { Spacing = 8, IsVisible = false };
     private readonly ComboBox contextSize = Choice(new() { Name = "LlamaContextSize" });
     private readonly ComboBox gpuLayers = Choice(new() { Name = "LlamaGpuLayers" });
-    private readonly Button saveLlama = ActionButton(new() { Content = "Save llama-server settings" }, "Gold", "Create");
+    private readonly Button saveLlama = ActionButton(new() { Content = "Save llama-server settings" }, ActionKind.Primary);
     private readonly TextBlock llamaNote = Text("");
     private (string Context, string Gpu)? baseline;
 

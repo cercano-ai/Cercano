@@ -243,7 +243,7 @@ internal sealed class TranscriptTemplate : Border
                 host.Children.Add(text);
                 if (SavedBlocks.NeedsReplacement(block))
                 {
-                    var replace = new Button { Content = "Attach replacement to draft…" };
+                    var replace = new Button { Content = "Attach replacement to draft…" }.As(ActionKind.Secondary);
                     replace.Click += (_, args) =>
                     {
                         if (TopLevel.GetTopLevel(replace) is MainWindow { DataContext: WorkspaceViewModel { ShowComposer: true } } window)
