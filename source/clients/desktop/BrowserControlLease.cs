@@ -78,23 +78,77 @@ internal sealed class BrowserControlLease
         stop.Dispose();
     }
 
-    // A pending confirmation belongs to this exact operation. Never reuse
-    // a confirmation across a navigation or another instance of the lease.
-    public Func<BrowserTarget, bool, bool>? Queue(BrowserAction action, BrowserRisk risk)
+    // Each queued operation is immutable and dispatches at most once. A
+    // sensitive operation carries an opaque approval minted for this request
+    // only; it never transfers to another operation, target or lease. Ordinary
+    // operations need no approval but still revalidate the target.
+    public BrowserPendingOperation? Queue(BrowserAction action, BrowserRisk risk, string element,
+        IEnumerable<string> arguments)
     {
-        if (!Active || !Enum.IsDefined(action) || risk is not (BrowserRisk.Ordinary or BrowserRisk.Sensitive))
-            return null;
-        var consumed = false;
-        return (current, confirmed) =>
+        if (!Active || !Enum.IsDefined(action) || string.IsNullOrWhiteSpace(element) || arguments == null ||
+            risk is not (BrowserRisk.Ordinary or BrowserRisk.Sensitive)) return null;
+        var operation = new BrowserOperation(action, element, arguments);
+        return new BrowserPendingOperation(this, operation,
+            risk == BrowserRisk.Sensitive ? new BrowserApproval() : null);
+    }
+}
+
+internal sealed class BrowserOperation : IEquatable<BrowserOperation>
+{
+    public BrowserAction Action { get; }
+    public string Element { get; }
+    public IReadOnlyList<string> Arguments { get; }
+
+    public BrowserOperation(BrowserAction action, string element, IEnumerable<string> arguments)
+    {
+        Action = action;
+        Element = element;
+        Arguments = Array.AsReadOnly(arguments.ToArray());
+    }
+
+    public bool Equals(BrowserOperation? other) => other != null && Action == other.Action &&
+        string.Equals(Element, other.Element, StringComparison.Ordinal) &&
+        Arguments.SequenceEqual(other.Arguments, StringComparer.Ordinal);
+
+    public override bool Equals(object? obj) => Equals(obj as BrowserOperation);
+    public override int GetHashCode() => HashCode.Combine(Action, Element, Arguments.Count);
+}
+
+// Opaque, reference-identity token. It has no data and cannot be forged or
+// reconstructed; only the pending operation that minted it accepts it.
+internal sealed class BrowserApproval
+{
+    internal BrowserApproval() { }
+}
+
+internal sealed class BrowserPendingOperation
+{
+    private readonly BrowserControlLease lease;
+    private bool consumed;
+    public BrowserOperation Operation { get; }
+    public BrowserApproval? Approval { get; }
+
+    internal BrowserPendingOperation(BrowserControlLease lease, BrowserOperation operation, BrowserApproval? approval)
+    {
+        this.lease = lease;
+        Operation = operation;
+        Approval = approval;
+    }
+
+    public void Cancel() => consumed = true;
+
+    // Called immediately before dispatch with the broker's current target and
+    // the operation about to run. Any attempt consumes the request.
+    public bool Dispatch(BrowserTarget current, BrowserOperation operation, BrowserApproval? approval)
+    {
+        if (consumed || !lease.Active) return false;
+        consumed = true;
+        if (!BrowserControlLease.Matches(lease.Target, current))
         {
-            if (consumed || !Active) return false;
-            consumed = true;
-            if (!Matches(Target, current))
-            {
-                Revoke();
-                return false;
-            }
-            return risk == BrowserRisk.Ordinary || confirmed;
-        };
+            lease.Revoke();
+            return false;
+        }
+        if (!Operation.Equals(operation)) return false;
+        return Approval == null ? approval == null : ReferenceEquals(Approval, approval);
     }
 }
