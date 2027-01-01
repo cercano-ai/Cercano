@@ -20,7 +20,7 @@ public sealed partial class WorkspaceViewModel
     public bool ShowRestartWithUpdate => startDesktopUpdate != null && !Viewing;
     public bool CanRestartWithUpdate => ShowRestartWithUpdate && !updating && !ChangingChat && !DraftHandoffPending;
 
-    /// Fixed progress or refusal text shown in the Help overlay. Never carries error details.
+    /// Progress, refusal or sanitized failure text shown in Help and the rebuild popover.
     public string UpdateStatus
     {
         get => updateStatus;
@@ -32,6 +32,30 @@ public sealed partial class WorkspaceViewModel
         }
     }
     public bool HasUpdateStatus => updateStatus.Length != 0;
+
+    /// Sanitized details of the last failed attempt, for copying. Empty otherwise.
+    public string UpdateError { get; private set; } = "";
+    public bool HasUpdateError => UpdateError.Length != 0;
+    public string UpdateCopyLabel { get; private set; } = "Copy error details";
+
+    /// Provided by the host; null in tests and wherever updates are unavailable.
+    internal UpdateLog? UpdateLog { get; set; }
+
+    private void SetUpdateError(string details)
+    {
+        UpdateError = details;
+        Changed(nameof(UpdateError));
+        Changed(nameof(HasUpdateError));
+        SetUpdateCopyLabel("Copy error details");
+    }
+
+    internal void ReportUpdateCopy(bool copied) => SetUpdateCopyLabel(copied ? "Copied" : "Could not copy. Try again");
+
+    private void SetUpdateCopyLabel(string label)
+    {
+        UpdateCopyLabel = label;
+        Changed(nameof(UpdateCopyLabel));
+    }
 
     public bool Updating => updating;
 
@@ -57,6 +81,7 @@ public sealed partial class WorkspaceViewModel
     public async Task RestartWithUpdate()
     {
         if (!ShowRestartWithUpdate || updating || DraftHandoffPending) return;
+        SetUpdateError("");
         if (UpdateBlocker() is { } refusal)
         {
             UpdateStatus = Status = refusal;
@@ -75,11 +100,22 @@ public sealed partial class WorkspaceViewModel
             await start(chat, token);
             if (!token.IsCancellationRequested) UpdateStatus = "Update started. Cercano will close and reopen your chat.";
         }
-        catch (Exception)
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            UnlockUpdateDrafts(); // the app is closing: not a failed update
+            UpdateStatus = Status = "Update did not start. Your chat is unchanged.";
+        }
+        catch (Exception error)
         {
             UnlockUpdateDrafts();
-            // The callback's error text can carry paths or build output: never shown.
-            UpdateStatus = Status = "Update did not start. Your chat is unchanged. Check the build, then try again.";
+            // Other exceptions can carry paths or build output: From keeps only their type.
+            var failure = UpdateFailure.From(error, UpdateStep.Preflight);
+            var log = UpdateLog == null ? "" : await UpdateLog.SaveAsync(failure)
+                ? $"\nLog: {UpdateLog.Location}" : "\nThe log could not be saved. Copy the error details instead.";
+            var exit = failure.ExitCode is { } code ? $" (exit status {code})" : "";
+            SetUpdateError(failure.Details);
+            UpdateStatus = $"Update did not start. Your chat is unchanged.\nFailed step: {failure.StepName}{exit}\n{failure.Reason}{log}\nFix the problem, then try again.";
+            Status = $"Update did not start. Failed step: {failure.StepName}. Your chat is unchanged.";
         }
         finally
         {

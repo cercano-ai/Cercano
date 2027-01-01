@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 
 namespace Cercano.Desktop;
@@ -57,6 +58,8 @@ public partial class MainWindow
         HelpButton.Click += (_, _) => OpenHelp();
         HelpClose.Click += (_, _) => CloseHelp();
         RebuildButton.Click += (_, _) => _ = RebuildAndRestart();
+        RebuildCopyError.Click += (_, _) => _ = CopyUpdateError(Clipboard);
+        HelpCopyUpdateError.Click += (_, _) => _ = CopyUpdateError(Clipboard);
         AddHandler(KeyDownEvent, HelpKeyDown, RoutingStrategies.Tunnel);
     }
 
@@ -87,6 +90,23 @@ public partial class MainWindow
         if (DataContext is not WorkspaceViewModel { ShowRestartWithUpdate: true } model) return;
         RebuildPopover.IsOpen = true;
         if (!model.Updating) await model.RestartWithUpdate();
+    }
+
+    internal async Task CopyUpdateError(IClipboard? clipboard)
+    {
+        if (DataContext is not WorkspaceViewModel { HasUpdateError: true } model) return;
+        var details = model.UpdateError;
+        var copied = false;
+        try
+        {
+            if (clipboard != null)
+            {
+                await clipboard.SetTextAsync(details);
+                copied = true;
+            }
+        }
+        catch (Exception) { /* An unavailable clipboard must not crash the UI or show success. */ }
+        if (model.UpdateError == details) model.ReportUpdateCopy(copied);
     }
 
     private void CloseHelp()

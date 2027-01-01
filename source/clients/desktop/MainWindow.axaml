@@ -432,6 +432,8 @@
                              AutomationProperties.LiveSetting="Polite"/>
                   <ProgressBar x:Name="RebuildProgress" IsVisible="{Binding Updating}" IsIndeterminate="{Binding Updating}"
                                Height="4" Foreground="{DynamicResource Lime}" AutomationProperties.Name="Rebuild in progress"/>
+                  <Button x:Name="RebuildCopyError" Classes="action-secondary" Content="{Binding UpdateCopyLabel}" HorizontalAlignment="Left"
+                          IsVisible="{Binding HasUpdateError}" AutomationProperties.Name="{Binding UpdateCopyLabel}"/>
                 </StackPanel>
               </Border>
             </Popup>
@@ -1477,6 +1479,8 @@
           <StackPanel VerticalAlignment="Center" Spacing="5">
               <TextBlock x:Name="HelpUpdateStatus" TextWrapping="Wrap" Text="{Binding UpdateStatus}"
                          IsVisible="{Binding HasUpdateStatus}" AutomationProperties.LiveSetting="Polite"/>
+            <Button x:Name="HelpCopyUpdateError" Classes="action-secondary" Content="{Binding UpdateCopyLabel}" HorizontalAlignment="Left"
+                    IsVisible="{Binding HasUpdateError}" AutomationProperties.Name="{Binding UpdateCopyLabel}"/>
             <ProgressBar x:Name="UpdateProgress" IsVisible="{Binding Updating}" IsIndeterminate="{Binding Updating}"
                          Height="4" Foreground="{DynamicResource Lime}" AutomationProperties.Name="Update in progress"/>
           </StackPanel>

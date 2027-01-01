@@ -163,12 +163,13 @@ public sealed class DesktopApp : Application
                         {
                             if (OperatingSystem.IsMacOS() && UpdateLaunch.Project(AppContext.BaseDirectory) is { } project)
                             {
+                                model.UpdateLog = new(CrashReport.LogRoot);
                                 model.StartDesktopUpdate = async (chat, cancellation) =>
                                 {
                                     var owner = session!;
                                     bool Current() => !releasing && session == owner && !owner.ControlLost.IsCompleted &&
                                         owner.PinnedConversation == chat && model.CanFinishDesktopUpdate;
-                                    if (!Current()) throw new InvalidOperationException();
+                                    if (!Current()) throw new UpdateFailure(UpdateStep.Preflight, UpdateFailure.ChatChanged);
                                     await UpdateLaunch.StartAsync(project, owner.DesktopStore, chat,
                                         desktop.Args?.Contains("--daylight") == true, Current, cancellation, model.ReportUpdateStage,
                                         HandoffFor(window), model.CaptureUpdateDrafts, model.Selected?.Id);

@@ -27,9 +27,22 @@ internal static class UpdateLaunch
         Func<bool> current, CancellationToken token, Action<string> report, UpdateHandoff? handoff = null,
         Func<HandoffChat[]>? captureDrafts = null, string? viewedChat = null)
     {
+        var output = new UpdateOutput();
+        try { await RunAsync(project, store, chat, daylight, current, token, report, handoff, captureDrafts, viewedChat, output); }
+        catch (Exception error) when (!token.IsCancellationRequested) { throw UpdateFailure.From(error, output.Step); }
+    }
+
+    private static async Task RunAsync(string project, string store, string chat, bool daylight,
+        Func<bool> current, CancellationToken token, Action<string> report, UpdateHandoff? handoff,
+        Func<HandoffChat[]>? captureDrafts, string? viewedChat, UpdateOutput diagnostics)
+    {
+        void RequireCurrent()
+        {
+            if (!current()) throw new UpdateFailure(diagnostics.Step, UpdateFailure.ChatChanged);
+        }
         var state = Path.GetDirectoryName(store);
         if (state == null || !Path.IsPathFullyQualified(state) || Path.GetFileName(store) != "conversations.db")
-            throw new InvalidOperationException();
+            throw new UpdateFailure(UpdateStep.Preflight, "The agent state folder is not valid.");
         var build = new ProcessStartInfo("python3") { WorkingDirectory = project, UseShellExecute = false,
             RedirectStandardError = true, RedirectStandardOutput = true, RedirectStandardInput = true };
         build.ArgumentList.Add(Path.Combine(project, "update-desktop.py"));
@@ -41,23 +54,30 @@ internal static class UpdateLaunch
         using var process = Process.Start(build) ?? throw new IOException();
         process.StandardInput.Close();
         var stdout = process.StandardOutput.ReadToEndAsync(token);
-        await ReadProgressAsync(process.StandardError, report, token);
+        await ReadProgressAsync(process.StandardError, report, token, diagnostics.Observe);
         var output = await stdout;
         await process.WaitForExitAsync(token);
         var selection = output.TrimEnd('\r','\n');
-        if (process.ExitCode != 0 || !Path.IsPathFullyQualified(selection) ||
-            Path.GetDirectoryName(selection) != Path.Combine(state, "selections")) throw new IOException();
+        if (process.ExitCode != 0) throw diagnostics.Failure(process.ExitCode);
+        diagnostics.Step = UpdateStep.Validation;
+        if (!Path.IsPathFullyQualified(selection) || Path.GetDirectoryName(selection) != Path.Combine(state, "selections"))
+            throw new UpdateFailure(UpdateStep.Validation, "The updater returned an invalid agent session.");
         var replacement = PinnedHost.Load(selection, installed: true);
-        if (replacement.StoreIdentity != store || !current()) throw new IOException();
+        if (replacement.StoreIdentity != store)
+            throw new UpdateFailure(UpdateStep.Validation, "The new agent session uses a different conversation database.");
+        RequireCurrent();
         token.ThrowIfCancellationRequested();
+        diagnostics.Step = UpdateStep.Relaunch;
         string? placement = null;
         if (handoff != null)
         {
             // The new app opens on the active Space: wait for the user to come back
             // to this window, then re-check ownership because the wait is unbounded.
-            await handoff.WaitForWindowAsync(current, report, token);
+            try { await handoff.WaitForWindowAsync(current, report, token); }
+            catch (InvalidOperationException) when (!current())
+            { throw new UpdateFailure(UpdateStep.Relaunch, UpdateFailure.ChatChanged); }
             token.ThrowIfCancellationRequested();
-            if (!current()) throw new IOException();
+            RequireCurrent();
             placement = await handoff.Placement();
             token.ThrowIfCancellationRequested();
         }
@@ -81,24 +101,27 @@ internal static class UpdateLaunch
         open.ArgumentList.Add(selection);
         if (daylight) open.ArgumentList.Add("--daylight");
         token.ThrowIfCancellationRequested();
-        if (!current()) throw new IOException();
+        RequireCurrent();
         using var drafts = captureDrafts == null ? null :
             new UpdateDraftHandoff.Pending(selection, replacement.DesktopDraftTarget, chat, captureDrafts(), viewedChat);
         token.ThrowIfCancellationRequested();
-        if (!current()) throw new IOException();
+        RequireCurrent();
         using var launch = Process.Start(open) ?? throw new IOException();
         // Once the opener has started, resolve whether it accepted the launch before
         // discarding the handoff. The replacement waits for this process to close.
         await launch.WaitForExitAsync();
-        if (launch.ExitCode != 0) throw new IOException();
+        if (launch.ExitCode != 0)
+            throw new UpdateFailure(UpdateStep.Relaunch, "macOS could not open the updated app.", launch.ExitCode);
         drafts?.Publish();
     }
 
-    internal static async Task ReadProgressAsync(TextReader reader, Action<string> report, CancellationToken token)
+    internal static async Task ReadProgressAsync(TextReader reader, Action<string> report, CancellationToken token,
+        Action<string>? observe = null)
     {
         // Only show known stages, never raw diagnostics, paths or command arguments.
         while (await reader.ReadLineAsync(token) is { } line)
         {
+            observe?.Invoke(line);
             switch (line)
             {
                 case "cercano-update:desktop": report("Building the desktop app…"); break;

@@ -10,9 +10,11 @@ namespace Cercano.Desktop.WindowTests;
 // Restart with Update in the Help overlay: shown only when the host provides the
 // callback, never started without an explicit click, refused while the pinned
 // chat is busy, with a private handoff for unsent state.
-public class DesktopUpdateTests
+public partial class DesktopUpdateTests
 {
     private const string RestartKey = "CERCANO_DESKTOP_RESTART";
+    private const string UnexpectedFailure = "Update did not start. Your chat is unchanged.\nFailed step: preflight checks\n" +
+        "Unexpected error (InvalidOperationException).\nFix the problem, then try again.";
 
     [AvaloniaFact]
     public async Task HiddenWithoutCallbackAndNeverStartedOnLoad()
@@ -81,7 +83,7 @@ public class DesktopUpdateTests
         await fixture.Model.RestartWithUpdate();
         Assert.False(fixture.Model.ChangingChat);
         Assert.True(fixture.Model.CanRestartWithUpdate);
-        Assert.Equal("Update did not start. Your chat is unchanged. Check the build, then try again.", fixture.Model.UpdateStatus);
+        Assert.Equal(UnexpectedFailure, fixture.Model.UpdateStatus);
         Assert.DoesNotContain("secret", fixture.Model.Status);
         fixture.Window.UpdateLayout();
         var status = fixture.Control<TextBlock>("HelpUpdateStatus");
@@ -408,7 +410,7 @@ public class DesktopUpdateTests
         failing.Control<Button>("RebuildButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         for (var i = 0; i < 20 && failing.Model.Updating; i++) await Task.Delay(10);
         var status = failing.Control<TextBlock>("RebuildStatus").Text!;
-        Assert.Equal("Update did not start. Your chat is unchanged. Check the build, then try again.", status);
+        Assert.Equal(UnexpectedFailure, status);
         Assert.DoesNotContain("secret", status);
         Assert.True(failing.Model.CanRestartWithUpdate);
 
