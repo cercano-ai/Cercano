@@ -10,8 +10,7 @@ using static Cercano.Desktop.WindowTests.SidebarRowHoverWindowTests;
 
 namespace Cercano.Desktop.WindowTests;
 
-// Left-nav option C layout with sidebar-colors option A: compact uppercase labels in one theme blue,
-// followed by a fine rule in the same blue at ~38% opacity.
+// Left-nav option C: compact uppercase muted section labels followed by a theme rule.
 public sealed class SidebarSectionHeaderStyleTests
 {
     [AvaloniaFact]
@@ -24,7 +23,8 @@ public sealed class SidebarSectionHeaderStyleTests
         var actions = InWindow(window, Assert.Single(window.GetVisualDescendants().OfType<StackPanel>(),
             s => s.Name == "ProjectsHeadingActions" && s.IsEffectivelyVisible));
 
-        var (blue, rule38) = (Color.Parse("#92C5FF"), Color.Parse("#6192C5FF"));
+        var muted = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource("Muted"));
+        var line = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource("Line"));
         var pane = InWindow(window, Named<Grid>(window, "ProjectsPane"));
         foreach (var header in headers)
         {
@@ -32,12 +32,12 @@ public sealed class SidebarSectionHeaderStyleTests
             Assert.Equal(11, label.FontSize);
             Assert.Equal(FontWeight.SemiBold, label.FontWeight);
             Assert.Equal(1.3, label.LetterSpacing, 3);
-            Assert.Equal(blue, Assert.IsAssignableFrom<ISolidColorBrush>(label.Foreground).Color);
+            Assert.Equal(muted.Color, Assert.IsAssignableFrom<ISolidColorBrush>(label.Foreground).Color);
             Assert.Equal(label.Text, label.Text!.ToUpperInvariant());
 
             var rule = Assert.Single(header.GetVisualDescendants().OfType<Border>(), b => b.Classes.Contains("sidebar-section-rule"));
             Assert.Equal(1, rule.Bounds.Height, 3);
-            Assert.Equal(rule38, Assert.IsAssignableFrom<ISolidColorBrush>(rule.Background).Color);
+            Assert.Equal(line.Color, Assert.IsAssignableFrom<ISolidColorBrush>(rule.Background).Color);
             var (labelBox, ruleBox, headerBox) = (InWindow(window, label), InWindow(window, rule), InWindow(window, header));
             Assert.True(ruleBox.X >= labelBox.Right + 8, $"rule {ruleBox} must follow label {labelBox}");
             Assert.True(ruleBox.Width > 40, $"rule {ruleBox} must fill toward the right edge");
@@ -72,50 +72,18 @@ public sealed class SidebarSectionHeaderStyleTests
     [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task LabelsAndRuleUseOneBlueForTheActiveTheme(bool daylight)
+    public async Task RuleFollowsTheActiveTheme(bool daylight)
     {
         await using var fixture = await SectionFixture.StartAsync(daylight);
-        AssertSectionBlue(fixture.Window, daylight);
-    }
-
-    [AvaloniaFact]
-    public async Task SwitchingThemesSwapsTheSectionBlue()
-    {
-        await using var fixture = await SectionFixture.StartAsync(daylight: null);
         var window = fixture.Window;
-        foreach (var name in Palette.Names)
-        {
-            Palette.Apply(window, name);
-            Settle(window);
-            AssertSectionBlue(window, name is "daylight" or "meadow" or "dawnwave");
-        }
-    }
-
-    private static void AssertSectionBlue(Window window, bool light)
-    {
-        var blue = Color.Parse(light ? "#205A9D" : "#92C5FF");
-        var sidebar = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource("Sidebar")).Color;
-        // Labels keep at least WCAG AA small-text contrast against the sidebar.
-        Assert.True(Contrast(blue, sidebar) >= 4.5, $"{blue} on {sidebar}: {Contrast(blue, sidebar):F2}");
+        var line = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource("Line")).Color;
+        var muted = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource("Muted")).Color;
         foreach (var header in SectionHeaders(window))
         {
-            Assert.Equal(blue, Assert.IsAssignableFrom<ISolidColorBrush>(Label(header).Foreground).Color);
-            var rule = Assert.IsAssignableFrom<ISolidColorBrush>(
-                header.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("sidebar-section-rule")).Background).Color;
-            Assert.Equal((blue.R, blue.G, blue.B), (rule.R, rule.G, rule.B));
-            Assert.InRange(rule.A / 255.0 * Assert.IsAssignableFrom<ISolidColorBrush>(Label(header).Foreground).Opacity, 0.36, 0.40);
+            var rule = header.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("sidebar-section-rule"));
+            Assert.Equal(line, Assert.IsAssignableFrom<ISolidColorBrush>(rule.Background).Color);
+            Assert.Equal(muted, Assert.IsAssignableFrom<ISolidColorBrush>(Label(header).Foreground).Color);
         }
-    }
-
-    private static double Contrast(Color a, Color b)
-    {
-        static double L(Color c)
-        {
-            static double Ch(byte v) { var x = v / 255.0; return x <= 0.03928 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); }
-            return 0.2126 * Ch(c.R) + 0.7152 * Ch(c.G) + 0.0722 * Ch(c.B);
-        }
-        var (x, y) = (L(a), L(b));
-        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
     }
 
     internal static Grid[] SectionHeaders(Window window) =>

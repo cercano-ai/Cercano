@@ -90,10 +90,6 @@ internal static class Palette
     // Red text is too dim on dark backgrounds, so dark themes use white.
     private static SolidColorBrush DangerInk(bool light) => Brush(light ? "#A50E0E" : "#FFFFFF");
 
-    // Sidebar section labels (PINNED, RECENTS, PROJECTS): one blue per theme brightness; the rule is the same blue at ~38% (0x61).
-    private static SolidColorBrush SectionBlue(bool light) => Brush(light ? "#205A9D" : "#92C5FF");
-    private static SolidColorBrush SectionRule(bool light) => Brush(light ? "#61205A9D" : "#6192C5FF");
-
     internal static readonly (string Role, string Key)[] ActivityRoles =
     [
         ("activity_base", "ActivityBase"), ("activity_peak", "ActivityPeak"),
@@ -144,8 +140,6 @@ internal static class Palette
         ["TextControlSelectionHighlightColor"] = Brush("#58829E"),
         // Hovered (not active) chat: a lighter step toward the selected fill.
         ["SidebarHover"] = new SolidColorBrush(Blend(Color.Parse(surface), Color.Parse(borderDim), light ? 0.28 : 0.3)),
-        ["SidebarSection"] = SectionBlue(light),
-        ["SidebarSectionRule"] = SectionRule(light),
         ["Canvas"] = Brush(bgDeep),
         // Primary action button hover (ActionButtonStyles.axaml): solid primary with background-colored ink.
         ["ApproveHover"] = Brush(primary),
@@ -187,8 +181,6 @@ internal static class Palette
             // Text selection highlight (SelectableTextBlock/TextBox SelectionBrush in Fluent).
             ["TextControlSelectionHighlightColor"] = Brush(daylight ? "#E6D7B0" : "#393939"),
             ["SidebarHover"] = Brush(daylight ? "#F0E5C9" : "#282A2C"),
-            ["SidebarSection"] = SectionBlue(daylight),
-            ["SidebarSectionRule"] = SectionRule(daylight),
             ["Canvas"] = Brush(daylight ? "#F8EFD9" : "#121212"),
             // Primary action button hover: daylight's Orange is dark brown ink, so both
             // variants use the solid orange fill with dark text instead.
