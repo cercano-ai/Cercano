@@ -440,8 +440,7 @@ public sealed class SidebarActiveChatWindowTests(ITestOutputHelper output)
             .SingleOrDefault(t => t.Classes.Contains("chat-title") && t.Text == title && t.IsEffectivelyVisible);
 
     private static ScrollViewer List(Window window) =>
-        Named<Grid>(window, "ProjectsPane").GetVisualDescendants().OfType<ListBox>().First()
-            .GetVisualDescendants().OfType<ScrollViewer>().First();
+        Named<ListBox>(window, "ChatList").GetVisualDescendants().OfType<ScrollViewer>().First();
 
     private static void AssertInView(Window window, string name)
     {

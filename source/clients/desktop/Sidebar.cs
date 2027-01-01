@@ -57,6 +57,12 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
         ? Model.SetChatArchivedAsync(chat, !chat.Archived) : Task.CompletedTask;
     internal bool HasProjectCopy { get; init; } // Prefer the folder copy when scrolling, not when styling.
     public bool Selected => Chat != null && Model.Selected is { } chat && chat.Id == Chat.Id;
+    /// <summary>"Project · request type" for a row of the Needs input section; null in the chat list.</summary>
+    public string? WaitingDetail { get; init; }
+    public bool Waiting => WaitingDetail != null;
+    public string OpenName => Waiting ? $"{Label}, needs input, {WaitingDetail}" : Label;
+    // Selected is read live and never notifies. Recording it makes a selection change an unequal entry.
+    internal bool ListedAsSelected { get; init; }
     public void Open() { if (Chat != null) Model.OpenChat(Chat); }
     public void TogglePin() { if (Chat != null) Model.TogglePin(Chat); }
     public void ToggleFold()
@@ -102,7 +108,7 @@ public sealed partial class WorkspaceViewModel
             revealedProjects.Clear();
             revealedKey = null;
             // A chat already active when folds arrive stays visible.
-            if (Selected is { } active && !state.Pins.Contains(active.Id)) revealedProjects.Add(revealedKey = SidebarGroupKey(active));
+            if (Selected is { } active && !state.Pins.Contains(active.Id) && !NeedsInput(active.Id)) revealedProjects.Add(revealedKey = SidebarGroupKey(active));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -117,7 +123,7 @@ public sealed partial class WorkspaceViewModel
     {
         get
         {
-            var matches = Chats.ToArray();
+            var matches = Chats.Where(c => !NeedsInput(c.Id)).ToArray(); // those are in WaitingChats
             var visible = matches.Where(c => !c.Archived).ToDictionary(c => c.Id);
             SidebarEntry Entry(ChatSummary chat, bool pinned = false) =>
                 new(string.IsNullOrWhiteSpace(chat.Title) ? "Untitled chat" : chat.Title, chat, pinned, this);
@@ -276,7 +282,9 @@ public sealed partial class WorkspaceViewModel
     // a later explicit collapse or a search keeps winning until the next selection.
     private void RevealSelected(ChatSummary chat)
     {
-        if (!state.Pins.Contains(chat.Id)) revealedProjects.Add(revealedKey = SidebarGroupKey(chat));
+        // A waiting chat is already visible above the list, so opening it leaves the folds alone.
+        if (NeedsInput(chat.Id)) revealedKey = null;
+        else if (!state.Pins.Contains(chat.Id)) revealedProjects.Add(revealedKey = SidebarGroupKey(chat));
         RevealSidebarChat?.Invoke(chat.Id);
     }
 
@@ -287,7 +295,7 @@ public sealed partial class WorkspaceViewModel
 
     private void FollowSelectedGroup()
     {
-        if (Selected is not { } chat || state.Pins.Contains(chat.Id) || revealedKey == null) return;
+        if (Selected is not { } chat || state.Pins.Contains(chat.Id) || NeedsInput(chat.Id) || revealedKey == null) return;
         var key = SidebarGroupKey(chat);
         if (key == revealedKey) return;
         revealedProjects.Add(revealedKey = key);

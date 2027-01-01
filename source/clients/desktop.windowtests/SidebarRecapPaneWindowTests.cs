@@ -33,7 +33,7 @@ public sealed class SidebarRecapPaneWindowTests
         await using var fixture = await Fixture.StartAsync();
         var window = fixture.Window;
         var pane = Named<Grid>(window, "ProjectsPane");
-        var list = Assert.Single(pane.GetVisualDescendants().OfType<ListBox>());
+        var list = Assert.Single(pane.GetVisualDescendants().OfType<ListBox>(), l => l.Name == "ChatList");
         var recap = Named<Border>(window, "SidebarRecap");
 
         // Outside the scrolling list, between the list and Settings, inside the sidebar.
@@ -68,7 +68,7 @@ public sealed class SidebarRecapPaneWindowTests
     {
         await using var fixture = await Fixture.StartAsync();
         var (window, model) = (fixture.Window, fixture.Model);
-        var list = Assert.Single(Named<Grid>(window, "ProjectsPane").GetVisualDescendants().OfType<ListBox>());
+        var list = Assert.Single(Named<Grid>(window, "ProjectsPane").GetVisualDescendants().OfType<ListBox>(), l => l.Name == "ChatList");
         var scroll = Assert.IsType<ScrollViewer>(list.GetVisualDescendants().OfType<ScrollViewer>().First());
         Assert.True(scroll.Extent.Height > scroll.Viewport.Height, "fixture must make the chat list scroll");
         scroll.Offset = new Vector(0, 40);

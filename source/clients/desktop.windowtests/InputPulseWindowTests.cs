@@ -24,7 +24,7 @@ public sealed class InputPulseWindowTests
     private const string Request = "fixture-input";
 
     [AvaloniaFact]
-    public async Task BackgroundRequestPaintsFullHeaderAndOnlyBothCopiesThenClears()
+    public async Task BackgroundRequestPaintsFullHeaderAndOnlyItsWaitingRowThenRestoresBothCopies()
     {
         await WithWindow(async f =>
         {
@@ -34,7 +34,6 @@ public sealed class InputPulseWindowTests
             var other = Assert.Single(Rows(window, Other));
             Assert.Equal(Other, f.Model.Selected?.Id);
             var list = window.FindControl<ListBox>("ChatList")!;
-            var source = list.ItemsSource;
             var left = new Point(2, 14);
             var right = new Point(window.Bounds.Width - 2, 14);
             using var before = window.CaptureRenderedFrame()!;
@@ -47,19 +46,27 @@ public sealed class InputPulseWindowTests
                 using var frame = window.CaptureRenderedFrame()!;
                 return Pixel(frame, left) != Pixel(before, left);
             }, "The background request did not paint the title bar.");
+            Settle(window);
             using var active = window.CaptureRenderedFrame()!;
             Assert.Equal(Pixel(active, left), Pixel(active, right));
-            foreach (var row in rows)
-                Assert.Equal(Pixel(active, left), Pixel(active, Swatch(window, row)));
-            Assert.Equal(Pixel(before, Swatch(window, other)), Pixel(active, Swatch(window, other)));
-            Assert.Same(source, list.ItemsSource);
-            Assert.Equal(rows, Rows(window, Pending));
+            // Both copies give way to one row above the list.
+            var waiting = Assert.Single(Rows(window, Pending));
+            Assert.False(list.IsVisualAncestorOf(waiting));
+            Assert.Equal(Pixel(active, left), Pixel(active, Swatch(window, waiting)));
+            other = Assert.Single(Rows(window, Other));
+            Assert.True(list.IsVisualAncestorOf(other));
+            Assert.Equal(Pixel(before, left), Resource(window, "Deep"));
+            Assert.NotEqual(Pixel(active, left), Pixel(active, Swatch(window, other)));
+            Assert.Null(PulseLayer(other).Background);
 
             await f.Clear();
             await Until(() =>
             {
+                Settle(window);
                 using var frame = window.CaptureRenderedFrame()!;
-                return Pixel(frame, left) == Pixel(before, left) && rows.All(row =>
+                var restored = Rows(window, Pending);
+                return Pixel(frame, left) == Pixel(before, left) && restored.Length == 2 && restored.All(row =>
+                    list.IsVisualAncestorOf(row) && PulseLayer(row).Background == null &&
                     Pixel(frame, Swatch(window, row)) == Pixel(before, Swatch(window, row)));
             }, "Clearing the request did not restore the header and both copies.");
             Assert.False(window.InputPulseRunning);
@@ -135,14 +142,10 @@ public sealed class InputPulseWindowTests
             f.Model.Selected = f.Model.Chats.Single(c => c.Id == Pending);
             await f.Model.HistoryLoaded;
             Settle(window);
-            var selected = Rows(window, Pending);
-            Assert.Equal(2, selected.Length);
-            Assert.All(selected, row =>
-            {
-                Assert.Equal(Resource(window, "Navy"), Assert.IsAssignableFrom<ISolidColorBrush>(row.Background).Color);
-                Assert.NotNull(PulseLayer(row).Background);
-                Assert.True(row.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("chat-rail")).IsVisible);
-            });
+            var selected = Assert.Single(Rows(window, Pending));
+            Assert.Equal(Resource(window, "Navy"), Assert.IsAssignableFrom<ISolidColorBrush>(selected.Background).Color);
+            Assert.NotNull(PulseLayer(selected).Background);
+            Assert.True(selected.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("chat-rail")).IsVisible);
 
             f.Model.Selected = f.Model.Chats.Single(c => c.Id == Other);
             await f.Model.HistoryLoaded;
@@ -163,14 +166,18 @@ public sealed class InputPulseWindowTests
 
             f.Model.Query = "Other chat";
             Settle(window);
-            Assert.Empty(Rows(window, Pending));
+            Assert.NotNull(PulseLayer(Assert.Single(Rows(window, Pending))).Background); // search never hides a waiting chat
             Assert.Null(PulseLayer(Assert.Single(Rows(window, Other))).Background);
             Assert.True(window.InputPulseRunning);
             f.Model.Query = "";
             Settle(window);
+            Assert.NotNull(PulseLayer(Assert.Single(Rows(window, Pending))).Background);
+            await f.Clear();
+            await Until(() => !f.Model.HasPendingInput, "The request did not clear.");
+            Settle(window);
             var restored = Rows(window, Pending);
             Assert.Equal(2, restored.Length);
-            Assert.All(restored, row => Assert.NotNull(PulseLayer(row).Background));
+            Assert.All(restored, row => Assert.Null(PulseLayer(row).Background));
         });
     }
 
@@ -234,8 +241,9 @@ public sealed class InputPulseWindowTests
             using var idle = window.CaptureRenderedFrame()!;
             await f.Open();
             Settle(window);
+            rows = [Assert.Single(Rows(window, Pending))];
 
-            // Focused: normal title bar, but the sidebar copies still pulse with the shared brush.
+            // Focused: normal title bar, but the waiting row still pulses with the shared brush.
             Assert.True(window.InputPulseRunning);
             AssertHeader(false);
             Assert.All(rows, row => Assert.Same(PulseBrush(), PulseLayer(row).Background));
@@ -259,7 +267,10 @@ public sealed class InputPulseWindowTests
             AssertHeader(true);
             await f.Clear();
             await Until(() => !window.InputPulseRunning, "Resolving the request did not stop the pulse.");
+            Settle(window);
             AssertHeader(false);
+            rows = Rows(window, Pending);
+            Assert.Equal(2, rows.Length);
             Assert.All(rows, row => Assert.Null(PulseLayer(row).Background));
             Focus(window, true);
             AssertHeader(false);

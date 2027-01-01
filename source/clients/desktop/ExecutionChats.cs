@@ -42,6 +42,7 @@ internal sealed class ExecutionChat(string source, string title, Action<Executio
     /// Whether the run is known to be paused; null when the observed events do not say.
     internal bool? Paused => phase switch { Phase.Paused => true, Phase.Working or Phase.Finished => false, _ => null };
     internal bool Working => Child != null && phase is Phase.Working or Phase.Unknown || requests.Count != 0;
+    internal string[] RequestKinds => requests.Values.ToArray();
     internal bool NeedsInput => Child != null && (requests.Count != 0 || phase == Phase.Paused);
 
     internal void Fail(string reason) => (phase, message) = (Phase.NotStarted, reason);

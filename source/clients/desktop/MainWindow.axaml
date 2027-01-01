@@ -389,16 +389,6 @@
     </Style>
     <Style Selector="Border.composer-card"><Setter Property="Margin" Value="20,8,20,18"/></Style>
     <Style Selector="Border#ChatPane.floating Border.composer-card"><Setter Property="Margin" Value="8,4,8,8"/></Style>
-    <Style Selector="Border.preview-tab">
-      <Setter Property="BorderThickness" Value="0,0,0,2"/>
-      <Setter Property="BorderBrush" Value="Transparent"/>
-    </Style>
-    <Style Selector="Border.preview-tab.active">
-      <Setter Property="BorderBrush" Value="{DynamicResource Orange}"/>
-    </Style>
-    <Style Selector="Button.quiet.tab-name.selected">
-      <Setter Property="Foreground" Value="{DynamicResource Gold}"/>
-    </Style>
   </Window.Styles>
   <Panel>
   <Grid x:Name="MainSurface" RowDefinitions="34,*">
@@ -590,9 +580,9 @@
                      Foreground="{DynamicResource Chat}" Text="{Binding SidebarNewChatFeedback}"
                      IsVisible="{Binding SidebarNewChatFeedback, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
         </StackPanel>
-        <ListBox x:Name="ChatList" Grid.Row="2" Background="Transparent" ItemsSource="{Binding Sidebar}"
-                 Classes.chat-hovering="{Binding SidebarHovering}" KeyboardNavigation.TabNavigation="Continue">
-          <ListBox.Styles>
+        <!-- Waiting chats, then the chat list (SidebarNeedsInput.cs). Both lists share these row styles and one template. -->
+        <vm:SidebarListsPanel x:Name="SidebarLists" Grid.Row="2">
+          <vm:SidebarListsPanel.Styles>
             <Style Selector="ListBoxItem">
               <Setter Property="Padding" Value="0"/>
               <Setter Property="Margin" Value="0"/>
@@ -758,8 +748,38 @@
             <Style Selector="Button.pin:focus-visible /template/ Border#PART_PinHit, Button.chat-archive:focus-visible /template/ Border#PART_PinHit">
               <Setter Property="BorderBrush" Value="{DynamicResource Gold}"/>
             </Style>
-          </ListBox.Styles>
-          <ListBox.ItemTemplate><DataTemplate x:DataType="vm:SidebarEntry">
+            <!-- Needs input rows: a second line names the project and request type. It is a sibling of the
+                 button, which reserves the space and still takes the clicks. -->
+            <Style Selector="Button.chat-open">
+              <Setter Property="Padding" Value="12,5"/>
+            </Style>
+            <Style Selector="Border.chat-row.waiting Button.chat-open">
+              <Setter Property="Padding" Value="12,5,12,23"/>
+            </Style>
+            <Style Selector="vm|SidebarWorkingGlyph">
+              <Setter Property="Margin" Value="12,0,0,0"/>
+              <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+            <Style Selector="Border.chat-row.waiting vm|SidebarWorkingGlyph">
+              <Setter Property="Margin" Value="12,5,0,0"/>
+              <Setter Property="VerticalAlignment" Value="Top"/>
+            </Style>
+            <Style Selector="TextBlock.needs-input-detail">
+              <Setter Property="Margin" Value="12,0,28,5"/>
+              <Setter Property="VerticalAlignment" Value="Bottom"/>
+              <Setter Property="FontSize" Value="12"/>
+              <Setter Property="LineHeight" Value="16"/>
+              <Setter Property="FontFamily">
+                <OnPlatform Default="{x:Static AvaloniaProperty.UnsetValue}">
+                  <OnPlatform.macOS><FontFamily>Menlo</FontFamily></OnPlatform.macOS>
+                </OnPlatform>
+              </Setter>
+              <Setter Property="Foreground" Value="{DynamicResource Chat}"/>
+              <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+              <Setter Property="IsHitTestVisible" Value="False"/>
+            </Style>
+          </vm:SidebarListsPanel.Styles>
+          <vm:SidebarListsPanel.Resources><DataTemplate x:Key="SidebarRow" x:DataType="vm:SidebarEntry">
             <Grid Background="Transparent">
               <!-- Left-nav option C: compact uppercase label, then a theme rule up to any right-aligned tools. -->
               <Grid x:Name="SidebarSectionHeader" Classes="sidebar-section" Classes.tools="{Binding ProjectsSection}"
@@ -848,7 +868,7 @@
                       Content="{Binding Label}" AutomationProperties.Name="{Binding PagingAction}"
                       HorizontalAlignment="Left" Margin="14,0,8,2" Padding="6,4"
                       Background="Transparent" Foreground="{DynamicResource Muted}" FontSize="12"/>
-              <Border Classes="chat-row" Classes.selected="{Binding Selected}" IsVisible="{Binding IsChat}"
+              <Border Classes="chat-row" Classes.selected="{Binding Selected}" Classes.waiting="{Binding Waiting}" IsVisible="{Binding IsChat}"
                       Loaded="InputPulseRowLoaded" Unloaded="InputPulseRowUnloaded" DataContextChanged="InputPulseRowContextChanged"
                       PointerEntered="SidebarRowEntered" PointerExited="SidebarRowExited"
                       GotFocus="SidebarRowGotFocus" LostFocus="SidebarRowLostFocus">
@@ -857,8 +877,8 @@
                   <Border Classes="chat-rail"/>
                   <Button x:Name="ChatOpen" Classes="chat-open" Classes.working="{Binding #ChatWorkingGlyph.IsVisible}"
                           Classes.moded="{Binding #ChatModeIcon.IsVisible}" ToolTip.Tip="{Binding #ChatModeIcon.ModeName}"
-                          Click="OpenSidebarChat" HorizontalAlignment="Stretch" Padding="12,5" Background="Transparent"
-                          AutomationProperties.Name="{Binding Label}"
+                          Click="OpenSidebarChat" HorizontalAlignment="Stretch" Background="Transparent"
+                          AutomationProperties.Name="{Binding OpenName}"
                           AutomationProperties.HelpText="{Binding #ChatModeIcon.ModeName}">
                     <Button.ContextMenu>
                       <ContextMenu Opening="SidebarMenuOpening"/>
@@ -880,11 +900,12 @@
                     </Button.Styles>
                     <TextBlock Classes="chat-title" Text="{Binding Label}"/>
                   </Button>
-                  <vm:SidebarWorkingGlyph x:Name="ChatWorkingGlyph" Width="10" Height="14" Margin="12,0,0,0"
-                                          HorizontalAlignment="Left" VerticalAlignment="Center"
+                  <vm:SidebarWorkingGlyph x:Name="ChatWorkingGlyph" Width="10" Height="14" HorizontalAlignment="Left"
                                           AutomationProperties.AccessibilityView="Raw"/>
                   <vm:SidebarModeIcon x:Name="ChatModeIcon" Width="12" Height="12" Margin="0,0,12,0"
                                       HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  <TextBlock Classes="needs-input-detail" IsVisible="{Binding Waiting}" Text="{Binding WaitingDetail}"
+                             AutomationProperties.AccessibilityView="Raw"/>
                   <Grid Grid.Column="1" Classes="chat-action-strip"
                         Classes.keyboard-actions="{Binding $self.Tag}" ColumnDefinitions="Auto,Auto" ClipToBounds="True">
                     <Grid.Tag>
@@ -912,8 +933,25 @@
                 </Grid>
               </Border>
             </Grid>
-          </DataTemplate></ListBox.ItemTemplate>
-        </ListBox>
+          </DataTemplate></vm:SidebarListsPanel.Resources>
+          <Border x:Name="NeedsInputSection" IsVisible="{Binding !!WaitingChats.Count}" Margin="0,0,0,4" Padding="0,0,0,5"
+                  BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Line}">
+            <DockPanel>
+              <Grid x:Name="NeedsInputHeader" DockPanel.Dock="Top" Margin="20,0,20,2" MinHeight="22" ColumnDefinitions="*,Auto">
+                <TextBlock Classes="label sidebar-section-label" Text="NEEDS INPUT" Foreground="{DynamicResource Lime}"/>
+                <TextBlock x:Name="NeedsInputCount" Grid.Column="1" Classes="label sidebar-section-label" LetterSpacing="0"
+                           Text="{Binding WaitingChats.Count}" Foreground="{DynamicResource Lime}"
+                           AutomationProperties.Name="{Binding WaitingChats.Count, StringFormat='Chats that need input: {0}'}"/>
+              </Grid>
+              <ListBox x:Name="NeedsInputList" Background="Transparent" ItemsSource="{Binding WaitingChats}"
+                       ItemTemplate="{StaticResource SidebarRow}" KeyboardNavigation.TabNavigation="Continue"
+                       AutomationProperties.Name="Needs input"/>
+            </DockPanel>
+          </Border>
+          <ListBox x:Name="ChatList" Background="Transparent" ItemsSource="{Binding Sidebar}"
+                   ItemTemplate="{StaticResource SidebarRow}"
+                   Classes.chat-hovering="{Binding SidebarHovering}" KeyboardNavigation.TabNavigation="Continue"/>
+        </vm:SidebarListsPanel>
         <!-- Design B: fixed, bounded recap pane outside the scrolling chat list. It previews the
              hovered or keyboard-focused chat and otherwise shows the selected chat. -->
         <!-- Design A (recap-comps.html): the header folds the pane to a slim 36 DIP row (RecapFold.cs). -->
@@ -1336,28 +1374,39 @@
         <Border Background="{DynamicResource Surface}" Padding="8,4">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
             <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-              <ItemsControl ItemsSource="{Binding PreviewTabs}">
-                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <!-- One tab style set with the main chat strip: the label is a Button.tab
+                   (typography, colors, padding, 2 DIP Orange underline, hover/focus), the ×
+                   is Button.tab-close and the pipe is Border.tab-divider. Only layout differs:
+                   the divider leads every tab but the first, so it only ever sits between two
+                   adjacent tabs, and image/tool extras show on the active tab. -->
+              <ItemsControl Classes="preview-tabs" ItemsSource="{Binding PreviewTabs}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.Styles>
+                  <Style Selector="ItemsControl.preview-tabs > ContentPresenter:nth-child(1) Border.tab-divider">
+                    <Setter Property="IsVisible" Value="False"/>
+                  </Style>
+                </ItemsControl.Styles>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:PreviewTab">
-                    <Border Classes="preview-tab" Classes.active="{Binding Active}">
-                      <StackPanel Orientation="Horizontal" Spacing="0">
-                        <Button Classes="quiet tab-name" Classes.selected="{Binding Active}" Click="ActivatePreviewTab"
+                    <StackPanel Orientation="Horizontal">
+                    <Border Classes="tab-divider"/>
+                    <StackPanel Classes="preview-tab" Orientation="Horizontal">
+                        <Button Classes="tab tab-name" Classes.active="{Binding Active}" Click="ActivatePreviewTab"
                                 Content="{Binding Name}" MaxWidth="155" ToolTip.Tip="{Binding Name}"/>
                         <StackPanel Orientation="Horizontal" IsVisible="{Binding Active}">
                           <Button Classes="icon small" Click="OpenPreviewExternally" AutomationProperties.Name="Open externally"
                                   IsVisible="{Binding IsImage}" ToolTip.Tip="Open externally"><Path Data="M13 4H20V11 M20 4L10 14 M17 14V20H4V7H10"/></Button>
-                          <Button Classes="icon small" Click="ClosePreviewTabButton" AutomationProperties.Name="Close image tab"
-                                  IsVisible="{Binding IsImage}" ToolTip.Tip="Close image tab"><Path Data="M5 5L19 19 M19 5L5 19"/></Button>
-                          <Button Classes="icon small" Click="ClosePreviewTabButton" AutomationProperties.Name="Close tool tab"
-                                  IsVisible="{Binding IsTool}" ToolTip.Tip="Close tool tab"><Path Data="M5 5L19 19 M19 5L5 19"/></Button>
+                          <Button Classes="tab-close" Content="×" Click="ClosePreviewTabButton" AutomationProperties.Name="Close image tab"
+                                  IsVisible="{Binding IsImage}" ToolTip.Tip="Close image tab"/>
+                          <Button Classes="tab-close" Content="×" Click="ClosePreviewTabButton" AutomationProperties.Name="Close tool tab"
+                                  IsVisible="{Binding IsTool}" ToolTip.Tip="Close tool tab"/>
                         </StackPanel>
-                        <Button Classes="icon small" Click="ClosePreviewTabButton" AutomationProperties.Name="Close document tab"
-                                IsVisible="{Binding IsDocument}" ToolTip.Tip="Close document tab"><Path Data="M5 5L19 19 M19 5L5 19"/></Button>
-                        <Button Classes="icon small" Click="ClosePreviewTabButton" AutomationProperties.Name="Close browser tab"
-                                IsVisible="{Binding IsBrowser}" ToolTip.Tip="Close browser tab"><Path Data="M5 5L19 19 M19 5L5 19"/></Button>
-                      </StackPanel>
-                    </Border>
+                        <Button Classes="tab-close" Content="×" Click="ClosePreviewTabButton" AutomationProperties.Name="Close document tab"
+                                IsVisible="{Binding IsDocument}" ToolTip.Tip="Close document tab"/>
+                        <Button Classes="tab-close" Content="×" Click="ClosePreviewTabButton" AutomationProperties.Name="Close browser tab"
+                                IsVisible="{Binding IsBrowser}" ToolTip.Tip="Close browser tab"/>
+                    </StackPanel>
+                    </StackPanel>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>

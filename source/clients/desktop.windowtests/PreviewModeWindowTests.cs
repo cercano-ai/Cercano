@@ -447,7 +447,9 @@ public sealed class PreviewModeWindowTests
         await f.OpenImage();
         var tools = new[] { "Fit preview", "Preview at 100%", "Zoom out preview", "Zoom in preview", "Expand preview" }
             .Select(f.Named).ToArray();
-        var tab = f.InkRows([f.Named("Close image tab")]).Single();
+        // The tab-row icon scale is the active tab's "Open externally" glyph; the close is the
+        // main chat tab's smaller bare × (PreviewTabParityWindowTests).
+        var tab = f.InkRows([f.Named("Open externally")]).Single();
         var toolbar = f.InkRows(tools);
         var tabHeight = tab.Bottom - tab.Top + 1;
         var heights = toolbar.Select(i => i.Bottom - i.Top + 1).ToArray();

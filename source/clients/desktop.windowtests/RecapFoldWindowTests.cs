@@ -27,7 +27,7 @@ public sealed class RecapFoldWindowTests
         await using var f = await Fixture.StartAsync();
         var (window, model) = (f.Window, f.Model);
         var recap = Named<Border>(window, "SidebarRecap");
-        var list = Assert.Single(Named<Grid>(window, "ProjectsPane").GetVisualDescendants().OfType<ListBox>());
+        var list = Assert.Single(Named<Grid>(window, "ProjectsPane").GetVisualDescendants().OfType<ListBox>(), l => l.Name == "ChatList");
         var toggle = Named<Button>(window, "SidebarRecapToggle");
         var body = Named<ScrollViewer>(window, "SidebarRecapBody");
 

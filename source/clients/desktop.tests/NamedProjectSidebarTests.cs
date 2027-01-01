@@ -227,6 +227,31 @@ public sealed class NamedProjectSidebarTests : IDisposable
     }
 
     [Fact]
+    public async Task WaitingChatsNameTheirAgentProjectAndOpenWithoutUnfoldingIt()
+    {
+        var store = new FakeProjectStore();
+        var alpha = store.AddProject("Alpha");
+        store.ExternalMove("b1", alpha);
+        using var session = Session(store);
+        session.Chats = Chats.Select(c => c with { Paused = c.Id is "b1" or "loose" }).ToArray();
+        var vm = await Start(session);
+        Assert.Equal(["Alpha · Paused", "Unfiled · Paused"], vm.WaitingChats.Select(e => e.WaitingDetail));
+        Assert.DoesNotContain(vm.Sidebar, e => e.Chat?.Id is "b1" or "loose");
+        Assert.True(Header(vm, "Alpha").Collapsed);
+
+        vm.WaitingChats[0].Open();
+        await vm.HistoryLoaded;
+        Assert.Equal("b1", vm.Selected?.Id);
+        await vm.RefreshProjectsAsync();
+        Assert.True(Header(vm, "Alpha").Collapsed);
+
+        // Filing it elsewhere updates the row in place.
+        Assert.Equal(ProjectOutcome.Applied, await vm.ChangeProjectsAsync(ProjectChange.Move("loose", alpha)));
+        Assert.Equal(["Alpha · Paused", "Alpha · Paused"], vm.WaitingChats.Select(e => e.WaitingDetail));
+        Assert.True(Header(vm, "Alpha").Collapsed);
+    }
+
+    [Fact]
     public async Task ProjectSupportLostFallsBackToFoldersWithoutLosingSavedNamedFolds()
     {
         var (store, alpha, _) = Filed();

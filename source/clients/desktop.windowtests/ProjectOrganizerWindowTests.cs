@@ -170,6 +170,23 @@ public sealed partial class ProjectOrganizerWindowTests
     }
 
     [AvaloniaFact]
+    public async Task AWaitingChatKeepsItsMenuAndDragsFromTheNeedsInputSection()
+    {
+        await using var f = await Fixture.StartAsync(waiting: "loose");
+        var (window, model) = (f.Window, f.Model);
+        var open = ChatButton(window, "Loose chat"); // one copy, above the list
+        Assert.True(window.FindControl<ListBox>("NeedsInputList")!.IsVisualAncestorOf(open));
+        var menu = OpenMenu(window, open);
+        Assert.Equal(["Move to project"], Items(menu).Select(i => i.Header as string));
+        menu.Close();
+        var selected = model.Selected?.Id;
+        Drag(window, open, Header(window, "Expand Empty"));
+        await WaitAsync(window, () => model.Projects.ProjectOf("loose") == f.Empty);
+        Assert.Equal(selected, model.Selected?.Id);
+        Assert.True(model.NeedsInput("loose"));
+    }
+
+    [AvaloniaFact]
     public async Task RightClickOpensTheSameMenus()
     {
         await using var f = await Fixture.StartAsync();
@@ -332,12 +349,13 @@ public sealed partial class ProjectOrganizerWindowTests
         public required WorkspaceViewModel Model { get; init; }
         public MainWindow Window { get; private set; } = null!;
 
-        public static async Task<Fixture> StartAsync(bool older = false)
+        public static async Task<Fixture> StartAsync(bool older = false, string? waiting = null)
         {
             var f = new Fixture { Model = new WorkspaceViewModel { LateTitleDelays = [] } };
             try
             {
                 f.Store.Older = older;
+                f.Store.Waiting = waiting;
                 var nav = new ChatNavigation(Path.Combine(f.home.Folder.FullName, "nav", "chat-navigation.json"));
                 await f.Model.ConfigureNavigationAsync("organizer", nav);
                 await f.Model.LoadAsync(new Session(f.Store), "organizer", f.lifetime.Token);
@@ -399,6 +417,7 @@ public sealed partial class ProjectOrganizerWindowTests
         private readonly List<(string Action, string Label)> history = [];
         private int next;
         public bool Older { get; set; }
+        public string? Waiting { get; set; } // a chat the agent lists as paused
         public long Revision { get; private set; } = 4;
         public int Applies { get; private set; }
 
@@ -469,7 +488,7 @@ public sealed partial class ProjectOrganizerWindowTests
             return apply();
         }
 
-        public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummary>>(Chats);
+        public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummary>>(Chats.Select(c => c with { Paused = c.Id == store.Waiting }).ToArray());
         public Task<Wire.ProjectSnapshot> GetProjectSnapshotAsync(CancellationToken token) => Call(store.Snapshot);
         public Task<Wire.ProjectMutationResponse> MutateProjectsAsync(Wire.ProjectMutationRequest request, CancellationToken token) =>
             Call(() => store.Mutate(request));

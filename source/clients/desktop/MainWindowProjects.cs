@@ -25,13 +25,13 @@ public partial class MainWindow
     {
         InitializeOrganizerInvitation();
         InitializeProjectDragPreview();
-        ChatList.AddHandler(PointerPressedEvent, ProjectDragPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
-        ChatList.AddHandler(PointerMovedEvent, ProjectDragMoved, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
-        ChatList.AddHandler(PointerReleasedEvent, ProjectDragReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
-        ChatList.AddHandler(PointerCaptureLostEvent, (_, _) => EndProjectDrag(), RoutingStrategies.Direct | RoutingStrategies.Bubble, handledEventsToo: true);
-        ChatList.AddHandler(ContextRequestedEvent, (_, e) => menuEntry = RowButton(e.Source)?.DataContext as SidebarEntry,
+        SidebarLists.AddHandler(PointerPressedEvent, ProjectDragPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        SidebarLists.AddHandler(PointerMovedEvent, ProjectDragMoved, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
+        SidebarLists.AddHandler(PointerReleasedEvent, ProjectDragReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        SidebarLists.AddHandler(PointerCaptureLostEvent, (_, _) => EndProjectDrag(), RoutingStrategies.Direct | RoutingStrategies.Bubble, handledEventsToo: true);
+        SidebarLists.AddHandler(ContextRequestedEvent, (_, e) => menuEntry = RowButton(e.Source)?.DataContext as SidebarEntry,
             RoutingStrategies.Tunnel, handledEventsToo: true);
-        ChatList.AddHandler(KeyDownEvent, SidebarMenuKey, RoutingStrategies.Tunnel);
+        SidebarLists.AddHandler(KeyDownEvent, SidebarMenuKey, RoutingStrategies.Tunnel);
     }
 
     private static Button? RowButton(object? source) =>
@@ -208,27 +208,27 @@ public partial class MainWindow
     private void ProjectDragPressed(object? sender, PointerPressedEventArgs e)
     {
         projectDragPress = null;
-        if (!e.GetCurrentPoint(ChatList).Properties.IsLeftButtonPressed || DataContext is not WorkspaceViewModel { CanOrganizeProjects: true } ||
+        if (!e.GetCurrentPoint(SidebarLists).Properties.IsLeftButtonPressed || DataContext is not WorkspaceViewModel { CanOrganizeProjects: true } ||
             (e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true) is not { } button ||
             !button.Classes.Contains("chat-open") || button.DataContext is not SidebarEntry { Chat: { } chat } entry) return;
-        projectDragPress = (e.Pointer, e.GetPosition(ChatList), chat, entry.Label);
+        projectDragPress = (e.Pointer, e.GetPosition(SidebarLists), chat, entry.Label);
     }
 
     private void ProjectDragMoved(object? sender, PointerEventArgs e)
     {
         if (projectDragPress is not { } press || press.Pointer != e.Pointer) return;
-        if (!e.GetCurrentPoint(ChatList).Properties.IsLeftButtonPressed)
+        if (!e.GetCurrentPoint(SidebarLists).Properties.IsLeftButtonPressed)
         {
             EndProjectDrag();
             return;
         }
-        var at = e.GetPosition(ChatList);
+        var at = e.GetPosition(SidebarLists);
         if (projectDrag == null)
         {
             if (Math.Abs(at.X - press.Start.X) < ProjectDragThreshold && Math.Abs(at.Y - press.Start.Y) < ProjectDragThreshold) return;
             projectDrag = press.Chat;
             // Taking capture releases the row button, so the drag never also opens the chat.
-            e.Pointer.Capture(ChatList);
+            e.Pointer.Capture(SidebarLists);
             if (projectDrag == null) return; // capture hand-off cancelled the drag
             ShowProjectDragPreview(press.Title, e);
         }
@@ -240,7 +240,7 @@ public partial class MainWindow
     private async void ProjectDragReleased(object? sender, PointerReleasedEventArgs e)
     {
         var chat = projectDrag;
-        var target = projectDrag != null ? DropHeaderAt(e.GetPosition(ChatList)) : null;
+        var target = projectDrag != null ? DropHeaderAt(e.GetPosition(SidebarLists)) : null;
         var dragging = projectDrag != null;
         projectDragPress = null;
         projectDrag = null;
@@ -264,7 +264,7 @@ public partial class MainWindow
 
     // Only named project headers and Unfiled accept a chat.
     private Button? DropHeaderAt(Point point) =>
-        ChatList.InputHitTest(point) is Visual hit && hit.FindAncestorOfType<Button>(includeSelf: true) is
+        SidebarLists.InputHitTest(point) is Visual hit && hit.FindAncestorOfType<Button>(includeSelf: true) is
             { DataContext: SidebarEntry { ProjectHeader: true, NamedGroup: true } } header ? header : null;
 
     private void MarkDropTarget(Button? header)

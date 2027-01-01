@@ -506,6 +506,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             Changed(nameof(ComposerAccessStatus));
             RecordInteractionState();
         }
+        if (name == nameof(Sidebar)) SyncWaitingChats();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         // Selection, recap refreshes and renames all republish the sidebar.
         if (name == nameof(Sidebar))

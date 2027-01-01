@@ -464,6 +464,8 @@ public partial class MainWindow : Window
             list.UpdateLayout();
             list.ScrollIntoView(entry);
         }
+        else if (DataContext is WorkspaceViewModel model && model.WaitingChats.FirstOrDefault(e => e.Chat?.Id == id) is { } waiting)
+            NeedsInputList.ScrollIntoView(waiting);
     }, DispatcherPriority.Background);
 
     private void OpenSidebarChat(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
@@ -593,9 +595,9 @@ public partial class MainWindow : Window
         sidebarRenameClick = null;
         if (args.Pointer.Type != PointerType.Mouse ||
             args.GetCurrentPoint(null).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed ||
-            args.Source is not Visual source || !ChatList.IsVisualAncestorOf(source)) return;
+            args.Source is not Visual source || !SidebarLists.IsVisualAncestorOf(source)) return;
 
-        var path = source.GetSelfAndVisualAncestors().TakeWhile(v => v != ChatList).OfType<Control>();
+        var path = source.GetSelfAndVisualAncestors().TakeWhile(v => v != SidebarLists).OfType<Control>();
         if (path.Any(c => c.Classes.Contains("chat-action-strip"))) return;
 
         if (args.ClickCount == 1 && path.OfType<Button>().FirstOrDefault() is { IsEffectivelyEnabled: true } button &&

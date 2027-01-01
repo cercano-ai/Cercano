@@ -4,7 +4,7 @@ public sealed partial class AgentSession
 {
     private readonly object questionGate = new();
     private readonly Dictionary<string, Agent.InputRequest> openQuestions = new(StringComparer.Ordinal);
-    private readonly HashSet<string> openInputIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> openInputIds = new(StringComparer.Ordinal); // ID to kind
     private readonly Dictionary<string, Agent.InputRequest> openPermissions = new(StringComparer.Ordinal);
     private Transport? questionTransport;
     private TaskCompletionSource questionsChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -15,8 +15,15 @@ public sealed partial class AgentSession
         {
             var hasSnapshot = questionTransport != null && ReferenceEquals(questionTransport, transport);
             return (hasSnapshot ? openQuestions.Values.ToArray() : [], hasSnapshot, questionsChanged.Task,
-                hasSnapshot ? openInputIds.ToArray() : []);
+                hasSnapshot ? openInputIds.Keys.ToArray() : []);
         }
+    }
+
+    /// Kinds of every open request, including ones this client does not know. Empty while disconnected.
+    internal string[] InputRequestKinds()
+    {
+        lock (questionGate)
+            return questionTransport != null && ReferenceEquals(questionTransport, transport) ? openInputIds.Values.ToArray() : [];
     }
 
     /// Permission requests still waiting, including those of helpers. Empty while disconnected.
@@ -42,7 +49,7 @@ public sealed partial class AgentSession
             if (questionTransport != source) return; // Every attachment starts with a snapshot.
             foreach (var request in state.Opened)
             {
-                if (request.Id.Length != 0) openInputIds.Add(request.Id);
+                if (request.Id.Length != 0) openInputIds[request.Id] = request.Kind;
                 if (request.Kind == "permission" && request.Id.Length != 0) openPermissions[request.Id] = request;
                 if (request.Kind == "prose" && request.Id.Length != 0 && !string.IsNullOrWhiteSpace(request.Question))
                     openQuestions[request.Id] = request;
