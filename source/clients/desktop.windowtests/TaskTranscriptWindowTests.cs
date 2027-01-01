@@ -78,9 +78,9 @@ public class TaskTranscriptWindowTests
             {
                 var prose = Assert.Single(history.GetVisualDescendants().OfType<SelectableTextBlock>(), t =>
                     t.Inlines?.OfType<Avalonia.Controls.Documents.Run>().Any(run => run.Text == "One test fails in the parser.") == true);
-                Assert.Equal(16, prose.FontSize);
+                Assert.Equal(17, prose.FontSize);
                 var glyph = Assert.Single(prose.TextLayout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>());
-                Assert.Equal("Menlo", glyph.GlyphRun.GlyphTypeface.FamilyName);
+                Assert.Equal("Avenir Next", glyph.GlyphRun.GlyphTypeface.FamilyName);
             }
 
             // Completed run folds to its summary with the failure count; no preview hand-off here.

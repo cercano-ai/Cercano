@@ -10,12 +10,8 @@ namespace Cercano.Desktop;
 
 internal sealed class TranscriptTemplate : Border
 {
-    // Avalonia/Skia on macOS resolves this family to the OS's proportional SF face.
-    // Browser aliases and "SF Pro" can resolve to the app's Menlo default instead.
-    private static readonly FontFamily MacChatProse = new(".SF NS");
-    // Skia resolves the variable face at regular weight even when Bold is requested.
-    private static readonly FontVariationSettings MacChatBold = FontVariationSettings.Parse("wght=700");
-    private readonly bool useMacChatProse;
+    // Conversational user/assistant prose uses the shared ChatTypography definition.
+    private readonly bool chatProse;
 
     private readonly SelectableTextBlock body = new()
     {
@@ -55,7 +51,7 @@ internal sealed class TranscriptTemplate : Border
             CrashReport.Mark(CrashStage.Rendering);
             var parsed = MarkdownText.Parse(row.Text);
             var used = new HashSet<string>(StringComparer.Ordinal);
-            BuildMarkdown(panel, parsed, new(useMacChatProse, row), after: (block, control) => ReplyImageLinks(row, block, control, panel, used));
+            BuildMarkdown(panel, parsed, new(chatProse, row), size: proseSize, lineHeight: proseLine, after: (block, control) => ReplyImageLinks(row, block, control, panel, used));
             ReleaseThumbnails(used);
         }
         else if (expandedTool)
@@ -117,9 +113,13 @@ internal sealed class TranscriptTemplate : Border
 
     public TranscriptTemplate(TranscriptRow row, bool mainChat = false)
     {
-        useMacChatProse = mainChat && OperatingSystem.IsMacOS() &&
-            row.Kind is TranscriptKind.User or TranscriptKind.Assistant;
-        if (useMacChatProse && row.Kind == TranscriptKind.User) body.FontFamily = MacChatProse;
+        // Main chat, sub-agent Progress and Saved messages all render through here.
+        chatProse = row.Kind is TranscriptKind.User or TranscriptKind.Assistant;
+        if (chatProse)
+        {
+            (proseSize, proseLine) = (ChatTypography.Size, ChatTypography.LineHeight);
+            ChatTypography.Apply(body);
+        }
         Margin = new(24, 9);
         MinHeight = 25;
         var (heading, accent) = row.Kind switch
@@ -239,7 +239,7 @@ internal sealed class TranscriptTemplate : Border
                 text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
                 if (row.Kind == TranscriptKind.User && !SavedBlocks.IsImagePlaceholder(block))
                 {
-                    if (useMacChatProse) text.FontFamily = MacChatProse;
+                    ChatTypography.Apply(text);
                     SetPromptText(text, block.Text, ink);
                 }
                 else text.Text = block.Text;
@@ -543,7 +543,7 @@ internal sealed class TranscriptTemplate : Border
     // without markers, strong Bright/bold, emphasis italic, inline code in the
     // buffer code color, fenced code on the code-block canvas, links in the
     // buffer link color underlined, quotes on a lifted canvas, rules muted.
-    private readonly record struct MarkdownRendering(bool MacProse = false, TranscriptRow? LinkRow = null,
+    private readonly record struct MarkdownRendering(bool ChatProse = false, TranscriptRow? LinkRow = null,
         bool DisplayOnly = false);
 
     internal static Control RenderDocument(string markdown)
@@ -584,8 +584,8 @@ internal sealed class TranscriptTemplate : Border
         text.TextWrapping = TextWrapping.Wrap;
         text.Background = Brushes.Transparent;
         text.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension(ink));
-        if (rendering.MacProse) text.FontFamily = MacChatProse;
-        AddRuns(text, runs, ink, bold, rendering.MacProse);
+        if (rendering.ChatProse) text.FontFamily = ChatTypography.Prose;
+        AddRuns(text, runs, ink, bold, rendering.ChatProse);
         if (rendering.LinkRow is { } row && runs.Any(r => r.InteractiveLink != null))
             _ = new MarkdownLinkInteraction(text, row, runs);
         return text;
@@ -604,10 +604,10 @@ internal sealed class TranscriptTemplate : Border
         text.Text = null;
         text.Inlines ??= new InlineCollection();
         text.Inlines.Clear();
-        AddRuns(text, runs, ink, bold: false, useMacChatProse);
+        AddRuns(text, runs, ink, bold: false, chatProse);
     }
 
-    private static void AddRuns(SelectableTextBlock text, IReadOnlyList<MarkdownRun> runs, string ink, bool bold, bool macProse)
+    private static void AddRuns(SelectableTextBlock text, IReadOnlyList<MarkdownRun> runs, string ink, bool bold, bool chatProse)
     {
         foreach (var run in runs)
         {
@@ -615,6 +615,7 @@ internal sealed class TranscriptTemplate : Border
             if (run.Code)
             {
                 inline.FontFamily = new FontFamily("Menlo, Consolas, monospace");
+                if (chatProse) inline.FontSize = ChatTypography.CodeSize; // code keeps its size beside larger prose
                 inline.Bind(TextElement.ForegroundProperty, new DynamicResourceExtension("InlineCode"));
             }
             else if (run.Link)
@@ -630,7 +631,7 @@ internal sealed class TranscriptTemplate : Border
             if (bold || run.Style.HasFlag(MarkdownStyle.Strong))
             {
                 inline.FontWeight = FontWeight.Bold;
-                if (macProse && !run.Code) inline.FontVariations = MacChatBold;
+                if (chatProse && !run.Code) inline.FontVariations = ChatTypography.Bold;
             }
             if (run.Style.HasFlag(MarkdownStyle.Emphasis)) inline.FontStyle = FontStyle.Italic;
             text.Inlines!.Add(inline);

@@ -39,7 +39,7 @@ public sealed class DefaultFontWindowTests(ITestOutputHelper output)
             var chrome = Assert.Single(Visible<TextBlock>(window), t => t.Text == "+ Image");
             Check("main chrome (explicit)", chrome.TextLayout, 13, inherited: false);
             Assert.Contains("Menlo", chrome.FontFamily.ToString());
-            Check("chat prose", chat.TextLayout, 16, text: prose, chatProse: true);
+            Check("chat prose", chat.TextLayout, 17, text: prose, chatProse: true);
             Check("inline code", chat.TextLayout, 16, inherited: false, text: code);
             Assert.Contains("Menlo", Assert.Single(chat.Inlines!.OfType<Run>(), r => r.Text == code).FontFamily!.ToString());
             if (OperatingSystem.IsMacOS())
@@ -74,7 +74,7 @@ public sealed class DefaultFontWindowTests(ITestOutputHelper output)
     }
 
     [AvaloniaFact]
-    public void MainChatUsesSfProForLiveAndSavedProseButNotCodeOrLabels()
+    public void MainChatUsesAvenirNextForLiveAndSavedProseButNotCodeOrLabels()
     {
         const string markdown = """
             # Heading sample
@@ -115,12 +115,12 @@ public sealed class DefaultFontWindowTests(ITestOutputHelper output)
             Settle(window);
             var layouts = Visible<SelectableTextBlock>(window).Select(t => t.TextLayout).ToArray();
             foreach (var text in new[] { "Live prompt", "Saved prompt", "Plain sample", "Quote sample", "List sample", "Cell sample" })
-                Check(text, Find(text), 16, text: text, chatProse: true);
+                Check(text, Find(text), 17, text: text, chatProse: true);
             foreach (var text in new[] { "Bold sample", "Header sample" })
-                Check(text, Find(text), 16, text: text, chatProse: true, weight: FontWeight.Bold);
+                Check(text, Find(text), 17, text: text, chatProse: true, weight: FontWeight.Bold);
             Check("Heading", Find("Heading sample"), 20, text: "Heading sample", chatProse: true, weight: FontWeight.Bold);
-            Check("Italic", Find("Italic sample"), 16, text: "Italic sample", chatProse: true, style: FontStyle.Italic);
-            Check("Combined", Find("Combined sample"), 16, text: "Combined sample", chatProse: true,
+            Check("Italic", Find("Italic sample"), 17, text: "Italic sample", chatProse: true, style: FontStyle.Italic);
+            Check("Combined", Find("Combined sample"), 17, text: "Combined sample", chatProse: true,
                 weight: FontWeight.Bold, style: FontStyle.Italic);
             foreach (var text in new[] { "Live code", "Saved code", "Inline cell", "Fenced sample" })
                 Check(text, Find(text), text == "Fenced sample" ? 13 : 16, inherited: false, text: text);
@@ -233,7 +233,12 @@ public sealed class DefaultFontWindowTests(ITestOutputHelper output)
             Assert.Equal(size, run.FontRenderingEmSize);
             if (OperatingSystem.IsMacOS())
             {
-                if (chatProse) AssertSfPro(run, style);
+                if (chatProse)
+                {
+                    Assert.Equal("Avenir Next", run.GlyphTypeface.FamilyName);
+                    Assert.Equal(weight, run.GlyphTypeface.Weight);
+                    Assert.Equal(style, run.GlyphTypeface.Style);
+                }
                 else
                 {
                     Assert.Equal("Menlo", run.GlyphTypeface.FamilyName);
