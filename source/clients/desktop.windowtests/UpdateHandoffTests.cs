@@ -108,6 +108,21 @@ public class UpdateHandoffTests
         Assert.DoesNotContain(File.ReadAllLines(fixture.Log), a => a.StartsWith(WindowPlacement.Key));
     }
 
+    [AvaloniaFact]
+    public async Task RelaunchPassesBuiltCheckoutNotInheritedRepo()
+    {
+        using var fixture = new LaunchFixture();
+        using var env = new Env(("CERCANO_REPO", "/inherited/main"));
+        var handoff = new UpdateHandoff(() => Task.FromResult(WindowPresence.Active), () => Task.CompletedTask,
+            () => Task.FromResult<string?>(null), fixture.Opener);
+        await UpdateLaunch.StartAsync(fixture.Project, fixture.Store, "mine", false, () => true, CancellationToken.None, _ => { }, handoff);
+        var args = File.ReadAllLines(fixture.Log);
+        var repo = args.Where(a => a.StartsWith("CERCANO_REPO=")).ToArray();
+        Assert.Equal(["CERCANO_REPO=" + Path.GetFullPath(fixture.Root)], repo);
+        Assert.Equal("--env", args[Array.IndexOf(args, repo[0]) - 1]);
+        Assert.Equal(["--dev-host", fixture.Selection], args.SkipWhile(a => a != "--args").Skip(1));
+    }
+
     [Theory]
     [InlineData("10,-20,900.5,700", 10, -20, 900.5, 700)]
     [InlineData("900,700", null, null, 900.0, 700)]

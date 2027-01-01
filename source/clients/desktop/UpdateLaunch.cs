@@ -93,8 +93,11 @@ internal static class UpdateLaunch
         Forward(RestartKey, $"{Environment.ProcessId}:{chat}");
         Forward("CERCANO_DEVELOPMENT_STATE", state);
         Forward(WindowPlacement.Key, WindowPlacement.Parse(placement)?.Format());
+        // The relaunched app starts at / under LaunchServices. Give /d the same
+        // checkout that was just built, never an inherited CERCANO_REPO.
+        Forward("CERCANO_REPO", checkout);
         foreach (var name in new[] { "CERCANO_DISABLE_CREDENTIALS", "CERCANO_DEVELOPMENT_CONFIG_AUTHORITY",
-            "CERCANO_RUNTIME_ROOT", "CERCANO_REPO", "PATH" }) Forward(name, Environment.GetEnvironmentVariable(name));
+            "CERCANO_RUNTIME_ROOT", "PATH" }) Forward(name, Environment.GetEnvironmentVariable(name));
         open.ArgumentList.Add(Path.Combine(project, "bin", "Cercano.app"));
         open.ArgumentList.Add("--args");
         open.ArgumentList.Add("--dev-host");

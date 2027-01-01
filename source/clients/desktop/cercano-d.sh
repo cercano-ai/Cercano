@@ -14,4 +14,6 @@ if [[ $# -eq 0 ]] || [[ $# -eq 1 && "$1" == '--daylight' ]]; then
     set -- "$@" --dev-host
   fi
 fi
-exec open -n "$APP" --args "$@"
+# LaunchServices starts the app at / with no shell environment, so pass this
+# trusted checkout explicitly; /d resolves it without an inherited value.
+exec open -n --env "CERCANO_REPO=$REPO" "$APP" --args "$@"
