@@ -15,6 +15,7 @@ import (
 	"cercano/source/server/pkg/proto"
 )
 
+// The full view is for the verified owner, so these projection tests read below the RPC gate.
 func TestGetConversationTurns_SummariesAndSideEffectFree(t *testing.T) {
 	srv, store := newServerWithStore(t)
 	ctx := context.Background()
@@ -34,7 +35,7 @@ func TestGetConversationTurns_SummariesAndSideEffectFree(t *testing.T) {
 		}
 	}
 
-	resp, err := srv.GetConversationTurns(ctx, &proto.GetConversationTurnsRequest{ConversationId: convID})
+	resp, err := srv.persistSvc.GetConversationTurns(ctx, &proto.GetConversationTurnsRequest{ConversationId: convID})
 	if err != nil {
 		t.Fatalf("GetConversationTurns: %v", err)
 	}
@@ -202,7 +203,7 @@ func TestGetConversationTurns_ToolMetadata(t *testing.T) {
 			t.Fatalf("append: %v", err)
 		}
 	}
-	resp, err := srv.GetConversationTurns(ctx, &proto.GetConversationTurnsRequest{ConversationId: convID})
+	resp, err := srv.persistSvc.GetConversationTurns(ctx, &proto.GetConversationTurnsRequest{ConversationId: convID})
 	if err != nil {
 		t.Fatalf("GetConversationTurns: %v", err)
 	}

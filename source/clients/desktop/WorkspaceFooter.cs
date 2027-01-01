@@ -25,13 +25,19 @@ public sealed partial class WorkspaceViewModel
     public string ContextMax => contextMax;
     public IReadOnlyList<ModelSlot> ModelSlots => modelSlots;
 
+    // Whole-group descriptions for assistive tech and the footer's overflow tooltip.
+    public string ContextSummary => HasContextMeter ? $"Context · {contextUsed} {contextMax}" : "";
+    public string ModelSummary => string.Join("\n", modelSlots.Select(slot => slot.ToolTip));
+
     private void FooterChanged()
     {
         Changed(nameof(ContextMeter));
         Changed(nameof(ContextUsed));
         Changed(nameof(ContextMax));
         Changed(nameof(HasContextMeter));
+        Changed(nameof(ContextSummary));
         Changed(nameof(ModelSlots));
+        Changed(nameof(ModelSummary));
     }
 
     // Refreshed on load, selection change and after each completed turn; both

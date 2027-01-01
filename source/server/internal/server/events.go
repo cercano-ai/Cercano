@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"sync"
 
+	"cercano/source/server/internal/agent"
 	"cercano/source/server/pkg/proto"
 )
 
@@ -162,6 +163,20 @@ func (s *Server) setSessionProfile(convID, name string) error {
 	if s.profileBroker == nil {
 		return fmt.Errorf("profile broker not configured")
 	}
+	s.profileMu.Lock()
+	defer s.profileMu.Unlock()
+	if !s.profileBroker.Known(name) {
+		return s.profileBroker.SetActive(convID, name) // reports the unknown name
+	}
+	// Save first: a failed write leaves the live mode, and its fence, as it was.
+	if err := s.savePlanning(convID, name == agent.PlanProfile().Name); err != nil {
+		return err
+	}
+	return s.applySessionProfile(convID, name)
+}
+
+// applySessionProfile changes only the live profile. Restores use it directly.
+func (s *Server) applySessionProfile(convID, name string) error {
 	if err := s.profileBroker.SetActive(convID, name); err != nil {
 		return err
 	}

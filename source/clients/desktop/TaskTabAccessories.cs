@@ -87,12 +87,148 @@ public sealed partial class WorkspaceViewModel
     public bool HasWorkingTaskTabs =>
         selected != null && TaskTabs.Any(t => t.AccessoryKind == TaskTabAccessory.Working);
 
+    // The followed parent while any of its tasks (closed tabs included) is verified
+    // working on the current live feed; never a parent that is no longer followed.
+    private string? subagentWorkingParent;
+    // What verified that: the owning feed, every task cursor, and the running task ids.
+    private ITaskFeed? subagentWorkingFeed;
+    private Dictionary<string, long> subagentWorkingCursors = new();
+    private HashSet<string> subagentWorkingTasks = new();
+
+    // A parent that is no longer selected but still has verified running sub-agents.
+    // One bounded subscription per such parent, on the session that owns it; it ends
+    // with the parent's last running task, a lost/failed feed, ownership change or
+    // revocation, the session lifetime, or the parent being selected again (the
+    // foreground feed then re-verifies). Sidebar activity only: no tabs, no guards.
+    private sealed class BackgroundActivity(ITaskFeed feed, CancellationTokenSource stop,
+        Dictionary<string, long> cursors, HashSet<string> running)
+    {
+        public ITaskFeed Feed => feed;
+        public CancellationTokenSource Stop => stop;
+        public Dictionary<string, long> Cursors => cursors;
+        public HashSet<string> Running => running;
+    }
+    private readonly Dictionary<string, BackgroundActivity> backgroundActivity = new();
+    internal int BackgroundActivityCount => backgroundActivity.Count;
+
+    private static bool WorkingStatus(string status) =>
+        TaskTabAccessories.Classify(status, live: true) == TaskTabAccessory.Working;
+
     private void RefreshTaskTabAccessories()
     {
         var live = taskRead != null && !TaskFeedLost;
         foreach (var tab in tasks.Values)
             tab.SetAccessory(TaskTabAccessories.Classify(tab.Status, live && tab.Live), taskTabFrame);
         Changed(nameof(HasWorkingTaskTabs));
+        // The foreground feed owns the selected parent; stale background owners end.
+        foreach (var (parent, watch) in backgroundActivity.ToArray())
+            if (parent == selected?.Id || !OwnsBackground(parent, watch.Feed)) EndBackgroundActivity(parent, watch);
+        var working = live && selected != null && tasks.Values.Any(t => t.AccessoryKind == TaskTabAccessory.Working)
+            ? selected.Id : null;
+        if (working != null)
+        {
+            subagentWorkingFeed = agent as ITaskFeed;
+            subagentWorkingCursors = tasks.Where(pair => pair.Value.HasTask)
+                .ToDictionary(pair => pair.Key, pair => pair.Value.Sequence);
+            subagentWorkingTasks = tasks.Where(pair => pair.Value.HasTask && pair.Value.AccessoryKind == TaskTabAccessory.Working)
+                .Select(pair => pair.Key).ToHashSet();
+        }
+        if (working == subagentWorkingParent) return;
+        var previous = subagentWorkingParent;
+        subagentWorkingParent = working;
+        // Switched away while verified working: keep observing it in the background.
+        if (previous != null && previous != selected?.Id && subagentWorkingFeed is { } feed)
+            StartBackgroundActivity(previous, feed, subagentWorkingCursors, subagentWorkingTasks);
+        if (working == null)
+        {
+            subagentWorkingFeed = null;
+            subagentWorkingCursors = new();
+            subagentWorkingTasks = new();
+        }
+        if (previous != null) WorkingChatChanged?.Invoke(previous);
+        if (working != null) WorkingChatChanged?.Invoke(working);
+    }
+
+    private bool OwnsBackground(string parent, ITaskFeed feed) =>
+        !lifetime.IsCancellationRequested && !Viewing && feed is IAgentSession session && IsLiveOwner(session) &&
+        ((feed as ITurnSession)?.PinnedConversation is { } pin
+            ? pin == parent && (ReferenceEquals(agent, feed) || ReferenceEquals(retained.GetValueOrDefault(parent), feed))
+            : ReferenceEquals(agent, feed) && startedHere.Contains(parent)); // unpinned: owned only if started here
+
+    // An empty `running` seed shows nothing until a live snapshot verifies a running task.
+    private void StartBackgroundActivity(string parent, ITaskFeed feed, Dictionary<string, long> cursors,
+        HashSet<string> running)
+    {
+        if (parent == selected?.Id || backgroundActivity.ContainsKey(parent) || !OwnsBackground(parent, feed)) return;
+        // Linked to the session's own close too: a disposed/forgotten owner ends the watch.
+        var stop = feed is AgentSession closing
+            ? CancellationTokenSource.CreateLinkedTokenSource(lifetime, closing.Closing)
+            : CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        var watch = new BackgroundActivity(feed, stop, new(cursors), new(running));
+        backgroundActivity.Add(parent, watch);
+        if (watch.Running.Count != 0) WorkingChatChanged?.Invoke(parent);
+        if (feed is AgentSession session) _ = EndOnControlLost(parent, session, watch);
+        _ = WatchBackgroundActivity(parent, watch);
+    }
+
+    private void EndBackgroundActivity(string parent, BackgroundActivity watch)
+    {
+        if (!ReferenceEquals(backgroundActivity.GetValueOrDefault(parent), watch)) return;
+        backgroundActivity.Remove(parent);
+        watch.Stop.Cancel();
+        WorkingChatChanged?.Invoke(parent);
+    }
+
+    private async Task EndOnControlLost(string parent, AgentSession session, BackgroundActivity watch)
+    {
+        // Bounded by the watch: ending it cancels this wait, so nothing is left subscribed.
+        try { await session.ControlLost.WaitAsync(watch.Stop.Token); }
+        catch (OperationCanceledException) { return; }
+        catch (ObjectDisposedException) { return; }
+        EndBackgroundActivity(parent, watch);
+    }
+
+    private async Task WatchBackgroundActivity(string parent, BackgroundActivity watch)
+    {
+        var token = watch.Stop.Token;
+        var seen = new HashSet<string>();
+        var complete = false;
+        try
+        {
+            await foreach (var item in watch.Feed.FollowTasksAsync(parent, watch.Cursors, token))
+            {
+                if (token.IsCancellationRequested || !Current()) return;
+                if (item.Task is { } snapshot)
+                {
+                    if (string.IsNullOrWhiteSpace(snapshot.TaskId)) return;
+                    seen.Add(snapshot.TaskId);
+                    var was = watch.Running.Count != 0;
+                    if (WorkingStatus(snapshot.Status)) watch.Running.Add(snapshot.TaskId);
+                    else watch.Running.Remove(snapshot.TaskId);
+                    if (was != (watch.Running.Count != 0)) WorkingChatChanged?.Invoke(parent);
+                }
+                else if (item.SnapshotComplete)
+                {
+                    // Tasks absent from the authoritative snapshot (gone or dismissed) are not running.
+                    complete = true;
+                    var was = watch.Running.Count != 0;
+                    watch.Running.IntersectWith(seen);
+                    if (was != (watch.Running.Count != 0)) WorkingChatChanged?.Invoke(parent);
+                }
+                else if (item.Progress == null) return; // unknown payload: liveness unverified
+                if (complete && watch.Running.Count == 0) return; // the last running task ended
+            }
+        }
+        catch (Exception ex) when (ex is Grpc.Core.RpcException or IOException or InvalidDataException or
+            OperationCanceledException or InvalidOperationException or NotSupportedException or
+            NotImplementedException or ObjectDisposedException) { }
+        finally
+        {
+            EndBackgroundActivity(parent, watch);
+            watch.Stop.Dispose();
+        }
+        bool Current() => ReferenceEquals(backgroundActivity.GetValueOrDefault(parent), watch) &&
+            parent != selected?.Id && OwnsBackground(parent, watch.Feed);
     }
 
     // Tick-owned frame (terminal: progressAnimTickMsg). Only spinning tabs repaint.

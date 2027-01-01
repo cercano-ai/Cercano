@@ -72,9 +72,13 @@ public sealed partial class WorkspaceViewModel
         var leave = name is "" or "default";
         var id = chat.Id;
         var requested = leave ? "" : name;
+        var ticket = NextModeTicket(id);
         try
         {
             var accepted = await session.SetProfileAsync(id, leave ? "default" : name, lifetime);
+            // The sidebar row keeps its mode even after the user switches to another chat.
+            if (accepted) ConfirmChatMode(id, session, requested, ticket);
+            else RefreshChatMode(id);
             // Results for a chat or session that is no longer current are dropped.
             if (!ReferenceEquals(agent, session) || Selected?.Id != id) return;
             if (accepted)
@@ -92,6 +96,7 @@ public sealed partial class WorkspaceViewModel
         }
         catch (Exception e) when (e is RpcException or InvalidOperationException or IOException)
         {
+            RefreshChatMode(id);
             if (ReferenceEquals(agent, session) && Selected?.Id == id)
             {
                 // Agent error text never reaches Status; re-read once quietly.

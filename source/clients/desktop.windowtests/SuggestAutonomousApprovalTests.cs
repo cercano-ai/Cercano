@@ -100,7 +100,7 @@ public class SuggestAutonomousApprovalTests
     public Task MalformedOrDestructiveKeepsRawFallback(string args, bool destructive) =>
         WithPrompt(args, destructive, "Disclosure.", (fixture, _, window) =>
         {
-            Text(window, (destructive ? "Destructive action · " : "") + $"Allow {Tool} once?");
+            Text(window, (destructive ? "Destructive action · " : "") + "Allow Cercano to start autonomous mode?");
             Text(window, "Disclosure.\n" + args);
             Button(window, "Allow once");
             Assert.Empty(window.GetVisualDescendants().OfType<ApprovalReviewView>());

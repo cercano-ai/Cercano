@@ -59,6 +59,16 @@ public sealed class TranscriptRow : INotifyPropertyChanged
     internal bool ApprovalCall { get; set; }
     internal bool HiddenPendingApproval => ApprovalCall && IsStreaming;
     public bool HasDetail { get; internal set; }
+
+    // Sub-agent calls: argument summary, the conversation that holds the call, whether a
+    // non-empty result was recorded (null: none seen), and what a detail read is still missing.
+    internal string? Invocation { get; set; }
+    internal string? Activity { get; set; } // what a folded group member did, instead of its command
+    internal string? ActivityGroup { get; set; } // what a whole group of such calls did
+    internal string? ChildConversation { get; set; }
+    internal bool? ResultSeen { get; set; }
+    internal string? DetailNote { get; set; }
+    internal bool DetailPartial { get; set; }
     public Action<TranscriptRow, bool>? ToggleDetail { get; internal set; }
 
     // Saved images a tool call returned (matched by tool_use_id within the chat), shown

@@ -136,6 +136,8 @@ public sealed partial class WorkspaceViewModel
     {
         TaskTab? tab = null;
         tab = new(++nextTask, id, child, rows, () => Toggle(false), () => Toggle(true)) { HasTask = hasTask };
+        if (!string.IsNullOrWhiteSpace(child) && child != parent)
+            tab.Projection.BindDetail = (row, call) => BindChildDetail(row, parent, child, rows, call);
         tasks.Add(id, tab);
         return tab;
         void Toggle(bool close)

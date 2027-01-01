@@ -13,10 +13,11 @@ namespace Cercano.Desktop;
 ///
 /// Redaction: only these fields are ever read — dispatch_start task, provider,
 /// model, tier, is_cloud and granted_tools; model_response text blocks; tool_call and
-/// tool_result tool_use_id, tool_name and is_error; note text. Tool arguments, tool
-/// output, reasoning, work_dir, budgets and parent ids are never copied into a row.
-/// Child tool ids only correlate rows inside this tab; they are not attached to rows
-/// (TranscriptRow.ToolUseId), so no parent-chat detail lookup can use them.
+/// tool_result tool_use_id, tool_name and is_error; note text. Tool arguments reach a row
+/// only as an allowlisted one-line summary (ToolInvocation), work_dir only shortens its paths, and
+/// tool output only sets whether a result exists. Reasoning, budgets and parent ids are never
+/// copied. Exact arguments and output are read on demand from the child conversation
+/// (ChildToolDetail.cs); child tool ids never drive a parent-chat lookup.
 /// </summary>
 internal sealed partial class TaskTranscript(TranscriptRows rows)
 {
@@ -28,10 +29,16 @@ internal sealed partial class TaskTranscript(TranscriptRows rows)
     private readonly Dictionary<string, TranscriptRow> settled = new(StringComparer.Ordinal);
     // Saved assistant messages (restore hydration) already showing a replayed reply.
     private readonly HashSet<TranscriptRow> matched = new();
+    // Every call id seen; a reused id is ambiguous in the saved transcript.
+    private readonly Dictionary<string, TranscriptRow> calls = new(StringComparer.Ordinal);
+    private string workDir = "";
     private string task = "";
     private Start? start;
 
     internal TranscriptRows Rows => rows;
+
+    /// <summary>Makes a call row expandable against the child conversation; unset, rows stay plain.</summary>
+    internal Action<TranscriptRow, string>? BindDetail { get; set; }
 
     private sealed record Start(string Route, string Provider, string Model, string Tier, IReadOnlyList<string> Tools);
 
@@ -40,7 +47,7 @@ internal sealed partial class TaskTranscript(TranscriptRows rows)
     private static partial Regex SafeName();
 
     internal static string ToolName(string? name) =>
-        name is { } value && SafeName().IsMatch(value) ? value : "Tool";
+        name is { } value && SafeName().IsMatch(value) && !ToolInvocation.LooksLikeKey(value) ? value : "Tool";
 
     /// <summary>The snapshot's assignment. Creates the single kickoff row only for an empty
     /// transcript (a restored tab already holding saved messages keeps them).</summary>
@@ -77,17 +84,34 @@ internal sealed partial class TaskTranscript(TranscriptRows rows)
                             rows.Append(new($"progress:{record.Sequence}:{rows.Count}", TranscriptKind.Assistant, text));
                 break;
             case "tool_call":
-                BeginTool(record.Sequence, String(root, "tool_use_id"), String(root, "tool_name"), epoch);
+                BeginTool(record.Sequence, String(root, "tool_use_id"), String(root, "tool_name"), String(root, "args"), epoch);
                 break;
             case "tool_result":
                 CompleteTool(record.Sequence, String(root, "tool_use_id"), String(root, "tool_name"),
-                    root.TryGetProperty("is_error", out var error) && error.ValueKind == JsonValueKind.True, epoch);
+                    root.TryGetProperty("is_error", out var error) && error.ValueKind == JsonValueKind.True,
+                    String(root, "content") is { Length: > 0 }, epoch);
                 break;
             case "note":
                 if (String(root, "text") is { } note && HostEnvelope.Visible(note) is { } visible && visible.Trim().Length != 0)
                     rows.Append(new($"progress:{record.Sequence}", TranscriptKind.Info, visible));
                 break;
         }
+        if (record.Kind is "tool_result" or "model_response" or "dispatch_done") RereadPartial();
+    }
+
+    // The child's transcript saves a result after its progress record: an open detail that was
+    // read too early is read again when progress shows more may have been saved.
+    private void RereadPartial()
+    {
+        foreach (var row in calls.Values)
+            if (row is { Expanded: true, DetailPartial: true }) row.ToggleDetail?.Invoke(row, true);
+    }
+
+    private void Bind(TranscriptRow row, string? id)
+    {
+        if (BindDetail == null || id is not { Length: > 0 }) return;
+        if (calls.TryAdd(id, row)) BindDetail(row, id);
+        else WorkspaceViewModel.UnbindChildDetail(calls[id]);
     }
 
     /// <summary>A terminal task never answers its open calls: they stop running without an
@@ -101,6 +125,7 @@ internal sealed partial class TaskTranscript(TranscriptRows rows)
             settled[id] = row;
         }
         running.Clear();
+        RereadPartial();
     }
 
     // A restored tab shows saved messages first; the durable replay of the same reply is not repeated.
@@ -115,11 +140,12 @@ internal sealed partial class TaskTranscript(TranscriptRows rows)
 
     private void ApplyStart(JsonElement root)
     {
+        if (String(root, "work_dir") is { Length: > 0 } dir) workDir = dir;
         if (task.Length == 0 && String(root, "task") is { } assigned) task = assigned.Trim();
         var tools = new List<string>();
         if (root.TryGetProperty("granted_tools", out var granted) && granted.ValueKind == JsonValueKind.Array)
             foreach (var tool in granted.EnumerateArray())
-                if (tool.ValueKind == JsonValueKind.String && tool.GetString() is { } name && SafeName().IsMatch(name) &&
+                if (tool.ValueKind == JsonValueKind.String && tool.GetString() is { } name && ToolName(name) == name &&
                     !tools.Contains(name))
                     tools.Add(name);
         // is_cloud is authoritative in the persisted record (CLI: false means the local route).
@@ -147,23 +173,26 @@ internal sealed partial class TaskTranscript(TranscriptRows rows)
         rows.Refresh(row);
     }
 
-    private void BeginTool(long sequence, string? id, string? name, int epoch)
+    private void BeginTool(long sequence, string? id, string? name, string? args, int epoch)
     {
         if (id is { Length: > 0 } && (running.ContainsKey(id) || settled.ContainsKey(id))) return;
         var row = new TranscriptRow($"progress:{sequence}", TranscriptKind.Tool, ToolName(name), streaming: true)
         {
             Untimed = epoch == 0
         };
+        ToolInvocation.Apply(row, ToolName(name), args, workDir);
+        Bind(row, id);
         rows.Append(row);
         if (id is { Length: > 0 }) running[id] = (row, epoch);
         else rows.Complete(row.Id); // uncorrelatable: never stays running forever
     }
 
-    private void CompleteTool(long sequence, string? id, string? name, bool error, int epoch)
+    private void CompleteTool(long sequence, string? id, string? name, bool error, bool output, int epoch)
     {
         if (id is { Length: > 0 } && running.Remove(id, out var call))
         {
             call.Row.DetailIsError = error;
+            call.Row.ResultSeen = output;
             if (epoch == 0 || call.Epoch != epoch) call.Row.Untimed = true;
             if (call.Row.IsStreaming) rows.Complete(call.Row.Id);
             else rows.Refresh(call.Row);
@@ -172,11 +201,16 @@ internal sealed partial class TaskTranscript(TranscriptRows rows)
         if (id is { Length: > 0 } && settled.Remove(id, out var stopped))
         {
             stopped.DetailIsError = error;
+            stopped.ResultSeen = output;
             rows.Refresh(stopped);
             return;
         }
         // A result whose call is not in this transcript still shows its outcome.
-        var row = new TranscriptRow($"progress:{sequence}", TranscriptKind.Tool, ToolName(name)) { DetailIsError = error };
+        var row = new TranscriptRow($"progress:{sequence}", TranscriptKind.Tool, ToolName(name))
+        {
+            DetailIsError = error, ResultSeen = output
+        };
+        Bind(row, id);
         rows.Append(row);
     }
 

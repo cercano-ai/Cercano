@@ -126,6 +126,13 @@ public sealed partial class WorkspaceViewModel
         RefreshInputAttention();
     }
 
+    // True when attention must be recomputed. Leaves this window's own pause block alone.
+    private bool DropListedPause(string chat)
+    {
+        pauseEdits[chat] = pauseEdits.GetValueOrDefault(chat) + 1;
+        return listedPauses.Remove(chat);
+    }
+
     private bool IsPaused(string chat, AutonomousPause pause) => OwnsTurn(chat, pause.Sender) &&
         pause.Sender is not AgentSession { Closing.IsCancellationRequested: true };
 
@@ -166,8 +173,7 @@ public sealed partial class WorkspaceViewModel
     // releaseQuestion: the question outlives this block, so it goes back to its own row.
     private void EndPause(string chat, string outcome, bool releaseQuestion = false)
     {
-        pauseEdits[chat] = pauseEdits.GetValueOrDefault(chat) + 1;
-        var listed = listedPauses.Remove(chat);
+        var listed = DropListedPause(chat);
         if (!pauses.Remove(chat, out var pause))
         {
             if (listed) RefreshInputAttention();

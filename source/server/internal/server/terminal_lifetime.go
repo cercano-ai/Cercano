@@ -107,7 +107,7 @@ func (s *Server) RetireSupersededCoexistence(ctx context.Context) error {
 		return broker.ErrAdmissionBusy
 	}
 	for owner := range l.terminalLifetimes {
-		if !l.ready[owner] || l.closures[owner] != nil {
+		if !l.ready[owner] || l.closures[owner] != nil || s.newChats.running(owner) {
 			continue
 		}
 		ticket, e := l.admission.AdmitHostWork(broker.PersistenceWork)

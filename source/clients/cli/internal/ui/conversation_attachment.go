@@ -10,6 +10,7 @@ import (
 
 type conversationAttachmentMsg struct {
 	attached   bool
+	controlled bool // the host verified this client's control of the chat
 	parent     string
 	generation uint64
 	update     agentclient.ConversationUpdate
@@ -60,7 +61,7 @@ func attachMainConversationWithTakeoverCmd(ctx context.Context, client *agentcli
 				return nil
 			}
 		}
-		return conversationAttachmentMsg{parent: parent, generation: generation, attached: true, next: wait}
+		return conversationAttachmentMsg{parent: parent, generation: generation, attached: true, controlled: client.Pinned(), next: wait}
 	}
 }
 
@@ -92,10 +93,20 @@ func (m *Model) applyConversationAttachment(msg conversationAttachmentMsg) tea.C
 		return nil
 	}
 	if msg.attached {
-		return tea.Batch(msg.next, subscribeTasksCmd(m.taskSubscriptionContext, m.agent, msg.parent, msg.generation))
+		cmds := []tea.Cmd{msg.next, subscribeTasksCmd(m.taskSubscriptionContext, m.agent, msg.parent, msg.generation)}
+		if msg.controlled {
+			m.history.attached = msg.generation
+		}
+		m.history.lost = false
+		if next, cmd, ok := m.reloadOwnedHistory(); ok {
+			*m = next
+			cmds = append(cmds, cmd)
+		}
+		return tea.Batch(cmds...)
 	}
 	if msg.update.Err != nil {
 		m.resetInputAttachment()
+		m.loseControl(msg.update.Err)
 		if target := agentclient.TakeoverTarget(msg.update.Err); target != "" {
 			client, parent, generation := m.agent, m.convID, m.taskSubscriptionGeneration
 			decline := func(m Model) (Model, tea.Cmd) {

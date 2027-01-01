@@ -60,7 +60,7 @@ public sealed partial class ToolPrompt(string heading, string details, Func<Tool
         var disclosure = request.Disclosure;
         var args = request.ArgsJson;
         var risk = request.Destructive ? "Destructive action · " : "";
-        var heading = $"{risk}Allow {request.ToolName} once?";
+        var heading = risk + ActionHeading(request.ToolName);
 
         // Free-form disclosures are not evidence that an argument is shown.
         var review = request.ToolName is "request_plan_approval" or "request_autonomous_execution" or SuggestAutonomousTool or AutoExitTool;
@@ -95,6 +95,7 @@ public sealed partial class ToolPrompt(string heading, string details, Func<Tool
                         return new(heading, disclosure, decide)
                         {
                             Destructive = request.Destructive,
+                            Summary = new("Tool: " + request.ToolName, null, null, [], null),
                             AdditionalArguments = RemainingFields(fields, ["package", "test"])
                         };
                 }
@@ -106,8 +107,7 @@ public sealed partial class ToolPrompt(string heading, string details, Func<Tool
             }
         }
 
-        var details = string.IsNullOrEmpty(disclosure) ? args : string.IsNullOrEmpty(args) ? disclosure : disclosure + "\n" + args;
-        return new(heading, details, decide) { Destructive = request.Destructive };
+        return Summarize(request, decide);
     }
 
     private static Dictionary<string, JsonProperty>? ReadFields(JsonElement obj)
@@ -256,6 +256,20 @@ public sealed partial class WorkspaceViewModel
             return false;
         }
         var approval = ToolPrompt.FromRequest(request, Decide);
+        if (approval.HasReview && sender is INewChatSession starter &&
+            NewChatOffer.From(request, sender.PinnedConversation == chat) is { } offer)
+        {
+            var saved = request.Clone();
+            approval.OfferNewChat(offer, shown => StartNewChat(shown, offer, chat, tool, id, proof, sender, starter, token, () =>
+            {
+                // Only while the same turn is still waiting on this request.
+                if (token.IsCancellationRequested || prompts.ContainsKey(chat) || !OwnsTurn(chat, sender) ||
+                    active.GetValueOrDefault(chat) is not { } reply || reply.Stop.Token != token) return;
+                prompts[chat] = new(ToolPrompt.FromRequest(saved, Decide), sender, token);
+                RefreshInputAttention();
+                UpdateActions();
+            }));
+        }
         prompts[chat] = new(approval, sender, token);
         RefreshInputAttention();
         UpdateActions();

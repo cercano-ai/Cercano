@@ -30,6 +30,7 @@ import (
 	"cercano/source/server/internal/inference"
 	"cercano/source/server/internal/llm"
 	"cercano/source/server/internal/managedsettings"
+	"cercano/source/server/internal/runner"
 )
 
 // Catalog is the interface the front door (Server) depends on for tool,
@@ -89,12 +90,20 @@ func (x *Service) SetDispatchProfile(resolve func(context.Context, string) (agen
 	x.dispatchProfile = resolve
 }
 
+// NestedPermission returns how one helper's loop asks a person, or nil when
+// nobody may be asked. It never widens the helper's grant.
+type NestedPermission func(ctx context.Context, child, workDir string) runner.PermissionRequester
+
+// SetNestedPermission is startup-only, like SetDispatchScope.
+func (x *Service) SetNestedPermission(ask NestedPermission) { x.nestedPermission = ask }
+
 type Service struct {
-	dispatchScope   DispatchScope
-	dispatchProfile func(context.Context, string) (agent.Profile, error)
-	toolRegistry    *agenttools.Registry
-	capRegistry     *capabilities.Registry
-	dispatchEngine  *dispatch.Engine
+	nestedPermission NestedPermission
+	dispatchScope    DispatchScope
+	dispatchProfile  func(context.Context, string) (agent.Profile, error)
+	toolRegistry     *agenttools.Registry
+	capRegistry      *capabilities.Registry
+	dispatchEngine   *dispatch.Engine
 
 	// Collaborators injected at construction time so RunAgenticDispatch
 	// never reaches back into Server.
@@ -953,8 +962,11 @@ func (x *Service) RunAgenticDispatch(ctx context.Context, spec dispatch.Spec, se
 			}
 		},
 		OnTurnComplete: onTurn,
-		// PermissionRequester: nil — granted W/X tools are preauthorized, but forced
-		// confirmation still denies execution; child outcomes are joined before completion.
+		// Granted W/X tools are preauthorized. Without a PermissionRequester, forced
+		// confirmation denies execution; child outcomes are joined before completion.
+	}
+	if x.nestedPermission != nil {
+		loopInput.PermissionRequester = x.nestedPermission(ctx, subConvID, spec.WorkDir)
 	}
 	if early != nil {
 		loopInput.PauseRequested = early.requested

@@ -5,6 +5,7 @@ public sealed partial class AgentSession
     private readonly object questionGate = new();
     private readonly Dictionary<string, Agent.InputRequest> openQuestions = new(StringComparer.Ordinal);
     private readonly HashSet<string> openInputIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Agent.InputRequest> openPermissions = new(StringComparer.Ordinal);
     private Transport? questionTransport;
     private TaskCompletionSource questionsChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -18,6 +19,13 @@ public sealed partial class AgentSession
         }
     }
 
+    /// Permission requests still waiting, including those of helpers. Empty while disconnected.
+    internal Agent.InputRequest[] OpenPermissions()
+    {
+        lock (questionGate)
+            return questionTransport != null && ReferenceEquals(questionTransport, transport) ? openPermissions.Values.ToArray() : [];
+    }
+
     private void ObserveInputRequests(Transport source, Agent.InputRequestState state)
     {
         if (!string.Equals(state.ConversationId, pin?.Conversation, StringComparison.Ordinal)) return;
@@ -28,12 +36,14 @@ public sealed partial class AgentSession
             {
                 openQuestions.Clear();
                 openInputIds.Clear();
+                openPermissions.Clear();
                 questionTransport = source;
             }
             if (questionTransport != source) return; // Every attachment starts with a snapshot.
             foreach (var request in state.Opened)
             {
                 if (request.Id.Length != 0) openInputIds.Add(request.Id);
+                if (request.Kind == "permission" && request.Id.Length != 0) openPermissions[request.Id] = request;
                 if (request.Kind == "prose" && request.Id.Length != 0 && !string.IsNullOrWhiteSpace(request.Question))
                     openQuestions[request.Id] = request;
             }
@@ -41,6 +51,7 @@ public sealed partial class AgentSession
             {
                 openQuestions.Remove(state.ClosedId);
                 openInputIds.Remove(state.ClosedId);
+                openPermissions.Remove(state.ClosedId);
             }
             SignalQuestionChange();
         }
@@ -54,6 +65,7 @@ public sealed partial class AgentSession
             questionTransport = null;
             openQuestions.Clear();
             openInputIds.Clear();
+            openPermissions.Clear();
             SignalQuestionChange();
         }
     }

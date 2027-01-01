@@ -86,6 +86,17 @@ func (b *ProfileBroker) SetActive(convID, name string) error {
 	return nil
 }
 
+// Known reports whether SetActive accepts name.
+func (b *ProfileBroker) Known(name string) bool {
+	if name == "" || name == DefaultProfileName {
+		return true
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	_, ok := b.registry[name]
+	return ok
+}
+
 // Active returns the active Profile for a conversation. When the conversation
 // has no fence set this is the zero Profile, which restricts nothing (see
 // Profile.Restricts).

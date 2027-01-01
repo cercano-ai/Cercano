@@ -44,6 +44,10 @@ const (
 	PinnedConversationMetadata = "cercano-conversation-id"
 	PinnedEpochMetadata        = "cercano-ownership-epoch"
 	PinnedTerminalMetadata     = "cercano-terminal-attachment"
+
+	// Response header on a paged history read without tool data.
+	HistoryAccessMetadata = "cercano-history-access"
+	HistoryMessagesOnly   = "messages"
 )
 
 // DialPinnedSession performs only TCP + read-only validation. No watcher launches
@@ -337,3 +341,7 @@ func ConnectionFailureMessage(err error) string {
 	}
 	return "Connection recovery stopped. Check connection diagnostics before reconnecting."
 }
+
+// Pinned reports whether this client is bound to one chat on a host that verifies
+// terminal ownership.
+func (c *Client) Pinned() bool { return c.pinned != nil }

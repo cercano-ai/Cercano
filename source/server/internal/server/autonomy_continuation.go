@@ -121,7 +121,7 @@ func (s *Server) restoreAutonomyProfileAtTurnStart(ctx context.Context, convID s
 	if run.State != "running" && run.State != "review_pending" {
 		return false
 	}
-	if err := s.setSessionProfile(convID, autonomyProfileName); err != nil {
+	if err := s.applySessionProfile(convID, autonomyProfileName); err != nil {
 		log.Printf("[autonomy] restore profile for %s failed: %v", convID, err)
 		return false
 	}

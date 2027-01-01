@@ -57,7 +57,7 @@ public class TaskTranscriptWindowTests
             var texts = Texts(history);
             Assert.Contains("2 tool calls (Terminal, Read_file)", texts);
             Assert.Contains("running…", texts);
-            Assert.Contains("Terminal", texts);
+            Assert.Contains("Terminal · Running Go tests", texts);
 
             await feed.PublishAsync(Progress(5, "tool_result", Result("call_1", "terminal", error: true)));
             await feed.PublishAsync(Progress(6, "tool_result", Result("call_2", "read_file", error: false)));
@@ -86,19 +86,20 @@ public class TaskTranscriptWindowTests
             // Completed run folds to its summary with the failure count; no preview hand-off here.
             Assert.Contains(texts, t => t.StartsWith("1 failed · ") && t.EndsWith("ms") || t.StartsWith("1 failed · ") && t.EndsWith("s")); // live-observed duration
             Assert.DoesNotContain("running…", texts);
-            var toggle = Assert.Single(history.GetVisualDescendants().OfType<ToggleButton>(), t => t.IsEffectivelyVisible);
-            Assert.Equal("Toggle tool group", AutomationProperties.GetName(toggle));
+            var toggle = Assert.Single(history.GetVisualDescendants().OfType<ToggleButton>(),
+                t => t.IsEffectivelyVisible && AutomationProperties.GetName(t) == "Toggle tool group");
             Assert.DoesNotContain(history.GetVisualDescendants().OfType<Button>(),
                 b => b is not ToggleButton && AutomationProperties.GetName(b) == "Examine in preview");
 
             // Expanding the group in the task view shows both calls with their states.
             Click(window, toggle);
             texts = Texts(history);
-            Assert.Contains("Terminal", texts);
+            Assert.Contains("Terminal · Running Go tests", texts);
             Assert.Contains("Read file", texts);
             Assert.Contains(texts, t => t.StartsWith("failed"));
-            // Members carry no detail caret: per-call detail would need a parent-chat lookup by a child id.
-            Assert.Equal("▾", Assert.Single(history.GetVisualDescendants().OfType<ToggleButton>(), t => t.IsEffectivelyVisible).Content);
+            // Each member has its own detail caret (ChildToolDetailWindowTests).
+            Assert.Equal(2, history.GetVisualDescendants().OfType<ToggleButton>()
+                .Count(t => t.IsEffectivelyVisible && AutomationProperties.GetName(t) == "Toggle tool detail"));
             Assert.Empty(vm.PreviewTabs); // nothing was opened in the parent chat's preview
             Assert.DoesNotContain("Tool detail", vm.Status); // no detail fetch was attempted
         }

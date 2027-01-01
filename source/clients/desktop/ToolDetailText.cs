@@ -15,10 +15,15 @@ internal static class ToolDetailText
     internal const int TextLimit = 64 * 1024;
     internal const int RunLimit = 2048;
 
-    internal static List<Segment>? Format(TranscriptRow row) => row.DetailArgs is { } args
-        ? Format(Name(row.DetailToolName, row),
-            args, row.DetailResult ?? "", row.DetailIsError)
-        : null;
+    internal static List<Segment>? Format(TranscriptRow row)
+    {
+        var segments = row.DetailArgs is { } args
+            ? Format(Name(row.DetailToolName, row),
+                args, row.DetailResult ?? "", row.DetailIsError)
+            : null;
+        if (row.DetailNote is { } note) segments?.Add(new($"\n{note}", "Muted"));
+        return segments;
+    }
 
     internal static string Name(string? tool, TranscriptRow row) => string.IsNullOrWhiteSpace(tool)
         ? TranscriptPresentation.ToolName(row.SummaryText) : tool;

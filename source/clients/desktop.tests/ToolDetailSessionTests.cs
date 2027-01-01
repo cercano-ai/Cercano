@@ -187,6 +187,26 @@ public sealed class ToolDetailSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ChildReadSendsTheChildConversationAndKeepsTheParentOwnerRule()
+    {
+        toolCall.Reply = new Wire.GetToolCallResponse { Found = true, ToolName = "bash", ArgsJson = "{}", Result = "ok" };
+        using (var owner = await AttachAsync("parent-chat", timeout.Token, observe: false))
+        {
+            Assert.Equal(new ToolCallDetail("bash", "{}", "ok", false, 0),
+                await owner.ReadChildToolCallAsync("parent-chat", "child-chat", "tool-1", timeout.Token));
+            Assert.Equal(new Wire.GetToolCallRequest { ConversationId = "child-chat", ToolUseId = "tool-1" }, Assert.Single(requests));
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                owner.ReadChildToolCallAsync("other-chat", "child-chat", "tool-1", timeout.Token));
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                owner.ReadChildToolCallAsync("parent-chat", "parent-chat", "tool-1", timeout.Token));
+        }
+        using (var viewer = await AttachAsync("viewed-chat", timeout.Token, observe: true))
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                viewer.ReadChildToolCallAsync("viewed-chat", "child-chat", "tool-1", timeout.Token));
+        Assert.Single(requests);
+    }
+
+    [Fact]
     public async Task PendingReadStopsOnCallerCancellationWithoutRetry()
     {
         toolCall.Hang = true;

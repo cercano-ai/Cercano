@@ -1558,8 +1558,11 @@ func RunToolLoop(ctx context.Context, in ToolLoopInput) (returned ToolLoopResult
 					// model improvise past a failed control boundary.
 					results = append(results, llm.Block{
 						Type: llm.BlockToolResult, ToolUseRef: pc.block.ToolUseID,
-						Content: followUp.Message, IsError: true,
+						Content: followUp.Message, IsError: !followUp.Handled,
 					})
+					if followUp.Handled {
+						emit(LoopEvent{Kind: LoopToolExecComplete, ToolUseID: pc.block.ToolUseID, ToolName: pc.block.ToolName, Summary: truncateRunes(followUp.Message, 200)})
+					}
 					if IsSessionControlTool(pc.block.ToolName) {
 						appendTurn(llm.Message{Role: llm.RoleUser, Blocks: results})
 						joined, err := joinStoppedBatch(toolCalls, results)

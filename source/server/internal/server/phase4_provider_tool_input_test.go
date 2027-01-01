@@ -130,10 +130,16 @@ func TestPhase4ForegroundProviderMalformedToolInput(t *testing.T) {
 			t.Fatalf("turn %d has role %q, want %q", i, turn.Role, wantRoles[i])
 		}
 	}
+	// Clients keep a standing attachment; detail reads require it.
+	attachment, err := s.coexistence.admission.AttachTerminal(h.old, "terminal")
+	if err != nil {
+		t.Fatal(err)
+	}
 	call, err := client.GetToolCall(ctx, &pb.GetToolCallRequest{ConversationId: h.old.Conversation, ToolUseId: id})
 	if err != nil || !call.GetFound() || !call.GetIsError() || !strings.Contains(call.GetResult(), rejection) || !strings.Contains(call.GetResult(), raw) {
 		t.Fatalf("persisted call detail: %v, %v", call, err)
 	}
+	attachment.Detach()
 	assertEnvelope(call.GetArgsJson())
 
 	assertReplay := func() {

@@ -148,6 +148,7 @@ type permResult struct {
 	allow   bool
 	err     error
 	message string
+	handled bool
 }
 
 func newStreamPermissionRequester(sndr *sender) *streamPermissionRequester {
@@ -194,7 +195,7 @@ func (p *streamPermissionRequester) Request(
 		return false, ctx.Err()
 	case r := <-ch:
 		if !r.allow && r.message != "" {
-			return false, &agent.FollowUpDenial{Message: r.message}
+			return false, &agent.FollowUpDenial{Message: r.message, Handled: r.handled}
 		}
 		return r.allow, r.err
 	}
@@ -212,7 +213,7 @@ func (p *streamPermissionRequester) deliver(resp *proto.PermissionResponse) {
 	if e := resp.GetError(); e != "" {
 		err = fmt.Errorf("%s", e)
 	}
-	ch <- permResult{allow: resp.GetAllow(), err: err, message: resp.GetMessage()}
+	ch <- permResult{allow: resp.GetAllow(), err: err, message: resp.GetMessage(), handled: resp.GetHandled()}
 }
 
 // ─── streamSessionProfileController ──────────────────────────────────────────

@@ -256,6 +256,19 @@ public sealed class SessionProfileSessionTests : IAsyncLifetime
         Assert.Equal([SubscribeEventsPath], paths);
     }
 
+    [Fact]
+    public async Task ModeChangesMarkTheSubscriptionThenYieldOnlyThePinnedChat()
+    {
+        using var session = await AttachAsync("fixture-chat", timeout.Token, observe: false);
+        var seen = new List<(string, string)>();
+        await foreach (var change in ((IChatModeFeed)session).ModeChanges(timeout.Token))
+        {
+            seen.Add(change);
+            if (seen.Count == 2) break;
+        }
+        Assert.Equal([("", ""), ("fixture-chat", "")], seen);
+    }
+
     private async Task<AgentSession> AttachAsync(string conversation, CancellationToken token, bool observe)
     {
         var tokenFile = Path.Combine(root, $"token-{conversation}");

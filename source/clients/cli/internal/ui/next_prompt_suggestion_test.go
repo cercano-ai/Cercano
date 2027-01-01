@@ -14,7 +14,7 @@ func TestNextPromptSuggestionPreviewAndAcceptance(t *testing.T) {
 	for _, width := range []int{20, 80, 160} {
 		m := New(nil, false)
 		m = send(t, m, tea.WindowSizeMsg{Width: width, Height: 24})
-		m = send(t, m, nextPromptSuggestionMsg{suggestion: suggestion})
+		m = send(t, m, nextPromptSuggestionMsg{convID: m.convID, suggestion: suggestion})
 		if m.nextPromptSuggestion != suggestion || m.input.Suggestion != suggestion || m.input.Value() != "" {
 			t.Fatal("receiving suggestion must preserve complete ghost text without typing it")
 		}

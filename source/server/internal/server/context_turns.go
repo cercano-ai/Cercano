@@ -11,7 +11,7 @@ import (
 
 // GetConversationTurns implements proto.AgentServer — delegates to persistSvc.
 func (s *Server) GetConversationTurns(ctx context.Context, req *proto.GetConversationTurnsRequest) (*proto.GetConversationTurnsResponse, error) {
-	return s.persistSvc.GetConversationTurns(ctx, req)
+	return s.readSavedTurns(ctx, req)
 }
 
 // contextTurnView is a test shim — the canonical implementation lives in

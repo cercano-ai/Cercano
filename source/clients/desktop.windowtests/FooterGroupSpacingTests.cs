@@ -34,6 +34,7 @@ public sealed class FooterGroupSpacingTests
     {
         var groups = Groups(footer);
         Assert.Equal(7, groups.Count);
+        groups.RemoveAll(g => g.Box.Bounds.Width <= 0); // No room: listed in the status tooltip instead.
         AssertRhythm(window, footer, groups, width, zoom);
         AssertWithin(footer);
     });
@@ -85,14 +86,12 @@ public sealed class FooterGroupSpacingTests
         Assert.Equal(BaselineHeight, footer.Bounds.Height, 1);
         Assert.Equal(PadY, Y(grid, footer), Tolerance);
         Assert.Equal(PadX, first, Tolerance);
-        if (status.Bounds.Width > 0)
+        Assert.True(status.Bounds.Width > 0, "status collapsed");
+        Assert.Equal(PadX, right, Tolerance);
+        for (var i = 1; i < groups.Count; i++)
         {
-            Assert.Equal(PadX, right, Tolerance);
-            for (var i = 1; i < groups.Count; i++)
-            {
-                var gap = X(groups[i].Box, footer) - (X(groups[i - 1].Box, footer) + groups[i - 1].Box.Bounds.Width);
-                Assert.True(Math.Abs(gap - Between) <= Tolerance, string.Join(' ', report));
-            }
+            var gap = X(groups[i].Box, footer) - (X(groups[i - 1].Box, footer) + groups[i - 1].Box.Bounds.Width);
+            Assert.True(Math.Abs(gap - Between) <= Tolerance, string.Join(' ', report));
         }
         // Every group is vertically centred in the bar.
         foreach (var (box, name) in groups)

@@ -154,6 +154,7 @@ type Model struct {
 	taskSubscriptionGeneration uint64
 	taskSubscriptionCancel     context.CancelFunc
 	taskSubscriptionContext    context.Context
+	history                    historyAccess
 	// Task-feed loss recovery. taskFeedLost marks a lost progress feed (no
 	// verified child liveness, so no working-agent spinners); taskFeedRetries
 	// bounds automatic reconnects with exponential backoff, and
@@ -906,7 +907,7 @@ type recapLoadedMsg struct {
 // Empty suggestion means the server couldn't produce one (missing recap,
 // dispatch engine offline, etc.) — the CLI treats "" as "no ghost text",
 // never renders a banner.
-type nextPromptSuggestionMsg struct{ suggestion string }
+type nextPromptSuggestionMsg struct{ convID, suggestion string }
 
 // fetchNextPromptSuggestion asks the agent's local coproc for a one-line
 // "what to do next" ghost. Longer timeout than the recap poll because
@@ -921,9 +922,9 @@ func fetchNextPromptSuggestion(ag *agentclient.Client, convID string) tea.Cmd {
 		defer cancel()
 		s, err := ag.SuggestNextPrompt(ctx, convID)
 		if err != nil {
-			return nextPromptSuggestionMsg{}
+			return nextPromptSuggestionMsg{convID: convID}
 		}
-		return nextPromptSuggestionMsg{suggestion: strings.TrimSpace(s)}
+		return nextPromptSuggestionMsg{convID: convID, suggestion: strings.TrimSpace(s)}
 	}
 }
 
@@ -2276,14 +2277,16 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 	case nextPromptSuggestionMsg:
 		// Cache in Model and sync to the prompt input so its View renders
 		// the ghost text. Empty suggestion clears any prior ghost.
-		m.nextPromptSuggestion = msg.suggestion
-		m.input.Suggestion = msg.suggestion
+		// A late reply for another chat, or after losing control, is dropped.
+		if msg.convID == m.convID && !m.history.lost {
+			m.setSuggestion(msg.suggestion)
+		}
 		return m, nil
 
 	case recapLoadedMsg:
 		// A poll started before /clear (or a conversation switch) must not
 		// restore an old recap or erase the current conversation's recap.
-		if msg.convID != m.convID {
+		if msg.convID != m.convID || m.history.lost {
 			return m, nil
 		}
 		// The recap line(s) claim rows below the viewport, so relayout() must
@@ -3020,7 +3023,9 @@ func (m Model) Update(msg tea.Msg) (nextModel tea.Model, nextCmd tea.Cmd) {
 			if msg.titleRevision == m.titleRevision {
 				m.sessionTitle = msg.info.Title
 			}
-			m.recap = recapDisplay(msg.info)
+			if !m.history.lost {
+				m.recap = recapDisplay(msg.info)
+			}
 			m.relayout()
 		}
 		return m, nil
@@ -3476,6 +3481,8 @@ func (m Model) runSlash(line string) (tea.Model, tea.Cmd) {
 		m.sessionTitle = ""
 		m.resumeGen++
 		m.recap = ""
+		m.setSuggestion("")
+		m.history.lost = false
 		m.cumIn = 0
 		m.cumOut = 0
 		m.mainChat().ExitToolNav()
@@ -4210,7 +4217,7 @@ func resumeEntries(turns []agentclient.PersistedTurn, frozenThrough int64) []*En
 		case "assistant":
 			role = RoleAssistant
 		}
-		entries = append(entries, &Entry{turnID: t.ID, Role: role, Content: t.Content, Bookkeeping: t.Role == "system" && (strings.HasPrefix(t.Content, "<host:task-completions>\n") || strings.HasPrefix(t.Content, "<host:autonomous-continuation"))})
+		entries = append(entries, &Entry{turnID: t.ID, Role: role, Content: t.Content, Bookkeeping: t.Role == "system" && (t.Content == "<host:execute-approved-plan/>" || strings.HasPrefix(t.Content, "<host:task-completions>\n") || strings.HasPrefix(t.Content, "<host:autonomous-continuation"))})
 	}
 	// All turns were frozen — no live tail. The divider belongs at the end so
 	// the user's next prompt lands clearly below the freeze line.
@@ -4312,7 +4319,7 @@ func (m *Model) restoreSubAgentTabs(ctx context.Context, conversationID string) 
 		// lifecycle text) are stale starts that never produced a readable
 		// transcript. Dismiss them so a wedged dispatch tab does not reopen forever.
 		// Skip this check for task-owned tabs since authoritative status takes precedence
-		if tab := m.chatTabs.tabs[child.ID]; tab != nil && child.TaskID == "" && !subAgentTabHasSubstantiveTranscript(tab, false) {
+		if tab := m.chatTabs.tabs[child.ID]; tab != nil && child.TaskID == "" && !m.history.messagesOnly && !subAgentTabHasSubstantiveTranscript(tab, false) {
 			m.closeSubAgentTab(child.ID)
 			continue
 		}
@@ -4344,11 +4351,14 @@ func (m Model) beginAttachedResume(conversationID string) (Model, tea.Cmd) {
 	m.resumeGen++
 	m.sessionTitle = ""
 	m.recap = ""
+	m.setSuggestion("")
+	m.history.lost = false
 	m.sessionProfile = ""
 	gen := m.resumeGen
 	m.resumeHydrating = true
 	m.resumeBackfilling = true
 	m.resumeTurns = nil
+	m.history.messagesOnly = false
 	m.pendingSuiteReports = nil
 	m.convID = conversationID
 	if m.convRef != nil {
@@ -4394,6 +4404,12 @@ func (m Model) applyProgressiveResumeEvent(msg resumeViewportStreamMsg) (Model, 
 	var cmds []tea.Cmd
 	if msg.ch != nil {
 		cmds = append(cmds, waitProgressiveResumeCmd(msg.ch))
+	}
+	if msg.event.MessagesOnly {
+		m.history.messagesOnly = true
+		if next, cmd, ok := m.reloadOwnedHistory(); ok {
+			return next, tea.Batch(append(cmds, cmd)...)
+		}
 	}
 	switch msg.event.Kind {
 	case agentclient.ResumeViewportEventTail:

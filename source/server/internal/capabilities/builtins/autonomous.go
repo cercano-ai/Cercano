@@ -85,6 +85,52 @@ type autonomousEntryRequest struct {
 	ErrPrefix      string
 }
 
+// buildAutonomyRun turns an approved brief into a new running ledger row. The
+// caller assigns the conversation and stores it.
+func buildAutonomyRun(req autonomousEntryRequest, prefix string) (conversation.AutonomyRun, error) {
+	if strings.TrimSpace(req.Goal) == "" {
+		return conversation.AutonomyRun{}, fmt.Errorf("%s: goal is required", prefix)
+	}
+	brief := conversation.AutonomyBrief{
+		Goal:         strings.TrimSpace(req.Goal),
+		DoneWhen:     compactStrings(req.DoneWhen),
+		Constraints:  compactStrings(req.Constraints),
+		ReviewPoints: compactStrings(req.ReviewPoints),
+	}
+	briefJSON, err := json.Marshal(brief)
+	if err != nil {
+		return conversation.AutonomyRun{}, fmt.Errorf("%s: marshal brief: %w", prefix, err)
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		reason = "initial autonomous brief"
+	}
+	revsJSON, err := json.Marshal([]conversation.AutonomyBriefRevision{{
+		Number:    1,
+		Actor:     "assistant",
+		Reason:    reason,
+		Timestamp: time.Now(),
+		Brief:     brief,
+	}})
+	if err != nil {
+		return conversation.AutonomyRun{}, fmt.Errorf("%s: marshal brief revisions: %w", prefix, err)
+	}
+	sourceKind := "direct_user_request"
+	if strings.TrimSpace(req.SourcePlanPath) != "" || strings.TrimSpace(req.SourceSpecPath) != "" {
+		sourceKind = "accepted_plan"
+	}
+	return conversation.AutonomyRun{
+		State:          "running",
+		SourceKind:     sourceKind,
+		SourcePlanPath: strings.TrimSpace(req.SourcePlanPath),
+		SourceSpecPath: strings.TrimSpace(req.SourceSpecPath),
+		BriefJSON:      string(briefJSON),
+		RevisionsJSON:  string(revsJSON),
+		DecisionsJSON:  "[]",
+		ReviewJSON:     "{}",
+	}, nil
+}
+
 func enterAutonomousMode(ctx context.Context, call *capabilities.Call, req autonomousEntryRequest) (string, error) {
 	prefix := strings.TrimSpace(req.ErrPrefix)
 	if prefix == "" {
@@ -103,45 +149,12 @@ func enterAutonomousMode(ctx context.Context, call *capabilities.Call, req auton
 		return "", fmt.Errorf("%s: check active autonomy run: %w", prefix, err)
 	}
 
-	brief := conversation.AutonomyBrief{
-		Goal:         strings.TrimSpace(req.Goal),
-		DoneWhen:     compactStrings(req.DoneWhen),
-		Constraints:  compactStrings(req.Constraints),
-		ReviewPoints: compactStrings(req.ReviewPoints),
-	}
-	briefJSON, err := json.Marshal(brief)
+	run, err := buildAutonomyRun(req, prefix)
 	if err != nil {
-		return "", fmt.Errorf("%s: marshal brief: %w", prefix, err)
+		return "", err
 	}
-	reason := strings.TrimSpace(req.Reason)
-	if reason == "" {
-		reason = "initial autonomous brief"
-	}
-	revsJSON, err := json.Marshal([]conversation.AutonomyBriefRevision{{
-		Number:    1,
-		Actor:     "assistant",
-		Reason:    reason,
-		Timestamp: time.Now(),
-		Brief:     brief,
-	}})
-	if err != nil {
-		return "", fmt.Errorf("%s: marshal brief revisions: %w", prefix, err)
-	}
-	sourceKind := "direct_user_request"
-	if strings.TrimSpace(req.SourcePlanPath) != "" || strings.TrimSpace(req.SourceSpecPath) != "" {
-		sourceKind = "accepted_plan"
-	}
-	run, err := store.CreateAutonomyRun(ctx, conversation.AutonomyRun{
-		ConversationID: convID,
-		State:          "running",
-		SourceKind:     sourceKind,
-		SourcePlanPath: strings.TrimSpace(req.SourcePlanPath),
-		SourceSpecPath: strings.TrimSpace(req.SourceSpecPath),
-		BriefJSON:      string(briefJSON),
-		RevisionsJSON:  string(revsJSON),
-		DecisionsJSON:  "[]",
-		ReviewJSON:     "{}",
-	})
+	run.ConversationID = convID
+	run, err = store.CreateAutonomyRun(ctx, run)
 	if err != nil {
 		return "", fmt.Errorf("%s: create autonomy run: %w", prefix, err)
 	}

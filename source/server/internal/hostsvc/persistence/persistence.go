@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -140,6 +141,9 @@ type Service interface {
 	ProposeContextEdit(ctx context.Context, req *proto.ProposeContextEditRequest) (*proto.ProposeContextEditResponse, error)
 	DeleteConversationTurns(ctx context.Context, req *proto.DeleteConversationTurnsRequest) (*proto.DeleteConversationTurnsResponse, error)
 	SuggestNextPrompt(ctx context.Context, req *proto.SuggestNextPromptRequest) (*proto.SuggestNextPromptResponse, error)
+	// SuggestNextPromptFromMessages serves callers without control of the chat: the
+	// model sees message text only, never the recap or tool data.
+	SuggestNextPromptFromMessages(ctx context.Context, req *proto.SuggestNextPromptRequest) (*proto.SuggestNextPromptResponse, error)
 }
 
 // TurnContextUsage is the provider-facing request accounting captured while
@@ -721,6 +725,12 @@ func (x *svc) ListConversations(ctx context.Context, req *proto.ListConversation
 	}
 	out := &proto.ListConversationsResponse{Conversations: make([]*proto.Conversation, 0, len(infos))}
 	for _, i := range infos {
+		profile := ""
+		if i.Planning {
+			profile = agent.PlanProfile().Name // planning can pause an unfinished run
+		} else if i.AutonomyActive {
+			profile = agent.AutonomousProfile().Name
+		}
 		out.Conversations = append(out.Conversations, &proto.Conversation{
 			Id:             i.ID,
 			Title:          i.Title,
@@ -734,6 +744,7 @@ func (x *svc) ListConversations(ctx context.Context, req *proto.ListConversation
 			RecapUpdatedAt: i.RecapUpdatedAt.Unix(),
 			Archived:       i.Archived,
 			AutonomyPaused: i.AutonomyPaused,
+			SessionProfile: profile,
 		})
 	}
 	return out, nil
@@ -1604,6 +1615,14 @@ func (x *svc) DeleteConversationTurns(ctx context.Context, req *proto.DeleteConv
 // the user might send next, based on the conversation's living recap + the tail
 // of recent turns. Degrades to an empty response on any failure.
 func (x *svc) SuggestNextPrompt(ctx context.Context, req *proto.SuggestNextPromptRequest) (*proto.SuggestNextPromptResponse, error) {
+	return x.suggestNextPrompt(ctx, req, false)
+}
+
+func (x *svc) SuggestNextPromptFromMessages(ctx context.Context, req *proto.SuggestNextPromptRequest) (*proto.SuggestNextPromptResponse, error) {
+	return x.suggestNextPrompt(ctx, req, true)
+}
+
+func (x *svc) suggestNextPrompt(ctx context.Context, req *proto.SuggestNextPromptRequest, messagesOnly bool) (*proto.SuggestNextPromptResponse, error) {
 	empty := &proto.SuggestNextPromptResponse{}
 	convID := req.GetConversationId()
 	e := x.engine()
@@ -1621,7 +1640,12 @@ func (x *svc) SuggestNextPrompt(ctx context.Context, req *proto.SuggestNextPromp
 	// Pull the recap for background; fall back to just the turn tail when
 	// none has been consolidated yet.
 	recap := ""
-	if info, err := store.Get(ctx, convID); err == nil {
+	if messagesOnly {
+		turns = slices.DeleteFunc(messageRows(reviewDisplayPage(turns, false)), func(t conversation.Turn) bool { return t.Content == "" })
+		if len(turns) == 0 {
+			return empty, nil
+		}
+	} else if info, err := store.Get(ctx, convID); err == nil {
 		recap = info.Recap
 	}
 	// Last 6 turns give the coproc immediate context without ballooning the

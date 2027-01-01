@@ -18,6 +18,7 @@ internal static partial class HostEnvelope
     /// Host text with any trailing completion wake removed; null when nothing visible remains.
     internal static string? Visible(string text)
     {
+        if (text == "<host:execute-approved-plan/>") return null; // a reader gets the marker without the plan
         var normalized = text.Replace("\r\n", "\n");
         var match = Wake().Match(normalized);
         if (!match.Success) return text;

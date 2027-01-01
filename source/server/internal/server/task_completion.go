@@ -219,7 +219,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 		return nil
 	}
 	stream := &completionTurnStream{ctx: ctx, server: s, parent: parent, generation: gen, baselineTurnID: s.latestCompletionTurn(parent).ID}
-	err = s.streamConversationTurn(&proto.ProcessRequestRequest{ConversationId: parent, Input: input, WorkDir: info.ProjectDir, DebugMode: info.DevWorkDir != ""}, stream, &completionTurnLease{ctx: ctx, gen: gen, release: release, review: review})
+	err = s.streamConversationTurn(&proto.ProcessRequestRequest{ConversationId: parent, Input: input, WorkDir: hostTurnDir(info), DebugMode: info.DevWorkDir != ""}, stream, &completionTurnLease{ctx: ctx, gen: gen, release: release, review: review})
 	// Probe the claimed batch BEFORE miss accounting: a request the model
 	// decided (approve or decline) is no longer pending, while a miss keeps
 	// it pending until MissOffers resolves it below. This is the unified
@@ -277,7 +277,7 @@ func (s *Server) tryTaskCompletionWake(parentCtx context.Context, parent string)
 		gate := s.evaluateAutonomyContinuation(ctx, parent, gen, 1, conversation.AutonomyRun{}, false, newAutonomyWorkMonitor(), &n)
 		if gate.cont {
 			resumed := &completionTurnStream{ctx: ctx, server: s, parent: parent, generation: gen, baselineTurnID: s.latestCompletionTurn(parent).ID}
-			if err := s.streamConversationTurn(&proto.ProcessRequestRequest{ConversationId: parent, Input: gate.input, WorkDir: info.ProjectDir, DebugMode: info.DevWorkDir != ""}, resumed, &completionTurnLease{ctx: ctx, gen: gen, release: release, resumeAutonomy: true}); err != nil {
+			if err := s.streamConversationTurn(&proto.ProcessRequestRequest{ConversationId: parent, Input: gate.input, WorkDir: hostTurnDir(info), DebugMode: info.DevWorkDir != ""}, resumed, &completionTurnLease{ctx: ctx, gen: gen, release: release, resumeAutonomy: true}); err != nil {
 				log.Printf("budget review continuation %s: %v", parent, err)
 			}
 		}
@@ -518,22 +518,43 @@ func (s *Server) notifyOwnedTaskChange(ctx context.Context, owner broker.Owner, 
 	if s.workFenced.Load() || s.taskManagerClosed || s.taskWakeCtx == nil {
 		return broker.ErrAdmissionClosed
 	}
-	ticket, err := s.coexistence.admission.AdmitWork(owner, broker.CallbackWork)
+	w, err := s.admitOwnedWork(ctx, owner)
 	if err != nil {
 		if s.forcedCutover(owner) {
 			return nil
 		}
 		return err
 	}
+	if s.ownedTaskWakes == nil {
+		s.ownedTaskWakes = make(map[broker.Owner][]*ownedCompletionWake)
+	}
+	_, running := s.ownedTaskWakes[owner]
+	s.ownedTaskWakes[owner] = append(s.ownedTaskWakes[owner], w)
+	if running {
+		return nil
+	}
+	s.taskWakeWG.Add(1)
+	go s.drainOwnedTaskWakes(owner)
+	return nil
+}
+
+// admitOwnedWork opens accounted work for a turn the host starts by itself.
+// ctx must already carry the exact owner's capability. Finish it with
+// callback.Joined, then scope.Finalize.
+func (s *Server) admitOwnedWork(ctx context.Context, owner broker.Owner) (*ownedCompletionWake, error) {
+	ticket, err := s.coexistence.admission.AdmitWork(owner, broker.CallbackWork)
+	if err != nil {
+		return nil, err
+	}
 	scope, err := ticket.OperationScope()
 	if err != nil {
 		_ = ticket.Complete()
-		return err
+		return nil, err
 	}
 	callback, err := scope.RegisterJoin(broker.JoinCallback)
 	if err != nil {
 		_ = scope.Finalize(err)
-		return err
+		return nil, err
 	}
 	w := &ownedCompletionWake{owner: owner, ticket: ticket, scope: scope, callback: callback}
 	gateCtx := broker.WithFailureRecorder(context.WithValue(context.WithoutCancel(ctx), ownedCompletionKey{}, w), ticket.RecordFailure)
@@ -550,17 +571,7 @@ func (s *Server) notifyOwnedTaskChange(ctx context.Context, owner broker.Owner, 
 		BeginCallback: func() (func(), error) { return w.beginJoin(broker.JoinCallback) },
 		BeginRequired: func() (func(), error) { return w.beginJoin(broker.JoinRequiredHandoff) },
 	})
-	if s.ownedTaskWakes == nil {
-		s.ownedTaskWakes = make(map[broker.Owner][]*ownedCompletionWake)
-	}
-	_, running := s.ownedTaskWakes[owner]
-	s.ownedTaskWakes[owner] = append(s.ownedTaskWakes[owner], w)
-	if running {
-		return nil
-	}
-	s.taskWakeWG.Add(1)
-	go s.drainOwnedTaskWakes(owner)
-	return nil
+	return w, nil
 }
 func (s *Server) drainOwnedTaskWakes(owner broker.Owner) {
 	defer s.taskWakeWG.Done()

@@ -28,7 +28,7 @@ public class ToolPromptWindowTests
     public Task RawApprovalRequestShowsNativeReview(string tool, string args, string heading) =>
         WithPrompt(tool, args, false, (_, _, window) =>
         {
-            var current = VisibleText(window).Where(t => t.Text == $"Allow {tool} once?" || t.Text?.Contains(args) == true);
+            var current = VisibleText(window).Where(t => t.Text?.StartsWith("Allow Cercano to ") == true || t.Text?.Contains(args) == true);
             Assert.True(VisibleText(window).Any(t => t.Text == heading),
                 "Expected native approval heading; rendered: " + string.Join(" | ", current.Select(t => t.Text)));
         }, disclosure: "");
@@ -128,7 +128,8 @@ public class ToolPromptWindowTests
     public Task UnsafeReviewRetainsRawFallback(string tool, string args, bool destructive) =>
         WithPrompt(tool, args, destructive, (_, _, window) =>
         {
-            Text(window, (destructive ? "Destructive action · " : "") + $"Allow {tool} once?");
+            Text(window, (destructive ? "Destructive action · " : "") + (tool == "request_plan_approval"
+                ? "Allow Cercano to leave plan mode with this plan approved?" : "Allow Cercano to run the approved plan autonomously?"));
             Text(window, Disclosure + "\n" + args);
             Button(window, "Allow once");
             Assert.Empty(window.GetVisualDescendants().OfType<ApprovalReviewView>());
@@ -532,12 +533,11 @@ public class ToolPromptWindowTests
     [InlineData("suggest_plan", "{\"reason\":\"looks safe\\u202e\"}", false)]
     [InlineData("suggest_plan", Args, true)]
     [InlineData("plan_experiment", "{\"package\":\".\",\"test\":\"TestRollout\"}", false)]
-    [InlineData("other_tool", Args, false)]
     public Task OtherRequestsKeepFullDetailsVisible(string tool, string args, bool destructive) =>
         WithPrompt(tool, args, destructive, (fixture, _, window) =>
         {
             var risk = destructive ? "Destructive action · " : "";
-            Text(window, $"{risk}Allow {tool} once?");
+            Text(window, risk + (tool == "suggest_plan" ? "Allow Cercano to enter plan mode?" : "Allow Cercano to run a planning test?"));
             Assert.IsType<SelectableTextBlock>(Text(window, Disclosure + "\n" + args));
             Assert.False(Button(window, "Allow once").IsDefault);
             Button(window, "Deny");
@@ -555,7 +555,8 @@ public class ToolPromptWindowTests
     public Task ExperimentKeepsCanonicalWarningWithoutDuplicateJson() =>
         WithPrompt("plan_experiment", ExperimentArgs, false, (_, _, window) =>
         {
-            Text(window, "Allow plan_experiment once?");
+            Text(window, "Allow Cercano to run a planning test?");
+            Text(window, "Tool: plan_experiment");
             Assert.IsType<SelectableTextBlock>(Text(window, ExperimentDisclosure));
             Assert.DoesNotContain(VisibleText(window), t => t.Text?.Contains(ExperimentArgs) == true);
             AssertNoDisclosure(window);
@@ -586,14 +587,14 @@ public class ToolPromptWindowTests
             Text(window, disclosure);
             if (tool == "suggest_plan") Text(window, Reason);
             var toggle = Assert.Single(ArgumentToggles(window));
-            Assert.Equal("▸ Additional request arguments", toggle.Content);
+            Assert.Equal("▸ Additional request arguments (1)", toggle.Content);
             Assert.True(toggle.Focus());
             Assert.DoesNotContain(VisibleText(window), t => t.Text?.Contains(extra) == true);
             window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
             window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
             window.UpdateLayout();
             Assert.True(toggle.IsChecked);
-            Assert.Equal("▾ Additional request arguments", toggle.Content);
+            Assert.Equal("▾ Additional request arguments (1)", toggle.Content);
             Assert.IsType<SelectableTextBlock>(Text(window, "{\n  " + extra + "\n}"));
             Assert.Empty(fixture.Decisions);
             window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");

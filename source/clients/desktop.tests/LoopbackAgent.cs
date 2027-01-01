@@ -24,6 +24,10 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     internal const string GetConversationPath = "/agent.Agent/GetConversation";
     internal ConcurrentQueue<string> ConversationReads { get; } = new();
     internal ConcurrentQueue<Wire.DecideToolPromptRequest> Decisions { get; } = new();
+    internal const string NewChatPath = "/agent.Agent/ExecuteInNewChat";
+    internal ConcurrentQueue<Wire.ExecuteInNewChatRequest> NewChatRequests { get; } = new();
+    // Null emulates an older agent without this RPC.
+    internal Wire.ExecuteInNewChatResponse? NewChatReply { get; set; }
     internal const string SetKeyPath = "/agent.Agent/SetCloudProfileKey";
     internal const string PolicyPath = "/agent.Agent/GetCredentialPolicy";
     internal const string IdentityPath = "/agent.Agent/GetDevelopmentHostIdentity";
@@ -123,6 +127,11 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     private int inputAttachCount;
     internal ConcurrentQueue<Wire.AttachConversationRequest> AttachRequests { get; } = new();
 
+    // Reads the same live registry as SnapshotForConversation unless a test overrides the reply.
+    internal const string PendingQuestionsPath = "/agent.Agent/GetPendingQuestions";
+    internal ConcurrentQueue<(string Chat, IReadOnlyDictionary<string, string> Headers)> PendingQuestionReads { get; } = new();
+    internal Func<string, CancellationToken, Task<(StatusCode Status, Wire.InputRequestState? State)>>? PendingQuestions { get; set; }
+
     internal sealed record RenameScript(Wire.LifecycleIdentity Identity, string Token,
         Wire.LifecycleOwner Active, Wire.LifecycleOwner Target,
         StatusCode AcquireStatus = StatusCode.OK, bool TargetAttached = false, bool WrongOwner = false);
@@ -143,6 +152,51 @@ internal sealed class LoopbackAgent : IAsyncDisposable
     }
     internal const string UpdateConfigPath = "/agent.Agent/UpdateConfig";
     internal SettingsScript? Settings { get; set; }
+
+    // Exact tool detail; null emulates an agent without this RPC.
+    internal ConcurrentQueue<Wire.GetToolCallRequest> ToolCallReads { get; } = new();
+    internal Func<Wire.GetToolCallRequest, CancellationToken, Task<(StatusCode Status, Wire.GetToolCallResponse? Reply)>>? ToolCall { get; set; }
+
+    // SubscribeTasks: one channel per open subscription; tests publish events in wire order.
+    internal const string SubscribeTasksPath = "/agent.Agent/SubscribeTasks";
+    internal sealed class TaskScript
+    {
+        private readonly object gate = new();
+        private readonly Dictionary<string, Channel<Wire.TaskSubscriptionEvent>> current = new();
+        private readonly Dictionary<string, int> opened = new(), open = new(), delivered = new();
+        internal ConcurrentQueue<Wire.SubscribeTasksRequest> Requests { get; } = new();
+        internal int Opened(string parent) { lock (gate) return opened.GetValueOrDefault(parent); }
+        internal int Open(string parent) { lock (gate) return open.GetValueOrDefault(parent); }
+        internal int Delivered(string parent) { lock (gate) return delivered.GetValueOrDefault(parent); }
+        // False when no subscription for the parent is open (nothing can reach the client).
+        internal bool TryPublish(string parent, Wire.TaskSubscriptionEvent item)
+        {
+            lock (gate) return current.TryGetValue(parent, out var feed) && feed.Writer.TryWrite(item);
+        }
+        internal Channel<Wire.TaskSubscriptionEvent> Start(Wire.SubscribeTasksRequest request)
+        {
+            var feed = Channel.CreateUnbounded<Wire.TaskSubscriptionEvent>();
+            lock (gate)
+            {
+                Requests.Enqueue(request);
+                current[request.ParentId] = feed;
+                opened[request.ParentId] = opened.GetValueOrDefault(request.ParentId) + 1;
+                open[request.ParentId] = open.GetValueOrDefault(request.ParentId) + 1;
+            }
+            return feed;
+        }
+        internal void Sent(string parent) { lock (gate) delivered[parent] = delivered.GetValueOrDefault(parent) + 1; }
+        internal void End(string parent, Channel<Wire.TaskSubscriptionEvent> feed)
+        {
+            lock (gate)
+            {
+                open[parent]--;
+                if (current.GetValueOrDefault(parent) == feed) current.Remove(parent);
+            }
+            feed.Writer.TryComplete();
+        }
+    }
+    internal TaskScript? Tasks { get; set; }
 
     private StatusCode SettingsAdmission(HttpRequest request, SettingsScript script)
     {
@@ -252,6 +306,10 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 Decisions.Enqueue(await ReadUnaryAsync(request, Wire.DecideToolPromptRequest.Parser, context.RequestAborted));
                 reply = new Wire.DecideToolPromptResponse { Ok = true };
                 break;
+            case NewChatPath when NewChatReply is { } newChat:
+                NewChatRequests.Enqueue(await ReadUnaryAsync(request, Wire.ExecuteInNewChatRequest.Parser, context.RequestAborted));
+                reply = newChat;
+                break;
             case SetKeyPath:
                 KeyRequests.Enqueue(await ReadUnaryAsync(request, Wire.SetCloudProfileKeyRequest.Parser,
                     context.RequestAborted));
@@ -348,6 +406,29 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 var history = await ReadUnaryAsync(request, Wire.ResumeConversationRequest.Parser, context.RequestAborted);
                 reply = inputs?.HistoryForConversation?.Invoke(history.ConversationId)
                     ?? (viewer == null ? inputs?.Resume?.Invoke() : null) ?? new Wire.ResumeConversationResponse();
+                break;
+            case PendingQuestionsPath when PendingQuestions != null || inputs?.SnapshotForConversation != null:
+                var saved = await ReadUnaryAsync(request, Wire.GetPendingQuestionsRequest.Parser, context.RequestAborted);
+                PendingQuestionReads.Enqueue((saved.ConversationId, LifecycleHeaders(request)));
+                var pending = PendingQuestions is { } read ? await read(saved.ConversationId, context.RequestAborted)
+                    : (StatusCode.OK, inputs!.SnapshotForConversation!(saved.ConversationId));
+                if (pending.Item1 != StatusCode.OK)
+                {
+                    Reject(response, pending.Item1);
+                    return;
+                }
+                reply = pending.Item2!;
+                break;
+            case "/agent.Agent/GetToolCall" when ToolCall is { } readToolCall:
+                var toolCallRequest = await ReadUnaryAsync(request, Wire.GetToolCallRequest.Parser, context.RequestAborted);
+                ToolCallReads.Enqueue(toolCallRequest);
+                var (toolCallStatus, toolCallReply) = await readToolCall(toolCallRequest, context.RequestAborted);
+                if (toolCallStatus != StatusCode.OK)
+                {
+                    Reject(response, toolCallStatus);
+                    return;
+                }
+                reply = toolCallReply!;
                 break;
             case OwnerAttach when viewer != null:
                 var attachRequest = await ReadUnaryAsync(request, Wire.AttachConversationRequest.Parser, context.RequestAborted);
@@ -475,6 +556,24 @@ internal sealed class LoopbackAgent : IAsyncDisposable
                 await ReadUnaryAsync(request, Wire.ListMcpServersRequest.Parser, context.RequestAborted);
                 reply = listReply;
                 break;
+            case SubscribeTasksPath when Tasks is { } taskScript:
+                var subscription = await ReadUnaryAsync(request, Wire.SubscribeTasksRequest.Parser, context.RequestAborted);
+                var taskFeed = taskScript.Start(subscription);
+                try
+                {
+                    response.ContentType = "application/grpc";
+                    await response.Body.FlushAsync(context.RequestAborted);
+                    await foreach (var item in taskFeed.Reader.ReadAllAsync(context.RequestAborted))
+                    {
+                        await WriteMessageAsync(response, item, context.RequestAborted);
+                        await response.Body.FlushAsync(context.RequestAborted);
+                        taskScript.Sent(subscription.ParentId);
+                    }
+                    response.AppendTrailer("grpc-status", "0");
+                }
+                catch (OperationCanceledException) { }
+                finally { taskScript.End(subscription.ParentId, taskFeed); }
+                return;
             case "/agent.Agent/GetConfig" when Settings is { } settings:
                 await ReadUnaryAsync(request, Wire.GetConfigRequest.Parser, context.RequestAborted);
                 reply = settings.Config.Clone();

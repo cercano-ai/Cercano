@@ -15,11 +15,16 @@ public sealed partial class WorkspaceViewModel
     // Wall clock for the turn spinners; tests substitute a manual clock.
     internal Func<DateTimeOffset>? TurnClock { get; set; }
     internal event Action<string>? WorkingChatChanged;
-    internal bool IsChatWorking(string id) => active.ContainsKey(id);
+    // Sidebar activity only: a main turn, a live sub-agent of the followed parent, or a
+    // verified running sub-agent of a background parent. Send/Stop guards keep reading
+    // `active` directly.
+    internal bool IsChatWorking(string id) => active.ContainsKey(id) || ExecutionWorking(id) || subagentWorkingParent == id ||
+        backgroundActivity.GetValueOrDefault(id) is { Running.Count: > 0 };
 
     private void RemoveActiveReply(string id, Reply reply)
     {
         active.Remove(id);
+        drivenHere.Add(id);
         reply.Stop.Dispose();
         WorkingChatChanged?.Invoke(id);
         UpdateActions();
@@ -65,6 +70,7 @@ public sealed partial class WorkspaceViewModel
             if (selected == null ? service.PinnedConversation != null : !Owns(selected.Id))
                 return LostControl && selected?.Id == OwnerId ? SendDisabled.OwnershipLost : SendDisabled.NoOwnership;
             if (selected != null && interrupted.Contains(selected.Id)) return SendDisabled.HistoryNeedsCheck;
+            if (ViewOnlyRun(selected?.Id)) return SendDisabled.NoOwnership;
             if (HasThumbnails)
             {
                 if (service is not IImageTurnSession) return SendDisabled.UnsupportedAttachments;

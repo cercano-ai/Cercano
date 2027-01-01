@@ -51,6 +51,40 @@ public sealed partial class WorkspaceViewModel
         Changed(nameof(HasRecap));
     }
 
+    // The host sends a recap only to the client that controls the chat. The foreground
+    // session's list leaves it out for chats that a retained session still controls.
+    private string ListedRecap(ChatSummary fresh) =>
+        fresh.Recap.Length == 0 && retained.TryGetValue(fresh.Id, out var owner) && IsLiveOwner(owner)
+            ? history.FirstOrDefault(c => c.Id == fresh.Id)?.Recap ?? "" : fresh.Recap;
+
+    // Recap and suggestion are written from private history, so they go with control.
+    private void ForgetPrivateSummary(string id)
+    {
+        if (Owns(id) || retained.TryGetValue(id, out var owner) && IsLiveOwner(owner)) return;
+        if (nextPromptChat == id) ClearSuggestion();
+        MarkMetadataWrite(id); // a list read before the loss must not bring the recap back
+        if (history.FirstOrDefault(c => c.Id == id) is not { Recap.Length: > 0 } current) return;
+        var updated = current with { Recap = "" };
+        history = history.Select(c => c.Id == id ? updated : c).ToArray();
+        var selectionUpdated = selected?.Id == id;
+        if (selectionUpdated) selected = updated;
+        Changed(nameof(Chats));
+        Changed(nameof(Sidebar));
+        if (!selectionUpdated) return;
+        Changed(nameof(Selected));
+        RecapChanged();
+    }
+
+    // A chat listed before this client controlled it has no recap yet.
+    private void ReadOwnedRecap(string id)
+    {
+        if (agent is not ITurnSession service || recapRequests.ContainsKey(id) ||
+            history.FirstOrDefault(c => c.Id == id) is not { Recap.Length: 0 }) return;
+        var request = new object();
+        recapRequests[id] = request;
+        _ = RefreshRecapAsync(service, id, request, inventoryVersion, lifetime);
+    }
+
     private void ForgetRecapRequest(string id, object request)
     {
         if (recapRequests.GetValueOrDefault(id) == request) recapRequests.Remove(id);

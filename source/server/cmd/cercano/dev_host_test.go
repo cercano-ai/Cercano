@@ -483,7 +483,12 @@ func testDevHostCompiled(t *testing.T, execution bool) {
 	if err := pinned.ReconnectPinnedSession(ctx); !errors.Is(err, agentclient.ErrPinnedSession) {
 		t.Fatalf("old A reconnect did not refuse: %v", err)
 	}
-	resumed, err := bc.ResumeConversation(ctx, &proto.ResumeConversationRequest{ConversationId: "journey"})
+	// Saved history needs the current owner's binding, not only the host token.
+	if _, err := bc.ResumeConversation(ctx, &proto.ResumeConversationRequest{ConversationId: "journey"}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("unbound history read: %v", err)
+	}
+	reader := metadata.AppendToOutgoingContext(ctx, "cercano-host-instance", claimed.Owner.Host, "cercano-conversation-id", "journey", "cercano-ownership-epoch", claimed.Owner.Epoch, "cercano-terminal-attachment", "fixture-reader")
+	resumed, err := bc.ResumeConversation(reader, &proto.ResumeConversationRequest{ConversationId: "journey"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -589,7 +594,7 @@ func testDevHostCompiled(t *testing.T, execution bool) {
 	if _, err := client.LifecycleRetire(ctx, &proto.LifecycleControlRequest{Target: aIdentity}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bc.ResumeConversation(ctx, &proto.ResumeConversationRequest{ConversationId: "journey"}); err != nil {
+	if _, err := bc.ResumeConversation(reader, &proto.ResumeConversationRequest{ConversationId: "journey"}); err != nil {
 		t.Fatal("A retirement disturbed B", err)
 	}
 	if err := pinned.ReconnectPinnedSession(ctx); !errors.Is(err, agentclient.ErrPinnedSession) {

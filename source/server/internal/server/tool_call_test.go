@@ -7,11 +7,10 @@ import (
 
 	"cercano/source/server/internal/conversation"
 	"cercano/source/server/internal/llm"
-	"cercano/source/server/pkg/proto"
 )
 
 func TestGetToolCall_FullArgsResult(t *testing.T) {
-	srv, store := newServerWithStore(t)
+	_, store := newServerWithStore(t)
 	ctx := context.Background()
 	convID := "conv-tool"
 	if err := store.EnsureConversation(ctx, convID, "", "test-model"); err != nil {
@@ -31,7 +30,7 @@ func TestGetToolCall_FullArgsResult(t *testing.T) {
 		}
 	}
 
-	resp, err := srv.GetToolCall(ctx, &proto.GetToolCallRequest{ConversationId: convID, ToolUseId: "u1"})
+	resp, err := findToolCall(ctx, store, convID, "u1")
 	if err != nil {
 		t.Fatalf("GetToolCall: %v", err)
 	}
@@ -55,7 +54,7 @@ func TestGetToolCall_FullArgsResult(t *testing.T) {
 	}
 
 	// Unknown tool_use_id → not found, no error.
-	miss, err := srv.GetToolCall(ctx, &proto.GetToolCallRequest{ConversationId: convID, ToolUseId: "nope"})
+	miss, err := findToolCall(ctx, store, convID, "nope")
 	if err != nil {
 		t.Fatalf("GetToolCall(miss): %v", err)
 	}
@@ -65,7 +64,7 @@ func TestGetToolCall_FullArgsResult(t *testing.T) {
 }
 
 func TestGetToolCall_ErrorResultFlagged(t *testing.T) {
-	srv, store := newServerWithStore(t)
+	_, store := newServerWithStore(t)
 	ctx := context.Background()
 	convID := "conv-tool-err"
 	if err := store.EnsureConversation(ctx, convID, "", "m"); err != nil {
@@ -82,7 +81,7 @@ func TestGetToolCall_ErrorResultFlagged(t *testing.T) {
 		}
 	}
 
-	resp, err := srv.GetToolCall(ctx, &proto.GetToolCallRequest{ConversationId: convID, ToolUseId: "e1"})
+	resp, err := findToolCall(ctx, store, convID, "e1")
 	if err != nil {
 		t.Fatalf("GetToolCall: %v", err)
 	}

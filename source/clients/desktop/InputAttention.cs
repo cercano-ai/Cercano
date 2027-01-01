@@ -9,6 +9,7 @@ public sealed partial class WorkspaceViewModel
 
     private void RefreshInputAttention()
     {
+        SyncWatchedRequests();
         var next = new HashSet<string>(StringComparer.Ordinal);
         if (!lifetime.IsCancellationRequested)
         {
@@ -30,6 +31,9 @@ public sealed partial class WorkspaceViewModel
             foreach (var (chat, pause) in pauses)
                 if (IsPaused(chat, pause)) next.Add(chat);
             next.UnionWith(listedPauses);
+            // A plan running in its own chat, which this window only watches.
+            foreach (var run in executions)
+                if (ExecutionNeedsInput(run)) next.Add(run.Child!);
         }
         // Publish changes to the set of chats, not just false/true transitions.
         if (inputAttention.SetEquals(next)) return;

@@ -31,7 +31,10 @@ CREATE TABLE IF NOT EXISTS conversations (
     -- resumed CLI skips reopening it (ListChildren filters dismissed = 0).
     dismissed INTEGER NOT NULL DEFAULT 0,
     -- archived is metadata for main conversations, not a visibility filter.
-    archived INTEGER NOT NULL DEFAULT 0
+    archived INTEGER NOT NULL DEFAULT 0,
+    -- planning: 1 while the chat is in planning mode, so a restarted agent
+    -- restores the read-only fence. It carries no permission or approval.
+    planning INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_conv_project ON conversations(project_dir, last_turn_at DESC);
 CREATE INDEX IF NOT EXISTS idx_conv_last_turn ON conversations(last_turn_at DESC);

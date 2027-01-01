@@ -967,6 +967,7 @@ func (w *workerRunner) RunTurn(
 					// "Chat about this": relay the redirect message (not as an error) so
 					// the worker rebuilds a FollowUpDenial and its tool loop continues.
 					resp.Message = followUp.Message
+					resp.Handled = followUp.Handled
 				} else if err != nil {
 					resp.Error = err.Error()
 				}

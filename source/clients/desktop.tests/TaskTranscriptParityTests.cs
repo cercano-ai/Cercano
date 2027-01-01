@@ -12,7 +12,7 @@ public sealed class TaskTranscriptParityTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(3);
 
-    // Values that must never reach any row: raw args, tool output, work_dir path, reasoning.
+    // Values that must never reach a row unrequested: credentials in args, tool output, work_dir path, reasoning.
     internal static readonly string[] Secrets =
         ["sk-live-SECRET", "/Users/dev/secret-project", "FAIL secret_test.go", "private reasoning", "200000", "parent-private"];
 
@@ -127,11 +127,13 @@ public sealed class TaskTranscriptParityTests
         Assert.Equal(["I'll run the tests first.", "Now the parser.", "One test fails in the parser."],
             All(rows).Where(r => r.Kind == TranscriptKind.Assistant).Select(r => r.Text));
         var tools = All(rows).Where(r => r.Kind == TranscriptKind.Tool).ToArray();
-        Assert.Equal(["Terminal", "Read file", "Grep"], tools.Select(TranscriptPresentation.Describe));
+        Assert.Equal(["Terminal · go test ./... …", "Read file", "Grep"],
+            tools.Select(TranscriptPresentation.Describe));
         Assert.All(tools, t => Assert.False(t.IsStreaming));
         Assert.Equal([true, false, false], tools.Select(t => t.DetailIsError));
         Assert.Equal(["failed", "", ""], tools.Select(TranscriptPresentation.Status)); // replay: no made-up durations
-        Assert.All(tools, t => Assert.Null(t.ToolUseId)); // child ids never drive a parent-chat detail lookup
+        Assert.Equal(["call_1", "call_2", "call_3"], tools.Select(t => t.ToolUseId));
+        Assert.All(tools, t => Assert.Equal("child", t.ChildConversation)); // never a parent-chat detail lookup
         AssertNoLeak(rows);
 
         // The failed call stays visible while its successful sibling folds under the summary.

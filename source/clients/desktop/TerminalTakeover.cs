@@ -85,12 +85,20 @@ public sealed partial class WorkspaceViewModel
 {
     private bool LostControl => agent is AgentSession { ControlLost.IsCompletedSuccessfully: true };
 
-    private async Task WatchControlAsync()
+    private async Task WatchControlAsync(IAgentSession? owner = null)
     {
-        if (agent is not AgentSession { IsPinned: true } session) return;
+        if ((owner ?? agent) is not AgentSession { IsPinned: true } session) return;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime, session.Closing);
         try { await session.ControlLost.WaitAsync(stop.Token); }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException)
+        {
+            if (lifetime.IsCancellationRequested) return;
+            ForgetUnownedChildDetails(); // the session closed
+            if (session.PinnedConversation is { } closed) ForgetPrivateSummary(closed);
+            return;
+        }
+        ForgetUnownedChildDetails();
+        if (!lifetime.IsCancellationRequested && session.PinnedConversation is { } lost) ForgetPrivateSummary(lost);
         if (stop.IsCancellationRequested || session.PinnedConversation is not { } id ||
             (agent != session && retained.GetValueOrDefault(id) != session)) return;
         prompts.Remove(id);

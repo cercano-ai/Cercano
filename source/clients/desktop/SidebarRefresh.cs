@@ -78,6 +78,7 @@ public sealed partial class WorkspaceViewModel
             var writes = history.ToDictionary(c => c.Id, c => metadataWrites.GetValueOrDefault(c.Id));
             var archives = history.ToDictionary(c => c.Id, c => ArchiveEdit(c.Id));
             var pauseEdits = PauseEdits();
+            var modes = ModeEdits();
             IReadOnlyList<ChatSummary> listed;
             try { listed = await session.ListAsync(token); }
             catch (Exception ex) when (ex is Grpc.Core.RpcException or OperationCanceledException or IOException or InvalidOperationException)
@@ -88,6 +89,7 @@ public sealed partial class WorkspaceViewModel
                 inventoryVersion != version || Viewing) return;
             ApplyInventory(listed, titles, writes, archives);
             ApplyListedPauses(listed, pauseEdits);
+            ApplyListedModes(listed, modes);
             await projects;
         }
     }
@@ -122,7 +124,7 @@ public sealed partial class WorkspaceViewModel
             var next = local with
             {
                 Title = TitleLocked(local.Id) || string.IsNullOrWhiteSpace(fresh.Title) ? local.Title : fresh.Title,
-                Recap = Busy(local.Id) ? local.Recap : fresh.Recap,
+                Recap = Busy(local.Id) ? local.Recap : ListedRecap(fresh),
                 Project = string.IsNullOrEmpty(fresh.Project) ? local.Project : fresh.Project,
                 LastActivity = ChatActivity.Latest(local.LastActivity, fresh.LastActivity),
                 Archived = ArchiveIsLocked(local.Id) ? local.Archived : fresh.Archived

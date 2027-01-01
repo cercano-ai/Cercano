@@ -79,7 +79,7 @@ internal sealed class TranscriptTemplate : Border
         }
         // Tool lines show a compact action description, never the raw payload.
         if (row.Kind == TranscriptKind.Tool && body.Parent != null && !expandedTool)
-            body.Text = TranscriptPresentation.Describe(row);
+            body.Text = TranscriptPresentation.Describe(row, grouped);
         if (toolStatus != null)
         {
             var status = TranscriptPresentation.Status(row);
@@ -366,12 +366,13 @@ internal sealed class TranscriptTemplate : Border
 
     // Inner rows of an expanded tool group sit one indent right of the summary caret.
     // Horizontal only: the vertical margin is left as the row kind set it.
-    internal void SetGroupIndent(bool indent)
+    internal void SetGroupIndent(TranscriptRow row, bool indent)
     {
         if (indent == grouped) return;
         grouped = indent;
         var delta = indent ? GroupIndent : -GroupIndent;
         Margin = new(Margin.Left + delta, Margin.Top, Margin.Right, Margin.Bottom);
+        if (row.Activity != null) Update(row); // a member's line differs from a call on its own
     }
 
     // The assistant header pairs an orange ▒▒ checkerboard logo with the CERCANO wordmark.

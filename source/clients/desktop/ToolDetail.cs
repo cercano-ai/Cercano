@@ -11,6 +11,11 @@ public sealed partial class WorkspaceViewModel
     internal void RequestToolDetail(TranscriptRow row, bool expand)
     {
         if (row.Kind != TranscriptKind.Tool || string.IsNullOrEmpty(row.ToolUseId)) return;
+        if (row.ChildConversation != null) // never looked up in the selected chat
+        {
+            row.ToggleDetail?.Invoke(row, expand);
+            return;
+        }
         var rows = Transcript;
         bool attached = ReferenceEquals(rows.Find(row.Id), row);
         if (!expand)
@@ -92,6 +97,7 @@ public sealed partial class WorkspaceViewModel
     {
         if (row.DetailArgs == null) return "(no details)";
         var result = row.DetailIsError ? $"Error: {row.DetailResult}" : row.DetailResult;
-        return string.IsNullOrEmpty(result) ? row.DetailArgs : $"{row.DetailArgs}\n{result}";
+        var text = string.IsNullOrEmpty(result) ? row.DetailArgs : $"{row.DetailArgs}\n{result}";
+        return row.DetailNote == null ? text : $"{text}\n{row.DetailNote}";
     }
 }

@@ -133,6 +133,19 @@ func (p *broker) ResolvePrompt(conversationID, toolUseID, requestID string, proo
 	return p.pending != nil && p.pending.ResolvePrompt(conversationID, toolUseID, requestID, proof, allow)
 }
 
+// PromptClaims is optional: it consumes an exact prompt before the work that
+// produces its answer. See agent.PendingDecisions.ClaimPrompt.
+type PromptClaims interface {
+	ClaimPrompt(conversationID, toolUseID, requestID string, proof []byte) (deliver func(agent.Decision), ok bool)
+}
+
+func (p *broker) ClaimPrompt(conversationID, toolUseID, requestID string, proof []byte) (func(agent.Decision), bool) {
+	if p.pending == nil {
+		return nil, false
+	}
+	return p.pending.ClaimPrompt(conversationID, toolUseID, requestID, proof)
+}
+
 func (p *broker) Resolve(conversationID, toolUseID string, d agent.Decision) bool {
 	if p.pending == nil {
 		return false

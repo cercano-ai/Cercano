@@ -10,6 +10,9 @@ import (
 // validation, and zip packaging. Clients only supply options and render the
 // streamed progress events.
 func (s *Server) ExportTrajectory(req *proto.ExportTrajectoryRequest, stream proto.Agent_ExportTrajectoryServer) error {
+	if err := s.authorizeSavedExport(stream.Context(), req.GetConversationId()); err != nil {
+		return err
+	}
 	store := s.persistSvc.Store()
 	if store == nil {
 		return stream.Send(&proto.ExportTrajectoryEvent{Payload: &proto.ExportTrajectoryEvent_Failed{Failed: &proto.ExportTrajectoryFailed{Code: "no_store", Message: "conversation store is not configured"}}})

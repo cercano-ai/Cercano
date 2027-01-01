@@ -16,7 +16,7 @@ func TestExportContext_RoundTripsToMessages(t *testing.T) {
 	_ = store.EnsureConversation(ctx, "c1", "/p", "m")
 	_ = store.Append(ctx, conversation.Turn{ConversationID: "c1", Role: "user", Content: "hello world"})
 
-	resp, err := s.ExportContext(ctx, &proto.ExportContextRequest{ConversationId: "c1"})
+	resp, err := s.persistSvc.ExportContext(ctx, &proto.ExportContextRequest{ConversationId: "c1"})
 	if err != nil {
 		t.Fatal(err)
 	}

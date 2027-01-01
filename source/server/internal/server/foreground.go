@@ -33,6 +33,9 @@ func (s *Server) beginForeground(ctx context.Context, id string) (context.Contex
 }
 
 func (s *Server) beginForegroundTurn(ctx context.Context, id string) (context.Context, *foregroundWork, error) {
+	if err := s.refuseUnboundRun(ctx, id); err != nil {
+		return ctx, nil, err
+	}
 	return s.admitForeground(ctx, id, true)
 }
 

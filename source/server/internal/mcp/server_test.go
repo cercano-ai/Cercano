@@ -199,6 +199,10 @@ func (m *mockAgentClient) GetToolCall(ctx context.Context, in *proto.GetToolCall
 	return &proto.GetToolCallResponse{}, nil
 }
 
+func (m *mockAgentClient) GetPendingQuestions(context.Context, *proto.GetPendingQuestionsRequest, ...grpc.CallOption) (*proto.InputRequestState, error) {
+	return &proto.InputRequestState{}, nil
+}
+
 func (m *mockAgentClient) GetConversationTurns(ctx context.Context, in *proto.GetConversationTurnsRequest, opts ...grpc.CallOption) (*proto.GetConversationTurnsResponse, error) {
 	return &proto.GetConversationTurnsResponse{}, nil
 }
@@ -234,6 +238,10 @@ func (m *mockAgentClient) DecideToolPrompt(context.Context, *proto.DecideToolPro
 	return &proto.DecideToolPromptResponse{}, nil
 }
 
+func (m *mockAgentClient) ExecuteInNewChat(context.Context, *proto.ExecuteInNewChatRequest, ...grpc.CallOption) (*proto.ExecuteInNewChatResponse, error) {
+	return &proto.ExecuteInNewChatResponse{}, nil
+}
+
 func (m *mockAgentClient) GetProjectSnapshot(context.Context, *proto.GetProjectSnapshotRequest, ...grpc.CallOption) (*proto.ProjectSnapshot, error) {
 	return &proto.ProjectSnapshot{}, nil
 }
@@ -248,6 +256,18 @@ func (m *mockAgentClient) UndoProjectAction(context.Context, *proto.UndoProjectA
 
 func (m *mockAgentClient) CreateProjectChat(context.Context, *proto.CreateProjectChatRequest, ...grpc.CallOption) (*proto.CreateProjectChatResponse, error) {
 	return &proto.CreateProjectChatResponse{}, nil
+}
+
+func (m *mockAgentClient) GetOrganizerCounts(context.Context, *proto.GetOrganizerCountsRequest, ...grpc.CallOption) (*proto.OrganizerCounts, error) {
+	return &proto.OrganizerCounts{}, nil
+}
+
+func (m *mockAgentClient) AnalyzeProjectOrganization(context.Context, *proto.AnalyzeProjectOrganizationRequest, ...grpc.CallOption) (*proto.OrganizerReview, error) {
+	return &proto.OrganizerReview{}, nil
+}
+
+func (m *mockAgentClient) ApplyOrganizerReview(context.Context, *proto.ApplyOrganizerReviewRequest, ...grpc.CallOption) (*proto.ProjectMutationResponse, error) {
+	return &proto.ProjectMutationResponse{}, nil
 }
 
 func (m *mockAgentClient) AllowToolCall(ctx context.Context, in *proto.AllowToolCallRequest, opts ...grpc.CallOption) (*proto.AllowToolCallResponse, error) {

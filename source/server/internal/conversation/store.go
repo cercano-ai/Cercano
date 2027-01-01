@@ -45,6 +45,11 @@ type Info struct {
 	// AutonomyPaused reports a valid recorded blocker on the running autonomous
 	// run. Set only by List.
 	AutonomyPaused bool
+	// AutonomyActive reports an unfinished (running or review_pending) autonomous
+	// run. Set only by List.
+	AutonomyActive bool
+	// Planning reports a chat left in planning mode. Set only by List.
+	Planning bool
 
 	Recap          string
 	RecapUpdatedAt time.Time
@@ -476,6 +481,9 @@ func initializeConversationSchema(db *sql.DB) error {
 	if err := migrateConversationArchive(context.Background(), db); err != nil {
 		return err
 	}
+	if err := migratePlanning(context.Background(), db); err != nil {
+		return err
+	}
 	if err := migrateProjects(context.Background(), db); err != nil {
 		return err
 	}
@@ -798,7 +806,10 @@ func (s *sqliteStore) List(ctx context.Context, projectDir string, limit int) ([
 		       c.recap, c.recap_updated_at, c.dev_work_dir, c.archived,
 		       (SELECT COUNT(*) FROM turns t WHERE t.conversation_id = c.id) AS turn_count,
 		       COALESCE((SELECT r.blocker_json FROM autonomy_runs r
-		                 WHERE r.conversation_id = c.id AND r.state = 'running'), '') AS blocker_json
+		                 WHERE r.conversation_id = c.id AND r.state = 'running'), '') AS blocker_json,
+		       EXISTS (SELECT 1 FROM autonomy_runs r WHERE r.conversation_id = c.id
+		               AND r.state IN ('running', 'review_pending')) AS autonomy_active,
+		       c.planning
 		FROM conversations c
 		WHERE (? = '' OR c.project_dir = ?) AND c.kind = 'main'
 		  AND EXISTS (SELECT 1 FROM turns t WHERE t.conversation_id = c.id)
@@ -821,7 +832,7 @@ func (s *sqliteStore) List(ctx context.Context, projectDir string, limit int) ([
 		var startedAt, lastTurnAt, recapAt int64
 		var run AutonomyRun
 		if err := rows.Scan(&info.ID, &info.Title, &info.ProjectDir, &info.Model,
-			&startedAt, &lastTurnAt, &info.Recap, &recapAt, &info.DevWorkDir, &info.Archived, &info.TurnCount, &run.BlockerJSON); err != nil {
+			&startedAt, &lastTurnAt, &info.Recap, &recapAt, &info.DevWorkDir, &info.Archived, &info.TurnCount, &run.BlockerJSON, &info.AutonomyActive, &info.Planning); err != nil {
 			return nil, err
 		}
 		_, info.AutonomyPaused = run.ActiveBlocker()

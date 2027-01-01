@@ -813,8 +813,10 @@
                   <Border Grid.ColumnSpan="2" Classes="input-pulse-layer" CornerRadius="6" IsHitTestVisible="False"/>
                   <Border Classes="chat-rail"/>
                   <Button x:Name="ChatOpen" Classes="chat-open" Classes.working="{Binding #ChatWorkingGlyph.IsVisible}"
+                          Classes.moded="{Binding #ChatModeIcon.IsVisible}" ToolTip.Tip="{Binding #ChatModeIcon.ModeName}"
                           Click="OpenSidebarChat" HorizontalAlignment="Stretch" Padding="12,5" Background="Transparent"
-                          AutomationProperties.Name="{Binding Label}">
+                          AutomationProperties.Name="{Binding Label}"
+                          AutomationProperties.HelpText="{Binding #ChatModeIcon.ModeName}">
                     <Button.ContextMenu>
                       <ContextMenu Opening="SidebarMenuOpening"/>
                     </Button.ContextMenu>
@@ -825,12 +827,21 @@
                       <Style Selector="Button.working TextBlock.chat-title">
                         <Setter Property="Margin" Value="15,0,0,0"/>
                       </Style>
+                      <!-- Design C: the mode icon trails the ellipsized title at the row's right edge. -->
+                      <Style Selector="Button.moded TextBlock.chat-title">
+                        <Setter Property="Margin" Value="0,0,18,0"/>
+                      </Style>
+                      <Style Selector="Button.working.moded TextBlock.chat-title">
+                        <Setter Property="Margin" Value="15,0,18,0"/>
+                      </Style>
                     </Button.Styles>
                     <TextBlock Classes="chat-title" Text="{Binding Label}"/>
                   </Button>
                   <vm:SidebarWorkingGlyph x:Name="ChatWorkingGlyph" Width="10" Height="14" Margin="12,0,0,0"
                                           HorizontalAlignment="Left" VerticalAlignment="Center"
                                           AutomationProperties.AccessibilityView="Raw"/>
+                  <vm:SidebarModeIcon x:Name="ChatModeIcon" Width="12" Height="12" Margin="0,0,12,0"
+                                      HorizontalAlignment="Right" VerticalAlignment="Center"/>
                   <Grid Grid.Column="1" Classes="chat-action-strip"
                         Classes.keyboard-actions="{Binding $self.Tag}" ColumnDefinitions="Auto,Auto" ClipToBounds="True">
                     <Grid.Tag>
@@ -1072,11 +1083,31 @@
               </DataTemplate>
             </ContentControl.ContentTemplate>
           </ContentControl>
+          <ContentControl x:Name="ExecutionStrip" Content="{Binding CurrentExecution}" IsVisible="{Binding MainVisible}"
+                          HorizontalContentAlignment="Stretch">
+            <ContentControl.ContentTemplate>
+              <DataTemplate DataType="vm:ExecutionNotice">
+                <StackPanel Margin="20,4" Spacing="4">
+                  <TextBlock Foreground="{DynamicResource Gold}" Text="{Binding Heading}" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                  <SelectableTextBlock IsVisible="{Binding HasDetail}" Foreground="{DynamicResource Muted}" Text="{Binding Detail}" TextWrapping="Wrap"/>
+                  <WrapPanel ItemSpacing="8" LineSpacing="6">
+                    <Button Classes="action-secondary" Command="{Binding Open}" Content="Open new chat" IsVisible="{Binding CanOpen}"/>
+                    <Button Classes="action-secondary" Command="{Binding Dismiss}" Content="Dismiss" IsVisible="{Binding CanDismiss}"
+                            AutomationProperties.Name="Dismiss new chat notice"/>
+                  </WrapPanel>
+                </StackPanel>
+              </DataTemplate>
+            </ContentControl.ContentTemplate>
+          </ContentControl>
           <ContentControl Content="{Binding CurrentPrompt}" HorizontalContentAlignment="Stretch">
             <ContentControl.ContentTemplate>
               <DataTemplate DataType="vm:ToolPrompt">
                 <StackPanel Margin="20,4" Spacing="6">
                   <TextBlock IsVisible="{Binding !HasReview}" Foreground="{DynamicResource Gold}" Text="{Binding Heading}" TextWrapping="Wrap"/>
+                  <SelectableTextBlock x:Name="ApprovalAsker" Foreground="{DynamicResource Muted}" Text="{Binding Asker}" TextWrapping="Wrap" MaxLines="3"
+                                       IsVisible="{Binding Asker, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                  <vm:ApprovalSummaryView/>
                   <StackPanel IsVisible="{Binding HasPlanSummary}" Spacing="6" MaxWidth="520" HorizontalAlignment="Left">
                     <TextBlock Text="Reason:"/>
                     <ScrollViewer MaxHeight="120" HorizontalScrollBarVisibility="Disabled">
@@ -1094,13 +1125,14 @@
                   <StackPanel IsVisible="{Binding ShowLegacyAdditionalArguments}" Spacing="4">
                     <ToggleButton x:Name="ApprovalArgumentsToggle" HorizontalAlignment="Left" Focusable="True"
                                   Background="Transparent" BorderThickness="0" Padding="6,2"
-                                  Foreground="{DynamicResource Lime}" AutomationProperties.Name="Additional request arguments">
+                                  Foreground="{DynamicResource Lime}" AutomationProperties.Name="Additional request arguments"
+                                  AutomationProperties.HelpText="{Binding AdditionalArgumentCountText}">
                       <ToggleButton.Styles>
                         <Style Selector="ToggleButton#ApprovalArgumentsToggle">
-                          <Setter Property="Content" Value="▸ Additional request arguments"/>
+                          <Setter Property="Content" Value="{Binding ArgumentsClosedLabel}"/>
                         </Style>
                         <Style Selector="ToggleButton#ApprovalArgumentsToggle:checked">
-                          <Setter Property="Content" Value="▾ Additional request arguments"/>
+                          <Setter Property="Content" Value="{Binding ArgumentsOpenLabel}"/>
                         </Style>
                       </ToggleButton.Styles>
                     </ToggleButton>
@@ -1108,12 +1140,25 @@
                       <SelectableTextBlock Text="{Binding AdditionalArguments}" TextWrapping="Wrap"/>
                     </ScrollViewer>
                   </StackPanel>
-                  <StackPanel Orientation="Horizontal" Spacing="8">
+                  <!-- Next to its button, not in the scrolling review, so it is always seen before the choice. -->
+                  <StackPanel x:Name="NewChatOffer" IsVisible="{Binding HasNewChat}" Spacing="3">
+                    <SelectableTextBlock Foreground="{DynamicResource Chat}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                         Text="{Binding NewChat.Title, StringFormat='Or execute in a new chat: {0}', FallbackValue=''}"/>
+                    <SelectableTextBlock TextWrapping="Wrap" Text="{Binding NewChat.Destination, FallbackValue=''}"/>
+                    <SelectableTextBlock TextWrapping="Wrap" Text="{Binding NewChat.Folder, StringFormat='Folder: {0}', FallbackValue=''}"/>
+                    <SelectableTextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
+                                         Text="{Binding NewChat.Documents, StringFormat='Approved files: {0}', FallbackValue=''}"/>
+                    <SelectableTextBlock TextWrapping="Wrap" Foreground="{DynamicResource Warning}" Text="{Binding NewChat.Caution, FallbackValue=''}"
+                                         IsVisible="{Binding NewChat.Caution, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}"/>
+                  </StackPanel>
+                  <WrapPanel ItemSpacing="8" LineSpacing="6">
                     <Button Classes="action-secondary" Command="{Binding Deny}" Content="{Binding DenyLabel}" IsDefault="False"/>
+                    <Button Classes="action-secondary" Command="{Binding ExecuteInNewChat}" Content="Execute in new chat" IsDefault="False"
+                            IsVisible="{Binding HasNewChat}"/>
                     <Button Command="{Binding AllowOnce}" Content="{Binding AllowLabel}" IsDefault="False"
                             Classes.action-primary="{Binding !Destructive}" Classes.action-danger="{Binding Destructive}"
                             Classes.run="{Binding StartsRun}"/>
-                  </StackPanel>
+                  </WrapPanel>
                 </StackPanel>
               </DataTemplate>
             </ContentControl.ContentTemplate>
@@ -1376,45 +1421,63 @@
         </ScrollViewer>
       </Grid>
       <!-- Footer rhythm: 16 between independent groups (each right-hand group owns
-           its leading gap, so hidden or empty groups add none), 6 within a group. -->
+           its leading gap, so hidden or empty groups add none), 6 within a group.
+           FooterGrid keeps every group inside the bar: long values ellipsize, and
+           groups without room move to the status tooltip. -->
       <Border IsEnabled="{Binding !ChangingChat}" Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="12,7">
-        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
-          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" Margin="0,0,16,0" IsVisible="{Binding HasContextMeter}">
+        <vm:FooterGrid x:Name="FooterGroups" ClipToBounds="True">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" Margin="0,0,16,0" IsVisible="{Binding HasContextMeter}"
+                      vm:FooterGrid.Rank="3" AutomationProperties.Name="{Binding ContextSummary}">
             <TextBlock Classes="label" Text="ctx" VerticalAlignment="Center"/>
             <TextBlock Classes="label" Text="{Binding ContextMeter}" Foreground="{DynamicResource Gold}" VerticalAlignment="Center"/>
             <TextBlock Classes="label" Text="{Binding ContextUsed}" Foreground="{DynamicResource Lime}" VerticalAlignment="Center"/>
             <TextBlock Classes="label" Text="{Binding ContextMax}" VerticalAlignment="Center"/>
           </StackPanel>
-          <TextBlock Grid.Column="1" Classes="label" Text="{Binding Status}" ToolTip.Tip="{Binding Status}"
+          <TextBlock Grid.Column="1" Classes="label" Text="{Binding Status}" vm:FooterGrid.Floor="80"
                      TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MinWidth="0"
-                     Foreground="{DynamicResource Muted}"/>
+                     AutomationProperties.Name="{Binding Status}" Foreground="{DynamicResource Muted}">
+            <ToolTip.Tip>
+              <MultiBinding Converter="{x:Static vm:FooterGrid.Lines}">
+                <Binding Path="Status"/>
+                <Binding Path="#FooterGroups.Collapsed"/>
+              </MultiBinding>
+            </ToolTip.Tip>
+          </TextBlock>
           <TextBlock Grid.Column="2" Classes="label" Text="{Binding RuntimeLabel}" Foreground="{DynamicResource Muted}"
                      IsVisible="{Binding RuntimeLabel, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Margin="16,0,0,0"
-                     ToolTip.Tip="Agent runtime readiness, not model process activity"/>
+                     vm:FooterGrid.Floor="48" vm:FooterGrid.Rank="4" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                     AutomationProperties.Name="{Binding $self.Text}"
+                     ToolTip.Tip="{Binding $self.Text, Converter={x:Static vm:FooterGrid.WithNote}, ConverterParameter='Agent runtime readiness, not model process activity'}"/>
           <TextBlock x:Name="ProfileChip" Grid.Column="3" Classes="label" Text="{Binding ProfileLabel}"
                      IsVisible="{Binding HasProfile}" Foreground="{DynamicResource Gold}" Margin="16,0,0,0"
-                     ToolTip.Tip="Session profile for this chat"/>
-          <TextBlock Grid.Column="4" Classes="label" Text="{Binding WorkingFolder}" ToolTip.Tip="{Binding WorkingFolder}"
+                     vm:FooterGrid.Floor="48" vm:FooterGrid.Rank="1" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                     AutomationProperties.Name="{Binding $self.Text}"
+                     ToolTip.Tip="{Binding $self.Text, Converter={x:Static vm:FooterGrid.WithNote}, ConverterParameter='Session profile for this chat'}"/>
+          <TextBlock Grid.Column="4" Classes="label" Text="{Binding WorkingFolder}" ToolTip.Tip="{Binding $self.Text}"
+                     vm:FooterGrid.Floor="48" vm:FooterGrid.Rank="5" AutomationProperties.Name="{Binding $self.Text}" TextWrapping="NoWrap"
                      IsVisible="{Binding WorkingFolder, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
                      MaxWidth="180" TextTrimming="CharacterEllipsis" Margin="16,0,0,0" Foreground="{DynamicResource Muted}"/>
           <Button Grid.Column="5" Classes="action-primary" Padding="6,0" MinHeight="0" Margin="16,0,0,0" VerticalAlignment="Center" Content="Review approval"
                   IsVisible="{Binding HasHiddenApproval}" Command="{Binding ReviewApproval}"/>
           <ItemsControl Grid.Column="6" ItemsSource="{Binding ModelSlots}" IsVisible="{Binding !!ModelSlots.Count}"
+                        vm:FooterGrid.Floor="175" vm:FooterGrid.Rank="2" AutomationProperties.Name="{Binding ModelSummary}"
                         Margin="16,0,0,0" VerticalAlignment="Center">
-            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><vm:FooterChips/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:ModelSlot">
-                <StackPanel Orientation="Horizontal" Spacing="6" ToolTip.Tip="{Binding ToolTip}"
-                            AutomationProperties.Name="{Binding ToolTip}">
-                  <TextBlock Classes="label" Text="│" Foreground="{DynamicResource Line}"
+                <DockPanel ToolTip.Tip="{Binding ToolTip}" Background="Transparent"
+                           AutomationProperties.Name="{Binding ToolTip}">
+                  <TextBlock Classes="label" Text="│" Foreground="{DynamicResource Line}" Margin="0,0,6,0"
                              IsVisible="{Binding !First}" VerticalAlignment="Center"/>
-                  <TextBlock Classes="label" Text="{Binding NumberText}" Foreground="{DynamicResource Cyan}" VerticalAlignment="Center"/>
-                  <TextBlock Classes="label" Text="{Binding Model}" Foreground="{DynamicResource Lime}" VerticalAlignment="Center"/>
-                </StackPanel>
+                  <TextBlock Classes="label" Text="{Binding NumberText}" Margin="0,0,6,0"
+                             Foreground="{DynamicResource Cyan}" VerticalAlignment="Center"/>
+                  <TextBlock Classes="label" Text="{Binding Model}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                             Foreground="{DynamicResource Lime}" VerticalAlignment="Center"/>
+                </DockPanel>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-        </Grid>
+        </vm:FooterGrid>
       </Border>
     </Grid>
     <Grid Grid.Row="1" x:Name="SettingsRoot" IsVisible="False" ColumnDefinitions="266,1,*">

@@ -210,10 +210,19 @@ internal sealed class TranscriptPresentation
         source.Refresh(group); // status (running, failures, duration) may have changed
     }
 
-    /// <summary>Compact one-line action text for a tool row; never raw JSON.</summary>
+    /// <summary>Compact one-line action text for a tool row; never raw JSON. A folded member of a
+    /// group says what it did; a call on its own, or an expanded one, keeps its command.</summary>
+    internal static string Describe(TranscriptRow row, bool member)
+        => member && !row.Expanded && row.Activity is { } activity ? $"{Humanize(row.SummaryText)} · {activity}" : Describe(row);
+
     internal static string Describe(TranscriptRow row)
     {
         if (row.IsToolGroup) return row.Text;
+        if (row.Invocation is { } invocation)
+        {
+            var call = $"{Humanize(row.SummaryText)} · {invocation}";
+            return call.Length > 200 ? call[..199] + "…" : call;
+        }
         var text = row.SummaryText.Trim();
         if (text.Length == 0) return "Tool";
         if (text[0] is '{' or '[') return DescribeJson(text);
@@ -311,6 +320,9 @@ internal sealed class TranscriptPresentation
         }
         var parts = order.Select(name => counts[name] > 1 ? $"{counts[name]} {name}" : name);
         var label = run.Count == 1 ? "1 tool call" : $"{run.Count} tool calls";
+        // One shared, recognised activity reads as what the run did; anything mixed keeps the counts.
+        if (run.Count != 0 && run[0].ActivityGroup is { } activity && run.All(row => row.ActivityGroup == activity))
+            return $"{label} · {activity}";
         return $"{label} ({string.Join(", ", parts)})";
     }
 

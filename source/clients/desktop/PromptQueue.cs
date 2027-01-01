@@ -35,6 +35,7 @@ public sealed partial class WorkspaceViewModel
             if (resumingChatId == selected.Id) return "Resuming chat…";
             if (reading != null) return "Loading saved messages…";
             if (interrupted.Contains(selected.Id)) return "Read-only · check saved messages first";
+            if (ViewOnlyRun(selected.Id)) return "Read-only · this agent cannot verify who owns this run";
             if (Owns(selected.Id)) return null;
             if (!ResumeOnSend) return ResumeOwner == null || OwnerId == null || AdoptChat == null
                 ? "Read-only · this session cannot resume saved chats"
@@ -73,6 +74,7 @@ public sealed partial class WorkspaceViewModel
     private async Task SubmitCore(InteractionScope scope)
     {
         void Submitted(InteractionOutcome outcome) => RecordInteraction(InteractionEvent.Submit, scope, outcome, snapshot: true);
+        if (CanSend && WarnBeforeInterrupting()) { Submitted(InteractionOutcome.Blocked); return; }
         if (CanSend) { await Send(scope); return; }
         if (CanResumeAndSend)
         {

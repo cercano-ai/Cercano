@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 namespace Cercano.Desktop;
 
 // Paused is what one list read reported; NeedsInput has the current state.
-public sealed record ChatSummary(string Id, string Title, string Project, string Recap, DateTimeOffset? LastActivity = null, bool Archived = false, bool Paused = false);
+public sealed record ChatSummary(string Id, string Title, string Project, string Recap, DateTimeOffset? LastActivity = null, bool Archived = false, bool Paused = false, string Profile = "");
 
 public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
 {
@@ -40,6 +40,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
     {
         Status = $"Connecting to {address}…";
         var edits = PauseEdits();
+        var modes = ModeEdits();
         var chats = await session.ListAsync(token);
         if (token.IsCancellationRequested) return;
         endpoint = address;
@@ -47,6 +48,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         lifetime = token;
         inventoryVersion++;
         ApplyListedPauses(chats, edits);
+        ApplyListedModes(chats, modes);
         ResetProjects();
         _ = RefreshProjectsAsync(); // independent of the chat list; older agents fall back to folders
         _ = WatchControlAsync();
@@ -57,6 +59,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         rollovers.Clear();
         ClearSuggestion(); // a freshly loaded session owns different chats
         connectedStatus = $"{address}  ·  {chats.Count} chats";
+        chats = chats.Select(c => c with { Recap = ListedRecap(c) }).ToArray();
         history = chats;
         OrganizerHistoryDiscovered(chats); // Phase 5: the invitation counts only pre-existing chats
         ChatSummary? owner = null;
@@ -158,6 +161,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         if (value != null) RevealSelected(value);
         Changed(nameof(Sidebar));
         RecapChanged();
+        Changed(nameof(CurrentExecution));
         _ = RefreshFooterAsync();
         _ = FollowProfileAsync();
         if (agent != null && !lifetime.IsCancellationRequested)
@@ -192,6 +196,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         var toolImages = new ToolImageMatch(); // scoped to this chat load
         bool IsCurrent() => !request.IsCancellationRequested && reading == request &&
             ReferenceEquals(Transcript, displayed) && ReferenceEquals(agent, session) && Selected?.Id == id;
+        var loaded = false;
         try
         {
             await foreach (var page in session.ReadHistoryAsync(id, request.Token))
@@ -200,6 +205,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
                 // Parse and cap the image data on a worker; publish rows on the captured UI context.
                 var projected = await Task.Run(() => ProjectHistoryPage(page, remaining, openImage, toggleDetail, request.Token), request.Token);
                 if (!IsCurrent()) return;
+                NotePlanRun(id, page);
                 // Only explicit development metadata selects a repository, never ProjectDir or chat text.
                 if (page.DevWorkDir.Length != 0) rows.DevWorkDir = page.DevWorkDir;
                 remaining = projected.Remaining;
@@ -223,7 +229,10 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
                     Changed(nameof(Transcript));
                 }
                 interrupted.Remove(id);
+                ShowExecution(id, rows);
+                _ = RestoreExecutionAsync(session, id);
                 Status = Owns(id) ? connectedStatus : "Saved chat";
+                loaded = true;
             }
         }
         catch (Exception ex) when (ex is RpcException or OperationCanceledException or IOException or InvalidDataException or ArgumentException or InvalidOperationException)
@@ -239,6 +248,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
                 UpdateActions();
             }
         }
+        if (loaded) await ShowSavedQuestionsAsync(session, id, rows);
     }
 
     public string Query
@@ -440,6 +450,7 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
             Query = "";
             Changed(nameof(Chats)); Changed(nameof(Sidebar));
             SelectChat(chat, reload: true);
+            if (resume != null) ReadOwnedRecap(id);
             if (forSubmit)
             {
                 // Keep Submit locked through the new owner's history check. A selection

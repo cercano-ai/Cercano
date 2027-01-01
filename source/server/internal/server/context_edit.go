@@ -8,6 +8,10 @@ import (
 
 // ProposeContextEdit implements proto.AgentServer — delegates to persistSvc.
 func (s *Server) ProposeContextEdit(ctx context.Context, req *proto.ProposeContextEditRequest) (*proto.ProposeContextEditResponse, error) {
+	// The proposal is written from the raw history, tool output included.
+	if err := s.authorizeSavedExport(ctx, req.GetConversationId()); err != nil {
+		return nil, err
+	}
 	return s.persistSvc.ProposeContextEdit(ctx, req)
 }
 

@@ -47,19 +47,21 @@ internal sealed class ApprovalReviewView : Border
         content.Children.Add(Text(review.Consequences, "Muted"));
         if (prompt.AdditionalArguments is { } extra)
         {
+            var label = $"Additional details ({prompt.AdditionalArgumentCount})";
             var toggle = new ToggleButton
             {
-                Content = "▸ Additional details", HorizontalAlignment = HorizontalAlignment.Left,
+                Content = "▸ " + label, HorizontalAlignment = HorizontalAlignment.Left,
                 Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(6, 2)
             };
             toggle.Bind(ToggleButton.ForegroundProperty, new DynamicResourceExtension("Lime"));
             AutomationProperties.SetName(toggle, "Additional details");
+            AutomationProperties.SetHelpText(toggle, prompt.AdditionalArgumentCountText);
             var details = Text(extra, "Body");
             details.IsVisible = false;
             toggle.IsCheckedChanged += (_, _) =>
             {
                 details.IsVisible = toggle.IsChecked == true;
-                toggle.Content = details.IsVisible ? "▾ Additional details" : "▸ Additional details";
+                toggle.Content = (details.IsVisible ? "▾ " : "▸ ") + label;
             };
             content.Children.Add(toggle);
             content.Children.Add(details);

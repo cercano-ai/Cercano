@@ -50,6 +50,10 @@ func (s *Server) EnableIdleShutdown(delay time.Duration, shutdown func()) {
 			if delay > 0 {
 				time.Sleep(delay)
 			}
+			// A plan accepted into its own chat outlives the window that started it.
+			for s.newChats.busy() && s.events != nil && s.events.subscriberCount() == 0 {
+				time.Sleep(100 * time.Millisecond)
+			}
 			if s.events != nil && s.events.subscriberCount() == 0 {
 				shutdown()
 			}

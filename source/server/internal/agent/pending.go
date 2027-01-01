@@ -16,6 +16,9 @@ type Decision struct {
 	// the turn instead of ending it, so the model responds to the redirect in
 	// the same stream rather than on a fresh turn.
 	Message string
+	// Handled, with Allow=false and Message, says the user had the request
+	// fulfilled another way, so Message is an outcome rather than a refusal.
+	Handled bool
 }
 
 // FollowUpDenial is the sentinel error a PermissionRequester returns when the
@@ -24,7 +27,10 @@ type Decision struct {
 // existing error check, writes Message as the tool_result, and continues the
 // turn. Using a sentinel keeps the PermissionRequester signature (and its
 // runner/worker mirrors) unchanged.
-type FollowUpDenial struct{ Message string }
+type FollowUpDenial struct {
+	Message string
+	Handled bool // see Decision.Handled
+}
 
 func (e *FollowUpDenial) Error() string { return "user declined with follow-up message" }
 
@@ -116,21 +122,45 @@ func (p *PendingDecisions) ResolvePrompt(conversationID, toolUseID, requestID st
 	return requestID != "" && p.resolve(conversationID, toolUseID, requestID, proof, Decision{Allow: allow})
 }
 
+// ClaimPrompt consumes the exact prompt without answering it yet. From then on
+// every other decision for it fails, while its waiter keeps waiting until the
+// caller invokes deliver once. ok is false when the prompt is not pending.
+func (p *PendingDecisions) ClaimPrompt(conversationID, toolUseID, requestID string, proof []byte) (deliver func(Decision), ok bool) {
+	if requestID == "" {
+		return nil, false
+	}
+	w := p.take(conversationID, toolUseID, requestID, proof)
+	if w == nil {
+		return nil, false
+	}
+	var once sync.Once
+	return func(d Decision) { once.Do(func() { w.ch <- d }) }, true
+}
+
 func (p *PendingDecisions) resolve(conversationID, toolUseID, requestID string, proof []byte, d Decision) bool {
+	w := p.take(conversationID, toolUseID, requestID, proof)
+	if w == nil {
+		return false
+	}
+	w.ch <- d
+	return true
+}
+
+// take removes and returns the matching live waiter, or nil. Removal makes a
+// decision one-shot: retries can neither overwrite it nor block on the
+// buffered channel.
+func (p *PendingDecisions) take(conversationID, toolUseID, requestID string, proof []byte) *decisionWaiter {
 	key := decisionKey(conversationID, toolUseID)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	w := p.waiters[key]
 	if w == nil || w.ctx.Err() != nil {
-		return false
+		return nil
 	}
 	// Legacy decisions remain tool-scoped. Pinned exact decisions use an empty proof.
 	if requestID != "" && (w.requestID != requestID || subtle.ConstantTimeCompare(w.proof, proof) != 1) {
-		return false
+		return nil
 	}
-	// Resolve is one-shot. Remove the address before delivery so retries cannot
-	// overwrite the decision or block after filling the buffered channel.
 	delete(p.waiters, key)
-	w.ch <- d
-	return true
+	return w
 }

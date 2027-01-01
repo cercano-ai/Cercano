@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"cercano/source/server/internal/capabilities"
+	"cercano/source/server/internal/conversation"
 )
 
 // childResults tracks only launches accepted by this loop, not other tasks in
@@ -74,7 +75,7 @@ func (c *childResults) drain(ctx context.Context, join bool) (string, error) {
 			c.ids = remaining
 			c.mu.Unlock()
 			data, _ := json.Marshal(outcomes)
-			return "Immediate child outcomes (child-authored claims are not independent verification). Process these results before completing your task:\n" + string(data), nil
+			return conversation.ChildOutcomesPrefix + " Process these results before completing your task:\n" + string(data), nil
 		}
 		if !join {
 			return "", nil

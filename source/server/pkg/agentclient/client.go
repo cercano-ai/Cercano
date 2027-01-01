@@ -729,6 +729,9 @@ const (
 // older pages carry chronological turns with StartIndex/TotalTurns describing
 // their logical position in the full persisted transcript.
 type ResumeViewportEvent struct {
+	// MessagesOnly means the host left out tool data because this client did not
+	// control the chat when the read began.
+	MessagesOnly   bool
 	DevWorkDir     string
 	Kind           ResumeViewportEventKind
 	ConversationID string
@@ -788,7 +791,11 @@ func (c *Client) StreamResumeConversationViewportFirst(ctx context.Context, conv
 		if err != nil {
 			return err
 		}
-		if err := handle(resumeViewportEventFromProto(ev)); err != nil {
+		event := resumeViewportEventFromProto(ev)
+		if header, err := stream.Header(); err == nil { // already received
+			event.MessagesOnly = slices.Equal(header.Get(HistoryAccessMetadata), []string{HistoryMessagesOnly})
+		}
+		if err := handle(event); err != nil {
 			return err
 		}
 	}

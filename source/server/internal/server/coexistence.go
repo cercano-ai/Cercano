@@ -468,6 +468,11 @@ func (s *Server) relinquishLocked(ctx context.Context, o broker.Owner, requester
 	// administrative release. Retain the exact owner and host ticket until all
 	// accepted work (including descendants and persistence) has drained.
 	if terminal != nil && *terminal != "" && h == nil {
+		// Draining closes the chat to every client, so a run started in its own
+		// chat could then never be answered. The client only disconnects.
+		if s.newChats.running(o) {
+			return false, status.Error(codes.FailedPrecondition, "an approved plan is still running in this chat; it keeps running after you disconnect")
+		}
 		if !l.ready[o] {
 			return false, broker.ErrAdmissionBusy
 		}

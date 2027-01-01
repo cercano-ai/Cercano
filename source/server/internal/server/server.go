@@ -164,6 +164,7 @@ type Server struct {
 	// one names *which tools exist at all*, the other *whether we ask the human*.
 	// Seeded at NewServer; switched via SetSessionProfile.
 	profileBroker *agent.ProfileBroker
+	profileMu     sync.Mutex // keeps the saved and live planning mode in step
 	// rollover decides when to offer an agent-initiated session rollover and
 	// enforces the decline/re-arm hysteresis. nil (or a zero-threshold config)
 	// means the feature is off and no offer is ever emitted. Wired via
@@ -238,6 +239,7 @@ type Server struct {
 	taskWakeWG              sync.WaitGroup
 	backgroundWorkAdmission func(context.Context) (context.Context, func(), error)
 	taskWakePending         map[string]bool
+	newChats                newChatRuns
 	organizerReviews        organizerReviewRegistry
 }
 
@@ -319,9 +321,13 @@ func (s *Server) SetDispatchEngine(e *dispatch.Engine) {
 	if profiles, ok := s.toolSvc.(interface {
 		SetDispatchProfile(func(context.Context, string) (agent.Profile, error))
 	}); ok {
-		profiles.SetDispatchProfile(func(_ context.Context, parent string) (agent.Profile, error) {
+		profiles.SetDispatchProfile(func(ctx context.Context, parent string) (agent.Profile, error) {
 			if s.profileBroker == nil {
 				return agent.Profile{}, nil
+			}
+			// Delegated work can continue before the chat's first turn here.
+			if err := s.restorePlanning(ctx, parent); err != nil {
+				return agent.Profile{}, err
 			}
 			return s.profileBroker.Active(parent), nil
 		})
@@ -806,6 +812,7 @@ func (s *Server) closeTaskManagerContext(ctx context.Context) error {
 		s.taskManager = nil
 		s.taskManagerClosed = true
 		s.taskCloseDone = make(chan struct{})
+		s.newChats.close()
 		if s.taskWakeCancel != nil {
 			s.taskWakeCancel()
 		}
@@ -817,6 +824,7 @@ func (s *Server) closeTaskManagerContext(ctx context.Context) error {
 			if m != nil {
 				_ = m.Close(context.Background())
 			}
+			s.newChats.wg.Wait()
 			s.taskWakeWG.Wait()
 			close(s.taskCloseDone)
 		}()
@@ -2627,6 +2635,8 @@ func (s *Server) ListConversations(ctx context.Context, req *proto.ListConversat
 	if err != nil {
 		s.logResumeRPCFailure("list_conversations", req, nil, started, err, "db_failure")
 	}
+	s.overlayLiveProfiles(resp.GetConversations())
+	s.hideListedRecaps(ctx, resp.GetConversations())
 	return resp, err
 }
 
@@ -2642,6 +2652,7 @@ func (s *Server) GetConversation(ctx context.Context, req *proto.GetConversation
 	if err != nil {
 		s.logResumeRPCFailure("get_conversation", nil, req, started, err, "db_failure")
 	}
+	s.hideRecap(ctx, resp)
 	return resp, err
 }
 
@@ -2653,7 +2664,7 @@ func (s *Server) ResumeConversation(ctx context.Context, req *proto.ResumeConver
 		s.logResumeRPCFailure("resume_conversation", nil, req, started, err, "persistence_unavailable")
 		return nil, err
 	}
-	resp, err := s.persistSvc.ResumeConversation(ctx, req)
+	resp, err := s.readSavedHistory(ctx, req)
 	if err != nil {
 		s.logResumeRPCFailure("resume_conversation", nil, req, started, err, "db_failure")
 	}
@@ -2668,7 +2679,7 @@ func (s *Server) StreamResumeConversation(req *proto.ResumeConversationRequest, 
 		s.logResumeRPCFailure("stream_resume_conversation", nil, req, started, err, "persistence_unavailable")
 		return err
 	}
-	err := s.persistSvc.StreamResumeConversation(req, stream)
+	err := s.streamSavedHistory(req, stream)
 	if err != nil {
 		s.logResumeRPCFailure("stream_resume_conversation", nil, req, started, err, "db_failure")
 	}
@@ -2683,7 +2694,7 @@ func (s *Server) StreamResumeConversationViewportFirst(req *proto.ResumeConversa
 		s.logResumeRPCFailure("stream_resume_conversation_viewport_first", nil, req, started, err, "persistence_unavailable")
 		return err
 	}
-	err := s.persistSvc.StreamResumeConversationViewportFirst(req, stream)
+	err := s.streamSavedHistoryPages(req, stream)
 	if err != nil {
 		s.logResumeRPCFailure("stream_resume_conversation_viewport_first", nil, req, started, err, "db_failure")
 	}
@@ -2721,6 +2732,9 @@ func (s *Server) logResumeRPCFailure(operation string, listReq *proto.ListConver
 		fields["message"] = failurelog.SanitizeMessage(err.Error())
 		fields["error_kind"] = classifyResumeRPCError(err)
 		if code := grpcstatus.Code(err); code != codes.OK {
+			if code == codes.PermissionDenied || code == codes.InvalidArgument || code == codes.NotFound {
+				fields["reason"] = "access_refused"
+			}
 			fields["grpc_code"] = code.String()
 		}
 	}
@@ -2950,9 +2964,9 @@ func (s *Server) GetContextUsage(ctx context.Context, req *proto.GetContextUsage
 	return durable, err
 }
 
-// SuggestNextPrompt implements proto.AgentServer — delegates to persistSvc.
+// SuggestNextPrompt implements proto.AgentServer.
 func (s *Server) SuggestNextPrompt(ctx context.Context, req *proto.SuggestNextPromptRequest) (*proto.SuggestNextPromptResponse, error) {
-	return s.persistSvc.SuggestNextPrompt(ctx, req)
+	return s.suggestSavedPrompt(ctx, req)
 }
 
 // sanitizeSuggestion is a test shim — the canonical implementation lives in
@@ -2962,12 +2976,12 @@ func sanitizeSuggestion(s string) string { return persistsvc.SanitizeSuggestion(
 
 // GetCompactionState implements proto.AgentServer — delegates to persistSvc.
 func (s *Server) GetCompactionState(ctx context.Context, req *proto.GetCompactionStateRequest) (*proto.GetCompactionStateResponse, error) {
-	return s.persistSvc.GetCompactionState(ctx, req)
+	return s.readSavedCompaction(ctx, req)
 }
 
 // ExportContext implements proto.AgentServer — delegates to persistSvc.
 func (s *Server) ExportContext(ctx context.Context, req *proto.ExportContextRequest) (*proto.ExportContextResponse, error) {
-	return s.persistSvc.ExportContext(ctx, req)
+	return s.exportSavedContext(ctx, req)
 }
 
 // ElideContext implements proto.AgentServer — delegates to persistSvc.
@@ -4246,6 +4260,9 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			return err
 		}
 	}
+	if err := s.refuseUnboundRun(stream.Context(), req.GetConversationId()); err != nil {
+		return err
+	}
 	// One live turn per conversation. A new turn here supersedes any turn still
 	// running on the same conversation (cancels its ctx); this turn's own ctx
 	// is canceled if a later turn supersedes IT. turnGen fences persistence so
@@ -4312,6 +4329,10 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			}
 		}()
 		id := fmt.Sprintf("permission-%d-%s", turnGen, conversation.NewID())
+		newChat := s.offerNewChat(ctx, convID, name, args, req.GetWorkDir())
+		if newChat != nil {
+			defer s.newChats.publish(id, newChat)()
+		}
 		d, err := s.waitPermissionPrompt(ctx, convID, toolUseID, id, func(exact bool, proof []byte) error {
 			owner, source := s.inputOwner(ctx, convID)
 			if source == "" {
@@ -4325,6 +4346,9 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			ownerPrompt := protobuf.Clone(prompt).(*proto.PermissionRequired)
 			ownerPrompt.SupportsExactDecision = exact
 			ownerPrompt.DecisionProof = proof
+			if exact && newChat != nil {
+				ownerPrompt.NewChatOffer = newChat.offer
+			}
 			return stream.Send(&proto.StreamProcessResponse{Payload: &proto.StreamProcessResponse_PermissionRequired{PermissionRequired: ownerPrompt}})
 		})
 		if err != nil {
@@ -4333,7 +4357,7 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 		if !d.Allow && d.Message != "" {
 			// "Chat about this": a denial carrying a redirect message. Surface it as
 			// a FollowUpDenial so the tool loop records the message and continues.
-			return false, &agent.FollowUpDenial{Message: d.Message}
+			return false, &agent.FollowUpDenial{Message: d.Message, Handled: d.Handled}
 		}
 		if d.Allow && d.Persist {
 			if tool, ok := s.toolSvc.Registry().Get(name); ok && agenttools.OriginOf(tool) == agenttools.OriginMCP {
@@ -4372,12 +4396,14 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 	}
 	sink := &brokerSink{privateReview: privateReview, ctx: ctx, server: s, broker: s.turnBroker, conv: convID, gen: turnGen}
 
-	// Restore the autonomous profile from the durable ledger at the start of
-	// this client-initiated request (see autonomy_continuation.go): a
+	// Restore saved planning mode, or the autonomous profile from the durable
+	// ledger, at the start of this request (see session_profile.go): a
 	// reconnected or restarted session must not depend on the client calling
 	// GetSessionProfile before its first turn for the fence to be in place.
 	// Purely a restore — it never launches turns.
-	s.restoreAutonomyProfileAtTurnStart(ctx, convID)
+	if err := s.restoreSessionProfile(ctx, convID); err != nil {
+		return err
+	}
 	// A recorded report_autonomous_blocker pause is cleared by the user's
 	// explicit message: this is the resume signal. The run stayed "running"
 	// while paused; clearing the blocker lets the host chain turns again.
@@ -5197,18 +5223,13 @@ func (s *Server) GetSessionProfile(ctx context.Context, req *proto.GetSessionPro
 		return &proto.GetSessionProfileResponse{Active: agent.DefaultProfileName}, nil
 	}
 	convID := req.GetConversationId()
-	active := s.profileBroker.ActiveName(convID)
-	if active == agent.DefaultProfileName && convID != "" {
-		// ProfileBroker is intentionally in-memory for normal session posture, but
-		// autonomous mode has a durable ledger. Rehydrate the active profile from
-		// that ledger so reconnect/resume restores the status chip and prompt
-		// posture for an unfinished run. Turn start reuses the same path
-		// (restoreAutonomyProfileAtTurnStart), so a session that never calls
-		// GetSessionProfile still runs fenced turns.
-		if s.restoreAutonomyProfileAtTurnStart(ctx, convID) {
-			active = autonomyProfileName
-		}
+	// ProfileBroker is in memory, but planning mode and unfinished autonomous
+	// runs are saved. Turn start restores them the same way, so a session that
+	// never calls GetSessionProfile still runs fenced turns.
+	if err := s.restoreSessionProfile(ctx, convID); err != nil {
+		return nil, err
 	}
+	active := s.profileBroker.ActiveName(convID)
 	return &proto.GetSessionProfileResponse{
 		Active:    active,
 		Available: s.profileBroker.Names(),

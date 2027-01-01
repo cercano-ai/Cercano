@@ -32,27 +32,34 @@ func validPromptID(id string) bool {
 }
 
 func (s *Server) waitPermissionPrompt(ctx context.Context, conv, tool, requestID string, notify func(bool, []byte) error) (agent.Decision, error) {
-	wait := func() (agent.Decision, error) {
-		if exact, ok := s.permBroker.(permissions.ExactPrompts); ok && validPromptID(conv) && validPromptID(tool) && validPromptID(requestID) {
-			var proof []byte
-			if s.coexistence == nil {
-				proof = make([]byte, decisionProofSize)
-				if _, err := rand.Read(proof); err != nil {
-					return agent.Decision{}, err
-				}
-			}
-			return exact.WaitPrompt(ctx, conv, tool, requestID, proof, func() error { return notify(true, proof) })
-		}
-		return s.permBroker.WaitWithNotify(ctx, conv, tool, func() error { return notify(false, nil) })
-	}
 	if s.coexistence == nil {
-		return wait()
+		return s.waitPrompt(ctx, conv, tool, requestID, notify)
 	}
 	cap, err := s.resolvePreparedTaskOwner(ctx, conv)
 	if err != nil {
 		return agent.Decision{}, err
 	}
-	gate := &permissionGate{owner: ownerOf(cap), ctx: ctx}
+	return s.waitOwnedPrompt(ctx, ownerOf(cap), tool, requestID, notify)
+}
+
+func (s *Server) waitPrompt(ctx context.Context, conv, tool, requestID string, notify func(bool, []byte) error) (agent.Decision, error) {
+	if exact, ok := s.permBroker.(permissions.ExactPrompts); ok && validPromptID(conv) && validPromptID(tool) && validPromptID(requestID) {
+		var proof []byte
+		if s.coexistence == nil {
+			proof = make([]byte, decisionProofSize)
+			if _, err := rand.Read(proof); err != nil {
+				return agent.Decision{}, err
+			}
+		}
+		return exact.WaitPrompt(ctx, conv, tool, requestID, proof, func() error { return notify(true, proof) })
+	}
+	return s.permBroker.WaitWithNotify(ctx, conv, tool, func() error { return notify(false, nil) })
+}
+
+// waitOwnedPrompt waits for the attached terminal of exactly this owner.
+func (s *Server) waitOwnedPrompt(ctx context.Context, owner broker.Owner, tool, requestID string, notify func(bool, []byte) error) (agent.Decision, error) {
+	conv := owner.Conversation
+	gate := &permissionGate{owner: owner, ctx: ctx}
 	key := permissionGateKey{conv, tool}
 	// Reserve the key before broker registration, so overlapping turns cannot
 	// replace another epoch's pending decision under an existing gate.
@@ -73,7 +80,7 @@ func (s *Server) waitPermissionPrompt(ctx context.Context, conv, tool, requestID
 			delete(s.permissionGates, key)
 		}
 	}()
-	return wait()
+	return s.waitPrompt(ctx, conv, tool, requestID, notify)
 }
 
 func (s *Server) resolvePermission(ctx context.Context, conv, tool string, decision agent.Decision) (bool, error) {

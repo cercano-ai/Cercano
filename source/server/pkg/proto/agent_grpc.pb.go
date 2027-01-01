@@ -77,6 +77,7 @@ const (
 	Agent_ExportContext_FullMethodName                         = "/agent.Agent/ExportContext"
 	Agent_ExportTrajectory_FullMethodName                      = "/agent.Agent/ExportTrajectory"
 	Agent_GetConversationTurns_FullMethodName                  = "/agent.Agent/GetConversationTurns"
+	Agent_GetPendingQuestions_FullMethodName                   = "/agent.Agent/GetPendingQuestions"
 	Agent_GetToolCall_FullMethodName                           = "/agent.Agent/GetToolCall"
 	Agent_ListTools_FullMethodName                             = "/agent.Agent/ListTools"
 	Agent_InvokeTool_FullMethodName                            = "/agent.Agent/InvokeTool"
@@ -103,6 +104,7 @@ const (
 	Agent_SubscribeEvents_FullMethodName                       = "/agent.Agent/SubscribeEvents"
 	Agent_AllowToolCall_FullMethodName                         = "/agent.Agent/AllowToolCall"
 	Agent_DecideToolPrompt_FullMethodName                      = "/agent.Agent/DecideToolPrompt"
+	Agent_ExecuteInNewChat_FullMethodName                      = "/agent.Agent/ExecuteInNewChat"
 	Agent_DenyToolCall_FullMethodName                          = "/agent.Agent/DenyToolCall"
 	Agent_AcceptRollover_FullMethodName                        = "/agent.Agent/AcceptRollover"
 	Agent_DeclineRollover_FullMethodName                       = "/agent.Agent/DeclineRollover"
@@ -322,6 +324,11 @@ type AgentClient interface {
 	// conversation's turns for the /c context viewer. Unlike ResumeConversation
 	// it does NOT re-hydrate server session state.
 	GetConversationTurns(ctx context.Context, in *GetConversationTurnsRequest, opts ...grpc.CallOption) (*GetConversationTurnsResponse, error)
+	// GetPendingQuestions returns a snapshot of a saved main chat's open prose
+	// questions. It is read-only: it takes no control, attaches nothing and answers
+	// nothing. A pinned caller must be attached to its own chat on this host.
+	// FAILED_PRECONDITION means this host does not hold the chat's current questions.
+	GetPendingQuestions(ctx context.Context, in *GetPendingQuestionsRequest, opts ...grpc.CallOption) (*InputRequestState, error)
 	// GetToolCall returns the full args + result body for a single tool call in
 	// a conversation, looked up by tool_use_id. Backs the CLI's lazy
 	// expand-on-click of a scrollback tool entry — full args/results are read
@@ -384,6 +391,11 @@ type AgentClient interface {
 	AllowToolCall(ctx context.Context, in *AllowToolCallRequest, opts ...grpc.CallOption) (*AllowToolCallResponse, error)
 	// One-shot decision for the exact live owner-stream prompt.
 	DecideToolPrompt(ctx context.Context, in *DecideToolPromptRequest, opts ...grpc.CallOption) (*DecideToolPromptResponse, error)
+	// Accepts PermissionRequired.new_chat_offer instead of allowing or denying
+	// the tool call. A separate RPC so an older server answers UNIMPLEMENTED
+	// rather than mistaking the choice for ordinary approval; clients must not
+	// fall back to AllowToolCall or DecideToolPrompt.
+	ExecuteInNewChat(ctx context.Context, in *ExecuteInNewChatRequest, opts ...grpc.CallOption) (*ExecuteInNewChatResponse, error)
 	DenyToolCall(ctx context.Context, in *DenyToolCallRequest, opts ...grpc.CallOption) (*DenyToolCallResponse, error)
 	// AcceptRollover + DeclineRollover are how a client replies to a
 	// RolloverOffered stream event. Accept mints a new conversation seeded by the
@@ -1125,6 +1137,16 @@ func (c *agentClient) GetConversationTurns(ctx context.Context, in *GetConversat
 	return out, nil
 }
 
+func (c *agentClient) GetPendingQuestions(ctx context.Context, in *GetPendingQuestionsRequest, opts ...grpc.CallOption) (*InputRequestState, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InputRequestState)
+	err := c.cc.Invoke(ctx, Agent_GetPendingQuestions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *agentClient) GetToolCall(ctx context.Context, in *GetToolCallRequest, opts ...grpc.CallOption) (*GetToolCallResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetToolCallResponse)
@@ -1397,6 +1419,16 @@ func (c *agentClient) DecideToolPrompt(ctx context.Context, in *DecideToolPrompt
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DecideToolPromptResponse)
 	err := c.cc.Invoke(ctx, Agent_DecideToolPrompt_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentClient) ExecuteInNewChat(ctx context.Context, in *ExecuteInNewChatRequest, opts ...grpc.CallOption) (*ExecuteInNewChatResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExecuteInNewChatResponse)
+	err := c.cc.Invoke(ctx, Agent_ExecuteInNewChat_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1935,6 +1967,11 @@ type AgentServer interface {
 	// conversation's turns for the /c context viewer. Unlike ResumeConversation
 	// it does NOT re-hydrate server session state.
 	GetConversationTurns(context.Context, *GetConversationTurnsRequest) (*GetConversationTurnsResponse, error)
+	// GetPendingQuestions returns a snapshot of a saved main chat's open prose
+	// questions. It is read-only: it takes no control, attaches nothing and answers
+	// nothing. A pinned caller must be attached to its own chat on this host.
+	// FAILED_PRECONDITION means this host does not hold the chat's current questions.
+	GetPendingQuestions(context.Context, *GetPendingQuestionsRequest) (*InputRequestState, error)
 	// GetToolCall returns the full args + result body for a single tool call in
 	// a conversation, looked up by tool_use_id. Backs the CLI's lazy
 	// expand-on-click of a scrollback tool entry — full args/results are read
@@ -1997,6 +2034,11 @@ type AgentServer interface {
 	AllowToolCall(context.Context, *AllowToolCallRequest) (*AllowToolCallResponse, error)
 	// One-shot decision for the exact live owner-stream prompt.
 	DecideToolPrompt(context.Context, *DecideToolPromptRequest) (*DecideToolPromptResponse, error)
+	// Accepts PermissionRequired.new_chat_offer instead of allowing or denying
+	// the tool call. A separate RPC so an older server answers UNIMPLEMENTED
+	// rather than mistaking the choice for ordinary approval; clients must not
+	// fall back to AllowToolCall or DecideToolPrompt.
+	ExecuteInNewChat(context.Context, *ExecuteInNewChatRequest) (*ExecuteInNewChatResponse, error)
 	DenyToolCall(context.Context, *DenyToolCallRequest) (*DenyToolCallResponse, error)
 	// AcceptRollover + DeclineRollover are how a client replies to a
 	// RolloverOffered stream event. Accept mints a new conversation seeded by the
@@ -2260,6 +2302,9 @@ func (UnimplementedAgentServer) ExportTrajectory(*ExportTrajectoryRequest, grpc.
 func (UnimplementedAgentServer) GetConversationTurns(context.Context, *GetConversationTurnsRequest) (*GetConversationTurnsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetConversationTurns not implemented")
 }
+func (UnimplementedAgentServer) GetPendingQuestions(context.Context, *GetPendingQuestionsRequest) (*InputRequestState, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetPendingQuestions not implemented")
+}
 func (UnimplementedAgentServer) GetToolCall(context.Context, *GetToolCallRequest) (*GetToolCallResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetToolCall not implemented")
 }
@@ -2337,6 +2382,9 @@ func (UnimplementedAgentServer) AllowToolCall(context.Context, *AllowToolCallReq
 }
 func (UnimplementedAgentServer) DecideToolPrompt(context.Context, *DecideToolPromptRequest) (*DecideToolPromptResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DecideToolPrompt not implemented")
+}
+func (UnimplementedAgentServer) ExecuteInNewChat(context.Context, *ExecuteInNewChatRequest) (*ExecuteInNewChatResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExecuteInNewChat not implemented")
 }
 func (UnimplementedAgentServer) DenyToolCall(context.Context, *DenyToolCallRequest) (*DenyToolCallResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DenyToolCall not implemented")
@@ -3440,6 +3488,24 @@ func _Agent_GetConversationTurns_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Agent_GetPendingQuestions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetPendingQuestionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).GetPendingQuestions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_GetPendingQuestions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).GetPendingQuestions(ctx, req.(*GetPendingQuestionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Agent_GetToolCall_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetToolCallRequest)
 	if err := dec(in); err != nil {
@@ -3890,6 +3956,24 @@ func _Agent_DecideToolPrompt_Handler(srv interface{}, ctx context.Context, dec f
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AgentServer).DecideToolPrompt(ctx, req.(*DecideToolPromptRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Agent_ExecuteInNewChat_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExecuteInNewChatRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).ExecuteInNewChat(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_ExecuteInNewChat_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).ExecuteInNewChat(ctx, req.(*ExecuteInNewChatRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -4632,6 +4716,10 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _Agent_GetConversationTurns_Handler,
 		},
 		{
+			MethodName: "GetPendingQuestions",
+			Handler:    _Agent_GetPendingQuestions_Handler,
+		},
+		{
 			MethodName: "GetToolCall",
 			Handler:    _Agent_GetToolCall_Handler,
 		},
@@ -4726,6 +4814,10 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DecideToolPrompt",
 			Handler:    _Agent_DecideToolPrompt_Handler,
+		},
+		{
+			MethodName: "ExecuteInNewChat",
+			Handler:    _Agent_ExecuteInNewChat_Handler,
 		},
 		{
 			MethodName: "DenyToolCall",

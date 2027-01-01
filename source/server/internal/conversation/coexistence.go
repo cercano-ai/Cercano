@@ -148,7 +148,7 @@ func PreflightCoexistence(ctx context.Context, path string, expected Coexistence
 
 // OpenCoexistence opens only an explicitly prepared declared store, never running Open
 // general migrations or task initialization/reconciliation. The compatible task
-// pause and conversation archive columns are added under writer admission after
+// pause and conversation archive and planning columns are added under writer admission after
 // metadata revalidation.
 // It rechecks metadata on the writable connection before setting connection-local
 // options. Mutations require
@@ -194,6 +194,9 @@ func OpenCoexistence(ctx context.Context, path string, expected CoexistenceDecla
 	}
 	if err == nil {
 		err = migrateConversationArchive(ctx, db)
+	}
+	if err == nil {
+		err = migratePlanning(ctx, db)
 	}
 	if err == nil {
 		err = migrateProjects(ctx, db)

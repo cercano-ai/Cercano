@@ -35,7 +35,7 @@ func (s *Server) ConfigurePreparedInProcess() error {
 	if !ok {
 		return fmt.Errorf("prepared dispatch requires scoped tool service")
 	}
-	tools.SetDispatchScope(s.beginPreparedDispatch)
+	s.installDispatchAuthority(tools)
 	return s.ConfigureBudgetReviews()
 }
 
@@ -70,7 +70,7 @@ func (s *Server) configureLifecycleWorker(policy worker.SpawnPolicy) error {
 		func() inference.Provider { return s.OpenLLMProvider() }, s.openModels.Model, s.turnModelEvidence, s.restartRuntimeTool)
 	s.installPreparedWorkerCallbacks(r)
 	if tools, ok := s.toolSvc.(*toolssvc.Service); ok {
-		tools.SetDispatchScope(s.beginPreparedDispatch)
+		s.installDispatchAuthority(tools)
 	} else {
 		return fmt.Errorf("prepared dispatch requires scoped tool service")
 	}

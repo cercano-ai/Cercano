@@ -416,6 +416,8 @@ public sealed partial class WorkspaceViewModel
                     });
                 continue;
             }
+            // The agent blanks a turn when this client may not see what it held.
+            if (string.IsNullOrWhiteSpace(text) && blocks == null && turn.ContentJson.Length == 0) continue;
             var row = new TranscriptRow(turn.Id, kind, text, blocks, openImage);
             // A tool turn carries one call: attach its tool_use id.
             if (kind == TranscriptKind.Tool && FirstToolUseId(turn) is { } toolUseId)

@@ -97,7 +97,7 @@ func (requestPlanApprovalCap) Execute(ctx context.Context, call *capabilities.Ca
 		// job, not this approval gate's.
 		return nil, fmt.Errorf("request_plan_approval: effort is required — approval checkpoints the declared effort's spec.md and plan.md to git; if you are abandoning the plan instead, call plan_exit. The session stays in planning mode")
 	}
-	gitNote, err := commitPlanningDocs(ctx, call, effort, &a)
+	record, gitNote, err := commitPlanningDocs(ctx, call, effort, &a)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +105,10 @@ func (requestPlanApprovalCap) Execute(ctx context.Context, call *capabilities.Ca
 		return nil, fmt.Errorf("request_plan_approval: leaving planning mode: %w", err)
 	}
 
-	parts := []string{"Plan approved. Left planning mode; normal implementation tools are available. Before beginning implementation, call request_autonomous_execution with a concise autonomous run brief from the approved spec.md/plan.md. That single follow-up asks: \"Plan approved. Execute it autonomously with this run brief?\" If the user says yes, autonomous mode starts from that approval; if no, proceed step-by-step under the executing-plans protocol."}
+	parts := []string{planApprovedMessage}
+	if record != "" {
+		parts = append(parts, record)
+	}
 	if gitNote != "" {
 		parts = append(parts, gitNote)
 	}
@@ -125,43 +128,51 @@ func (requestPlanApprovalCap) Execute(ctx context.Context, call *capabilities.Ca
 }
 
 // commitPlanningDocs resolves the effort's spec/plan paths and commits them on
-// the current branch. It returns a human-readable note for the result text and
+// the current branch. It returns the approval record (see ParseApprovedPlan;
+// empty when nothing exact can be recorded), a human-readable note, and
 // an error when the handoff must NOT proceed (unsafe paths, missing docs, or
 // a failed commit — all of which keep the session in planning mode, since this
 // runs before the profile switch).
-func commitPlanningDocs(ctx context.Context, call *capabilities.Call, effort string, a *requestPlanApprovalArgs) (string, error) {
+func commitPlanningDocs(ctx context.Context, call *capabilities.Call, effort string, a *requestPlanApprovalArgs) (record, note string, err error) {
 	effortDir, err := normalizeEffortDir(effort)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	workDir := strings.TrimSpace(call.WorkDir)
 	if workDir == "" {
 		// Without a working directory the project (and therefore the effort's
 		// docs and the repository) cannot be reliably resolved — there is no
 		// safe checkpoint and no honest "already handled" claim either.
-		return "", fmt.Errorf("request_plan_approval: no working directory is available for this session, so the effort's planning docs cannot be located or committed — cannot reliably resolve the project; the session stays in planning mode")
+		return "", "", fmt.Errorf("request_plan_approval: no working directory is available for this session, so the effort's planning docs cannot be located or committed — cannot reliably resolve the project; the session stays in planning mode")
 	}
 	r, err := gitflow.Open(workDir)
 	if err != nil {
 		// Not a git work tree: same established repo-less handoff, reported
 		// honestly instead of claiming a checkpoint.
-		return "Planning docs were NOT committed to git: the working directory is not a git work tree. Commit spec.md/plan.md by hand before any worktree or landing flow.", nil
+		spec, specErr := resolvePlanningDocPath(workDir, effortDir, strings.TrimSpace(a.SpecPath), "spec.md")
+		plan, planErr := resolvePlanningDocPath(workDir, effortDir, strings.TrimSpace(a.PlanPath), "plan.md")
+		if specErr == nil && planErr == nil {
+			if digest, digestErr := PlanDigest(workDir, spec, plan); digestErr == nil {
+				record = approvedDigestPrefix + digest
+			}
+		}
+		return record, "Planning docs were NOT committed to git: the working directory is not a git work tree. Commit spec.md/plan.md by hand before any worktree or landing flow.", nil
 	}
 
 	r, err = r.AtWorktreeRoot(ctx)
 	if err != nil {
-		return "", fmt.Errorf("request_plan_approval: resolving worktree root: %w — the session stays in planning mode", err)
+		return "", "", fmt.Errorf("request_plan_approval: resolving worktree root: %w — the session stays in planning mode", err)
 	}
 
 	// Resolve spec and plan paths. Explicit paths must exist and stay inside
 	// the declared effort directory; omitted paths default under it.
 	specPath, err := resolvePlanningDocPath(r.Dir, effortDir, strings.TrimSpace(a.SpecPath), "spec.md")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	planPath, err := resolvePlanningDocPath(r.Dir, effortDir, strings.TrimSpace(a.PlanPath), "plan.md")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	paths := []string{specPath, planPath}
 	if specPath == planPath {
@@ -172,10 +183,13 @@ func commitPlanningDocs(ctx context.Context, call *capabilities.Call, effort str
 	body := "Approved " + strings.Join(paths, " and ") + " via request_plan_approval; committed before exiting planning mode so worktree/landing flows are not blocked by untracked planning docs."
 	sha, committed, err := r.CommitPlanningDocs(ctx, paths, subject, body)
 	if err != nil {
-		return "", fmt.Errorf("request_plan_approval: committing planning docs (%s) failed: %w — the session stays in planning mode; resolve the git problem and call request_plan_approval again", strings.Join(paths, ", "), err)
+		return "", "", fmt.Errorf("request_plan_approval: committing planning docs (%s) failed: %w — the session stays in planning mode; resolve the git problem and call request_plan_approval again", strings.Join(paths, ", "), err)
 	}
 	if !committed {
-		return "Planning docs were already committed to git and clean on the current branch; no new commit was needed.", nil
+		if sha, err = r.RevParse(ctx, "HEAD"); err != nil {
+			return "", "", fmt.Errorf("request_plan_approval: resolving the approved commit: %w — the session stays in planning mode", err)
+		}
+		return approvedCommitPrefix + sha, "Planning docs were already committed to git and clean on the current branch; no new commit was needed.", nil
 	}
 	branch, err := r.CurrentBranch(ctx)
 	if err != nil {
@@ -185,7 +199,7 @@ func commitPlanningDocs(ctx context.Context, call *capabilities.Call, effort str
 	if len(short) > 12 {
 		short = short[:12]
 	}
-	return fmt.Sprintf("Planning docs committed to git on branch %s (commit %s): %s. Only these files were committed; other local changes were left untouched.", branch, short, strings.Join(paths, ", ")), nil
+	return approvedCommitPrefix + sha, fmt.Sprintf("Planning docs committed to git on branch %s (commit %s): %s. Only these files were committed; other local changes were left untouched.", branch, short, strings.Join(paths, ", ")), nil
 }
 
 // normalizeEffortDir turns an effort argument ("efforts/foo" or the bare slug

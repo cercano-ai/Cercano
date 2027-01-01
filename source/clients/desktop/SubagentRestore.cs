@@ -95,7 +95,7 @@ public sealed partial class WorkspaceViewModel
             if (!SubstantiveChildTranscript(turns) || tasks.Values.Any(t => t.Child == child.Id)) continue;
             var rows = NewTaskRows();
             foreach (var turn in turns)
-                if (ChildTurnRow(turn, rows.Count) is { } row) rows.Append(row);
+                AppendChildTurn(rows, turn, parent, child.Id);
             var legacy = CreateTaskTab(parent, child.Id, child.Id, rows, hasTask: false);
             legacy.Status = "completed"; // CLI: non-task restored tabs are done.
             legacy.Restored = true;
@@ -119,8 +119,9 @@ public sealed partial class WorkspaceViewModel
         var id = $"child:{index}";
         if (turn.Kind is "tool_use" or "tool_result")
         {
-            var text = turn.Kind == "tool_use" && turn.ToolName.Length != 0 ? turn.ToolName : turn.Preview;
-            return text.Length == 0 ? null : new(id, TranscriptKind.Tool, text);
+            // The preview holds raw arguments or output, so it only says that there was something.
+            if (turn.Kind == "tool_use" && turn.ToolName.Length != 0) return new(id, TranscriptKind.Tool, TaskTranscript.ToolName(turn.ToolName));
+            return turn.Preview.Length == 0 ? null : new(id, TranscriptKind.Tool, turn.Kind == "tool_use" ? "Tool" : "Tool result");
         }
         if (string.IsNullOrWhiteSpace(turn.Body)) return null;
         return turn.Role switch

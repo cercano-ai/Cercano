@@ -83,7 +83,7 @@ public class AutoExitApprovalTests
     public Task UnrepresentableOrDestructiveKeepsRawFallback(string args, bool destructive) =>
         WithPrompt(args, destructive, "Disclosure.", (fixture, _, window) =>
         {
-            Text(window, (destructive ? "Destructive action · " : "") + $"Allow {Tool} once?");
+            Text(window, (destructive ? "Destructive action · " : "") + "Allow Cercano to leave autonomous mode?");
             Text(window, "Disclosure.\n" + args);
             Button(window, "Allow once");
             Assert.Empty(window.GetVisualDescendants().OfType<ApprovalReviewView>());

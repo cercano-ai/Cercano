@@ -216,6 +216,12 @@ service Agent {
   // it does NOT re-hydrate server session state.
   rpc GetConversationTurns (GetConversationTurnsRequest) returns (GetConversationTurnsResponse) {}
 
+  // GetPendingQuestions returns a snapshot of a saved main chat's open prose
+  // questions. It is read-only: it takes no control, attaches nothing and answers
+  // nothing. A pinned caller must be attached to its own chat on this host.
+  // FAILED_PRECONDITION means this host does not hold the chat's current questions.
+  rpc GetPendingQuestions (GetPendingQuestionsRequest) returns (InputRequestState) {}
+
   // GetToolCall returns the full args + result body for a single tool call in
   // a conversation, looked up by tool_use_id. Backs the CLI's lazy
   // expand-on-click of a scrollback tool entry — full args/results are read
@@ -292,6 +298,11 @@ service Agent {
   rpc AllowToolCall (AllowToolCallRequest) returns (AllowToolCallResponse) {}
   // One-shot decision for the exact live owner-stream prompt.
   rpc DecideToolPrompt (DecideToolPromptRequest) returns (DecideToolPromptResponse) {}
+  // Accepts PermissionRequired.new_chat_offer instead of allowing or denying
+  // the tool call. A separate RPC so an older server answers UNIMPLEMENTED
+  // rather than mistaking the choice for ordinary approval; clients must not
+  // fall back to AllowToolCall or DecideToolPrompt.
+  rpc ExecuteInNewChat (ExecuteInNewChatRequest) returns (ExecuteInNewChatResponse) {}
   rpc DenyToolCall  (DenyToolCallRequest)  returns (DenyToolCallResponse)  {}
 
   // AcceptRollover + DeclineRollover are how a client replies to a
@@ -1043,6 +1054,10 @@ message Conversation {
   // The chat's running autonomous run has a recorded blocker and waits for the
   // user. Set only by ListConversations; older agents leave it false.
   bool autonomy_paused = 12;
+  // The chat's session profile as far as this agent knows: its live profile for
+  // a chat it owns, otherwise "autonomous" for a saved unfinished run. Empty is
+  // default or unknown. Set only by ListConversations; older agents leave it empty.
+  string session_profile = 13;
 }
 
 // PersistedTurn is one stored role-emission returned by Resume.
@@ -1573,6 +1588,52 @@ message DecideToolPromptRequest {
   bytes decision_proof = 5; // Echo the ordinary initiating stream’s one-use proof.
 }
 message DecideToolPromptResponse { bool ok = 1; }
+
+enum NewChatDestinationKind {
+  NEW_CHAT_DESTINATION_KIND_UNSPECIFIED = 0; // Never offered or accepted.
+  // A new branch and linked worktree at the approved commit.
+  NEW_CHAT_DESTINATION_KIND_MANAGED_WORKTREE = 1;
+  // Not a Git project: the new chat works in the same folder as this one.
+  // Clients must show work_dir and say it is shared before accepting.
+  NEW_CHAT_DESTINATION_KIND_SHARED_FOLDER = 2;
+}
+
+// Where an approved plan would run if the user picks a new chat. Computed by
+// the server and fixed for the life of the prompt. If it cannot be honored
+// exactly, acceptance fails; the server never substitutes another destination.
+message ExecuteInNewChatOffer {
+  NewChatDestinationKind destination = 1;
+  string title = 2;      // title of the new chat, from the effort
+  string work_dir = 3;   // absolute folder the new chat will work in
+  string branch = 4;     // managed worktree only: branch to be created
+  string commit = 5;     // managed worktree only: full approved commit ID
+  string plan_path = 6;  // project-relative approved plan
+  string spec_path = 7;  // project-relative approved spec
+  // Managed worktree only: the current folder has uncommitted changes, which
+  // the new chat will not see.
+  bool source_has_uncommitted_changes = 8;
+}
+
+// One-shot: consumes the same prompt and proof as DecideToolPrompt. A stale,
+// repeated, or mismatched request fails with FAILED_PRECONDITION and starts
+// nothing. Creating a worktree can take minutes in a large repository; setup
+// continues if the caller disconnects.
+message ExecuteInNewChatRequest {
+  string conversation_id = 1;
+  string tool_use_id = 2;
+  string input_request_id = 3;
+  bytes decision_proof = 4;
+  NewChatDestinationKind destination = 5; // Required: must equal the offered kind the user saw.
+}
+message ExecuteInNewChatResponse {
+  bool ok = 1;                    // The new chat exists and its first turn was started.
+  string new_conversation_id = 2; // Set only when ok.
+  ExecuteInNewChatOffer destination = 3; // Set only when ok.
+  // Set when setup failed. The prompt is consumed and nothing is executing.
+  string error = 4;
+  // Set when failed setup left a folder that could not be removed safely.
+  string retained_path = 5;
+}
 message DenyToolCallRequest  { string tool_use_id = 1; string conversation_id = 2; string message = 3; }
 message DenyToolCallResponse { bool ok = 1; }
 
@@ -1618,6 +1679,9 @@ message ToolExecComplete {
   int32 start_line = 5;
 }
 message PermissionRequired {
+  // Owner stream only, and only for request_autonomous_execution with a plan
+  // approved in this conversation. Absent means a new chat is not available.
+  ExecuteInNewChatOffer new_chat_offer = 26;
   bytes decision_proof = 25; // Private to the ordinary initiating stream. Never log or forward.
   bool supports_exact_decision = 24; // Owner stream supports DecideToolPrompt.
   string input_request_id = 23;
@@ -2142,6 +2206,7 @@ message PermissionResponse {
   bool   allow   = 2;
   string error   = 3;
   string message = 4; // "chat about this" redirect carried on a denial
+  bool   handled = 5; // with message: the request was fulfilled elsewhere, not refused
 }
 
 // SessionProfileRequest asks the host to switch the live interactive session's
@@ -3073,6 +3138,9 @@ message InputRequest {
   string source = 2;
   string question = 3;
   string kind = 4;
+  // The delegated helper that asked, when it is not the chat itself. Display and
+  // routing only: decisions still name decision_conversation_id.
+  string origin_conversation_id = 8;
 }
 message InputRequestState {
   string conversation_id = 1;
@@ -3323,3 +3391,5 @@ message ApplyOrganizerReviewRequest {
   repeated ProjectNewProject new_projects = 3;
   repeated OrganizerAssignment assignments = 4;
 }
+
+message GetPendingQuestionsRequest { string conversation_id = 1; }
