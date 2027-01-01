@@ -233,6 +233,7 @@ public partial class MainWindow : Window
         InitializeHelp();
         InitializeSettings();
         InitializePreviewEscape();
+        InitializeEscapeStop();
         InitializeFind();
         InitializeTaskTabTicker();
         InitializeInputPulse();
