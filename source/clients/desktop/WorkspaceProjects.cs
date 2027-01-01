@@ -48,6 +48,24 @@ public sealed partial class WorkspaceViewModel
     internal Func<string> NewConversationId { get; set; } =
         () => Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(12));
 
+    // Project controls stay hidden until the first snapshot arrives, so a failed first read is
+    // repeated a few times. Afterwards window activation still refreshes as usual.
+    internal IReadOnlyList<TimeSpan> ProjectRetryDelays { get; set; } =
+        [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)];
+
+    private async Task RetryFirstSnapshotAsync()
+    {
+        var token = lifetime;
+        var generation = projectGeneration;
+        foreach (var delay in ProjectRetryDelays)
+        {
+            try { await Task.Delay(delay, token); }
+            catch (OperationCanceledException) { return; }
+            if (projectSupport != ProjectSupport.Unknown || !ProjectScopeCurrent(token, generation)) return;
+            await RefreshProjectsAsync(); // joins a read that is still running
+        }
+    }
+
     private void ResetProjects()
     {
         projectState = ProjectState.Empty;
@@ -62,6 +80,7 @@ public sealed partial class WorkspaceViewModel
         pendingUndo = null;
         pendingProjectChat = null;
         ProjectsChanged();
+        if (projectSupport == ProjectSupport.Unknown) _ = RetryFirstSnapshotAsync();
     }
 
     // Same agent store, new owning session: keep state and any pending retry identity;
@@ -73,7 +92,11 @@ public sealed partial class WorkspaceViewModel
         projectSession = agent as IProjectSession;
         if (projectSession == null) MarkProjectsUnsupported();
         // The first snapshot was still on its way through the previous session: read it again.
-        else if (projectSupport == ProjectSupport.Unknown) _ = RefreshProjectsAsync();
+        else if (projectSupport == ProjectSupport.Unknown)
+        {
+            _ = RefreshProjectsAsync();
+            _ = RetryFirstSnapshotAsync();
+        }
     }
 
     private void ProjectsChanged()
