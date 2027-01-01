@@ -101,7 +101,17 @@ public partial class MainWindow
         var hadFocus = OrganizerInvitation.IsKeyboardFocusWithin;
         model.AnswerOrganizerInvitation();
         // Keyboard focus moves to the lasting entry point instead of being lost with the banner.
-        if (hadFocus) SidebarOrganizeProjects.Focus(NavigationMethod.Tab);
+        if (hadFocus) ProjectsHeadingAction("SidebarOrganizeProjects")?.Focus(NavigationMethod.Tab);
+    }
+
+    /// <summary>A PROJECTS heading icon action (it lives in the ChatList template), realized and scrolled into view.</summary>
+    internal Button? ProjectsHeadingAction(string name)
+    {
+        if (this.FindControl<ListBox>("ChatList") is not { } list ||
+            list.Items.OfType<SidebarEntry>().FirstOrDefault(e => e.ProjectsSection) is not { } heading) return null;
+        list.ScrollIntoView(heading);
+        list.UpdateLayout();
+        return list.ContainerFromItem(heading)?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == name);
     }
 
     // Unfiled header menu: Organize projects for the chats it holds, including new terminal chats.

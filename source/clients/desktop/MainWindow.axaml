@@ -494,32 +494,8 @@
               <TextBlock Text="{Binding ChatAction}" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
-          <Button x:Name="SidebarNewProject" Click="NewProject" IsVisible="{Binding CanOrganizeProjects}"
-                  IsEnabled="{Binding !ChangingProjects}" Content="New project"
-                  AutomationProperties.Name="New project"
-                  AutomationProperties.HelpText="Create a named project. Right-click a project or press Shift+F10 to rename it, set its default directory or delete it. Drag a chat onto a project to file it."
-                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="0"
-                  Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
-                  Foreground="{DynamicResource Chat}" Padding="28,4,11,4" CornerRadius="6" FontSize="13">
-            <Button.Styles>
-              <Style Selector="Button#SidebarNewProject:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button#SidebarNewProject:pressed /template/ ContentPresenter#PART_ContentPresenter">
-                <Setter Property="Background" Value="{DynamicResource SidebarHover}"/>
-                <Setter Property="Foreground" Value="{DynamicResource Chat}"/>
-                <Setter Property="BorderBrush" Value="Transparent"/>
-              </Style>
-              <Style Selector="Button#SidebarNewProject:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
-                <Setter Property="BorderBrush" Value="{DynamicResource Muted}"/>
-              </Style>
-            </Button.Styles>
-          </Button>
-          <!-- Phase 5 item 1: lasting Organize projects entry point (also on the Unfiled header menu) and the one-time invitation. -->
-          <Button x:Name="SidebarOrganizeProjects" Click="OrganizeProjectsClick" IsVisible="{Binding CanOrganizeProjects}"
-                  IsEnabled="{Binding CanOpenProjectOrganizer}" Content="Organize projects…"
-                  AutomationProperties.Name="Organize projects"
-                  AutomationProperties.HelpText="Review suggested projects for unfiled chats. Nothing is analyzed or changed until you ask."
-                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="0"
-                  Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
-                  Foreground="{DynamicResource Chat}" Padding="28,4,11,4" CornerRadius="6" FontSize="13"/>
+          <!-- Phase 5 item 1: the one-time invitation. New project and the lasting Organize projects entry point
+               are icon actions in the PROJECTS section heading (ChatList template); Organize is also on the Unfiled menu. -->
           <Border x:Name="OrganizerInvitation" IsVisible="{Binding ShowOrganizerInvitation}" Margin="4,4,4,2" Padding="10,8"
                   CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource Muted}">
             <StackPanel Spacing="6">
@@ -656,6 +632,30 @@
             <Style Selector="Border.chat-row:pointerover:not(.selected)">
               <Setter Property="Background" Value="{DynamicResource SidebarHover}"/>
             </Style>
+            <!-- Left-nav option C section headers (PINNED, RECENTS, PROJECTS): 11 DIP semibold muted
+                 uppercase with 1.3 tracking and a 1 DIP Line rule after the label, up to any right-aligned icons. -->
+            <Style Selector="Grid.sidebar-section">
+              <Setter Property="Margin" Value="20,10,14,0"/>
+              <Setter Property="MinHeight" Value="22"/>
+              <Setter Property="ColumnSpacing" Value="10"/>
+            </Style>
+            <!-- PROJECTS: the rule stops 8 DIP before ProjectsHeadingActions (12 margin + two 22 icons + 2 gap). -->
+            <Style Selector="Grid.sidebar-section.tools">
+              <Setter Property="Margin" Value="20,10,66,0"/>
+            </Style>
+            <Style Selector="TextBlock.sidebar-section-label">
+              <Setter Property="FontSize" Value="11"/>
+              <Setter Property="FontWeight" Value="SemiBold"/>
+              <Setter Property="LetterSpacing" Value="1.3"/>
+              <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+              <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+            <Style Selector="Border.sidebar-section-rule">
+              <Setter Property="Height" Value="1"/>
+              <Setter Property="VerticalAlignment" Value="Center"/>
+              <Setter Property="Background" Value="{DynamicResource Line}"/>
+              <Setter Property="IsHitTestVisible" Value="False"/>
+            </Style>
             <Style Selector="TextBlock.project-name">
               <!-- Keep the original project header height with Menlo's taller metrics. -->
               <Setter Property="LineHeight">
@@ -709,8 +709,65 @@
           </ListBox.Styles>
           <ListBox.ItemTemplate><DataTemplate x:DataType="vm:SidebarEntry">
             <Grid Background="Transparent">
-              <TextBlock Classes="label" IsVisible="{Binding SectionHeader}" Text="{Binding Label}"
-                         FontSize="11" Foreground="{DynamicResource Muted}" Margin="20,16,0,4"/>
+              <!-- Left-nav option C: compact uppercase label, then a theme rule up to any right-aligned tools. -->
+              <Grid x:Name="SidebarSectionHeader" Classes="sidebar-section" Classes.tools="{Binding ProjectsSection}"
+                    IsVisible="{Binding SectionHeader}" ColumnDefinitions="Auto,*">
+                <TextBlock Classes="label sidebar-section-label" Text="{Binding Label}"/>
+                <Border Grid.Column="1" Classes="sidebar-section-rule"/>
+              </Grid>
+              <!-- PROJECTS heading actions: compact, unboxed vector icons on the right of the shared section label. -->
+              <StackPanel x:Name="ProjectsHeadingActions" IsVisible="{Binding ProjectsSection}" Orientation="Horizontal" Spacing="2"
+                          HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,12,0">
+                <StackPanel.Styles>
+                  <Style Selector="Button.section-action">
+                    <Setter Property="Width" Value="22"/>
+                    <Setter Property="Height" Value="22"/>
+                    <Setter Property="MinHeight" Value="0"/>
+                    <Setter Property="Padding" Value="0"/>
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="BorderBrush" Value="Transparent"/>
+                    <Setter Property="BorderThickness" Value="1"/>
+                    <Setter Property="CornerRadius" Value="4"/>
+                    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                    <Setter Property="VerticalContentAlignment" Value="Center"/>
+                  </Style>
+                  <Style Selector="Button.section-action:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.section-action:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.section-action:disabled /template/ ContentPresenter#PART_ContentPresenter">
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="BorderBrush" Value="Transparent"/>
+                  </Style>
+                  <Style Selector="Button.section-action:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Muted}"/>
+                  </Style>
+                  <Style Selector="Button.section-action Path">
+                    <Setter Property="Width" Value="13"/>
+                    <Setter Property="Height" Value="13"/>
+                    <Setter Property="Stretch" Value="Uniform"/>
+                    <Setter Property="Stroke" Value="{DynamicResource Muted}"/>
+                    <Setter Property="StrokeThickness" Value="1.3"/>
+                    <Setter Property="StrokeLineCap" Value="Round"/>
+                    <Setter Property="StrokeJoin" Value="Round"/>
+                    <Setter Property="IsHitTestVisible" Value="False"/>
+                  </Style>
+                  <Style Selector="Button.section-action:pointerover Path, Button.section-action:focus-visible Path">
+                    <Setter Property="Stroke" Value="{DynamicResource Strong}"/>
+                  </Style>
+                  <Style Selector="Button.section-action:disabled Path">
+                    <Setter Property="Opacity" Value="0.45"/>
+                  </Style>
+                </StackPanel.Styles>
+                <Button x:Name="SidebarNewProject" Classes="section-action" Click="NewProject"
+                        IsVisible="{Binding Model.CanOrganizeProjects}" IsEnabled="{Binding !Model.ChangingProjects}"
+                        ToolTip.Tip="New project" AutomationProperties.Name="New project"
+                        AutomationProperties.HelpText="Create a named project. Right-click a project or press Shift+F10 to rename it, set its default directory or delete it. Drag a chat onto a project to file it.">
+                  <Path x:Name="NewProjectIcon" Data="M3 6.5 L3 18.5 L21 18.5 L21 8.5 L12 8.5 L10 6.5 Z M12 11 L12 16 M9.5 13.5 L14.5 13.5"/>
+                </Button>
+                <Button x:Name="SidebarOrganizeProjects" Classes="section-action" Click="OrganizeProjectsClick"
+                        IsVisible="{Binding Model.CanOrganizeProjects}" IsEnabled="{Binding Model.CanOpenProjectOrganizer}"
+                        ToolTip.Tip="Organize projects…" AutomationProperties.Name="Organize projects"
+                        AutomationProperties.HelpText="Review suggested projects for unfiled chats. Nothing is analyzed or changed until you ask.">
+                  <Path x:Name="OrganizeProjectsIcon" Data="M4 20 L15 9 M17 3 L17 7 M15 5 L19 5 M20 10 L20 13 M18.5 11.5 L21.5 11.5 M10 3 L10 5.5 M8.75 4.25 L11.25 4.25"/>
+                </Button>
+              </StackPanel>
               <Button IsVisible="{Binding FoldableHeader}" IsEnabled="{Binding CanToggleFold}" Command="{Binding ToggleFold}"
                       HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,5" Margin="8,8,8,2"
                       Background="Transparent" CornerRadius="6"

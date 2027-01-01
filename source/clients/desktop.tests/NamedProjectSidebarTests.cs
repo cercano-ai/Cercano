@@ -77,7 +77,7 @@ public sealed class NamedProjectSidebarTests : IDisposable
         using var session = Session(store);
         var vm = await Start(session);
         Assert.True(vm.NamedProjects);
-        Assert.Equal(["[Alpha+]", "[Empty project+]", "[Unfiled+]", "Archived"], Rows(vm));
+        Assert.Equal(["PROJECTS", "[Alpha+]", "[Empty project+]", "[Unfiled+]", "Archived"], Rows(vm));
         var header = Header(vm, "Alpha");
         Assert.True(header.NamedGroup);
         Assert.Equal(alpha, header.ProjectId);
@@ -90,7 +90,7 @@ public sealed class NamedProjectSidebarTests : IDisposable
         vm.ToggleProject(WorkspaceViewModel.ProjectGroupKey(alpha));
         vm.ToggleProject(WorkspaceViewModel.UnfiledGroupKey);
         // Membership, not folder: Alpha spans repo-a and repo-b; repo-b's other chat is Unfiled.
-        Assert.Equal(["[Alpha-]", "mine", "b1", "[Empty project+]", "[Unfiled-]", "a2", "loose", "Archived"], Rows(vm));
+        Assert.Equal(["PROJECTS", "[Alpha-]", "mine", "b1", "[Empty project+]", "[Unfiled-]", "a2", "loose", "Archived"], Rows(vm));
         Assert.Equal("/work/repo-b", vm.Chats.Single(c => c.Id == "b1").Project); // directory untouched
         Assert.Equal(alpha, vm.Sidebar.Single(r => r.Chat?.Id == "b1").ChatProjectId);
         Assert.Null(vm.Sidebar.Single(r => r.Chat?.Id == "a2").ChatProjectId);
@@ -146,7 +146,7 @@ public sealed class NamedProjectSidebarTests : IDisposable
         vm.OpenChat(vm.Chats.Single(c => c.Id == "loose"));
         vm.ToggleArchivedSection();
         var rows = Rows(vm);
-        Assert.Equal(["PINNED", "b1", "RECENTS", "loose", "[Alpha-]", "mine", "[Empty project+]", "[Unfiled-]", "a2", "loose", "Archived", "old"],
+        Assert.Equal(["PINNED", "b1", "RECENTS", "loose", "PROJECTS", "[Alpha-]", "mine", "[Empty project+]", "[Unfiled-]", "a2", "loose", "Archived", "old"],
             rows);
         // Archived chats keep membership but stay in Archived, not in their project group.
         Assert.Equal(alpha, vm.Projects.ProjectOf("old"));
@@ -162,11 +162,11 @@ public sealed class NamedProjectSidebarTests : IDisposable
         using var session = Session(store);
         var vm = await Start(session);
         vm.Query = "alpha";
-        Assert.Equal(["[Alpha-]", "mine", "b1", "Archived", "old"], Rows(vm));
+        Assert.Equal(["PROJECTS", "[Alpha-]", "mine", "b1", "Archived", "old"], Rows(vm));
         vm.Query = "empty";
-        Assert.Equal(["[Empty project-]"], Rows(vm));
+        Assert.Equal(["PROJECTS", "[Empty project-]"], Rows(vm));
         vm.Query = "loose";
-        Assert.Equal(["[Unfiled-]", "loose"], Rows(vm));
+        Assert.Equal(["PROJECTS", "[Unfiled-]", "loose"], Rows(vm));
         vm.Query = "";
         Assert.All(vm.Sidebar.Where(r => r.ProjectHeader), h => Assert.True(h.Collapsed));
         Assert.False(File.Exists(StorePath));

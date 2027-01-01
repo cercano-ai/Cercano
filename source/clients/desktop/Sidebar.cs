@@ -27,6 +27,8 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
     public bool FoldableHeader => ProjectHeader || ArchiveHeader;
     public bool CanToggleFold => !ArchiveHeader || Model.Query.Length == 0;
     public bool SectionHeader => Header && !FoldableHeader;
+    /// <summary>The PROJECTS section label; it carries the New project and Organize projects icon actions.</summary>
+    public bool ProjectsSection { get; init; }
     public string ProjectChevron => Collapsed ? "›" : "⌄";
     public string ProjectLabel => $"{(Collapsed ? "›  " : "⌄  ")}{Label}";
     public string FoldAction => CanToggleFold ? $"{(Collapsed ? "Expand" : "Collapse")} {Label}" : Label;
@@ -147,6 +149,10 @@ public sealed partial class WorkspaceViewModel
                     yield return Entry(visible[id]) with { HasProjectCopy = projectCopies.Contains(id) };
                 foreach (var control in PagingRows(null, recent.Length - count, recentsExtra)) yield return control;
             }
+            // PROJECTS is a section label like PINNED and RECENTS. It stays while project actions are
+            // available so New project and Organize projects remain reachable with no groups.
+            if (projects.Length != 0 || CanOrganizeProjects)
+                yield return new("PROJECTS", null, false, this) { ProjectsSection = true };
             // Search reveals all matches without changing folds or paging state.
             foreach (var project in projects)
             {

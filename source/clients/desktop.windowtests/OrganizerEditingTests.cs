@@ -65,7 +65,9 @@ public sealed partial class OrganizerEditingTests
         await WaitAsync(w, () => f.Model.OrganizerStep == OrganizerStep.Closed);
         Assert.False(w.ProjectOrganizerOpen);
         Assert.Equal(1, f.Store.Applies);
-        Assert.True(entry.IsFocused); // focus returns to the opener
+        // Focus returns to the opener. It is a PROJECTS heading action, so Apply's sidebar republish may re-realize it.
+        await WaitAsync(w, () => Focused(w) is Button { Name: "SidebarOrganizeProjects" });
+        Assert.Equal(entry.Name, Focused(w)!.Name);
     }
 
     // ---- scope ----

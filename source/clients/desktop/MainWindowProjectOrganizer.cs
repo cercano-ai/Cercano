@@ -13,6 +13,7 @@ using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.Styling;
 using ShapePath = Avalonia.Controls.Shapes.Path;
 
@@ -180,6 +181,20 @@ public partial class MainWindow
         renderedStep = OrganizerStep.Closed;
         organizerBody!.Content = null;
         MainSurface.IsEnabled = !PreviewOverlay.IsVisible && !HelpOverlay.IsVisible;
+        // A PROJECTS heading action lives in a recycled ChatList row: find it again once the sidebar has republished.
+        if (organizerReturnFocus is Button { Name: "SidebarOrganizeProjects" or "SidebarNewProject" } heading)
+        {
+            var name = heading.Name!;
+            organizerReturnFocus = null;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (organizerOverlay is { IsVisible: true }) return;
+                if (ProjectsHeadingAction(name) is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } action ||
+                    !action.Focus(NavigationMethod.Tab))
+                    ChatList.Focus();
+            }, DispatcherPriority.Loaded);
+            return;
+        }
         if (organizerReturnFocus is not Control { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } control || !control.Focus())
             ChatList.Focus();
         organizerReturnFocus = null;

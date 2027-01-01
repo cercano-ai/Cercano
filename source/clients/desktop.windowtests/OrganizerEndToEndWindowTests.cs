@@ -107,7 +107,7 @@ public sealed class OrganizerEndToEndWindowTests
         Assert.Null(UndoButton(window));
 
         // ---- Apply run 1 again so there are existing projects to match ----
-        Click(window, window.FindControl<Button>("SidebarOrganizeProjects")!);
+        Click(window, window.ProjectsHeadingAction("SidebarOrganizeProjects")!);
         await WaitAsync(window, () => model.OrganizerStep == OrganizerStep.Scope);
         Assert.DoesNotContain(Texts(window), t => t.StartsWith("Welcome to")); // first time only
         Click(window, Tagged(window, "organizer-analyze"));

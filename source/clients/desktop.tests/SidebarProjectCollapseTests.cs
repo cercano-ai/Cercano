@@ -39,8 +39,8 @@ public sealed class SidebarProjectCollapseTests : IDisposable
         if (pinLatest) vm.TogglePin(vm.Chats.Single(c => c.Id == "b1"));
 
         string[] expected = pinLatest
-            ? ["PINNED", "b1", "RECENTS", "b2", "a2", Alpha, "a1", "a2", Beta, "b2"]
-            : ["RECENTS", "b1", "b2", "a2", Alpha, "a1", "a2", Beta, "b1", "b2"];
+            ? ["PINNED", "b1", "RECENTS", "b2", "a2", "PROJECTS", Alpha, "a1", "a2", Beta, "b2"]
+            : ["RECENTS", "b1", "b2", "a2", "PROJECTS", Alpha, "a1", "a2", Beta, "b1", "b2"];
         Assert.Equal(expected, vm.Sidebar.Select(row => row.Chat?.Id ?? row.Label));
     }
 
