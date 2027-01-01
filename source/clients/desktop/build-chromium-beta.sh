@@ -3,7 +3,7 @@
 #
 # Called by build-mac-app.sh on Apple Silicon when the local internal Chromium
 # build is present. Adapts desktop.nativecheck/cef/package.sh (CEF framework,
-# helpers, notices, patched Avalonia interface check, ad hoc signing, bundle
+# helpers, notices, patched Avalonia interface check, development signing, bundle
 # validation) into the standard Cercano bundle.
 #
 # Usage: build-chromium-beta.sh <extracted-cef-root> <patched-avalonia-dir> <destination-app>
@@ -16,8 +16,8 @@
 #                           exist. The caller publishes it to the stable path.
 #
 # Writes nothing to stdout (diagnostics go to stderr), so the caller's stdout
-# contract is unchanged. Ad hoc signing only: no identity, keychain or
-# credentials are used. It never replaces an existing app: the caller does that
+# contract is unchanged. Sign the app with the terminal development identity.
+# It never replaces an existing app: the caller does that
 # only after this script succeeds. The runtime is the BLOCKED candidate in
 # ../browser-build.json; this is not a release build.
 set -euo pipefail
@@ -29,7 +29,7 @@ fi
 [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || { echo 'Apple Silicon Mac required' >&2; exit 1; }
 # Refuse any signing identity configuration inherited from the CEF check.
 if [[ ${CEF_CHECK_SIGN_ID+x} == x ]]; then
-  echo 'CEF_CHECK_SIGN_ID is set; this packager is ad hoc only. Unset it.' >&2
+  echo 'CEF_CHECK_SIGN_ID is set; unset it for desktop builds.' >&2
   exit 1
 fi
 
@@ -138,12 +138,20 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 PLIST
 plutil -lint "$app/Contents/Info.plist" >&2
 
-# Ad hoc only: nested code first, then the containing app.
+# The desktop process owns the Keychain item. Keep the internal helpers and
+# libraries ad hoc; the package verifier checks the patched library byte for byte.
+signer="$project/../../server/scripts/codesign-if-available.sh"
+identity=$(bash "$signer" --resolve-identity | sed -n '1p')
+if [[ -z $identity ]]; then
+  echo 'No development identity selected; using ad hoc desktop signing.' >&2
+  identity=-
+fi
 for item in "$mac"/*.dylib "$mac/desktop-launch" "$frameworks"/*.framework "$frameworks"/*.app; do
   codesign -s - --force "$item" >&2
 done
-codesign -s - --force "$app" >&2
+# A signing failure must stop the build, not silently change the app identity.
+codesign --force --timestamp=none --sign "$identity" --identifier ai.cercano.desktop "$app" >&2
 codesign --verify --deep --strict "$app" >&2
 
-python3 -I "$project/verify-chromium-beta.py" "$app" "$root" "$rebuilt" >&2
+CERCANO_DESKTOP_EXPECTED_SIGNER="$identity" python3 -I "$project/verify-chromium-beta.py" "$app" "$root" "$rebuilt" >&2
 python3 -I "$cefcheck/class_check.py" "$app" >&2

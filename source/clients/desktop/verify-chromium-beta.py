@@ -118,8 +118,17 @@ def verify(app, root, patched):
 
     res = vb.run("codesign", "--verify", "--deep", "--strict", str(app))
     need(res.returncode == 0, f"codesign verification failed: {res.stderr.strip()}")
-    sig = subprocess.run(["codesign", "-dv", str(app)], capture_output=True, text=True)
-    need("Signature=adhoc" in sig.stderr, "app is not ad hoc signed")
+    import os
+    import re
+    identity = os.environ.get('CERCANO_DESKTOP_EXPECTED_SIGNER', '-')
+    if identity == '-':
+        sig = vb.run('codesign', '-dv', str(app))
+        need(sig.returncode == 0 and 'Signature=adhoc' in sig.stderr, 'app is not ad hoc signed')
+    else:
+        need(re.fullmatch(r'[0-9a-fA-F]{40}', identity), 'expected a certificate fingerprint')
+        requirement = f'identifier "{BUNDLE_ID}" and certificate leaf = H"{identity}"'
+        sig = vb.run('codesign', '--verify', '-R=' + requirement, str(app))
+        need(sig.returncode == 0, f'desktop signing identity mismatch: {sig.stderr.strip()}')
     return cef
 
 
