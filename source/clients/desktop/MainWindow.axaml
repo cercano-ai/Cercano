@@ -5,7 +5,7 @@
         ExtendClientAreaTitleBarHeightHint="{OnPlatform macOS=34, Default=-1}"
         Background="{DynamicResource Deep}" Foreground="{DynamicResource Body}">
   <Window.Styles>
-    <Style Selector="TextBlock.label, SelectableTextBlock#ChatTitle.label">
+    <Style Selector="TextBlock.label, SelectableTextBlock.label">
       <Setter Property="FontFamily" Value="Menlo, Consolas, monospace"/>
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
@@ -100,16 +100,23 @@
     <Style Selector="Button.jump-to-latest:focus-visible /template/ Border#PART_Hit">
       <Setter Property="BorderBrush" Value="{DynamicResource Gold}"/>
     </Style>
-    <!-- Recap fold headers (docs/features/desktop/recap-comps.html, design A): the whole
-         36 DIP header is one flat, keyboard-focusable button with a Lime ▾/▸ disclosure. -->
+    <!-- Recap fold headers (docs/features/desktop/recap-comps.html, design A): a 36 DIP header row
+         whose only control is a small keyboard-focusable Lime ▾/▸ button (the 14 DIP glyph plus
+         modest invisible hit padding). The label and title beside it are selectable text. -->
     <Style Selector="Button.recap-fold">
-      <Setter Property="Height" Value="36"/>
-      <Setter Property="HorizontalAlignment" Value="Stretch"/>
-      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Width" Value="24"/>
+      <Setter Property="Height" Value="24"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Cursor" Value="Hand"/>
-      <!-- Fluent scales pressed buttons to 0.98 (animated), which makes the full-width header
+      <!-- The Gold PART_Hit border below is the focus ring; the default adorner would also sit
+           over the padding and swallow clicks on it. -->
+      <Setter Property="FocusAdorner" Value="{x:Null}"/>
+      <!-- Fluent scales pressed buttons to 0.98 (animated), which makes the disclosure
            bounce and shrink on click; the fold itself is the feedback, so keep its size. -->
       <Setter Property="RenderTransform" Value="{x:Null}"/>
       <Setter Property="Transitions" Value="{x:Null}"/>
@@ -132,7 +139,7 @@
     <Style Selector="TextBlock.recap-glyph">
       <Setter Property="FontSize" Value="14"/>
       <Setter Property="Width" Value="14"/>
-      <Setter Property="Margin" Value="0,0,8,0"/>
+      <Setter Property="TextAlignment" Value="Center"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="Foreground" Value="{DynamicResource Lime}"/>
     </Style>
@@ -913,18 +920,19 @@
         <Border x:Name="SidebarRecap" Grid.Row="3" Height="150" BorderThickness="0,1,0,0"
                 BorderBrush="{DynamicResource Line}" Background="{DynamicResource Sidebar}">
           <Grid RowDefinitions="Auto,*">
-            <Button x:Name="SidebarRecapToggle" Classes="recap-fold" Padding="12,0" Click="ToggleSidebarRecap"
-                    AutomationProperties.Name="Collapse sidebar recap" ToolTip.Tip="Collapse sidebar recap">
-              <Grid ColumnDefinitions="Auto,Auto,*">
+            <!-- Only the triangle folds; the header row itself and its text are inert and selectable. -->
+            <Grid x:Name="SidebarRecapHeader" Height="36" Margin="7,0,12,0" ColumnDefinitions="Auto,Auto,*">
+              <Button x:Name="SidebarRecapToggle" Classes="recap-fold" Margin="0,0,3,0" Click="ToggleSidebarRecap"
+                      AutomationProperties.Name="Collapse sidebar recap" ToolTip.Tip="Collapse sidebar recap">
                 <TextBlock x:Name="SidebarRecapDisclosure" Classes="recap-glyph" Text="▾"
                            AutomationProperties.Name="Recap expanded"/>
-                <TextBlock Grid.Column="1" Text="RECAP" FontSize="11" FontWeight="SemiBold"
-                           VerticalAlignment="Center" Foreground="{DynamicResource Orange}"/>
-                <TextBlock x:Name="SidebarRecapTitle" Grid.Column="2" Text="{Binding SidebarRecap.Title}" FontSize="13" FontWeight="SemiBold"
-                           Margin="10,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center"
-                           Foreground="{DynamicResource Strong}" TextTrimming="CharacterEllipsis"/>
-              </Grid>
-            </Button>
+              </Button>
+              <SelectableTextBlock x:Name="SidebarRecapLabel" Grid.Column="1" Text="RECAP" FontSize="11" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource Orange}"/>
+              <SelectableTextBlock x:Name="SidebarRecapTitle" Grid.Column="2" Text="{Binding SidebarRecap.Title}" FontSize="13" FontWeight="SemiBold"
+                                   Margin="10,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Strong}" TextTrimming="CharacterEllipsis"/>
+            </Grid>
             <ScrollViewer x:Name="SidebarRecapBody" Grid.Row="1" Margin="14,0,14,10"
                           HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
               <TextBlock x:Name="SidebarRecapText" Text="{Binding SidebarRecap.Text}" TextWrapping="Wrap"
@@ -1220,14 +1228,15 @@
             <Panel IsVisible="{Binding ShowComposer}">
               <!-- Design A: the header folds the recap to 36 DIP; Jump to latest keeps its own column. -->
               <Grid IsVisible="{Binding HasRecap}" Margin="0,0,0,4" RowDefinitions="Auto,Auto">
-                <Button x:Name="MainRecapToggle" Classes="recap-fold" Padding="2,0" Click="ToggleMainRecap"
-                        AutomationProperties.Name="Collapse chat recap" ToolTip.Tip="Collapse chat recap">
-                  <StackPanel Orientation="Horizontal">
+                <!-- Only the triangle folds; the header row itself and its label are inert and selectable. -->
+                <StackPanel x:Name="MainRecapHeader" Height="36" Margin="-3,0,0,0" Orientation="Horizontal">
+                  <Button x:Name="MainRecapToggle" Classes="recap-fold" Margin="0,0,3,0" Click="ToggleMainRecap"
+                          AutomationProperties.Name="Collapse chat recap" ToolTip.Tip="Collapse chat recap">
                     <TextBlock x:Name="MainRecapDisclosure" Classes="recap-glyph" Text="▾"
                                AutomationProperties.Name="Recap expanded"/>
-                    <TextBlock Classes="label" VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource Lime}" Text="recap"/>
-                  </StackPanel>
-                </Button>
+                  </Button>
+                  <SelectableTextBlock x:Name="MainRecapLabel" Classes="label" VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource Lime}" Text="recap"/>
+                </StackPanel>
                 <SelectableTextBlock x:Name="MainRecapText" Grid.Row="1" Margin="24,0,0,0" Foreground="{DynamicResource Gold}" FontSize="15" LineHeight="21" FontStyle="Italic" Text="{Binding Recap}" TextWrapping="Wrap"/>
               </Grid>
             </Panel>

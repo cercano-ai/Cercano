@@ -38,8 +38,8 @@ internal sealed record RecapFoldSetting(bool SidebarExpanded = true, bool MainEx
     }
 }
 
-/// Design A of docs/features/desktop/recap-comps.html: each recap header is a button that folds
-/// its recap to a slim 36 DIP row and back. The sidebar and main chat recaps fold independently,
+/// Design A of docs/features/desktop/recap-comps.html: the small Lime disclosure button in each
+/// recap header folds its recap to a slim 36 DIP row and back; the header text stays selectable. The sidebar and main chat recaps fold independently,
 /// and the state belongs to the window, so changing or hovering chats never reopens a recap.
 public partial class MainWindow
 {

@@ -36,7 +36,7 @@ public sealed class RecapFoldWindowTests
         Assert.Equal(150, recap.Bounds.Height, 1);
         Assert.True(body.IsEffectivelyVisible);
         AssertDisclosure(window, "SidebarRecapDisclosure", toggle, expanded: true, "sidebar recap");
-        Assert.Equal(36, toggle.Bounds.Height, 1);
+        AssertHeaderGeometry(window, "SidebarRecapHeader", toggle);
         var listExpanded = list.Bounds.Height;
 
         Click(window, toggle);
@@ -45,6 +45,7 @@ public sealed class RecapFoldWindowTests
         Assert.InRange(recap.Bounds.Height, 36, 37.5); // Header plus its 1 DIP divider.
         Assert.True(toggle.IsEffectivelyVisible);
         AssertDisclosure(window, "SidebarRecapDisclosure", toggle, expanded: false, "sidebar recap");
+        AssertHeaderGeometry(window, "SidebarRecapHeader", toggle);
         Assert.Equal(listExpanded + (150 - recap.Bounds.Height), list.Bounds.Height, 1);
 
         // Changing chats and hovering rows never reopen it.
@@ -75,7 +76,7 @@ public sealed class RecapFoldWindowTests
         Assert.True(text.IsEffectivelyVisible);
         Assert.Equal(MainText, text.Text);
         AssertDisclosure(window, "MainRecapDisclosure", toggle, expanded: true, "chat recap");
-        Assert.Equal(36, toggle.Bounds.Height, 1);
+        AssertHeaderGeometry(window, "MainRecapHeader", toggle);
         var historyExpanded = history.Bounds.Height;
         var textHeight = text.Bounds.Height;
 
@@ -89,6 +90,7 @@ public sealed class RecapFoldWindowTests
         Assert.False(text.IsEffectivelyVisible);
         Assert.True(toggle.IsEffectivelyVisible);
         AssertDisclosure(window, "MainRecapDisclosure", toggle, expanded: false, "chat recap");
+        AssertHeaderGeometry(window, "MainRecapHeader", toggle);
         Assert.Equal(historyExpanded + textHeight, history.Bounds.Height, 1);
 
         model.Selected = model.Chats.Single(c => c.Id == "two");
@@ -155,7 +157,7 @@ public sealed class RecapFoldWindowTests
             Assert.False(transcript.Following);
             Assert.True(jump.IsEffectivelyVisible);
             Assert.Equal(expanded, window.MainRecapExpanded); // Showing the arrow never changes the fold.
-            Assert.True(InWindow(window, jump).Intersect(InWindow(window, toggle)).Width <= 0.5, "arrow must not cover the header");
+            Assert.True(InWindow(window, jump).Intersect(InWindow(window, Named<Control>(window, "MainRecapHeader"))).Width <= 0.5, "arrow must not cover the header");
 
             Click(window, jump);
             Assert.True(transcript.Following);
@@ -216,8 +218,8 @@ public sealed class RecapFoldWindowTests
     [InlineData("MainRecapToggle")]
     public async Task PressingTheHeaderNeverBouncesOrShrinksIt(string name)
     {
-        // Fluent scales pressed buttons to 0.98 with an animated transition; the recap headers are
-        // flat full-width rows, so a press must keep the rendered size and position unchanged.
+        // Fluent scales pressed buttons to 0.98 with an animated transition; the recap triangle
+        // buttons are flat, so a press must keep the rendered size and position unchanged.
         await using var f = await Fixture.StartAsync();
         var window = f.Window;
         var toggle = Named<Button>(window, name);
@@ -258,6 +260,104 @@ public sealed class RecapFoldWindowTests
         Assert.False(moved, $"{name} rest {rest.Width}x{rest.Height}; " + string.Join("; ", frames));
     }
 
+    [AvaloniaTheory]
+    [InlineData("SidebarRecapToggle", "SidebarRecapHeader", "SidebarRecapLabel", "SidebarRecapTitle")]
+    [InlineData("MainRecapToggle", "MainRecapHeader", "MainRecapLabel", null)]
+    public async Task OnlyTheTriangleIsAHitTargetAndHeaderTextStaysPut(string name, string headerName, string labelName, string? titleName)
+    {
+        await using var f = await Fixture.StartAsync();
+        var window = f.Window;
+        var toggle = Named<Button>(window, name);
+        var header = Named<Control>(window, headerName);
+        var glyph = Assert.Single(toggle.GetVisualDescendants().OfType<TextBlock>(), t => t.Classes.Contains("recap-glyph"));
+        var texts = new[] { labelName, titleName }.OfType<string>().Select(n => Named<SelectableTextBlock>(window, n)).ToArray();
+        Settle(window);
+
+        // Header and triangle geometry are separate: a 36 DIP row holding a small square button.
+        var headerBox = InWindow(window, header);
+        var toggleBox = InWindow(window, toggle);
+        var glyphBox = InWindow(window, glyph);
+        Assert.Equal(36, headerBox.Height, 1);
+        Assert.InRange(toggleBox.Width, 20, 28);
+        Assert.InRange(toggleBox.Height, 20, 28);
+        Assert.True(headerBox.Contains(toggleBox), $"{name} {toggleBox} must sit inside {headerBox}");
+        Assert.True(headerBox.Width > toggleBox.Width * 4, "the header row is much wider than the triangle");
+        Assert.True(toggleBox.Contains(glyphBox), "the glyph sits inside its hit area");
+        Assert.InRange(glyphBox.Left - toggleBox.Left, 3, 8); // Modest invisible padding around the 14 DIP glyph.
+        Assert.InRange(toggleBox.Right - glyphBox.Right, 3, 8);
+        foreach (var text in texts)
+            Assert.True(InWindow(window, text).Intersect(toggleBox).Width <= 0, $"{text.Name} is outside the triangle");
+        var rest = texts.Select(t => InWindow(window, t)).ToArray();
+        var relative = Relative(window, header, texts, toggle);
+
+        // Real clicks on each text, on bare header background, and just outside the triangle do nothing.
+        var misses = texts.Select(t => InWindow(window, t).Center).ToList();
+        misses.Add(new Point(toggleBox.Right + 1.5, toggleBox.Center.Y));
+        misses.Add(new Point(toggleBox.Center.X, headerBox.Top + 2));
+        misses.Add(new Point(InWindow(window, texts[0]).Right + 4, headerBox.Center.Y));
+        foreach (var point in misses)
+        {
+            ClickAt(window, point);
+            Assert.True(IsExpanded(window, name), $"clicking {point} outside the triangle must not fold");
+            Assert.Equal(rest, texts.Select(t => InWindow(window, t)).ToArray()); // Text stays put.
+        }
+
+        // Dragging across the text selects it and never folds; dragging header background neither folds.
+        foreach (var text in texts)
+        {
+            var box = InWindow(window, text);
+            Drag(window, new Point(box.Left + 1, box.Center.Y), new Point(box.Right - 1, box.Center.Y));
+            Assert.True(IsExpanded(window, name), $"dragging {text.Name} must not fold");
+            Assert.False(string.IsNullOrEmpty(text.SelectedText), $"{text.Name} must be selectable by dragging");
+            Assert.StartsWith(text.SelectedText, text.Text);
+            text.ClearSelection();
+            Settle(window);
+            Assert.Equal(rest, texts.Select(t => InWindow(window, t)).ToArray());
+        }
+        Drag(window, new Point(toggleBox.Right + 1.5, headerBox.Top + 2), new Point(headerBox.Right - 2, headerBox.Top + 2));
+        Assert.True(IsExpanded(window, name));
+
+        // Hover and focus feedback stay confined to the small button.
+        window.MouseMove(InWindow(window, texts[0]).Center);
+        Settle(window);
+        Assert.False(toggle.IsPointerOver);
+        var hit = Assert.Single(toggle.GetVisualDescendants().OfType<Border>(), b => b.Name == "PART_Hit");
+        Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(hit.Background).Color);
+        window.MouseMove(new Point(toggleBox.Left + 1.5, toggleBox.Center.Y)); // Padding, not the glyph.
+        Settle(window);
+        Assert.True(toggle.IsPointerOver);
+        Assert.True(window.TryFindResource("SidebarHover", window.ActualThemeVariant, out var hover));
+        Assert.Equal(((ISolidColorBrush)hover!).Color, Assert.IsAssignableFrom<ISolidColorBrush>(hit.Background).Color);
+        Assert.Equal(toggleBox, InWindow(window, hit));
+        Assert.NotNull(toggle.Cursor);
+        Assert.Null(header.Cursor); // The header row keeps the default pointer; only the button shows a hand.
+        Assert.True(toggle.Focus(NavigationMethod.Tab));
+        Settle(window);
+        Assert.True(window.TryFindResource("Gold", window.ActualThemeVariant, out var gold));
+        Assert.Equal(((ISolidColorBrush)gold!).Color, Assert.IsAssignableFrom<ISolidColorBrush>(hit.BorderBrush).Color);
+        Assert.Null(toggle.FocusAdorner); // No overlay that could swallow padding clicks or outgrow the button.
+        Assert.Same(hit, window.InputHitTest(new Point(toggleBox.Left + 1.5, toggleBox.Center.Y)));
+
+        // The invisible padding is part of the target (even while focused): clicks beside the glyph
+        // fold. The bottom-anchored header may move as its recap folds, but within the header the
+        // triangle and text never shift, and the row stays 36 DIP.
+        ClickAt(window, new Point(toggleBox.Left + 1.5, toggleBox.Center.Y));
+        Assert.False(IsExpanded(window, name));
+        Assert.Equal(relative, Relative(window, header, texts, toggle));
+        Assert.Equal(36, InWindow(window, header).Height, 1);
+        var folded = InWindow(window, toggle);
+        ClickAt(window, new Point(folded.Center.X, folded.Top + 1.5));
+        Assert.True(IsExpanded(window, name));
+        Assert.Equal(relative, Relative(window, header, texts, toggle));
+        Assert.Equal(toggleBox, InWindow(window, toggle));
+    }
+
+    private static Rect[] Relative(Window window, Control header, SelectableTextBlock[] texts, Button toggle)
+    {
+        var origin = InWindow(window, header).TopLeft;
+        return texts.Cast<Control>().Append(toggle).Select(c => InWindow(window, c).Translate(-(Vector)origin)).ToArray();
+    }
+
     private static bool IsExpanded(MainWindow window, string name) =>
         name == "SidebarRecapToggle" ? window.SidebarRecapExpanded : window.MainRecapExpanded;
 
@@ -284,7 +384,19 @@ public sealed class RecapFoldWindowTests
         var action = (expanded ? "Collapse " : "Expand ") + what;
         Assert.Equal(action, AutomationProperties.GetName(toggle));
         Assert.Equal(action, ToolTip.GetTip(toggle));
-        Assert.True(glyph.GetVisualAncestors().Contains(toggle), "the disclosure is part of the clickable header");
+        Assert.True(glyph.GetVisualAncestors().Contains(toggle), "the disclosure is the clickable button");
+    }
+
+    // The header row is 36 DIP; the button inside it is only the small triangle target.
+    private static void AssertHeaderGeometry(Window window, string headerName, Button toggle)
+    {
+        var header = InWindow(window, Named<Control>(window, headerName));
+        var button = InWindow(window, toggle);
+        Assert.Equal(36, header.Height, 1);
+        Assert.Equal(24, button.Width, 1);
+        Assert.Equal(24, button.Height, 1);
+        Assert.True(header.Contains(button), $"{toggle.Name} {button} must sit inside {header}");
+        Assert.Equal(header.Center.Y, button.Center.Y, 1);
     }
 
     private static Button ChatButton(Window window, string title)
@@ -303,10 +415,26 @@ public sealed class RecapFoldWindowTests
     private static void Click(Window window, Control control)
     {
         Settle(window);
-        var point = InWindow(window, control).Center;
+        ClickAt(window, InWindow(window, control).Center);
+    }
+
+    private static void ClickAt(Window window, Point point)
+    {
+        Settle(window);
         window.MouseMove(point);
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
+        Settle(window);
+    }
+
+    private static void Drag(Window window, Point from, Point to)
+    {
+        Settle(window);
+        window.MouseMove(from);
+        window.MouseDown(from, MouseButton.Left);
+        for (var i = 1; i <= 4; i++)
+            window.MouseMove(new Point(from.X + (to.X - from.X) * i / 4, from.Y + (to.Y - from.Y) * i / 4), RawInputModifiers.LeftMouseButton);
+        window.MouseUp(to, MouseButton.Left);
         Settle(window);
     }
 
