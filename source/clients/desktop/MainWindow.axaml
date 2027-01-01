@@ -458,7 +458,31 @@
               <Setter Property="BorderBrush" Value="Transparent"/>
               <Setter Property="BorderThickness" Value="0"/>
             </Style>
+            <Style Selector="Button#ChatSearchClear /template/ ContentPresenter#PART_ContentPresenter">
+              <Setter Property="Background" Value="Transparent"/>
+              <Setter Property="BorderBrush" Value="Transparent"/>
+            </Style>
+            <Style Selector="Button#ChatSearchClear:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button#ChatSearchClear:pressed /template/ ContentPresenter#PART_ContentPresenter">
+              <Setter Property="Background" Value="{DynamicResource SidebarHover}"/>
+            </Style>
+            <Style Selector="Button#ChatSearchClear Path">
+              <Setter Property="Stroke" Value="{DynamicResource Muted}"/>
+            </Style>
+            <Style Selector="Button#ChatSearchClear:pointerover Path">
+              <Setter Property="Stroke" Value="{DynamicResource Body}"/>
+            </Style>
           </TextBox.Styles>
+          <!-- Sits in the template's inner-right column, so typed text clips before it instead of under it. -->
+          <TextBox.InnerRightContent>
+            <Button x:Name="ChatSearchClear" Click="ClearChatSearch" Focusable="False"
+                    IsVisible="{Binding #ChatSearch.Text, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                    ToolTip.Tip="Clear chat search" AutomationProperties.Name="Clear chat search"
+                    Background="Transparent" BorderThickness="0" Padding="3" Margin="0,0,6,0" MinHeight="0" MinWidth="0"
+                    CornerRadius="9" VerticalAlignment="Center" Cursor="Hand">
+              <Path Width="14" Height="14" Stretch="None" StrokeThickness="1.4" StrokeLineCap="Round"
+                    Data="M7 0.75A6.25 6.25 0 1 1 6.99 0.75Z M4.75 4.75L9.25 9.25 M9.25 4.75L4.75 9.25"/>
+            </Button>
+          </TextBox.InnerRightContent>
         </TextBox>
         <StackPanel Grid.Row="1" Margin="8,0" IsVisible="{Binding !Viewing}">
           <Button x:Name="SidebarNewChat" Click="StartSidebarChat" IsEnabled="{Binding CanStartSidebarChat}"
