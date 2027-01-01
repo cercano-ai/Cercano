@@ -86,6 +86,53 @@ public sealed class ChatTitleBookendWindowTests
         finally { window.Close(); }
     }
 
+    // The bookended title is centered on the whole 34 DIP bar (including the space reserved for the
+    // native window buttons), not on the room between the wordmark and the buttons, at any width.
+    [AvaloniaTheory]
+    [InlineData(1440, false)]
+    [InlineData(1440, true)]
+    [InlineData(PaneLayout.MinimumWindowWidth, false)]
+    [InlineData(PaneLayout.MinimumWindowWidth, true)]
+    public void BookendedTitleIsCenteredOnTheFullBarWithoutOverlappingTheSides(double width, bool longTitle)
+    {
+        var title = longTitle ? string.Concat(Enumerable.Repeat("Lunie shadow neutral texture ", 30)) : "Alpha";
+        var window = Show(new WorkspaceViewModel { Selected = new("c", title, "", "") }, width);
+        try
+        {
+            var (lead, chat, trail) = Parts(window);
+            var header = window.FindControl<Grid>("AppHeader")!;
+            double Left(Control c) => c.TranslatePoint(default, header)!.Value.X;
+            double Right(Control c) => Left(c) + c.Bounds.Width;
+            Assert.Equal(width, header.Bounds.Width);
+            // Layout rounding snaps odd widths to whole DIPs, so allow half a DIP from the bar's center.
+            var center = (Left(lead) + Right(trail)) / 2;
+            Assert.True(Math.Abs(center - header.Bounds.Width / 2) <= 0.5, $"Title center {center} is not the bar center {header.Bounds.Width / 2}.");
+
+            // The side groups keep their places and the bookends never reach them.
+            var toggle = window.FindControl<Control>("ProjectsToggle")!;
+            Assert.Equal(OperatingSystem.IsMacOS() ? 84 : 8, Left(toggle), 1);
+            var help = window.FindControl<Button>("HelpButton")!;
+            var rightSide = help.GetVisualAncestors().OfType<StackPanel>().First();
+            Assert.Equal(width - 8, Right(rightSide), 1);
+            var leftSide = toggle.GetVisualAncestors().OfType<StackPanel>().First();
+            Assert.True(Left(lead) >= Right(leftSide) - 0.5, $"Lead {Left(lead)} overlaps the wordmark ending at {Right(leftSide)}.");
+            Assert.True(Right(trail) <= Left(rightSide) + 0.5, $"Trail {Right(trail)} overlaps the buttons at {Left(rightSide)}.");
+
+            // Bookends stay whole and hug the title; only a long title ellipsizes between them.
+            Assert.Equal(Right(lead), Left(chat), 1);
+            Assert.Equal(Right(chat), Left(trail), 1);
+            Assert.False(Assert.Single(lead.TextLayout.TextLines).HasCollapsed);
+            Assert.False(Assert.Single(trail.TextLayout.TextLines).HasCollapsed);
+            Assert.Equal(longTitle, Assert.Single(chat.TextLayout.TextLines).HasCollapsed);
+            Assert.Equal(title, chat.Text);
+            foreach (var part in new Control[] { lead, chat, trail })
+                Assert.True(Math.Abs(part.TranslatePoint(default, header)!.Value.Y + part.Bounds.Height / 2 - 17) <= 2.5);
+            Assert.Equal(17, chat.TranslatePoint(default, header)!.Value.Y + chat.Bounds.Height / 2, 0.5);
+            Assert.Equal(34, header.Bounds.Height);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaFact]
     public void BookendsFollowTheChatTitleVisibilityAndInputPulseInk()
     {

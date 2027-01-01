@@ -379,8 +379,9 @@
       </Grid.Styles>
       <Border x:Name="HeaderDragSurface" Background="Transparent" WindowDecorationProperties.ElementRole="TitleBar"/>
       <!-- Study BuildHeader: [icons + wordmark, spacing 5] [heading *] [right side, spacing 14];
-           the wordmark's baked trailing spaces form the heading gap. -->
-      <Grid ColumnDefinitions="Auto,*,Auto" Margin="{OnPlatform macOS='84,0,8,0', Default='8,0'}">
+           the wordmark's baked trailing spaces form the heading gap. The bookended chat title is
+           centered on the full bar (HeaderBar.cs) and never reaches the side groups. -->
+      <vm:HeaderBar ColumnDefinitions="Auto,*,Auto" Margin="{OnPlatform macOS='84,0,8,0', Default='8,0'}">
         <StackPanel Orientation="Horizontal" Spacing="5">
           <ToggleButton x:Name="ProjectsToggle" Classes="pane-toggle" VerticalAlignment="Center" Classes.pane-shown="{Binding #ProjectsPane.IsVisible}"
                         AutomationProperties.Name="Projects pane" ToolTip.Tip="Show or hide projects">
@@ -394,7 +395,7 @@
         </StackPanel>
         <!-- Display-only "░▒▓ title ▓▒░" bookends: the trail docks after the title so it hugs short
              titles, and long titles ellipsize between them. Title, selection and names stay plain. -->
-        <DockPanel Grid.Column="1" HorizontalAlignment="Left">
+        <DockPanel Grid.Column="1" vm:HeaderBar.Centered="True">
           <TextBlock x:Name="ChatTitleLead" DockPanel.Dock="Left" Classes="label title-bookend" Text="░▒▓ " FontSize="17"
                      Margin="0,-2,0,2" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
                      IsVisible="{Binding #ChatTitle.IsVisible}"/>
@@ -443,7 +444,7 @@
             <Path Classes="pane-icon" Data="M2 3H22V21H2Z M15 3V21"/>
           </ToggleButton>
         </StackPanel>
-      </Grid>
+      </vm:HeaderBar>
     </Grid>
     <!-- Keep the workspace locked for other operations. During Resume the draft stays enabled,
          but its sibling controls still lock on ChangingChat. -->
