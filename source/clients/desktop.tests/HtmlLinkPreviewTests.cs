@@ -110,6 +110,81 @@ public sealed class HtmlLinkPreviewTests
     }
 
     [Fact]
+    public async Task HtmlLinkPreview_NestedWorkspaceFileUriOpensInBrowserPane()
+    {
+        using var f = new Fixture();
+        Directory.CreateDirectory(Path.Combine(f.Folder, "site", "docs"));
+        File.WriteAllText(Path.Combine(f.Folder, "site", "docs", "page.html"), Html);
+        var target = "file://" + string.Join('/',
+            Path.Combine(f.Folder, "site", "docs", "page.html").Split('/').Select(Uri.EscapeDataString));
+
+        await f.Vm.OpenMarkdownLinkAsync(f.Row, target);
+
+        Assert.Empty(f.Opened);
+        Assert.True(f.Vm.ShowingBrowserPreview,
+            $"Expected browser preview for {target}; got document preview={f.Vm.ShowingDocumentPreview}, " +
+            $"surfaces={f.Created.Count}");
+        var surface = Assert.Single(f.Created);
+        Assert.Empty(surface.Navigations);
+        var policy = Assert.Single(surface.Policies);
+        var served = policy.Evaluate(policy.EntryUrl, "GET", PreviewRequestKind.Document, null);
+        Assert.Equal(Html, Encoding.UTF8.GetString(served.Resource!.GetContent()));
+        Assert.DoesNotContain(f.Folder, policy.EntryUrl, StringComparison.Ordinal);
+    }
+
+    // A sibling folder sharing the workspace name as a prefix ("<ws>-sibling"), or any other
+    // folder outside the workspace, is not inside it: explicit HTML there keeps the document tab.
+    [Theory]
+    [InlineData("-sibling")]
+    [InlineData("-outside-elsewhere")]
+    public async Task HtmlLinkPreview_SiblingPrefixOrOutsideFileUriKeepsDocumentFallback(string suffix)
+    {
+        using var f = new Fixture();
+        var other = f.Folder + suffix;
+        Directory.CreateDirectory(other);
+        try
+        {
+            var file = Path.Combine(other, "page.html");
+            File.WriteAllText(file, Html);
+            var target = "file://" + string.Join('/', file.Split('/').Select(Uri.EscapeDataString));
+
+            await f.Vm.OpenMarkdownLinkAsync(f.Row, target);
+
+            Assert.Empty(f.Opened);
+            Assert.Empty(f.Created);
+            Assert.Empty(f.ReaderCalls);
+            Assert.False(f.Vm.ShowingBrowserPreview);
+            Assert.True(f.Vm.ShowingDocumentPreview);
+            Assert.Equal(Html, f.Vm.PreviewDocument!.Document.Text);
+        }
+        finally
+        {
+            Directory.Delete(other, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void HtmlLinkPreview_WorkspaceContainmentUsesWholeComponents()
+    {
+        var root = OperatingSystem.IsWindows() ? @"C:\work\ws" : "/work/ws";
+        string P(params string[] parts) => Path.Combine([root, .. parts]);
+        Assert.True(WorkspaceViewModel.IsInsideWorkspace(root, P("a.html")));
+        Assert.True(WorkspaceViewModel.IsInsideWorkspace(root, P("site", "docs", "a.html")));
+        Assert.False(WorkspaceViewModel.IsInsideWorkspace(root, root));
+        Assert.False(WorkspaceViewModel.IsInsideWorkspace(root, root + "-sibling" + Path.DirectorySeparatorChar + "a.html"));
+        Assert.False(WorkspaceViewModel.IsInsideWorkspace(root, root + "x.html"));
+        Assert.False(WorkspaceViewModel.IsInsideWorkspace(root, P("..", "other", "a.html")));
+        Assert.False(WorkspaceViewModel.IsInsideWorkspace(root.ToUpperInvariant(), P("a.html")));
+        Assert.False(WorkspaceViewModel.IsInsideWorkspace("", P("a.html")));
+        if (OperatingSystem.IsMacOS())
+        {
+            Assert.True(WorkspaceViewModel.IsInsideWorkspace("/private/tmp/ws", "/tmp/ws/a.html"));
+            Assert.True(WorkspaceViewModel.IsInsideWorkspace("/tmp/ws", "/private/tmp/ws/a.html"));
+            Assert.False(WorkspaceViewModel.IsInsideWorkspace("/tmp/ws", "/private/tmp/ws-sibling/a.html"));
+        }
+    }
+
+    [Fact]
     public async Task HtmlLinkPreview_IsIsolatedFromOriginExternalAndAgentActions()
     {
         using var f = new Fixture();

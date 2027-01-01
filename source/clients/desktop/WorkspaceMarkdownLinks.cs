@@ -78,8 +78,11 @@ public sealed partial class WorkspaceViewModel
             // Authorized, complete workspace HTML (WorkspaceDocument refuses oversized files rather
             // than truncating) renders in an isolated local preview under BrowserBeta. Otherwise,
             // or if the preview cannot open, the existing document tab is the fallback.
-            if (document != null && absolute == null && BrowserBeta && IsHtmlDocument(document) &&
-                OpenHtmlPreview(document) != null)
+            // A validated explicit file:/// link qualifies only when it lies inside the current
+            // workspace (component-wise, ordinal); it previews under its basename only.
+            if (document != null && BrowserBeta && IsHtmlDocument(document) &&
+                (absolute == null || IsInsideWorkspace(folder, absolute)) &&
+                OpenHtmlPreview(absolute == null ? document : document with { Path = Path.GetFileName(absolute) }) != null)
                 return;
             if (document != null)
                 ShowDocument(chat, absolute == null ? folder : Path.GetDirectoryName(absolute)!, document);
@@ -162,6 +165,36 @@ public sealed partial class WorkspaceViewModel
         var end = authority.IndexOfAny('/', '?', '#');
         if (end >= 0) authority = authority[..end];
         return authority.Contains('@') ? null : url;
+    }
+
+    /// True when the already-validated absolute path is strictly below the workspace folder.
+    /// Compares whole path components with ordinal case, so a sibling such as "work-other"
+    /// never matches "work". Both sides get the same fixed macOS /tmp alias; no links resolved.
+    internal static bool IsInsideWorkspace(string folder, string absolute)
+    {
+        if (string.IsNullOrEmpty(folder) || !Path.IsPathFullyQualified(folder) ||
+            !Path.IsPathFullyQualified(absolute)) return false;
+        string[] Components(string path)
+        {
+            path = LocalFileLink.ExplicitPath(path);
+            if (OperatingSystem.IsMacOS() && path == "/tmp") path = "/private/tmp";
+            return path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .Where(part => part.Length > 0).ToArray();
+        }
+        string[] root, file;
+        try
+        {
+            root = Components(Path.GetFullPath(folder));
+            file = Components(absolute);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+        if (file.Length <= root.Length || file.Any(part => part is "." or "..")) return false;
+        for (var i = 0; i < root.Length; i++)
+            if (!string.Equals(root[i], file[i], StringComparison.Ordinal)) return false;
+        return true;
     }
 
     private static bool IsRelativeLink(string target)
