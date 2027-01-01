@@ -9,6 +9,9 @@ namespace Cercano.Desktop;
 
 internal enum UpdateStep { Preflight, DesktopBuild, Agent, Validation, Relaunch }
 
+// The updater process operation in flight when an I/O error was raised, if known.
+internal enum UpdateOperation { None, StartProcess, CloseInput, ReadProgress, ReadResult, WaitForExit }
+
 // Reason is always fixed text, optionally with a compiler code and a source file
 // name and line. Raw output, paths and exception messages never get here.
 internal sealed class UpdateFailure(UpdateStep step, string reason, int? exitCode = null) : Exception(reason)
@@ -33,15 +36,44 @@ internal sealed class UpdateFailure(UpdateStep step, string reason, int? exitCod
     internal string Details => $"Cercano update failed\nTime (UTC): {Utc:yyyy-MM-dd HH:mm:ss}\nStep: {StepName}\nReason: {reason}" +
         (exitCode is { } code ? $"\nExit status: {code}" : "");
 
-    internal static UpdateFailure From(Exception error, UpdateStep step) => error as UpdateFailure ?? new(step, error switch
+    internal static UpdateFailure From(Exception error, UpdateStep step, UpdateOperation operation = UpdateOperation.None) =>
+        error as UpdateFailure ?? new(step, error switch
     {
         Win32Exception when step == UpdateStep.Preflight => "Python 3 could not be started. Check that python3 is installed.",
         Win32Exception => "A required program could not be started.",
         UnauthorizedAccessException => "Permission was denied for a required file.",
         InvalidDataException or JsonException => "A required file had unexpected content.",
-        IOException => "A required file could not be read or written.",
+        IOException io => Io(io, operation),
         _ => $"Unexpected error ({error.GetType().Name})."
     });
+
+    // Fixed wording per operation plus, at most, a numeric OS error code.
+    private static string Io(IOException error, UpdateOperation operation)
+    {
+        var missing = error is FileNotFoundException or DirectoryNotFoundException;
+        var action = operation switch
+        {
+            UpdateOperation.StartProcess => "The updater process could not be started",
+            UpdateOperation.CloseInput => "The updater input could not be closed",
+            UpdateOperation.ReadProgress => "The updater progress output could not be read",
+            UpdateOperation.ReadResult => "The updater result could not be read",
+            UpdateOperation.WaitForExit => "The updater process could not be waited for",
+            _ => null
+        };
+        if (action == null)
+            return missing ? "A required file or folder was not found." : "A required file could not be read or written.";
+        if (missing) return action + " because a required file or folder was not found.";
+        return ErrorCode(error.HResult) is { } code ? $"{action} (error {code})." : action + ".";
+    }
+
+    // Keeps Unix errno values and Win32 codes wrapped in an HRESULT. Managed
+    // HRESULTs such as the generic COR_E_IO say nothing beyond the type.
+    private static int? ErrorCode(int hresult) => hresult switch
+    {
+        > 0 and < 4096 => hresult,
+        _ when ((uint)hresult & 0xFFFF0000u) == 0x80070000u && (hresult & 0xFFFF) != 0 => hresult & 0xFFFF,
+        _ => null
+    };
 }
 
 // Classifies updater output as it streams. Only allowlisted facts are retained.
@@ -52,6 +84,7 @@ internal sealed partial class UpdateOutput
     private int? childExit;
 
     internal UpdateStep Step { get; set; } = UpdateStep.Preflight;
+    internal UpdateOperation Operation { get; set; }
 
     internal UpdateFailure Failure(int exitCode) => new(Step, reasons.Count > 0 ? string.Join(" ", reasons)
         : "The step failed without a recognized error. Run the build in a terminal to see its full output.", childExit ?? exitCode);

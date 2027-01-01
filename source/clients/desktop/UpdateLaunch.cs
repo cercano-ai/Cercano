@@ -29,7 +29,31 @@ internal static class UpdateLaunch
     {
         var output = new UpdateOutput();
         try { await RunAsync(project, store, chat, daylight, current, token, report, handoff, captureDrafts, viewedChat, output); }
-        catch (Exception error) when (!token.IsCancellationRequested) { throw UpdateFailure.From(error, output.Step); }
+        catch (Exception error) when (!token.IsCancellationRequested) { throw UpdateFailure.From(error, output.Step, output.Operation); }
+    }
+
+    // Records which updater process operation is in flight; cleared only when it succeeds.
+    internal static async Task During(UpdateOutput diagnostics, UpdateOperation operation, Func<Task> action)
+    {
+        diagnostics.Operation = operation;
+        await action();
+        diagnostics.Operation = UpdateOperation.None;
+    }
+
+    private static async Task<T> During<T>(UpdateOutput diagnostics, UpdateOperation operation, Func<Task<T>> action)
+    {
+        diagnostics.Operation = operation;
+        var result = await action();
+        diagnostics.Operation = UpdateOperation.None;
+        return result;
+    }
+
+    private static T Doing<T>(UpdateOutput diagnostics, UpdateOperation operation, Func<T> action)
+    {
+        diagnostics.Operation = operation;
+        var result = action();
+        diagnostics.Operation = UpdateOperation.None;
+        return result;
     }
 
     private static async Task RunAsync(string project, string store, string chat, bool daylight,
@@ -51,12 +75,13 @@ internal static class UpdateLaunch
         var checkout = Path.GetFullPath(Path.Combine(project, "..", "..", ".."));
         build.Environment["CERCANO_REPO"] = checkout;
         build.Environment["CERCANO_DEVELOPMENT_STATE"] = state;
-        using var process = Process.Start(build) ?? throw new IOException();
-        process.StandardInput.Close();
+        using var process = Doing(diagnostics, UpdateOperation.StartProcess, () => Process.Start(build) ?? throw new IOException());
+        Doing(diagnostics, UpdateOperation.CloseInput, () => { process.StandardInput.Close(); return true; });
         var stdout = process.StandardOutput.ReadToEndAsync(token);
-        await ReadProgressAsync(process.StandardError, report, token, diagnostics.Observe);
-        var output = await stdout;
-        await process.WaitForExitAsync(token);
+        await During(diagnostics, UpdateOperation.ReadProgress,
+            () => ReadProgressAsync(process.StandardError, report, token, diagnostics.Observe));
+        var output = await During(diagnostics, UpdateOperation.ReadResult, () => stdout);
+        await During(diagnostics, UpdateOperation.WaitForExit, () => process.WaitForExitAsync(token));
         var selection = output.TrimEnd('\r','\n');
         if (process.ExitCode != 0) throw diagnostics.Failure(process.ExitCode);
         diagnostics.Step = UpdateStep.Validation;
