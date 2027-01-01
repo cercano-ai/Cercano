@@ -130,10 +130,12 @@ public sealed class OrganizerReview
         else changed = true;
     }
 
-    // A bound review can only target projects the agent gave references for, and only when the
-    // run allowed matching existing projects.
-    private bool CanTarget(string projectId) =>
-        Binding == null || (Scope.MatchExisting && Binding.ProjectRefs.ContainsKey(projectId));
+    /// <summary>
+    /// Whether chats can move to this existing project: the run allowed matching existing projects and,
+    /// for a bound review, the agent gave the project a reference.
+    /// </summary>
+    public bool CanTarget(string projectId) =>
+        Scope.MatchExisting && (Binding == null || Binding.ProjectRefs.ContainsKey(projectId));
     /// <summary>Chats dropped by the last refresh because they were filed elsewhere or disappeared.</summary>
     public int DroppedByRefresh { get; private set; }
 
@@ -143,6 +145,9 @@ public sealed class OrganizerReview
     public IReadOnlyList<string> NeedsReview => review;
     public IReadOnlyList<string> LeftUnfiled => unfiled;
     public IReadOnlyList<ProjectInfo> Projects => projects;
+    /// <summary>Existing projects holding no suggested chats, by name. For display only: they are not groups, so they never reach counts or Apply.</summary>
+    public IEnumerable<ProjectInfo> ProjectsWithoutSuggestions => projects.Where(p => groups.All(g => g.ProjectId != p.Id))
+        .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id, StringComparer.Ordinal);
 
     public ChatSummary? Chat(string id) => chats.GetValueOrDefault(id);
     public string Title(string id) => chats.TryGetValue(id, out var c) && !string.IsNullOrWhiteSpace(c.Title) ? c.Title : "Untitled chat";
@@ -239,27 +244,49 @@ public sealed class OrganizerReview
         return true;
     }
 
-    /// <summary>Moves every chat of <paramref name="sourceKey"/> into <paramref name="targetKey"/> and removes the source.</summary>
-    public bool Merge(string sourceKey, string targetKey)
+    /// <summary>
+    /// Moves every suggested chat of <paramref name="sourceKey"/> to another group or existing project and removes
+    /// the source group. Returns the target, or null when nothing changed.
+    /// </summary>
+    public OrganizerGroup? MoveAll(string sourceKey, OrganizerDestination to)
     {
-        if (sourceKey == targetKey || Group(sourceKey) is not { } source || Group(targetKey) is not { } target) return false;
+        if (Group(sourceKey) is not { Members.Count: > 0 } source || Target(to, sourceKey) is not { } target) return null;
+        // Excluded chats stay excluded unless they join a group that is included.
+        target.Included = source.Included || (target.Members.Count != 0 && target.Included);
         target.Members.AddRange(source.Members);
-        target.Included |= source.Included && source.Members.Count != 0;
         groups.Remove(source);
-        return true;
+        return target;
+    }
+
+    /// <summary>Every project, suggested or existing, that all chats of <paramref name="groupKey"/> could move to.</summary>
+    public IReadOnlyList<OrganizerDestination> GroupDestinations(string groupKey) => ProjectDestinations(groupKey);
+
+    private List<OrganizerDestination> ProjectDestinations(string? current)
+    {
+        var list = new List<OrganizerDestination>();
+        foreach (var g in groups.Where(g => g.Key != current))
+            list.Add(new(g.Kind == OrganizerGroupKind.New ? $"{DisplayName(g)} (new)" : g.Name, g.Key, g.ProjectId, OrganizerPlace.Group));
+        // Any existing project may be chosen by hand, even one the model did not suggest.
+        foreach (var p in ProjectsWithoutSuggestions.Where(p => CanTarget(p.Id)))
+            list.Add(new(p.Name, null, p.Id, OrganizerPlace.ExistingProject));
+        return list;
+    }
+
+    // The group a destination names, or null when it is unavailable or is where the chats already are.
+    // An existing project becomes a group only here, when chats actually move to it.
+    private OrganizerGroup? Target(OrganizerDestination to, string from)
+    {
+        if (to.Place == OrganizerPlace.Group) return Group(to.GroupKey ?? "") is { } group && group.Key != from ? group : null;
+        if (to.Place != OrganizerPlace.ExistingProject || projects.FirstOrDefault(p => p.Id == to.ProjectId) is not { } project ||
+            !CanTarget(project.Id) || ExistingKey(project.Id) == from) return null;
+        return Group(ExistingKey(project.Id)) ?? AddGroup(OrganizerGroupKind.Existing, project.Id, project.Name);
     }
 
     /// <summary>Every place <paramref name="chatId"/> could go other than where it is now.</summary>
     public IReadOnlyList<OrganizerDestination> Destinations(string chatId)
     {
         var current = PlaceOf(chatId);
-        var list = new List<OrganizerDestination>();
-        foreach (var g in groups.Where(g => g.Key != current))
-            list.Add(new(g.Kind == OrganizerGroupKind.New ? $"{DisplayName(g)} (new)" : g.Name, g.Key, g.ProjectId, OrganizerPlace.Group));
-        // Any existing project may be chosen by hand, even one the model did not suggest.
-        foreach (var p in projects.Where(p => groups.All(g => g.ProjectId != p.Id) && CanTarget(p.Id))
-                     .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id, StringComparer.Ordinal))
-            list.Add(new(p.Name, null, p.Id, OrganizerPlace.ExistingProject));
+        var list = ProjectDestinations(current);
         if (current != NeedsReviewKey) list.Add(new("Needs review", null, null, OrganizerPlace.NeedsReview));
         if (current != UnfiledKey) list.Add(new("Leave unfiled", null, null, OrganizerPlace.Unfiled));
         return list;
@@ -279,13 +306,8 @@ public sealed class OrganizerReview
         OrganizerGroup? target = null;
         switch (to.Place)
         {
-            case OrganizerPlace.Group:
-                if ((target = Group(to.GroupKey ?? "")) == null || target.Key == from) return false;
-                break;
-            case OrganizerPlace.ExistingProject:
-                if (projects.FirstOrDefault(p => p.Id == to.ProjectId) is not { } project ||
-                    !CanTarget(project.Id)) return false;
-                target = Group(ExistingKey(project.Id)) ?? AddGroup(OrganizerGroupKind.Existing, project.Id, project.Name);
+            case OrganizerPlace.Group or OrganizerPlace.ExistingProject:
+                if ((target = Target(to, from)) == null) return false;
                 break;
             case OrganizerPlace.NeedsReview when from == NeedsReviewKey:
             case OrganizerPlace.Unfiled when from == UnfiledKey:
@@ -333,8 +355,9 @@ public sealed class OrganizerReview
         if (name.Length == 0) return "Name every new project.";
         if (name.EnumerateRunes().Count() > MaxNameLength) return $"Project names can have at most {MaxNameLength} characters.";
         if (name.Any(char.IsControl) || HasLoneSurrogate(name)) return "Project names cannot contain control or invalid characters.";
-        return projects.Any(p => SameName(p.Name, name))
-            ? $"A project named “{name}” already exists. Merge into it or choose another name." : null;
+        var taken = projects.Where(p => SameName(p.Name, name)).ToList();
+        return taken.Count == 0 ? null : $"A project named “{name}” already exists. " +
+            (taken.Any(p => CanTarget(p.Id)) ? "Move the chats there or choose another name." : "Choose another name.");
     }
 
     private static bool HasLoneSurrogate(string text)
@@ -372,7 +395,7 @@ public sealed class OrganizerReview
         foreach (var g in create)
             if (NameProblem(g.Name) is { } problem) problems.Add(problem);
         foreach (var dup in create.Where(g => Clean(g.Name).Length != 0).GroupBy(g => Clean(g.Name), StringComparer.CurrentCultureIgnoreCase).Where(d => d.Count() > 1))
-            problems.Add($"Two new projects are named “{dup.Key}”. Merge them or rename one.");
+            problems.Add($"Two new projects are named “{dup.Key}”. Rename one, or move all chats from one to the other.");
         if (expired) problems.Add("This review expired. Go Back and analyze again to apply.");
         else if (NeedsAnalysis && Binding != null) problems.Add("Projects changed since this analysis. Go Back and analyze again to apply.");
         var excluded = groups.Where(g => !g.Included).Sum(g => g.Members.Count);

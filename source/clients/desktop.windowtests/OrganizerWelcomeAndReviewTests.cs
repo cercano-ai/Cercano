@@ -120,12 +120,12 @@ public sealed partial class OrganizerEditingTests
         var w = f.Window;
         await ReviewAsync(f);
         var texts = OverlayTexts(w);
-        Assert.Contains("Existing · 1 chat", texts);
+        Assert.Contains("1 suggested addition", texts);
         Assert.Contains("New · 3 chats", texts);
         Assert.Contains("New · 2 chats", texts);
         Assert.Contains("Cercano could not place these chats. They stay unfiled unless you move them.", texts);
         Assert.DoesNotContain(texts, t => t.StartsWith("Invoice export")); // chat lists start folded
-        Assert.Equal(["Merge into", "Exclude"], Items(OpenButtonMenu(w, "more:existing:p-docs")).Select(i => (string)i.Header!).ToArray());
+        Assert.Equal([MoveAll, "Exclude"], Items(OpenButtonMenu(w, "more:existing:p-docs")).Select(i => (string)i.Header!).ToArray());
     }
 
     [AvaloniaFact]
@@ -161,7 +161,7 @@ public sealed partial class OrganizerEditingTests
         Press(w, Tagged<Button>(w, $"expand:{billing}"), PhysicalKey.Enter);
         Pick(w, "move:b1", "Leave unfiled");
         await WaitAsync(w, () => Focused(w)?.Tag as string == "move:b2"); // the next chat in the list
-        Activate(Items(Merge(OpenButtonMenu(w, $"more:{billing}"))).Single(i => (string?)i.Header == "Infra (new)"));
+        Activate(Items(MoveAllMenu(OpenButtonMenu(w, $"more:{billing}"))).Single(i => (string?)i.Header == "Infra (new)"));
         await WaitAsync(w, () => Focused(w)?.Tag as string == $"more:{infra}");
     }
 
@@ -180,7 +180,7 @@ public sealed partial class OrganizerEditingTests
         await WaitAsync(w, () => f.Model.OrganizerStep == OrganizerStep.Review);
         var texts = OverlayTexts(w);
         Assert.Contains("New · 30 chats", texts);
-        Assert.Contains("Existing · 1 chat", texts);
+        Assert.Contains("1 suggested addition", texts);
         Assert.Contains("Needs review (1)", texts);
         Assert.Equal("31 chats would move; 1 chat would stay unfiled.", Summary(w));
         // Expanding the long list keeps the summary and actions in view, and focus on its row.

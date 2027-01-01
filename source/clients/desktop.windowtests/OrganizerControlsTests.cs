@@ -119,7 +119,7 @@ public sealed partial class OrganizerEditingTests
         AssertDisclosure(Tagged<Button>(w, $"expand:{key}"), "Chats in Billing", "Hide chats", open: true);
 
         AssertIcon(Tagged<Button>(w, $"more:{key}"), "More actions for Billing", "More actions");
-        AssertIcon(Tagged<Button>(w, "move:b1"), "Move Invoice export", "Move chat");
+        AssertIcon(Tagged<Button>(w, "move:b1"), "Move Invoice export to…", "Move chat to…");
         foreach (var tag in new[] { $"expand:{key}", $"more:{key}", "move:b1", "move:n1" })
         {
             var button = Tagged<Button>(w, tag);

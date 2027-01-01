@@ -508,16 +508,22 @@ public partial class MainWindow
     {
         organizerHeading!.Text = "Review suggestions";
         if (model.OrganizerReview is not { } review) return null;
-        var panel = SettingsUi.Stack(18, OrganizerText("These are suggested projects for your unfiled chats. Select a project to show or hide its chats. " +
-            "Use the ellipsis icon to rename, merge or exclude a project, and the folder icon to move a chat. Nothing changes until you choose Apply."));
+        var panel = SettingsUi.Stack(18, OrganizerText("These are suggested projects for your unfiled chats. Select a project to show or hide its suggested chats. " +
+            "Use the folder icon to move one chat, or the ellipsis icon to move all of a project’s suggested chats, rename or exclude. " +
+            "Only the chats listed here move. Chats already in your projects stay where they are. Nothing changes until you choose Apply."));
         if (review.Truncated) panel.Children.Add(OrganizerText("Only part of your history was analyzed. Run again later for the rest.", muted: true));
-        void AddGroups(string title, IEnumerable<OrganizerGroup> groups)
+        void AddSection(string title, IEnumerable<Control> rows)
         {
-            var rows = groups.Select(g => GroupRow(model, review, g)).ToArray();
-            if (rows.Length != 0) panel.Children.Add(SettingsUi.Group(title, rows));
+            var all = rows.ToArray();
+            if (all.Length != 0) panel.Children.Add(SettingsUi.Group(title, all));
         }
-        AddGroups("Existing projects", review.ExistingGroups);
-        AddGroups("New projects", review.NewGroups);
+        // Every existing project is listed: those with suggestions first, then the rest by name.
+        var existing = review.ExistingGroups.Select(g => GroupRow(model, review, g))
+            .Concat(review.ProjectsWithoutSuggestions.Select(p => EmptyProjectRow(review, p))).ToList();
+        if (existing.Count != 0 && !review.Scope.MatchExisting)
+            existing.Insert(0, OrganizerText("Shown for reference. Matching existing projects was off for this analysis, so chats cannot move here."));
+        AddSection("Existing projects", existing);
+        AddSection("New projects", review.NewGroups.Select(g => GroupRow(model, review, g)));
         if (review.NeedsReview.Count != 0)
         {
             var section = LooseGroup(model, review, "Needs review", "Cercano could not place these chats. They stay unfiled unless you move them.", review.NeedsReview);
@@ -552,12 +558,26 @@ public partial class MainWindow
 
     private static string Chats(int n) => n == 1 ? "1 chat" : $"{n} chats";
 
+    private static string Additions(int n) => n == 0 ? "No suggested additions" : n == 1 ? "1 suggested addition" : $"{n} suggested additions";
+
+    // An existing project with nothing suggested: text only, with nothing to open or act on.
+    private static Control EmptyProjectRow(OrganizerReview review, ProjectInfo project)
+    {
+        var row = SettingsUi.Stack(4, SettingsUi.Text(project.Name, 16, "Muted"), SettingsUi.Text(Additions(0)));
+        // Matching being off covers every project and is explained once, above the rows.
+        if (review.Scope.MatchExisting && !review.CanTarget(project.Id))
+            row.Children.Add(SettingsUi.Text("Not in this analysis. Analyze again to move chats here."));
+        row.Margin = new(QuietButton.LabelInset, 4, 0, 4); // in line with the other rows' labels
+        row.Tag = $"project:{project.Id}";
+        return row;
+    }
+
     // One destination: its name, kind and chat count, with the chat list and other edits a step away.
     private Control GroupRow(WorkspaceViewModel model, OrganizerReview review, OrganizerGroup group)
     {
         var display = OrganizerReview.DisplayName(group);
         var isNew = group.Kind == OrganizerGroupKind.New;
-        var detail = SettingsUi.Text($"{(isNew ? "New" : "Existing")} · {Chats(group.Chats.Count)}" + (group.Included ? "" : " · Excluded, stays unfiled"));
+        var detail = SettingsUi.Text((isNew ? $"New · {Chats(group.Chats.Count)}" : Additions(group.Chats.Count)) + (group.Included ? "" : " · Excluded, stays unfiled"));
         var more = IconAction(EllipsisIcon, "More actions", $"More actions for {display}", $"more:{group.Key}");
         // Items are read when the menu opens, so a rename typed since the last redraw shows.
         Menu(more, () => GroupActions(model, review, group));
@@ -586,14 +606,11 @@ public partial class MainWindow
                 group.RenameFrom = group.Name;
                 Edited(model, $"name:{group.Key}");
             });
-        var targets = review.Groups.Where(t => t.Key != group.Key).Select(t => new MenuEntry(
-            t.Kind == OrganizerGroupKind.New ? $"{OrganizerReview.DisplayName(t)} (new)" : t.Name,
-            () =>
-            {
-                review.Merge(group.Key, t.Key);
-                Edited(model, $"more:{t.Key}");
-            })).ToArray();
-        if (targets.Length != 0) yield return new("Merge into", null, targets);
+        var targets = review.GroupDestinations(group.Key).Select(d => new MenuEntry(d.Label,
+            () => Edited(model, $"more:{(review.MoveAll(group.Key, d) ?? group).Key}"))).ToArray();
+        if (targets.Length != 0)
+            yield return new("Move all chats to…", null, targets, $"Moves only the {Chats(group.Chats.Count)} suggested here." +
+                (group.Kind == OrganizerGroupKind.Existing ? $" Chats already in {group.Name} stay there." : ""));
         yield return new(group.Included ? "Exclude" : "Include", () =>
         {
             review.SetIncluded(group.Key, !group.Included);
@@ -651,7 +668,7 @@ public partial class MainWindow
     {
         var title = review.Title(chatId);
         var folder = review.Chat(chatId)?.Project is { Length: > 0 } dir ? Path.GetFileName(dir.TrimEnd('/', '\\')) : "";
-        var move = IconAction(MoveToFolderIcon, "Move chat", $"Move {title}", $"move:{chatId}");
+        var move = IconAction(MoveToFolderIcon, "Move chat to…", $"Move {title} to…", $"move:{chatId}");
         Menu(move, () =>
         {
             var entries = review.Destinations(chatId).Select(d => new MenuEntry(d.Label, () => MoveChat(model, review, chatId, d)));
@@ -738,7 +755,7 @@ public partial class MainWindow
             opener.Focus(NavigationMethod.Tab);
     }
 
-    private sealed record MenuEntry(string Label, Action? Pick, IReadOnlyList<MenuEntry>? Children = null);
+    private sealed record MenuEntry(string Label, Action? Pick, IReadOnlyList<MenuEntry>? Children = null, string? Help = null);
 
     // Attaches a menu to the button whose items are rebuilt from current review data each time it
     // opens (button activation or the platform context gesture). Nothing is redrawn, so focus stays put.
@@ -750,6 +767,7 @@ public partial class MainWindow
         {
             var item = new MenuItem { Header = entry.Label };
             AutomationProperties.SetName(item, entry.Label);
+            if (entry.Help != null) AutomationProperties.SetHelpText(item, entry.Help);
             foreach (var child in entry.Children ?? []) item.Items.Add(Build(child));
             if (entry.Pick is { } pick) item.Click += (_, _) => pick();
             return item;

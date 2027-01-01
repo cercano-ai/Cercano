@@ -14,7 +14,7 @@ using Xunit;
 namespace Cercano.Desktop.WindowTests;
 
 // Phase 5 items 2-4 in the real window: editing the organizer review. Keyboard navigation, the
-// per-run scope reset, rename, merge, moving one chat, excluding a group, Needs review, the exact
+// per-run scope reset, rename, moving one chat or a whole group, excluding a group, Needs review, the exact
 // preview and confirmation counts, Back, a failed Apply keeping the review, a stale refresh, and a
 // second Apply while one is in flight. A synthetic session (fake chats, in-memory project store,
 // scripted analysis), a temporary navigation file and an isolated HOME only; no agent or user data.
@@ -114,10 +114,10 @@ public sealed partial class OrganizerEditingTests
         Assert.Equal(0, f.Store.Applies);
     }
 
-    // ---- rename, merge, move, exclusion, exact counts ----
+    // ---- rename, move all, move one, exclusion, exact counts ----
 
     [AvaloniaFact]
-    public async Task RenameMergeMoveAndExcludeProduceTheExactPreviewAndBatch()
+    public async Task RenameMoveAllMoveOneAndExcludeProduceTheExactPreviewAndBatch()
     {
         await using var f = await Fixture.StartAsync();
         var w = f.Window;
@@ -127,24 +127,24 @@ public sealed partial class OrganizerEditingTests
         // Rename: invalid names block Continue with a reason, a valid one is kept.
         var billing = f.Model.OrganizerReview!.NewGroups.Single(g => g.Name == "Billing");
         Rename(w, billing.Key, "docs");
-        Assert.Equal("A project named “docs” already exists. Merge into it or choose another name.", Summary(w));
+        Assert.Equal("A project named “docs” already exists. Move the chats there or choose another name.", Summary(w));
         Assert.False(Tagged<Button>(w, "organizer-continue").IsEnabled);
         Rename(w, billing.Key, "");
         Assert.Equal("Name every new project.", Summary(w));
         Assert.False(Tagged<Button>(w, "organizer-continue").IsEnabled);
         var infra = f.Model.OrganizerReview!.NewGroups.Single(g => g.Name == "Infra");
         Rename(w, billing.Key, " infra ");
-        Assert.Equal("Two new projects are named “infra”. Merge them or rename one.", Summary(w));
+        Assert.Equal("Two new projects are named “infra”. Rename one, or move all chats from one to the other.", Summary(w));
         Rename(w, billing.Key, "Finance");
         Assert.Equal("6 chats would move; 1 chat would stay unfiled.", Summary(w));
         Assert.Equal("Finance", billing.Name);
 
-        // Merge Infra into Finance from the keyboard.
-        var menu = Merge(OpenButtonMenu(w, $"more:{infra.Key}"));
+        // Move all Infra chats to Finance from the keyboard.
+        var menu = MoveAllMenu(OpenButtonMenu(w, $"more:{infra.Key}"));
         // Renaming skips the redraw to keep focus in the name box; the menu still shows the new name
         // because its labels are read from the review when it opens.
-        Assert.Equal(["Docs", "Finance (new)"], Items(menu).Select(i => AutomationProperties.GetName(i)!).ToArray());
-        Assert.Equal(["Docs", "Finance (new)"], Items(menu).Select(i => (string)i.Header!).ToArray());
+        Assert.Equal(["Docs", "Finance (new)", "Ops"], Items(menu).Select(i => AutomationProperties.GetName(i)!).ToArray());
+        Assert.Equal(["Docs", "Finance (new)", "Ops"], Items(menu).Select(i => (string)i.Header!).ToArray());
         Activate(Items(menu).Single(i => AutomationProperties.GetName(i) == "Finance (new)"));
         Settle(w);
         var review = f.Model.OrganizerReview!;
@@ -255,7 +255,7 @@ public sealed partial class OrganizerEditingTests
         Press(w, Tagged<Button>(w, "organizer-back"), PhysicalKey.Enter);
         Assert.Equal(OrganizerStep.Review, f.Model.OrganizerStep);
         Assert.Equal("Finance", Tagged<TextBox>(w, $"name:{billing.Key}").Text);
-        Assert.Contains("Existing · 1 chat · Excluded, stays unfiled", OverlayTexts(w));
+        Assert.Contains("1 suggested addition · Excluded, stays unfiled", OverlayTexts(w));
         Assert.Equal("5 chats would move; 2 chats would stay unfiled.", Summary(w));
 
         Press(w, Tagged<Button>(w, "organizer-back"), PhysicalKey.Enter);
@@ -477,14 +477,6 @@ public sealed partial class OrganizerEditingTests
     {
         Activate(Items(OpenButtonMenu(w, tag)).Single(i => AutomationProperties.GetName(i) == item));
         Settle(w);
-    }
-
-    private static MenuItem Merge(ContextMenu menu)
-    {
-        var merge = Items(menu).Single(i => (string?)i.Header == "Merge into");
-        merge.IsSubMenuOpen = true;
-        Settle(merge);
-        return merge;
     }
 
     private static MenuItem[] Items(ItemsControl menu) => menu.Items.OfType<MenuItem>().ToArray();

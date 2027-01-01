@@ -70,10 +70,10 @@ public sealed partial class OrganizerEditingTests
         Check(box, "rename");
 
         // Menus, including a submenu and a highlighted item.
-        var merge = Merge(OpenButtonMenu(w, $"more:{key}"));
-        Check(Popup(Items(merge)[0]), "submenu");
-        Check(Popup(merge), "group menu");
-        ((ContextMenu)merge.Parent!).Close();
+        var all = MoveAllMenu(OpenButtonMenu(w, $"more:{key}"));
+        Check(Popup(Items(all)[0]), "submenu");
+        Check(Popup(all), "group menu");
+        ((ContextMenu)all.Parent!).Close();
         var menu = OpenButtonMenu(w, "move:n1");
         Items(menu)[0].Focus(NavigationMethod.Tab);
         Check(Popup(menu), "chat menu");

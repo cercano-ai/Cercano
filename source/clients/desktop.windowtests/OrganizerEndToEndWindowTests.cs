@@ -198,6 +198,47 @@ public sealed class OrganizerEndToEndWindowTests
         Assert.Empty(Memberships(model));
     }
 
+    // The real agent gives references for projects it suggested nothing for, accepts a whole group moved
+    // to one, and undoes that in one step without touching the chat already filed there.
+    [AvaloniaFact]
+    public async Task SuggestedGroupMovesToAnExistingProjectWithNoSuggestionsAndIsUndone()
+    {
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux()) return;
+        await using var f = await Fixture.StartAsync();
+        var (window, model) = (f.Window, f.Model);
+        await WaitAsync(window, () => model.OrganizerStep == OrganizerStep.Scope);
+        Assert.Equal(ProjectOutcome.Applied, await model.ChangeProjectsAsync(ProjectChange.Create("Ledger")));
+        var ledger = ProjectId(model, "Ledger");
+        Assert.Equal(ProjectOutcome.Applied, await model.ChangeProjectsAsync(ProjectChange.Move("term-31", ledger)));
+        Settle(window); // the scope step redraws with the new count
+        Click(window, Tagged(window, "organizer-analyze"));
+        await WaitAsync(window, () => model.OrganizerStep == OrganizerStep.Review);
+        var review = model.OrganizerReview!;
+        Assert.Empty(review.ExistingGroups);
+        Assert.Contains("No suggested additions", Texts(window)); // not the one chat Ledger already holds
+
+        var more = Tagged(window, $"more:{review.NewGroups.Single(g => g.Name == "Billing").Key}");
+        Assert.True(more.Focus(NavigationMethod.Tab));
+        Press(window, PhysicalKey.Enter);
+        var all = Assert.Single(more.ContextMenu!.Items.OfType<MenuItem>(), i => (string?)i.Header == "Move all chats to…");
+        Activate(Assert.Single(all.Items.OfType<MenuItem>(), i => (string?)i.Header == "Ledger"));
+        Settle(window);
+        Assert.Contains("10 suggested additions", Texts(window));
+        Assert.Single(Memberships(model)); // still only a draft
+
+        Click(window, Tagged(window, "organizer-continue"));
+        await WaitAsync(window, () => model.OrganizerStep == OrganizerStep.Confirm);
+        Assert.Contains("• Ledger: 10 chats", Texts(window));
+        Click(window, Tagged(window, "organizer-apply"));
+        await WaitAsync(window, () => model.OrganizerStep == OrganizerStep.Closed && model.Projects.Projects.Count == 3);
+        Assert.Equal(11, Memberships(model).Count(m => m.Value == ledger));
+        Assert.Equal(31, Memberships(model).Count);
+
+        UndoByKey(window);
+        await WaitAsync(window, () => model.Projects.Projects.Count == 1);
+        Assert.Equal(new Dictionary<string, string> { ["term-31"] = ledger }, Memberships(model));
+    }
+
     // ---- window helpers ----
 
     private static async Task MoveWithMenuAsync(Window window, WorkspaceViewModel model, string project, string title, string target)
