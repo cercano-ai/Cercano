@@ -98,7 +98,7 @@ public partial class MainWindow
         // The chat list and Settings button come before the recap.
         var recap = Math.Min(RecapHeight, (height - 202) * .35);
         SidebarRecap.ClipToBounds = true;
-        SidebarRecap.Height = recap < 70 ? 0 : recap;
+        SidebarRecap.Height = SidebarRecapHeight(recap); // RecapFold.cs: a folded recap keeps only its header.
         ModelPopoverCard.MaxWidth = Math.Max(0, width - 16);
         PreviewOverlayCard.Margin = new Thickness(
             Math.Clamp((width - 560) * .3, 12, 72), Math.Clamp((height - 400) * .176, 12, 44));

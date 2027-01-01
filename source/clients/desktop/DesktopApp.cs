@@ -94,6 +94,8 @@ public sealed class DesktopApp : Application
                 "Cercano", "window.json"));
             window.LoadAppZoom(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Cercano", "zoom.json"));
+            window.LoadRecapFolds(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Cercano", "recap.json"));
             window.ApplyUpdatePlacement();
             var lifetime = new CancellationTokenSource();
             var token = lifetime.Token;
