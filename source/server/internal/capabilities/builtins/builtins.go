@@ -78,6 +78,9 @@ func Register(reg *capabilities.Registry) {
 	reg.MustRegister(GitSquash())
 	reg.MustRegister(GitBisect())
 	reg.MustRegister(GitStash())
+	if ComputerUseEnabled() {
+		reg.MustRegister(Computer()) // experimental; per-action tier via TierFor
+	}
 	// X-tier
 	reg.MustRegister(RmFile())
 	reg.MustRegister(GitPush())

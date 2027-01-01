@@ -1,0 +1,32 @@
+syntax = "proto3";
+package transportfixture;
+option go_package = "transportfixture/gen;pb";
+option csharp_namespace = "TransportFixture";
+service Probe {
+ rpc Echo(Packet) returns (Packet);
+ rpc Events(Packet) returns (stream Packet);
+ rpc Wait(Packet) returns (Packet);
+ rpc Stats(Packet) returns (Observations);
+}
+message Packet {
+ bytes payload = 1;
+ string nonce = 2;
+ string capture_id = 3;
+ uint32 width = 4;
+ uint32 height = 5;
+ double scale = 6;
+ string coordinate_frame = 7;
+ uint32 sequence = 8;
+}
+
+// Context reasons are reported verbatim, not inferred from client status.
+message ContextEnds {
+ uint32 canceled = 1;
+ uint32 deadline_exceeded = 2;
+ uint32 other = 3;
+ uint32 canceled_before_deadline = 4;
+}
+message Observations {
+ ContextEnds stream = 1;
+ ContextEnds unary = 2;
+}

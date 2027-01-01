@@ -55,3 +55,5 @@ require (
 )
 
 replace cercano/source/server => ../../server
+
+replace cercano/source/computeruse => ../../computeruse

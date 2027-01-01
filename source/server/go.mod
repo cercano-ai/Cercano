@@ -35,6 +35,7 @@ require (
 )
 
 require (
+	cercano/source/computeruse v0.0.0
 	cloud.google.com/go v0.123.0 // indirect
 	cloud.google.com/go/auth v0.17.0 // indirect
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
@@ -106,3 +107,5 @@ require (
 )
 
 replace github.com/bryancostanich/Cercano/source/enterpriseapi => ../enterpriseapi
+
+replace cercano/source/computeruse => ../computeruse
