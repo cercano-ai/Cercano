@@ -302,6 +302,52 @@ public sealed class OrganizerReview
         return true;
     }
 
+    /// <summary>A chat waiting in Needs review can start a new project, if this run allowed new projects (the agent refuses them otherwise).</summary>
+    public bool CanCreateProject(string chatId) => Scope.SuggestNew && review.Contains(chatId);
+
+    /// <summary>Why <paramref name="name"/> cannot name another new project in this review, or null when it can.</summary>
+    public string? NewNameProblem(string name)
+    {
+        if (Clean(name).Length == 0) return "Enter a project name.";
+        if (NameProblem(name) is { } problem) return problem;
+        // Includes excluded groups: including one again must not surface a duplicate.
+        return NewGroups.Any(g => SameName(g.Name, name))
+            ? $"A new project named “{Clean(name)}” is already in this review. Move the chat there or choose another name." : null;
+    }
+
+    /// <summary>Adds an editable new project holding only <paramref name="chatId"/>. Changes nothing when the name or chat is not usable.</summary>
+    public OrganizerGroup? CreateProject(string chatId, string name)
+    {
+        if (!CanCreateProject(chatId) || NewNameProblem(name) != null) return null;
+        Remove(chatId, NeedsReviewKey);
+        var group = AddGroup(OrganizerGroupKind.New, null, Clean(name));
+        group.Members.Add(chatId);
+        return group;
+    }
+
+    private const int MaxNameLength = 120; // code points, as the agent counts them
+
+    private string? NameProblem(string raw)
+    {
+        var name = Clean(raw);
+        if (name.Length == 0) return "Name every new project.";
+        if (name.EnumerateRunes().Count() > MaxNameLength) return $"Project names can have at most {MaxNameLength} characters.";
+        if (name.Any(char.IsControl) || HasLoneSurrogate(name)) return "Project names cannot contain control or invalid characters.";
+        return projects.Any(p => SameName(p.Name, name))
+            ? $"A project named “{name}” already exists. Merge into it or choose another name." : null;
+    }
+
+    private static bool HasLoneSurrogate(string text)
+    {
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (!char.IsSurrogate(text[i])) continue;
+            if (!char.IsSurrogatePair(text, i)) return true;
+            i++; // the pair's second half
+        }
+        return false;
+    }
+
     private void Remove(string chatId, string from)
     {
         if (from == NeedsReviewKey) review.Remove(chatId);
@@ -324,12 +370,7 @@ public sealed class OrganizerReview
         var included = groups.Where(g => g.Included && g.Members.Count != 0).ToList();
         var create = included.Where(g => g.Kind == OrganizerGroupKind.New).ToList();
         foreach (var g in create)
-        {
-            var name = Clean(g.Name);
-            if (name.Length == 0) problems.Add("Name every new project.");
-            else if (projects.Any(p => SameName(p.Name, name)))
-                problems.Add($"A project named “{name}” already exists. Merge into it or choose another name.");
-        }
+            if (NameProblem(g.Name) is { } problem) problems.Add(problem);
         foreach (var dup in create.Where(g => Clean(g.Name).Length != 0).GroupBy(g => Clean(g.Name), StringComparer.CurrentCultureIgnoreCase).Where(d => d.Count() > 1))
             problems.Add($"Two new projects are named “{dup.Key}”. Merge them or rename one.");
         if (expired) problems.Add("This review expired. Go Back and analyze again to apply.");

@@ -94,6 +94,8 @@ public partial class MainWindow
         };
         SettingsUi.UseBodyFont(organizerCard);
         QuietButton.AddStyles(organizerCard.Styles);
+        OrganizerStyles.AddFields(organizerCard.Styles);
+        OrganizerStyles.AddSwitches(organizerCard.Styles);
         KeyboardNavigation.SetIsTabStop(organizerCard, false);
         organizerCard.Bind(Border.BackgroundProperty, organizerCard.GetResourceObservable("Deep"));
         organizerCard.Bind(Border.BorderBrushProperty, organizerCard.GetResourceObservable("Line"));
@@ -489,6 +491,8 @@ public partial class MainWindow
     {
         organizerHeading!.Text = "Analyzing…";
         var progress = new ProgressBar { IsIndeterminate = true, Height = 4 };
+        progress.Bind(ProgressBar.ForegroundProperty, new DynamicResourceExtension("Lime"));
+        progress.Bind(ProgressBar.BackgroundProperty, new DynamicResourceExtension("Line"));
         AutomationProperties.SetName(progress, "Analyzing");
         organizerBody!.Content = new StackPanel
         {
@@ -648,25 +652,90 @@ public partial class MainWindow
         var title = review.Title(chatId);
         var folder = review.Chat(chatId)?.Project is { Length: > 0 } dir ? Path.GetFileName(dir.TrimEnd('/', '\\')) : "";
         var move = IconAction(MoveToFolderIcon, "Move chat", $"Move {title}", $"move:{chatId}");
-        Menu(move, () => review.Destinations(chatId).Select(d => new MenuEntry(d.Label, () => MoveChat(model, review, chatId, d))));
+        Menu(move, () =>
+        {
+            var entries = review.Destinations(chatId).Select(d => new MenuEntry(d.Label, () => MoveChat(model, review, chatId, d)));
+            return review.CanCreateProject(chatId)
+                ? entries.Prepend(new("Create new project…", () => Dispatch(() => _ = CreateOrganizerProjectAsync(model, review, chatId))))
+                : entries;
+        });
         var label = OrganizerText(folder.Length == 0 ? title : $"{title} · {folder}");
         label.Margin = new(0, 0, 12, 0);
         return SettingsUi.Columns("*,Auto", label, move);
     }
 
     // Focus stays in the list being worked through, else follows the chat.
-    private void MoveChat(WorkspaceViewModel model, OrganizerReview review, string chatId, OrganizerDestination to)
+    private void MoveChat(WorkspaceViewModel model, OrganizerReview review, string chatId, OrganizerDestination to) =>
+        Relocate(model, review, chatId, () => review.Move(chatId, to));
+
+    private void Relocate(WorkspaceViewModel model, OrganizerReview review, string chatId, Action move)
     {
         var from = review.PlaceOf(chatId);
         var list = (from == OrganizerReview.NeedsReviewKey ? review.NeedsReview : from == OrganizerReview.UnfiledKey ? review.LeftUnfiled
             : review.Group(from ?? "")?.Chats ?? []).ToList();
         var index = list.IndexOf(chatId);
         list.Remove(chatId);
-        review.Move(chatId, to);
+        move();
         var focus = new List<string>();
         if (list.Count != 0) focus.Add($"move:{list[Math.Clamp(index, 0, list.Count - 1)]}");
         focus.AddRange([$"move:{chatId}", $"expand:{review.PlaceOf(chatId)}"]);
         Edited(model, [.. focus]);
+    }
+
+    // Asks for a name, then adds a draft project holding only this chat. Like every other review edit it
+    // stays in the review: nothing is written until Apply.
+    private async Task CreateOrganizerProjectAsync(WorkspaceViewModel model, OrganizerReview review, string chatId)
+    {
+        bool Current() => ProjectOrganizerOpen && ReferenceEquals(organizerModel, model) && model.OrganizerStep == OrganizerStep.Review &&
+            ReferenceEquals(model.OrganizerReview, review) && review.CanCreateProject(chatId);
+        if (!Current()) return;
+        var box = SettingsUi.Field(new TextBox { PlaceholderText = "Project name", Tag = "create-name" }, double.NaN);
+        AutomationProperties.SetName(box, "Project name");
+        AutomationProperties.SetHelpText(box, "Enter creates the draft project. Escape cancels.");
+        var problem = SettingsUi.Text("", ink: "Warning");
+        problem.IsVisible = false;
+        AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Polite);
+        var cancel = OrganizerAction("Cancel", "Cancel", "create-cancel");
+        cancel.IsCancel = true;
+        var create = OrganizerAction("Create", "Create project", "create-confirm").As(ActionKind.Primary);
+        create.IsDefault = true;
+        create.IsEnabled = false;
+        var buttons = SettingsUi.Flow(cancel, create);
+        buttons.HorizontalAlignment = HorizontalAlignment.Right;
+        var panel = SettingsUi.Stack(12, OrganizerText($"“{review.Title(chatId)}” moves into this project. Nothing changes until you choose Apply."),
+            box, problem, buttons);
+        panel.Margin = new(20);
+        var dialog = new Window
+        {
+            Title = "Create new project", Width = 420, SizeToContent = SizeToContent.Height, CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = panel,
+        };
+        SettingsUi.UseBodyFont(panel);
+        OrganizerStyles.AddFields(dialog.Styles);
+        dialog.Bind(BackgroundProperty, new DynamicResourceExtension("Deep"));
+        dialog.Bind(ForegroundProperty, new DynamicResourceExtension("Body"));
+        void Show(string? text)
+        {
+            problem.Text = text ?? "";
+            problem.IsVisible = text != null;
+            create.IsEnabled = text == null;
+        }
+        box.TextChanged += (_, _) => Show(review.NewNameProblem(box.Text ?? ""));
+        dialog.Opened += (_, _) => box.Focus(NavigationMethod.Tab);
+        cancel.Click += (_, _) => dialog.Close();
+        create.Click += (_, _) =>
+        {
+            // A refresh can change the review, or file this chat elsewhere, while the dialog is open.
+            if (!Current()) Show("This review changed. Cancel and try again.");
+            else if (review.NewNameProblem(box.Text ?? "") is { } reason) Show(reason);
+            else
+            {
+                Relocate(model, review, chatId, () => review.CreateProject(chatId, box.Text ?? ""));
+                dialog.Close(true);
+            }
+        };
+        if (!await dialog.ShowDialog<bool>(this) && ProjectOrganizerOpen && Find(organizerCard!, $"move:{chatId}") is { } opener)
+            opener.Focus(NavigationMethod.Tab);
     }
 
     private sealed record MenuEntry(string Label, Action? Pick, IReadOnlyList<MenuEntry>? Children = null);
@@ -676,6 +745,7 @@ public partial class MainWindow
     private static void Menu(Button button, Func<IEnumerable<MenuEntry>> items)
     {
         var menu = new ContextMenu();
+        OrganizerStyles.Theme(menu);
         static MenuItem Build(MenuEntry entry)
         {
             var item = new MenuItem { Header = entry.Label };
