@@ -138,15 +138,12 @@ void RequestClose(Tab* t) {
   t->browser->GetHost()->CloseBrowser(true);
 }
 
-// --- Offline (beta_create_html) -------------------------------------------
-// Response CSP. `sandbox` with no tokens: no scripts, forms, popups, plugins,
-// top-level/off-page navigation by the document, and an opaque origin.
-// Everything else is denied except inline styles and data: images.
+// Local HTML runs inline scripts and HTTPS scripts in an opaque sandbox.
 constexpr char kOfflineCsp[] =
-    "sandbox; default-src 'none'; script-src 'none'; object-src 'none'; style-src 'unsafe-inline'; "
-    "img-src data:; font-src 'none'; media-src 'none'; connect-src 'none'; frame-src 'none'; "
-    "child-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; "
-    "frame-ancestors 'none'";
+    "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https:; object-src 'none'; "
+    "style-src 'unsafe-inline'; img-src data:; font-src 'none'; media-src 'none'; connect-src 'none'; "
+    "frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; "
+    "base-uri 'none'; frame-ancestors 'none'";
 constexpr char kOfflineHostSuffix[] = ".cercano-preview.invalid";
 
 // https://<32 lowercase hex>.cercano-preview.invalid/index.html, 128 random bits.
@@ -212,9 +209,19 @@ class NoCookies final : public CefCookieAccessFilter {
   IMPLEMENT_REFCOUNTING(NoCookies);
 };
 
-// IO-thread policy for an offline tab. Used with disable_default_handling, so
-// a request without a resource handler fails instead of reaching the network.
-// Only a GET main-frame request for the exact page URL is served.
+// Only HTTPS script GETs use Chromium's network loader. Never send the
+// synthetic document host or another preview's host to the network.
+bool ExternalScript(CefRefPtr<CefRequest> request) {
+  if (!request || request->GetResourceType() != RT_SCRIPT || request->GetMethod() != "GET") return false;
+  const auto target = request->GetURL().ToString();
+  if (!IsHttpsUrl(target)) return false;
+  CefURLParts parts;
+  if (!CefParseURL(target, parts)) return false;
+  auto host = CefString(&parts.host).ToString();
+  while (!host.empty() && host.back() == '.') host.pop_back();
+  return !host.empty() && !host.ends_with(".invalid");
+}
+
 class OfflinePolicy final : public CefResourceRequestHandler {
   const std::string url;
   const std::shared_ptr<const std::string> body;
@@ -231,7 +238,7 @@ class OfflinePolicy final : public CefResourceRequestHandler {
                                                          CefRefPtr<CefRequest>) override { return cookies; }
   ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefRequest> request,
                                    CefRefPtr<CefCallback>) override {
-    return Allowed(request) ? RV_CONTINUE : RV_CANCEL;
+    return (Allowed(request) || ExternalScript(request)) ? RV_CONTINUE : RV_CANCEL;
   }
   CefRefPtr<CefResourceHandler> GetResourceHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
                                                    CefRefPtr<CefRequest> request) override {
@@ -239,7 +246,7 @@ class OfflinePolicy final : public CefResourceRequestHandler {
   }
   void OnResourceRedirect(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefRequest>,
                           CefRefPtr<CefResponse>, CefString& new_url) override {
-    new_url = "https://blocked.invalid/"; // Unreachable: the page never redirects.
+    if (!IsHttpsUrl(new_url.ToString())) new_url = "https://blocked.invalid/";
   }
   bool OnResourceResponse(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefRequest>,
                           CefRefPtr<CefResponse>) override {
@@ -259,15 +266,12 @@ class ContextHandler final : public CefRequestContextHandler {
  public:
   explicit ContextHandler(int tabId, CefRefPtr<OfflinePolicy> offlinePolicy = nullptr)
       : id(tabId), offline(offlinePolicy) {}
-  // Offline contexts also cover requests not routed through the browser's
-  // request handler (e.g. workers): served only by the offline policy, never
-  // by default network handling. Normal tabs keep the CEF default (nullptr).
+  // Apply the same exception to requests routed directly to the context.
   CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
-                                                                 CefRefPtr<CefRequest>, bool, bool,
-                                                                 const CefString&,
-                                                                 bool& disable_default_handling) override {
+      CefRefPtr<CefRequest> request, bool, bool is_download, const CefString&,
+      bool& disable_default_handling) override {
     if (!offline) return nullptr;
-    disable_default_handling = true;
+    if (is_download || !ExternalScript(request)) disable_default_handling = true;
     return offline;
   }
   void OnRequestContextInitialized(CefRefPtr<CefRequestContext> context) override {
@@ -438,12 +442,11 @@ class Client final : public CefClient, public CefLifeSpanHandler, public CefLoad
     return disposition != CEF_WOD_CURRENT_TAB; // No new tabs/windows.
   }
   CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>,
-                                                                  CefRefPtr<CefRequest>, bool, bool is_download,
+                                                                  CefRefPtr<CefRequest> request, bool, bool is_download,
                                                                   const CefString&,
                                                                   bool& disable_default_handling) override {
     if (offline) {
-      // Never fall back to network/default handling: unserved requests fail.
-      disable_default_handling = true;
+      if (is_download || !ExternalScript(request)) disable_default_handling = true;
       if (is_download) return deny;
       return offline;
     }
@@ -565,7 +568,7 @@ extern "C" int beta_init(const char* tempProfile) {
 
 namespace {
 // Shared creation. `offline` non-null: dedicated offline tab serving `page`
-// from memory with JavaScript disabled.
+// from memory with sandboxed scripts.
 int CreateTab(int id, void* parentNSView, const std::string& page, beta_event_fn event,
               CefRefPtr<OfflinePolicy> offline) {
   NSView* parent = (__bridge NSView*)parentNSView;
@@ -581,17 +584,16 @@ int CreateTab(int id, void* parentNSView, const std::string& page, beta_event_fn
   Reparent(t, parent);
   // Empty settings: no cache_path, so this tab's site data is memory-only and
   // not shared with the global context or any other tab.
-  // Offline tabs additionally route every context request through the offline
-  // policy with default handling disabled.
+  // Local tabs filter context requests even when the browser handler is absent.
   t->context = CefRequestContext::CreateContext(CefRequestContextSettings(), new ContextHandler(id, offline));
   if (!t->context) { Teardown(t); tabs.erase(id); return 0; }
   CefWindowInfo info;
   info.SetAsChild((__bridge void*)t->holder, CefRect(0, 0, bounds.size.width, bounds.size.height));
   info.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
   CefBrowserSettings browserSettings;
+  browserSettings.javascript = STATE_ENABLED;
   if (offline) {
-    // Per-browser: no script, storage, WebGL, clipboard or remote fonts.
-    browserSettings.javascript = STATE_DISABLED;
+    // Keep storage and clipboard access separate from script execution.
     browserSettings.javascript_close_windows = STATE_DISABLED;
     browserSettings.javascript_access_clipboard = STATE_DISABLED;
     browserSettings.javascript_dom_paste = STATE_DISABLED;

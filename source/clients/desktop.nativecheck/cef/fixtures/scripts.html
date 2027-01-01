@@ -1,0 +1,56 @@
+<!doctype html>
+<!--
+  Manual smoke test for beta_create_html local previews.
+  Expected in a local preview:
+    1. Inline script      -> PASS (runs on load)
+    2. Button onclick     -> starts "WAITING (click the button)"; PASS after you click
+    3. External HTTPS JS  -> PASS once dayjs loads from cdn.jsdelivr.net
+                             (FAIL if blocked/offline; check network before judging)
+  Nothing here reads other local files.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CEF local preview script smoke test</title>
+<style>
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; margin: 2rem; }
+  .row { margin: .5rem 0; }
+  .status { font-weight: bold; padding: 0 .4rem; }
+  .pass { color: #fff; background: #1a7f37; }
+  .fail { color: #fff; background: #cf222e; }
+  .wait { color: #000; background: #e3b341; }
+</style>
+</head>
+<body>
+<h1>Local preview script smoke test</h1>
+
+<div class="row">1. Inline script:
+  <span id="inline" class="status fail">FAIL (inline JS did not run)</span></div>
+
+<div class="row">2. Button onclick:
+  <span id="click" class="status fail">FAIL (JS disabled)</span>
+  <button id="btn" type="button" onclick="markClick()">Click me</button></div>
+
+<div class="row">3. External HTTPS script (dayjs@1.11.13):
+  <span id="external" class="status fail">FAIL (not loaded)</span></div>
+
+<script>
+  function setStatus(id, ok, text) {
+    var el = document.getElementById(id);
+    el.className = "status " + (ok === true ? "pass" : ok === false ? "fail" : "wait");
+    el.textContent = text;
+  }
+  var clicks = 0;
+  function markClick() {
+    clicks++;
+    setStatus("click", true, "PASS (clicked " + clicks + "x, local status updated)");
+  }
+  setStatus("inline", true, "PASS");
+  setStatus("click", null, "WAITING (click the button)");
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js"
+        onload="setStatus('external', typeof dayjs === 'function', typeof dayjs === 'function' ? 'PASS (dayjs ' + dayjs().format('YYYY-MM-DD') + ')' : 'FAIL (loaded but dayjs missing)')"
+        onerror="setStatus('external', false, 'FAIL (load error)')"></script>
+</body>
+</html>

@@ -34,8 +34,15 @@ int beta_create(int id, void* parentNSView, const char* url, beta_event_fn event
 // optional source metadata: NULL/empty or an https:// URL; it is never loaded
 // or emitted. The page is served from memory at a generated, unguessable
 // https://<32hex>.cercano-preview.invalid/index.html in a dedicated isolated
-// request context; every other request and navigation is canceled before it
-// reaches the network. JavaScript is disabled and a sandboxing CSP is applied.
+// request context. Local previews run JavaScript: inline <script> blocks,
+// inline event handlers (e.g. onclick) and external scripts loaded from
+// https:// URLs all execute. Local previews do not load other local files:
+// only the single in-memory page is served, so relative/sibling resources
+// (other .html/.js/.css/images next to the source file) and file:// URLs are
+// never resolved or read from disk. Top-level navigation away from the
+// preview page is canceled.
+// Manual smoke test: fixtures/scripts.html (inline JS, button onclick, and an
+// external HTTPS script, each showing a visible PASS/FAIL).
 // Events never carry a URL (no BETA_EVENT_COMMITTED). BETA_BACK/FORWARD are
 // ignored; BETA_RELOAD re-serves the same in-memory page.
 int beta_create_html(int id, void* parentNSView, const char* url, const char* html, int length,
