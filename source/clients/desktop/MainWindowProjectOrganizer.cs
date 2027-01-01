@@ -592,10 +592,16 @@ public partial class MainWindow
         AutomationProperties.SetHelpText(expand, detail.Text);
         Control row = SettingsUi.Columns("*,Auto", expand, more);
         if (group.RenameFrom != null) row = SettingsUi.Stack(8, RenameField(model, review, group), row);
-        if (!group.Expanded) return row;
+        if (!group.Expanded)
+        {
+            row.Tag = $"group:{group.Key}";
+            return row;
+        }
         var chats = SettingsUi.Stack(6, group.Chats.Select(c => ChatRow(model, review, c)).ToArray());
         chats.Margin = new(organizerNarrow ? 0 : QuietButton.LabelInset, 0, 0, 0); // in line with the label
-        return SettingsUi.Stack(12, row, chats);
+        var open = SettingsUi.Stack(12, row, chats);
+        open.Tag = $"group:{group.Key}";
+        return open;
     }
 
     private IEnumerable<MenuEntry> GroupActions(WorkspaceViewModel model, OrganizerReview review, OrganizerGroup group)
@@ -682,17 +688,14 @@ public partial class MainWindow
     }
 
     // Focus stays in the list being worked through, else follows the chat.
-    private void MoveChat(WorkspaceViewModel model, OrganizerReview review, string chatId, OrganizerDestination to) =>
-        Relocate(model, review, chatId, () => review.Move(chatId, to));
-
-    private void Relocate(WorkspaceViewModel model, OrganizerReview review, string chatId, Action move)
+    private void MoveChat(WorkspaceViewModel model, OrganizerReview review, string chatId, OrganizerDestination to)
     {
         var from = review.PlaceOf(chatId);
         var list = (from == OrganizerReview.NeedsReviewKey ? review.NeedsReview : from == OrganizerReview.UnfiledKey ? review.LeftUnfiled
             : review.Group(from ?? "")?.Chats ?? []).ToList();
         var index = list.IndexOf(chatId);
         list.Remove(chatId);
-        move();
+        review.Move(chatId, to);
         var focus = new List<string>();
         if (list.Count != 0) focus.Add($"move:{list[Math.Clamp(index, 0, list.Count - 1)]}");
         focus.AddRange([$"move:{chatId}", $"expand:{review.PlaceOf(chatId)}"]);
@@ -745,10 +748,16 @@ public partial class MainWindow
             // A refresh can change the review, or file this chat elsewhere, while the dialog is open.
             if (!Current()) Show("This review changed. Cancel and try again.");
             else if (review.NewNameProblem(box.Text ?? "") is { } reason) Show(reason);
-            else
+            else if (review.CreateProject(chatId, box.Text ?? "") is { } group)
             {
-                Relocate(model, review, chatId, () => review.CreateProject(chatId, box.Text ?? ""));
+                // Focus follows the chat, so the result is in view rather than the next chat to review.
+                Edited(model, $"move:{chatId}", $"expand:{group.Key}");
                 dialog.Close(true);
+                Dispatch(() => // after the redraw's focus, which scrolls only to the chat's button
+                {
+                    organizerCard!.UpdateLayout();
+                    Find(organizerCard, $"group:{group.Key}")?.BringIntoView();
+                });
             }
         };
         if (!await dialog.ShowDialog<bool>(this) && ProjectOrganizerOpen && Find(organizerCard!, $"move:{chatId}") is { } opener)

@@ -337,13 +337,14 @@ public sealed class OrganizerReview
             ? $"A new project named “{Clean(name)}” is already in this review. Move the chat there or choose another name." : null;
     }
 
-    /// <summary>Adds an editable new project holding only <paramref name="chatId"/>. Changes nothing when the name or chat is not usable.</summary>
+    /// <summary>Adds an editable new project holding only <paramref name="chatId"/>, open so the chat shows. Changes nothing when the name or chat is not usable.</summary>
     public OrganizerGroup? CreateProject(string chatId, string name)
     {
         if (!CanCreateProject(chatId) || NewNameProblem(name) != null) return null;
         Remove(chatId, NeedsReviewKey);
         var group = AddGroup(OrganizerGroupKind.New, null, Clean(name));
         group.Members.Add(chatId);
+        group.Expanded = true;
         return group;
     }
 

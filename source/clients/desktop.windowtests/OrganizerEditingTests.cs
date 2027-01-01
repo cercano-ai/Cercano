@@ -612,6 +612,12 @@ public sealed partial class OrganizerEditingTests
 
         public string? ProjectOf(string chat) => membership.GetValueOrDefault(chat);
 
+        public void ExternalCreate(int count)
+        {
+            for (var i = 1; i <= count; i++) projects[$"p-many-{i:00}"] = $"Project {i:00}";
+            Revision++;
+        }
+
         public void ExternalMove(string chat, string project)
         {
             membership[chat] = project;

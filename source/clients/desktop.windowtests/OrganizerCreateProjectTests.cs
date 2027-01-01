@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -102,7 +103,7 @@ public sealed partial class OrganizerEditingTests
         var dialog = await OpenCreateAsync(f, "n1");
         InDialog<TextBox>(dialog, "create-name").Text = "  My   research ";
         CloseWith(dialog, PhysicalKey.Enter);
-        await WaitAsync(w, () => w.OwnedWindows.Count == 0 && Focused(w)?.Tag as string == "move:i1"); // on to the next chat
+        await WaitAsync(w, () => w.OwnedWindows.Count == 0 && Focused(w)?.Tag as string == "move:n1"); // with the chat, in its new project
 
         var draft = review.NewGroups.Single(g => g.Name == "My research");
         Assert.Equal(["n1"], draft.Chats);
@@ -121,6 +122,71 @@ public sealed partial class OrganizerEditingTests
         var key = batch.NewProjects.Single(p => p.Name == "Research").Key;
         Assert.Equal("n1", Assert.Single(batch.Moves, m => m.NewProjectKey == key).ConversationId);
         Assert.Equal(1, f.Store.Applies);
+    }
+
+    // Confirming the name is the whole move: the chat is at once listed, in view, under its new project,
+    // however many projects and Needs review chats surround it.
+    [AvaloniaTheory]
+    [InlineData(true, 0, 0), InlineData(false, 0, 0)]
+    [InlineData(true, 40, 0), InlineData(false, 40, 0)]
+    [InlineData(true, 40, 40), InlineData(false, 40, 40)]
+    public async Task ConfirmingCreateNewProjectShowsTheChatInsideIt(bool enter, int otherProjects, int waiting)
+    {
+        var others = Enumerable.Range(1, waiting).Select(i => $"w{i:00}").ToArray();
+        await using var f = await Fixture.StartAsync(chats: [.. Chats, .. others.Select(id => new ChatSummary(id, $"Waiting {id}", "/work/scratch", "", Now))]);
+        var w = f.Window;
+        f.Store.ExternalCreate(otherProjects);
+        await f.Model.RefreshProjectsAsync();
+        await WaitAsync(w, () => w.ProjectsHeadingAction("SidebarOrganizeProjects") is { IsEffectivelyVisible: true }); // the sidebar republished
+        f.Session.Answer = new(0, [new("p-docs", ["d1"])], [], [.. others.SkipLast(1), "n1", .. others.TakeLast(1)]); // far down the list
+        await ReviewAsync(f);
+        var review = f.Model.OrganizerReview!;
+        var dialog = await OpenCreateAsync(f, "n1");
+        InDialog<TextBox>(dialog, "create-name").Text = "Research";
+        Settle(dialog);
+        if (enter) CloseWith(dialog, PhysicalKey.Enter);
+        else
+        {
+            var create = InDialog<Button>(dialog, "create-confirm");
+            var p = create.TranslatePoint(new(create.Bounds.Width / 2, create.Bounds.Height / 2), dialog)!.Value;
+            dialog.MouseDown(p, MouseButton.Left);
+            dialog.MouseUp(p, MouseButton.Left);
+        }
+        await WaitAsync(w, () => w.OwnedWindows.Count == 0);
+        Settle(w);
+
+        var draft = Assert.Single(review.NewGroups);
+        Assert.Equal(["n1"], draft.Chats);
+        Assert.Equal(others, review.NeedsReview);
+        Assert.Empty(f.Session.Mutations);
+        Assert.True(draft.Expanded, $"assigned to {review.PlaceOf("n1")}, but collapsed; heading in view: {InView(w, Tagged<Button>(w, $"expand:{draft.Key}"))}; focus: {Focused(w)?.Tag}");
+        var heading = Tagged<Button>(w, $"expand:{draft.Key}");
+        var title = Assert.Single(w.ProjectOrganizerOverlay!.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Misc question · scratch");
+        // One card row holds both the project heading and the chat title.
+        var group = Tagged<Control>(w, $"group:{draft.Key}");
+        Assert.Contains(group, heading.GetVisualAncestors());
+        Assert.Contains(group, title.GetVisualAncestors());
+        Assert.True(InView(w, heading), "project heading is scrolled out of view");
+        Assert.True(InView(w, title), "chat title is scrolled out of view");
+        Assert.Equal("move:n1", Focused(w)?.Tag); // focus follows the chat, so nothing scrolls it away
+
+        Press(w, Tagged<Button>(w, "organizer-continue"), PhysicalKey.Enter);
+        Assert.Empty(f.Session.Mutations);
+        Press(w, Tagged<Button>(w, "organizer-apply"), PhysicalKey.Enter);
+        await WaitAsync(w, () => f.Model.OrganizerStep == OrganizerStep.Closed);
+        var batch = Assert.Single(f.Session.Mutations).Batch;
+        var created = Assert.Single(batch.NewProjects);
+        Assert.Equal("Research", created.Name);
+        Assert.Equal(["d1→p-docs", $"n1→{created.Key}"],
+            batch.Moves.Select(m => $"{m.ConversationId}→{(m.ProjectId.Length != 0 ? m.ProjectId : m.NewProjectKey)}").Order(StringComparer.Ordinal));
+    }
+
+    // Wholly inside the review's scroller, not just present in the tree.
+    private static bool InView(Window w, Control c)
+    {
+        var scroll = c.GetVisualAncestors().OfType<ScrollViewer>().First();
+        var top = c.TranslatePoint(default, scroll)!.Value.Y;
+        return top >= -0.5 && top + c.Bounds.Height <= scroll.Viewport.Height + 0.5;
     }
 
     private static async Task<Window> OpenCreateAsync(Fixture f, string chat)
