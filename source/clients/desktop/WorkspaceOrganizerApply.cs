@@ -162,7 +162,7 @@ public sealed partial class WorkspaceViewModel
         if (organizerStep != OrganizerStep.Applying) return;
         var what = Plural(moved, "chat") + (created > 0 ? $" into {Plural(created, "new project")}" : "");
         ResetOrganizer(outcome == ProjectOutcome.NoOp ? "No project change was needed." :
-            ProjectUndoLabel is { } label ? $"Filed {what}. Use “{label}” to reverse it." : $"Filed {what}.");
+            ProjectUndoLabel != null ? $"Filed {what}. Press Cmd/Ctrl+Z to reverse it." : $"Filed {what}.");
 
         static string Plural(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
     }

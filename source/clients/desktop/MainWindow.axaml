@@ -537,27 +537,9 @@
               </StackPanel>
             </StackPanel>
           </Border>
-          <!-- Phase 3 item 4: labeled project Undo (newest shared project action only). No key binding: Ctrl/Cmd+Z stays with text editors. -->
+          <!-- Project Undo has no visible row: Cmd/Ctrl+Z outside text editors reverses the newest shared
+               project action (MainWindowProjectUndo.cs). Only refusals and failures show here. -->
           <StackPanel x:Name="ProjectUndoArea" IsVisible="{Binding CanOrganizeProjects}">
-            <Button x:Name="SidebarProjectUndo" Click="UndoProject" Content="{Binding ProjectUndoLabel}"
-                    IsVisible="{Binding ProjectUndoLabel, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                    IsEnabled="{Binding !ChangingProjects}"
-                    AutomationProperties.Name="{Binding ProjectUndoLabel}"
-                    AutomationProperties.HelpText="Reverses the most recent project change from any client. Text editing Undo is unaffected."
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="0"
-                    Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
-                    Foreground="{DynamicResource Chat}" Padding="28,4,11,4" CornerRadius="6" FontSize="13">
-              <Button.Styles>
-                <Style Selector="Button#SidebarProjectUndo:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button#SidebarProjectUndo:pressed /template/ ContentPresenter#PART_ContentPresenter">
-                  <Setter Property="Background" Value="{DynamicResource SidebarHover}"/>
-                  <Setter Property="Foreground" Value="{DynamicResource Chat}"/>
-                  <Setter Property="BorderBrush" Value="Transparent"/>
-                </Style>
-                <Style Selector="Button#SidebarProjectUndo:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
-                  <Setter Property="BorderBrush" Value="{DynamicResource Muted}"/>
-                </Style>
-              </Button.Styles>
-            </Button>
             <TextBlock x:Name="ProjectUndoFeedback" IsVisible="False" Margin="12,2,12,0" TextWrapping="Wrap" FontSize="12"
                        Foreground="{DynamicResource Chat}"/>
           </StackPanel>
@@ -1486,9 +1468,9 @@
             <TextBlock x:Name="HelpSettings" TextWrapping="Wrap"/>
             <TextBlock TextWrapping="Wrap" Text="Close task tab (×) hides the tab in this window without stopping the task. Use Reopen closed task tabs (far right of the tab strip) to bring it back."/>
             <TextBlock TextWrapping="Wrap" Text="Stop… on a task asks for confirmation before requesting a stop. It appears only when stopping is available to you, and does not close the tab."/>
-            <TextBlock x:Name="HelpProjects" TextWrapping="Wrap" Text="Projects: New project creates a named project on the agent. Drag a chat onto a project or Unfiled, or open a chat's menu (right-click, Shift+F10 or the Menu key) and choose Move to project. A project's menu offers New chat in project…, Rename project…, Default directory… and Delete project…. Deleting a project moves its chats to Unfiled. Filing never changes a chat's folder, owner or running reply."/>
-            <TextBlock x:Name="HelpProjectUndo" TextWrapping="Wrap" Text="The sidebar Undo button names the most recent project change from any client and reverses only that one. Cmd/Ctrl+Z still undoes text. If projects changed elsewhere, Undo is refused and nothing changes."/>
-            <TextBlock x:Name="HelpProjectOrganizer" TextWrapping="Wrap" Text="Organize projects… (below Projects, in the Unfiled menu, or in the one-time invitation) suggests projects for unfiled chats. Nothing is analyzed until you choose Analyze. It uses the Project organizer route in Settings › Routing. Only chat titles, folder names and project names are sent, plus archived chats or saved recaps if you include them for that run. Transcripts and files are never read. In Review suggestions you can include or exclude groups, rename new projects, merge groups and move chats. Needs review chats stay unfiled. If projects change elsewhere, the review is updated; check it again. Apply makes all the changes in one step, and the sidebar Undo button reverses it."/>
+            <TextBlock x:Name="HelpProjects" TextWrapping="Wrap" Text="Projects: New project (the folder-plus in the Projects heading) creates a named project on the agent. Drag a chat onto a project or Unfiled, or open a chat's menu (right-click, Shift+F10 or the Menu key) and choose Move to project. A project's menu offers New chat in project…, Rename project…, Default directory… and Delete project…. Deleting a project moves its chats to Unfiled. Filing never changes a chat's folder, owner or running reply."/>
+            <TextBlock x:Name="HelpProjectUndo" TextWrapping="Wrap" Text="Cmd/Ctrl+Z, when no text field has focus, undoes the most recent project change from any client (such as moving a chat, by menu or by dragging), one change at a time. In a text field it still undoes text. If projects changed elsewhere, Undo is refused, nothing changes and the reason appears under Projects."/>
+            <TextBlock x:Name="HelpProjectOrganizer" TextWrapping="Wrap" Text="Organize projects… (the wand in the Projects heading, in the Unfiled menu, or in the one-time invitation) suggests projects for unfiled chats. Nothing is analyzed until you choose Analyze. It uses the Project organizer route in Settings › Routing. Only chat titles, folder names and project names are sent, plus archived chats or saved recaps if you include them for that run. Transcripts and files are never read. In Review suggestions you can include or exclude groups, rename new projects, merge groups and move chats. Needs review chats stay unfiled. If projects change elsewhere, the review is updated; check it again. Apply makes all the changes in one step, and Cmd/Ctrl+Z (outside text fields) reverses it."/>
             <TextBlock x:Name="HelpVersion" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
             <StackPanel x:Name="HelpUpdate" Spacing="6" IsVisible="{Binding ShowRestartWithUpdate}">
               <TextBlock TextWrapping="Wrap" Text="Restart with Update builds this checkout, then closes and reopens Cercano on your chat. It runs only when you choose it."/>

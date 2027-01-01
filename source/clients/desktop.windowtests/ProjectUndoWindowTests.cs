@@ -13,8 +13,8 @@ using Xunit;
 
 namespace Cercano.Desktop.WindowTests;
 
-// Phase 3 item 4 in the real window: the labeled project Undo control reverses only the newest
-// shared project action. Composer Undo stays with the text editor, a refused Undo changes nothing
+// Project Undo in the real window: with no visible Undo row, Cmd/Ctrl+Z outside text fields
+// reverses only the newest shared project action (including a dragged move). Composer Undo stays with the text editor, a refused Undo changes nothing
 // and says why, and filing never touches running replies, archive state or chat directories.
 // Synthetic chats, an in-memory project store and an isolated HOME only.
 public sealed class ProjectUndoWindowTests
@@ -22,31 +22,52 @@ public sealed class ProjectUndoWindowTests
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
     [AvaloniaFact]
-    public async Task LabeledUndoReversesTheNewestActionByPointerAndKeyboard()
+    public async Task UndoShortcutReversesTheNewestActionOneAtATime()
     {
         await using var f = await Fixture.StartAsync();
         var (window, model, store) = (f.Window, f.Model, f.Store);
-        Assert.Null(UndoButton(window)); // nothing to undo yet: no control
+        Assert.Null(model.ProjectUndoLabel);
+        UndoByKey(window); // nothing to undo yet: the chord does nothing
+        Assert.Empty(store.Undos);
 
         Assert.Equal(ProjectOutcome.Applied, await model.MoveChatToProjectAsync(Chat(model, "loose"), f.Alpha));
         Assert.Equal(ProjectOutcome.Applied, await model.RenameProjectAsync(f.Alpha, "Renamed"));
         Settle(window);
-        var undo = Assert.IsType<Button>(UndoButton(window));
-        Assert.Equal("Undo rename “Alpha”", undo.Content);
-        Assert.Equal("Undo rename “Alpha”", AutomationProperties.GetName(undo));
+        Assert.Equal("Undo rename “Alpha”", model.ProjectUndoLabel);
+        Assert.Null(UndoButton(window)); // no visible Undo row
 
-        Click(window, undo); // pointer
+        UndoByKey(window);
         await WaitAsync(window, () => model.Projects.Projects.Any(p => p.Name == "Alpha"));
         Assert.Equal(f.Alpha, model.Projects.ProjectOf("loose")); // the older move is untouched
-        undo = Assert.IsType<Button>(UndoButton(window));
-        Assert.Equal("Undo move chat", undo.Content);
+        Assert.Equal("Undo move chat", model.ProjectUndoLabel);
 
-        Assert.True(undo.Focus(NavigationMethod.Tab)); // keyboard
-        Press(window, Key.Enter, PhysicalKey.Enter);
+        UndoByKey(window);
         await WaitAsync(window, () => model.Projects.ProjectOf("loose") == null);
-        Assert.Null(UndoButton(window));
+        Assert.Null(model.ProjectUndoLabel);
         Assert.Equal(2, store.Undos.Count);
         Assert.Equal("/work/repo-b", Chat(model, "loose").Project);
+    }
+
+    [AvaloniaFact]
+    public async Task UndoShortcutAfterADragReversesTheMoveWithNoVisibleUndoRow()
+    {
+        await using var f = await Fixture.StartAsync();
+        var (window, model, store) = (f.Window, f.Model, f.Store);
+        Click(window, Header(window, "Expand Unfiled"));
+        Click(window, Header(window, "Expand Empty"));
+        Drag(window, ChatButton(window, "Loose chat"), Header(window, "Collapse Empty"));
+        await WaitAsync(window, () => model.Projects.ProjectOf("loose") == f.Empty);
+        Assert.Equal("Undo move chat", model.ProjectUndoLabel); // history is kept
+        Assert.Null(UndoButton(window));                        // but no sidebar Undo row
+        Assert.DoesNotContain(VisibleTexts(window), t => t.StartsWith("Undo "));
+
+        UndoByKey(window);
+        await WaitAsync(window, () => model.Projects.ProjectOf("loose") == null);
+        Assert.Single(store.Undos);
+        Assert.Null(model.ProjectUndoLabel);
+        UndoByKey(window); // nothing left: no request, no error shown
+        Settle(window);
+        Assert.Single(store.Undos);
     }
 
     [AvaloniaFact]
@@ -56,7 +77,7 @@ public sealed class ProjectUndoWindowTests
         var (window, model, store) = (f.Window, f.Model, f.Store);
         Assert.Equal(ProjectOutcome.Applied, await model.MoveChatToProjectAsync(Chat(model, "loose"), f.Alpha));
         Settle(window);
-        Assert.NotNull(UndoButton(window));
+        Assert.Equal("Undo move chat", model.ProjectUndoLabel);
 
         var field = Assert.IsAssignableFrom<TextBox>(window.FindControl<ChatEditor>("Composer")!.Child);
         Assert.True(field.Focus());
@@ -71,8 +92,13 @@ public sealed class ProjectUndoWindowTests
         Assert.NotEqual("draft more", model.Draft); // the editor handled its own Undo
         Assert.Empty(store.Undos);                   // the project action is untouched
         Assert.Equal(f.Alpha, model.Projects.ProjectOf("loose"));
-        Assert.Equal("Undo move chat", UndoButton(window)!.Content);
+        Assert.Equal("Undo move chat", model.ProjectUndoLabel);
         Assert.True(field.IsFocused);
+
+        // Even once the editor has nothing left to undo, the chord never reaches the project.
+        for (var i = 0; i < 5; i++) Press(window, gesture.Key, PhysicalKeyFor(gesture.Key), Raw(gesture.KeyModifiers));
+        Assert.Empty(store.Undos);
+        Assert.Equal(f.Alpha, model.Projects.ProjectOf("loose"));
     }
 
     [AvaloniaFact]
@@ -85,22 +111,22 @@ public sealed class ProjectUndoWindowTests
         var revision = store.Revision;
         store.RefuseUndo = ["Chat was moved by another client."];
 
-        Click(window, UndoButton(window)!);
+        UndoByKey(window);
         var feedback = window.FindControl<TextBlock>("ProjectUndoFeedback")!;
         await WaitAsync(window, () => feedback.IsVisible);
         Assert.Contains("Nothing was undone", feedback.Text);
         Assert.Contains("Chat was moved by another client.", feedback.Text);
         Assert.Equal(revision, store.Revision);
         Assert.Equal(f.Empty, model.Projects.ProjectOf("loose"));
-        Assert.Equal("Undo move chat", UndoButton(window)!.Content); // still undoable
+        Assert.Equal("Undo move chat", model.ProjectUndoLabel); // still undoable
 
         // A stale target (another client acted first) is refused and refreshed, never applied twice.
         store.ExternalMove("a2", null);
         await model.RefreshProjectsAsync();
         Settle(window);
-        Assert.Equal("Undo external move", UndoButton(window)!.Content);
+        Assert.Equal("Undo external move", model.ProjectUndoLabel);
         Assert.False(feedback.IsVisible); // the refusal no longer describes the shown action
-        Click(window, UndoButton(window)!);
+        UndoByKey(window);
         await WaitAsync(window, () => model.Projects.ProjectOf("a2") == f.Alpha);
         Assert.Equal(f.Empty, model.Projects.ProjectOf("loose"));
     }
@@ -120,7 +146,7 @@ public sealed class ProjectUndoWindowTests
 
         Assert.Equal(ProjectOutcome.Applied, await model.MoveChatToProjectAsync(Chat(model, "mine"), f.Empty));
         Settle(window);
-        Click(window, UndoButton(window)!);
+        UndoByKey(window);
         await WaitAsync(window, () => store.Undos.Count == 1 && !model.ChangingProjects);
         Assert.Equal(f.Alpha, model.Projects.ProjectOf("mine"));
         Assert.True(model.CanStop);                    // reply still streaming
@@ -144,9 +170,9 @@ public sealed class ProjectUndoWindowTests
         Assert.True(await model.SetChatArchivedAsync(Chat(model, "loose"), true));
         Settle(window);
         Assert.True(Chat(model, "loose").Archived);
-        Assert.Equal("Undo move chat", UndoButton(window)!.Content); // archiving is not a project action
+        Assert.Equal("Undo move chat", model.ProjectUndoLabel); // archiving is not a project action
 
-        Click(window, UndoButton(window)!);
+        UndoByKey(window);
         await WaitAsync(window, () => model.Projects.ProjectOf("loose") == null);
         Assert.True(Chat(model, "loose").Archived); // Undo never restores or archives
         Assert.True(await model.SetChatArchivedAsync(Chat(model, "loose"), false));
@@ -166,7 +192,7 @@ public sealed class ProjectUndoWindowTests
         Settle(window);
         Assert.Null(model.Projects.ProjectOf("mine"));
         Assert.Null(model.Projects.ProjectOf("a2"));
-        Click(window, UndoButton(window)!);
+        UndoByKey(window);
         await WaitAsync(window, () => model.Projects.Projects.Any(p => p.Id == f.Alpha));
         Assert.Equal(f.Alpha, model.Projects.ProjectOf("mine"));
         Assert.Equal(f.Alpha, model.Projects.ProjectOf("a2"));
@@ -177,7 +203,7 @@ public sealed class ProjectUndoWindowTests
         Assert.Equal(ProjectOutcome.Applied, await model.DeleteProjectAsync(f.Empty));
         Settle(window);
         Assert.DoesNotContain(HeaderNames(window), n => n?.EndsWith("Empty") == true);
-        Click(window, UndoButton(window)!);
+        UndoByKey(window);
         await WaitAsync(window, () => model.Projects.Projects.Any(p => p.Id == f.Empty));
         Assert.Contains(HeaderNames(window), n => n?.EndsWith("Empty") == true); // empty project is kept
         Assert.Equal(0, model.Projects.Projects.Single(p => p.Id == f.Empty).MemberCount);
@@ -197,6 +223,51 @@ public sealed class ProjectUndoWindowTests
 
     private static Button? UndoButton(Window window) =>
         window.FindControl<Button>("SidebarProjectUndo") is { IsEffectivelyVisible: true } b ? b : null;
+
+    // The Undo chord with focus on a sidebar control (not a text field).
+    private static void UndoByKey(Window window)
+    {
+        var list = window.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "ChatList");
+        Assert.True(list.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible).Focus(NavigationMethod.Tab));
+        Settle(window);
+        Assert.IsNotAssignableFrom<TextBox>(window.FocusManager!.GetFocusedElement());
+        PressUndo(window);
+    }
+
+    private static string[] VisibleTexts(Window window) =>
+        window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text != null).Select(t => t.Text!).ToArray();
+
+    private static Button Header(Window window, string name) =>
+        Assert.Single(window.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible &&
+            b.DataContext is SidebarEntry { FoldableHeader: true, ArchiveHeader: false } && AutomationProperties.GetName(b) == name);
+
+    private static Button ChatButton(Window window, string title) =>
+        Assert.Single(window.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Classes.Contains("chat-open") &&
+            b.DataContext is SidebarEntry { Chat.Title: var t } && t == title);
+
+    private static Point Center(Window window, Control c) =>
+        c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), window)!.Value;
+
+    private static void Drag(Window window, Control from, Control to)
+    {
+        var start = Center(window, from);
+        var end = Center(window, to);
+        window.MouseMove(start);
+        window.MouseDown(start, MouseButton.Left);
+        for (var i = 1; i <= 4; i++)
+            window.MouseMove(start + (end - start) * (i / 4.0), RawInputModifiers.LeftMouseButton);
+        Settle(window);
+        window.MouseUp(end, MouseButton.Left);
+        Settle(window);
+    }
+
+    // The platform Undo chord (Cmd+Z on macOS, Ctrl+Z elsewhere).
+    private static void PressUndo(Window window)
+    {
+        var gesture = Application.Current?.PlatformSettings?.HotkeyConfiguration.Undo.FirstOrDefault()
+            ?? new KeyGesture(Key.Z, KeyModifiers.Control);
+        Press(window, gesture.Key, PhysicalKeyFor(gesture.Key), Raw(gesture.KeyModifiers));
+    }
 
     private static string?[] HeaderNames(Window window) =>
         window.GetVisualDescendants().OfType<Button>()

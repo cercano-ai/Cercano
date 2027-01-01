@@ -16,7 +16,7 @@ public partial class MainWindow
 {
     private const double ProjectDragThreshold = 6;
     private const string DropTargetClass = "project-drop-target";
-    private (IPointer Pointer, Point Start, ChatSummary Chat)? projectDragPress;
+    private (IPointer Pointer, Point Start, ChatSummary Chat, string Title)? projectDragPress;
     private ChatSummary? projectDrag;
     private Button? projectDropTarget;
     private SidebarEntry? menuEntry; // the row whose pointer menu is opening
@@ -24,6 +24,7 @@ public partial class MainWindow
     private void InitializeProjectOrganizer()
     {
         InitializeOrganizerInvitation();
+        InitializeProjectDragPreview();
         ChatList.AddHandler(PointerPressedEvent, ProjectDragPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         ChatList.AddHandler(PointerMovedEvent, ProjectDragMoved, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
         ChatList.AddHandler(PointerReleasedEvent, ProjectDragReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -209,8 +210,8 @@ public partial class MainWindow
         projectDragPress = null;
         if (!e.GetCurrentPoint(ChatList).Properties.IsLeftButtonPressed || DataContext is not WorkspaceViewModel { CanOrganizeProjects: true } ||
             (e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true) is not { } button ||
-            !button.Classes.Contains("chat-open") || button.DataContext is not SidebarEntry { Chat: { } chat }) return;
-        projectDragPress = (e.Pointer, e.GetPosition(ChatList), chat);
+            !button.Classes.Contains("chat-open") || button.DataContext is not SidebarEntry { Chat: { } chat } entry) return;
+        projectDragPress = (e.Pointer, e.GetPosition(ChatList), chat, entry.Label);
     }
 
     private void ProjectDragMoved(object? sender, PointerEventArgs e)
@@ -228,7 +229,10 @@ public partial class MainWindow
             projectDrag = press.Chat;
             // Taking capture releases the row button, so the drag never also opens the chat.
             e.Pointer.Capture(ChatList);
+            if (projectDrag == null) return; // capture hand-off cancelled the drag
+            ShowProjectDragPreview(press.Title, e);
         }
+        else MoveProjectDragPreview(e);
         MarkDropTarget(DropHeaderAt(at));
         e.Handled = true;
     }
@@ -241,6 +245,7 @@ public partial class MainWindow
         projectDragPress = null;
         projectDrag = null;
         MarkDropTarget(null);
+        HideProjectDragPreview();
         if (!dragging) return;
         e.Handled = true;
         e.Pointer.Capture(null);
@@ -250,6 +255,7 @@ public partial class MainWindow
 
     private void EndProjectDrag()
     {
+        HideProjectDragPreview();
         if (projectDrag == null) return;
         projectDrag = null;
         projectDragPress = null;

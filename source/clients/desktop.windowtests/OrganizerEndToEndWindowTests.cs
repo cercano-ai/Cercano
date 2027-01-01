@@ -69,7 +69,7 @@ public sealed class OrganizerEndToEndWindowTests
 
         const string batchUndo = "Undo Organize 30 chats (3 new projects)";
         Assert.Equal(batchUndo, model.ProjectUndoLabel);
-        Assert.Equal(batchUndo, UndoButton(window)!.Content);
+        Assert.Null(UndoButton(window)); // history only: no visible Undo row
         var billing = ProjectId(model, "Billing");
         var docs = ProjectId(model, "Docs");
         var infra = ProjectId(model, "Infra");
@@ -82,29 +82,28 @@ public sealed class OrganizerEndToEndWindowTests
         // ---- Two manual moves through the sidebar's keyboard menu ----
         await MoveWithMenuAsync(window, model, "Billing", "Billing: synthetic task 01", "Docs");
         Assert.Equal(docs, model.Projects.ProjectOf("term-01"));
-        Assert.Equal("Undo Move chat to “Docs”", UndoButton(window)!.Content);
+        Assert.Equal("Undo Move chat to “Docs”", model.ProjectUndoLabel);
         await MoveWithMenuAsync(window, model, "Docs", "Docs: synthetic task 02", "Infra");
         Assert.Equal(infra, model.Projects.ProjectOf("term-02"));
-        Assert.Equal("Undo Move chat to “Infra”", UndoButton(window)!.Content);
+        Assert.Equal("Undo Move chat to “Infra”", model.ProjectUndoLabel);
+        Assert.Null(UndoButton(window));
 
-        // ---- Undo the moves one at a time (newest first), then the batch ----
-        Click(window, UndoButton(window)!); // pointer
+        // ---- Undo the moves one at a time (newest first) with Cmd/Ctrl+Z, then the batch ----
+        UndoByKey(window);
         await WaitAsync(window, () => model.Projects.ProjectOf("term-02") == docs);
         Assert.Equal(docs, model.Projects.ProjectOf("term-01")); // only the newest move was undone
-        Assert.Equal("Undo Move chat to “Docs”", UndoButton(window)!.Content);
+        Assert.Equal("Undo Move chat to “Docs”", model.ProjectUndoLabel);
 
-        var undo = UndoButton(window)!;
-        Assert.True(undo.Focus(NavigationMethod.Tab)); // keyboard
-        Press(window, PhysicalKey.Enter);
+        UndoByKey(window);
         await WaitAsync(window, () => model.Projects.ProjectOf("term-01") == billing);
         Assert.Equal(filed, Memberships(model));
-        Assert.Equal(batchUndo, UndoButton(window)!.Content);
+        Assert.Equal(batchUndo, model.ProjectUndoLabel);
 
-        Click(window, UndoButton(window)!);
+        UndoByKey(window);
         await WaitAsync(window, () => model.Projects.Projects.Count == 0);
         Assert.Empty(Memberships(model)); // batch-created projects removed, every chat Unfiled
         Assert.Equal(32, model.Chats.Count()); // no chat is deleted
-        Assert.Null(UndoButton(window));
+        Assert.Null(model.ProjectUndoLabel);
 
         // ---- Apply run 1 again so there are existing projects to match ----
         Click(window, window.ProjectsHeadingAction("SidebarOrganizeProjects")!);
@@ -160,6 +159,43 @@ public sealed class OrganizerEndToEndWindowTests
         Assert.True(final.GetProperty("providerCalls").GetInt32() >= 3); // three analyses, at least one model call each
         Assert.Equal(34, final.GetProperty("memberships").EnumerateObject().Count());
         Assert.Equal(["Billing", "Docs", "Infra"], final.GetProperty("projects").EnumerateArray().Select(p => p.GetString()!).Order());
+    }
+
+    // The real agent accepts a project the user added to its review, as part of the same one-step Undo.
+    [AvaloniaFact]
+    public async Task ProjectCreatedFromNeedsReviewIsAppliedByTheAgentAndUndone()
+    {
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux()) return;
+        await using var f = await Fixture.StartAsync();
+        var (window, model) = (f.Window, f.Model);
+        await WaitAsync(window, () => model.OrganizerStep == OrganizerStep.Scope);
+        Click(window, Tagged(window, "organizer-analyze"));
+        await WaitAsync(window, () => model.OrganizerStep == OrganizerStep.Review);
+        Assert.NotNull(model.OrganizerReview!.Binding);
+
+        var move = Tagged(window, "move:term-31");
+        Assert.True(move.Focus(NavigationMethod.Tab));
+        Press(window, PhysicalKey.Enter);
+        Activate(Assert.Single(move.ContextMenu!.Items.OfType<MenuItem>(), i => (string?)i.Header == "Create new project…"));
+        await WaitAsync(window, () => window.OwnedWindows.Count == 1);
+        var dialog = window.OwnedWindows[0];
+        await WaitAsync(dialog, () => dialog.FocusManager?.GetFocusedElement() is TextBox);
+        ((TextBox)dialog.FocusManager!.GetFocusedElement()!).Text = "Research";
+        dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None); // closes the dialog
+        await WaitAsync(window, () => window.OwnedWindows.Count == 0);
+        Assert.Empty(model.Projects.Projects); // still only a draft
+
+        Click(window, Tagged(window, "organizer-continue"));
+        await WaitAsync(window, () => model.OrganizerStep == OrganizerStep.Confirm);
+        Click(window, Tagged(window, "organizer-apply"));
+        await WaitAsync(window, () => model.OrganizerStep == OrganizerStep.Closed && model.Projects.Projects.Count == 4);
+        var research = ProjectId(model, "Research");
+        Assert.Equal(["term-31"], Memberships(model).Where(m => m.Value == research).Select(m => m.Key));
+        Assert.Null(model.Projects.ProjectOf("term-32"));
+
+        UndoByKey(window);
+        await WaitAsync(window, () => model.Projects.Projects.Count == 0);
+        Assert.Empty(Memberships(model));
     }
 
     // ---- window helpers ----
@@ -218,6 +254,22 @@ public sealed class OrganizerEndToEndWindowTests
 
     private static Button? UndoButton(Window window) =>
         window.FindControl<Button>("SidebarProjectUndo") is { IsEffectivelyVisible: true } b ? b : null;
+
+    // The platform Undo chord (Cmd+Z on macOS, Ctrl+Z elsewhere) with focus on a sidebar row, not a text field.
+    private static void UndoByKey(Window window)
+    {
+        var list = window.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "ChatList");
+        Assert.True(list.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible).Focus(NavigationMethod.Tab));
+        Settle(window);
+        Assert.IsNotAssignableFrom<TextBox>(window.FocusManager!.GetFocusedElement());
+        var gesture = Application.Current?.PlatformSettings?.HotkeyConfiguration.Undo.FirstOrDefault()
+            ?? new KeyGesture(Key.Z, KeyModifiers.Control);
+        var raw = (gesture.KeyModifiers.HasFlag(KeyModifiers.Control) ? RawInputModifiers.Control : 0) |
+                  (gesture.KeyModifiers.HasFlag(KeyModifiers.Meta) ? RawInputModifiers.Meta : 0);
+        window.KeyPress(gesture.Key, raw, PhysicalKey.Z, null);
+        window.KeyRelease(gesture.Key, raw, PhysicalKey.Z, null);
+        Settle(window);
+    }
 
     private static ContextMenu OpenMenu(Window window, Control target)
     {

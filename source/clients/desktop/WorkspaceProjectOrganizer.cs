@@ -359,7 +359,7 @@ public sealed partial class WorkspaceViewModel
                 if (outcome == ProjectOutcome.Applied && ProjectUndoLabel == null) await RefreshProjectsAsync();
                 var moved = review.Summarize().ChatsToMove;
                 ResetOrganizer(outcome == ProjectOutcome.NoOp ? "No project change was needed." :
-                    ProjectUndoLabel is { } label ? $"Filed {Chats(moved)}. Use “{label}” to reverse it." : $"Filed {Chats(moved)}.");
+                    ProjectUndoLabel != null ? $"Filed {Chats(moved)}. Press Cmd/Ctrl+Z to reverse it." : $"Filed {Chats(moved)}.");
                 break;
             case ProjectOutcome.Stale:
                 review.Rebase(projectState, history);

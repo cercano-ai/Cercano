@@ -788,7 +788,7 @@ public partial class MainWindow
         panel.Children.Add(SettingsUi.Heading("Not moved"));
         panel.Children.Add(OrganizerText($"Needs review: {Chats(summary.NeedsReview)}. Excluded: {Chats(summary.Excluded)}. " +
             $"In total {Chats(summary.LeftUnfiled)} stay unfiled."));
-        panel.Children.Add(OrganizerText("Apply makes these changes as one step. The sidebar Undo button can reverse it.", muted: true));
+        panel.Children.Add(OrganizerText("Apply makes these changes as one step. Cmd/Ctrl+Z (outside text fields) can reverse it.", muted: true));
         organizerBody!.Content = panel;
         OrganizerButton("Back", ActionKind.Secondary, "organizer-back", () => model.OrganizerBack(), !applying);
         OrganizerButton("Cancel", ActionKind.Secondary, "organizer-cancel", CloseOrganizer, !applying);
