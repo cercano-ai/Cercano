@@ -279,6 +279,12 @@ func Analyze(ctx context.Context, snap conversation.OrganizerSnapshot, provider 
 		results = append(results, r)
 	}
 
+	titles := make(map[string]string, len(chats))
+	for _, c := range chats {
+		titles[c.Ref] = c.Title
+	}
+	suggestByTitle(existing, results, titles)
+
 	local, err := Consolidate(existing, results, opts.Limits)
 	if err != nil {
 		return Result{}, err

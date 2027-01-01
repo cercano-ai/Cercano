@@ -121,6 +121,10 @@ type Assignment struct {
 type ChunkResult struct {
 	Assignments []Assignment
 	sealed      bool
+	// uncertain holds chats a validated response omitted or marked "review".
+	// It is empty for ReviewChunk results and excludes chats sent to review
+	// for any other reason.
+	uncertain map[string]bool
 }
 
 // ExistingGroup proposes moving chats into an existing project.
@@ -338,6 +342,7 @@ func ValidateChunk(chunk Chunk, projects []ExistingProject, raw []byte, lim Limi
 
 	out := make([]Assignment, len(chunk.CandidateRefs))
 	assigned := make([]bool, len(chunk.CandidateRefs))
+	uncertain := map[string]bool{}
 	newKeys := map[string]bool{}
 	for _, it := range items {
 		if it.Chat == nil {
@@ -368,6 +373,8 @@ func ValidateChunk(chunk Chunk, projects []ExistingProject, raw []byte, lim Limi
 		}
 		a := Assignment{ChatRef: *it.Chat, Kind: KindReview}
 		switch {
+		case it.Review != nil:
+			uncertain[a.ChatRef] = true
 		case it.Project != nil:
 			if !idx.refs[*it.Project] {
 				return ChunkResult{}, ErrUnknownProject
@@ -400,9 +407,10 @@ func ValidateChunk(chunk Chunk, projects []ExistingProject, raw []byte, lim Limi
 	for i, ok := range assigned {
 		if !ok {
 			out[i] = Assignment{ChatRef: chunk.CandidateRefs[i], Kind: KindReview}
+			uncertain[chunk.CandidateRefs[i]] = true
 		}
 	}
-	return ChunkResult{Assignments: out, sealed: true}, nil
+	return ChunkResult{Assignments: out, sealed: true, uncertain: uncertain}, nil
 }
 
 // ReviewChunk routes every candidate of a chunk to review, for chunks whose
