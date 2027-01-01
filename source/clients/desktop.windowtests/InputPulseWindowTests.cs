@@ -209,6 +209,13 @@ public sealed class InputPulseWindowTests
             Settle(window);
             Assert.True(window.InputPulseRunning);
             Assert.NotNull(PulseLayer(Assert.Single(Rows(window, Pending))).Background);
+
+            // Deleted elsewhere while paused: one refresh drops both the row and the alert.
+            listed[0] = new() { Id = "replacement", Title = "Replacement" };
+            await f.Model.RefreshMetadataAsync();
+            Settle(window);
+            Assert.Empty(Rows(window, Pending));
+            Assert.False(window.InputPulseRunning);
         }, listed);
     }
 
@@ -267,6 +274,59 @@ public sealed class InputPulseWindowTests
                 Assert.Equal(!pulsing, Pixel(frame, left) == Pixel(idle, left));
             }
         });
+    }
+
+    [AvaloniaFact]
+    public async Task ReturningKeepsTheRowOfAnAttachedChatTheListOmitsWhileItNeedsInput()
+    {
+        const string second = "second-chat";
+        Wire.Conversation[] listed = [new() { Id = Pending, Title = "Unrelated" }];
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var root = Directory.CreateTempSubdirectory("desktop-input-pulse-second-");
+        try
+        {
+            await using var agent = await LoopbackAgent.StartAsync(deadline.Token, credentialsDisabled: true,
+                viewer: new(new() { HostInstance = "fixture", Contract = "contract", SchemaVersion = 1 }),
+                inputs: new(new Wire.InputRequestState { ConversationId = second, Snapshot = true }), conversations: listed);
+            var tokenFile = Path.Combine(root.FullName, "token");
+            File.WriteAllText(tokenFile, new string('a', 64));
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(tokenFile, UnixFileMode.UserRead);
+            var selection = Path.Combine(root.FullName, "owner.json");
+            var identity = new Wire.LifecycleIdentity
+            { Host = "fixture", Contract = "contract", Schema = 1, Build = "a", Store = Path.Combine(root.FullName, "store") };
+            File.WriteAllText(selection, JsonSerializer.Serialize(new { Identity = identity, Endpoint = agent.Address,
+                TokenFile = tokenFile, Conversation = second, Epoch = "current" }));
+            using var next = await AgentSession.AttachPinnedAsync(selection, deadline.Token);
+            await WithWindow(async f =>
+            {
+                var window = f.Window;
+                f.Model.AcquireChat = _ => Task.FromResult<IAgentSession>(next);
+                f.Model.AdoptChat = _ => { };
+                Assert.True(await f.Model.StartChat()); // Other stays attached in the background
+                await f.Model.HistoryLoaded;
+                await f.Changes.WriteAsync(new() { ConversationId = Other, Snapshot = true,
+                    Opened = { new Wire.InputRequest { Id = Request, Kind = "authentication", Question = "Sign in?" } } });
+                await Until(() => f.Model.NeedsInput(Other), "The background request never reached the workspace.");
+                Settle(window);
+                Assert.True(window.FindControl<Grid>("AppHeader")!.Classes.Contains("input-pending"));
+                Assert.NotNull(PulseLayer(Assert.Single(Rows(window, Other))).Background);
+
+                Focus(window, true);
+                await f.Model.RefreshMetadataAsync();
+                Settle(window);
+                Assert.True(f.Model.NeedsInput(Other));
+                Assert.NotNull(PulseLayer(Assert.Single(Rows(window, Other))).Background);
+                Assert.Equal(second, f.Model.Selected?.Id); // nothing was opened for the user
+
+                // Once answered, the list decides again.
+                await f.Changes.WriteAsync(new() { ConversationId = Other, ClosedId = Request });
+                await Until(() => !f.Model.HasPendingInput, "The background request did not clear.");
+                await f.Model.RefreshMetadataAsync();
+                Settle(window);
+                Assert.Empty(Rows(window, Other));
+            }, listed);
+        }
+        finally { Directory.Delete(root.FullName, recursive: true); }
     }
 
     // Raise the platform's own activation callback, as an OS focus change would. Headless

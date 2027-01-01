@@ -87,8 +87,8 @@ public sealed partial class WorkspaceViewModel
             }
             if (listed == null || token.IsCancellationRequested || !ReferenceEquals(agent, session) ||
                 inventoryVersion != version || Viewing) return;
+            ApplyListedPauses(listed, pauseEdits); // first: a stale listed pause must not keep a deleted chat
             ApplyInventory(listed, titles, writes, archives);
-            ApplyListedPauses(listed, pauseEdits);
             ApplyListedModes(listed, modes);
             await projects;
         }
@@ -106,8 +106,10 @@ public sealed partial class WorkspaceViewModel
         bool TitleLocked(string id) => RenamePending(id) || TitleEdit(id) != titles.GetValueOrDefault(id) || Busy(id);
         bool ArchiveIsLocked(string id) => ArchiveLocked(id, archives.GetValueOrDefault(id));
         // Local chats the list can't vouch for yet: the selection, the owned chat, chats
-        // started here (no persisted turn yet) and chats with a running turn.
-        bool KeepLocal(string id) => selected?.Id == id || OwnerId == id || startedHere.Contains(id) || active.ContainsKey(id);
+        // started here (no persisted turn yet), chats with a running turn and chats needing
+        // input, whose row is the only place the title bar's alert can be traced to.
+        bool KeepLocal(string id) => selected?.Id == id || OwnerId == id || startedHere.Contains(id) ||
+            active.ContainsKey(id) || NeedsInput(id);
 
         var changed = false;
         var merged = new List<ChatSummary>(Math.Max(history.Count, server.Count));
