@@ -211,6 +211,63 @@ public sealed class RecapFoldWindowTests
         finally { dir.Delete(true); }
     }
 
+    [AvaloniaTheory]
+    [InlineData("SidebarRecapToggle")]
+    [InlineData("MainRecapToggle")]
+    public async Task PressingTheHeaderNeverBouncesOrShrinksIt(string name)
+    {
+        // Fluent scales pressed buttons to 0.98 with an animated transition; the recap headers are
+        // flat full-width rows, so a press must keep the rendered size and position unchanged.
+        await using var f = await Fixture.StartAsync();
+        var window = f.Window;
+        var toggle = Named<Button>(window, name);
+        var expanded = IsExpanded(window, name);
+        Settle(window);
+        var rest = Rendered(window, toggle);
+        var point = rest.Center;
+
+        window.MouseMove(point);
+        Settle(window);
+        Assert.Equal(rest, Rendered(window, toggle));
+        window.MouseDown(point, MouseButton.Left);
+        Assert.True(toggle.IsPressed);
+        // Sample across the Fluent transition window (about 167 ms) while the pointer is held.
+        var frames = new List<string>();
+        var moved = false;
+        for (var i = 0; i < 20; i++)
+        {
+            Thread.Sleep(15);
+            Settle(window);
+            var held = Rendered(window, toggle);
+            var identity = toggle.RenderTransform is null || toggle.RenderTransform.Value.IsIdentity;
+            moved |= !rest.Equals(held) || !identity;
+            frames.Add($"held {i}: {held.Width:0.###}x{held.Height:0.###}@{held.X:0.###},{held.Y:0.###}");
+        }
+        window.MouseUp(point, MouseButton.Left);
+        Assert.False(toggle.IsPressed);
+        Assert.NotEqual(expanded, IsExpanded(window, name)); // The intended fold still happens.
+        for (var i = 0; i < 20; i++)
+        {
+            Thread.Sleep(15);
+            Settle(window);
+            var released = Rendered(window, toggle);
+            var identity = toggle.RenderTransform is null || toggle.RenderTransform.Value.IsIdentity;
+            moved |= rest.Size != released.Size || !identity;
+            frames.Add($"released {i}: {released.Width:0.###}x{released.Height:0.###}");
+        }
+        Assert.False(moved, $"{name} rest {rest.Width}x{rest.Height}; " + string.Join("; ", frames));
+    }
+
+    private static bool IsExpanded(MainWindow window, string name) =>
+        name == "SidebarRecapToggle" ? window.SidebarRecapExpanded : window.MainRecapExpanded;
+
+    private static Rect Rendered(Window window, Control control)
+    {
+        var transform = control.TransformToVisual(window);
+        Assert.True(transform.HasValue, $"{control} must be attached");
+        return new Rect(control.Bounds.Size).TransformToAABB(transform.Value);
+    }
+
     private static (bool, bool) Saved(string path)
     {
         var root = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path)).RootElement;

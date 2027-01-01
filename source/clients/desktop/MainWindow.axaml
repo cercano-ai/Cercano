@@ -109,6 +109,10 @@
       <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <!-- Fluent scales pressed buttons to 0.98 (animated), which makes the full-width header
+           bounce and shrink on click; the fold itself is the feedback, so keep its size. -->
+      <Setter Property="RenderTransform" Value="{x:Null}"/>
+      <Setter Property="Transitions" Value="{x:Null}"/>
       <Setter Property="Template">
         <ControlTemplate>
           <Border x:Name="PART_Hit" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4">
