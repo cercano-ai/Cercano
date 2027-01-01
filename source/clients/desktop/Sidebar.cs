@@ -136,7 +136,10 @@ public sealed partial class WorkspaceViewModel
                 var ordered = group.Chats.OrderByDescending(c => c.LastActivity).ToArray();
                 var collapsed = !searching && ProjectFolded(group.Key);
                 var extra = projectExtras.GetValueOrDefault(group.Key);
-                var shown = collapsed ? [] : searching ? ordered : ProjectPage(ordered, cutoff, extra);
+                // Named projects are explicit filings: their first page is the newest eligible chats
+                // regardless of age, so chats filed from older history never arrive auto-hidden.
+                var shown = collapsed ? [] : searching ? ordered
+                    : ProjectPage(ordered, group.ProjectId != null ? DateTimeOffset.MinValue : cutoff, extra);
                 return (group.Key, group.Label, group.Named, group.ProjectId, Collapsed: collapsed, Shown: shown, Total: ordered.Length, Extra: extra);
             }).ToArray();
             if (!searching)
