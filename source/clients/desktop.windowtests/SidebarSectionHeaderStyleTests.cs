@@ -10,7 +10,7 @@ using static Cercano.Desktop.WindowTests.SidebarRowHoverWindowTests;
 
 namespace Cercano.Desktop.WindowTests;
 
-// Left-nav option C: compact uppercase muted section labels followed by a theme rule.
+// Left-nav option C: compact uppercase Link-colored section labels (palette option A) followed by a theme rule.
 public sealed class SidebarSectionHeaderStyleTests
 {
     [AvaloniaFact]
@@ -23,7 +23,7 @@ public sealed class SidebarSectionHeaderStyleTests
         var actions = InWindow(window, Assert.Single(window.GetVisualDescendants().OfType<StackPanel>(),
             s => s.Name == "ProjectsHeadingActions" && s.IsEffectivelyVisible));
 
-        var muted = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource("Muted"));
+        var link = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource("Link"));
         var line = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource("Line"));
         var pane = InWindow(window, Named<Grid>(window, "ProjectsPane"));
         foreach (var header in headers)
@@ -32,7 +32,7 @@ public sealed class SidebarSectionHeaderStyleTests
             Assert.Equal(11, label.FontSize);
             Assert.Equal(FontWeight.SemiBold, label.FontWeight);
             Assert.Equal(1.3, label.LetterSpacing, 3);
-            Assert.Equal(muted.Color, Assert.IsAssignableFrom<ISolidColorBrush>(label.Foreground).Color);
+            Assert.Equal(link.Color, Assert.IsAssignableFrom<ISolidColorBrush>(label.Foreground).Color);
             Assert.Equal(label.Text, label.Text!.ToUpperInvariant());
 
             var rule = Assert.Single(header.GetVisualDescendants().OfType<Border>(), b => b.Classes.Contains("sidebar-section-rule"));
@@ -75,14 +75,37 @@ public sealed class SidebarSectionHeaderStyleTests
     public async Task RuleFollowsTheActiveTheme(bool daylight)
     {
         await using var fixture = await SectionFixture.StartAsync(daylight);
+        AssertThemeColors(fixture.Window);
+    }
+
+    // Option A: every built-in theme uses its own Link for the labels and Line for the rule, also after switching.
+    [AvaloniaFact]
+    public async Task LabelsUseLinkAndRuleUsesLineInEveryTheme()
+    {
+        await using var fixture = await SectionFixture.StartAsync(daylight: null);
         var window = fixture.Window;
+        Assert.Equal(6, Palette.Names.Length);
+        foreach (var name in Palette.Names.Concat(Palette.Names.Reverse()))
+        {
+            Palette.Apply(window, name);
+            Settle(window);
+            AssertThemeColors(window, name);
+        }
+    }
+
+    private static void AssertThemeColors(Window window, string? theme = null)
+    {
         var line = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource("Line")).Color;
+        var link = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource("Link")).Color;
         var muted = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource("Muted")).Color;
-        foreach (var header in SectionHeaders(window))
+        Assert.NotEqual(muted, link);
+        var headers = SectionHeaders(window);
+        Assert.Equal(3, headers.Length);
+        foreach (var header in headers)
         {
             var rule = header.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("sidebar-section-rule"));
-            Assert.Equal(line, Assert.IsAssignableFrom<ISolidColorBrush>(rule.Background).Color);
-            Assert.Equal(muted, Assert.IsAssignableFrom<ISolidColorBrush>(Label(header).Foreground).Color);
+            Assert.True(line == Assert.IsAssignableFrom<ISolidColorBrush>(rule.Background).Color, $"{theme}: rule must use Line");
+            Assert.True(link == Assert.IsAssignableFrom<ISolidColorBrush>(Label(header).Foreground).Color, $"{theme}: label must use Link");
         }
     }
 
