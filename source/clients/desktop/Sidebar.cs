@@ -67,6 +67,8 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
     /// <summary>"Project · request type" for a row of the Needs input section; null in the chat list.</summary>
     public string? WaitingDetail { get; init; }
     public bool Waiting => WaitingDetail != null;
+    /// <summary>A chat row whose input alerts are muted; it offers Unmute where a waiting row offers Mute.</summary>
+    public bool Muted { get; init; }
     public string OpenName => Waiting ? $"{Label}, needs input, {WaitingDetail}" : Label;
     // Selected is read live and never notifies. Recording it makes a selection change an unequal entry.
     internal bool ListedAsSelected { get; init; }
@@ -98,6 +100,7 @@ public sealed partial class WorkspaceViewModel
     public async Task ConfigureNavigationAsync(string identity, ChatNavigation? preferences = null)
     {
         var nextScope = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
+        var previousScope = scope;
         if (scope != nextScope)
         {
             projectExtras.Clear();
@@ -123,6 +126,11 @@ public sealed partial class WorkspaceViewModel
             state = new([], []);
             Status = "Cannot read pins and recent chats.";
         }
+        try { RestoreMutes(previousScope); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Status = "Cannot read muted chats.";
+        }
         Changed(nameof(Sidebar));
     }
 
@@ -133,7 +141,7 @@ public sealed partial class WorkspaceViewModel
             var matches = Chats.Where(c => !NeedsInput(c.Id)).ToArray(); // those are in WaitingChats
             var visible = matches.Where(c => !c.Archived).ToDictionary(c => c.Id);
             SidebarEntry Entry(ChatSummary chat, bool pinned = false) =>
-                new(string.IsNullOrWhiteSpace(chat.Title) ? "Untitled chat" : chat.Title, chat, pinned, this);
+                new(string.IsNullOrWhiteSpace(chat.Title) ? "Untitled chat" : chat.Title, chat, pinned, this) { Muted = muted.ContainsKey(chat.Id) };
             var pins = state.Pins.Where(visible.ContainsKey).ToArray();
             var foldPins = SectionFolded(SidebarSection.Pinned);
             if (pins.Length != 0)

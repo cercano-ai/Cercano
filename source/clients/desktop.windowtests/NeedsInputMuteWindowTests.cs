@@ -154,6 +154,62 @@ public sealed partial class NeedsInputWindowTests
         });
     }
 
+    private const string UnmuteLabel = "Unmute this chat";
+
+    [AvaloniaFact]
+    public async Task AMutedRowOffersUnmuteInTheMuteSlotAndClickingItRestoresTheAlert()
+    {
+        var chat = Chat("a", "Traffic lab", "/work/lunie", paused: true);
+        chat.SessionProfile = "autonomous";
+        await WithWindow([Chat(Mine, "Mine", "/work/cercano"), chat, Chat("c", "Calm", "/work/lunie")], async f =>
+        {
+            f.Model.Query = "traffic"; // search rows carry the action too
+            f.Settle();
+            ClickMute(f, "a");
+            Assert.Empty(f.Waiting());
+            var row = ListedRow(f, "a");
+            f.Window.MouseMove(Center(row, f.Window));
+            f.Settle();
+            var (unmute, pin, archive) = (Part<Button>(row, "chat-unmute"), Part<Button>(row, "pin"), Part<Button>(row, "chat-archive"));
+            Assert.False(Part<Button>(row, "chat-mute").IsVisible);
+            Assert.True(unmute.IsEffectivelyVisible);
+            Assert.Equal(UnmuteLabel, ToolTip.GetTip(unmute));
+            Assert.Equal(UnmuteLabel, AutomationProperties.GetName(unmute));
+            var mode = row.GetVisualDescendants().OfType<SidebarModeIcon>().Single();
+            double[] lefts = [Center(mode, f.Window).X, Center(unmute, f.Window).X, Center(pin, f.Window).X, Center(archive, f.Window).X];
+            Assert.Equal(lefts.Order(), lefts);
+            Assert.Equal(pin.Bounds.Size, unmute.Bounds.Size);
+            foreach (var name in Palette.Names)
+            {
+                Palette.Apply(f.Window, name);
+                f.Settle();
+                Assert.Equal(f.Window.Resources["Pin"], unmute.GetVisualDescendants().OfType<Path>().Single().Stroke);
+            }
+
+            // Rows that are not muted have no Unmute.
+            f.Model.Query = "";
+            f.Settle();
+            Assert.All(f.Rows(f.List).Where(r => Id(r) != "a"), r => Assert.False(Part<Button>(r, "chat-unmute").IsVisible));
+
+            f.Model.Query = "traffic";
+            f.Settle();
+            f.Window.MouseMove(Center(ListedRow(f, "a"), f.Window));
+            f.Settle();
+            var point = Center(Part<Button>(ListedRow(f, "a"), "chat-unmute"), f.Window);
+            f.Window.MouseMove(point);
+            f.Window.MouseDown(point, MouseButton.Left);
+            f.Window.MouseUp(point, MouseButton.Left);
+            f.Settle();
+            Assert.Equal(["a"], f.Waiting());
+            Assert.Equal(Mine, f.Model.Selected?.Id);
+            Assert.True(Part<Button>(f.Row("a"), "chat-mute").IsVisible);
+            Assert.False(Part<Button>(f.Row("a"), "chat-unmute").IsVisible);
+            await Task.CompletedTask;
+        });
+
+        static Border ListedRow(Fixture f, string id) => f.Rows(f.List).Single(r => Id(r) == id);
+    }
+
     private static Point Center(Control control, Window window) =>
         control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
 

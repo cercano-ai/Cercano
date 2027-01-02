@@ -169,6 +169,7 @@ public sealed partial class WorkspaceViewModel
     {
         if (navigation == null || scope.Length == 0) return;
         var ids = existing.ToHashSet(StringComparer.Ordinal);
+        PruneMutes(ids);
         if (state.Pins.All(ids.Contains) && state.Recents.All(ids.Contains)) return;
         SaveNavigation(n => n.PruneStale(scope, ids));
     }

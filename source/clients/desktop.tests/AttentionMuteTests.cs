@@ -230,6 +230,130 @@ public sealed class AttentionMuteTests
         }
     }
 
+    // Restarts: a mute is saved beside the navigation preferences, per agent, with chat IDs only.
+    [Fact]
+    public async Task AMuteSurvivesARestartUntilTheChatResumes()
+    {
+        var root = Directory.CreateTempSubdirectory("desktop-mute-restart-");
+        try
+        {
+            var nav = Path.Combine(root.FullName, "prefs", "chat-navigation.json"); // a fresh workspace: no folder yet
+            using var session = new Scripted();
+            session.Chats.AddRange([new("a", "Secret title A", "", "", Paused: true), new("b", "B", "", "", Paused: true)]);
+            var first = await Open(session, "agent", nav);
+            Assert.False(Directory.Exists(Path.GetDirectoryName(nav)));
+            first.MuteAttention("a");
+            var saved = File.ReadAllText(Path.Combine(root.FullName, "prefs", "attention-mutes.json"));
+            Assert.Contains("\"a\"", saved);
+            Assert.DoesNotContain("Secret", saved);
+            Assert.DoesNotContain("agent", saved); // the scope is hashed like the navigation file's
+
+            // The mute is in place before the first list, so the restarted window never announces it.
+            using var alerts = new AlertCount();
+            var restarted = new WorkspaceViewModel { LateTitleDelays = [], Alerts = alerts.Alerts };
+            await restarted.ConfigureNavigationAsync("agent", new ChatNavigation(nav));
+            Assert.True(restarted.IsMuted("a"));
+            await restarted.LoadAsync(session, "fixture", default);
+            Assert.Equal(["b"], restarted.WaitingChats.Select(e => e.Chat!.Id));
+            restarted.Query = "secret"; // project groups start folded; search shows the row
+            Assert.True(Assert.Single(restarted.Sidebar, e => e.Chat?.Id == "a").Muted);
+            restarted.Query = "";
+            await restarted.RefreshMetadataAsync(); // and a refresh keeps it
+            Assert.False(restarted.NeedsInput("a"));
+
+            // Another agent's chats are not muted by it.
+            var other = await Open(session, "other agent", nav);
+            Assert.Equal(["a", "b"], other.WaitingChats.Select(e => e.Chat!.Id));
+
+            // Answered elsewhere while closed: the list reports the pause over, which ends the saved mute.
+            session.Chats[0] = session.Chats[0] with { Paused = false };
+            var resumed = await Open(session, "agent", nav);
+            Assert.False(resumed.IsMuted("a"));
+            session.Chats[0] = session.Chats[0] with { Paused = true };
+            var paused = await Open(session, "agent", nav);
+            Assert.Equal(["a", "b"], paused.WaitingChats.Select(e => e.Chat!.Id)); // a new pause, announced
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task UnmutingRestoresAPendingRequestAtOnceAndForgetsTheSavedMute()
+    {
+        var root = Directory.CreateTempSubdirectory("desktop-mute-unmute-");
+        try
+        {
+            var nav = Path.Combine(root.FullName, "chat-navigation.json");
+            using var session = new Scripted();
+            session.Chats.AddRange([new("mine", "Mine", "", ""), new("a", "A", "", "", Paused: true)]);
+            var vm = await Open(session, "agent", nav);
+            vm.Selected = vm.Chats.Single(c => c.Id == "mine");
+            await vm.HistoryLoaded;
+            vm.MuteAttention("a");
+            Assert.True(Assert.Single(vm.Sidebar, e => e.Chat?.Id == "a").Muted);
+            Assert.False(Assert.Single(vm.Sidebar, e => e.Chat?.Id == "mine").Muted);
+
+            vm.UnmuteAttention("a");
+            Assert.True(vm.NeedsInput("a"));
+            Assert.Equal(["a"], vm.WaitingChats.Select(e => e.Chat!.Id));
+            Assert.Equal("mine", vm.Selected?.Id);
+            Assert.Empty(session.Decisions);
+            vm.UnmuteAttention("a");
+            vm.UnmuteAttention(null);
+
+            var restarted = await Open(session, "agent", nav);
+            Assert.Equal(["a"], restarted.WaitingChats.Select(e => e.Chat!.Id));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    // A reply in this window ends the mute, and the restarted window announces the next request.
+    [Fact]
+    public async Task AResumedChatIsNotMutedAfterARestart()
+    {
+        var root = Directory.CreateTempSubdirectory("desktop-mute-reset-");
+        try
+        {
+            var nav = Path.Combine(root.FullName, "chat-navigation.json");
+            using var session = new Scripted();
+            var vm = await Open(session, "agent", nav);
+            var chat = await Pause(vm, session);
+            vm.MuteAttention(chat);
+            Assert.True((await Open(session, "agent", nav)).IsMuted(chat));
+            var (_, turn) = Send(vm, "west");
+            Finish(session.Turn(chat));
+            await turn.WaitAsync(Limit);
+            Assert.False(vm.IsMuted(chat));
+            Assert.False((await Open(session, "agent", nav)).IsMuted(chat));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task AnUnreadableMuteFileMutesNothing()
+    {
+        var root = Directory.CreateTempSubdirectory("desktop-mute-corrupt-");
+        try
+        {
+            File.WriteAllText(Path.Combine(root.FullName, "attention-mutes.json"), "{not json");
+            using var session = new Scripted();
+            session.Chats.Add(new("a", "A", "", "", Paused: true));
+            var vm = await Open(session, "agent", Path.Combine(root.FullName, "chat-navigation.json"));
+            Assert.True(vm.NeedsInput("a"));
+            vm.MuteAttention("a");
+            Assert.True((await Open(session, "agent", Path.Combine(root.FullName, "chat-navigation.json"))).IsMuted("a"));
+            Assert.Empty(root.GetFiles("*.tmp").Concat(root.GetFiles(".*.tmp")));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    private static async Task<WorkspaceViewModel> Open(Scripted session, string identity, string navigation)
+    {
+        var vm = new WorkspaceViewModel { LateTitleDelays = [] };
+        await vm.ConfigureNavigationAsync(identity, new ChatNavigation(navigation));
+        await vm.LoadAsync(session, "fixture", default);
+        return vm;
+    }
+
     private static Wire.StreamProcessResponse Turn(ulong turn, ulong at, Wire.StreamProcessResponse update)
     {
         (update.TurnEpoch, update.TurnGeneration, update.EventSequence) = ("E", turn, at);
