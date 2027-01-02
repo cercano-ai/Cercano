@@ -234,6 +234,61 @@ public sealed class MarkdownLinkWindowTests
         Assert.Empty(model.PreviewTabs);
     });
 
+    // Regression: a reply link to a missing relative image (no leading slash) must copy its exact
+    // target as text and replace a bitmap already on the clipboard, never leaving image data behind.
+    private const string Weights = "View the rendered weight and multilingual comparison";
+    private const string WeightsPath = "tmp/lunie-review.BGKuZt/weights.png";
+    private const string WeightsUriLabel = "Open weights file URI";
+    private const string WeightsUri = "file:///private/tmp/lunie-review.BGKuZt/weights.png";
+
+    [AvaloniaFact]
+    public Task CopyLinkOnMissingRelativeImageReplacesClipboardBitmapWithExactText() => WithTranscript(async (window, model, token) =>
+    {
+        Assert.False(File.Exists(Path.Combine(model.Transcript.DevWorkDir, WeightsPath)));
+        model.Transcript.Append(new TranscriptRow("weights-relative", TranscriptKind.Assistant, $"[{Weights}]({WeightsPath})"));
+        model.Transcript.Append(new TranscriptRow("weights-uri", TranscriptKind.Assistant, $"[{WeightsUriLabel}]({WeightsUri})"));
+        Settle(window);
+
+        Assert.Equal(WeightsPath, await CopyLinkOverSeededBitmap(window, Weights));
+        Assert.Equal(WeightsUri, await CopyLinkOverSeededBitmap(window, WeightsUriLabel));
+        Assert.Empty(model.PreviewTabs);
+    });
+
+    private static async Task<string?> CopyLinkOverSeededBitmap(MainWindow window, string label)
+    {
+        var clipboard = window.Clipboard!;
+        using var pixels = new SkiaSharp.SKBitmap(6, 4);
+        pixels.Erase(SkiaSharp.SKColors.Red);
+        using var png = pixels.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        // The headless clipboard hands back this in-process instance, so it stays alive until the end.
+        using var seeded = new Avalonia.Media.Imaging.Bitmap(png.AsStream());
+        await clipboard.SetBitmapAsync(seeded);
+        var before = await clipboard.TryGetBitmapAsync();
+        Assert.NotNull(before);
+        Assert.Equal(new PixelSize(6, 4), before.PixelSize);
+        Assert.Contains(DataFormat.Bitmap, await clipboard.GetDataFormatsAsync());
+
+        var block = Text(window, label);
+        var link = Glyph(window, block, 4);
+        window.MouseMove(link);
+        window.MouseDown(link, MouseButton.Right);
+        window.MouseUp(link, MouseButton.Right);
+        Settle(window);
+        var item = Assert.Single(window.GetVisualDescendants().OfType<MenuItem>(), m => Equals(m.Header, "Copy link"));
+        var popup = TopLevel.GetTopLevel(item)!;
+        var point = item.TranslatePoint(new Rect(item.Bounds.Size).Center, popup)!.Value;
+        popup.MouseMove(point);
+        popup.MouseDown(point, MouseButton.Left);
+        popup.MouseUp(point, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        var formats = await clipboard.GetDataFormatsAsync();
+        Assert.DoesNotContain(DataFormat.Bitmap, formats);
+        Assert.Equal([DataFormat.Text], formats);
+        Assert.Null(await clipboard.TryGetBitmapAsync());
+        return await clipboard.TryGetTextAsync();
+    }
+
     [AvaloniaFact]
     public void DocumentRendererDisplaysMarkdownWithoutInteractiveLinksOrImages()
     {
