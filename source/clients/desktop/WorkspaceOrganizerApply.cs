@@ -25,7 +25,14 @@ public sealed partial class WorkspaceViewModel
 
     private async Task<ProjectOutcome> ApplyBoundReviewAsync(OrganizerReview review)
     {
-        if (agent is not IOrganizerApplySession session)
+        var connection = ProjectConnection;
+        if (connection == null)
+        {
+            organizerMessage = Status = ProjectsUnavailable;
+            Changed(nameof(OrganizerMessage));
+            return ProjectOutcome.Unavailable;
+        }
+        if (connection is not IOrganizerApplySession session)
         {
             organizerUnsupported = true;
             ResetOrganizer(OrganizerUnsupported);
@@ -72,7 +79,7 @@ public sealed partial class WorkspaceViewModel
                 outcome = await ApplyFailed(error);
                 return Settle(outcome);
             }
-            if (!ProjectScopeCurrent(token, generation)) return Settle(Superseded(token));
+            if (!ProjectScopeCurrent(token, generation, connection)) return Settle(Superseded(token));
             if (response.Result is not { } result || result.ActionId != request.ActionId)
             {
                 // Malformed answer: the same identity is still safe to resend.
@@ -88,7 +95,7 @@ public sealed partial class WorkspaceViewModel
 
         async Task<ProjectOutcome> ApplyFailed(Exception error)
         {
-            if (!ProjectScopeCurrent(token, generation)) return Superseded(token);
+            if (!ProjectScopeCurrent(token, generation, connection)) return Superseded(token);
             switch (error)
             {
                 case RpcException { StatusCode: StatusCode.Unimplemented }:

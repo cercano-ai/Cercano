@@ -98,6 +98,11 @@ public sealed partial class WorkspaceViewModel
         organizerDiscovered = true;
         organizerDiscovery++;
         organizerDiscoveredIds = new(chats.Select(c => c.Id), StringComparer.Ordinal);
+        ResetOrganizerCounts();
+    }
+
+    private void ResetOrganizerCounts()
+    {
         agentOrganizerCounts = null;
         agentCountsRevision = -1;
         agentCountsFailed = false;
@@ -139,7 +144,7 @@ public sealed partial class WorkspaceViewModel
         if (organizerDiscovered && CanOrganizeProjects) ReadAgentOrganizerCounts();
         if (organizerDiscovered && CanOrganizeProjects && !OrganizerAnswered())
         {
-            var ready = agent is not IOrganizerCountSession || agentOrganizerCounts != null || agentCountsFailed;
+            var ready = ProjectConnection is not IOrganizerCountSession || agentOrganizerCounts != null || agentCountsFailed;
             if (ready)
             {
                 if (OrganizerCounts.Unfiled > 0) show = true;
@@ -149,7 +154,7 @@ public sealed partial class WorkspaceViewModel
                 // only part of the history, so it hides the invitation for this window only.
                 else if (organizerDiscoveredIds.Count != 0 || organizerInvitationShown)
                 {
-                    if (agent is IOrganizerCountSession && agentOrganizerCounts == null) organizerAnsweredThisSession.Add(scope);
+                    if (ProjectConnection is null or IOrganizerCountSession && agentOrganizerCounts == null) organizerAnsweredThisSession.Add(scope);
                     else MarkOrganizerAnswered();
                 }
             }
@@ -164,7 +169,8 @@ public sealed partial class WorkspaceViewModel
 
     private void ReadAgentOrganizerCounts()
     {
-        if (agent is not IOrganizerCountSession session || readingAgentCounts || agentCountsFailed ||
+        var connection = ProjectConnection;
+        if (connection is not IOrganizerCountSession session || readingAgentCounts || agentCountsFailed ||
             agentCountsRevision == projectState.Revision) return;
         readingAgentCounts = true;
         var discovery = organizerDiscovery;
@@ -181,8 +187,13 @@ public sealed partial class WorkspaceViewModel
             {
                 failed = true; // older agent or transport loss: count the discovered list instead
             }
-            if (discovery != organizerDiscovery || token != lifetime || !ReferenceEquals(agent, session)) return;
+            if (discovery != organizerDiscovery || token != lifetime) return;
             readingAgentCounts = false;
+            if (!ProjectAttached(connection))
+            {
+                RefreshOrganizerInvitation(); // that connection is gone: ask the one serving projects now
+                return;
+            }
             agentCountsFailed = failed;
             if (counts != null) (agentOrganizerCounts, agentCountsRevision) = (counts, revision);
             RefreshOrganizerInvitation();

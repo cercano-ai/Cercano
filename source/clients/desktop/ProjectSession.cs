@@ -7,6 +7,8 @@ namespace Cercano.Desktop;
 /// <remarks>Calls pass RpcException through unchanged; WorkspaceViewModel classifies them.</remarks>
 public interface IProjectSession
 {
+    /// <summary>Identity of the store the projects live in; sessions never share projects across stores.</summary>
+    string? ProjectStore => null;
     Task<Wire.ProjectSnapshot> GetProjectSnapshotAsync(CancellationToken token);
     Task<Wire.ProjectMutationResponse> MutateProjectsAsync(Wire.ProjectMutationRequest request, CancellationToken token);
     Task<Wire.ProjectMutationResponse> UndoProjectActionAsync(Wire.UndoProjectActionRequest request, CancellationToken token);
@@ -16,6 +18,7 @@ public interface IProjectSession
 public sealed partial class AgentSession : IProjectSession
 {
     private static readonly TimeSpan ProjectDeadline = TimeSpan.FromSeconds(15);
+    string? IProjectSession.ProjectStore => NavigationIdentity;
 
     // Projects live in the agent's own store, not in one chat, so every call uses the
     // current transport. Read-only viewers never read or write organization.

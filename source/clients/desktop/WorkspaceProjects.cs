@@ -22,9 +22,14 @@ public sealed partial class WorkspaceViewModel
     private ProjectState projectState = ProjectState.Empty;
     private ProjectSupport projectSupport = ProjectSupport.Unknown;
     private CancellationToken projectLifetime;
-    // Bumped per agent connection (LoadAsync); fences answers from a replaced session.
+    // Bumped per agent connection and chat-owner change; fences late answers.
     private long projectGeneration;
+    // Projects belong to the store, not to the chat owner. The connection that last answered is
+    // kept while it stays attached, even when a chat owned through an older agent is in front.
     private IProjectSession? projectSession;
+    private string? projectStore;
+    // What each connection proved: true after a snapshot, false after UNIMPLEMENTED.
+    private readonly Dictionary<IProjectSession, bool> projectCapability = new(ReferenceEqualityComparer.Instance);
     private int changingProjects;
     private Task<bool>? projectRefresh;
     private IReadOnlyList<string> projectConflicts = [];
@@ -74,6 +79,8 @@ public sealed partial class WorkspaceViewModel
         projectLifetime = lifetime;
         projectGeneration++;
         projectSession = agent as IProjectSession;
+        projectStore = projectSession?.ProjectStore;
+        projectCapability.Clear();
         projectRefresh = null;
         projectConflicts = [];
         pendingMutation = null;
@@ -84,19 +91,65 @@ public sealed partial class WorkspaceViewModel
     }
 
     // Same agent store, new owning session: keep state and any pending retry identity;
-    // answers to calls made through the previous session are superseded.
+    // answers to calls made before the change are superseded.
     private void RebindProjects()
     {
+        if (agent is IProjectSession next && next.ProjectStore != projectStore)
+        {
+            // Never carry projects, reviews, counts or a pending change into another store.
+            pendingOrganizerApply = null;
+            ResetOrganizerCounts();
+            ResetProjects();
+            OrganizerScopeLive(); // closes an open organizer
+            _ = RefreshProjectsAsync();
+            return;
+        }
+        var reading = projectRefresh is { IsCompleted: false };
+        var previous = projectSession;
         projectGeneration++;
         projectRefresh = null;
-        projectSession = agent as IProjectSession;
-        if (projectSession == null) MarkProjectsUnsupported();
-        // The first snapshot was still on its way through the previous session: read it again.
-        else if (projectSupport == ProjectSupport.Unknown)
+        projectSession = ProjectConnection;
+        foreach (var gone in projectCapability.Keys.Where(s => !ProjectAttached(s)).ToArray()) projectCapability.Remove(gone);
+        if (projectSession == null)
         {
-            _ = RefreshProjectsAsync();
-            _ = RetryFirstSnapshotAsync();
+            // Only agents without projects are left. Named groups already read stay as last seen.
+            if (projectSupport != ProjectSupport.Supported) MarkProjectsUnsupported();
+            return;
         }
+        if (projectSupport == ProjectSupport.Supported)
+        {
+            if (reading || !ReferenceEquals(previous, projectSession)) _ = RefreshProjectsAsync();
+            return;
+        }
+        // No snapshot yet, or every earlier owner was too old: ask the connections available now.
+        projectSupport = ProjectSupport.Unknown;
+        ProjectsChanged();
+        _ = RefreshProjectsAsync();
+        _ = RetryFirstSnapshotAsync();
+    }
+
+    // The owner in front or another owner still held by this window, in the same store.
+    private bool ProjectAttached(IProjectSession session) => session.ProjectStore == projectStore &&
+        (ReferenceEquals(agent, session) || retained.Values.Any(s => ReferenceEquals(s, session) && IsLiveOwner(s)));
+
+    // Connections that may serve projects, best first: proven ones, then the owner in front.
+    private IEnumerable<IProjectSession> ProjectConnections() =>
+        new[] { projectSession, agent as IProjectSession }.Concat(retained.Values.Select(s => s as IProjectSession))
+            .OfType<IProjectSession>().Distinct<IProjectSession>(ReferenceEqualityComparer.Instance)
+            .Where(s => ProjectAttached(s) && projectCapability.GetValueOrDefault(s, true))
+            .OrderByDescending(projectCapability.ContainsKey)
+            .ThenByDescending(s => projectCapability.ContainsKey(s) ? ReferenceEquals(s, projectSession) : ReferenceEquals(s, agent));
+
+    private IProjectSession? ProjectConnection => ProjectConnections().FirstOrDefault();
+
+    // One connection has no project support. Folder navigation returns only when no other
+    // connection can serve projects and no other one supplied the groups shown.
+    private void ProjectConnectionUnsupported(IProjectSession session)
+    {
+        var supplied = projectCapability.GetValueOrDefault(session);
+        projectCapability[session] = false;
+        if (ProjectConnection is { } other) projectSession = other;
+        else if (projectSupport != ProjectSupport.Supported || supplied) MarkProjectsUnsupported();
     }
 
     private void ProjectsChanged()
@@ -113,11 +166,11 @@ public sealed partial class WorkspaceViewModel
         Changed(nameof(Sidebar));
     }
 
-    // The scope is the agent connection (LoadAsync), not the owned chat: switching or
-    // starting chats keeps the same store and must not drop a pending retry.
-    private bool ProjectScopeCurrent(CancellationToken token, long generation) =>
+    // An answer counts only for the load and owner it was asked under, and only while the
+    // connection that gave it is still attached to this store.
+    private bool ProjectScopeCurrent(CancellationToken token, long generation, IProjectSession? session = null) =>
         !token.IsCancellationRequested && token == lifetime && projectLifetime == token && generation == projectGeneration &&
-        projectSession != null && ReferenceEquals(agent, projectSession) && !Viewing;
+        (session == null || ProjectAttached(session)) && !Viewing;
 
     private bool ApplyProjectSnapshot(Wire.ProjectSnapshot? snapshot)
     {
@@ -151,22 +204,31 @@ public sealed partial class WorkspaceViewModel
 
         async Task<bool> Refresh()
         {
-            var session = agent as IProjectSession;
             var token = lifetime;
             var generation = projectGeneration;
-            if (session == null || !ProjectScopeCurrent(token, generation) || projectSupport == ProjectSupport.Unsupported) return false;
-            Wire.ProjectSnapshot snapshot;
-            try { snapshot = await session.GetProjectSnapshotAsync(token); }
-            catch (RpcException unsupported) when (unsupported.StatusCode == StatusCode.Unimplemented)
+            var tried = new HashSet<IProjectSession>(ReferenceEqualityComparer.Instance);
+            // An older or unreachable connection is skipped while another one can answer.
+            while (ProjectScopeCurrent(token, generation) &&
+                ProjectConnections().FirstOrDefault(s => !tried.Contains(s)) is { } session)
             {
-                if (ProjectScopeCurrent(token, generation)) MarkProjectsUnsupported();
-                return false;
+                tried.Add(session);
+                Wire.ProjectSnapshot snapshot;
+                try { snapshot = await session.GetProjectSnapshotAsync(token); }
+                catch (RpcException unsupported) when (unsupported.StatusCode == StatusCode.Unimplemented)
+                {
+                    if (ProjectScopeCurrent(token, generation, session)) ProjectConnectionUnsupported(session);
+                    continue;
+                }
+                catch (Exception error) when (error is RpcException or OperationCanceledException or IOException or InvalidOperationException)
+                {
+                    continue;
+                }
+                if (!ProjectScopeCurrent(token, generation, session) || !ApplyProjectSnapshot(snapshot)) continue;
+                projectCapability[session] = true;
+                projectSession = session;
+                return true;
             }
-            catch (Exception error) when (error is RpcException or OperationCanceledException or IOException or InvalidOperationException)
-            {
-                return false;
-            }
-            return ProjectScopeCurrent(token, generation) && ApplyProjectSnapshot(snapshot);
+            return false;
         }
     }
 
@@ -181,7 +243,7 @@ public sealed partial class WorkspaceViewModel
             Status = ProjectsRejected;
             return ProjectOutcome.Unavailable;
         }
-        var session = (IProjectSession)agent!;
+        var session = ProjectConnection!;
         var token = lifetime;
         var generation = projectGeneration;
         if (!Enter()) return ProjectOutcome.Unavailable;
@@ -195,9 +257,9 @@ public sealed partial class WorkspaceViewModel
             try { response = await session.MutateProjectsAsync(request, token); }
             catch (Exception error) when (error is RpcException or OperationCanceledException or IOException or InvalidOperationException)
             {
-                return await Failed(error, token, generation, () => pendingMutation = null, request.ActionId);
+                return await Failed(error, session, token, generation, () => pendingMutation = null, request.ActionId);
             }
-            if (!ProjectScopeCurrent(token, generation)) return Superseded(token);
+            if (!ProjectScopeCurrent(token, generation, session)) return Superseded(token);
             pendingMutation = null;
             if (response.Result is not { } result || result.ActionId != request.ActionId)
             {
@@ -232,7 +294,7 @@ public sealed partial class WorkspaceViewModel
             Status = ProjectUndoNothing;
             return ProjectOutcome.Unavailable;
         }
-        var session = (IProjectSession)agent!;
+        var session = ProjectConnection!;
         var token = lifetime;
         var generation = projectGeneration;
         if (!Enter()) return ProjectOutcome.Unavailable;
@@ -247,9 +309,9 @@ public sealed partial class WorkspaceViewModel
             try { response = await session.UndoProjectActionAsync(request, token); }
             catch (Exception error) when (error is RpcException or OperationCanceledException or IOException or InvalidOperationException)
             {
-                return await Failed(error, token, generation, () => pendingUndo = null, null);
+                return await Failed(error, session, token, generation, () => pendingUndo = null, null);
             }
-            if (!ProjectScopeCurrent(token, generation)) return Superseded(token);
+            if (!ProjectScopeCurrent(token, generation, session)) return Superseded(token);
             pendingUndo = null;
             if (!ApplyProjectSnapshot(response.Snapshot)) await RefreshProjectsAsync();
             if (response.Result == null)
@@ -282,7 +344,7 @@ public sealed partial class WorkspaceViewModel
             Status = ProjectsRejected;
             return new(ProjectOutcome.Unavailable);
         }
-        var session = (IProjectSession)agent!;
+        var session = ProjectConnection!;
         var token = lifetime;
         var generation = projectGeneration;
         if (!Enter()) return new(ProjectOutcome.Unavailable);
@@ -302,9 +364,9 @@ public sealed partial class WorkspaceViewModel
             try { response = await session.CreateProjectChatAsync(request, token); }
             catch (Exception error) when (error is RpcException or OperationCanceledException or IOException or InvalidOperationException)
             {
-                return new(await Failed(error, token, generation, () => pendingProjectChat = null, null));
+                return new(await Failed(error, session, token, generation, () => pendingProjectChat = null, null));
             }
-            if (!ProjectScopeCurrent(token, generation)) return new(Superseded(token));
+            if (!ProjectScopeCurrent(token, generation, session)) return new(Superseded(token));
             // The agent must create exactly the identity we asked for, in a real directory.
             if (response.ConversationId != request.ConversationId || !Path.IsPathFullyQualified(response.WorkDir) ||
                 (workDir.Length != 0 && response.WorkDir != workDir))
@@ -346,11 +408,10 @@ public sealed partial class WorkspaceViewModel
             Status = ProjectsUnsupported;
             return ProjectOutcome.Unsupported;
         }
-        if (agent is not IProjectSession || !ProjectScopeCurrent(lifetime, projectGeneration))
+        if (ProjectConnection == null || !ProjectScopeCurrent(lifetime, projectGeneration))
         {
-            if (agent != null && agent is not IProjectSession) MarkProjectsUnsupported();
-            Status = agent is null or IProjectSession ? ProjectsUnavailable : ProjectsUnsupported;
-            return agent is null or IProjectSession ? ProjectOutcome.Unavailable : ProjectOutcome.Unsupported;
+            Status = ProjectsUnavailable; // no attached connection can save; groups stay as last seen
+            return ProjectOutcome.Unavailable;
         }
         if (ChangingProjects)
         {
@@ -390,15 +451,16 @@ public sealed partial class WorkspaceViewModel
 
     // Classifies a failed call. Only a definite refusal clears the pending identity; a
     // lost answer keeps it so the next attempt is a replay, not a second change.
-    private async Task<ProjectOutcome> Failed(Exception error, CancellationToken token, long generation, Action clearPending, string? confirmable)
+    private async Task<ProjectOutcome> Failed(Exception error, IProjectSession session, CancellationToken token, long generation, Action clearPending, string? confirmable)
     {
-        if (!ProjectScopeCurrent(token, generation)) return Superseded(token);
+        if (!ProjectScopeCurrent(token, generation, session)) return Superseded(token);
         switch (error)
         {
             case RpcException { StatusCode: StatusCode.Unimplemented }:
-                MarkProjectsUnsupported();
-                Status = ProjectsUnsupported;
-                return ProjectOutcome.Unsupported;
+                clearPending();
+                ProjectConnectionUnsupported(session);
+                Status = projectSupport == ProjectSupport.Unsupported ? ProjectsUnsupported : ProjectsUnavailable;
+                return projectSupport == ProjectSupport.Unsupported ? ProjectOutcome.Unsupported : ProjectOutcome.Unavailable;
             case RpcException { StatusCode: StatusCode.Aborted }:
                 clearPending();
                 await RefreshProjectsAsync();

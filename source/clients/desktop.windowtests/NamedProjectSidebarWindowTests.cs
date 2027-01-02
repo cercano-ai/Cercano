@@ -80,11 +80,51 @@ public sealed class NamedProjectSidebarWindowTests
         finally { root.Delete(true); }
     }
 
-    private static async Task<(WorkspaceViewModel, Window)> Open(string path, bool older = false)
+    [AvaloniaFact]
+    public async Task NamedHeadersStayWhenAChatOwnedByAnOlderAgentIsResumedAndLeft()
+    {
+        var root = Directory.CreateTempSubdirectory("desktop-named-projects-");
+        try
+        {
+            var (model, window) = await Open(Path.Combine(root.FullName, "navigation.json"), pin: "a1");
+            try
+            {
+                model.AdoptChat = _ => { };
+                model.ResumeOwner = (_, _) => Task.FromResult<IAgentSession>(new Session(true, "b1"));
+                await Select("b1");
+                await model.ResumeChat();
+                await Check("b1");
+                Assert.False(model.CanResumeChat);
+                await Select("a1");
+                await Check("a1");
+
+                async Task Select(string id)
+                {
+                    model.Selected = model.Chats.Single(c => c.Id == id);
+                    await model.HistoryLoaded;
+                }
+                async Task Check(string id)
+                {
+                    await model.HistoryLoaded;
+                    Assert.True(await model.RefreshProjectsAsync());
+                    Settle(window);
+                    Assert.Equal(id, model.Selected?.Id);
+                    var names = Headers(window).Select(Name).ToArray();
+                    Assert.Contains(names, n => n!.EndsWith(" Alpha", StringComparison.Ordinal));
+                    Assert.Contains(names, n => n!.EndsWith(" Unfiled", StringComparison.Ordinal));
+                    Assert.DoesNotContain(names, n => n!.Contains("/work/", StringComparison.Ordinal));
+                }
+            }
+            finally { window.Close(); }
+        }
+        finally { root.Delete(true); }
+    }
+
+    private static async Task<(WorkspaceViewModel, Window)> Open(string path, bool older = false, string? pin = null)
     {
         var model = new WorkspaceViewModel { LateTitleDelays = [] };
         await model.ConfigureNavigationAsync("fixture", new ChatNavigation(path));
-        await model.LoadAsync(new Session(older), "fixture", CancellationToken.None);
+        await model.LoadAsync(new Session(older, pin), "fixture", CancellationToken.None);
         await model.HistoryLoaded;
         await model.RefreshProjectsAsync();
         var window = new MainWindow { DataContext = model, Width = 1440, Height = 860 };
@@ -122,8 +162,11 @@ public sealed class NamedProjectSidebarWindowTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    private sealed class Session(bool older) : IAgentSession, IProjectSession
+    private sealed class Session(bool older, string? pin) : IAgentSession, IProjectSession, ITurnSession
     {
+        public string? PinnedConversation => pin;
+        public IAsyncEnumerable<Wire.StreamProcessResponse> SendAsync(string id, string text, CancellationToken token) =>
+            throw new NotSupportedException();
         private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
         public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) =>

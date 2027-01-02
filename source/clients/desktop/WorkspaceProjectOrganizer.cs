@@ -43,7 +43,7 @@ public sealed partial class WorkspaceViewModel
     /// <summary>An Apply answer was lost; applying again resends the same action.</summary>
     public bool OrganizerApplyPending => organizerReview is { } r &&
         (r.Binding != null ? OrganizerApplyMatches(r) : pendingMutation is { } p && r.ToChange().SameAs(p));
-    public bool CanUseProjectOrganizer => CanOrganizeProjects && !organizerUnsupported && agent is IProjectOrganizerSession;
+    public bool CanUseProjectOrganizer => CanOrganizeProjects && !organizerUnsupported && ProjectConnection is IProjectOrganizerSession;
 
     /// <summary>Choices for the next analysis. Archived chats and recaps reset to off each time the organizer opens.</summary>
     public OrganizerScope OrganizerScope
@@ -223,9 +223,9 @@ public sealed partial class WorkspaceViewModel
         if (!OrganizerScopeLive()) return false;
         await EnsureProjectSnapshotAsync();
         if (organizerStep != OrganizerStep.Scope || !OrganizerScopeLive()) return false;
-        if (agent is not IProjectOrganizerSession session || !CanOrganizeProjects)
+        if (ProjectConnection is not IProjectOrganizerSession session || !CanOrganizeProjects)
         {
-            organizerUnsupported = agent is not IProjectOrganizerSession;
+            organizerUnsupported = ProjectConnection is { } connection && connection is not IProjectOrganizerSession;
             Fail(organizerUnsupported ? OrganizerUnsupported : ProjectsUnavailable);
             return false;
         }

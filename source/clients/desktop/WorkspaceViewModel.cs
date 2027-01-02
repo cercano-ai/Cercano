@@ -369,9 +369,9 @@ public sealed partial class WorkspaceViewModel : INotifyPropertyChanged
         if (next is AgentSession connected) endpoint = connected.Address;
         agent = next;
         inventoryVersion++;
-        RebindProjects();
         if (previousId != null && IsLiveOwner(previous!)) retained.Add(previousId, previous!);
         else previous?.Dispose();
+        RebindProjects(); // after retaining: the previous owner may be the one that serves projects
         recapRequests.Clear();
         rollovers.Clear();
         if (!returning)

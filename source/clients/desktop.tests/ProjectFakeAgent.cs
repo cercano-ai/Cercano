@@ -345,6 +345,7 @@ internal sealed class ProjectWorkspaceSession(FakeProjectStore store) : IAgentSe
     internal TaskCompletionSource? Hold { get; set; }
     internal IReadOnlyList<ChatSummary> Chats { get; set; } = [];
     public string? PinnedConversation { get; init; } = "mine";
+    public string? ProjectStore { get; init; }
 
     internal void FinishTurn() => finish.TrySetResult();
 
