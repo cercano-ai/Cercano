@@ -314,6 +314,32 @@ func TestPlanningModeNamesRequestPlanApprovalForHandoff(t *testing.T) {
 	}
 }
 
+// Both handoff protocols explain the new chat choice, nested project roots, and
+// that a requested new chat is never replaced by another way of executing.
+func TestHandoffProtocolsDocumentNewChatAndProjectRoot(t *testing.T) {
+	for _, name := range []string{"planning-mode", "executing-plans"} {
+		p, _ := Get(name)
+		body := strings.Join(strings.Fields(p.Body), " ")
+		for _, want := range []string{
+			"destination: new_chat",
+			"explicitly asks",
+			"new worktree at the approved commit",
+			"same project folder",
+			"Nothing executes",
+			"never substitute `dispatch` or manual",
+			"in-place Allow",
+			"`project_root`",
+			"relative to the conversation folder",
+			"nested project",
+			"relative to the project",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+	}
+}
+
 func TestPlanningModePlanApprovalCheckpointsDocs(t *testing.T) {
 	p, _ := Get("planning-mode")
 	// The plan->execution handoff must checkpoint the two planning docs to git

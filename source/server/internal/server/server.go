@@ -35,6 +35,7 @@ import (
 	"cercano/source/server/internal/agenttools"
 	"cercano/source/server/internal/broker"
 	"cercano/source/server/internal/capabilities"
+	"cercano/source/server/internal/capabilities/builtins"
 	"cercano/source/server/internal/catalog"
 	"cercano/source/server/internal/cloudfactory"
 	"cercano/source/server/internal/compaction"
@@ -4314,7 +4315,19 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 	// requester gates a W/X permission prompt: blocks until the client responds
 	// via an exact prompt decision or a legacy terminal RPC.
 	requester := runnersvc.PermissionRequester(func(ctx context.Context, toolUseID, name string, args json.RawMessage, tier llm.Permission, destructive bool) (bool, error) {
+		// An explicitly requested new chat is honored only by the new-chat route.
+		// Without an offer there is nothing to ask: refuse with the reason.
+		wantsNewChat := name == "request_autonomous_execution" && builtins.RequestedExecutionDestination(args) == builtins.DestinationNewChat
+		var newChat *newChatPlan
+		if wantsNewChat {
+			if newChat = s.offerNewChat(ctx, convID, name, args, req.GetWorkDir()); newChat == nil {
+				return false, &agent.FollowUpDenial{Message: newChatUnavailableMessage}
+			}
+		}
 		if s.permBroker == nil || !s.permBroker.HasPending() {
+			if wantsNewChat {
+				return false, &agent.FollowUpDenial{Message: newChatUnavailableMessage}
+			}
 			return false, nil
 		}
 		prompt := &proto.PermissionRequired{Disclosure: approvaldisclosure.ForTool(name, args, req.GetWorkDir()), ToolUseId: toolUseID, ToolName: name, ArgsJson: string(args), Tier: string(tier), Destructive: destructive}
@@ -4329,7 +4342,9 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			}
 		}()
 		id := fmt.Sprintf("permission-%d-%s", turnGen, conversation.NewID())
-		newChat := s.offerNewChat(ctx, convID, name, args, req.GetWorkDir())
+		if !wantsNewChat {
+			newChat = s.offerNewChat(ctx, convID, name, args, req.GetWorkDir())
+		}
 		if newChat != nil {
 			defer s.newChats.publish(id, newChat)()
 		}
@@ -4358,6 +4373,14 @@ func (s *Server) streamConversationTurn(req *proto.ProcessRequestRequest, stream
 			// "Chat about this": a denial carrying a redirect message. Surface it as
 			// a FollowUpDenial so the tool loop records the message and continues.
 			return false, &agent.FollowUpDenial{Message: d.Message, Handled: d.Handled}
+		}
+		if wantsNewChat {
+			// Only ExecuteInNewChat honors this preference; it answers with a
+			// message above. An in-place Allow or a plain decline starts nothing.
+			if d.Allow {
+				return false, &agent.FollowUpDenial{Message: newChatAllowedInPlaceMessage}
+			}
+			return false, &agent.FollowUpDenial{Message: newChatDeclinedMessage}
 		}
 		if d.Allow && d.Persist {
 			if tool, ok := s.toolSvc.Registry().Get(name); ok && agenttools.OriginOf(tool) == agenttools.OriginMCP {

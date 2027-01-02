@@ -33,6 +33,13 @@ func startOwnedNewChatFixture(t *testing.T) *ownedNewChatFixture {
 
 func startOwnedProjectFixture(t *testing.T, git bool) *ownedNewChatFixture {
 	t.Helper()
+	return startOwnedRootFixture(t, git, "", planArgs)
+}
+
+// startOwnedRootFixture places the effort (and the Git repository, when git)
+// in sub under the conversation folder, and approves with approveArgs.
+func startOwnedRootFixture(t *testing.T, git bool, sub, approveArgs string) *ownedNewChatFixture {
+	t.Helper()
 	srv, ctx, owner, cfgPath := ordinaryPolicyFixture(t)
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -43,7 +50,8 @@ func startOwnedProjectFixture(t *testing.T, git bool) *ownedNewChatFixture {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	f := &newChatFixture{t: t, srv: srv, store: srv.GenerationStore(), dir: filepath.Join(base, "project"),
 		db: filepath.Join(filepath.Dir(cfgPath), "conversations.db"), tool: &folderTool{}, done: make(chan error, 1)}
-	effort := filepath.Join(f.dir, "efforts", "big-change")
+	project := filepath.Join(f.dir, filepath.FromSlash(sub))
+	effort := filepath.Join(project, "efforts", "big-change")
 	if err := os.MkdirAll(effort, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -53,10 +61,10 @@ func startOwnedProjectFixture(t *testing.T, git bool) *ownedNewChatFixture {
 		}
 	}
 	if git {
-		testGit(t, f.dir, "init", "-b", "main")
-		testGit(t, f.dir, "config", "user.name", "Test")
-		testGit(t, f.dir, "config", "user.email", "test@example.com")
-		testGit(t, f.dir, "commit", "--allow-empty", "-m", "base")
+		testGit(t, project, "init", "-b", "main")
+		testGit(t, project, "config", "user.name", "Test")
+		testGit(t, project, "config", "user.email", "test@example.com")
+		testGit(t, project, "commit", "--allow-empty", "-m", "base")
 	}
 	caps := capabilities.NewRegistry(capabilities.Services{Autonomy: f.store, EnterProfile: srv.setSessionProfile})
 	builtins.Register(caps)
@@ -66,7 +74,7 @@ func startOwnedProjectFixture(t *testing.T, git bool) *ownedNewChatFixture {
 	srv.SetPermissions(agent.NewStaticPermissionStore(agent.ModePermissive), agent.NewPendingDecisions())
 	f.provider = &twoChatProvider{
 		parent: [][]llm.Block{
-			toolCall("approve", "request_plan_approval", planArgs),
+			toolCall("approve", "request_plan_approval", approveArgs),
 			toolCall("execute", "request_autonomous_execution", execArgs),
 		},
 		child: [][]llm.Block{

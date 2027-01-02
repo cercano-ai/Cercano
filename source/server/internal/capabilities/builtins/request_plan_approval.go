@@ -50,7 +50,7 @@ func (requestPlanApprovalCap) Surfaces() capabilities.Surface {
 }
 
 func (requestPlanApprovalCap) Description() string {
-	return "Request human approval to leave planning mode and begin executing the written plan. Call this only after you have written the effort's spec.md and plan.md and summarized what will be executed. The effort is required — the declared effort's spec.md and plan.md are the files approval checkpoints; to abandon planning without a plan, call plan_exit instead. The user is shown the standard y/n/d/c prompt. In a Git repository, approval commits only the declared spec.md and plan.md to git on the current branch before leaving planning mode — other local changes are left untouched — and a failed commit keeps the session in planning mode with an error explaining what to fix; outside a Git repository approval simply leaves planning mode without committing. After approval, ask the execution-style follow-up by calling request_autonomous_execution with a concise autonomous run brief, or continue step-by-step if the user declines autonomous execution."
+	return "Request human approval to leave planning mode and begin executing the written plan. Call this only after you have written the effort's spec.md and plan.md and summarized what will be executed. The effort is required — the declared effort's spec.md and plan.md are the files approval checkpoints; to abandon planning without a plan, call plan_exit instead. The user is shown the standard y/n/d/c prompt. In a Git repository, approval commits only the declared spec.md and plan.md to git on the current branch before leaving planning mode — other local changes are left untouched — and a failed commit keeps the session in planning mode with an error explaining what to fix; outside a Git repository approval simply leaves planning mode without committing, after fingerprinting the docs. When the project holding efforts/ is a subfolder of the working folder (for example a Git project inside a parent folder), pass project_root naming that subfolder; it is never guessed, and escapes or symlinks are rejected. Approval never leaves planning mode without a verified commit or fingerprint of the docs. After approval, ask the execution-style follow-up by calling request_autonomous_execution with a concise autonomous run brief, or continue step-by-step if the user declines autonomous execution."
 }
 
 func (requestPlanApprovalCap) Schema() capabilities.Schema {
@@ -60,6 +60,7 @@ func (requestPlanApprovalCap) Schema() capabilities.Schema {
 		"properties": {
 			"effort": {"type": "string", "description": "Effort directory or slug, e.g. \"efforts/migrate-config-loader\". Used to locate and commit the planning docs."},
 			"summary": {"type": "string", "description": "Concise human-readable summary of the plan to execute."},
+			"project_root": {"type": "string", "description": "Optional project folder, relative to the conversation's working folder, that holds efforts/ (for example \"app\" when the Git project is a subfolder). Defaults to \".\", the working folder itself. It must be a real directory inside the working folder: absolute paths, .. escapes, and symlinks are rejected. The nested project is never guessed."},
 			"plan_path": {"type": "string", "description": "Optional path to the plan file, usually efforts/<slug>/plan.md. Must be a repo-relative regular file inside the effort directory; it is committed to git on approval. Defaults to efforts/<effort>/plan.md."},
 			"spec_path": {"type": "string", "description": "Optional path to the spec file, usually efforts/<slug>/spec.md. Must be a repo-relative regular file inside the effort directory; it is committed to git on approval. Defaults to efforts/<effort>/spec.md."}
 		}
@@ -67,10 +68,11 @@ func (requestPlanApprovalCap) Schema() capabilities.Schema {
 }
 
 type requestPlanApprovalArgs struct {
-	Effort   string `json:"effort"`
-	Summary  string `json:"summary"`
-	PlanPath string `json:"plan_path"`
-	SpecPath string `json:"spec_path"`
+	Effort      string `json:"effort"`
+	Summary     string `json:"summary"`
+	ProjectRoot string `json:"project_root"`
+	PlanPath    string `json:"plan_path"`
+	SpecPath    string `json:"spec_path"`
 }
 
 func (requestPlanApprovalCap) Execute(ctx context.Context, call *capabilities.Call) (*capabilities.Result, error) {
@@ -105,10 +107,8 @@ func (requestPlanApprovalCap) Execute(ctx context.Context, call *capabilities.Ca
 		return nil, fmt.Errorf("request_plan_approval: leaving planning mode: %w", err)
 	}
 
-	parts := []string{planApprovedMessage}
-	if record != "" {
-		parts = append(parts, record)
-	}
+	// record is always two lines: the commit/digest, then the project root.
+	parts := []string{planApprovedMessage, record}
 	if gitNote != "" {
 		parts = append(parts, gitNote)
 	}
@@ -127,12 +127,14 @@ func (requestPlanApprovalCap) Execute(ctx context.Context, call *capabilities.Ca
 	return &capabilities.Result{Type: capabilities.ResultText, Text: strings.Join(parts, "\n")}, nil
 }
 
-// commitPlanningDocs resolves the effort's spec/plan paths and commits them on
-// the current branch. It returns the approval record (see ParseApprovedPlan;
-// empty when nothing exact can be recorded), a human-readable note, and
-// an error when the handoff must NOT proceed (unsafe paths, missing docs, or
-// a failed commit — all of which keep the session in planning mode, since this
-// runs before the profile switch).
+// commitPlanningDocs resolves the project root and the effort's spec/plan
+// paths, then commits the docs on the current branch (Git) or fingerprints
+// them (no Git). It returns the two-line approval record (see
+// ParseApprovedPlan), a human-readable note, and an error when the handoff
+// must NOT proceed (unsafe root or paths, missing docs, Git that cannot be
+// inspected, or a failed commit — all of which keep the session in planning
+// mode, since this runs before the profile switch). A verified commit or
+// digest is required: there is no success without one.
 func commitPlanningDocs(ctx context.Context, call *capabilities.Call, effort string, a *requestPlanApprovalArgs) (record, note string, err error) {
 	effortDir, err := normalizeEffortDir(effort)
 	if err != nil {
@@ -145,20 +147,44 @@ func commitPlanningDocs(ctx context.Context, call *capabilities.Call, effort str
 		// safe checkpoint and no honest "already handled" claim either.
 		return "", "", fmt.Errorf("request_plan_approval: no working directory is available for this session, so the effort's planning docs cannot be located or committed — cannot reliably resolve the project; the session stays in planning mode")
 	}
-	r, err := gitflow.Open(workDir)
+	rootRel, err := normalizeProjectRoot(a.ProjectRoot)
 	if err != nil {
-		// Not a git work tree: same established repo-less handoff, reported
-		// honestly instead of claiming a checkpoint.
-		spec, specErr := resolvePlanningDocPath(workDir, effortDir, strings.TrimSpace(a.SpecPath), "spec.md")
-		plan, planErr := resolvePlanningDocPath(workDir, effortDir, strings.TrimSpace(a.PlanPath), "plan.md")
-		if specErr == nil && planErr == nil {
-			if digest, digestErr := PlanDigest(workDir, spec, plan); digestErr == nil {
-				record = approvedDigestPrefix + digest
-			}
-		}
-		return record, "Planning docs were NOT committed to git: the working directory is not a git work tree. Commit spec.md/plan.md by hand before any worktree or landing flow.", nil
+		return "", "", fmt.Errorf("request_plan_approval: %w — the session stays in planning mode", err)
+	}
+	projectDir, err := ResolveProjectRoot(workDir, rootRel)
+	if err != nil {
+		return "", "", fmt.Errorf("request_plan_approval: %w — the session stays in planning mode", err)
+	}
+	rootLine := approvedRootPrefix + rootRel
+	hint := ""
+	if rootRel == "." {
+		hint = " If the project is a subfolder of the working folder, pass project_root naming it."
 	}
 
+	inGit, err := gitflow.InGitProject(ctx, projectDir)
+	if err != nil {
+		return "", "", fmt.Errorf("request_plan_approval: cannot tell whether project_root %q is a Git project: %w — the session stays in planning mode; fix the repository and call request_plan_approval again", rootRel, err)
+	}
+	if !inGit {
+		spec, err := resolvePlanningDocPath(projectDir, effortDir, strings.TrimSpace(a.SpecPath), "spec.md")
+		if err != nil {
+			return "", "", fmt.Errorf("%w (project_root %q).%s The session stays in planning mode", err, rootRel, hint)
+		}
+		plan, err := resolvePlanningDocPath(projectDir, effortDir, strings.TrimSpace(a.PlanPath), "plan.md")
+		if err != nil {
+			return "", "", fmt.Errorf("%w (project_root %q).%s The session stays in planning mode", err, rootRel, hint)
+		}
+		digest, err := PlanDigest(projectDir, spec, plan)
+		if err != nil {
+			return "", "", fmt.Errorf("request_plan_approval: fingerprinting the planning docs: %w — the session stays in planning mode", err)
+		}
+		return approvedDigestPrefix + digest + "\n" + rootLine, "Planning docs were NOT committed to git: project_root is not a git work tree; the approved docs were fingerprinted instead. Commit spec.md/plan.md by hand before any worktree or landing flow.", nil
+	}
+
+	r, err := gitflow.Open(projectDir)
+	if err != nil {
+		return "", "", fmt.Errorf("request_plan_approval: opening the Git project at project_root %q: %w — the session stays in planning mode", rootRel, err)
+	}
 	r, err = r.AtWorktreeRoot(ctx)
 	if err != nil {
 		return "", "", fmt.Errorf("request_plan_approval: resolving worktree root: %w — the session stays in planning mode", err)
@@ -189,7 +215,7 @@ func commitPlanningDocs(ctx context.Context, call *capabilities.Call, effort str
 		if sha, err = r.RevParse(ctx, "HEAD"); err != nil {
 			return "", "", fmt.Errorf("request_plan_approval: resolving the approved commit: %w — the session stays in planning mode", err)
 		}
-		return approvedCommitPrefix + sha, "Planning docs were already committed to git and clean on the current branch; no new commit was needed.", nil
+		return approvedCommitPrefix + sha + "\n" + rootLine, "Planning docs were already committed to git and clean on the current branch; no new commit was needed.", nil
 	}
 	branch, err := r.CurrentBranch(ctx)
 	if err != nil {
@@ -199,7 +225,62 @@ func commitPlanningDocs(ctx context.Context, call *capabilities.Call, effort str
 	if len(short) > 12 {
 		short = short[:12]
 	}
-	return approvedCommitPrefix + sha, fmt.Sprintf("Planning docs committed to git on branch %s (commit %s): %s. Only these files were committed; other local changes were left untouched.", branch, short, strings.Join(paths, ", ")), nil
+	return approvedCommitPrefix + sha + "\n" + rootLine, fmt.Sprintf("Planning docs committed to git on branch %s (commit %s): %s. Only these files were committed; other local changes were left untouched.", branch, short, strings.Join(paths, ", ")), nil
+}
+
+// normalizeProjectRoot cleans a project_root argument into a slash path
+// relative to the conversation folder ("." when omitted). It rejects absolute
+// paths, ~, and anything that escapes the folder. It does not touch disk.
+func normalizeProjectRoot(root string) (string, error) {
+	r := strings.TrimSpace(root)
+	if r == "" {
+		return ".", nil
+	}
+	if strings.HasPrefix(r, "/") || strings.HasPrefix(r, "~") || strings.HasPrefix(r, `\`) || filepath.IsAbs(r) || filepath.VolumeName(r) != "" {
+		return "", fmt.Errorf("invalid project_root %q: must be a folder relative to the conversation's working folder, not an absolute path", root)
+	}
+	clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(r)))
+	if clean == ".." || strings.HasPrefix(clean, "../") {
+		return "", fmt.Errorf("invalid project_root %q: resolves outside the conversation's working folder", root)
+	}
+	return clean, nil
+}
+
+// ResolveProjectRoot returns the absolute project folder for a normalized
+// project root under workDir. Every component below workDir must be a real
+// directory — a symlink could point anywhere — so the result is always inside
+// workDir. It never searches for or guesses a project.
+func ResolveProjectRoot(workDir, root string) (string, error) {
+	if root == "" {
+		root = "."
+	}
+	if normalized, err := normalizeProjectRoot(root); err != nil {
+		return "", err
+	} else if normalized != root {
+		return "", fmt.Errorf("invalid project_root %q: not in normal form", root)
+	}
+	info, err := os.Stat(workDir)
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("the working folder %s is not an accessible directory", workDir)
+	}
+	cur := filepath.Clean(workDir)
+	if root == "." {
+		return cur, nil
+	}
+	for _, part := range strings.Split(root, "/") {
+		cur = filepath.Join(cur, part)
+		info, err := os.Lstat(cur)
+		if err != nil {
+			return "", fmt.Errorf("project_root %q: %w", root, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("project_root %q: %s is a symlink — the project root must be a real folder inside the working folder", root, part)
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("project_root %q: %s is not a directory", root, part)
+		}
+	}
+	return cur, nil
 }
 
 // normalizeEffortDir turns an effort argument ("efforts/foo" or the bare slug

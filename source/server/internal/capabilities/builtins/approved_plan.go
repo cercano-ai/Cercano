@@ -16,11 +16,16 @@ import (
 // planApprovedMessage opens every successful request_plan_approval result. The
 // approval record, when there is one, is always the very next line, ahead of
 // any model-written text, so a summary cannot imitate it.
-const planApprovedMessage = "Plan approved. Left planning mode; normal implementation tools are available. Before beginning implementation, call request_autonomous_execution with a concise autonomous run brief from the approved spec.md/plan.md. That single follow-up asks: \"Plan approved. Execute it autonomously with this run brief?\" If the user says yes, autonomous mode starts from that approval; if no, proceed step-by-step under the executing-plans protocol."
+const planApprovedMessage = "Plan approved. Left planning mode; normal implementation tools are available. Before beginning implementation, call request_autonomous_execution with a concise autonomous run brief from the approved spec.md/plan.md. That single follow-up asks: \"Plan approved. Execute it autonomously with this run brief?\" If the user says yes, autonomous mode starts from that approval; if no, proceed step-by-step under the executing-plans protocol. To execute the plan in a new chat instead, call request_autonomous_execution with destination: new_chat; the new chat works from the approved project root recorded below, in a new worktree at the approved commit for Git projects or in the same folder otherwise. There is no fallback: if the new chat cannot be started, nothing executes here, so do not start the plan in this chat unless the user asks."
+
+// legacyPlanApprovedMessage opened results written before the project root
+// was recorded. Such records still parse, rooted at the conversation folder.
+const legacyPlanApprovedMessage = "Plan approved. Left planning mode; normal implementation tools are available. Before beginning implementation, call request_autonomous_execution with a concise autonomous run brief from the approved spec.md/plan.md. That single follow-up asks: \"Plan approved. Execute it autonomously with this run brief?\" If the user says yes, autonomous mode starts from that approval; if no, proceed step-by-step under the executing-plans protocol."
 
 const (
 	approvedCommitPrefix = "Approved plan commit: "
 	approvedDigestPrefix = "Approved plan sha256: "
+	approvedRootPrefix   = "Approved project root: "
 )
 
 var (
@@ -31,7 +36,8 @@ var (
 // ApprovedPlan identifies exactly what the user approved. One of Commit (Git
 // projects) or Digest (projects without Git) is set.
 type ApprovedPlan struct {
-	EffortDir string // efforts/<slug>
+	ProjectRoot string // slash path under the conversation folder; "." for the folder itself
+	EffortDir   string // efforts/<slug>
 	SpecPath  string // project-relative
 	PlanPath  string // project-relative
 	Commit    string
@@ -39,10 +45,12 @@ type ApprovedPlan struct {
 }
 
 // ParseApprovedPlan reads the record from a successful request_plan_approval
-// call. ok is false for results without one, including older results.
+// call. ok is false for results without one. Records from before the project
+// root was recorded parse with ProjectRoot "." and only when the call named no
+// other root; newer records must carry a root line matching the call.
 func ParseApprovedPlan(args json.RawMessage, result string) (plan ApprovedPlan, ok bool) {
-	lines := strings.SplitN(result, "\n", 3)
-	if len(lines) < 2 || lines[0] != planApprovedMessage {
+	lines := strings.SplitN(result, "\n", 4)
+	if len(lines) < 2 || (lines[0] != planApprovedMessage && lines[0] != legacyPlanApprovedMessage) {
 		return plan, false
 	}
 	if v, found := strings.CutPrefix(lines[1], approvedCommitPrefix); found && commitIDPattern.MatchString(v) {
@@ -56,6 +64,18 @@ func ParseApprovedPlan(args json.RawMessage, result string) (plan ApprovedPlan, 
 	if json.Unmarshal(args, &a) != nil {
 		return ApprovedPlan{}, false
 	}
+	root, err := normalizeProjectRoot(a.ProjectRoot)
+	if err != nil {
+		return ApprovedPlan{}, false
+	}
+	if lines[0] == planApprovedMessage {
+		if len(lines) < 3 || lines[2] != approvedRootPrefix+root {
+			return ApprovedPlan{}, false
+		}
+	} else if root != "." {
+		return ApprovedPlan{}, false
+	}
+	plan.ProjectRoot = root
 	dir, err := normalizeEffortDir(a.Effort)
 	if err != nil {
 		return ApprovedPlan{}, false

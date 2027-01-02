@@ -33,7 +33,8 @@ type newChatPlan struct {
 	offer    *proto.ExecuteInNewChatOffer
 	approved builtins.ApprovedPlan
 	run      conversation.AutonomyRun
-	project  string                  // folder the source turn works in
+	root     string                  // folder the source turn works in; the chat is filed here
+	project  string                  // approved project root, resolved under root without symlinks
 	repo     *gitflow.Repo           // managed worktree only
 	worktree gitflow.ManagedWorktree // managed worktree only
 }
@@ -87,7 +88,13 @@ func planNewChat(ctx context.Context, store conversation.Store, conv string, arg
 	if slug == "" {
 		return nil, errors.New("effort has no usable name")
 	}
-	p := &newChatPlan{source: conv, approved: approved, run: run, project: workDir, offer: &proto.ExecuteInNewChatOffer{
+	// The recorded root is re-resolved exactly; a root that is now missing, a
+	// symlink, or outside the folder withholds the offer.
+	project, err := builtins.ResolveProjectRoot(workDir, approved.ProjectRoot)
+	if err != nil {
+		return nil, err
+	}
+	p := &newChatPlan{source: conv, approved: approved, run: run, root: workDir, project: project, offer: &proto.ExecuteInNewChatOffer{
 		Title: effortTitle(slug), PlanPath: approved.PlanPath, SpecPath: approved.SpecPath,
 	}}
 	if approved.Commit == "" {
@@ -95,11 +102,11 @@ func planNewChat(ctx context.Context, store conversation.Store, conv string, arg
 			return nil, err
 		}
 		p.offer.Destination = proto.NewChatDestinationKind_NEW_CHAT_DESTINATION_KIND_SHARED_FOLDER
-		p.offer.WorkDir = workDir
+		p.offer.WorkDir = project
 		return p, nil
 	}
 
-	here, err := gitflow.Open(workDir)
+	here, err := gitflow.Open(project)
 	if err != nil {
 		return nil, err
 	}
@@ -135,9 +142,19 @@ func planNewChat(ctx context.Context, store conversation.Store, conv string, arg
 	return p, nil
 }
 
-// checkSharedFolder proves the project still has no Git repository and the
-// plan files are still the approved ones.
+// checkSharedFolder proves the approved project root still resolves to the
+// same real folder, still has no Git repository, and the plan files are still
+// the approved ones.
 func (p *newChatPlan) checkSharedFolder(ctx context.Context) error {
+	if p.root != "" {
+		project, err := builtins.ResolveProjectRoot(p.root, p.approved.ProjectRoot)
+		if err != nil {
+			return err
+		}
+		if project != p.project {
+			return errors.New("project root changed since the offer")
+		}
+	}
 	inGit, err := gitflow.InGitProject(ctx, p.project)
 	if err != nil {
 		return err

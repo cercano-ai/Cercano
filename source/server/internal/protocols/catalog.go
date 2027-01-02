@@ -637,7 +637,7 @@ yes, that approval starts autonomous mode for the approved plan. If the user say
 no, continue step-by-step under this protocol. Do not call ` + "`suggest_autonomous`" + `
 after ` + "`request_autonomous_execution`" + ` in approved-plan flows; ` + "`suggest_autonomous`" + ` is reserved
 for direct autonomous requests that do not originate from an approved plan.
-
+` + newChatAndProjectRootGuidance + `
 The run brief should authorize routine in-scope implementation choices, edits,
 debugging, tests, validation, and local checkpoints without renewed approval.
 Review points are monitoring areas, not approval checkpoints: resolve routine
@@ -811,7 +811,7 @@ starts autonomous mode for the approved plan. If the user says no, proceed
 step-by-step under the executing-plans protocol. Do not call ` + "`suggest_autonomous`" + `
 after ` + "`request_autonomous_execution`" + ` for approved-plan execution; ` + "`suggest_autonomous`" + ` is only
 for direct autonomous requests.
-
+` + newChatAndProjectRootGuidance + `
 The run brief should authorize routine in-scope implementation choices, edits,
 debugging, tests, validation, and local checkpoints without renewed approval.
 Review points are monitoring areas, not approval checkpoints: resolve routine

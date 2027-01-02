@@ -233,7 +233,7 @@ func (s *Server) createNewChat(ctx context.Context, p *newChatPlan) (child, reas
 	err := errors.New("store cannot create execution chats")
 	create := func(ctx context.Context) error {
 		return store.CreateExecutionChat(ctx, conversation.ExecutionChat{ID: child, SourceID: p.source,
-			Title: p.offer.Title, ProjectDir: p.project, WorkDir: p.offer.WorkDir, Run: p.run})
+			Title: p.offer.Title, ProjectDir: p.root, WorkDir: p.offer.WorkDir, Run: p.run})
 	}
 	if ok {
 		err = s.createOwnedNewChat(ctx, p.source, child, create)
