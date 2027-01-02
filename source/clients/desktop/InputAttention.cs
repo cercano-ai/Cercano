@@ -10,6 +10,7 @@ public sealed partial class WorkspaceViewModel
 
     private void RefreshInputAttention()
     {
+        EndMutesOfAnsweredRequests(); // first: a request that is now shown may alert
         SyncWatchedRequests();
         var next = new HashSet<string>(StringComparer.Ordinal);
         var kinds = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -43,6 +44,7 @@ public sealed partial class WorkspaceViewModel
                 if (ExecutionNeedsInput(run))
                     foreach (var kind in run.RequestKinds.DefaultIfEmpty(PausedKind)) Add(run.Child!, kind);
         }
+        next.ExceptWith(muted.Keys);
         inputKinds = kinds;
         // Publish changes to the set of chats, not just false/true transitions.
         if (inputAttention.SetEquals(next))

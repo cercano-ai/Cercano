@@ -109,7 +109,7 @@ public sealed partial class WorkspaceViewModel
         // started here (no persisted turn yet), chats with a running turn and chats needing
         // input, whose row is the only place the title bar's alert can be traced to.
         bool KeepLocal(string id) => selected?.Id == id || OwnerId == id || startedHere.Contains(id) ||
-            active.ContainsKey(id) || NeedsInput(id);
+            active.ContainsKey(id) || NeedsInput(id) || muted.ContainsKey(id);
 
         var changed = false;
         var merged = new List<ChatSummary>(Math.Max(history.Count, server.Count));

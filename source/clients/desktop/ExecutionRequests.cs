@@ -47,7 +47,7 @@ public sealed partial class WorkspaceViewModel
             {
                 prompts[chat] = new(waiting[0].Prompt, waiting[0].Sender, waiting[0].Sender.Closing);
                 changed = true;
-                if (!inputAttention.Contains(chat)) Alerts?.Pending();
+                if (!inputAttention.Contains(chat)) AlertFor(chat);
             }
         }
         watched = next;

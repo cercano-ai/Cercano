@@ -719,7 +719,7 @@
               <Setter Property="BorderThickness" Value="1"/>
             </Style>
             <!-- Bare icons with a full-width hit target and a stable slot in both states. -->
-            <Style Selector="Button.pin, Button.chat-archive">
+            <Style Selector="Button.pin, Button.chat-archive, Button.chat-mute">
               <Setter Property="Width" Value="24"/>
               <Setter Property="Cursor" Value="Hand"/>
               <Setter Property="FocusAdorner" Value="{x:Null}"/>
@@ -732,7 +732,7 @@
                 </ControlTemplate>
               </Setter>
             </Style>
-            <Style Selector="Button.pin Path, Button.chat-archive Path">
+            <Style Selector="Button.pin Path, Button.chat-archive Path, Button.chat-mute Path">
               <Setter Property="Stroke" Value="{DynamicResource Pin}"/>
               <Setter Property="StrokeThickness" Value="1.3"/>
               <Setter Property="StrokeLineCap" Value="Round"/>
@@ -742,10 +742,10 @@
               <Setter Property="Stroke" Value="{DynamicResource Gold}"/>
               <Setter Property="Fill" Value="{DynamicResource Gold}"/>
             </Style>
-            <Style Selector="Button.pin:pointerover Path, Button.chat-archive:pointerover Path">
+            <Style Selector="Button.pin:pointerover Path, Button.chat-archive:pointerover Path, Button.chat-mute:pointerover Path">
               <Setter Property="Stroke" Value="{DynamicResource Strong}"/>
             </Style>
-            <Style Selector="Button.pin:focus-visible /template/ Border#PART_PinHit, Button.chat-archive:focus-visible /template/ Border#PART_PinHit">
+            <Style Selector="Button.pin:focus-visible /template/ Border#PART_PinHit, Button.chat-archive:focus-visible /template/ Border#PART_PinHit, Button.chat-mute:focus-visible /template/ Border#PART_PinHit">
               <Setter Property="BorderBrush" Value="{DynamicResource Gold}"/>
             </Style>
             <!-- Needs input rows: a second line names the project and request type. It is a sibling of the
@@ -917,19 +917,25 @@
                   <TextBlock Classes="needs-input-detail" IsVisible="{Binding Waiting}" Text="{Binding WaitingDetail}"
                              AutomationProperties.AccessibilityView="Raw"/>
                   <Grid Grid.Column="1" Classes="chat-action-strip"
-                        Classes.keyboard-actions="{Binding $self.Tag}" ColumnDefinitions="Auto,Auto" ClipToBounds="True">
+                        Classes.keyboard-actions="{Binding $self.Tag}" ColumnDefinitions="Auto,Auto,Auto" ClipToBounds="True">
                     <Grid.Tag>
                       <MultiBinding Converter="{x:Static conv:BoolConverters.Or}">
                         <Binding Path="#ChatOpen.Tag"/>
+                        <Binding Path="#ChatMute.Tag"/>
                         <Binding Path="#ChatPin.Tag"/>
                         <Binding Path="#ChatArchive.Tag"/>
                       </MultiBinding>
                     </Grid.Tag>
-                    <Button x:Name="ChatPin" Classes="pin" Classes.pinned="{Binding Pinned}" Command="{Binding TogglePin}"
+                    <Button x:Name="ChatMute" Classes="chat-mute" IsVisible="{Binding Waiting}"
+                            Command="{Binding Model.MuteAttention}" CommandParameter="{Binding Chat.Id}"
+                            AutomationProperties.Name="Mute until this chat starts again" ToolTip.Tip="Mute until this chat starts again">
+                      <Path Data="M6 17V11A6 6 0 0 1 18 11V17L20 19H4Z M10 22H14 M3 3L21 21" Width="13" Height="13" Stretch="Uniform"/>
+                    </Button>
+                    <Button x:Name="ChatPin" Grid.Column="1" Classes="pin" Classes.pinned="{Binding Pinned}" Command="{Binding TogglePin}"
                             AutomationProperties.Name="{Binding PinName}" ToolTip.Tip="{Binding PinName}">
                       <Path Data="M8 3H16L15 10L19 14V15H5V14L9 10Z M12 15V22" Width="13" Height="13" Stretch="Uniform"/>
                     </Button>
-                    <Button x:Name="ChatArchive" Grid.Column="1" Classes="chat-archive" Command="{Binding ToggleArchive}"
+                    <Button x:Name="ChatArchive" Grid.Column="2" Classes="chat-archive" Command="{Binding ToggleArchive}"
                             IsEnabled="{Binding !Model.Viewing}"
                             AutomationProperties.Name="{Binding ArchiveAction}" ToolTip.Tip="{Binding ArchiveAction}">
                       <Panel>

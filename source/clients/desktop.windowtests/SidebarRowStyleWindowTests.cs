@@ -161,11 +161,11 @@ public sealed class SidebarRowStyleWindowTests(ITestOutputHelper output)
         var (window, model) = (fixture.Window, fixture.Model);
         Park(window);
 
-        // The strip holds only the pin and archive buttons; no … menu remains.
+        // The strip shows only the pin and archive buttons (mute is for waiting chats); no … menu remains.
         var archive = Actions(window, Inactive);
         var strip = ActionStrip(archive);
-        Assert.Equal(2, strip.ColumnDefinitions.Count);
-        Assert.Equal([Pin(window, Inactive), archive], strip.Children.OfType<Button>().ToArray());
+        Assert.Equal(3, strip.ColumnDefinitions.Count);
+        Assert.Equal([Pin(window, Inactive), archive], strip.Children.OfType<Button>().Where(b => b.IsVisible).ToArray());
         Assert.DoesNotContain(Row(window, Inactive).GetVisualDescendants().OfType<Button>(),
             b => b.Flyout != null || Equals(b.Content, "…") || AutomationProperties.GetName(b) == "Chat actions");
         AssertCollapsed(strip);

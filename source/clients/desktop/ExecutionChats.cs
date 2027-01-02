@@ -20,6 +20,7 @@ internal sealed class ExecutionChat(string source, string title, Action<Executio
     private readonly AutonomyEvents autonomy = new();
     private Phase phase = Phase.Starting;
     private bool exited;
+    private bool listedRequests;
     private string? message;
 
     internal string Source => source;
@@ -43,6 +44,10 @@ internal sealed class ExecutionChat(string source, string title, Action<Executio
     internal bool? Paused => phase switch { Phase.Paused => true, Phase.Working or Phase.Finished => false, _ => null };
     internal bool Working => Child != null && phase is Phase.Working or Phase.Unknown || requests.Count != 0;
     internal string[] RequestKinds => requests.Values.ToArray();
+    /// IDs of the open requests; null until the agent has listed them on this connection.
+    internal string[]? OpenRequests => listedRequests ? requests.Keys.ToArray() : null;
+    /// The turn of the last observed event.
+    internal (string Epoch, ulong Generation)? Turn { get; set; }
     internal bool NeedsInput => Child != null && (requests.Count != 0 || phase == Phase.Paused);
 
     internal void Fail(string reason) => (phase, message) = (Phase.NotStarted, reason);
@@ -54,6 +59,7 @@ internal sealed class ExecutionChat(string source, string title, Action<Executio
     internal void Lost()
     {
         requests.Clear();
+        listedRequests = false;
         if (phase is Phase.Working or Phase.Paused) phase = Phase.Unknown;
     }
 
@@ -63,7 +69,11 @@ internal sealed class ExecutionChat(string source, string title, Action<Executio
         if (update.InputRequests is { } state)
         {
             if (state.ConversationId != Child) return false;
-            if (state.Snapshot) requests.Clear();
+            if (state.Snapshot)
+            {
+                requests.Clear();
+                listedRequests = true;
+            }
             foreach (var request in state.Opened)
                 if (request.Id.Length != 0) requests[request.Id] = request.Kind;
             requests.Remove(state.ClosedId);
@@ -294,13 +304,15 @@ public sealed partial class WorkspaceViewModel
                     var needed = run.NeedsInput;
                     var paused = run.Paused;
                     var working = ExecutionWorking(child);
+                    var unmuted = EndMuteOnNewTurn(run, child, update);
                     var replied = run.Observe(update);
+                    if (paused == true && run.Paused == false) unmuted |= EndMute(child);
                     ObserveExecutionOutput(run, child, update);
                     if (working != ExecutionWorking(child)) WorkingChatChanged?.Invoke(child);
                     // Observed pauses, resumes and exits are newer than any chat list already requested.
                     var listed = run.Paused is { } now && now != paused && DropListedPause(child);
-                    if (!needed && ExecutionNeedsInput(run) && !inputAttention.Contains(child)) Alerts?.Pending();
-                    if (update.InputRequests != null || listed || needed != run.NeedsInput || before != run.Notice(false, false)) ExecutionChanged();
+                    if (!needed && ExecutionNeedsInput(run) && !inputAttention.Contains(child)) AlertFor(child);
+                    if (update.InputRequests != null || listed || unmuted || needed != run.NeedsInput || before != run.Notice(false, false)) ExecutionChanged();
                     if (replied) await ReloadExecution(child);
                     if (run.Finished) return;
                 }

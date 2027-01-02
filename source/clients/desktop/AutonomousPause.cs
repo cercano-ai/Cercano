@@ -123,6 +123,7 @@ public sealed partial class WorkspaceViewModel
         bool Unchanged(string id) => pauseEdits.GetValueOrDefault(id) == edits.GetValueOrDefault(id);
         listedPauses.RemoveWhere(Unchanged);
         listedPauses.UnionWith(listed.Where(c => c.Paused && Unchanged(c.Id)).Select(c => c.Id));
+        EndMutesOfListedResumes(listed.Where(c => Unchanged(c.Id)));
         RefreshInputAttention();
     }
 

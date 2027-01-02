@@ -16,7 +16,7 @@ using Wire = global::Agent;
 namespace Cercano.Desktop.WindowTests;
 
 /// <summary>Option A of docs/features/desktop/needs-input-comp.html, in the real window.</summary>
-public sealed class NeedsInputWindowTests
+public sealed partial class NeedsInputWindowTests
 {
     private const string Mine = "mine"; // the attached chat, which receives live requests
 

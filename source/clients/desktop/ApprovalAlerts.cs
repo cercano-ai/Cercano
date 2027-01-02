@@ -71,10 +71,10 @@ internal static class MacAlerts
 public sealed partial class WorkspaceViewModel
 {
     public ApprovalAlerts? Alerts { get; set; }
-    public bool HasHiddenApproval => prompts.Count > (CurrentPrompt == null ? 0 : 1);
+    public bool HasHiddenApproval => prompts.Keys.Any(c => !muted.ContainsKey(c) && (c != selected?.Id || !MainVisible));
     public void ReviewApproval()
     {
-        var chat = history.FirstOrDefault(c => prompts.ContainsKey(c.Id) && (c.Id != selected?.Id || !MainVisible));
+        var chat = history.FirstOrDefault(c => prompts.ContainsKey(c.Id) && !muted.ContainsKey(c.Id) && (c.Id != selected?.Id || !MainVisible));
         if (chat == null) return;
         Selected = chat;
         ShowMain();

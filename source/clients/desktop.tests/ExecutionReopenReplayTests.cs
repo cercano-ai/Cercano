@@ -86,7 +86,14 @@ public sealed class ExecutionReopenReplayTests
 
     internal sealed class Saved : IAgentSession, ITurnSession, INewChatSession, ISessionProfileSession
     {
-        public Channel<Wire.StreamProcessResponse> Child { get; } = Channel.CreateUnbounded<Wire.StreamProcessResponse>();
+        public Channel<Wire.StreamProcessResponse> Child { get; private set; } = Channel.CreateUnbounded<Wire.StreamProcessResponse>();
+        /// Ends the current attachment; the next one reads a new stream.
+        public void Reconnect()
+        {
+            var ended = Child;
+            Child = Channel.CreateUnbounded<Wire.StreamProcessResponse>();
+            ended.Writer.TryComplete();
+        }
         public TaskCompletionSource Watched { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string? PinnedConversation => null;
         public IAsyncEnumerable<Wire.StreamProcessResponse> SendAsync(string id, string text, CancellationToken token) =>
@@ -100,7 +107,8 @@ public sealed class ExecutionReopenReplayTests
             return Child.Reader.ReadAllAsync(token);
         }
         public Task<IReadOnlyList<ChatSummary>> ListAsync(CancellationToken token) =>
-            Task.FromResult<IReadOnlyList<ChatSummary>>([new("mine", "Mine", "", ""), new("run", "Run", "", "")]);
+            Task.FromResult(Listed);
+        public IReadOnlyList<ChatSummary> Listed { get; set; } = [new("mine", "Mine", "", ""), new("run", "Run", "", "")];
         public async IAsyncEnumerable<HistoryPage> ReadHistoryAsync(string id, [EnumeratorCancellation] CancellationToken token)
         {
             await Task.Yield();

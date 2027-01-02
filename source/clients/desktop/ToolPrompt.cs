@@ -273,7 +273,7 @@ public sealed partial class WorkspaceViewModel
         prompts[chat] = new(approval, sender, token);
         RefreshInputAttention();
         UpdateActions();
-        Alerts?.Pending();
+        AlertFor(chat);
         return approval.HasReview;
 
         async Task Decide(ToolPrompt shown, bool allow)

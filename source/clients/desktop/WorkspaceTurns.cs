@@ -316,6 +316,7 @@ public sealed partial class WorkspaceViewModel
         var validationError = false;
         var modelTool = false;
         var accepted = false;
+        var started = false;
         var autonomy = new AutonomyEvents();
         try
         {
@@ -334,6 +335,9 @@ public sealed partial class WorkspaceViewModel
             await foreach (var message in stream)
             {
                 restoreUnanswered = null;
+                // The agent is running the new turn, so whatever it asks from here on notifies again.
+                var unmuted = !started && EndMute(chat.Id);
+                started = true;
                 if (IsSessionModelTool(message)) { modelTool = true; ForgetSessionModel(chat.Id); }
                 var nativeApproval = message.PermissionRequired is { } prompt &&
                     RequestPermission(chat.Id, service, prompt, rows, stop.Token);
@@ -354,6 +358,7 @@ public sealed partial class WorkspaceViewModel
                 // The agent clears a recorded blocker when it accepts the user's message; a send
                 // that never reached it leaves the run paused.
                 if (!accepted) { accepted = true; EndPause(chat.Id, "You replied. The run is no longer paused here."); }
+                if (unmuted) RefreshInputAttention();
                 output.Apply(message, nativeApproval);
                 ObserveAutonomy(chat.Id, service, rows, autonomy, message);
                 activity.Observe(message);
