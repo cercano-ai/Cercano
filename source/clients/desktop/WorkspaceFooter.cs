@@ -16,32 +16,110 @@ public sealed partial class WorkspaceViewModel
     private string contextMeter = "";
     private string contextUsed = "";
     private string contextMax = "";
+    private string contextToolTip = "";
+    private (IAgentSession Session, string Chat)? contextOwner;
+    private CancellationTokenSource? contextRead;
     private IReadOnlyList<ModelSlot> modelSlots = [];
     private long footerVersion;
 
-    public bool HasContextMeter => contextMeter.Length != 0;
+    public bool HasContextMeter => contextUsed.Length != 0;
     public string ContextMeter => contextMeter;
+    public bool HasContextBar => contextMeter.Length != 0;
     public string ContextUsed => contextUsed;
     public string ContextMax => contextMax;
+    public string ContextToolTip => contextToolTip;
+    public string? ContextTip => contextToolTip.Length != 0 ? contextToolTip : null; // no empty popup
     public IReadOnlyList<ModelSlot> ModelSlots => modelSlots;
 
     // Whole-group descriptions for assistive tech and the footer's overflow tooltip.
-    public string ContextSummary => HasContextMeter ? $"Context · {contextUsed} {contextMax}" : "";
+    public string ContextSummary => !HasContextMeter ? ""
+        : $"Context · {string.Join(" ", new[] { contextUsed, contextMax }.Where(s => s.Length != 0))}" +
+          (contextToolTip.Length != 0 ? $" · {contextToolTip}" : "");
     public string ModelSummary => string.Join("\n", modelSlots.Select(slot => slot.ToolTip));
 
     private void FooterChanged()
     {
         Changed(nameof(ContextMeter));
+        Changed(nameof(HasContextBar));
         Changed(nameof(ContextUsed));
         Changed(nameof(ContextMax));
+        Changed(nameof(ContextToolTip));
+        Changed(nameof(ContextTip));
         Changed(nameof(HasContextMeter));
         Changed(nameof(ContextSummary));
         Changed(nameof(ModelSlots));
         Changed(nameof(ModelSummary));
     }
 
+    private void ShowContext(FooterContext value, (IAgentSession, string)? owner)
+    {
+        contextOwner = owner;
+        if (value == new FooterContext(contextMeter, contextUsed, contextMax, contextToolTip)) return;
+        (contextMeter, contextUsed, contextMax, contextToolTip) = (value.Meter, value.Used, value.Max, value.ToolTip);
+        FooterChanged();
+    }
+
+    // Maps GetContextUsageResponse (source/proto/agent.proto) to footer text.
+    //   live / snapshot: request accounting; the bar needs a known window.
+    //   none + raw_tokens: the host's history-only measurement (persistence
+    //     GetContextUsage returns raw_tokens with source "none" for raw and
+    //     compaction snapshots) — an approximate count, never a percentage.
+    //   raw_estimate: the same estimate as named by agentclient/older hosts.
+    //   none without raw_tokens: nothing measured — nothing shown, never 0.
+    // An empty source predates provenance fields; numbers are trusted as before.
+    // Owned chats keep the live footer's presentation: durable accounting for
+    // this window's own turns is not labeled "saved", and model_max is trusted.
+    internal static FooterContext DescribeContext(Agent.GetContextUsageResponse report, bool owned = false,
+        DateTimeOffset? now = null)
+    {
+        var source = report.UsageSource;
+        var used = report.EstimatedRequestTokens > 0 ? report.EstimatedRequestTokens : report.TokensUsed;
+        if (source is "none" or "raw_estimate")
+        {
+            var raw = report.RawTokens > 0 ? report.RawTokens : source == "raw_estimate" ? report.TokensUsed : 0;
+            if (raw <= 0) return FooterContext.None;
+            return new("", "~" + FormatTokens(raw), "tokens (approx.)",
+                "Approximate · estimated from saved history, not a request measurement" + At(report, now));
+        }
+        if (source is not ("live" or "snapshot" or "")) return FooterContext.None;
+        if (used < 0 || (source == "" && used == 0)) return FooterContext.None;
+        var tip = source switch
+        {
+            "snapshot" when report.UsageStale => "Saved reading · stale, predates newer turns (lower bound)" + At(report, now),
+            "snapshot" when !owned => "Saved reading" + At(report, now),
+            "live" when report.UsageStale => "Live reading · stale (lower bound)" + At(report, now),
+            _ => "",
+        };
+        // A saved reading with context_window_known=false carries a fallback
+        // model_max; show its count only. Owned, live and legacy readings keep
+        // the footer's previous behavior of trusting any reported model_max.
+        var windowKnown = report.ModelMax > 0 && (report.ContextWindowKnown || owned || source is "live" or "");
+        if (!windowKnown)
+            return new("", FormatTokens(used), "tokens", tip.Length != 0 ? tip + " · context window unknown" : "Context window unknown");
+        var pct = Math.Clamp((double)used / report.ModelMax, 0, 1);
+        var fill = (int)Math.Round(pct * 8);
+        return new(new string('▰', fill) + new string('▱', 8 - fill), FormatTokens(used),
+            "/ " + FormatTokens(report.ModelMax), tip);
+    }
+
+    private static string At(Agent.GetContextUsageResponse report, DateTimeOffset? now)
+    {
+        if (report.UsageComputedAt <= 0) return "";
+        try
+        {
+            var when = DateTimeOffset.FromUnixTimeSeconds(report.UsageComputedAt);
+            return " · recorded " + (now is { } fixedNow
+                ? when.ToOffset(fixedNow.Offset)
+                : when.ToLocalTime()).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (ArgumentOutOfRangeException) { return ""; }
+    }
+
     // Refreshed on load, selection change and after each completed turn; both
     // reads are best-effort, staleness-fenced and never surface raw errors.
+    // The context read is a recorded-usage query: it works for saved chats this
+    // window does not own, never resumes or takes control, and is skipped in
+    // read-only viewer mode. Values never outlive their chat or session.
     private async Task RefreshFooterAsync()
     {
         var version = ++footerVersion;
@@ -49,35 +127,30 @@ public sealed partial class WorkspaceViewModel
         var token = lifetime;
         var chatId = selected?.Id;
 
-        if (service is IUsageSession usage && chatId is { } id && !Viewing && Owns(id))
+        contextRead?.Cancel();
+        contextRead = null;
+        var target = service != null && chatId != null && !Viewing ? (service, chatId) : ((IAgentSession, string)?)null;
+        // A different chat, session or viewer scope never shows the previous reading.
+        if (target == null || contextOwner is not { } shown || !ReferenceEquals(shown.Session, service) || shown.Chat != chatId)
+            ShowContext(FooterContext.None, null);
+
+        if (service is IUsageSession usage && target is { } scope && !token.IsCancellationRequested)
         {
+            var read = contextRead = CancellationTokenSource.CreateLinkedTokenSource(token);
             try
             {
-                var report = await usage.ReadContextUsageAsync(id, token);
-                if (footerVersion == version && ReferenceEquals(agent, service) && selected?.Id == chatId)
-                {
-                    if (report.ModelMax > 0)
-                    {
-                        var pct = Math.Clamp((double)report.TokensUsed / report.ModelMax, 0, 1);
-                        var fill = (int)Math.Round(pct * 8);
-                        contextMeter = new string('▰', fill) + new string('▱', 8 - fill);
-                        contextUsed = FormatTokens(report.TokensUsed);
-                        contextMax = "/ " + FormatTokens(report.ModelMax);
-                    }
-                    else
-                    {
-                        contextMeter = ""; contextUsed = ""; contextMax = "";
-                    }
-                    FooterChanged();
-                }
+                var report = await usage.ReadContextUsageAsync(scope.Item2, read.Token);
+                if (footerVersion == version && !read.IsCancellationRequested && ReferenceEquals(agent, service) &&
+                    selected?.Id == chatId && !Viewing)
+                    ShowContext(DescribeContext(report, Owns(scope.Item2)), scope);
             }
             catch (Exception ex) when (ex is RpcException or OperationCanceledException
-                or IOException or InvalidOperationException) { }
-        }
-        else if (contextMeter.Length != 0)
-        {
-            contextMeter = ""; contextUsed = ""; contextMax = "";
-            FooterChanged();
+                or IOException or InvalidOperationException or NotSupportedException) { }
+            finally
+            {
+                if (ReferenceEquals(contextRead, read)) contextRead = null;
+                read.Dispose();
+            }
         }
 
         if (service is IRoutingSession routing && service is IGeneralConfigSession config && !Viewing)
@@ -210,6 +283,11 @@ public sealed partial class WorkspaceViewModel
             if (at >= 0) name = name[(at + ":catalog:".Length)..];
             return name;
         }
+    }
+
+    internal readonly record struct FooterContext(string Meter, string Used, string Max, string ToolTip)
+    {
+        internal static FooterContext None => new("", "", "", "");
     }
 
     internal static string FormatTokens(int tokens) =>

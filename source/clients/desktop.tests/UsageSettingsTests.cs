@@ -16,12 +16,14 @@ public sealed class UsageSettingsTests
         workspace.Selected = workspace.Chats.Single(chat => chat.Id == "b");
         var metrics = new List<UsageReading>();
         var context = new List<UsageReading>();
+        // The footer meter also reads the selected chat; count only this page's read.
+        var before = session.Conversations.Count;
 
         await new UsageRefresh(workspace, false, metrics.Add).RefreshAsync("30d", default);
         await new UsageRefresh(workspace, true, context.Add).RefreshAsync("7d", default);
 
         Assert.Equal("30d", Assert.Single(session.Periods));
-        Assert.Equal("b", Assert.Single(session.Conversations));
+        Assert.Equal("b", Assert.Single(session.Conversations.Skip(before)));
         Assert.Same(session.Metrics, metrics[^1].Metrics);
         Assert.Same(session.Context, context[^1].Context);
         Assert.Equal("Second chat", context[^1].ChatTitle);
@@ -91,19 +93,21 @@ public sealed class UsageSettingsTests
         var firstChat = workspace.Chats.Single(chat => chat.Id == "a");
         workspace.Selected = firstChat;
         var stale = new TaskCompletionSource<Wire.GetContextUsageResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-        CancellationToken observed = default;
-        session.ReadContext = (_, token) => { observed = token; return stale.Task; };
+        CancellationToken? observed = null;
+        // The first read after this point is the page's; later ones are the footer meter's.
+        session.ReadContext = (_, token) => { observed ??= token; return stale.Task; };
         var readings = new List<UsageReading>();
         var refresh = new UsageRefresh(workspace, true, readings.Add);
+        var before = session.Conversations.Count;
 
         var first = refresh.RefreshAsync("7d", default);
+        Assert.Equal("a", Assert.Single(session.Conversations.Skip(before)));
         workspace.Selected = workspace.Chats.Single(chat => chat.Id == "b");
         workspace.Selected = firstChat;
-        Assert.True(observed.IsCancellationRequested);
+        Assert.True(observed!.Value.IsCancellationRequested);
         stale.SetResult(session.Context);
         await first;
 
-        Assert.Equal("a", Assert.Single(session.Conversations));
         Assert.All(readings, reading => Assert.Null(reading.Context));
         Assert.Contains("Refresh", readings[^1].Message);
     }

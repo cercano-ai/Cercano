@@ -1537,9 +1537,11 @@
       <Border IsEnabled="{Binding !ChangingChat}" Grid.Column="2" Grid.ColumnSpan="3" Grid.Row="1" Background="{DynamicResource Surface}" Padding="12,7">
         <vm:FooterGrid x:Name="FooterGroups" ClipToBounds="True">
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" Margin="0,0,16,0" IsVisible="{Binding HasContextMeter}"
-                      vm:FooterGrid.Rank="3" AutomationProperties.Name="{Binding ContextSummary}">
+                      vm:FooterGrid.Rank="3" AutomationProperties.Name="{Binding ContextSummary}" x:Name="ContextMeterGroup"
+                      ToolTip.Tip="{Binding ContextTip}">
             <TextBlock Classes="label" Text="ctx" VerticalAlignment="Center"/>
-            <TextBlock Classes="label" Text="{Binding ContextMeter}" Foreground="{DynamicResource Gold}" VerticalAlignment="Center"/>
+            <TextBlock Classes="label" Text="{Binding ContextMeter}" Foreground="{DynamicResource Gold}" VerticalAlignment="Center"
+                       IsVisible="{Binding HasContextBar}"/>
             <TextBlock Classes="label" Text="{Binding ContextUsed}" Foreground="{DynamicResource Lime}" VerticalAlignment="Center"/>
             <TextBlock Classes="label" Text="{Binding ContextMax}" VerticalAlignment="Center"/>
           </StackPanel>
