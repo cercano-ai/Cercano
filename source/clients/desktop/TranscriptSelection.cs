@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -8,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 namespace Cercano.Desktop;
@@ -39,11 +41,33 @@ internal sealed class TranscriptSelection
     /// <summary>Any block currently carries a coordinator-owned range.</summary>
     private bool _active;
 
+    // Drag auto-scroll: while the pressed pointer sits above or below the transcript viewport the
+    // transcript keeps scrolling toward it and the selection end follows the content under it.
+    private const double MinScrollSpeed = 120, MaxScrollSpeed = 1800, SpeedPerPixel = 9; // px/s
+    private readonly DispatcherTimer _scrollTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private IPointer? _pointer;
+    private IInputElement? _captureHost;
+    private Point _lastPoint; // owner space
+    private long _lastTick;
+    /// <summary>The current selection was extended by auto-scroll; its rows stay realized.</summary>
+    private bool _scrolled;
+
     private TranscriptSelection(Control owner)
     {
         _owner = owner;
+        _scrollTimer.Tick += (_, _) => ScrollTick();
         Attach();
     }
+
+    /// <summary>The coordinator already bound to <paramref name="owner"/>, without creating one.</summary>
+    public static TranscriptSelection? Existing(Control owner) => Coordinators.TryGetValue(owner, out var found) ? found : null;
+
+    /// <summary>
+    /// True when <paramref name="row"/> belongs to a selection auto-scroll carried past the viewport,
+    /// so the transcript keeps it realized (anchor capture, highlight and copy text) off-screen.
+    /// </summary>
+    public bool Holds(TranscriptTemplate row) =>
+        _scrolled && _regions.Any(r => r.Row == row && (r.Start != r.End || r == _anchor));
 
     private void Attach()
     {
@@ -51,6 +75,8 @@ internal sealed class TranscriptSelection
         _owner.AddHandler(InputElement.PointerMovedEvent, OnMoved, RoutingStrategies.Bubble, handledEventsToo: true);
         _owner.AddHandler(InputElement.PointerReleasedEvent, OnReleased, RoutingStrategies.Bubble, handledEventsToo: true);
         _owner.AddHandler(SelectableTextBlock.CopyingToClipboardEvent, OnCopying, RoutingStrategies.Bubble, handledEventsToo: true);
+        _owner.AddHandler(InputElement.PointerCaptureLostEvent, OnCaptureLost, RoutingStrategies.Bubble, handledEventsToo: true);
+        _owner.DetachedFromVisualTree += (_, _) => EndDrag();
     }
 
     // A rebuilt or unrealized row cannot contribute stale offsets to a selection.
@@ -162,6 +188,13 @@ internal sealed class TranscriptSelection
 
     private void Clear()
     {
+        EndDrag();
+        if (_scrolled)
+        {
+            _scrolled = false;
+            _owner.InvalidateMeasure(); // release rows held off-screen for the old selection
+        }
+
         _anchor = null;
         _active = false;
         foreach (var region in _regions)
@@ -187,20 +220,125 @@ internal sealed class TranscriptSelection
         }
 
         var point = e.GetPosition(_owner);
-        if (Hit(point) is not { } region)
+        Extend(anchor, point);
+        _lastPoint = point;
+        if (EdgeDistance(point) != 0 && e.Pointer.Captured is { } host)
+        {
+            // Past the top or bottom edge: keep scrolling even if the pointer stops moving.
+            _pointer = e.Pointer;
+            _captureHost = host;
+            if (!_scrollTimer.IsEnabled)
+            {
+                _lastTick = Stopwatch.GetTimestamp();
+                _scrollTimer.Start();
+            }
+        }
+        else
+        {
+            EndDrag(); // back inside the viewport
+        }
+    }
+
+    /// <summary>Moves the selection end to the content under <paramref name="point"/> (owner space).</summary>
+    private void Extend(Region anchor, Point point)
+    {
+        if (Hit(point) is not { } region || _owner.TranslatePoint(point, region.Block) is not { } local)
         {
             return;
         }
 
         var block = region.Block;
         var cursorIndex = _regions.IndexOf(region);
-        var cursorOffset = Math.Clamp(OffsetOf(block, e.GetPosition(block)), 0, BlockText(block).Length);
+        var cursorOffset = Math.Clamp(OffsetOf(block, local), 0, BlockText(block).Length);
+        // Past the viewport edge the endpoint is the whole nearest block, as in a text editor:
+        // below its bottom selects to its end, above its top selects from its start.
+        var edge = EdgeDistance(point);
+        if (edge > 0 && local.Y > block.Bounds.Height)
+        {
+            cursorOffset = BlockText(block).Length;
+        }
+        else if (edge < 0 && local.Y < 0)
+        {
+            cursorOffset = 0;
+        }
         Apply(_regions.IndexOf(anchor), _anchorOffset, cursorIndex, cursorOffset);
         _active = true;
     }
 
+    /// <summary>Signed distance of <paramref name="point"/> past the viewport (negative above), else 0.
+    /// Only a scrollable transcript auto-scrolls; standalone rows have no viewport to move.</summary>
+    private double EdgeDistance(Point point)
+    {
+        if (_owner is not TranscriptControl)
+        {
+            return 0;
+        }
+
+        if (point.Y < 0)
+        {
+            return point.Y;
+        }
+
+        var height = _owner.Bounds.Height;
+        return point.Y > height ? point.Y - height : 0;
+    }
+
+    private void ScrollTick()
+    {
+        var now = Stopwatch.GetTimestamp();
+        var seconds = Math.Min(Stopwatch.GetElapsedTime(_lastTick, now).TotalSeconds, 0.1);
+        _lastTick = now;
+        if (_anchor is not { } anchor || _owner is not TranscriptControl transcript || _pointer is not { } pointer ||
+            pointer.Captured == null || !ReferenceEquals(pointer.Captured, _captureHost) || !_owner.IsAttachedToVisualTree())
+        {
+            EndDrag();
+            return;
+        }
+
+        var distance = EdgeDistance(_lastPoint);
+        if (distance == 0)
+        {
+            EndDrag();
+            return;
+        }
+
+        var speed = Math.Clamp(MinScrollSpeed + Math.Abs(distance) * SpeedPerPixel, MinScrollSpeed, MaxScrollSpeed);
+        var step = Math.Sign(distance) * speed * seconds;
+        var before = transcript.Offset.Y;
+        if (!((step < 0 && before <= 0) || (step > 0 && transcript.Following)))
+        {
+            // Rows carried out of view stay realized so the anchor and selected range survive.
+            _scrolled = true;
+            transcript.Offset = new Vector(0, Math.Max(0, before + step));
+        }
+
+        // At an end nothing more scrolls, but the endpoint still settles on the last revealed row;
+        // keep waiting for reentry or release.
+        transcript.UpdateLayout();
+        RegisterAll();
+        SortRegions();
+        Extend(anchor, _lastPoint);
+    }
+
+    /// <summary>Stops drag auto-scroll; the selection itself is kept.</summary>
+    private void EndDrag()
+    {
+        _scrollTimer.Stop();
+        _pointer = null;
+        _captureHost = null;
+    }
+
+    private void OnCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (ReferenceEquals(e.Pointer, _pointer))
+        {
+            EndDrag();
+        }
+    }
+
     private void OnReleased(object? sender, PointerReleasedEventArgs e)
     {
+        EndDrag();
         if (_anchor is null)
         {
             return;

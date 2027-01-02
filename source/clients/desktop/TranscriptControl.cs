@@ -11,6 +11,8 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
 {
     private readonly Dictionary<TranscriptRow, TranscriptTemplate> realized = new();
     private readonly List<Control> layout = new();
+    private readonly List<(TranscriptTemplate View, int Index)> parked = new();
+    private const double ParkDistance = 1_000_000;
     private readonly bool mainChat;
     private readonly Heights heights = new();
     internal ChatBannerView? Banner { get; }
@@ -350,11 +352,23 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
             else if (shown.Count == 0) inset = -bannerHeight;
         }
         anchorRow = first < shown.Count ? shown[first] : null;
+        parked.Clear();
+        var selection = stale.Count > 0 ? TranscriptSelection.Existing(this) : null;
         foreach (var row in stale)
         {
-            Children.Remove(realized[row]);
+            var view = realized[row];
+            // A row in an auto-scrolled drag selection stays realized off-screen, so the drag
+            // anchor, its pointer capture and the copied range survive scrolling it out of view.
+            if (selection?.Holds(view) == true && shown.IndexFor(row) is var index and >= 0 && ReferenceEquals(shown[index], row))
+            {
+                view.Measure(new(width, double.PositiveInfinity));
+                parked.Add((view, index));
+                continue;
+            }
+            Children.Remove(view);
             realized.Remove(row);
         }
+        parked.Sort((a, b) => a.Index.CompareTo(b.Index));
         Viewport = availableSize;
         if (TrailerHeight > 0) trailer.Measure(new(width, TrailerHeight));
         Extent = new(width, Math.Max(height, bannerHeight + heights.Top(shown.Count) + tail));
@@ -378,6 +392,21 @@ public sealed class TranscriptControl : Panel, ILogicalScrollable
         {
             view.Arrange(new(0, y, finalSize.Width, view.DesiredSize.Height));
             y += view.DesiredSize.Height;
+        }
+        // Held rows outside the viewport sit far past the clip, stacked in reading order on the
+        // side they scrolled out of, so selection ordering by position stays correct.
+        double above = -ParkDistance, below = finalSize.Height + ParkDistance;
+        for (int i = parked.Count - 1; i >= 0; i--)
+        {
+            if (parked[i].Index >= first) continue;
+            above -= parked[i].View.DesiredSize.Height;
+            parked[i].View.Arrange(new(0, above, finalSize.Width, parked[i].View.DesiredSize.Height));
+        }
+        foreach (var (view, index) in parked)
+        {
+            if (index < first) continue;
+            view.Arrange(new(0, below, finalSize.Width, view.DesiredSize.Height));
+            below += view.DesiredSize.Height;
         }
         // Off-screen (zero height) when no turn is open or the tail is scrolled away.
         if (TrailerHeight > 0)
