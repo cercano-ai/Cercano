@@ -86,7 +86,8 @@ public sealed partial class ProjectOrganizerWindowTests
             Assert.Equal(projects.FontWeight, label.FontWeight);
             Assert.Equal(projects.Foreground, label.Foreground);
             Assert.Equal(projects.Classes, label.Classes);
-            Assert.DoesNotContain(row.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible);
+            // Only the section fold triangle (SidebarSectionFoldWindowTests); no project actions.
+            Assert.DoesNotContain(row.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Name != "SidebarSectionToggle");
         }
     }
 

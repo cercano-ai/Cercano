@@ -783,9 +783,19 @@
             <Grid Background="Transparent">
               <!-- Left-nav option C: compact uppercase label, then a theme rule up to any right-aligned tools. -->
               <Grid x:Name="SidebarSectionHeader" Classes="sidebar-section" Classes.tools="{Binding ProjectsSection}"
-                    IsVisible="{Binding SectionHeader}" ColumnDefinitions="Auto,*">
-                <TextBlock Classes="label sidebar-section-label" Text="{Binding Label}"/>
-                <Border Grid.Column="1" Classes="sidebar-section-rule"/>
+                    IsVisible="{Binding SectionHeader}" ColumnDefinitions="Auto,Auto,*">
+                <!-- Design A (recap-comps.html, SidebarSectionFold.cs): only this small Lime triangle folds the
+                     section; the label, rule and actions stay. The negative margins keep the label 3 DIP after the
+                     24 DIP button, as in the recap header, inside the unchanged 22 DIP band and 20 DIP inset. -->
+                <Button x:Name="SidebarSectionToggle" Classes="recap-fold" Margin="-13,-1,-7,-1"
+                        IsVisible="{Binding Section, Converter={x:Static ObjectConverters.IsNotNull}}"
+                        IsEnabled="{Binding CanToggleSection}" Click="ToggleSidebarSection"
+                        AutomationProperties.Name="{Binding SectionFoldAction}" ToolTip.Tip="{Binding SectionFoldAction}">
+                  <TextBlock Classes="recap-glyph" Text="{Binding SectionGlyph}"
+                             AutomationProperties.Name="{Binding SectionFoldState}"/>
+                </Button>
+                <TextBlock Grid.Column="1" Classes="label sidebar-section-label" Text="{Binding Label}"/>
+                <Border Grid.Column="2" Classes="sidebar-section-rule"/>
               </Grid>
               <!-- PROJECTS heading actions: compact, unboxed vector icons on the right of the shared section label. -->
               <StackPanel x:Name="ProjectsHeadingActions" IsVisible="{Binding ProjectsSection}" Orientation="Horizontal" Spacing="2"

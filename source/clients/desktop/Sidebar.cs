@@ -29,6 +29,13 @@ public sealed record SidebarEntry(string Label, ChatSummary? Chat, bool Pinned, 
     public bool SectionHeader => Header && !FoldableHeader;
     /// <summary>The PROJECTS section label; it carries the New project and Organize projects icon actions.</summary>
     public bool ProjectsSection { get; init; }
+    /// <summary>The top-level section a PINNED, RECENTS or PROJECTS label folds; Collapsed is its fold.</summary>
+    public SidebarSection? Section { get; init; }
+    public bool CanToggleSection => Model.Query.Length == 0; // search shows every match
+    private string SectionName => Label.Length == 0 ? Label : Label[0] + Label[1..].ToLowerInvariant();
+    public string SectionGlyph => Collapsed ? "▸" : "▾";
+    public string SectionFoldState => $"{SectionName} {(Collapsed ? "collapsed" : "expanded")}";
+    public string SectionFoldAction => $"{(Collapsed ? "Expand" : "Collapse")} {SectionName}";
     public string ProjectChevron => Collapsed ? "›" : "⌄";
     public string ProjectLabel => $"{(Collapsed ? "›  " : "⌄  ")}{Label}";
     public string FoldAction => CanToggleFold ? $"{(Collapsed ? "Expand" : "Collapse")} {Label}" : Label;
@@ -128,11 +135,13 @@ public sealed partial class WorkspaceViewModel
             SidebarEntry Entry(ChatSummary chat, bool pinned = false) =>
                 new(string.IsNullOrWhiteSpace(chat.Title) ? "Untitled chat" : chat.Title, chat, pinned, this);
             var pins = state.Pins.Where(visible.ContainsKey).ToArray();
-            if (pins.Length != 0) yield return new("PINNED", null, false, this);
+            var foldPins = SectionFolded(SidebarSection.Pinned);
+            if (pins.Length != 0)
+                yield return new("PINNED", null, false, this) { Section = SidebarSection.Pinned, Collapsed = foldPins };
             foreach (var id in pins)
             {
-                yield return Entry(visible[id], true);
-                visible.Remove(id);
+                if (!foldPins) yield return Entry(visible[id], true);
+                visible.Remove(id); // a folded pin still has no second copy below
             }
             var searching = Query.Length != 0;
             var cutoff = DateTimeOffset.UtcNow.AddDays(-30);
@@ -148,23 +157,32 @@ public sealed partial class WorkspaceViewModel
                     : ProjectPage(ordered, group.ProjectId != null ? DateTimeOffset.MinValue : cutoff, extra);
                 return (group.Key, group.Label, group.Named, group.ProjectId, Collapsed: collapsed, Shown: shown, Total: ordered.Length, Extra: extra);
             }).ToArray();
+            var foldProjects = SectionFolded(SidebarSection.Projects);
             if (!searching)
             {
-                var projectCopies = projects.SelectMany(p => p.Shown).Select(c => c.Id).ToHashSet();
+                // A folded PROJECTS section shows no copies, so scrolling falls back to the Recents row.
+                var projectCopies = foldProjects ? [] : projects.SelectMany(p => p.Shown).Select(c => c.Id).ToHashSet();
                 var recent = state.Recents.Where(visible.ContainsKey).ToArray();
                 var count = Math.Min(recent.Length, RecentsLimit + recentsExtra);
-                if (count != 0) yield return new("RECENTS", null, false, this);
-                foreach (var id in recent.Take(count))
-                    yield return Entry(visible[id]) with { HasProjectCopy = projectCopies.Contains(id) };
-                foreach (var control in PagingRows(null, recent.Length - count, recentsExtra)) yield return control;
+                var foldRecents = SectionFolded(SidebarSection.Recents);
+                if (count != 0)
+                    yield return new("RECENTS", null, false, this) { Section = SidebarSection.Recents, Collapsed = foldRecents };
+                if (!foldRecents)
+                {
+                    foreach (var id in recent.Take(count))
+                        yield return Entry(visible[id]) with { HasProjectCopy = projectCopies.Contains(id) };
+                    foreach (var control in PagingRows(null, recent.Length - count, recentsExtra)) yield return control;
+                }
             }
             // PROJECTS is a section label like PINNED and RECENTS. It stays while project actions are
             // available so New project and Organize projects remain reachable with no groups.
             if (projects.Length != 0 || CanOrganizeProjects)
-                yield return new("PROJECTS", null, false, this) { ProjectsSection = true };
+                yield return new("PROJECTS", null, false, this)
+                    { ProjectsSection = true, Section = SidebarSection.Projects, Collapsed = foldProjects };
             // Search reveals all matches without changing folds or paging state.
             foreach (var project in projects)
             {
+                if (foldProjects) break; // each group keeps its own fold for when the section reopens
                 yield return new(project.Label, null, false, this)
                 {
                     ProjectKey = project.Key,
@@ -268,7 +286,8 @@ public sealed partial class WorkspaceViewModel
 
     internal void ChangeSidebarPage(string? project, bool fewer)
     {
-        if (Query.Length != 0 || (project != null && ProjectFolded(project))) return;
+        if (Query.Length != 0 || (project != null && ProjectFolded(project)) ||
+            SectionFolded(project == null ? SidebarSection.Recents : SidebarSection.Projects)) return;
         if (project == null) recentsExtra = fewer ? 0 : recentsExtra + PageSize;
         else if (fewer) projectExtras.Remove(project);
         else projectExtras[project] = projectExtras.GetValueOrDefault(project) + PageSize;
