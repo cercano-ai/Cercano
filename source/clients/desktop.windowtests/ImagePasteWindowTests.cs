@@ -119,6 +119,36 @@ public class ImagePasteWindowTests
         finally { window.Close(); File.Delete(file); }
     }
 
+    [AvaloniaFact]
+    public async Task RelativeImagePathPasteStaysLiteralText()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var file = Path.Combine(AppContext.BaseDirectory, $"{Guid.NewGuid()}.png");
+        using var bitmap = new SKBitmap(10, 8);
+        bitmap.Erase(SKColors.Blue);
+        using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        File.WriteAllBytes(file, png.ToArray());
+        var relative = Path.GetRelativePath(Directory.GetCurrentDirectory(), file);
+        Assert.False(Path.IsPathRooted(relative));
+        Assert.True(File.Exists(relative));
+        var vm = new WorkspaceViewModel();
+        var window = new MainWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            var box = (TextBox)window.FindControl<ChatEditor>("Composer")!.Child!;
+            box.Focus();
+            await window.Clipboard!.SetTextAsync(relative);
+            box.Paste();
+            while (vm.Draft == "") await Task.Delay(10, timeout.Token);
+            await Task.Delay(200, timeout.Token);
+            Assert.Equal(relative, vm.Draft);
+            Assert.False(vm.HasThumbnails);
+            Assert.Empty(vm.Thumbnails);
+        }
+        finally { window.Close(); File.Delete(file); }
+    }
+
     sealed class Receiver : IAgentSession, IImageTurnSession
     {
         public Agent.InlineImage? Image;

@@ -143,7 +143,11 @@ public static class ImagePaste
                 return true;
             if (paths.Count == MaxFiles)
                 return false;
-            paths.Add(part.ToString());
+            // Pasted text must not resolve relative to the app's working directory.
+            var path = part.ToString();
+            if (!Path.IsPathFullyQualified(path))
+                return false;
+            paths.Add(path);
             part.Clear();
             return true;
         }
